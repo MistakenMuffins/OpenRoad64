@@ -1,5 +1,7 @@
 # Open Road 64: the Road Rash 64 PC port
 
+![Progress](docs/progress.svg)
+
 The launcher is done as a first version, and what reads and draws the game's models, textures and
 world; the game itself is not in here yet. It is
 meant to come from the matching decomp.
@@ -73,3 +75,8 @@ Players need none of it, only a graphics driver with Vulkan 1.3.
     cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSDL3_DIR=<SDL3's cmake folder>
     cmake --build build
     build/launcher_test <your ROM> <empty folder>
+
+## Progress bar
+
+`docs/progress.json` lists the parts of each step. Set one to `true` once it is finished and tested, and run
+`python tools/progress.py` before pushing; it draws `docs/progress.svg` anew.

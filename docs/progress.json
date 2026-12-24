@@ -1,0 +1,12 @@
+{
+    "steps": [
+        {"name": "Risk tests", "parts": {"Original runs on PC": true, "Network prototype": true, "Lua in a sandbox": true, "Log and crash handler": true}},
+        {"name": "Foundation", "parts": {"World and lists": true, "Languages": true, "Networking": true, "Mods": true}},
+        {"name": "Assets and Vulkan", "parts": {"Models and textures": true, "Tracks and world": true, "Renderer and windows": true, "Viewer": true}},
+        {"name": "Riding, two players online", "parts": {"Physics base and tester": false, "Animations": false, "Riding physics": false, "Controls and camera": false, "Riding in the program": false, "Two players online": false}},
+        {"name": "Fighting, AI, traffic, sound", "parts": {"Fighting": false, "Computer riders": false, "Traffic and props": false, "Sound and music": false}},
+        {"name": "Lua menus, HUD, lobby", "parts": {"Menus": false, "HUD": false, "Lobby": false}},
+        {"name": "Lighting, sky, weather", "parts": {"Lighting": false, "Sky and weather": false, "Shadows": false, "Node editor": false}},
+        {"name": "Ray and path tracing", "parts": {"Ray tracing": false, "Path tracing": false}}
+    ]
+}
