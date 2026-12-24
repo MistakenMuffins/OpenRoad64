@@ -74,7 +74,7 @@ double shimmer(const std::vector<Picture>& frames) {
 }
 
 // The ground's height at its corner nearest to a place. Good enough to put a camera above it.
-float groundHeight(const World& world, double x, double y) {
+float groundHeight(const WorldMap& world, double x, double y) {
     float height = 0;
     float nearest = 1e9f;
     for (const WorldCell& cell : world.cells) {

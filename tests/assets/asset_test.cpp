@@ -291,7 +291,7 @@ Bytes makeCell() {
 }
 
 void testAreas() {
-    World world;
+    WorldMap world;
     world.width = 5;
     world.cell_size = 1000;
     world.cells.resize(25);
@@ -303,7 +303,7 @@ void testAreas() {
     expect(area(0) == 0 && area(6) == 0 && area(7) == 0, "cells that touch, also at a corner, are one area");
     expect(area(14) == 1 && area(20) == 2 && area(23) == 3 && area(1) == WorldCell::NO_AREA, "others are not, and a gap has none");
     expect(world.areaAt(-600, -600) == 0 && world.areaAt(0, 500) == 1 && world.areaAt(0, 0) == WorldCell::NO_AREA &&
-               world.areaAt(-626, 0) == WorldCell::NO_AREA && World().areaAt(0, 0) == WorldCell::NO_AREA,
+               world.areaAt(-626, 0) == WorldCell::NO_AREA && WorldMap().areaAt(0, 0) == WorldCell::NO_AREA,
            "the area at a place");
 }
 

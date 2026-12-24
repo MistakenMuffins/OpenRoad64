@@ -6,7 +6,7 @@
 
 #include "assets/model.hpp"
 #include "assets/track.hpp"
-#include "assets/world.hpp"
+#include "assets/world_map.hpp"
 #include "render/scene.hpp"
 
 // What held keys and sticks ask for, each from -1 to 1.
@@ -51,9 +51,9 @@ struct FlyCamera {
     void turnBy(float heading_change, float tilt_change);
     void changeSpeed(int direction);
     void update(float seconds, const CameraPush& push);
-    void goTo(const World& world, const TrackPlace& place);  // behind it, looking the same way as its riders
+    void goTo(const WorldMap& world, const TrackPlace& place);  // behind it, looking the same way as its riders
     Camera look() const;
 };
 
 // How high the ground that is drawn is at a place, the highest if there is more. Nothing if there is none.
-std::optional<float> groundHeight(const World& world, float x, float y);
+std::optional<float> groundHeight(const WorldMap& world, float x, float y);

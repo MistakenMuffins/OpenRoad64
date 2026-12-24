@@ -17,14 +17,14 @@
 #include "rom_data.hpp"
 #include "texture.hpp"
 #include "track.hpp"
-#include "world.hpp"
+#include "world_map.hpp"
 
 struct Assets {
     ContentList<Model> models;
     ContentList<Texture> textures;  // of models, the ground, people and letters
     ContentList<Texture> sprites;   // pictures for the screen: menus, signs, smoke
     ContentList<Font> fonts;
-    World world;  // the original has only this one; all its tracks are in it
+    WorldMap world;  // the original has only this one; all its tracks are in it
     ContentList<Track> tracks;
     // Later: animations, sounds and songs. Each gets a list here, its own pair of files like
     // model.cpp, and a function in assets.cpp.

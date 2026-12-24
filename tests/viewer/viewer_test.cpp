@@ -345,7 +345,7 @@ void lookAround(Hands& hands, Drawing& drawing, const std::string& name) {
 }
 
 void testAreas(Hands& hands, Drawing& drawing) {
-    const World& world = drawing.assets.world;
+    const WorldMap& world = drawing.assets.world;
     WorldPage& page = hands.window().world();
     const ContentList<Track>& tracks = drawing.assets.tracks;
     std::set<int> areas;

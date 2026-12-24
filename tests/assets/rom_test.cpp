@@ -123,7 +123,7 @@ bool isUsable(const Assets& assets, const WorldCell& cell) {
            });
 }
 
-bool isUsable(const Assets& assets, const World& world) {
+bool isUsable(const Assets& assets, const WorldMap& world) {
     const std::vector<RoadNode>& nodes = world.roads.nodes;
     return world.cells.size() == std::size_t(world.width) * world.width &&
            std::all_of(world.cells.begin(), world.cells.end(), [&](const WorldCell& cell) { return isUsable(assets, cell); }) &&
@@ -156,7 +156,7 @@ bool isSame(const Model& a, const Model& b) {
 }
 bool isSame(const Texture& a, const Texture& b) { return a == b; }
 
-bool isSame(const World& a, const World& b) {
+bool isSame(const WorldMap& a, const WorldMap& b) {
     return a.width == b.width && a.roads.ends == b.roads.ends && std::equal(a.cells.begin(), a.cells.end(), b.cells.begin(), b.cells.end(), [](const WorldCell& x, const WorldCell& y) {
         return x.exists == y.exists && x.mesh.indices == y.mesh.indices && x.mesh.colors == y.mesh.colors && x.ground_triangles == y.ground_triangles &&
                x.wall_numbers == y.wall_numbers && x.scenery_numbers == y.scenery_numbers && x.scenery.size() == y.scenery.size() &&
@@ -248,7 +248,7 @@ void testContents(const Assets& assets) {
 }
 
 void testWorld(const Assets& assets) {
-    const World& world = assets.world;
+    const WorldMap& world = assets.world;
     std::size_t cells = 0, triangles = 0, vertices = 0, corners = 0, physics_triangles = 0, walls = 0, scenery = 0, copies = 0;
     int misplaced = 0;
     int without_model = 0;

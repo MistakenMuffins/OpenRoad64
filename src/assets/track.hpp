@@ -8,7 +8,7 @@
 #include "rom_data.hpp"
 
 struct TrackPlace {
-    float x = 0, y = 0;  // in metres, as in World
+    float x = 0, y = 0;  // in metres, as in WorldMap
     float heading = 0;   // in radians, counterclockwise from the x axis
 };
 

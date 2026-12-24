@@ -82,8 +82,8 @@ void testTurningAround() {
 }
 
 // Two cells, each a square of 40 m: a slope, and a roof above flat ground.
-World smallWorld() {
-    World world;
+WorldMap smallWorld() {
+    WorldMap world;
     world.width = 2;
     world.cell_size = 40 * GROUND_UNITS_PER_METRE;
     world.cells.resize(4);
@@ -105,7 +105,7 @@ World smallWorld() {
 }
 
 void testGround() {
-    const World world = smallWorld();
+    const WorldMap world = smallWorld();
     expect(isNear(groundHeight(world, -20, -25).value_or(-1), 20) && isNear(groundHeight(world, -30, -25).value_or(-1), 10), "a slope");
     expect(isNear(groundHeight(world, 20, 25).value_or(-1), 9), "the highest one counts");
     expect(!groundHeight(world, -20, 20) && !groundHeight(world, 500, 0), "nothing where nothing is");

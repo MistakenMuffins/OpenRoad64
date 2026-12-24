@@ -301,7 +301,7 @@ private:
     }
 
     void convertWorld() {
-        World& world = m_assets.world;
+        WorldMap& world = m_assets.world;
         attempt("the list of what stands beside the roads", [&] { world.object_kinds = convertObjectKinds(romPart(m_rom, OBJECT_KINDS_FILE)); });
         attempt("the roads", [&] { world.roads = convertRoads(romPart(m_rom, ROADS_FILE)); });
         attempt("the places of things to pick up", [&] { world.pickup_places = convertPickupPlaces(romPart(m_rom, PICKUPS_FILE)); });
@@ -322,7 +322,7 @@ private:
         });
     }
 
-    void convertWorldCell(World& world, int texture_count, int number, const GroundTextures& textures) {
+    void convertWorldCell(WorldMap& world, int texture_count, int number, const GroundTextures& textures) {
         const std::int64_t list = WORLD_FILE + WorldHeader::ENTRIES;
         const FileEntry entry(m_rom, list, texture_count + number);
         if (entry.start == list + (texture_count + number) * FileEntry::SIZE) {

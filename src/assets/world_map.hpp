@@ -74,7 +74,7 @@ struct ObjectKind {
 // Something that never moves. Models are always drawn in their own size and don't move their parts.
 struct SceneryItem {
     TextId model;
-    int kind = 0;               // in World::object_kinds
+    int kind = 0;               // in WorldMap::object_kinds
     bool faces_camera = false;  // trees: always turned to the camera about the z axis; `rotation` isn't used
     // False if it stands in a neighbour cell and only reaches into this one. Then it is in that cell's
     // list too: draw only those that are here.
@@ -224,7 +224,7 @@ struct PickupPlace {
     Vec3f position;
 };
 
-struct World {
+struct WorldMap {
     int width = 0;      // cells each way
     int cell_size = 0;  // in ground units
     std::vector<WorldCell> cells;  // width * width; number x * width + y, from the south-west corner
@@ -238,7 +238,7 @@ struct World {
 };
 
 // Numbers the areas of all cells, the first one it meets with 0.
-void findAreas(World& world);
+void findAreas(WorldMap& world);
 
 // --- The conversion. All of these throw DamagedData ---
 

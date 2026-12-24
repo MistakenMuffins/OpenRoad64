@@ -14,7 +14,7 @@ struct UploadedAssets {
     std::map<TextId, ModelId> models;
     std::map<TextId, BitmapFont> fonts;
     std::vector<TextureSetId> skins;  // by number, for Instance::textures of people
-    std::vector<ModelId> cells;       // the ground, as World::cells; nothing where there is none
+    std::vector<ModelId> cells;       // the ground, as WorldMap::cells; nothing where there is none
     TextureSetId sky;                 // for Panorama::strips
 
     TextureId texture(const TextId& id) const { return find(textures, id); }

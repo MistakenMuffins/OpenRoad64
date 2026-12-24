@@ -108,7 +108,7 @@ void FlyCamera::update(float seconds, const CameraPush& push) {
     eye.z += (ahead.z * push.ahead + push.up) * way;
 }
 
-void FlyCamera::goTo(const World& world, const TrackPlace& place) {
+void FlyCamera::goTo(const WorldMap& world, const TrackPlace& place) {
     constexpr float BEHIND = 12;
     constexpr float ABOVE = 4;
     heading = place.heading;
@@ -128,7 +128,7 @@ Camera FlyCamera::look() const {
     return camera;
 }
 
-std::optional<float> groundHeight(const World& world, float x, float y) {
+std::optional<float> groundHeight(const WorldMap& world, float x, float y) {
     std::optional<float> highest;
     const float half = static_cast<float>(world.cell_size) / GROUND_UNITS_PER_METRE / 2;
     for (const WorldCell& cell : world.cells) {

@@ -391,7 +391,7 @@ private:
     std::vector<float> m_depths;
 };
 
-const WorldCell* cellAt(const World& world, float x, float y) {
+const WorldCell* cellAt(const WorldMap& world, float x, float y) {
     const float size = static_cast<float>(world.cell_size) / GROUND_UNITS_PER_METRE;
     const auto column = [&](float at) { return static_cast<int>(std::floor(at / size + static_cast<float>(world.width) / 2)); };
     if (column(x) < 0 || column(y) < 0 || column(x) >= world.width || column(y) >= world.width || !world.cell(column(x), column(y)).exists) {
@@ -401,7 +401,7 @@ const WorldCell* cellAt(const World& world, float x, float y) {
 }
 
 // The highest ground there of what the physics has.
-float groundHeight(const World& world, float x, float y) {
+float groundHeight(const WorldMap& world, float x, float y) {
     float highest = 0;
     const WorldCell* const cell = cellAt(world, x, y);
     if (cell == nullptr) {
@@ -433,7 +433,7 @@ float groundHeight(const World& world, float x, float y) {
 // The world from above, with everything beside the roads, the roads themselves and the starts of the tracks.
 void drawMap(const Assets& assets, const std::string& path) {
     constexpr int PIXELS_PER_CELL = 28;
-    const World& world = assets.world;
+    const WorldMap& world = assets.world;
     const int size = world.width * PIXELS_PER_CELL;
     Picture picture(size, size);
     WorldDrawer drawer(picture, size, assets, static_cast<float>(world.cell_size) / GROUND_UNITS_PER_METRE / PIXELS_PER_CELL);
@@ -462,7 +462,7 @@ void drawMap(const Assets& assets, const std::string& path) {
 void drawViews(const Assets& assets, const std::string& start) {
     constexpr int WIDTH = 480;
     constexpr int HEIGHT = 340;
-    const World& world = assets.world;
+    const WorldMap& world = assets.world;
     std::vector<TrackPlace> places;
     for (const auto& [id, track] : assets.tracks) {
         places.push_back(track.start);
@@ -547,7 +547,7 @@ std::vector<AssetName> namesOf(AssetKind kind) {
 // {} writes a float with as many digits as it takes to read exactly the same one again.
 void writeWorldValues(const Assets& assets, std::ofstream& file) {
     const auto place = [](const Vec3f& p) { return std::format("{} {} {}", p.x, p.y, p.z); };
-    const World& world = assets.world;
+    const WorldMap& world = assets.world;
     for (std::size_t i = 0; i < world.cells.size(); i++) {
         const WorldCell& cell = world.cells[i];
         if (!cell.exists) {
