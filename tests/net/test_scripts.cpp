@@ -1,0 +1,81 @@
+#include "test_scripts.hpp"
+
+#include <sstream>
+
+namespace {
+
+class TestScripts : public RaceScripts {
+public:
+    explicit TestScripts(std::shared_ptr<ScriptPlan> plan) : m_plan(std::move(plan)) {}
+
+    bool load(const std::vector<Mod>& mods, World& world, std::string& error) override {
+        for (const Mod& mod : mods) {
+            const auto rules = mod.files.find("rules.txt");
+            std::istringstream lines(rules != mod.files.end() ? rules->second : "");
+            std::string line;
+            while (std::getline(lines, line)) {
+                std::istringstream words(line);
+                std::string kind, name;
+                float first = 0, second = 0;
+                words >> kind >> name >> first >> second;
+                if (kind == "broken") {
+                    error = mod.info.id + ": rules.txt: broken";
+                    return false;
+                }
+                if (kind == "bike") {
+                    world.content.bikes.add(textId(name), {name, first, second});
+                } else if (kind == "track") {
+                    world.content.tracks.add(textId(name), {name, first});
+                }
+            }
+        }
+        return true;
+    }
+    void onRaceStart(World&) override { m_plan->race_starts++; }
+    void onStep(World& world) override {
+        if (m_plan->on_step) {
+            m_plan->on_step(world);
+        }
+    }
+    void onHit(World&, RiderId, RiderId) override { m_plan->hits++; }
+    void onFinish(World&, RiderId) override { m_plan->finishes++; }
+
+private:
+    std::shared_ptr<ScriptPlan> m_plan;
+};
+
+}  // namespace
+
+TextId textId(const std::string& text) {
+    return TextId::parse(text).value();
+}
+
+Mod testMod(const std::string& id, std::uint32_t version, const std::string& rules, ModKind kind) {
+    Mod mod;
+    mod.info.id = id;
+    mod.info.version = version;
+    mod.info.kind = kind;
+    mod.name = id;
+    mod.files["rules.txt"] = rules;
+    return unpackMod(packMod(mod)).value();  // which works out size and hash
+}
+
+Mod baseMod() {
+    return testMod("base", 1,
+                   "bike base:starter 45 14\nbike base:racer 47 15\n"
+                   "track base:long 100000\ntrack base:short 600\n");
+}
+
+std::string filler(std::size_t bytes) {
+    Random random{7};
+    std::string text;
+    text.reserve(bytes);
+    while (text.size() < bytes) {
+        text += static_cast<char>('a' + RR_randI(random, 26));
+    }
+    return text;
+}
+
+MakeScripts makeTestScripts(std::shared_ptr<ScriptPlan> plan) {
+    return [plan = std::move(plan)] { return std::make_unique<TestScripts>(plan); };
+}

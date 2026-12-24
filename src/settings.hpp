@@ -1,0 +1,51 @@
+#pragma once
+#include <string>
+
+#include "controls.hpp"
+
+constexpr int VOLUME_MAX = 10;
+constexpr int SAVE_SLOTS_MAX = 10;
+
+// What the player chose, kept in a small text file of `name=value` lines.
+struct Settings {
+    std::string rom_path;  // UTF-8
+
+    // Gameplay
+    std::string language = "en";  // the name of a file in lang/
+    bool open_launcher = true;  // false: straight into the game
+    bool background_input = false;
+    bool keep_bugs = true;
+    int save_slots = SAVE_SLOTS_MAX;
+    bool skip_intro = false;
+
+    // Graphics
+    int window_width = 1280;
+    int window_height = 720;
+    bool fullscreen = false;
+    int internal_resolution = 0;  // times the N64's own; 0 follows the window
+    int anti_aliasing = 4;        // samples; 0 is off
+    int aspect_ratio = 0;         // 0 is 4:3 as on the N64, 1 fills the window
+    int texture_filter = 0;       // 0 as on the N64, 1 smooth, 2 sharp pixels
+    bool vsync = true;
+    bool show_frame_rate = false;
+    int draw_distance = 0;        // 0 as on the N64, 1 further, 2 no limit
+    int detail_distance = 0;      // 0 as on the N64, then further
+    // These two have no row in the menu yet: its Graphics tab is full.
+    bool smooth_distance = true;  // smaller pictures of textures for far away, so they don't shimmer
+    int anisotropy = 16;          // keeps those sharp on the road; 1 is off
+
+    // Controls
+    bool rumble = true;
+    Controls controls;
+
+    // Audio
+    int volume = VOLUME_MAX;  // 0 is silent
+    std::string speakers;     // the device's name; empty is the system's default
+    bool background_sound = true;
+
+    bool operator==(const Settings&) const = default;
+};
+
+// A missing file, or a missing line, gives the defaults.
+Settings loadSettings(const std::string& file_path);
+bool saveSettings(const std::string& file_path, const Settings& settings);

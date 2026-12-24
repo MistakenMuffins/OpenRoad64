@@ -1,0 +1,11 @@
+build/
+
+# Your own game: never in here
+*.z64
+*.n64
+*.v64
+
+# What the program writes beside itself
+logs/
+crashes/
+settings.txt

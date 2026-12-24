@@ -1,0 +1,77 @@
+cmake_minimum_required(VERSION 3.20)
+project(OpenRoad64 VERSION 0.1 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+find_package(SDL3 REQUIRED CONFIG)
+
+add_subdirectory(src/debug)  # has the switches OR64_DEV_TOOLS and OR64_CRASH_HANDLER
+add_subdirectory(src/core)
+add_subdirectory(src/assets)
+add_subdirectory(src/render)
+
+add_library(launcher STATIC
+    src/controls.cpp
+    src/crash_message.cpp
+    src/drawing.cpp
+    src/languages.cpp
+    src/launcher.cpp
+    src/menu_input.cpp
+    src/menu_style.cpp
+    src/picture_scene.cpp
+    src/road_scene.cpp
+    src/rom.cpp
+    src/settings.cpp
+    src/settings_menu.cpp
+    src/vector_font.cpp)
+target_include_directories(launcher PUBLIC src)
+target_link_libraries(launcher PUBLIC assets core debug_tools render SDL3::SDL3)
+
+add_executable(OpenRoad64 src/main.cpp)
+target_link_libraries(OpenRoad64 PRIVATE launcher)
+target_compile_definitions(OpenRoad64 PRIVATE OR64_VERSION="${PROJECT_VERSION}")
+set_target_properties(OpenRoad64 PROPERTIES WIN32_EXECUTABLE ON)
+if(OR64_DEV_TOOLS)
+    add_subdirectory(src/viewer)
+    target_link_libraries(OpenRoad64 PRIVATE viewer)
+    set(OR64_SOURCE_FOLDER ${CMAKE_CURRENT_SOURCE_DIR} CACHE PATH "The sources in which the viewer changes names")
+    target_compile_definitions(OpenRoad64 PRIVATE OR64_SOURCE_FOLDER="${OR64_SOURCE_FOLDER}")
+endif()
+if(WIN32)
+    # The program's icon; SDL gives the window the same one.
+    enable_language(RC)
+    target_sources(OpenRoad64 PRIVATE icon/icon.rc)
+    set_source_files_properties(icon/icon.rc PROPERTIES OBJECT_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/icon/icon.ico)
+endif()
+
+add_executable(launcher_test tests/launcher_test.cpp)
+target_link_libraries(launcher_test PRIVATE launcher)
+target_compile_definitions(launcher_test PRIVATE LANG_FOLDER="${CMAKE_CURRENT_SOURCE_DIR}/lang")
+
+if(OR64_DEV_TOOLS)
+    # Runs the whole viewer. Only on a desktop that nobody looks at: it opens windows.
+    add_executable(viewer_test tests/viewer/viewer_test.cpp)
+    target_link_libraries(viewer_test PRIVATE viewer)
+    target_compile_definitions(viewer_test PRIVATE PORT_FOLDER="${CMAKE_CURRENT_SOURCE_DIR}")
+    if(MSVC)
+        target_compile_options(viewer_test PRIVATE /W4 /utf-8)
+    endif()
+endif()
+
+if(MSVC)
+    foreach(target launcher OpenRoad64 launcher_test)
+        target_compile_options(${target} PRIVATE /W4 /utf-8)
+    endforeach()
+endif()
+
+if(WIN32)
+    add_custom_command(TARGET OpenRoad64 POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:SDL3::SDL3> $<TARGET_FILE_DIR:OpenRoad64>)
+endif()
+
+# Your own launcher pictures and the languages, copied beside the program on every build.
+add_custom_target(copy_art_and_languages ALL
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/art $<TARGET_FILE_DIR:OpenRoad64>/art
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/lang $<TARGET_FILE_DIR:OpenRoad64>/lang)

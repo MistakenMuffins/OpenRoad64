@@ -1,0 +1,55 @@
+// A mod: a folder with mod.json and its files. The base game's own bikes, tracks and rules are a
+// mod too, "base", so other mods can do everything it can.
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+constexpr std::size_t MAX_SENT_MOD_BYTES = 32 * 1024 * 1024;  // only for what we take from another PC
+
+enum class ModKind : std::uint8_t {
+    GAMEPLAY,  // changes the race: every player needs the same one
+    VISUAL,    // only changes what this player sees and hears
+};
+
+using ModHash = std::array<std::uint8_t, 32>;  // SHA-256 of the packed mod
+
+struct ModInfo {
+    std::string id;  // a safe name, see isSafeName()
+    std::uint32_t version = 0;
+    ModKind kind = ModKind::GAMEPLAY;
+    std::uint32_t size = 0;  // of the packed mod, in bytes
+    ModHash hash{};
+    bool operator==(const ModInfo&) const = default;
+};
+
+struct Mod {
+    ModInfo info;
+    std::string name;
+    std::vector<std::string> needs;            // IDs of mods that must be loaded before it
+    std::map<std::string, std::string> files;  // "main.lua", "lang/en.json" -> what is in them
+};
+
+// Every mod in the folder's own folders. Broken ones are left out, with an entry in `problems`.
+std::vector<Mod> readMods(const std::filesystem::path& folder, std::vector<std::string>& problems);
+
+// Puts them in the order to load: what a mod needs first, "base" before all, else by ID, so that
+// it is the same on every PC. A mod that lacks something it needs is left out, with a problem.
+std::vector<Mod> orderMods(std::vector<Mod> mods, std::vector<std::string>& problems);
+
+// The whole mod as one text, to hash and to send. The same mod gives the same text on every PC.
+std::string packMod(const Mod& mod);
+// Null unless it is a complete, safe mod. Never trust what is in it before this.
+std::optional<Mod> unpackMod(std::string_view packed);
+
+// Saves a mod that came from another PC, so it needn't be sent again. The file is named after the
+// hash that we work out ourselves, never after anything received.
+bool saveSentMod(const std::filesystem::path& folder, const Mod& mod);
+std::optional<Mod> findSentMod(const std::filesystem::path& folder, const ModHash& hash);

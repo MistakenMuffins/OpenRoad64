@@ -1,0 +1,88 @@
+#pragma once
+#include <SDL3/SDL.h>
+
+#include <string>
+
+#include "debug/log.hpp"
+#include "menu_input.hpp"
+#include "picture_scene.hpp"
+#include "rom.hpp"
+#include "settings.hpp"
+#include "settings_menu.hpp"
+
+enum class LauncherResult {
+    OPEN,  // still showing
+    START_GAME,
+#if OR64_DEV_TOOLS
+    OPEN_VIEWER,
+#endif
+    EXIT,
+};
+
+// The first screen in the game's own window: start, pick the ROM, settings, exit.
+// The caller owns the window and the loop: pass every event to handleEvent(),
+// call draw() each frame, and stop once result() isn't OPEN.
+class Launcher {
+public:
+    // `art_folder` holds the launcher_*.png pictures; without a background we draw our own road.
+    Launcher(SDL_Window* window, SDL_Renderer* renderer, std::string settings_path, const std::string& art_folder);
+    ~Launcher();
+    Launcher(const Launcher&) = delete;
+    Launcher& operator=(const Launcher&) = delete;
+
+    void handleEvent(const SDL_Event& event);
+    void draw(float seconds);
+
+    // START_GAME from the beginning if the player turned the launcher off.
+    LauncherResult result() const { return m_result; }
+    const Settings& settings() const { return m_settings; }
+
+    // Shows a line of text under the menu, e.g. after coming back from the game.
+    void showMessage(const std::string& message) { m_message = message; }
+#if OR64_DEV_TOOLS
+    // OPEN_VIEWER from now on, or a message if there is no ROM.
+    void openViewer();
+#endif
+    // Goes back to the menu after START_GAME and OPEN_VIEWER.
+    void reopen() { m_result = LauncherResult::OPEN; }
+
+    // For the test.
+    int selectedRow() const { return m_selected; }
+    RomStatus romStatus() const { return m_rom_status; }
+    const std::string& message() const { return m_message; }
+    SettingsMenu& settingsMenu() { return m_settings_menu; }
+    static SDL_FRect rowRect(int row);  // in layout units
+
+private:
+    void select(int row);
+    void activate(int row);
+    void useRom(const std::string& path);
+    void openRomDialog();
+    int rowAt(float mouse_x, float mouse_y) const;
+    void handleMenuEvent(const SDL_Event& event);
+    std::string rowLabel(int row) const;
+    std::string rowHelp(int row) const;
+    SDL_Texture* loadPicture(const std::string& art_folder, const std::string& name);
+    void countFrame();
+    void drawBackground(float width, float scale, float seconds);
+    void drawTitle(float scale);
+    void drawMenu(float width, float scale);
+    void drawContents(float width, float scale, float seconds);
+
+    SDL_Window* m_window;
+    SDL_Renderer* m_renderer;
+    SDL_Texture* m_canvas = nullptr;
+    ScenePictures m_scene;
+    SDL_Texture* m_title = nullptr;  // instead of our lettering, or null
+    std::string m_settings_path;
+    Settings m_settings;
+    SettingsMenu m_settings_menu;
+    MenuInput m_input;
+    RomStatus m_rom_status = RomStatus::MISSING;
+    LauncherResult m_result = LauncherResult::OPEN;
+    int m_selected = 0;
+    std::string m_message;
+    int m_frame_rate = 0;
+    Uint64 m_frames = 0;  // counted since m_frames_since
+    Uint64 m_frames_since = 0;
+};

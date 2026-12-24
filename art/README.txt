@@ -1,0 +1,18 @@
+The launcher's pictures. Original work only: no logos or pictures from the game.
+
+launcher_background.png   3840x2160. The sky, sun, ground and road, without the
+                          yellow dashes. Cropped at the edges to fit other
+                          window shapes.
+launcher_rocks_1.png      Stand still on the horizon. Shadows point right; the
+launcher_rocks_2.png      launcher flips them for the left side of the sun.
+launcher_pole.png         Comes towards you along the right side of the road.
+
+Save over a picture, build (which copies this folder beside the program) and
+restart the launcher. To try one without building, put it in build/art.
+
+The yellow dashes are drawn by the launcher. Where everything stands is at the
+top of src/picture_scene.cpp, in the pixels of the 3840x2160 Photoshop file: if
+the road, the horizon or a picture's size changes, change the numbers there too.
+
+Without launcher_background.png the launcher draws its own road.
+Words are never part of a picture, so they can be translated.

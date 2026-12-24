@@ -1,0 +1,106 @@
+// Turns scenes and cameras into draw commands. Only for the renderer's own files.
+#pragma once
+
+#include <cstdint>
+#include <map>
+#include <span>
+#include <vector>
+
+#include "gpu_types.hpp"
+#include "pipelines.hpp"
+#include "renderer.hpp"
+#include "stores.hpp"
+#include "uploads.hpp"
+
+// The part of an image that a view covers, in pixels.
+struct PixelRect {
+    int left = 0, top = 0, right = 0, bottom = 0;
+    int width() const { return right - left; }
+    int height() const { return bottom - top; }
+};
+
+class SceneDrawer {
+public:
+    SceneDrawer(TextureStore& textures, ModelStore& models);
+
+    // Once a frame: puts everything in these scenes into the frame's memory. Views share it.
+    void placeScenes(std::span<const Scene* const> scenes, FrameMemory& memory);
+
+    // Commands of the same kind that follow each other.
+    struct Run {
+        PipelineKind kind;
+        std::uint32_t first = 0;
+        std::uint32_t count = 0;
+    };
+    struct ViewDraws {
+        VkDeviceAddress view = 0;
+        VkBuffer commands = VK_NULL_HANDLE;
+        std::uint64_t commands_offset = 0;
+        std::vector<Run> solid;
+        std::vector<Run> cut_out;      // their edges are mixed with what is behind, so after all that is solid
+        std::vector<Run> decals;       // the lowest layer first
+        std::vector<Run> see_through;  // the farthest first
+        std::uint64_t instances = 0;
+        std::uint64_t triangles = 0;
+    };
+    // What this view sees. `picture_height` is that of the picture the view is a part of.
+    ViewDraws prepareView(const View& view, const PixelRect& rect, const PixelRect& picture, const RenderSettings& settings,
+                          FrameMemory& memory);
+
+private:
+    // An instance, or a decal, with what is needed to choose what is drawn.
+    struct Placed {
+        double x, y, z;  // the middle of a sphere around it
+        float radius;
+        const RenderModel* model;  // null: not drawn
+        std::int32_t level;  // or Instance::BY_DISTANCE
+        std::int32_t decal_layer;
+        bool is_see_through;
+    };
+    struct PlacedScene {
+        std::uint32_t first_instance = 0, instance_count = 0;
+        std::uint32_t first_sprite = 0, sprite_count = 0;
+    };
+    struct Seen {
+        std::uint32_t instance;
+        const ModelLevel* level;
+    };
+    // Something that must be drawn after what lies behind it.
+    struct Sorted {
+        std::uint32_t item;            // instance or sprite
+        const ModelLevel* level;       // null: a sprite
+        std::uint32_t first_index = 0;  // from the level's
+        std::uint32_t index_count = 0;
+    };
+
+    void placeInstance(const Instance& instance, const Scene& scene, Placed& placed, GpuInstance& out);
+    void placeSprite(const Sprite& sprite, GpuSprite& out) const;
+    std::uint32_t placePoses(const Instance& instance, const RenderModel& model, const Scene& scene, Sphere& sphere);
+    void collectInstances(const PlacedScene& scene, const GpuView& view, const Vec3d& eye, float detail_distance);
+    void collectSprites(const PlacedScene& scene, const Scene& source, const GpuView& view, const Vec3d& eye);
+    // Adds the commands for things in the order of their keys, the lowest first.
+    void addSorted(std::vector<std::uint64_t>& keys, PipelineKind model_kind, std::vector<Run>& runs, ViewDraws& draws);
+
+    TextureStore& m_textures;
+    ModelStore& m_models;
+    ModelId m_decal_model;
+
+    // For one frame. Kept, so that they needn't be allocated anew.
+    std::map<const Scene*, PlacedScene> m_scenes;
+    std::vector<Placed> m_placed;
+    std::vector<GpuBone> m_bones;
+    VkDeviceAddress m_instances_address = 0;
+    VkDeviceAddress m_sprites_address = 0;
+    VkDeviceAddress m_bones_address = 0;
+
+    // For one view.
+    std::vector<Seen> m_seen;
+    std::vector<std::uint32_t> m_level_counts;        // by ModelLevel::number
+    std::vector<const ModelLevel*> m_levels_in_view;
+    std::vector<Sorted> m_sorted;                     // decals and see-through things
+    std::vector<std::uint64_t> m_decal_keys;          // the upper half sorts, the lower is the place in m_sorted
+    std::vector<std::uint64_t> m_see_through_keys;
+    std::vector<std::uint64_t> m_sort_space;
+    std::vector<VkDrawIndexedIndirectCommand> m_commands;
+    std::vector<std::uint32_t> m_drawn;               // for GpuView::drawn
+};

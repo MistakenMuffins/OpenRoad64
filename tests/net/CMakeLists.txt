@@ -1,0 +1,15 @@
+add_library(net_test_tools STATIC bad_network.cpp session.cpp test_scripts.cpp)
+target_link_libraries(net_test_tools PUBLIC net)
+if(MSVC)
+    target_compile_options(net_test_tools PRIVATE /W4 /utf-8)
+endif()
+
+add_port_test(race_test net_test_tools)
+add_port_test(join_test net_test_tools)
+add_port_test(hostile_test net_test_tools)
+target_link_libraries(hostile_test PRIVATE psapi)
+add_port_test(host_thread_test net_test_tools)
+
+# Sizes and times. Not a test: run it by hand.
+add_executable(net_speed net_speed.cpp)
+target_link_libraries(net_speed PRIVATE net_test_tools)

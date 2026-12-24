@@ -1,0 +1,2 @@
+# Keep every file as it is: some have CRLF line endings, and mods are compared byte by byte.
+* -text

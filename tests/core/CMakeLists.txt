@@ -1,0 +1,5 @@
+add_port_test(slot_list_test core)
+add_port_test(text_id_test core)
+add_port_test(json_test core)
+add_port_test(lang_test core)
+target_compile_definitions(lang_test PRIVATE PORT_FOLDER="${CMAKE_CURRENT_SOURCE_DIR}/../..")

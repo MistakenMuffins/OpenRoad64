@@ -1,0 +1,47 @@
+// The shaders with their settings, made when they are first needed. Only for the renderer's own files.
+#pragma once
+
+#include <map>
+
+#include "gpu.hpp"
+
+enum class PipelineKind {
+    SOLID,        // models
+    CUT_OUT,      // models with holes
+    DECAL,        // models on a surface
+    SEE_THROUGH,  // models that are mixed with what is behind
+    SPRITE,
+    BACKGROUND,
+    FINISH,       // brings the views to the window's size
+    OVERLAY,
+};
+
+// How the views are drawn. Reversed depth: 1 is near, 0 infinitely far.
+constexpr VkFormat VIEW_FORMAT = VK_FORMAT_R8G8B8A8_UNORM;
+constexpr VkFormat DEPTH_FORMAT = VK_FORMAT_D32_SFLOAT;
+
+class Pipelines {
+public:
+    Pipelines(Gpu& gpu, VkDescriptorSetLayout textures);
+    ~Pipelines();
+    Pipelines(const Pipelines&) = delete;
+    Pipelines& operator=(const Pipelines&) = delete;
+
+    // `format` and `samples` are those of the image that is drawn to.
+    VkPipeline get(PipelineKind kind, VkFormat format, VkSampleCountFlagBits samples);
+    // All of them have the same.
+    VkPipelineLayout layout() const { return m_layout; }
+
+private:
+    struct Key {
+        PipelineKind kind;
+        VkFormat format;
+        VkSampleCountFlagBits samples;
+        auto operator<=>(const Key&) const = default;
+    };
+    VkPipeline make(const Key& key);
+
+    Gpu& m_gpu;
+    VkPipelineLayout m_layout = VK_NULL_HANDLE;
+    std::map<Key, VkPipeline> m_pipelines;
+};

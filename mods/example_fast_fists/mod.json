@@ -1,0 +1,7 @@
+{
+    "id": "example_fast_fists",
+    "version": 1,
+    "name": "Example: Fast Fists",
+    "kind": "gameplay",
+    "needs": ["base"]
+}

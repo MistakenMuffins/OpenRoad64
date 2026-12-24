@@ -1,0 +1,41 @@
+# Builds the game's parts with their tests, without the launcher or SDL.
+cmake_minimum_required(VERSION 3.20)
+project(OpenRoad64Tests LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+option(OR64_CHECK_MEMORY "Stop at the first wrong memory access" OFF)
+if(OR64_CHECK_MEMORY)
+    # clang-cl leaves its checker's libraries to us.
+    get_filename_component(LLVM_ROOT ${CMAKE_CXX_COMPILER}/../.. ABSOLUTE)
+    file(GLOB CHECK_LIBRARY ${LLVM_ROOT}/lib/clang/*/lib/windows/clang_rt.asan_dynamic-x86_64.lib)
+    file(GLOB CHECK_THUNK ${LLVM_ROOT}/lib/clang/*/lib/windows/clang_rt.asan_dynamic_runtime_thunk-x86_64.lib)
+    file(GLOB CHECK_DLL ${LLVM_ROOT}/lib/clang/*/lib/windows/clang_rt.asan_dynamic-x86_64.dll)
+    add_compile_options(-fsanitize=address)
+    link_libraries(${CHECK_LIBRARY})
+    add_link_options("/wholearchive:${CHECK_THUNK}")
+    file(COPY ${CHECK_DLL} DESTINATION ${CMAKE_BINARY_DIR})
+    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+endif()
+
+# Adds a test program: add_port_test(name libraries... ) from <name>.cpp in the caller's folder.
+function(add_port_test name)
+    add_executable(${name} ${name}.cpp)
+    target_link_libraries(${name} PRIVATE ${ARGN})
+    if(MSVC)
+        target_compile_options(${name} PRIVATE /W4 /utf-8)
+    endif()
+    add_test(NAME ${name} COMMAND ${name})
+endfunction()
+
+enable_testing()
+foreach(part debug core assets render game mods net viewer together)
+    if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/../src/${part}/CMakeLists.txt)
+        add_subdirectory(../src/${part} ${part})
+    endif()
+    if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/${part}/CMakeLists.txt)
+        add_subdirectory(${part} ${part}_tests)
+    endif()
+endforeach()

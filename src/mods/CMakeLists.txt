@@ -1,0 +1,25 @@
+# Reads mods and runs their Lua scripts.
+set(LUA_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/lua)
+file(GLOB LUA_SOURCES ${LUA_DIR}/*.c)
+# Built as C++, so that an error in a script is a C++ exception. As C it jumps out of our functions
+# without cleaning up, which crashed the program.
+set_source_files_properties(${LUA_SOURCES} PROPERTIES LANGUAGE CXX)
+
+add_library(lua STATIC ${LUA_SOURCES})
+target_include_directories(lua SYSTEM PUBLIC ${LUA_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/sol2)
+target_compile_definitions(lua INTERFACE SOL_ALL_SAFETIES_ON=1 SOL_USING_CXX_LUA=1 SOL_PRINT_ERRORS=0)
+if(MSVC)
+    target_compile_options(lua PRIVATE /w /EHsc "/FI${CMAKE_CURRENT_SOURCE_DIR}/lua_config.hpp")
+else()
+    target_compile_options(lua PRIVATE -w -include ${CMAKE_CURRENT_SOURCE_DIR}/lua_config.hpp)
+endif()
+# Only these two have loops of their own that a script can make very long.
+set_source_files_properties(${LUA_DIR}/lstrlib.c ${LUA_DIR}/ltablib.c PROPERTIES COMPILE_DEFINITIONS OR64_COUNT_STEPS)
+
+add_library(mods STATIC lua_api.cpp lua_sandbox.cpp lua_scripts.cpp mod.cpp mod_lang.cpp sha256.cpp)
+target_link_libraries(mods PUBLIC core game debug_tools PRIVATE lua)
+# Lua's libraries count their steps with a function in lua_sandbox.cpp.
+target_link_libraries(lua PRIVATE mods)
+if(MSVC)
+    target_compile_options(mods PRIVATE /W4 /utf-8 /bigobj)
+endif()

@@ -1,0 +1,442 @@
+// Every function that scripts have, used right and wrong; broken mods; the console; the example mod;
+// and what a step costs.
+#include "script_helper.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <fstream>
+#include <iterator>
+#include <set>
+#include <thread>
+
+#include "mods/mod_lang.hpp"
+
+namespace {
+
+SharedValue sharedValue(const TestRace& race, const char* name) {
+    const auto found = race.world.shared_values.find(*TextId::parse(name));
+    return found != race.world.shared_values.end() ? found->second : SharedValue("(nothing)");
+}
+
+void testRace() {
+    std::puts("race:");
+    expectInRace("local r = race.addRider({ name = 'Bo', bike = 'base:starter', control = RiderControl.PLAYER })"
+                 "assert(r.name() == 'Bo' and r.bike() == 'base:starter' and #race.riders() == 3 and race.riders()[3] == r)", "");
+    expectInRace("assert(race.addRider({ name = 'Bo' }).bike() == 'base:starter')", "");
+    expectInRace("for i = 1, 500 do race.addRider({ name = 'Rider ' .. i }) end assert(#race.riders() == 502)", "");
+    expectInRace("assert(race.track() == 'base:track_1' and race.isRunning() == true and race.step() == 0)", "");
+    expectInRace("race.addRider()", "race.addRider takes 1 value, got 0");
+    expectInRace("race.addRider('Bo')", "race.addRider needs its options as { name = value }, got 'Bo'");
+    expectInRace("race.addRider({})", "race.addRider: name needs a text, got nil");
+    expectInRace("race.addRider({ nmae = 'Bo' })", "race.addRider has no option 'nmae'");
+    expectInRace("race.addRider({ 'Bo' })", "race.addRider has no option 'number 1'");
+    expectInRace("race.addRider({ name = 'Bo', bike = 'base:startre' })", "there is no bike 'base:startre'");
+    expectInRace("race.addRider({ name = 'Bo', bike = 'starter' })", "a bike's ID such as 'my_mod:name', got 'starter'");
+    expectInRace("race.addRider({ name = 'Bo', control = Weather.RAIN })", "race.addRider: control needs a RiderControl, got 'Weather.RAIN'");
+    expectInRace("race.addRider({ name = 'a\\nb' })", "one line");
+    expectInRace("race.addRider({ name = ('x'):rep(65) })", "1 to 64 bytes");
+    expectInRace("race.addRidder({ name = 'Bo' })", "race has no 'addRidder'");
+    expectInRace("race.change('base:track_9')", "there is no track 'base:track_9'");
+    expectInRace("race.change(7)", "race.change needs a track's ID, got number 7");
+    expectInRace("race.exit(1)", "race.exit takes 0 values, got 1");
+    expectInRace("race:exit()", "");  // the colon works too
+
+    TestRace race("events.onStep(function() race.change('base:track_7') end)");
+    race.scripts->onStep(race.world);
+    expect(race.world.request && race.world.request->change_to == TextId::parse("base:track_7") && race.world.track.text() == "base:track_1",
+           "race.change waits for the end of the step");
+    expect(applyRaceRequest(race.world) && race.world.track.text() == "base:track_7", "then the race changes");
+    TestRace leaving("events.onStep(function() race.exit() end)");
+    leaving.scripts->onStep(leaving.world);
+    expect(applyRaceRequest(leaving.world) && !leaving.world.is_running, "race.exit");
+}
+
+void testRider() {
+    std::puts("riders:");
+    TestRace race("events.onHit(function(attacker, victim)\n"
+                  "  assert(attacker.name() == 'Axle' and victim.name() == 'Crank')\n"
+                  "  victim.addDamage(20) victim:addDamage(20) attacker.addScore(50) attacker.addScore(-20)\n"
+                  "  assert(victim.health() == 60 and victim:health() == 60 and attacker.score() == 30 and attacker.place() == nil)\n"
+                  "  assert(victim.isInRace() and attacker ~= victim and tostring(victim) == 'rider Crank')\n"
+                  "end)\n"
+                  "events.onFinish(function(rider) shared.place = rider.place() end)");
+    race.scripts->onHit(race.world, race.axle, race.crank);
+    expect(race.health(race.crank) == 60 && race.world.riders.find(race.axle)->score == 30 && g_log.empty(), "addDamage, health, addScore, score");
+    race.world.riders.find(race.axle)->place = 2;
+    race.scripts->onFinish(race.world, race.axle);
+    expect(sharedValue(race, "test_mod:place") == SharedValue(2.0), "place, and onFinish");
+
+    const std::string rider = "local r = race.riders()[1] ";
+    expectInRace(rider + "r.setHealth(30) assert(r.health() == 30) r.setHealth(1000) assert(r.health() == 100)", "");
+    expectInRace(rider + "r.addDamage(1e300)", "rider.addDamage needs a number, got number 1e+300");
+    expectInRace(rider + "r.addDamage(0/0)", "rider.addDamage needs a number");
+    expectInRace(rider + "r.addDamage('lots')", "rider.addDamage needs a number, got 'lots'");
+    expectInRace(rider + "r.addDamage()", "rider.addDamage takes 1 value, got 0");
+    expectInRace(rider + "r:addDamage()", "rider.addDamage takes 1 value, got 0");
+    expectInRace(rider + "r.addDamgae(5)", "a rider has no 'addDamgae'");
+    expectInRace(rider + "r.addScore(-5) assert(r.score() == 0) r.addScore(1e12) assert(r.score() == 4294967295)", "");
+
+    TestRace left("events.onRaceStart(function() kept = race.riders()[2] end)\n"
+                  "events.onStep(function() shared.in_race = kept.isInRace() shared.text = tostring(kept) kept.addDamage(1) end)");
+    left.world.riders.remove(left.crank);
+    left.scripts->onStep(left.world);
+    expect(sharedValue(left, "test_mod:in_race") == SharedValue(false), "isInRace after leaving");
+    expect(sharedValue(left, "test_mod:text") == SharedValue("a rider who left"), "tostring after leaving");
+    expect(countLogged("rider.addDamage: this rider is no longer in the race") == 1, "a rider who left gives a clear error");
+    TestRace nobody("events.onHit(function(attacker, victim) assert(attacker == nil and victim) end)");
+    nobody.scripts->onHit(nobody.world, {}, nobody.crank);
+    expect(g_log.empty(), "a hit by nobody");
+}
+
+void testSky() {
+    std::puts("sky and enums:");
+    expectInRace("sky.changeSun({ height = 10 }) assert(sky.sunHeight() == 10)", "");
+    expectInRace("for _, w in ipairs({ Weather.CLEAR, Weather.RAIN, Weather.SNOW }) do sky.setWeather(w) assert(sky.weather() == w) end", "");
+    expectInRace("sky.changeSun({ hight = 10 })", "sky.changeSun has no option 'hight'");
+    expectInRace("sky.changeSun({})", "sky.changeSun: height needs a number of degrees, got nil");
+    expectInRace("sky.changeSun({ height = 91 })", "from -90 to 90");
+    expectInRace("sky.changeSun(10)", "got number 10");
+    expectInRace("sky.setWeather(Weather.RIAN)", "Weather has no 'RIAN'");
+    expectInRace("sky.setWeather(RiderControl.PLAYER)", "sky.setWeather needs a Weather, got 'RiderControl.PLAYER'");
+    expectInRace("sky.setWeather(1)", "sky.setWeather needs a Weather, got number 1");
+    expectInRace("sky.setWeather()", "sky.setWeather takes 1 value, got 0");
+    expectInRace("sky.setWaether(Weather.RAIN)", "sky has no 'setWaether'");
+    TestRace race("events.onRaceStart(function() sky.setWeather(Weather.SNOW) sky.changeSun({ height = -5 }) end)");
+    expect(race.world.sky == Sky{Weather::SNOW, -5}, "the World has it");
+}
+
+void testContent() {
+    std::puts("content:");
+    TestRace race("content.addBike('test_mod:chopper', { name_key = 'test.chopper', top_speed = 80, acceleration = 20.5 })\n"
+                  "content.addTrack('test_mod:loop', { name_key = 'test.loop', length = 999 })\n"
+                  "content.changeBike('base:starter', { top_speed = content.bike('base:starter').top_speed * 2 })\n"
+                  "content.changeTrack('base:track_1', { length = 1234, name_key = 'new' })\n"
+                  "assert(content.track('base:track_1').length == 1234 and #content.bikes() == 2 and content.tracks()[3] == 'test_mod:loop')");
+    const BikeKind* const chopper = race.world.content.bikes.find(*TextId::parse("test_mod:chopper"));
+    const BikeKind* const starter = race.world.content.bikes.find(*TextId::parse("base:starter"));
+    expectText(race.error, "", "loads");
+    expect(chopper != nullptr && chopper->name_key == "test.chopper" && chopper->top_speed == 80 && chopper->acceleration == 20.5f, "addBike");
+    expect(starter != nullptr && starter->top_speed == 120 && starter->acceleration == 12 && starter->name_key == "bike", "changeBike changes only what it is given");
+    expect(race.world.content.tracks.find(*TextId::parse("test_mod:loop")) != nullptr, "addTrack");
+    expectWhileLoading("content.addBike('other:x', { name_key = 'x' })", "must begin with this mod's own, 'test_mod:'");
+    expectWhileLoading("content.addBike('x', { name_key = 'x' })", "content.addBike needs an ID such as 'my_mod:name', got 'x'");
+    expectWhileLoading("content.addBike('test_mod:X', { name_key = 'x' })", "got 'test_mod:X'");
+    expectWhileLoading("content.addBike('test_mod:x', {})", "content.addBike: name_key needs a text, got nil");
+    expectWhileLoading("content.addBike('test_mod:x', { name_key = 'x', topspeed = 5 })", "has no option 'topspeed'");
+    expectWhileLoading("content.addBike('test_mod:x', { name_key = 'x', top_speed = 0 })", "top_speed must be more than 0");
+    expectWhileLoading("content.addTrack('test_mod:x', { name_key = 'x', length = 'long' })", "length needs a number, got 'long'");
+    expectWhileLoading("for i = 1, 2 do content.addBike('test_mod:x', { name_key = 'x' }) end", "'test_mod:x' is there already");
+    expectWhileLoading("content.changeBike('other:x', { top_speed = 5 })", "there is no 'other:x'");
+    expectWhileLoading("content.bike('base:x')", "there is no 'base:x'");
+    expectWhileLoading("for i = 1, 5000 do content.addBike('test_mod:b' .. i, { name_key = 'x' }) end assert(#content.bikes() == 5001)", "");
+}
+
+void testMoments() {
+    std::puts("Each at its time:");
+    expectInRace("content.addBike('test_mod:x', { name_key = 'x' })", "only works while the mod loads");
+    expectInRace("content.changeTrack('base:track_1', { length = 5 })", "only works while the mod loads");
+    expectInRace("events.onStep(function() end)", "only works while the mod loads");
+    for (const char* call : {"race.addRider({ name = 'x' })", "race.riders()", "race.track()", "race.step()", "race.change('base:track_1')",
+                             "race.exit()", "sky.changeSun({ height = 1 })", "sky.weather()", "random.int(5)", "random.float(5)",
+                             "shared.x = 1", "local x = shared.x"}) {
+        expectWhileLoading(call, "only works during a race");
+    }
+    expectWhileLoading("assert(race.isRunning() == false)", "");
+    Mod visual = makeMod("looks", "events.onStep(function() local r = race.riders()[1].name() sky.setWeather(Weather.RAIN) end)");
+    visual.info.kind = ModKind::VISUAL;
+    TestRace race(std::vector<Mod>{visual});
+    race.scripts->onStep(race.world);
+    expect(countLogged("sky.setWeather changes the race, and looks is a visual mod") == 1 && race.world.sky.weather == Weather::CLEAR,
+           "a visual mod can look but not change");
+    visual.files["main.lua"] = "content.addBike('looks:x', { name_key = 'x' })";
+    expectText(TestRace(std::vector<Mod>{visual}).error, "looks is a visual mod", "nor add bikes");
+}
+
+void testShared() {
+    std::puts("shared:");
+    TestRace race({makeMod("one", "events.onRaceStart(function() shared.a = 2 shared.b = 'text' shared.c = true shared.d = 5 shared.d = nil end)"),
+                   makeMod("two", "events.onRaceStart(function() assert(shared.a == nil and shared['one:a'] == 2 and shared['one:b'] == 'text' and shared['one:c'] == true)\n"
+                                  "shared.a = shared['one:a'] + 1 shared['two:e'] = Weather.RAIN end)")});
+    expectText(g_log.empty() ? "" : g_log[0], "", "reading each other's");
+    expect(sharedValue(race, "one:a") == SharedValue(2.0) && sharedValue(race, "one:b") == SharedValue("text") &&
+               sharedValue(race, "one:c") == SharedValue(true) && sharedValue(race, "two:a") == SharedValue(3.0) &&
+               sharedValue(race, "two:e") == SharedValue("Weather.RAIN") && race.world.shared_values.size() == 5, "stored as mod:name, nil removes");
+    expectInRace("shared['base:x'] = 1", "belongs to another mod");
+    expectInRace("shared.Laps = 1", "shared needs a name of small letters");
+    expectInRace("shared[1] = 1", "shared needs a name, got number 1");
+    expectInRace("shared.x = {}", "shared.x can be true, false, a number, a text or nil, got table");
+    expectInRace("shared.x = 1/0", "shared.x can be");
+    expectInRace("shared.x = ('x'):rep(16385)", "16384 bytes");
+    expectInRace("shared.x = '\\0'", "plain text");
+}
+
+void testRest() {
+    std::puts("random, log, langText, require:");
+    TestRace race("events.onStep(function() for i = 1, 1000 do local n = random.int(6) assert(n >= 1 and n <= 6 and math.type(n) == 'integer') seen = seen or {} seen[n] = true\n"
+                  "local f = random.float(2.5) assert(f >= 0 and f <= 2.5) end assert(#seen == 6) end)");
+    const std::uint32_t seed = race.world.random.seed;
+    race.scripts->onStep(race.world);
+    expect(g_log.empty() && race.world.random.seed != seed, "random.int and random.float come from the World");
+    expectInRace("assert(random.int(1) == 1)", "");
+    expectInRace("random.int(0)", "random.int needs a whole number from 1");
+    expectInRace("random.int(2.5)", "random.int needs a whole number from 1");
+    expectInRace("random.int()", "random.int takes 1 value, got 0");
+    expectInRace("random.float('x')", "random.float needs the largest number, got 'x'");
+
+    TestRace logging("log('laps', 3, nil, true, {}, Weather.RAIN)");
+    expect(countLogged("test_mod: laps 3 nil true table Weather.RAIN") == 1, "log");
+    TestRace long_line("log(('x'):rep(100000))");
+    expect(g_log.size() == 1 && g_log[0].size() < 5000, "a long line is cut");
+
+    std::vector<std::string> problems;
+    addModLanguages({makeMod("words", "", {{"lang/en.json", "{ \"words.place\": \"Place {place} of {count}\" }"}})}, problems);
+    expectWhileLoading("assert(langText('words.place', { place = 3, count = 14 }) == 'Place 3 of 14')", "");
+    expectWhileLoading("assert(langText('words.unknown') == 'words.unknown')", "");
+    expectWhileLoading("langText()", "langText takes a key");
+    expectWhileLoading("langText(5)", "langText needs a key, got number 5");
+    expectWhileLoading("langText('words.place', 5)", "got number 5");
+    expectWhileLoading("langText('x', { a=1, b=1, c=1, d=1, e=1, f=1, g=1, h=1, i=1 })", "at most 8");
+    std::thread([] { expectInRace("langText('words.place')", "every player has their own language"); }).join();
+
+    TestRace files({makeMod("parts", "local a = require('ai/chase') assert(a.speed == 5 and require('ai/chase') == a and require('plain') == true and from_plain == 1)",
+                            {{"ai/chase.lua", "return { speed = 5 }"}, {"plain.lua", "\xEF\xBB\xBF" "from_plain = (from_plain or 0) + 1"}})});
+    expectText(files.error, "", "require");
+    TestRace loop({makeMod("parts", "require('a')", {{"a.lua", "require('b')"}, {"b.lua", "require('a')"}})});
+    expectText(loop.error, "parts/b.lua:1: require: 'a' needs itself", "files in a circle");
+    TestRace wrong({makeMod("parts", "require('a')", {{"a.lua", "\n\nx = = 1"}})});
+    expectText(wrong.error, "parts/a.lua:3: unexpected symbol", "a mistake in a second file");
+    TestRace again({makeMod("parts", "local _, first = pcall(require, 'a') local _, second = pcall(require, 'a') assert(first == second and first:find('oops'))",
+                            {{"a.lua", "oops()"}})});
+    expectText(again.error, "", "the same error the second time");
+    expectWhileLoading("require('nothing')", "test_mod has no file 'nothing.lua'");
+}
+
+void testBroken() {
+    std::puts("Broken mods:");
+    expectWhileLoading("\n\nlocal x = = 5", "test_mod/main.lua:3: unexpected symbol");
+    expectWhileLoading("\nlocal bike\nbike.speed = 5", "test_mod/main.lua:3: attempt to index a nil value (local 'bike')");
+    expectWhileLoading("\nrace.addRider({ name = 'x' })", "test_mod/main.lua:2: race.addRider only works");
+    expectWhileLoading("content.addBiek()", "test_mod/main.lua:1: content has no 'addBiek'");
+    expectWhileLoading("addBike()", "global 'addBike'");
+    expectWhileLoading("error({})", "test_mod/main.lua:1: error() with a table");
+    expectWhileLoading("while true do end", "test_mod/main.lua:1: ran too long");
+    expectWhileLoading("local t = {} for i = 1, 1e9 do t[i] = ('x'):rep(10000) .. i end", "test_mod/main.lua:1: not enough memory");
+    expectWhileLoading("events.onHit()", "events.onHit takes 1 value, got 0");
+    expectWhileLoading("events.onHit(5)", "events.onHit needs a function, got number 5");
+    expectWhileLoading("events.onHitt(print)", "events has no 'onHitt'");
+
+    World world;
+    const std::unique_ptr<RaceScripts> scripts = makeLuaScripts();
+    std::string error;
+    expect(!scripts->load({makeMod("good", "content.addBike('good:x', { name_key = 'x' })"), makeMod("bad", "oops()")}, world, error) &&
+               contains(error, "bad/main.lua:1:") && world.content.bikes.size() == 0, "a broken mod: nothing of any stays");
+    scripts->onStep(world);
+    expect(scripts->load({makeMod("good", "content.addBike('good:x', { name_key = 'x' })")}, world, error) && world.content.bikes.size() == 1,
+           "the same scripts can load again");
+
+    TestRace race({makeMod("a_bad", "local function inner() local x = nil; x.y = 1 end\nevents.onStep(function() inner() end)"),
+                   makeMod("b_good", "events.onStep(function() shared.steps = (shared.steps or 0) + 1 end)")});
+    for (int i = 0; i < 1000; i++) {
+        race.scripts->onStep(race.world);
+    }
+    expect(sharedValue(race, "b_good:steps") == SharedValue(1000.0), "an error in one mod doesn't stop the next");
+    expect(g_log.size() == 10 && countLogged("(failed here 512 times)") == 1, "1000 errors are 10 lines in the log");
+    expect(contains(g_log[0], "a_bad/main.lua:1: attempt to index a nil value (local 'x')") && contains(g_log[0], "stack traceback") &&
+               contains(g_log[0], "a_bad/main.lua:2: in function"), "with the calls that led to it");
+    std::printf("      in the log:\n%s\n", g_log[0].c_str());
+}
+
+#if OR64_DEV_TOOLS
+void testConsole() {
+    std::puts("The console:");
+    TestRace race("counter = 5 events.onStep(function() shared.laps = 1 end)");
+    const auto type = [&race](const std::string& line, const std::string& wanted) {
+        expectText(runScriptLine(*race.scripts, race.world, line), wanted, ("> " + line).c_str());
+    };
+    type("race.track()", "base:track_1");
+    type("axle = race.riders()[1]", "");
+    type("axle.addDamage(30)", "");
+    type("axle.health()", "70");
+    type("axle.setHealth(80) return axle.health()", "80");
+    type("race.riders()", "{ rider Axle, rider Crank }");
+    type("content.bike('base:starter')", "top_speed = 60.0");
+    type("race.addRider({ name = 'Typed' })", "rider Typed");
+    type("race.addRider(", "console:1:");
+    type("race.addRidder()", "console:1: race has no 'addRidder'");
+    type("sky.setWeather(Weather.SNOW)", "");
+    type("sky.weather()", "Weather.SNOW");
+    type("counter", "nil");  // a mod's own globals aren't the console's
+    type("shared['test_mod:laps'] = 7", "");
+    type("shared['test_mod:laps']", "7");
+    type("shared.laps = 7", "a name such as 'my_mod:laps'");
+    type("content.addBike('console:x', { name_key = 'x' })", "only works while the mod loads");
+    type("while true do end", "ran too long");
+    type("while true do end", "ran too long");
+    type("while true do end", "ran too long");
+    type("1 + 1, 'two'", "2  two");
+    type("setmetatable({}, { __tostring = function() error('no') end })", "no");
+    type("setmetatable({}, { __tostring = function() while true do end end })", "ran too long");
+    type("events.onStep(function() shared['test_mod:typed'] = true end)", "");
+    race.scripts->onStep(race.world);
+    expect(sharedValue(race, "test_mod:typed") == SharedValue(true), "an event added by hand");
+    type("race.change('base:track_7')", "");
+    expect(applyRaceRequest(race.world), "the race changes after the line");
+    type("race.track()", "base:track_7");
+    type("axle.health()", "no longer in the race");
+    type("race.exit()", "");
+    expect(applyRaceRequest(race.world), "and ends");
+    type("race.isRunning()", "false");
+    World world;
+    expectText(runScriptLine(*makeLuaScripts(), world, "1"), "no mods are loaded", "a line before anything is loaded");
+}
+
+// Every function in the guide's table is there, and the other way round.
+void testGuide() {
+    std::ifstream file(OR64_MODDING_GUIDE);
+    const std::string guide(std::istreambuf_iterator<char>(file), {});
+    TestRace race("");
+    std::set<std::string> listed;
+    for (std::size_t at = guide.find("\n| `", guide.find("## Every function")); at != std::string::npos; at = guide.find("\n| `", at + 1)) {
+        std::string name = guide.substr(at + 4, guide.find_first_of("(` =", at + 4) - at - 4);
+        listed.insert(name);
+        const std::string code = name.starts_with("rider.") ? "race.riders()[1]" + name.substr(5) : name;
+        if (name.starts_with("shared.")) {
+            continue;
+        }
+        const std::string type = runScriptLine(*race.scripts, race.world, "type(" + code + ")");
+        if (type != "function") {
+            expectText(type, "function", name.c_str());
+        }
+    }
+    std::printf("      %d names in the guide's table\n", static_cast<int>(listed.size()));
+    std::ifstream source(OR64_MODS_DIR "/../src/mods/lua_api.cpp");
+    const std::string code(std::istreambuf_iterator<char>(source), {});
+    for (const char* list : {"GAME_FUNCTIONS[] = {", "RIDER_FUNCTIONS[] = {"}) {
+        const bool is_rider = list[0] == 'R';
+        const std::size_t end = code.find("\n};", code.find(list));
+        for (std::size_t at = code.find("{\"", code.find(list)); at < end; at = code.find("{\"", at + 1)) {
+            std::string name = code.substr(at + 2, code.find('"', at + 2) - at - 2);
+            if (!is_rider) {
+                const std::size_t second = code.find('"', at + name.size() + 3) + 1;
+                name += (name.empty() ? "" : ".") + code.substr(second, code.find('"', second) - second);
+            } else {
+                name = "rider." + name;
+            }
+            if (!listed.contains(name)) {
+                expect(false, ("missing in the guide: " + name).c_str());
+            }
+        }
+    }
+    expect(listed.size() > 30, "docs/modding.md lists every function");
+
+    // The guide's own script, as it is printed there.
+    const std::size_t start = guide.find("    content.addBike(");
+    TestRace printed({makeMod("my_mod", guide.substr(start, guide.find("`main.lua` itself") - start))});
+    printed.scripts->onHit(printed.world, printed.axle, printed.crank);
+    expectText(printed.error, "", "the guide's script loads");
+    expect(printed.world.riders.size() == 3 && printed.health(printed.crank) == 95 && printed.world.sky.weather == Weather::RAIN &&
+               countLogged("Axle hit Crank") == 1, "and does what it says");
+}
+#endif
+
+void testSameTwice() {
+    std::puts("The same start gives the same race:");
+    const std::string script = "local names = {} for i = 1, 50 do names['key' .. i] = i end\n"
+                               "events.onStep(function()\n"
+                               "  local riders = race.riders()\n"
+                               "  if #riders < 60 then race.addRider({ name = 'R' .. random.int(1000) }) end\n"
+                               "  for name, i in pairs(names) do riders[random.int(#riders)].addDamage(random.float(i / 100)) end\n"
+                               "  table.sort(riders, function(a, b) return a.health() < b.health() end)\n"
+                               "  riders[1].setHealth(100) shared.lowest = riders[2].name()\n"
+                               "end)";
+    const auto run = [&script] {
+        TestRace race(script);
+        for (int i = 0; i < 500; i++) {
+            race.scripts->onStep(race.world);
+        }
+        std::string result = std::to_string(race.world.random.seed) + std::get<std::string>(sharedValue(race, "test_mod:lowest"));
+        for (const auto [id, rider] : race.world.riders) {
+            result += rider.name + std::to_string(rider.health);
+        }
+        return result;
+    };
+    const std::string first = run();
+    expect(first == run() && first == run() && g_log.empty(), "500 steps, three times");
+}
+
+void testExample() {
+    std::puts("The example mod:");
+    std::vector<std::string> problems;
+    const std::vector<Mod> mods = orderMods(readMods(OR64_MODS_DIR, problems), problems);
+    World world;
+    const std::unique_ptr<RaceScripts> scripts = makeLuaScripts();
+    std::string error;
+    forgetLog();
+    expect(scripts->load(mods, world, error) && error.empty(), "loads with the base mod");
+    expect(startRace(world, *TextId::parse("base:track_1")), "a race on base:track_1");
+    const RiderId axle = addRider(world, "Axle", *TextId::parse("base:starter"), RiderControl::PLAYER);
+    scripts->onRaceStart(world);
+    expect(world.riders.size() == 2, "it adds its rider");
+    const RiderId knuckles = world.riders.idAt(1);
+    expect(world.riders.find(knuckles)->bike.text() == "example_fast_fists:brawler", "on its bike");
+    for (int i = 0; i < 3; i++) {
+        scripts->onHit(world, knuckles, axle);
+    }
+    expect(world.riders.find(axle)->health == 94 && world.riders.find(knuckles)->score == 30, "every hit is harder: 0 + 2 + 4");
+    expect(world.shared_values[*TextId::parse("example_fast_fists:most_hits")] == SharedValue(3.0), "and shares the most hits");
+    expect(countLogged("Knuckles leads with 3 hits") == 1 && g_log.size() == 3, "and logs it");
+}
+
+void measure() {
+    std::puts("What a step costs, with 10 mods and 200 riders:");
+    const auto time = [](const char* what, const std::string& script) {
+        std::vector<Mod> mods;
+        for (int i = 0; i < 10; i++) {
+            mods.push_back(makeMod("mod_" + std::to_string(i), script));
+        }
+        TestRace race(mods);
+        while (race.world.riders.size() < 200) {
+            addRider(race.world, "Rider", *TextId::parse("base:starter"), RiderControl::COMPUTER);
+        }
+        constexpr int STEPS = 600;
+        double slowest = 0;
+        double all = 0;
+        for (int i = 0; i < STEPS; i++) {
+            const auto start = std::chrono::steady_clock::now();
+            race.scripts->onStep(race.world);
+            const double step = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start).count();
+            all += step;
+            slowest = i > 0 ? std::max(slowest, step) : 0;
+        }
+        std::printf("      %-46s %7.1f us, slowest %7.1f us\n", what, all / STEPS, slowest);
+        if (!g_log.empty()) {
+            expect(false, g_log[0].c_str());
+        }
+    };
+    time("an empty onStep", "events.onStep(function() end)");
+    time("one shared value", "events.onStep(function() shared.steps = race.step() end)");
+    time("each looks at every rider's health", "events.onStep(function() for _, r in ipairs(race.riders()) do local h = r.health() end end)");
+    time("each looks at and hurts every rider", "events.onStep(function() for _, r in ipairs(race.riders()) do if r.health() > 0 then r.addDamage(0.001) end end end)");
+}
+
+}  // namespace
+
+int main() {
+    startTest();
+    testRace();
+    testRider();
+    testSky();
+    testContent();
+    testMoments();
+    testShared();
+    testRest();
+    testBroken();
+#if OR64_DEV_TOOLS
+    testConsole();
+    testGuide();
+#endif
+    testSameTwice();
+    testExample();
+    measure();
+    return finishTest("script_test");
+}
