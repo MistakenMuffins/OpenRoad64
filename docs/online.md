@@ -20,7 +20,7 @@ exact: every contact, jump and crash is worked out with the full physics.
 ## What the host decides
 
 The track, the mode and laps, the level, steps a second (17 to 60), handling, N64 jumps, how held
-wheelies end, the original's bugs, catching up, the random numbers' seed, the mods, and when the race
+wheelies end, the original's bugs, catching up, the computer's riders and how good they are, the random numbers' seed, the mods, and when the race
 starts, starts again and ends. All this goes to the clients with the race (`RaceSetup`, `RaceRules`).
 Bikes and tracks come from each player's own ROM and mods; a checksum shows whether they are the same, and
 who has others is refused.
@@ -34,6 +34,9 @@ they write. The host checks every packet: a client can send nonsense, but it can
 does what he did last. `HostThread` keeps it going on a thread of its own, whatever the windows are
 doing. The players at the host's PC connect to it like all others, only inside the program, so there is
 one path for everybody.
+
+The host brings the computer's riders (`addComputerRiders`); what they do isn't sent, as each PC works it out alike. The
+computer also rides for a player who isn't heard of any more, until they are back.
 
 Steps go out in packets that may get lost: each step at least three times, and later again until the
 client has it. Whoever lacks too much, or has just joined, gets the whole `World`. Once a second a
