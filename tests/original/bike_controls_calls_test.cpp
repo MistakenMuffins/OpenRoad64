@@ -160,6 +160,8 @@ bool testByHand() {
 
 }  // namespace
 
+constexpr const char* TAUNT_TIME = " cpu taunt_time";  // RR_grudgeAttack puts it off, which comes with the attacks
+
 int main() {
     const bool are_filters_right = testByHand();
     // Varied without RR_bikeApplyControls around it.
@@ -177,7 +179,7 @@ int main() {
         {.function = "RR_racerPlayerControls", .ours = playerControls, .variations = 40, .vary = varyPlayer},
         filter("RR_racerControlsAtStart", RR_racerControlsAtStart),
         filter("RR_racerControlsRelease", RR_racerControlsRelease),
-        {.function = "RR_bikeApplyControls", .ours = applyBikeControls, .variations = 5, .vary = varyApplied, .draws_later = "RR_sfxAttackSwing"},
+        {.function = "RR_bikeApplyControls", .ours = applyBikeControls, .variations = 5, .vary = varyApplied, .draws_later = "RR_sfxAttackSwing", .changed_later = TAUNT_TIME},
     });
     return are_filters_right && parts == 0 && whole == 0 ? 0 : 1;
 }

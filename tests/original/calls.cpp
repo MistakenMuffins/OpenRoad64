@@ -257,6 +257,7 @@ struct Tally {
     long long different = 0;
     long long switched = 0;    // differ as they should without the bug
     long long drew_later = 0;  // got to CallCheck::draws_later
+    long long changed_later = 0;  // CallCheck::changed_later was another one
     long long impossible = 0;  // variations that would have stopped the console
     std::map<std::string, long long> skipped;
     std::vector<std::string> shown;
@@ -360,6 +361,10 @@ private:
         if (wanted.draws_later != nullptr && m_has_drawn_later) {
             tally.drew_later++;
             std::erase_if(differences, [](const Difference& difference) { return difference.member.starts_with("the random seed"); });
+        }
+        if (wanted.changed_later != nullptr) {
+            const std::size_t left_out = std::erase_if(differences, [&](const Difference& difference) { return difference.member.ends_with(wanted.changed_later); });
+            tally.changed_later += left_out > 0 ? 1 : 0;
         }
         const std::size_t expected = std::erase_if(differences, [&](const Difference& difference) {
             return std::ranges::any_of(wanted.may_differ, [&](const std::string& text) { return difference.member.find(text) != std::string::npos; });
@@ -465,6 +470,7 @@ int runCallTest(const char* name, const std::vector<CallCheck>& checks, std::spa
                     total[j].switched += tally.switched;
                     total[j].impossible += tally.impossible;
                     total[j].drew_later += tally.drew_later;
+                    total[j].changed_later += tally.changed_later;
                     for (const auto& [why, count] : tally.skipped) {
                         total[j].skipped[why] += count;
                     }
@@ -496,6 +502,9 @@ int runCallTest(const char* name, const std::vector<CallCheck>& checks, std::spa
         }
         if (checks[i].draws_later != nullptr) {
             std::printf(" (random seed not compared after %lld that got to %s)", tally.drew_later, checks[i].draws_later);
+        }
+        if (checks[i].changed_later != nullptr) {
+            std::printf(" (%lld where only the original changed%s)", tally.changed_later, checks[i].changed_later);
         }
         for (const auto& [why, count] : tally.skipped) {
             std::printf(" (%lld skipped: %s)", count, why.c_str());

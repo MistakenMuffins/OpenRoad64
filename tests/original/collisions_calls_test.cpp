@@ -59,6 +59,8 @@ void skipStrike(Call& call, Rider& a, Rider& b) {
 }  // namespace
 
 // Variations are only tried for the outermost function, so those that call each other take turns.
+constexpr const char* TAUNT_TIME = " cpu taunt_time";  // RR_grudgeBump puts it off, which comes with the attacks
+
 int main() {
     int result = runCallTest("collisions_calls_test: hits", {
         {.function = "RR_racersDraft", .ours = [](Call& call) { RR_racersDraft(call.racer(0), call.racer(1), call.vec3(2), call.real(3)); }, .variations = 2,
@@ -75,7 +77,8 @@ int main() {
     result |= runCallTest("collisions_calls_test: pairs", {
         {.function = "RR_collideBikeBike", .ours = [](Call& call) { RR_collideBikeBike(call.ride(), riderOfBike(call, 0), riderOfBike(call, 1)); }, .variations = 10,
          .vary = [](Call& call, Random& random) { meet(call, random, riderOfBike(call, 0), riderOfBike(call, 1)); },
-         .only_every = 97},
+         .only_every = 97,
+         .changed_later = TAUNT_TIME},
         {.function = "RR_collideBikeRider",
          .ours = [](Call& call) {
              Rider& biker = riderOfBike(call, 0);
@@ -118,7 +121,8 @@ int main() {
              RR_collideMovingAll(call.ride());
          },
          .variations = 4,
-         .vary = crowd},
+         .vary = crowd,
+         .changed_later = TAUNT_TIME},
     });
     result |= runCallTest("collisions_calls_test: a step", {
         {.function = "RR_collideAll",
@@ -127,7 +131,8 @@ int main() {
              RR_collideAll(call.ride());
          },
          .variations = 4,
-         .vary = crowd},
+         .vary = crowd,
+         .changed_later = TAUNT_TIME},
     });
     return result;
 }
