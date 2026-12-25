@@ -8,6 +8,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <vector>
 
 #include "net/bytes.hpp"
 
@@ -20,6 +21,8 @@ struct Address {
 // "192.168.1.5" or "192.168.1.5:7777".
 std::optional<Address> parseAddress(const std::string& text, std::uint16_t default_port);
 std::string addressText(Address address);
+// Of this PC in its own networks, for friends to type. Asks only Windows, nobody outside.
+std::vector<Address> ownAddresses();
 
 class Transport {
 public:

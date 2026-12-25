@@ -12,7 +12,7 @@ itself, and out of my own desire to delve deep into its code and understand how 
 ## About
 
 The launcher is done as a first version, and a race can be ridden: alone, or with up to four players on
-one PC. Computer riders, fighting, traffic, sound and the game's own menus are not in here yet. The
+one PC, or online with others. Computer riders, fighting, traffic, sound and the game's own menus are not in here yet. The
 game comes from the matching decomp.
 
 The launcher is the first screen, drawn with SDL. What comes after it draws with Vulkan in windows
@@ -30,6 +30,7 @@ art, and the lettering is drawn by our own code. Players bring their own ROM; it
 | `src/crash_message.cpp` | What the player sees after a crash, in their language |
 | `src/menu_input.cpp` | Turns keys, gamepad and right click into menu actions |
 | `src/race_page.cpp` | The page before a race: track, players, bikes, riders, controls |
+| `src/online_game.cpp` | Hosts a game or joins one, for the race page and the race screen |
 | `src/menu_painter.cpp`, `src/menu_list.cpp` | Text, boxes and rows for every menu, in the launcher and over a race |
 | `src/picture_scene.cpp` | The moving scene behind it, made from the pictures in `art/` |
 | `src/road_scene.cpp` | A road drawn by code, used when there is no background picture |
@@ -42,6 +43,8 @@ art, and the lettering is drawn by our own code. Players bring their own ROM; it
 | `src/assets/` | Models, textures, animations, tracks and the world from the ROM. `asset_names.inc` names them all |
 | `src/animation/` | Which pose riders, weapons and wheels have |
 | `src/race_screen/` | A race in its windows: the players' controls, the steps, what is written over the picture, the pause menu |
+| `src/net/` | Races over the network: host, clients, prediction (see `docs/online.md`) |
+| `src/mods/` | Mods and their Lua scripts (see `docs/modding.md`) |
 | `src/render/` | Draws them with Vulkan, in as many windows and views as wanted |
 | `src/viewer/` | The viewer, only in builds with developer tools |
 | `lang/` | Every word the player sees, one file per language |
@@ -74,7 +77,7 @@ missing from `en.json` or no longer used.
 
 ## When something goes wrong
 
-Beside the program, `logs/` has the last ten logs, and `crashes/` a folder with a report and a
+Beside the program, `logs/` has the last 50 logs, and `crashes/` a folder with a report and a
 minidump for each crash. If the main loop stands still for five seconds, the log gets what every
 thread was doing. For a final build, `-DOR64_DEV_TOOLS=OFF` leaves out the checks and the watchdog,
 `-DOR64_CRASH_HANDLER=OFF` the crash handler.

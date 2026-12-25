@@ -1,13 +1,23 @@
-// The race as one client sees it: its own riders run ahead of the host, so that they answer at once,
-// and are corrected when the host saw it differently. All other riders are moved forward to the same
-// moment. At racing speed, showing them where the news left them would be many metres wrong.
+// The race as one client has it, twice:
+//
+// - The confirmed World is the host's, to the last bit, as far as the host's news have come. It does the same steps with
+//   the same input as the host did.
+// - The shown World runs ahead of it to the moment at which the host will be when our input gets there. So the own riders
+//   answer at once, and all others are shown at that same moment, with the real physics: who is beside whom is beside
+//   him. What the others press by then isn't known yet; they go on as they last did.
+//
+// Every news of the host either says what we had assumed, or the steps since then are done again. What that changes glides
+// into the picture, see corrections().
 #pragma once
 
 #include <array>
+#include <map>
 #include <optional>
+#include <span>
 #include <vector>
 
-#include "game/stand_in_ride.hpp"
+#include "game/correction.hpp"
+#include "game/physics/ride.hpp"
 #include "net/messages.hpp"
 
 // Learns how one clock runs against another from packets that take unevenly long. It keeps the
@@ -17,6 +27,7 @@ public:
     void add(double sample);
     double nearlyLowest() const;
     bool isEmpty() const { return m_count == 0; }
+    void clear() { m_count = 0; }
 
 private:
     std::array<double, 64> m_samples{};
@@ -25,119 +36,135 @@ private:
 
 // A clock beside local time that is steered gently, because a jump would show.
 struct SteeredClock {
-    double offset = 0;  // steps to add to local time
+    double offset = 0;  // seconds to add to local time
     bool is_started = false;
-    void steer(double target, double elapsed_steps);
-};
-
-struct ShownRider {
-    RiderId id;
-    RiderMotion motion;
-    int local_player = -1;  // which of ours, or -1
+    void steer(double target, double elapsed);
 };
 
 struct ClientStats {
-    std::uint64_t snapshots = 0;  // steps for which any packet came
-    std::uint64_t parts_expected = 0;
-    std::uint64_t parts_received = 0;
-    std::uint64_t snapshots_whole = 0;
-    std::uint64_t attacks_touched = 0;  // own attacks that reached somebody on this screen
-    std::uint64_t corrections = 0;      // own riders moved more than 5 cm by the host
-    float largest_correction = 0;       // metres
-    double total_correction = 0;
+    std::uint64_t steps_confirmed = 0;
+    std::uint64_t reruns = 0;           // how often the shown World was built anew
+    std::uint64_t steps_again = 0;      // done for that
+    std::uint64_t whole_worlds = 0;     // got from the host
+    std::uint64_t disagreements = 0;    // a checksum differed, or a change made no sense
+    // Of the pictures, so of riders whose place jumped more than 5 cm:
+    std::uint64_t own_corrections = 0;
+    std::uint64_t other_corrections = 0;
+    std::uint64_t cuts = 0;  // too far to glide
+    float largest_own = 0;   // metres
+    float largest_other = 0;
+    double total_own = 0;
+    double total_other = 0;
 };
 
 class ClientRace {
 public:
-    explicit ClientRace(std::size_t local_players) : m_locals(local_players) { m_world.rules.steps_per_second = STEPS_PER_SECOND; }
+    ClientRace(const WorldMap& map, std::size_t players) : m_map(map), m_players(players) {}
 
-    World& world() { return m_world; }
-    const World& world() const { return m_world; }
+    // Where the scripts put their content, before anything comes from the host.
+    World& startWorld() { return m_confirmed; }
+    void setPlayers(std::vector<std::uint32_t> numbers) { m_players = std::move(numbers); }
 
-    // --- What the host tells ---
-    void begin(std::uint32_t race, std::uint32_t began_at, bool is_running, const TextId& track);
-    // New, or changed. The caller has limited the slot.
-    void putRider(RiderId id, Rider rider);
-    void removeRider(RiderId id);
-    void setLocalRiders(const std::vector<RiderId>& riders);
+    // --- What the host tells. False: it makes no sense ---
+    bool receiveWhole(ByteReader& reader);
+    bool receiveChange(ByteReader& reader);
     // Gives the round trip in seconds if this packet shows one.
-    std::optional<double> receiveSnapshot(ByteReader& reader);
+    std::optional<double> receiveSteps(ByteReader& reader, double now);
+    // Something was wrong since the last call, and the whole World has to come again.
+    bool takeAskWhole() { return std::exchange(m_asks_whole, false); }
 
-    // --- Every frame: startUpdate(), then what has arrived, then advance() ---
-    void startUpdate(double now);
-    // Runs the steps of the own riders that are due. True if there were any: then send inputBody().
-    bool advance(std::span<const RiderInput> inputs, double round_trip);
-    ByteWriter inputBody() const;
+    // --- Every frame: what has arrived, then catchUp(), then the steps that are due ---
+    void catchUp(double now);
+    // When the next step is due, in the same seconds as `now`. Never before the first news.
+    double nextStepTime() const;
+    // Does it. Adds what happens to the own riders, and what the host has confirmed for the others. False if that
+    // isn't possible: nothing has been heard from the host for too long.
+    bool step(double now, std::span<const RiderInput> inputs, std::vector<RideEvent>& events);
+    InputPacket inputPacket() const;
 
+    // The shown World. is_running is false while the host has no race on.
+    const World& world() const { return m_shown; }
+    const World& confirmedWorld() const { return m_confirmed; }
+    std::uint32_t step() const { return m_step; }  // of the shown World, in the host's count
+    std::uint32_t confirmedStep() const { return m_confirmed_step; }
+    bool hasWorld() const { return m_has_world; }
+    // Counts the races that have begun, so that the picture can begin anew too.
+    std::uint32_t raceNumber() const { return m_race_number; }
+    // By player at this PC; RiderId() for one who has none.
     std::vector<RiderId> localRiders() const;
-    // Everyone as they should be drawn now.
-    std::vector<ShownRider> shownRiders() const;
-    // The others where they are at step(), exactly as the host will rebuild it to judge an attack.
-    std::vector<ShownRider> judgedRiders() const { return othersAt(lookBack()); }
-    // Of the host's steps: the last one that the own riders have done.
-    std::uint32_t step() const { return m_step; }
-    float lookBack() const;  // steps from there to the news about others
+    std::span<const RiderCorrection> corrections() const { return m_corrections; }
     const ClientStats& stats() const { return m_stats; }
 
 private:
-    struct Sample {
-        std::uint32_t step;
-        RiderMotion motion;
+    struct Change {
+        PartKey key;
+        Bytes bytes;
     };
-    struct Other {  // kept for every slot beside its Rider
-        std::vector<Sample> samples;  // oldest first
-        RiderMotion drawn;            // follows the real place smoothly
-        bool is_drawn = false;
+    // The host's news of one step, as they come in.
+    struct News {
+        std::vector<Bytes> pieces;
+        std::uint32_t missing = 0;
+        std::vector<Change> changes;
     };
-    struct Local {
-        RiderId id;
-        bool is_placed = false;  // the host has said where it is
-        RiderMotion before;      // a step ago, for drawing between steps
-        Vec3f error;             // what is left to smooth away of the last corrections
-        bool wants_attack = false;
-    };
-    struct LocalStep {  // what the own riders did in one step
+    struct Whole {  // on its way
         std::uint32_t step = 0;
-        std::vector<SeenInput> inputs;   // one for each
-        std::vector<RiderMotion> after;
-        double clock_offset = 0;  // the own clock's at that time
-        double local_time = 0;
+        std::uint32_t parts = 0;
+        std::vector<RiderInput> inputs;
+        std::vector<Change> changes;
+    };
+    struct OwnStep {
+        std::uint32_t step = 0;
+        double at = 0;  // local time
+        double clock_offset = 0;
+        std::vector<RiderInput> players;  // what the own ones did
+        std::vector<RiderInput> assumed;  // what everybody did, by slot
+    };
+    struct Reported {
+        RideEventKind kind;
+        RiderId rider;
+        std::uint32_t step;
     };
 
-    LocalStep& stepAt(std::uint32_t step) { return m_steps[step % STEP_HISTORY]; }
-    // Null if that player's rider isn't steered here: gone, or given to the computer by a script.
-    Rider* steeredRider(std::size_t player);
-    int localPlayer(RiderId id) const;
-    bool isSteeredHere(RiderId id) const;
-    void setRaceStep();
-    void reconcile(const SnapshotStart& start);
-    std::vector<bool> moveLocals(const std::vector<SeenInput>& inputs, std::uint32_t step);
-    std::vector<RiderMotion> localMotions();
-    void stepLocals(std::span<const RiderInput> wanted);
-    void aim(std::size_t player, SeenInput& seen);
-    std::vector<ShownRider> othersAt(float look_back) const;
-    void smoothOthers(float elapsed);
+    bool isOwn(const Rider& rider) const;
+    double stepSeconds() const { return m_shown.rules.stepSeconds(); }
+    OwnStep& ownStep(std::uint32_t step) { return m_own_steps[step % INPUT_HISTORY]; }
+    void startOver(const char* why);
+    bool takeWhole();
+    void noteRace();
+    bool confirmStep(News& news);
+    void rerun();
+    std::vector<RiderInput> assumedInputs(std::uint32_t step);
+    void reportConfirmed(std::span<const RideEvent> events);
+    bool wasReported(const RideEvent& event, std::uint32_t step) const;
+    void glide(const World& before);
+    void fadeCorrections();
 
-    World m_world;
-    std::uint32_t m_race = 0;
-    std::uint32_t m_race_began = 0;
-    std::vector<Local> m_locals;
-    std::vector<Other> m_others;  // by slot
+    const WorldMap& m_map;
+    std::vector<std::uint32_t> m_players;  // Rider::player of those at this PC
 
-    double m_last_update = -1;
-    double m_elapsed = 0;           // steps since the last update
-    double m_local_time = 0;        // in steps
-    SteeredClock m_view_clock;      // the host's steps, as other riders are shown
-    SteeredClock m_own_clock;       // the host's steps for the own riders; runs ahead
-    ClockSamples m_view_samples;
-    ClockSamples m_own_samples;
-    std::optional<double> m_new_view_sample;  // of this update
-    std::optional<double> m_new_own_sample;
-
-    std::uint32_t m_newest_snapshot = 0;
-    std::uint32_t m_newest_echo = 0;  // the newest input that the host has confirmed
-    std::uint32_t m_parts_seen = 0;
+    World m_confirmed;
+    World m_shown;
+    std::uint32_t m_confirmed_step = 0;
     std::uint32_t m_step = 0;
-    std::vector<LocalStep> m_steps = std::vector<LocalStep>(STEP_HISTORY);
+    bool m_has_world = false;
+    bool m_is_fresh = false;  // the confirmed World just came whole
+    bool m_is_assumed_right = false;  // every step since the shown World was last built went as assumed
+    std::vector<RiderInput> m_confirmed_inputs;  // of the confirmed step, by slot
+    std::map<std::uint32_t, News> m_news;        // of steps to come
+    std::optional<Whole> m_whole;
+    bool m_asks_whole = false;
+    std::uint32_t m_race_number = 0;
+    std::uint32_t m_race_began = 0;  // before which step
+
+    std::vector<OwnStep> m_own_steps = std::vector<OwnStep>(INPUT_HISTORY);
+    std::vector<RideEvent> m_waiting_events;  // confirmed, for the next step()
+    std::vector<Reported> m_reported;
+    std::vector<RiderCorrection> m_corrections;
+
+    SteeredClock m_clock;  // local time to that of the shown steps
+    ClockSamples m_samples;
+    double m_last_time = -1;
+    std::uint32_t m_newest_news = 0;
+    std::uint32_t m_newest_echo = 0;  // the newest input that the host has confirmed
     ClientStats m_stats;
 };

@@ -2,6 +2,8 @@
 
 #include <SDL3/SDL.h>
 
+#include <format>
+#include <map>
 #include <sstream>
 
 #include "debug/log.hpp"
@@ -16,6 +18,8 @@ constexpr TextSetting TEXTS[] = {
     {"rom", &Settings::rom_path},
     {"speakers", &Settings::speakers},
     {"language", &Settings::language},
+    {"player_name", &Settings::player_name},
+    {"join_address", &Settings::join_address},
 };
 
 struct SwitchSetting {
@@ -32,6 +36,7 @@ constexpr SwitchSetting SWITCHES[] = {
     {"smooth_distance", &Settings::smooth_distance},
     {"rumble", &Settings::rumble},
     {"background_sound", &Settings::background_sound},
+    {"host_for_network", &Settings::host_for_network},
 };
 
 struct NumberSetting {
@@ -52,6 +57,7 @@ constexpr NumberSetting NUMBERS[] = {
     {"detail_distance", &Settings::detail_distance, 0, 2},
     {"anisotropy", &Settings::anisotropy, 1, 16},
     {"volume", &Settings::volume, 0, VOLUME_MAX},
+    {"host_port", &Settings::host_port, 1, 65535},
 };
 
 constexpr std::string_view BUG_PREFIX = "bug_";  // "bug_rear_ground_test=1"
@@ -80,32 +86,41 @@ void readSetting(Settings& settings, const std::string& name, const std::string&
     readControl(settings.controls, name, value);
 }
 
-}  // namespace
+using Lines = std::map<std::string, std::string>;  // by name
 
-Settings loadSettings(const std::string& file_path) {
-    Settings settings;
-    size_t size = 0;
-    char* text = static_cast<char*>(SDL_LoadFile(file_path.c_str(), &size));
-    if (text == nullptr) {
-        return settings;
-    }
-    std::istringstream lines(std::string(text, size));
-    SDL_free(text);
+// What this program last read from the file or wrote to it.
+std::map<std::string, Lines>& knownLines() {
+    static std::map<std::string, Lines> s_known;
+    return s_known;
+}
 
+Lines linesOf(const std::string& text) {
+    Lines result;
+    std::istringstream stream(text);
     std::string line;
-    while (std::getline(lines, line)) {
+    while (std::getline(stream, line)) {
         if (!line.empty() && line.back() == '\r') {
             line.pop_back();
         }
-        const size_t equals = line.find('=');
-        if (equals != std::string::npos) {
-            readSetting(settings, line.substr(0, equals), line.substr(equals + 1));
+        if (const size_t equals = line.find('='); equals != std::string::npos) {
+            result[line.substr(0, equals)] = line.substr(equals + 1);
         }
     }
-    return settings;
+    return result;
 }
 
-bool saveSettings(const std::string& file_path, const Settings& settings) {
+Lines readLines(const std::string& file_path) {
+    size_t size = 0;
+    char* const text = static_cast<char*>(SDL_LoadFile(file_path.c_str(), &size));
+    if (text == nullptr) {
+        return {};
+    }
+    const Lines lines = linesOf(std::string(text, size));
+    SDL_free(text);
+    return lines;
+}
+
+std::string textOf(const Settings& settings) {
     std::ostringstream lines;
     for (const TextSetting& text : TEXTS) {
         lines << text.name << '=' << settings.*text.value << '\n';
@@ -120,16 +135,59 @@ bool saveSettings(const std::string& file_path, const Settings& settings) {
         lines << BUG_PREFIX << settingName(info.bug) << '=' << (settings.bugs.has(info.bug) ? 1 : 0) << '\n';
     }
     lines << writeControls(settings.controls);
-    const std::string text = lines.str();
-    if (!SDL_SaveFile(file_path.c_str(), text.data(), text.size())) {
+    return lines.str();
+}
+
+// Under another name first, so that nobody ever reads half a file.
+bool replaceFile(const std::string& file_path, const std::string& text) {
+    const std::string unfinished = std::format("{}.{:x}.new", file_path, SDL_GetPerformanceCounter());
+    if (SDL_SaveFile(unfinished.c_str(), text.data(), text.size()) && SDL_RenamePath(unfinished.c_str(), file_path.c_str())) {
+        return true;
+    }
+    std::string reason = SDL_GetError();
+    if (const size_t path = reason.find(unfinished); path != std::string::npos) {
+        reason.replace(path, unfinished.size(), file_path);
+    }
+    SDL_RemovePath(unfinished.c_str());
+    SDL_SetError("%s", reason.c_str());
+    return false;
+}
+
+}  // namespace
+
+Settings loadSettings(const std::string& file_path) {
+    Settings settings;
+    const Lines lines = readLines(file_path);
+    for (const auto& [name, value] : lines) {
+        readSetting(settings, name, value);
+    }
+    knownLines()[file_path] = lines;
+    return settings;
+}
+
+bool saveSettings(const std::string& file_path, const Settings& settings) {
+    const std::string wanted = textOf(settings);
+    const Lines own = linesOf(wanted);
+    const Lines in_file = readLines(file_path);
+    Lines& known = knownLines()[file_path];
+    std::string text;
+    std::istringstream order(wanted);
+    for (std::string line; std::getline(order, line);) {
+        const std::string name = line.substr(0, line.find('='));
+        const auto before = known.find(name);
+        const auto there = in_file.find(name);
+        const bool is_changed = before == known.end() || before->second != own.at(name);
+        text += name + '=' + (is_changed || there == in_file.end() ? own.at(name) : there->second) + '\n';
+    }
+    if (!replaceFile(file_path, text)) {
         // The reason names the whole path, which can hold the player's name.
         std::string reason = SDL_GetError();
-        const size_t path = reason.find(file_path);
-        if (path != std::string::npos) {
-            reason.replace(path, file_path.size(), "settings.txt");
+        for (size_t path = reason.find(file_path); path != std::string::npos; path = reason.find(file_path)) {
+            reason.replace(path, file_path.size(), "the file");
         }
         LOG_WARNING("settings", "couldn't save the settings: {}", reason);
         return false;
     }
+    known = own;
     return true;
 }

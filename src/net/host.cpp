@@ -5,19 +5,21 @@
 #include <cmath>
 #include <random>
 
-#include "game/stand_in_ride.hpp"
+#include "game/race/race_step.hpp"
+#include "game/race/track_path.hpp"
 
 namespace {
 
-constexpr float ATTACK_SLACK = 0.4f;             // metres of doubt that go the attacker's way
 constexpr double KEEP_RIDER_SECONDS = 30;        // for players who lost the connection
-constexpr int MAX_STEPS_PER_UPDATE = 15;         // after a long stall the race loses time instead of racing to catch up
+constexpr double LONGEST_CATCH_UP_SECONDS = 0.25;  // after a long stall the race loses time instead of racing to catch up
 constexpr int MAX_PACKETS_PER_UPDATE = 10000;    // so a flood can't stop the race
 constexpr std::size_t MAX_BACKLOG = 20000;       // pieces of messages that one client may leave unanswered
 constexpr std::size_t MOD_BACKLOG = 128;         // pieces of mods under way to one client
 constexpr double MOD_BURST_SECONDS = 0.05;       // how much unused budget is saved up
-constexpr std::uint32_t LATE_ARRIVAL_STEPS = 5 * STEPS_PER_SECOND;
-constexpr float NEAR_DISTANCE = 40;              // metres; riders this close are sent every time
+constexpr double LONGEST_AHEAD_SECONDS = 1;      // no honest client's input comes earlier
+constexpr int TIMES_SENT = 3;                    // each step goes out in so many packets, in case some get lost
+constexpr double CHECK_SECONDS = 1;              // from one checksum to the next
+constexpr std::uint32_t MOST_STEPS_BEHIND = INPUT_HISTORY - 2;  // who lacks more gets the whole World again
 
 std::uint64_t randomU64() {
     std::random_device device;
@@ -69,6 +71,8 @@ std::unique_ptr<Host> Host::start(std::unique_ptr<Transport> transport, HostSett
         CHECK(host->m_packed_mods.back().size() == mod.info.size, "a mod's size is wrong", mod.info.id, mod.info.size);
     }
     std::string error;
+    CHECK(host->m_settings.map != nullptr, "a host without a world map");
+    host->m_world.content = std::move(host->m_settings.content);
     host->m_scripts = host->m_settings.make_scripts();
     if (!host->m_scripts->load(mods, host->m_world, error)) {
         return fail(END_MOD_FAILED, error);
@@ -76,11 +80,11 @@ std::unique_ptr<Host> Host::start(std::unique_ptr<Transport> transport, HostSett
     if (host->m_world.content.bikes.size() == 0) {
         return fail(END_MODS_DONT_FIT, "no bikes");
     }
-    host->m_world.rules.steps_per_second = STEPS_PER_SECOND;  // the stand-in's
-    if (!host->m_settings.track.empty() && !startRace(host->m_world, host->m_settings.track)) {
-        return fail(END_NO_TRACK, host->m_settings.track.text());
+    host->showNextRace(host->m_settings.race);
+    if (!host->m_settings.race.track.empty() && !host->startRace(host->m_settings.race)) {
+        return fail(END_NO_TRACK, host->m_settings.race.track.text());
     }
-    host->beginRace();
+    host->m_told = partsOf(host->m_world);
     LOG_INFO("net", "hosting at {} with {} gameplay mods", addressText(host->address()), host->m_mods.size());
     return host;
 }
@@ -102,7 +106,7 @@ std::vector<ConnectedPlayer> Host::players() const {
     std::vector<ConnectedPlayer> result;
     for (const auto& client : m_clients) {
         for (const Player& player : client->players) {
-            result.push_back({player.name, player.rider, client->link.roundTrip(), client->is_silent});
+            result.push_back({player.wish.name, player.rider, client->link.roundTrip(), client->is_silent, client->is_ready});
         }
     }
     return result;
@@ -170,7 +174,8 @@ void Host::receivePacket(Address from, std::span<const std::uint8_t> packet, dou
     if (client->is_silent) {
         LOG_INFO("net", "{} is back", addressText(from));
         client->is_silent = false;
-        sendWholeRace(*client);
+        client->needs_whole = client->is_ready;
+        returnRiders(*client);
     }
     for (const Bytes& message : messages) {
         receiveMessage(*client, message);
@@ -202,7 +207,7 @@ void Host::receiveHello(Address from, ByteReader& reader, double now) {
         return;
     }
     const std::size_t player_count = reader.readU8();
-    if (!reader.isFinished() || player_count == 0 || player_count > MAX_LOCAL_PLAYERS) {
+    if (!reader.isFinished() || player_count == 0 || player_count > MAX_PLAYERS_PER_CLIENT) {
         return;
     }
     const std::uint64_t session = sessionFor(from, salt);
@@ -217,7 +222,7 @@ void Host::receiveHello(Address from, ByteReader& reader, double now) {
         return;  // a repeated hello; the welcome is on its way
     }
 
-    auto client = std::make_unique<Client>(Link(*m_transport, from, session));
+    auto client = std::make_unique<Client>(Link(*m_transport, from, session, MAX_CLIENT_MESSAGE));
     const auto old = std::find_if(m_clients.begin(), m_clients.end(), [&](const auto& other) {
         return rejoin_key != 0 && other->rejoin_key == rejoin_key;
     });
@@ -240,12 +245,18 @@ void Host::receiveHello(Address from, ByteReader& reader, double now) {
         }
     }
     client->players.resize(player_count);
+    for (Player& player : client->players) {
+        player.number = player.number != 0 ? player.number : m_next_player++;
+    }
     client->last_heard = now;
     client->rejoin_key = randomU64() | 1;  // 0 means "never been here"
     client->mods_requested.resize(m_mods.size());
 
     ByteWriter welcome = beginMessage(HostMessage::WELCOME);
     welcome.writeU64(client->rejoin_key);
+    for (const Player& player : client->players) {
+        welcome.writeU32(player.number);
+    }
     welcome.writeVar(static_cast<std::uint32_t>(m_mods.size()));
     client->link.sendReliable(welcome);
     for (const ModInfo& info : m_mods) {
@@ -276,6 +287,17 @@ void Host::receiveMessage(Client& client, const Bytes& message) {
         case ClientMessage::READY:
             if (!client.is_ready) {
                 readyClient(client, reader);
+            }
+            break;
+        case ClientMessage::WISHES:
+            if (client.is_ready) {
+                takeWishes(client, reader);
+            }
+            break;
+        case ClientMessage::ASK_WHOLE:
+            if (client.is_ready && !client.needs_whole) {
+                LOG_WARNING("net", "{} lost the race and gets it again", addressText(client.link.address()));
+                client.needs_whole = true;
             }
             break;
     }
@@ -351,47 +373,66 @@ void Host::watchSilence(double now) {
 void Host::dropClient(Client& client) {
     removeRiders(client);
     std::erase_if(m_clients, [&](const auto& other) { return other.get() == &client; });
+    tellPlayers();
 }
 
 // --- Players ---
 
-void Host::readyClient(Client& client, ByteReader& reader) {
-    const std::size_t count = reader.readU8();
-    if (count != client.players.size()) {
-        return;
-    }
-    std::vector<RiderWish> wishes(count);
-    for (RiderWish& wish : wishes) {
-        wish.name = cleanName(reader.readText(MAX_RIDER_NAME));
-        wish.bike = TextId::parse(reader.readText(2 * MAX_NAME_LENGTH + 1)).value_or(TextId());
-    }
+// Of two with the same name, the second one gets a number.
+bool Host::isNameTaken(const Player& player) const {
+    return std::ranges::any_of(m_clients, [&](const auto& client) {
+        return std::ranges::any_of(client->players, [&](const Player& other) { return other.number != player.number && other.wish.name == player.wish.name; });
+    });
+}
+
+void Host::takeWishes(Client& client, ByteReader& reader) {
+    const std::vector<RiderWish> wishes = readWishes(reader, client.players.size());
     if (!reader.isFinished()) {
         return;
     }
-    for (std::size_t i = 0; i < count; i++) {
+    for (std::size_t i = 0; i < wishes.size(); i++) {
         Player& player = client.players[i];
-        player.name = wishes[i].name;
-        player.bike = wishes[i].bike;
-        if (Rider* rider = m_world.riders.find(player.rider)) {
-            rider->control = RiderControl::PLAYER;  // the computer rode while the player was away
-        } else if (m_world.is_running) {
-            placeRider(player, RiderControl::PLAYER);
-            if (m_world.step > LATE_ARRIVAL_STEPS) {
-                placeLateRider(m_world, player.rider);
-            }
+        player.wish = wishes[i];
+        for (int n = 2; isNameTaken(player); n++) {
+            player.wish.name = std::format("{} ({})", cutName(wishes[i].name, MAX_RIDER_NAME - 8), n);
         }
-        LOG_INFO("net", "{} joined", player.name);
+    }
+    tellPlayers();
+}
+
+void Host::readyClient(Client& client, ByteReader& reader) {
+    const std::uint32_t content = reader.readU32();
+    if (reader.isOk() && content != checksumOf(m_world.content)) {
+        LOG_WARNING("net", "refused {}: its bikes or tracks are others", addressText(client.link.address()));
+        client.link.sendBye(ByeReason::OTHER_CONTENT);
+        dropClient(client);
+        return;
+    }
+    takeWishes(client, reader);
+    if (!reader.isFinished()) {
+        return;
     }
     client.newest_input = m_step;
     client.is_ready = true;
-    sendWholeRace(client);
+    client.needs_whole = true;
+    returnRiders(client);
+    for (Player& player : client.players) {
+        LOG_INFO("net", "{} joined", player.wish.name);
+        // In a race that is over nobody can join any more.
+        if (m_world.riders.find(player.rider) == nullptr && m_world.is_running && m_world.race.phase != RacePhase::OVER) {
+            placeRider(player, RiderControl::PLAYER);
+        }
+    }
+    tellPlayers();
 }
 
+// The step after this puts him on the grid, or beside the last one who rides.
 void Host::placeRider(Player& player, RiderControl control) {
-    if (m_world.content.bikes.find(player.bike) == nullptr) {
-        player.bike = m_world.content.bikes[0].id;
-    }
-    player.rider = addRider(m_world, player.name, player.bike, control);
+    const TextId& bike = player.wish.bike;
+    player.rider = addRider(m_world, player.wish.name, m_world.content.bikes.find(bike) != nullptr ? bike : m_world.content.bikes[0].id, control);
+    Rider& rider = *m_world.riders.find(player.rider);
+    rider.figure = player.wish.figure;
+    rider.player = player.number;
 }
 
 void Host::removeRiders(Client& client) {
@@ -400,399 +441,351 @@ void Host::removeRiders(Client& client) {
     }
 }
 
-void Host::sendYourRiders(Client& client) {
-    ByteWriter message = beginMessage(HostMessage::YOUR_RIDERS);
+// The computer rode while they were away.
+void Host::returnRiders(Client& client) {
     for (const Player& player : client.players) {
-        writeRiderId(message, player.rider);
-    }
-    client.link.sendReliable(message);
-}
-
-// For somebody new, and for somebody who has missed a part.
-void Host::sendWholeRace(Client& client) {
-    if (!client.is_ready) {
-        return;
-    }
-    for (const Player& player : client.players) {
-        if (Rider* rider = m_world.riders.find(player.rider)) {
+        if (Rider* const rider = m_world.riders.find(player.rider)) {
             rider->control = RiderControl::PLAYER;
         }
     }
-    m_teller.tellEverything([&](const ByteWriter& message) { client.link.sendReliable(message); });
-    // What changed just now, such as the new riders, goes to everyone.
-    m_teller.tellChanges(m_world, m_step, [this](const ByteWriter& message) { sendToAll(message); });
-    sendYourRiders(client);
 }
 
-// Newest step first; see writeInputs().
-void Host::receiveInput(Client& client, ByteReader& reader) {
-    const std::uint32_t newest = reader.readU32();
-    const std::uint32_t count = reader.readU8();
-    const std::size_t players = reader.readU8();
-    // No honest client is a second off.
-    if (!reader.isOk() || players != client.players.size() || newest > m_step + STEP_HISTORY / 2 ||
-        newest + STEP_HISTORY / 2 < m_step) {
-        return;
-    }
-    if (newest > client.newest_input) {
-        client.newest_input = newest;
-        client.input_lead = static_cast<std::int16_t>(static_cast<std::int32_t>(newest - m_step));
-    }
-    for (std::uint32_t i = 0; i < count && i < newest; i++) {
-        StepInput given;
-        given.step = newest - i;
-        given.players.resize(players);
-        for (SeenInput& seen : given.players) {
-            seen = readInput(reader);
-        }
-        if (!reader.isOk() || given.step + STEP_HISTORY / 2 < m_step) {
-            return;
-        }
-        StepInput& stored = client.inputs[given.step % STEP_HISTORY];
-        if (stored.step == given.step) {
-            continue;
-        }
-        // Steering that comes too late is useless, but a lost attack is a button that didn't work.
-        for (std::size_t p = 0; p < players && given.step <= m_step; p++) {
-            if (given.players[p].input.attack) {
-                client.players[p].late_attack = given.players[p];
-                client.players[p].late_step = given.step;
+void Host::tellPlayers() {
+    ByteWriter message = beginMessage(HostMessage::PLAYERS);
+    for (const auto& client : m_clients) {
+        for (const Player& player : client->players) {
+            if (client->is_ready) {
+                message.writeU32(player.number);
+                message.writeText(player.wish.name);
             }
         }
-        stored = std::move(given);
+    }
+    sendToAll(message);
+}
+
+void Host::receiveInput(Client& client, ByteReader& reader) {
+    const std::optional<InputPacket> packet = readInputPacket(reader, client.players.size());
+    const auto most_ahead = static_cast<std::uint32_t>(LONGEST_AHEAD_SECONDS / stepSeconds());
+    if (!packet || packet->newest_step > m_step + most_ahead || packet->confirmed > m_step) {
+        return;
+    }
+    client.confirmed = std::max(client.confirmed, packet->confirmed);
+    if (packet->newest_step > client.newest_input) {
+        client.newest_input = packet->newest_step;
+        const auto steps_until = static_cast<float>(static_cast<std::int32_t>(packet->newest_step - m_step) - 1);
+        client.input_lead = steps_until + static_cast<float>((m_next_step - m_now) / stepSeconds());
+    }
+    for (std::uint32_t i = 0; i < packet->steps.size() && i < packet->newest_step; i++) {
+        const std::uint32_t step = packet->newest_step - i;
+        StepInput& stored = client.inputs[step % INPUT_HISTORY];
+        if (stored.step >= step) {
+            continue;
+        }
+        const std::vector<RiderInput>& given = packet->steps[i];
+        // Steering that comes too late is useless, but not a button that was just tapped.
+        for (std::size_t p = 0; p < given.size() && step <= m_step; p++) {
+            Player& player = client.players[p];
+            for (int button = 0; button < RIDE_BUTTON_COUNT; button++) {
+                const auto which = static_cast<RideButton>(button);
+                player.late_buttons.set(which, player.late_buttons.has(which) || (given[p].buttons.has(which) && !player.input.buttons.has(which)));
+            }
+        }
+        stored = {step, given};
     }
 }
 
 // --- The race ---
 
+void Host::showNextRace(const RaceSetup& setup) {
+    if (m_world.is_running) {
+        return;
+    }
+    m_world.track = setup.track;
+    m_world.rules = setup.rules;
+    m_world.rules.has_own_randoms = true;
+    m_world.bugs = setup.bugs.only(BugScope::IN_RACE);
+}
+
+bool Host::startRace(const RaceSetup& setup) {
+    const TrackKind* const track = m_world.content.tracks.find(setup.track);
+    if (track == nullptr || !track->path) {
+        return false;
+    }
+    m_world.is_running = false;
+    showNextRace(setup);
+    ::startRace(m_world, setup.track);
+    beginRace();
+    return true;
+}
+
 // After startRace() or the end of a race: the old riders are gone, and everyone here gets a new one.
 void Host::beginRace() {
-    const auto to_all = [this](const ByteWriter& message) { sendToAll(message); };
-    m_teller.tellRace(m_world, m_step, to_all);
-    if (m_world.is_running) {
-        for (const auto& client : m_clients) {
-            for (Player& player : client->players) {
-                player.late_attack.reset();
-                if (client->is_ready) {
-                    placeRider(player, client->is_silent ? RiderControl::COMPUTER : RiderControl::PLAYER);
-                }
-            }
-        }
-        for (const RiderWish& wish : m_settings.computer_riders) {
-            const bool is_known = m_world.content.bikes.find(wish.bike) != nullptr;
-            addRider(m_world, wish.name, is_known ? wish.bike : m_world.content.bikes[0].id, RiderControl::COMPUTER);
-        }
-        LOG_INFO("net", "race {} on {} with {} riders", m_teller.race(), m_world.track.text(), m_world.riders.size());
-        m_scripts->onRaceStart(m_world);
-    } else {
+    m_next_step = -1;  // perhaps there are more steps a second now
+    if (!m_world.is_running) {
         LOG_INFO("net", "no race");
+        return;
     }
-    tidyWorld();
-    rememberStep();
-    m_teller.tellChanges(m_world, m_step, to_all);
-    for (const auto& client : m_clients) {
-        if (client->is_ready && !client->is_silent) {
-            sendYourRiders(*client);
-        }
-    }
-}
-
-Host::Player* Host::playerOf(RiderId rider) {
     for (const auto& client : m_clients) {
         for (Player& player : client->players) {
-            if (rider && player.rider == rider) {
-                return &player;
+            player.late_buttons = {};
+            if (client->is_ready) {
+                placeRider(player, client->is_silent ? RiderControl::COMPUTER : RiderControl::PLAYER);
             }
         }
     }
-    return nullptr;
-}
-
-// Two players on one connection, who see each other without any delay.
-bool Host::isAtSamePc(RiderId a, RiderId b) const {
-    return std::any_of(m_clients.begin(), m_clients.end(), [&](const auto& client) {
-        const auto has = [&](RiderId id) {
-            const Rider* rider = m_world.riders.find(id);
-            return rider != nullptr && rider->control == RiderControl::PLAYER &&
-                   std::any_of(client->players.begin(), client->players.end(),
-                               [&](const Player& player) { return player.rider == id; });
-        };
-        return has(a) && has(b);
-    });
+    for (const RiderWish& wish : m_settings.computer_riders) {
+        const bool is_known = m_world.content.bikes.find(wish.bike) != nullptr;
+        const RiderId id = addRider(m_world, wish.name, is_known ? wish.bike : m_world.content.bikes[0].id, RiderControl::COMPUTER);
+        m_world.riders.find(id)->figure = wish.figure;
+    }
+    m_is_new_race = true;
+    LOG_INFO("net", "a race on {} with {} riders, {} steps a second", m_world.track.text(), m_world.riders.size(), m_world.rules.steps_per_second);
 }
 
 // Finds what the players of this client do in the step that is about to run.
 void Host::takeInput(Client& client) {
-    const StepInput& given = client.inputs[m_step % STEP_HISTORY];
+    const StepInput& given = client.inputs[m_step % INPUT_HISTORY];
     const bool is_here = given.step == m_step;
     m_stats.inputs_missing += !is_here;
     for (std::size_t i = 0; i < client.players.size(); i++) {
         Player& player = client.players[i];
-        player.input_step = m_step;
         if (is_here) {
             player.input = given.players[i];
-        } else {
-            player.input.input.attack = false;  // steers on as before
+        }  // else he goes on as before
+        RiderInput input = player.input;
+        for (int button = 0; button < RIDE_BUTTON_COUNT; button++) {
+            const auto which = static_cast<RideButton>(button);
+            input.buttons.set(which, input.buttons.has(which) || player.late_buttons.has(which));
         }
-        if (player.late_attack && !player.input.input.attack) {
-            player.input.input.attack = true;
-            player.input.input.target = player.late_attack->input.target;
-            player.input.looked_back = player.late_attack->looked_back;
-            player.input_step = player.late_step;  // judged as of when it was begun
-            player.late_attack.reset();
+        player.late_buttons = {};
+        if (m_world.riders.find(player.rider) != nullptr) {
+            m_inputs[player.rider.index] = input;
         }
-        m_stats.attacks += player.input.input.attack;
     }
 }
 
-void Host::runRace() {
-    std::vector<RiderInput> inputs(m_world.riders.slotCount());
+void Host::collectInputs() {
+    m_inputs.assign(m_world.riders.slotCount(), {});
     for (const auto& client : m_clients) {
-        if (!client->is_ready || client->is_silent) {
+        if (client->is_ready && !client->is_silent) {
+            takeInput(*client);
+        }
+    }
+    for (const auto [id, rider] : m_world.riders) {
+        if (rider.control == RiderControl::COMPUTER) {
+            m_inputs[id.index] = {};  // every PC works that out itself
+        }
+    }
+}
+
+void Host::runScripts(std::size_t first_event) {
+    if (m_is_new_race) {
+        m_is_new_race = false;
+        m_scripts->onRaceStart(m_world);
+    }
+    for (std::size_t i = first_event; i < m_events.size(); i++) {
+        const RideEvent event = m_events[i];
+        // A script may have removed one.
+        if (m_world.riders.find(event.rider) == nullptr) {
             continue;
         }
-        takeInput(*client);
-        for (const Player& player : client->players) {
-            if (m_world.riders.find(player.rider) != nullptr) {
-                inputs[player.rider.index] = player.input.input;
-            }
-        }
-    }
-    for (auto [id, rider] : m_world.riders) {
-        if (rider.control == RiderControl::COMPUTER) {
-            inputs[id.index] = computerInput(m_world, id);
-        }
-    }
-
-    std::vector<RiderId> attackers = stepRiders(m_world, inputs);
-    allowTrades(attackers, inputs);
-    if (!attackers.empty()) {
-        rememberStep();  // attacks are judged by the past, and this step is part of it now
-        for (const RiderId attacker : attackers) {
-            const Rider* rider = m_world.riders.find(attacker);
-            const bool is_player = rider != nullptr && rider->control == RiderControl::PLAYER;
-            judgeAttack(attacker, inputs[attacker.index], is_player ? playerOf(attacker) : nullptr);
-        }
-    }
-
-    std::vector<RiderId> finished;
-    for (auto [id, rider] : m_world.riders) {
-        if (rider.finish_step == m_world.step) {
-            finished.push_back(id);
-        }
-    }
-    for (const RiderId id : finished) {
-        if (m_world.riders.find(id) != nullptr) {  // the script may have removed one
-            m_scripts->onFinish(m_world, id);
+        if (event.kind == RideEventKind::FINISH) {
+            m_scripts->onFinish(m_world, event.rider);
+        } else if (event.kind == RideEventKind::CRASH && !(event.other == event.rider) && m_world.riders.find(event.other) != nullptr) {
+            m_scripts->onHit(m_world, event.other, event.rider);
         }
     }
     m_scripts->onStep(m_world);
 }
 
-// A hit stops the victim's attacks, but the victim learns of it late. An attack begun before that
-// counts: both land, instead of a swing on the screen that never happened.
-void Host::allowTrades(std::vector<RiderId>& attackers, std::span<const RiderInput> inputs) {
-    for (const auto& client : m_clients) {
-        for (const Player& player : client->players) {
-            Rider* rider = m_world.riders.find(player.rider);
-            if (!client->is_ready || client->is_silent || rider == nullptr ||
-                rider->control != RiderControl::PLAYER || !inputs[player.rider.index].attack ||
-                std::find(attackers.begin(), attackers.end(), player.rider) != attackers.end()) {
-                continue;
-            }
-            const float seen_step = static_cast<float>(player.input_step) - player.input.looked_back;
-            if (rider->motion.stun > 0 && static_cast<float>(player.last_hit_step) > seen_step) {
-                startAttack(rider->motion);
-                attackers.push_back(player.rider);
-                m_stats.attacks_traded++;
-            } else {
-                m_stats.attacks_refused++;
-            }
-        }
-    }
-}
-
-// Rebuilds what the attacker had on the screen when the button went down, and judges by that.
-// `player` is null for computer riders, who see the present.
-void Host::judgeAttack(RiderId attacker, const RiderInput& input, const Player* player) {
-    const Rider* attacking = m_world.riders.find(attacker);
-    const Rider* victim = m_world.riders.find(input.target);
-    if (attacking == nullptr || victim == nullptr || input.target == attacker) {
-        return;
-    }
-    std::optional<RiderMotion> from = attacking->motion;
-    std::optional<RiderMotion> target = victim->motion;
-    if (player != nullptr) {
-        const auto then = static_cast<float>(player->input_step);
-        const float looked_back = isAtSamePc(attacker, input.target) ? 0 : player->input.looked_back;
-        from = pastMotion(attacker, then);
-        target = pastMotion(input.target, then - looked_back);
-        if (target) {
-            target = moveAhead(*target, looked_back);
-        }
-    }
-    if (!from || !target || !canReach(*from, *target, player != nullptr ? ATTACK_SLACK : 0)) {
-        return;
-    }
-
-    landAttack(m_world, attacker, input.target);
-    const Hit hit = {++m_hit_count, m_world.step, attacker, input.target};
-    m_hits.push_back(hit);
-    m_stats.attacks_landed += player != nullptr;
-    if (Player* hit_player = playerOf(input.target)) {
-        hit_player->last_hit_step = m_step;
-    }
-    ByteWriter message = beginMessage(HostMessage::HIT);
-    message.writeU32(hit.number);
-    message.writeU32(hit.step);
-    writeRiderId(message, hit.attacker);
-    writeRiderId(message, hit.victim);
-    sendToAll(message);
-    m_scripts->onHit(m_world, attacker, input.target);
-}
-
 // Scripts and the console can write anything into the World. What the players' PCs would refuse is
 // put right here.
 void Host::tidyWorld() {
+    const auto is_finite = [](const Vec3f& v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); };
     for (auto [id, rider] : m_world.riders) {
-        if (!isFiniteMotion(rider.motion)) {
-            LOG_WARNING("net", "{} had an endless position or speed", rider.name);
-            rider.motion = pastMotion(id, static_cast<float>(m_step - 1)).value_or(RiderMotion{});
-        }
-        if (!std::isfinite(rider.health)) {
-            LOG_WARNING("net", "{} had an endless health", rider.name);
-            rider.health = 100;
-        }
+        const Bike& bike = rider.machine;
         if (m_world.content.bikes.find(rider.bike) == nullptr) {
             LOG_WARNING("net", "{} had an unknown bike", rider.name);
             rider.bike = m_world.content.bikes[0].id;
         }
         rider.name = cleanName(rider.name);
+        if (!is_finite(bike.body.pos) || !is_finite(bike.body.vel) || !is_finite(rider.body.body.pos) || !std::isfinite(bike.health)) {
+            LOG_WARNING("net", "{} had an endless position, speed or health and joins anew", rider.name);
+            Rider fresh;
+            fresh.name = rider.name;
+            fresh.bike = rider.bike;
+            fresh.figure = rider.figure;
+            fresh.control = rider.control;
+            fresh.player = rider.player;
+            fresh.machine.racer = id;
+            fresh.body.racer = id;
+            rider = std::move(fresh);
+            std::erase_if(m_world.race.order, [&](const TrackPos& place) { return place.rider == id; });
+            for (std::size_t i = 0; i < m_world.race.order.size(); i++) {
+                if (Rider* const other = m_world.riders.find(m_world.race.order[i].rider)) {
+                    other->order = static_cast<int>(i);
+                }
+            }
+        }
     }
     if (!std::isfinite(m_world.sky.sun_height)) {
         LOG_WARNING("net", "the sun had an endless height");
         m_world.sky.sun_height = Sky{}.sun_height;
     }
-}
-
-void Host::rememberStep() {
-    PastStep& past = m_past[m_step % STEP_HISTORY];
-    past.step = m_step;
-    past.riders.assign(m_world.riders.slotCount(), {});
-    for (auto [id, rider] : m_world.riders) {
-        past.riders[id.index] = {id.generation, rider.motion};
+    for (auto value = m_world.shared_values.begin(); value != m_world.shared_values.end();) {
+        const std::string* const text = std::get_if<std::string>(&value->second);
+        if (text != nullptr && text->size() > MAX_SHARED_TEXT) {
+            LOG_WARNING("net", "{} is too long for a shared value", value->first.text());
+            value = m_world.shared_values.erase(value);
+        } else {
+            ++value;
+        }
     }
 }
 
-std::optional<RiderMotion> Host::pastMotion(RiderId id, float step) const {
-    const float whole = std::max(0.0f, std::floor(step));
-    const float part = std::max(0.0f, step - whole);
-    const auto before = static_cast<std::uint32_t>(whole);
-    const auto motionAt = [&](std::uint32_t wanted) -> const RiderMotion* {
-        const PastStep& past = m_past[wanted % STEP_HISTORY];
-        const bool is_known = id && past.step == wanted && id.index < past.riders.size() &&
-                              past.riders[id.index].generation == id.generation;
-        return is_known ? &past.riders[id.index].motion : nullptr;
+// Sends what is different from the World after the last step. Tells how many parts that are.
+std::uint32_t Host::tellChanges() {
+    WorldParts now = partsOf(m_world);
+    std::uint32_t count = 0;
+    const auto tell = [&](const PartKey& key, const Bytes& before, const Bytes& after) {
+        ByteWriter message = beginMessage(HostMessage::CHANGE);
+        message.writeU32(m_step);
+        writePartKey(message, key);
+        message.writeBytes(packChange(before, after));
+        for (const auto& client : m_clients) {
+            if (client->is_ready && !client->is_silent && !client->needs_whole) {
+                client->link.sendReliable(message);
+            }
+        }
+        count++;
     };
-    const RiderMotion* first = motionAt(before);
-    const RiderMotion* second = part > 0 ? motionAt(before + 1) : first;
-    if (first == nullptr || second == nullptr) {
-        return std::nullopt;
+    for (const auto& [key, part] : m_told) {
+        if (!now.contains(key)) {
+            tell(key, part, {});
+        }
     }
-    return blendMotion(*first, *second, part);
+    for (const auto& [key, part] : now) {
+        const auto told = m_told.find(key);
+        if (told == m_told.end() || told->second != part) {
+            tell(key, told != m_told.end() ? told->second : Bytes{}, part);
+        }
+    }
+    m_told = std::move(now);
+    return count;
+}
+
+// m_told, right before the step m_step.
+void Host::sendWhole(Client& client) {
+    client.needs_whole = false;
+    client.confirmed = m_step - 1;
+    m_stats.whole_worlds++;
+    ByteWriter message = beginMessage(HostMessage::WHOLE);
+    message.writeU32(m_step - 1);
+    message.writeVar(static_cast<std::uint32_t>(m_told.size()));
+    writeInputChanges(message, m_inputs, {});
+    client.link.sendReliable(message);
+    for (const auto& [key, part] : m_told) {
+        ByteWriter change = beginMessage(HostMessage::CHANGE);
+        change.writeU32(m_step);
+        writePartKey(change, key);
+        change.writeBytes(packChange({}, part));
+        client.link.sendReliable(change);
+    }
 }
 
 void Host::step(double now) {
     m_step++;
-    if (m_world.is_running) {
-        runRace();
-    }
     if (m_world.request) {
         const std::string track = m_world.request->change_to ? m_world.request->change_to->text() : "";
-        if (applyRaceRequest(m_world)) {
-            beginRace();
-        } else {
+        const TrackKind* const kind = m_world.request->change_to ? m_world.content.tracks.find(*m_world.request->change_to) : nullptr;
+        if (m_world.request->change_to && (kind == nullptr || !kind->path)) {
             LOG_WARNING("net", "there is no track {}", track);
+            m_world.request.reset();
+        } else {
+            applyRaceRequest(m_world);
+            const double next_step = m_next_step;
+            beginRace();
+            m_next_step = next_step;
         }
     }
     tidyWorld();
-    rememberStep();
-    m_teller.tellChanges(m_world, m_step, [this](const ByteWriter& message) { sendToAll(message); });
 
-    if (m_step % SNAPSHOT_STEPS == 0) {
-        for (const auto& client : m_clients) {
-            if (client->is_ready && !client->is_silent) {
-                sendSnapshot(*client, now);
-            }
+    // 1. What has changed since the last step, whoever did it.
+    StepNews news;
+    news.changes = tellChanges();
+    for (const auto& client : m_clients) {
+        const bool is_here = client->is_ready && !client->is_silent;
+        if (is_here && (client->needs_whole || m_step - client->confirmed > MOST_STEPS_BEHIND)) {
+            sendWhole(*client);
+        }
+    }
+    if (m_step % static_cast<std::uint32_t>(std::lround(CHECK_SECONDS / stepSeconds())) == 0) {
+        news.checksum = checksumOf(m_told);
+    }
+
+    // 2. The step itself. The clients do exactly the same: see ClientRace::confirm().
+    const std::vector<RiderInput> inputs_before = m_inputs;
+    collectInputs();
+    news.inputs = m_inputs;
+    m_packed_steps[m_step % INPUT_HISTORY] = packStep(news, inputs_before);
+    if (m_world.is_running) {
+        const std::size_t first_event = m_events.size();
+        stepOnline(m_world, *m_settings.map, m_inputs, m_events);
+        m_told = partsOf(m_world);
+
+        // 3. What comes now is told before the next step.
+        runScripts(first_event);
+    }
+    for (const auto& client : m_clients) {
+        if (client->is_ready && !client->is_silent) {
+            sendSteps(*client, now);
         }
     }
 }
 
-// Riders near this client's own go in every snapshot; the rest take turns in the room that is left.
-// Also sent without a race, to keep the clocks right.
-void Host::sendSnapshot(Client& client, double now) {
+// The newest step, and older ones that may have got lost. Also without a race, to keep the clocks right.
+void Host::sendSteps(Client& client, double now) {
     constexpr std::size_t PACKET_ROOM = MAX_PACKET - 40;  // after the packet's own start
-    SnapshotStart start{m_step, m_teller.race(), 0, 1, client.newest_input, client.input_lead, {}};
-    std::vector<Vec3f> own_places;
-    for (const Player& player : client.players) {
-        const Rider* rider = m_world.riders.find(player.rider);
-        start.own.push_back(rider != nullptr ? SnapshotStart::OwnRider{rider->motion, rider->place}
-                                             : SnapshotStart::OwnRider{});
-        if (rider != nullptr) {
-            own_places.push_back(rider->motion.position);
+    const double resend_after = 0.02 + client.link.roundTrip() * 1.25;
+    ByteWriter start;
+    start.writeU8(static_cast<std::uint8_t>(BodyKind::STEPS));
+    writeStepsStart(start, {m_step, client.newest_input, client.input_lead});
+    ByteWriter body = start;
+    const auto add = [&](const StepPiece& piece) {
+        ByteWriter entry;
+        writeStepPiece(entry, piece);
+        if (body.size() + entry.size() > PACKET_ROOM) {
+            client.link.sendBody(body, now);
+            body = start;
         }
-    }
-
-    client.urgency.resize(m_world.riders.slotCount(), 0.0f);
-    std::vector<RiderId> order;
-    for (auto [id, rider] : m_world.riders) {
-        const bool is_own = std::any_of(client.players.begin(), client.players.end(),
-                                        [&](const Player& player) { return player.rider == id; });
-        if (is_own && rider.control == RiderControl::PLAYER) {
+        body.writeBytes(entry.bytes());
+    };
+    for (std::uint32_t step = m_step; step > client.confirmed; step--) {
+        SentStep& sent = client.sent[step % INPUT_HISTORY];
+        if (sent.step != step) {
+            sent = {step, 0, 0};
+        }
+        if (sent.times >= TIMES_SENT && now - sent.at < resend_after) {
             continue;
         }
-        float distance = own_places.empty() ? NEAR_DISTANCE : INFINITY;
-        for (const Vec3f& own : own_places) {
-            const Vec3f& place = rider.motion.position;
-            distance = std::min(distance, std::hypot(place.x - own.x, place.y - own.y, place.z - own.z));
+        const std::span<const std::uint8_t> packed = m_packed_steps[step % INPUT_HISTORY];
+        const auto pieces = static_cast<std::uint32_t>((packed.size() + STEP_PIECE_BYTES - 1) / STEP_PIECE_BYTES);
+        if (step != m_step && body.size() + packed.size() + 16 > PACKET_ROOM) {
+            break;  // only what fits beside the newest one; the next packet goes on
         }
-        client.urgency[id.index] += distance < NEAR_DISTANCE ? 10.0f : std::max(0.05f, NEAR_DISTANCE / distance);
-        order.push_back(id);
-    }
-    std::stable_sort(order.begin(), order.end(), [&](RiderId a, RiderId b) {
-        return client.urgency[a.index] > client.urgency[b.index];
-    });
-
-    ByteWriter start_size;
-    writeSnapshotStart(start_size, start);
-    const std::size_t room = PACKET_ROOM - start_size.size();
-    std::vector<ByteWriter> parts(1);
-    for (const RiderId id : order) {
-        const Rider& rider = *m_world.riders.find(id);
-        ByteWriter entry;
-        writeSnapshotRider(entry, {id, rider.motion, rider.place});
-        if (parts.back().size() + entry.size() > room) {
-            if (parts.size() >= m_settings.snapshot_packets) {
-                break;
-            }
-            parts.emplace_back();
+        for (std::uint32_t i = 0; i < pieces; i++) {
+            const std::size_t from = i * STEP_PIECE_BYTES;
+            add({step, i, pieces, packed.subspan(from, std::min(STEP_PIECE_BYTES, packed.size() - from))});
         }
-        parts.back().writeBytes(entry.bytes());
-        client.urgency[id.index] = 0;
+        sent.at = now;
+        sent.times++;
     }
-    start.parts = static_cast<std::uint8_t>(parts.size());
-    for (const ByteWriter& part : parts) {
-        ByteWriter body;
-        body.writeU8(static_cast<std::uint8_t>(BodyKind::SNAPSHOT));
-        writeSnapshotStart(body, start);
-        body.writeBytes(part.bytes());
-        client.link.sendBody(body, now);
-        start.part++;
-    }
+    client.link.sendBody(body, now);
 }
 
 void Host::update(double now) {
-    m_hits.clear();
+    m_events.clear();
+    m_now = now;
     m_transport->update(now);
     Address from;
     Bytes packet;
@@ -802,11 +795,11 @@ void Host::update(double now) {
     if (m_next_step < 0) {
         m_next_step = now;
     }
-    for (int i = 0; i < MAX_STEPS_PER_UPDATE && m_next_step <= now; i++) {
+    m_next_step = std::max(m_next_step, now - LONGEST_CATCH_UP_SECONDS);
+    while (m_next_step <= now) {
+        m_next_step += stepSeconds();
         step(now);
-        m_next_step += 1.0 / STEPS_PER_SECOND;
     }
-    m_next_step = std::max(m_next_step, now);
     sendModPieces(now);
     for (const auto& client : m_clients) {
         if (!client->is_silent) {

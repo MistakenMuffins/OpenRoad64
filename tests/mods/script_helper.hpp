@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "../check_test.hpp"
+#include "../game/made_up_world.hpp"
 #include "debug/log.hpp"
 #include "game/world.hpp"
 #include "mods/lua_console.hpp"
@@ -58,6 +59,17 @@ inline void forgetLog() {
     g_log.clear();
 }
 
+inline Content scriptContent() {
+    Content content;
+    BikeKind bike = madeUpContent().bikes[0].value;
+    bike.name_key = "bike";
+    content.bikes.add(*TextId::parse("base:starter"), bike);
+    for (const char* track : {"base:track_1", "base:track_7"}) {
+        content.tracks.add(*TextId::parse(track), {"track", madeUpContent().tracks[0].value.path});
+    }
+    return content;
+}
+
 struct TestRace {
     World world;
     std::unique_ptr<RaceScripts> scripts = makeLuaScripts();
@@ -65,23 +77,25 @@ struct TestRace {
     RiderId axle;
     RiderId crank;
 
-    // With a small base mod and two riders. Look at `error` to see whether it loaded.
+    // With a bike, two tracks and two riders. Look at `error` to see whether it loaded.
     explicit TestRace(std::vector<Mod> mods) {
         forgetLog();
-        mods.insert(mods.begin(), makeMod("base", "content.addBike('base:starter', { name_key = 'bike' })\n"
-                                                  "content.addTrack('base:track_1', { name_key = 'track' })\n"
-                                                  "content.addTrack('base:track_7', { name_key = 'track' })"));
+        world.content = scriptContent();
+        mods.insert(mods.begin(), makeMod("base", ""));
         if (!scripts->load(mods, world, error)) {
             return;
         }
         startRace(world, *TextId::parse("base:track_1"));
         axle = addRider(world, "Axle", *TextId::parse("base:starter"), RiderControl::PLAYER);
         crank = addRider(world, "Crank", *TextId::parse("base:starter"), RiderControl::COMPUTER);
+        for (auto [id, rider] : world.riders) {
+            rider.machine.max_health = rider.machine.health = 100;  // as after the first step
+        }
         scripts->onRaceStart(world);
     }
     explicit TestRace(const std::string& main) : TestRace(std::vector<Mod>{makeMod("test_mod", main)}) {}
 
-    float health(RiderId id) { return world.riders.find(id)->health; }
+    float health(RiderId id) { return healthOf(*world.riders.find(id)); }
 };
 
 inline void expectText(const std::string& found, const std::string& wanted, const char* what) {

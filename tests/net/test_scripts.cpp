@@ -16,16 +16,19 @@ public:
             while (std::getline(lines, line)) {
                 std::istringstream words(line);
                 std::string kind, name;
-                float first = 0, second = 0;
-                words >> kind >> name >> first >> second;
+                float torque = 0;
+                words >> kind >> name >> torque;
                 if (kind == "broken") {
                     error = mod.info.id + ": rules.txt: broken";
                     return false;
                 }
                 if (kind == "bike") {
-                    world.content.bikes.add(textId(name), {name, first, second});
+                    BikeKind bike = world.content.bikes[0].value;
+                    bike.name_key = name;
+                    bike.tuning.bike.max_torque = torque;
+                    world.content.bikes.add(textId(name), bike);
                 } else if (kind == "track") {
-                    world.content.tracks.add(textId(name), {name, first});
+                    world.content.tracks.add(textId(name), {name, world.content.tracks[0].value.path});
                 }
             }
         }
@@ -37,7 +40,12 @@ public:
             m_plan->on_step(world);
         }
     }
-    void onHit(World&, RiderId, RiderId) override { m_plan->hits++; }
+    void onHit(World& world, RiderId attacker, RiderId victim) override {
+        m_plan->hits++;
+        if (m_plan->on_hit) {
+            m_plan->on_hit(world, attacker, victim);
+        }
+    }
     void onFinish(World&, RiderId) override { m_plan->finishes++; }
 
 private:
@@ -61,9 +69,7 @@ Mod testMod(const std::string& id, std::uint32_t version, const std::string& rul
 }
 
 Mod baseMod() {
-    return testMod("base", 1,
-                   "bike base:starter 45 14\nbike base:racer 47 15\n"
-                   "track base:long 100000\ntrack base:short 600\n");
+    return testMod("base", 1, "");
 }
 
 std::string filler(std::size_t bytes) {

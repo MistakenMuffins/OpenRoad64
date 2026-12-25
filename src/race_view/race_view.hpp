@@ -12,8 +12,7 @@
 //     show.draw(part_of_step, seconds_since_last, look, views);     // for each picture
 //     for (RaceView& view : views) { frame.views.push_back(view.toView(world_scene)); }
 //
-// Nothing in here changes a race. For riders whose states come over the network there is
-// updateShownRider(show.riders, ...) with stepMarks() instead of step().
+// Nothing in here changes a race.
 #pragma once
 
 #include <array>
@@ -89,7 +88,8 @@ class RaceShow {
 public:
     RaceShow(const Assets& assets, const UploadedAssets& uploaded);
 
-    void step(const World& world);
+    // `corrections`: online, see game/correction.hpp.
+    void step(const World& world, std::span<const RiderCorrection> corrections = {});
     void stepMarks() { m_marks.step(riders); }  // after `riders` was brought up to date some other way
 
     // Poses everybody and fills the views' scenes. `part_of_step`: 0 is the last step, 1 is this one.

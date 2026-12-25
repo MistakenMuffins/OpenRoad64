@@ -137,3 +137,24 @@ RiderInput roadInput(const World& world, const Rider& rider, float offset) {
     input.buttons.set(RideButton::BRAKE, speed_sq > most_speed_sq * 1.3f);
     return input;
 }
+
+RiderInput computerInput(const World& world, const Rider& rider) {
+    constexpr std::uint32_t LANES = 5;
+    constexpr float LANE_WIDTH = 2;
+    const std::uint32_t lane = rider.machine.racer.index % LANES;
+    return roadInput(world, rider, (static_cast<float>(lane) - (LANES - 1) / 2.0f) * LANE_WIDTH);
+}
+
+void stepOnline(World& world, const WorldMap& map, std::span<const RiderInput> players, std::vector<RideEvent>& events) {
+    std::vector<RiderInput> inputs(players.begin(), players.end());
+    inputs.resize(std::max<std::size_t>(inputs.size(), world.riders.slotCount()));
+    {
+        const ConsoleFloats float_mode;
+        for (const auto [id, rider] : world.riders) {
+            if (rider.control == RiderControl::COMPUTER) {
+                inputs[id.index] = computerInput(world, rider);
+            }
+        }
+    }
+    stepRace(world, map, inputs, events);
+}

@@ -1,12 +1,16 @@
-// What moves a race on, for the race screen: here on this PC, or later a client of a host somewhere else. The screen
+// What moves a race on, for the race screen: a race on this PC alone, or an online one (net_race.hpp). The screen
 // only reads the World, knows which riders are its own, and hands over what they do.
 #pragma once
 
+#include <SDL3/SDL.h>
+
 #include <optional>
 #include <span>
+#include <string>
 #include <vector>
 
 #include "assets/assets.hpp"
+#include "game/correction.hpp"
 #include "game/physics/ride.hpp"
 #include "game/world.hpp"
 #include "race_choices.hpp"
@@ -18,16 +22,29 @@ public:
     virtual const World& world() const = 0;
     virtual std::span<const RiderId> ownRiders() const = 0;  // by the number of the player on this PC
 
+    // When the next step is due, in SDL_GetTicksNS()'s time. By its own count the screen has `planned_ns`, a step after
+    // the last one. Online the host's clock counts. Call it before each step.
+    virtual Uint64 nextStep(Uint64 planned_ns, Uint64 /*now_ns*/) { return planned_ns; }
     // One step of world().rules.stepSeconds(). `inputs`: by player, as ownRiders(). Adds what happened to `events`, for sounds and
     // the like; they change nothing.
     virtual void step(std::span<const RiderInput> inputs, std::vector<RideEvent>& events) = 0;
 
     // Whether the race stands still while somebody has the menu open, and may begin again. Online it doesn't.
     virtual bool canStop() const = 0;
-    // From the countdown on, with the same riders; their IDs may be others. Only with canStop().
+    // From the countdown on, with the same riders; their IDs may be others. Only the host can.
+    virtual bool canRestart() const = 0;
     virtual void restart() = 0;
+    // Another number: another race has begun, perhaps on another track.
+    virtual std::uint32_t raceNumber() const = 0;
     // The original's bugs that the host decides. Does nothing if somebody else is the host.
     virtual void setBugs(const OriginalBugs& bugs) = 0;
+
+    // Where to show riders until they have glided to where they are.
+    virtual std::span<const RiderCorrection> corrections() const { return {}; }
+    // There is no race any more: the host has ended it, or is gone.
+    virtual bool isOver() const { return false; }
+    // Something the players should know now, such as that nothing is heard from the host.
+    virtual std::string notice() const { return {}; }
 };
 
 // A race on this PC alone.
@@ -41,7 +58,9 @@ public:
     std::span<const RiderId> ownRiders() const override { return m_riders; }
     void step(std::span<const RiderInput> inputs, std::vector<RideEvent>& events) override;
     bool canStop() const override { return true; }
+    bool canRestart() const override { return true; }
     void restart() override;
+    std::uint32_t raceNumber() const override { return m_race_number; }
     void setBugs(const OriginalBugs& bugs) override;
 
 private:
@@ -49,6 +68,7 @@ private:
     const RaceChoices m_choices;
     const std::optional<std::uint32_t> m_seed;
     World m_world;
+    std::uint32_t m_race_number = 0;
     std::vector<RiderId> m_riders;
     std::vector<RiderInput> m_inputs;  // by slot
 };

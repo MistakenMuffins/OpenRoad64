@@ -186,8 +186,8 @@ View RaceView::toView(const Scene& world) const {
 
 RaceShow::RaceShow(const Assets& assets, const UploadedAssets& uploaded) : m_assets(assets), m_uploaded(uploaded), m_animations(assets.animations) {}
 
-void RaceShow::step(const World& world) {
-    updateShownRiders(riders, world);
+void RaceShow::step(const World& world, std::span<const RiderCorrection> corrections) {
+    updateShownRiders(riders, world, corrections);
     stepMarks();
 }
 

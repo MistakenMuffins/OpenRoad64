@@ -3,6 +3,71 @@
 #include <algorithm>
 
 #include "core/lang.hpp"
+#include "race_view/figures.hpp"
+
+namespace {
+
+struct ShopBike {
+    const char* bike;
+    RaceLevel level;
+};
+// The original's shops (g_shop_bikes). Nobody sells the DMG 750; RR_bikeLevel counts it to level 5.
+constexpr ShopBike SHOP_BIKES[] = {
+    {"base:bike_dumoto_500", RaceLevel::LEVEL_1},      {"base:bike_firecracker_400", RaceLevel::LEVEL_1},
+    {"base:bike_rattler_600", RaceLevel::LEVEL_1},     {"base:bike_razorback_650", RaceLevel::LEVEL_1},
+    {"base:bike_firecracker_650", RaceLevel::LEVEL_2}, {"base:bike_dumoto_600", RaceLevel::LEVEL_2},
+    {"base:bike_rattler_800", RaceLevel::LEVEL_2},     {"base:bike_razorback_750", RaceLevel::LEVEL_2},
+    {"base:bike_firecracker_700", RaceLevel::LEVEL_3}, {"base:bike_dumoto_750", RaceLevel::LEVEL_3},
+    {"base:bike_rattler_950", RaceLevel::LEVEL_3},     {"base:bike_razorback_900", RaceLevel::LEVEL_3},
+    {"base:bike_firecracker_900", RaceLevel::LEVEL_4}, {"base:bike_dumoto_959", RaceLevel::LEVEL_4},
+    {"base:bike_rattler_1100", RaceLevel::LEVEL_4},    {"base:bike_razorback_1200", RaceLevel::LEVEL_4},
+    {"base:bike_scootster_125", RaceLevel::SCOOTER},   {"base:bike_executioner", RaceLevel::INSANITY},
+    {"base:bike_hammerhead", RaceLevel::INSANITY},
+};
+
+}  // namespace
+
+RaceLevel shopLevel(const TextId& bike) {
+    const auto found = std::ranges::find_if(SHOP_BIKES, [&](const ShopBike& entry) { return bike.text() == entry.bike; });
+    return found == std::end(SHOP_BIKES) ? RaceLevel::LEVEL_5 : found->level;
+}
+
+RaceLevel raceLevel(const RaceChoices& choices) {
+    if (choices.level) {
+        return *choices.level;
+    }
+    const auto speed = [](RaceLevel level) { return level == RaceLevel::SCOOTER ? -1 : static_cast<int>(level); };  // the slowest
+    RaceLevel fastest = shopLevel(choices.players[0].bike);
+    for (int i = 1; i < choices.player_count; i++) {
+        const RaceLevel level = shopLevel(choices.players[static_cast<std::size_t>(i)].bike);
+        fastest = speed(level) > speed(fastest) ? level : fastest;
+    }
+    return fastest;
+}
+
+std::string levelLabel(RaceLevel level) {
+    switch (level) {
+        case RaceLevel::SCOOTER: return langText("race.level.scooter");
+        case RaceLevel::INSANITY: return langText("race.level.insanity");
+        default: return langText("race.level.number", {{"n", std::to_string(static_cast<int>(level) + 1)}});
+    }
+}
+
+RaceRules rulesOf(const RaceChoices& choices) {
+    RaceRules rules;
+    rules.mode = choices.mode;
+    rules.level = raceLevel(choices);
+    rules.steps_per_second = choices.physics.steps_per_second;
+    rules.has_n64_jumps = choices.physics.has_n64_jumps;
+    rules.handling = choices.handling;
+    return rules;
+}
+
+RiderFigure figureOf(const PlayerChoice& choice, const Content& content) {
+    const BikeKind* const bike = content.bikes.find(choice.bike);
+    const bool is_cruiser = bike != nullptr && bike->tuning.is_cruiser;
+    return originalFigure(choice.rider + (is_cruiser ? RIDER_CHOICES : 0));
+}
 
 std::vector<SDL_JoystickID> connectedGamepads() {
     int count = 0;

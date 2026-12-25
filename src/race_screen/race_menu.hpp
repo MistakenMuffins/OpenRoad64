@@ -14,8 +14,8 @@ enum class RaceWish { NONE, GO_ON, RESTART, LEAVE, QUIT };
 
 class RaceMenu {
 public:
-    // It is shown in `place`, and moves `camera`. `can_restart`: whether the race stands still meanwhile.
-    RaceMenu(MenuPlace& place, RaceCamera& camera, Settings& settings, std::string settings_path, bool can_restart);
+    // It is shown in `place`, and moves `camera`. `can_stop`: whether the race stands still meanwhile.
+    RaceMenu(MenuPlace& place, RaceCamera& camera, Settings& settings, std::string settings_path, bool can_stop, bool can_restart);
 
     void handleEvent(const SDL_Event& event);
     RaceWish takeWish() { return std::exchange(m_wish, RaceWish::NONE); }
@@ -39,6 +39,7 @@ private:
     RaceCamera& m_camera;
     Settings& m_settings;
     SettingsMenu m_settings_menu;
+    bool m_can_stop;
     bool m_can_restart;
     Page m_page = Page::FIRST;
     MenuList m_list;

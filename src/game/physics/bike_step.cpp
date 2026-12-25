@@ -189,7 +189,7 @@ void startEngine(Ride& ride, Bike& bike) {
     if (rider != nullptr && rider->control == RiderControl::COMPUTER) {
         // The original picks a new time in every step until it has gone by.
         const int number = static_cast<int>(bike.racer.index);
-        is_starting = static_cast<float>(((number + 3) * 17 + RR_randI(ride.world.random, 3)) % 20) * 0.05f < seconds;
+        is_starting = static_cast<float>(((number + 3) * 17 + RR_randI(ride.randomOf(bike.racer), 3)) % 20) * 0.05f < seconds;
     } else {
         is_starting = seconds >= LONGEST_WAIT || bike.desired_rpm > IDLE_RPM;
     }

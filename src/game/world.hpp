@@ -38,16 +38,14 @@ constexpr std::size_t MAX_SHARED_TEXT = 16 * 1024;  // bytes in one shared value
 
 struct BikeKind {
     std::string name_key;  // for langText()
-    float top_speed = 60;
-    float acceleration = 12;
-    BikeTuning tuning = {};  // how it really rides; the two above are only for the stand-in ride
+    BikeTuning tuning = {};
+    TextId looks_like = {};  // the kind whose model it has; nothing: its own
 };
 
 struct TrackPath;  // race/track_path.hpp
 
 struct TrackKind {
     std::string name_key;
-    float length = 5000;  // only for the stand-in ride
     std::shared_ptr<const TrackPath> path = nullptr;  // from buildTrackPath; without it nobody finds his way
 };
 
@@ -115,23 +113,11 @@ private:
 // `steer` and `pitch` count like the N64's stick: up to 5 is nothing, from 55 on it is full, and the
 // stick itself went to about 80. Whoever reads a gamepad makes 80 of its full way.
 struct RiderInput {
-    std::int8_t steer = 0;  // -127 left to 127 right
-    std::int8_t drive = 0;  // -127 full brake to 127 full throttle; only for the stand-in ride
-    bool attack = false;
-    RiderId target = {};  // who the attack was aimed at, as the player saw it
+    std::int8_t steer = 0;      // -127 left to 127 right
     std::int8_t pitch = 0;      // -127 stick pulled down to 127 up; turns the bike in the air
     std::uint8_t throttle = 0;  // 255 is full, which was all that the N64's button could do
     RideButtons buttons = {};
     bool operator==(const RiderInput&) const = default;
-};
-
-// The part of a rider that moves: what a client predicts and snapshots carry.
-struct RiderMotion {
-    Vec3f position;  // stand-in road: x is across, y along it, z up
-    float speed = 0;
-    float side_speed = 0;
-    std::uint8_t attack_wait = 0;  // steps until the next attack
-    std::uint8_t stun = 0;         // steps without control
 };
 
 // What may still be controlled when a rider doesn't just race: see bike_controls.hpp.
@@ -149,8 +135,7 @@ struct Rider {
     TextId bike;
     RiderFigure figure;
     RiderControl control = RiderControl::COMPUTER;
-    RiderMotion motion;
-    float health = 100;
+    std::uint32_t player = 0;  // online: whose rider he is, also while the computer rides for him; 0: nobody's
     std::uint32_t finish_step = 0;  // 0 while still racing
     std::uint32_t place = 0;        // from 1
     int finish_pose = -1;           // how he celebrates, 0 to 5; -1: not at all
@@ -166,6 +151,7 @@ struct Rider {
     ControlsFilter controls_filter = ControlsFilter::NONE;
     RacerInfo info;  // how he stands in the race
     PathPos path;    // and where he is beside the track's path
+    Random random;   // his own row, see RaceRules::has_own_randoms
 };
 
 // The sky can change the race, such as a wet road, so the host decides it for everyone.
@@ -204,6 +190,9 @@ struct RaceRules {
     // Not the original's maths: bikes leave the ground, and tires catch, about as they do with 25 steps a second. For races
     // with 60, where they hardly would.
     bool has_n64_jumps = false;
+    // Online: everybody has his own row of random numbers. A PC that rides ahead of the news from the others then still
+    // rolls the same dice for its own riders as the host. In the original all share World::random.
+    bool has_own_randoms = false;
 
     float stepSeconds() const { return 1.0f / static_cast<float>(steps_per_second); }
 };
@@ -233,8 +222,11 @@ bool startRace(World& world, const TextId& track);
 // Adds a rider behind the others. Nobody, if there is no such bike.
 RiderId addRider(World& world, const std::string& name, const TextId& bike, RiderControl control);
 
+// His bike's health, 0 to 100, whatever that bike can take: without any left his next crash is his last. Counts from
+// the first step on, which gives everybody his bike.
+float healthOf(const Rider& rider);
+void setHealth(Rider& rider, float health);
 void addDamage(Rider& rider, float amount);
-void setHealth(Rider& rider, float health);  // 0 to 100
 
 // Ends or changes the race if somebody asked for it. Call it between steps. True if it did; every
 // RiderId from before is then gone.

@@ -26,6 +26,9 @@ void setUpRider(Ride& ride, Rider& rider, RiderId id) {
     Bike& bike = rider.machine;
     bike.racer = id;
     rider.body.racer = id;
+    if (world.rules.has_own_randoms) {
+        rider.random.seed = RR_randNext(ride.world.random);
+    }
     rider.body.seat = kind->tuning.is_cruiser ? SeatKind::CRUISER : SeatKind::SPORT;
     RR_bikeInit(ride, bike, *kind, rider.info.is_cop);
     RR_riderInit(rider.body);
@@ -192,6 +195,10 @@ void updateMembers(Ride& ride) {
         for (std::size_t i = 0; i < order.size(); i++) {
             world.riders.find(order[i].rider)->order = static_cast<int>(i);
         }
+        // After the race nobody looks for the first ones anew.
+        const int last = std::max(static_cast<int>(order.size()) - 1, 0);
+        world.race.front = std::min(world.race.front, last);
+        world.race.leader = std::min(world.race.leader, last);
     }
     for (auto [id, rider] : world.riders) {
         if (std::ranges::none_of(order, [&](const TrackPos& place) { return place.rider == id; })) {
@@ -422,11 +429,11 @@ private:
                 pose = FRONT;
             }
         } else if (rider.order < 2) {
-            pose = RR_randI(m_world.random, 2) + FRONT;
+            pose = RR_randI(m_ride.randomOf(rider.machine.racer), 2) + FRONT;
         }
         const bool is_last = finished >= 2 && racers_left == 0;
         if (is_last || (racers_left == 1 && finished >= 6)) {
-            pose = RR_randI(m_world.random, 2) + LAST;
+            pose = RR_randI(m_ride.randomOf(rider.machine.racer), 2) + LAST;
         }
         return pose;
     }

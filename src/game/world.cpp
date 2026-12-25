@@ -6,10 +6,6 @@
 
 namespace {
 
-constexpr int RIDERS_PER_ROW = 4;
-constexpr float ROW_LENGTH = 6;
-constexpr float SPACE_ACROSS = 2.5f;
-
 // The start, the finish and the signs at side roads, which stand on the track and can be hit. The numbers are the
 // original's ROAD_OBJECT_ ones, which are those of WorldMap::object_kinds.
 void placeSigns(World& world, const TrackPath& path) {
@@ -45,13 +41,10 @@ RiderId addRider(World& world, const std::string& name, const TextId& bike, Ride
     if (world.content.bikes.find(bike) == nullptr) {
         return {};
     }
-    const auto place_on_grid = static_cast<int>(world.riders.size());
     Rider rider;
     rider.name = name;
     rider.bike = bike;
     rider.control = control;
-    rider.motion.position.x = (static_cast<float>(place_on_grid % RIDERS_PER_ROW) - (RIDERS_PER_ROW - 1) / 2.0f) * SPACE_ACROSS;
-    rider.motion.position.y = static_cast<float>(place_on_grid / RIDERS_PER_ROW) * -ROW_LENGTH;
     const RiderId id = world.riders.add(std::move(rider));
     Rider& added = *world.riders.find(id);
     added.machine.racer = id;
@@ -59,13 +52,16 @@ RiderId addRider(World& world, const std::string& name, const TextId& bike, Ride
     return id;
 }
 
-void addDamage(Rider& rider, float amount) {
-    setHealth(rider, rider.health - amount);
+float healthOf(const Rider& rider) {
+    const Bike& bike = rider.machine;
+    return bike.max_health > 0 ? std::clamp(bike.health * 100 / bike.max_health, 0.0f, 100.0f) : 100;
 }
 
 void setHealth(Rider& rider, float health) {
-    rider.health = std::clamp(health, 0.0f, 100.0f);
+    rider.machine.health = std::clamp(health, 0.0f, 100.0f) * rider.machine.max_health / 100;
 }
+
+void addDamage(Rider& rider, float amount) { setHealth(rider, healthOf(rider) - amount); }
 
 bool applyRaceRequest(World& world) {
     if (!world.request) {

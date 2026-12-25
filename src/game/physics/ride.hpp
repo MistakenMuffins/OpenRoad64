@@ -80,6 +80,11 @@ struct Ride {
 
     const RideTuning& tuning() const { return world.content.ride_tuning; }
     const LevelTuning& level() const { return tuning().levels[world.rules.level]; }
+    // The row that whatever happens to this rider takes its numbers from.
+    Random& randomOf(RiderId id) {
+        Rider* const rider = world.rules.has_own_randoms ? world.riders.find(id) : nullptr;
+        return rider != nullptr ? rider->random : world.random;
+    }
     bool has(OriginalBug bug) const { return world.bugs.has(bug); }
     void send(const RideEvent& event) { events.push_back(event); }
 

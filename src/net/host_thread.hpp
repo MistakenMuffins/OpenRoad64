@@ -19,7 +19,7 @@ struct HostStatus {
     HostState state = HostState::STARTING;
     EndReason end_reason;  // once it is ENDED
     std::uint32_t step = 0;
-    std::uint32_t late_updates = 0;  // how often the host itself came more than 3 steps late
+    std::uint32_t late_updates = 0;  // how often the host itself came more than 0.05 s late
     std::vector<ConnectedPlayer> players;
 };
 

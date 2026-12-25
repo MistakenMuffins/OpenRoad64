@@ -49,6 +49,7 @@ public:
 private:
     void openWindows(SDL_Window* near);
     void begin();  // the pictures of a race that has just started
+    void placeAround();  // for its track
     void step();
     void feel(const std::vector<RideEvent>& events);  // shakes the gamepads
     void openMenu(int player);
@@ -56,6 +57,7 @@ private:
     void takeMenuWish();
     void applySettings();
     void handleResultEvent(const SDL_Event& event);
+    void openMenuIfItStops(int player);
     RaceWindow* windowOf(const SDL_Event& event);
     bool isStopped() const { return m_menu && m_driver.canStop(); }
     void drawOver(RaceWindow& window, std::size_t number, OverlayPainter& painter);
@@ -75,6 +77,8 @@ private:
     int m_menu_player = 0;
     std::vector<RideEvent> m_events;
 
+    std::uint32_t m_race_number = 0;  // as the driver counts
+    TextId m_track;                   // for which m_around is
     Uint64 m_step_ns = 0;      // how long a step is
     Uint64 m_last_ns = 0;      // the last picture
     Uint64 m_next_step_ns = 0;

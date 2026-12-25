@@ -1,0 +1,676 @@
+#include "net/world_parts.hpp"
+
+#include <algorithm>
+#include <array>
+#include <type_traits>
+
+#include "game/race/track_path.hpp"
+
+namespace {
+
+// How many values each enum has.
+template <typename T>
+constexpr int COUNT_OF = 0;
+template <> constexpr int COUNT_OF<BikeState> = 14;
+template <> constexpr int COUNT_OF<ControlsFilter> = 5;
+template <> constexpr int COUNT_OF<FallPose> = 5;
+template <> constexpr int COUNT_OF<FrictionKind> = static_cast<int>(FRICTION_KIND_COUNT);
+template <> constexpr int COUNT_OF<GameMode> = 8;
+template <> constexpr int COUNT_OF<Handling> = 2;
+template <> constexpr int COUNT_OF<RaceLevel> = static_cast<int>(RACE_LEVEL_COUNT);
+template <> constexpr int COUNT_OF<RacePhase> = 3;
+template <> constexpr int COUNT_OF<RiderControl> = RIDER_CONTROL_COUNT;
+template <> constexpr int COUNT_OF<RiderState> = 2;
+template <> constexpr int COUNT_OF<SeatKind> = 2;
+template <> constexpr int COUNT_OF<Surface> = SURFACE_COUNT;
+template <> constexpr int COUNT_OF<Weather> = WEATHER_COUNT;
+template <> constexpr int COUNT_OF<WheelState> = 4;
+
+template <typename T, typename Wanted>
+concept Is = std::same_as<std::remove_const_t<T>, Wanted>;
+
+// --- The lists. `data` is a PartWriter or a PartReader, which goes through the members one after the other ---
+
+template <typename Data, Is<Vec2f> T>
+void listMembers(Data& data, T& vec) {
+    auto& [x, y] = vec;
+    data(x, y);
+}
+template <typename Data, Is<Vec3f> T>
+void listMembers(Data& data, T& vec) {
+    auto& [x, y, z] = vec;
+    data(x, y, z);
+}
+template <typename Data, Is<Quat> T>
+void listMembers(Data& data, T& quat) {
+    auto& [x, y, z, w] = quat;
+    data(x, y, z, w);
+}
+template <typename Data, Is<Axes> T>
+void listMembers(Data& data, T& axes) {
+    auto& [x, y, z] = axes;
+    data(x, y, z);
+}
+template <typename Data, Is<RiderId> T>
+void listMembers(Data& data, T& id) {
+    auto& [index, generation] = id;
+    data(index, generation);
+}
+template <typename Data, Is<Random> T>
+void listMembers(Data& data, T& random) {
+    auto& [seed] = random;
+    data(seed);
+}
+template <typename Data, Is<Blame> T>
+void listMembers(Data& data, T& blame) {
+    auto& [last_hitter, racer, time, chain] = blame;
+    data(last_hitter, racer, time, chain);
+}
+
+template <typename Data, Is<Sphere> T>
+void listMembers(Data& data, T& sphere) {
+    auto& [middle, radius] = sphere;
+    data(middle, radius);
+}
+template <typename Data, Is<BodyParams> T>
+void listMembers(Data& data, T& params) {
+    auto& [mass, radius, max_radius, inertia, inv_inertia, friction_kind, drag_scale, sphere_count, spheres] = params;
+    data(mass, radius, max_radius, inertia, inv_inertia, friction_kind, drag_scale, sphere_count, spheres);
+}
+template <typename Data, Is<BikeParams> T>
+void listMembers(Data& data, T& params) {
+    auto& [max_rpm, peak_rpm, max_torque, idle_torque, redline_torque, max_braking_torque, max_braking_time, cg_height, nose_height,
+           tail_height, nose_radius, tail_radius, wheelbase, rider_x, rider_height, reduction, min_gear, max_gear, gear_ratio,
+           wheelie_spring, wheelie_angle, stoppie_spring, stoppie_angle, air_roll_spring, air_pitch_spring, air_yaw_spring,
+           max_slide_time] = params;
+    data(max_rpm, peak_rpm, max_torque, idle_torque, redline_torque, max_braking_torque, max_braking_time, cg_height, nose_height,
+         tail_height, nose_radius, tail_radius, wheelbase, rider_x, rider_height, reduction, min_gear, max_gear, gear_ratio,
+         wheelie_spring, wheelie_angle, stoppie_spring, stoppie_angle, air_roll_spring, air_pitch_spring, air_yaw_spring,
+         max_slide_time);
+}
+template <typename Data, Is<BikeTuning> T>
+void listMembers(Data& data, T& tuning) {
+    auto& [bike, body, extra_health, air_gravity_scale, is_cruiser] = tuning;
+    data(bike, body, extra_health, air_gravity_scale, is_cruiser);
+}
+template <typename Data, Is<Friction> T>
+void listMembers(Data& data, T& friction) {
+    auto& [grip, slide] = friction;
+    data(grip, slide);
+}
+template <typename Data, Is<SurfaceTuning> T>
+void listMembers(Data& data, T& tuning) {
+    auto& [friction, roll_drag, height, bounce] = tuning;
+    data(friction, roll_drag, height, bounce);
+}
+template <typename Data, Is<LevelTuning> T>
+void listMembers(Data& data, T& tuning) {
+    auto& [bike_health, lean_spring_scale, lean_spring_air, slide_time_scale, extra_slip_angle, tire, grip, top_speed, rubber_band_gap] = tuning;
+    data(bike_health, lean_spring_scale, lean_spring_air, slide_time_scale, extra_slip_angle, tire, grip, top_speed, rubber_band_gap);
+}
+template <typename Data, Is<RideTuning> T>
+void listMembers(Data& data, T& tuning) {
+    auto& [gravity, air_gravity, drag, drag_sq, friction, surfaces, levels] = tuning;
+    data(gravity, air_gravity, drag, drag_sq, friction, surfaces, levels);
+}
+
+template <typename Data, Is<Body> T>
+void listMembers(Data& data, T& body) {
+    auto& [params, at_rest, no_rest, pos, vel, speed, accel, euler, axes, quat, ang_vel, ang_mom, pos_next, vel_next, speed_next,
+           ang_vel_next, euler_next, axes_next, quat_next, force, torque, impulse, ang_impulse, step, spheres_ready, spheres_now,
+           spheres_next] = body;
+    data(params, at_rest, no_rest, pos, vel, speed, accel, euler, axes, quat, ang_vel, ang_mom, pos_next, vel_next, speed_next,
+         ang_vel_next, euler_next, axes_next, quat_next, force, torque, impulse, ang_impulse, step, spheres_ready, spheres_now,
+         spheres_next);
+}
+template <typename Data, Is<GroundTriangle> T>
+void listMembers(Data& data, T& triangle) {
+    auto& [cell, corners] = triangle;
+    data(cell, corners);
+}
+template <typename Data, Is<GroundFind> T>
+void listMembers(Data& data, T& find) {
+    auto& [triangle, normal, surface] = find;
+    data(triangle, normal, surface);
+}
+template <typename Data, Is<GroundPoint> T>
+void listMembers(Data& data, T& point) {
+    auto& [x, y, z, searched_cell, now, before, color] = point;
+    data(x, y, z, searched_cell, now, before, color);
+}
+template <typename Data, Is<BikeWheel> T>
+void listMembers(Data& data, T& wheel) {
+    auto& [is_front, radius, hit_radius, moment, max_sin_slip_angle, slide_friction, grip_friction, state, new_state, omega, theta,
+           torque, prev_pos, pos, pos_next, arm, arm_next, vel, vel_next, speed_next, force, normal_axis, side_axis, sliding_fract,
+           slide_timer, slide_side_drag, grip_side_drag, jam_timer, jammed] = wheel;
+    data(is_front, radius, hit_radius, moment, max_sin_slip_angle, slide_friction, grip_friction, state, new_state, omega, theta,
+         torque, prev_pos, pos, pos_next, arm, arm_next, vel, vel_next, speed_next, force, normal_axis, side_axis, sliding_fract,
+         slide_timer, slide_side_drag, grip_side_drag, jam_timer, jammed);
+}
+template <typename Data, Is<Bike> T>
+void listMembers(Data& data, T& bike) {
+    auto& [racer, params, speed_scale, gravity_scale, air_gravity_scale, grip, blame, forward_axis, normal_axis, side_axis, level_side,
+           wheel_force, state, new_state, body, wheel, gear, rpm, desired_rpm, avg_rpm, engine_off, start_timer, brake_timer, auto_shift,
+           desired_roll, safe_angle, safe_center, max_turn_angle, turn_angle, lean_spring_fract, drag_factor, terrain_pitch, bank_angle,
+           sin_bank_angle, cos_bank_angle, sin_slip_angle, cos_slip_angle, obj, depth, prev_surface, on_top, top, off_world, water_depth,
+           front_arm, rear_arm, front_pos, rear_pos, front_reach, rear_reach, rear_dx, rear_dz, rear_ground_z, front_sus_travel,
+           rear_sus_travel, wheelie_timer, crash_timer, crash_anim_timer, airborne_timer, ground_timer, slide_timer, extend_crash,
+           tumbling, rider_on, on_side, hit_hard, hop_step, spin_angles, health, max_health, speed_factor, odometer, speedometer,
+           anim_lean, slide_anim, stick_pitch, draw_pos, draw_rear_pos] = bike;
+    data(racer, params, speed_scale, gravity_scale, air_gravity_scale, grip, blame, forward_axis, normal_axis, side_axis, level_side,
+         wheel_force, state, new_state, body, wheel, gear, rpm, desired_rpm, avg_rpm, engine_off, start_timer, brake_timer, auto_shift,
+         desired_roll, safe_angle, safe_center, max_turn_angle, turn_angle, lean_spring_fract, drag_factor, terrain_pitch, bank_angle,
+         sin_bank_angle, cos_bank_angle, sin_slip_angle, cos_slip_angle, obj, depth, prev_surface, on_top, top, off_world, water_depth,
+         front_arm, rear_arm, front_pos, rear_pos, front_reach, rear_reach, rear_dx, rear_dz, rear_ground_z, front_sus_travel,
+         rear_sus_travel, wheelie_timer, crash_timer, crash_anim_timer, airborne_timer, ground_timer, slide_timer, extend_crash,
+         tumbling, rider_on, on_side, hit_hard, hop_step, spin_angles, health, max_health, speed_factor, odometer, speedometer,
+         anim_lean, slide_anim, stick_pitch, draw_pos, draw_rear_pos);
+}
+template <typename Data, Is<RiderBody> T>
+void listMembers(Data& data, T& rider) {
+    auto& [racer, seat, blame, state, new_state, body, ground_normal, depth, obj, off_world, max_health, health, on_bike, launch_me, lying,
+           fall_pose, daze_timer, blind_time, stun_time, nearest, nearest_distance, next_nearest, next_nearest_distance, draw_pos] = rider;
+    data(racer, seat, blame, state, new_state, body, ground_normal, depth, obj, off_world, max_health, health, on_bike, launch_me, lying,
+         fall_pose, daze_timer, blind_time, stun_time, nearest, nearest_distance, next_nearest, next_nearest_distance, draw_pos);
+}
+
+template <typename Data, Is<RacerInfo> T>
+void listMembers(Data& data, T& info) {
+    auto& [node, t, node_length, node_dist, lap, off_track, off_track_ridden, off_track_gain, skipped, is_cheater, nearest, ahead, behind,
+           nearest_gap, ahead_gap, behind_gap, racing, is_cop, busted, wrecked, finished, cop_finished, race_time] = info;
+    data(node, t, node_length, node_dist, lap, off_track, off_track_ridden, off_track_gain, skipped, is_cheater, nearest, ahead, behind,
+         nearest_gap, ahead_gap, behind_gap, racing, is_cop, busted, wrecked, finished, cop_finished, race_time);
+}
+template <typename Data, Is<PathPos> T>
+void listMembers(Data& data, T& path) {
+    auto& [off_since, off_ridden, seg, t, offset, normal, node, road_offset, way_angle] = path;
+    data(off_since, off_ridden, seg, t, offset, normal, node, road_offset, way_angle);
+}
+template <typename Data, Is<RiderFigure> T>
+void listMembers(Data& data, T& figure) {
+    auto& [is_woman, skin] = figure;
+    data(is_woman, skin);
+}
+template <typename Data, Is<Rider> T>
+void listMembers(Data& data, T& rider) {
+    auto& [name, bike, figure, control, player, finish_step, place, finish_pose, is_out, score, order, is_active, machine, body, buttons_before,
+           controls_filter, info, path, random] = rider;
+    data(name, bike, figure, control, player, finish_step, place, finish_pose, is_out, score, order, is_active, machine, body, buttons_before,
+         controls_filter, info, path, random);
+}
+
+template <typename Data, Is<TrackPos> T>
+void listMembers(Data& data, T& place) {
+    auto& [rider, dist] = place;
+    data(rider, dist);
+}
+template <typename Data, Is<RaceState> T>
+void listMembers(Data& data, T& race) {
+    auto& [phase, is_set_up, ends_phase, clock, time, is_over, over_time, last_finish_time, order, front, leader, mean_player, best_score,
+           can_put_back] = race;
+    data(phase, is_set_up, ends_phase, clock, time, is_over, over_time, last_finish_time, order, front, leader, mean_player, best_score,
+         can_put_back);
+}
+template <typename Data, Is<RaceRules> T>
+void listMembers(Data& data, T& rules) {
+    auto& [mode, level, catches_up, steps_per_second, handling, has_n64_jumps, has_own_randoms] = rules;
+    data(mode, level, catches_up, steps_per_second, handling, has_n64_jumps, has_own_randoms);
+}
+template <typename Data, Is<PlacedObject> T>
+void listMembers(Data& data, T& object) {
+    auto& [kind, position, rotation] = object;
+    data(kind, position, rotation);
+}
+template <typename Data, Is<Sky> T>
+void listMembers(Data& data, T& sky) {
+    auto& [weather, sun_height] = sky;
+    data(weather, sun_height);
+}
+// The part RACE. Riders, objects and shared values are parts of their own; the content is the same on every PC, and a
+// request is only for the host.
+template <typename Data, Is<World> T>
+void listMembers(Data& data, T& world) {
+    auto& [content, track, rules, bugs, is_running, step, phase_seconds, phase_steps, riders, race, placed_objects, sky, shared_values,
+           request, random] = world;
+    data(track, rules, bugs, is_running, step, phase_seconds, phase_steps, race, sky, random);
+}
+
+template <typename Data, Is<PathNode> T>
+void listMembers(Data& data, T& node) {
+    auto& [type, lanes, flags, left_width, right_width, left_shoulder, right_shoulder, pos] = node;
+    data(type, lanes, flags, left_width, right_width, left_shoulder, right_shoulder, pos);
+}
+template <typename Data, Is<Bezier2> T>
+void listMembers(Data& data, T& curve) {
+    auto& [a, b, c] = curve;
+    data(a, b, c);
+}
+template <typename Data, Is<PathSeg> T>
+void listMembers(Data& data, T& seg) {
+    auto& [curve, t_min, t_max, bend_t, radius, mid, normal, slope_cos, bank_sin] = seg;
+    data(curve, t_min, t_max, bend_t, radius, mid, normal, slope_cos, bank_sin);
+}
+
+// --- Writing and reading ---
+
+class PartWriter {
+public:
+    template <typename... Members>
+    void operator()(const Members&... members) {
+        (write(members), ...);
+    }
+    const Bytes& bytes() const { return m_out.bytes(); }
+
+private:
+    template <typename T>
+    void write(const T& value) {
+        if constexpr (std::is_same_v<T, float>) {
+            m_out.writeF32(value);
+        } else if constexpr (std::is_same_v<T, bool> || std::is_enum_v<T> || std::is_same_v<T, std::uint8_t>) {
+            static_assert(sizeof(T) == 1);
+            m_out.writeU8(static_cast<std::uint8_t>(value));
+        } else if constexpr (std::is_same_v<T, std::uint16_t>) {
+            m_out.writeU16(value);
+        } else if constexpr (std::is_integral_v<T>) {
+            static_assert(sizeof(T) == 4);
+            m_out.writeU32(static_cast<std::uint32_t>(value));
+        } else {
+            listMembers(*this, value);
+        }
+    }
+    template <typename T, std::size_t COUNT>
+    void write(const std::array<T, COUNT>& values) {
+        writeEach(values);
+    }
+    template <typename T, typename Enum, std::size_t COUNT>
+    void write(const EnumArray<T, Enum, COUNT>& values) {
+        writeEach(values);
+    }
+    template <typename T>
+    void write(const std::vector<T>& values) {
+        m_out.writeU32(static_cast<std::uint32_t>(values.size()));
+        writeEach(values);
+    }
+    void write(const std::string& text) { m_out.writeText(text); }
+    void write(const TextId& id) { m_out.writeText(id.text()); }
+    void write(const RideButtons& buttons) { m_out.writeU8(buttons.bits()); }
+    void write(const OriginalBugs& bugs) { m_out.writeU64(bugs.bits()); }
+    template <typename List>
+    void writeEach(const List& values) {
+        for (const auto& value : values) {
+            write(value);
+        }
+    }
+
+    ByteWriter m_out;
+};
+
+class PartReader {
+public:
+    explicit PartReader(const Bytes& part) : m_in(part) {}
+
+    template <typename... Members>
+    void operator()(Members&... members) {
+        (read(members), ...);
+    }
+    bool isFinished() const { return m_makes_sense && m_in.isFinished(); }
+
+private:
+    template <typename T>
+    void read(T& value) {
+        if constexpr (std::is_same_v<T, float>) {
+            value = m_in.readF32();
+        } else if constexpr (std::is_same_v<T, bool>) {
+            value = readBelow(2) != 0;
+        } else if constexpr (std::is_enum_v<T>) {
+            static_assert(COUNT_OF<T> > 0, "COUNT_OF needs a line for this enum");
+            value = static_cast<T>(readBelow(COUNT_OF<T>));
+        } else if constexpr (std::is_same_v<T, std::uint8_t>) {
+            value = m_in.readU8();
+        } else if constexpr (std::is_integral_v<T>) {
+            static_assert(sizeof(T) == 4);
+            value = static_cast<T>(m_in.readU32());
+        } else {
+            listMembers(*this, value);
+        }
+    }
+    template <typename T, std::size_t COUNT>
+    void read(std::array<T, COUNT>& values) {
+        readEach(values);
+    }
+    template <typename T, typename Enum, std::size_t COUNT>
+    void read(EnumArray<T, Enum, COUNT>& values) {
+        readEach(values);
+    }
+    template <typename T>
+    void read(std::vector<T>& values) {
+        const std::uint32_t count = m_in.readU32();
+        values.clear();
+        if (count > m_in.left()) {  // each takes a byte at least
+            m_makes_sense = false;
+            return;
+        }
+        values.resize(count);
+        readEach(values);
+    }
+    void read(std::string& text) { text = m_in.readText(MAX_RIDER_NAME); }
+    void read(TextId& id) {
+        const std::string text = m_in.readText(2 * MAX_NAME_LENGTH + 1);
+        const std::optional<TextId> parsed = TextId::parse(text);
+        m_makes_sense = m_makes_sense && (parsed || text.empty());
+        id = parsed.value_or(TextId());
+    }
+    void read(RideButtons& buttons) { buttons = RideButtons::fromBits(m_in.readU8()); }
+    void read(OriginalBugs& bugs) { bugs = OriginalBugs::fromBits(m_in.readU64(), BugScope::IN_RACE); }
+    template <typename List>
+    void readEach(List& values) {
+        for (auto& value : values) {
+            read(value);
+        }
+    }
+    std::uint8_t readBelow(int count) {
+        const std::uint8_t value = m_in.readU8();
+        if (value >= count) {
+            m_makes_sense = false;
+            return 0;
+        }
+        return value;
+    }
+
+    ByteReader m_in;
+    bool m_makes_sense = true;
+};
+
+template <typename T>
+Bytes bytesOf(const T& thing) {
+    PartWriter writer;
+    writer(thing);
+    return writer.bytes();
+}
+
+Bytes riderPart(RiderId id, const Rider& rider) {
+    PartWriter writer;
+    writer(id.generation, rider);
+    return writer.bytes();
+}
+
+Bytes valuePart(const SharedValue& value) {
+    ByteWriter writer;
+    writer.writeU8(static_cast<std::uint8_t>(value.index()));
+    if (const bool* const flag = std::get_if<bool>(&value)) {
+        writer.writeU8(*flag);
+    } else if (const double* const number = std::get_if<double>(&value)) {
+        writer.writeF64(*number);
+    } else {
+        const std::string& text = std::get<std::string>(value);
+        writer.writeBytes({reinterpret_cast<const std::uint8_t*>(text.data()), text.size()});
+    }
+    return writer.bytes();
+}
+
+std::optional<SharedValue> readValue(const Bytes& part) {
+    ByteReader reader(part);
+    SharedValue value;
+    switch (reader.readU8()) {
+        case 0: value = reader.readU8() != 0; break;
+        case 1: value = reader.readF64(); break;
+        case 2: {
+            const auto text = reader.readRest();
+            if (text.size() > MAX_SHARED_TEXT) {
+                return std::nullopt;
+            }
+            value = std::string(text.begin(), text.end());
+            break;
+        }
+        default: return std::nullopt;
+    }
+    return reader.isFinished() ? std::optional(value) : std::nullopt;
+}
+
+bool setRider(World& world, std::uint32_t slot, const Bytes& part) {
+    if (slot >= MAX_RIDER_SLOT) {
+        return false;
+    }
+    if (part.empty()) {
+        world.riders.remove(world.riders.idAt(slot));
+        return true;
+    }
+    std::uint32_t generation = 0;
+    Rider rider;
+    PartReader reader(part);
+    reader(generation, rider);
+    const RiderId id = {slot, generation};
+    if (!reader.isFinished() || !id || !(rider.machine.racer == id) || !(rider.body.racer == id)) {
+        return false;
+    }
+    world.riders.put(id, std::move(rider));
+    return true;
+}
+
+// --- Checking ---
+
+bool isFound(const GroundTriangle& triangle, const WorldMap& map) {
+    if (!triangle) {
+        return true;
+    }
+    const auto cell = static_cast<std::size_t>(triangle.cell);
+    return triangle.cell >= 0 && cell < map.cells.size() &&
+           std::ranges::all_of(triangle.corners, [&](std::uint32_t corner) { return corner < map.cells[cell].ground_corners.size(); });
+}
+
+bool isWithin(int value, int least, int most) { return value >= least && value <= most; }
+
+bool isWhole(const Rider& rider, const World& world, const TrackPath& path, const WorldMap& map) {
+    constexpr int MOST_LAPS = 100000;
+    constexpr int MOST_SKINS = 67;
+    const Bike& bike = rider.machine;
+    const auto has_ground = [&](const GroundPoint& point) { return isFound(point.now.triangle, map) && isFound(point.before.triangle, map); };
+    const auto is_node = [&](int node) { return isWithin(node, 0, std::max(path.lastCurve(), 0)) && node % 2 == 0; };
+    const auto has_spheres = [](const Body& body) { return isWithin(body.params.sphere_count, 0, BodyParams::MAX_SPHERES); };
+    return world.content.bikes.find(rider.bike) != nullptr && std::ranges::all_of(bike.obj, has_ground) &&
+           std::ranges::all_of(rider.body.obj, has_ground) && has_spheres(bike.body) && has_spheres(rider.body.body) &&
+           isWithin(bike.params.min_gear, 0, BikeParams::GEAR_COUNT - 1) && isWithin(bike.params.max_gear, 0, BikeParams::GEAR_COUNT - 1) &&
+           isWithin(bike.gear, 0, BikeParams::GEAR_COUNT - 1) && isWithin(bike.hop_step, 0, 3) && isWithin(bike.slide_anim, 0, 1) &&
+           is_node(rider.info.node) && is_node(rider.path.node) && isWithin(rider.path.seg, 0, std::max(path.segCount() - 1, 0)) &&
+           isWithin(rider.info.lap, -1, MOST_LAPS) && isWithin(rider.finish_pose, -1, 5) && isWithin(rider.figure.skin, 0, MOST_SKINS) &&
+           isWithin(rider.order, 0, std::max(static_cast<int>(world.race.order.size()) - 1, 0));
+}
+
+}  // namespace
+
+// --- Parts ---
+
+WorldParts partsOf(const World& world) {
+    WorldParts parts;
+    parts[{PartKind::RACE}] = bytesOf(world);
+    parts[{PartKind::OBJECTS}] = bytesOf(world.placed_objects);
+    for (const auto [id, rider] : world.riders) {
+        parts[{PartKind::RIDER, id.index}] = riderPart(id, rider);
+    }
+    for (const auto& [name, value] : world.shared_values) {
+        parts[{PartKind::VALUE, 0, name}] = valuePart(value);
+    }
+    return parts;
+}
+
+Bytes partOf(const World& world, const PartKey& key) {
+    switch (key.kind) {
+        case PartKind::RACE: return bytesOf(world);
+        case PartKind::OBJECTS: return bytesOf(world.placed_objects);
+        case PartKind::RIDER: {
+            const RiderId id = world.riders.idAt(key.slot);
+            const Rider* const rider = world.riders.find(id);
+            return rider != nullptr ? riderPart(id, *rider) : Bytes{};
+        }
+        case PartKind::VALUE: {
+            const auto value = world.shared_values.find(key.name);
+            return value != world.shared_values.end() ? valuePart(value->second) : Bytes{};
+        }
+    }
+    return {};
+}
+
+bool setPart(World& world, const PartKey& key, const Bytes& part) {
+    switch (key.kind) {
+        case PartKind::RACE: {
+            PartReader reader(part);
+            reader(world);
+            return reader.isFinished();
+        }
+        case PartKind::OBJECTS: {
+            PartReader reader(part);
+            reader(world.placed_objects);
+            return reader.isFinished();
+        }
+        case PartKind::RIDER: return setRider(world, key.slot, part);
+        case PartKind::VALUE: {
+            if (part.empty()) {
+                world.shared_values.erase(key.name);
+                return true;
+            }
+            const std::optional<SharedValue> value = readValue(part);
+            if (value) {
+                world.shared_values.insert_or_assign(key.name, *value);
+            }
+            return value.has_value();
+        }
+    }
+    return false;
+}
+
+bool isWhole(const World& world, const WorldMap& map) {
+    constexpr int SLOWEST_RATE = 17, FASTEST_RATE = 60;
+    if (!isWithin(world.rules.steps_per_second, SLOWEST_RATE, FASTEST_RATE)) {
+        return false;
+    }
+    if (!world.is_running) {
+        return true;
+    }
+    const TrackKind* const track = world.content.tracks.find(world.track);
+    if (track == nullptr || !track->path) {
+        return false;
+    }
+    const RaceState& race = world.race;
+    const int last = std::max(static_cast<int>(race.order.size()) - 1, 0);
+    for (const auto [id, rider] : world.riders) {
+        if (!isWhole(rider, world, *track->path, map)) {
+            return false;
+        }
+    }
+    // A rider may be gone from the World before he is out of the order, or be there before he is in it: the next step sees
+    // to that.
+    return isWithin(race.front, 0, last) && isWithin(race.leader, 0, last) &&
+           std::ranges::all_of(world.placed_objects, [&](const PlacedObject& object) { return isWithin(object.kind, 0, static_cast<int>(map.object_kinds.size()) - 1); });
+}
+
+// --- Checksums and changes ---
+
+namespace {
+
+// FNV-1a, but of four bytes at once.
+class Checksum {
+public:
+    void add(std::uint32_t number) { m_sum = (m_sum ^ number) * 1099511628211u; }
+    void add(std::span<const std::uint8_t> bytes) {
+        add(static_cast<std::uint32_t>(bytes.size()));
+        ByteReader reader(bytes);
+        while (reader.left() >= 4) {
+            add(reader.readU32());
+        }
+        while (reader.left() > 0) {
+            add(reader.readU8());
+        }
+    }
+    std::uint32_t sum() const { return static_cast<std::uint32_t>(m_sum ^ m_sum >> 32); }
+
+private:
+    std::uint64_t m_sum = 14695981039346656037u;
+};
+
+std::span<const std::uint8_t> asBytes(const std::string& text) { return {reinterpret_cast<const std::uint8_t*>(text.data()), text.size()}; }
+
+}  // namespace
+
+std::uint32_t checksumOf(const WorldParts& parts) {
+    Checksum checksum;
+    for (const auto& [key, part] : parts) {
+        if (key.kind != PartKind::VALUE) {
+            checksum.add(static_cast<std::uint32_t>(key.kind));
+            checksum.add(key.slot);
+            checksum.add(part);
+        }
+    }
+    return checksum.sum();
+}
+
+std::uint32_t checksumOf(const Content& content) {
+    Checksum checksum;
+    checksum.add(bytesOf(content.ride_tuning));
+    for (const auto& [id, bike] : content.bikes) {
+        checksum.add(asBytes(id.text()));
+        checksum.add(bytesOf(bike.tuning));
+    }
+    for (const auto& [id, track] : content.tracks) {
+        checksum.add(asBytes(id.text()));
+        if (track.path) {
+            checksum.add(bytesOf(track.path->nodes));
+            checksum.add(bytesOf(track.path->segs));
+        }
+    }
+    return checksum.sum();
+}
+
+// The new length, then by turns how many bytes stay the same and how many don't, and those: combined with the old ones by
+// "exclusive or". What is beyond the old part counts as 0 before.
+Bytes packChange(const Bytes& before, const Bytes& after) {
+    constexpr std::size_t WORTH_A_BREAK = 3;  // same bytes in a row; fewer are cheaper sent along
+    const auto old = [&](std::size_t i) { return i < before.size() ? before[i] : std::uint8_t{0}; };
+    ByteWriter change;
+    change.writeVar(static_cast<std::uint32_t>(after.size()));
+    for (std::size_t at = 0; at < after.size();) {
+        const std::size_t same_from = at;
+        while (at < after.size() && after[at] == old(at)) {
+            at++;
+        }
+        const std::size_t other_from = at;
+        std::size_t end = at;  // behind the last one that differs
+        while (at < after.size() && at - end < WORTH_A_BREAK) {
+            at++;
+            if (after[at - 1] != old(at - 1)) {
+                end = at;
+            }
+        }
+        at = end;
+        change.writeVar(static_cast<std::uint32_t>(other_from - same_from));
+        change.writeVar(static_cast<std::uint32_t>(end - other_from));
+        for (std::size_t i = other_from; i < end; i++) {
+            change.writeU8(after[i] ^ old(i));
+        }
+    }
+    return change.bytes();
+}
+
+std::optional<Bytes> applyChange(const Bytes& before, std::span<const std::uint8_t> change) {
+    ByteReader reader(change);
+    const std::size_t size = reader.readVar();
+    if (!reader.isOk() || size > MAX_PART) {
+        return std::nullopt;
+    }
+    Bytes after = before;
+    after.resize(size);
+    for (std::size_t at = 0; at < size;) {
+        const std::size_t same = reader.readVar();
+        const std::size_t others = reader.readVar();
+        if (!reader.isOk() || same > size - at || others > size - at - same || same + others == 0) {
+            return std::nullopt;
+        }
+        at += same;
+        for (const std::uint8_t bits : reader.readBytes(others)) {
+            after[at++] ^= bits;
+        }
+        if (!reader.isOk()) {
+            return std::nullopt;
+        }
+    }
+    return reader.isFinished() ? std::optional(std::move(after)) : std::nullopt;
+}

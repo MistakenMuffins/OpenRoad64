@@ -15,6 +15,7 @@ enum class RowKind {
     VOLUME,
     CONTROL,   // an N64 input with its keys and gamepad button
     ACTION,
+    TEXT,      // to type; the page itself reads the keys. `change` pastes
     UNUSABLE,  // shown, but can't be changed; the help says why
 };
 
@@ -56,6 +57,7 @@ public:
 
     SDL_FRect rowRect(int row) const;
     SDL_FRect valueRect(int row) const;
+    SDL_FRect noteRect(int row) const;  // of a TEXT row: its button to paste
 
 private:
     void move(const std::vector<MenuRow>& rows, int direction);

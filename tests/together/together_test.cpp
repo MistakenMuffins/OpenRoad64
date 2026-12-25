@@ -33,7 +33,7 @@ std::vector<Mod> gameMods() {
 }
 
 HostSettings luaRace(const std::vector<Mod>& mods) {
-    HostSettings settings = raceSettings(4, "base:track_1");
+    HostSettings settings = raceSettings(4, LONG_TRACK);
     settings.mods = mods;
     settings.make_scripts = makeLuaScripts;
     return settings;
@@ -81,7 +81,6 @@ void testLaggyRace(const std::vector<Mod>& mods) {
     check(bob_client.state() == ClientState::PLAYING, "then he plays");
 
     session.race(30);
-    session.stop();
     session.checkAgreement();
     const auto& values = bob_client.world().shared_values;
     const auto most_hits = values.find(MOST_HITS);
@@ -100,20 +99,19 @@ void testLaggyRace(const std::vector<Mod>& mods) {
     type("sky.setWeather(Weather.RAIN)");
     type("sky.changeSun({ height = 5 })");
     type("for _, rider in ipairs(race.riders()) do rider.setHealth(50) rider.addDamage(20) end");
-    type("race.addRider({ name = 'Late', bike = 'base:cruiser' })");
+    type("race.addRider({ name = 'Late', bike = 'base:bike_rattler_600' })");
     check(type("sky.setWeather(Weather.RIAN)").find("RIAN") != std::string::npos, "a typing mistake is named");
     session.idle(1);
     const World& seen = bob_client.world();
     const Rider* bob_rider = riderNamed(seen, "Bob");
     check(seen.sky.weather == Weather::RAIN && seen.sky.sun_height == 5, "Bob has rain and a low sun");
-    check(bob_rider != nullptr && bob_rider->health == 30, "Bob is hurt");
+    check(bob_rider != nullptr && std::fabs(healthOf(*bob_rider) - 30) < 0.5f, "Bob is hurt");
     check(riderNamed(seen, "Late") != nullptr, "Bob sees the new rider");
 
-    type("race.change('base:track_2')");
+    type("race.change('base:short')");
     session.idle(1);
-    check(seen.is_running && seen.track == textId("base:track_2"), "Bob is on the other track");
+    check(seen.is_running && seen.track == SHORT_TRACK, "Bob is on the other track");
     session.race(5);
-    session.stop();
     session.checkAgreement();
     type("race.exit()");
     session.idle(1);
@@ -128,15 +126,18 @@ void testRealSockets(const std::vector<Mod>& mods) {
     HostThread host(openUdp(0, false), luaRace(mods));
     std::vector<std::unique_ptr<Client>> clients;
     for (const char* name : {"Ann", "Bob"}) {
-        clients.push_back(std::make_unique<Client>(openUdp(0, false), host.address(),
-                                                   ClientSettings{{{name, textId("base:racer")}}, mods, SENT_MODS, makeLuaScripts}));
+        ClientSettings settings = clientSettings({name}, luaRace(mods));
+        settings.mods = mods;
+        settings.sent_mods_folder = SENT_MODS;
+        settings.make_scripts = makeLuaScripts;
+        clients.push_back(std::make_unique<Client>(openUdp(0, false), host.address(), std::move(settings)));
     }
     const auto start = Clock::now();
     const auto playUntil = [&](double end, const auto& is_done) {
         for (double now = 0; now < end && !is_done();) {
             now = std::chrono::duration<double>(Clock::now() - start).count();
             for (auto& client : clients) {
-                const RiderInput input[] = {{0, 127, false, {}}};
+                const RiderInput input[] = {{0, 0, 255, {}}};
                 client->update(now, input);
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(4));

@@ -87,7 +87,7 @@ Launcher::Launcher(SDL_Window* window, SDL_Renderer* renderer, std::string setti
       m_settings_path(std::move(settings_path)),
       m_settings(loadSettings(m_settings_path)),
       m_settings_menu(m_place, m_settings, m_settings_path),
-      m_race_page(m_place) {
+      m_race_page(m_place, m_settings, m_settings_path) {
     if (m_settings.language != currentLanguage()) {
         useLanguage(m_settings.language);
     }
@@ -202,6 +202,12 @@ void Launcher::openRacePage() {
     }
 }
 
+void Launcher::startIfWanted() {
+    if (m_race_page.takeStart()) {
+        m_result = LauncherResult::START_GAME;
+    }
+}
+
 void Launcher::showMessage(const std::string& message) {
     m_message = message;
     m_race_page.showMessage(message);
@@ -271,9 +277,7 @@ void Launcher::handleEvent(const SDL_Event& event) {
         }
     } else if (m_race_page.isOpen()) {
         m_race_page.handleEvent(event);
-        if (m_race_page.takeStart()) {
-            m_result = LauncherResult::START_GAME;
-        }
+        startIfWanted();
     } else {
         handleMenuEvent(event);
     }
@@ -424,6 +428,8 @@ void Launcher::draw(float seconds) {
         return;
     }
     countFrame();
+    m_race_page.update(SDL_GetTicksNS());
+    startIfWanted();  // online the host starts it
     const int detail = height <= SMOOTHING_MAX_HEIGHT ? 2 : 1;
     if (m_canvas == nullptr || m_canvas->w != width * detail || m_canvas->h != height * detail) {
         SDL_DestroyTexture(m_canvas);

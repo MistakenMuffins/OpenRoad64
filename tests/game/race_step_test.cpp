@@ -115,7 +115,7 @@ int main(int argc, char** argv) {
     for (const auto& [id, kind] : content.tracks) {
         tracks++;
         expect(kind.name_key.starts_with("track."), (std::string("a track has a name: ") + id.text()).c_str());
-        expect(kind.path != nullptr && kind.length > 0, "and a path");
+        expect(kind.path != nullptr, "and a path");
         // Everywhere they get away from the grid.
         World world;
         world.content = content;

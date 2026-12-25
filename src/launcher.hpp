@@ -63,6 +63,7 @@ private:
     void select(int row);
     void activate(int row);
     void openRacePage();
+    void startIfWanted();
     void useRom(const std::string& path);
     void openRomDialog();
     int rowAt(float mouse_x, float mouse_y) const;

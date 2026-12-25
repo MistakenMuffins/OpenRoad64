@@ -6,9 +6,9 @@ add_library(net STATIC
     host_thread.cpp
     link.cpp
     messages.cpp
-    race_teller.cpp
-    transport.cpp)
-target_link_libraries(net PUBLIC game mods debug_tools)
+    transport.cpp
+    world_parts.cpp)
+target_link_libraries(net PUBLIC assets game mods debug_tools)
 if(WIN32)
     target_link_libraries(net PRIVATE ws2_32)
 endif()

@@ -3,10 +3,10 @@
 #include "session.hpp"
 
 #include <cstring>
-#include <limits>
 
 #include <psapi.h>
 
+#include "game/race/race_step.hpp"
 #include "net/host.hpp"
 
 namespace {
@@ -32,11 +32,6 @@ Bytes junk(std::uint32_t longest) {
 std::uint32_t oddNumber() {
     constexpr std::uint32_t ODD[] = {0, 1, 0x7F, 0x80, 0xFFFF, 99999, 100000, 0x3FFFFFFF, 0x40000000, 0x7FFFFFFF, 0x80000000, 0xFFFFFFFF};
     return below(3) != 0 ? below(12) : ODD[below(std::size(ODD))];
-}
-float oddFloat() {
-    constexpr float INF = std::numeric_limits<float>::infinity();
-    constexpr float ODD[] = {0, -1, 1, 1e38f, -1e38f, 1e-40f, INF, -INF, std::numeric_limits<float>::quiet_NaN()};
-    return below(2) != 0 ? static_cast<float>(below(2000)) - 1000 : ODD[below(std::size(ODD))];
 }
 
 bool isPlaying(const Client& client) {
@@ -79,7 +74,6 @@ void testStrangers() {
         }
     }
     check(session.host().players().size() == 3, "nor by asking 5000 times");
-    session.stop();
     session.checkAgreement();
 }
 
@@ -94,7 +88,7 @@ Bytes damagedPacket(Session& session, std::uint64_t link_session, std::uint32_t&
     for (std::uint32_t i = 0; i < pieces; i++) {
         Bytes message = junk(24);  // often the right size for some message
         if (!message.empty()) {
-            message[0] %= 3;
+            message[0] %= 5;
         }
         packet.writeU32(below(4) == 0 ? randomNumber() : next_piece++);
         packet.writeU16(static_cast<std::uint16_t>(message.size() | (below(4) == 0 ? 0x8000 : 0)));
@@ -102,18 +96,11 @@ Bytes damagedPacket(Session& session, std::uint64_t link_session, std::uint32_t&
     }
     packet.writeU8(static_cast<std::uint8_t>(BodyKind::INPUT));
     packet.writeU32(below(50) == 0 ? oddNumber() : session.host().step() + below(64) - 32);
-    packet.writeU8(static_cast<std::uint8_t>(below(12)));
-    packet.writeU8(static_cast<std::uint8_t>(below(8) == 0 ? below(256) : 1));
-    for (std::uint32_t i = below(12); i > 0; i--) {
-        packet.writeU8(static_cast<std::uint8_t>(randomNumber() >> 8));
-        packet.writeU8(static_cast<std::uint8_t>(randomNumber() >> 8));
-        const bool attacks = below(3) == 0;
-        packet.writeU8(attacks);
-        if (attacks) {
-            packet.writeU16(static_cast<std::uint16_t>(below(2) == 0 ? 0xFFFF : below(300)));
-            packet.writeVar(oddNumber());
-            packet.writeVar(oddNumber());
-        }
+    packet.writeU32(below(50) == 0 ? oddNumber() : session.host().step() - below(30));
+    const std::uint32_t steps = below(12);
+    packet.writeU8(static_cast<std::uint8_t>(below(8) == 0 ? below(256) : steps));
+    for (std::uint32_t i = steps; i > 0; i--) {
+        packet.writeU32(randomNumber());  // one player's input, whatever it is
     }
     Bytes bytes = packet.bytes();
     if (below(4) == 0) {
@@ -128,19 +115,20 @@ void testBadPlayer() {
     session.joinAll({"Ann", "Bob", "Cy"});
     session.race(3);
     std::uint32_t next_piece = 1;  // Ann's READY was the first
-    const std::uint64_t attacks_before = session.host().stats().attacks;
+    int odd_inputs = 0;
     for (int i = 0; i < 100000; i++) {
         const Client& ann = session.client(0);
         session.hostNetwork().inject(ann.address(), damagedPacket(session, ann.link()->session(), next_piece));
         if (i % 50 == 0) {
             session.race(FRAME_SECONDS);
+            const Rider* const rider = session.host().world().riders.find(session.client(0).localRiders()[0]);
+            odd_inputs += rider != nullptr && rider->buttons_before.has(RideButton::KICK);
         }
     }
     session.race(5);
-    check(session.host().stats().attacks > attacks_before + 100, "many of them were taken for input");
+    check(odd_inputs > 100, "many of them were taken for input");
     check(isPlaying(session.client(1)) && isPlaying(session.client(2)), "after 100000 of them the others are still racing");
     session.clients().erase(session.clients().begin());
-    session.stop();
     session.checkAgreement();
 }
 
@@ -188,6 +176,8 @@ public:
     void welcome(std::uint32_t mods) {
         ByteWriter message = beginMessage(HostMessage::WELCOME);
         message.writeU64(1);
+        message.writeU32(1);  // Ann and Bob
+        message.writeU32(2);
         message.writeVar(mods);
         m_link->sendReliable(message);
     }
@@ -213,174 +203,158 @@ struct HostileSession {
     double now = 0;
 
     HostileSession() {
-        ClientSettings settings;
-        settings.players = {{"Ann", {}}, {"Bob", {}}};
+        ClientSettings settings = clientSettings({"Ann", "Bob"}, raceSettings());
         settings.sent_mods_folder = "net_test_mods/hostile";
-        // The content doesn't come from the hostile host.
-        settings.make_scripts = [] {
-            struct Scripts : RaceScripts {
-                bool load(const std::vector<Mod>&, World& world, std::string&) override {
-                    world.content.bikes.add(textId("base:bike"), {});
-                    world.content.tracks.add(textId("base:track"), {});
-                    return true;
-                }
-                void onRaceStart(World&) override {}
-                void onStep(World&) override {}
-                void onHit(World&, RiderId, RiderId) override {}
-                void onFinish(World&, RiderId) override {}
-            };
-            return std::make_unique<Scripts>();
-        };
+        settings.mods = {};
         client = std::make_unique<Client>(network.open(), host.address(), settings);
         run(5);
     }
     void run(int frames) {
-        const RiderInput inputs[2] = {{50, 127, true, {}}, {-50, 127, true, {}}};
+        const RiderInput inputs[2] = {{50, 0, 255, {}}, {-50, 0, 255, {}}};
         for (int i = 0; i < frames; i++) {
             now += 1.0 / 60;
             host.update(now);
             client->update(now, inputs);
-            client->shownRiders();
         }
     }
 };
 
-// What makes the client leave has to be rare, or most of it would never be tried.
-bool isRare() {
-    return below(150) == 0;
-}
+// Tells of a real race, but of one that no real host would have.
+class HostileRace {
+public:
+    HostileRace() {
+        m_world.content = madeUpContent();
+        m_world.rules.has_own_randoms = true;
+        startRace(m_world, LONG_TRACK);
+        for (std::uint32_t i = 0; i < 6; i++) {
+            const RiderId id = addRider(m_world, "Rider", SPORT_BIKE, i < 4 ? RiderControl::PLAYER : RiderControl::COMPUTER);
+            m_world.riders.find(id)->player = i < 4 ? i + 1 : 0;
+        }
+        std::vector<RideEvent> events;
+        for (std::uint32_t i = below(300); i > 0; i--) {
+            stepOnline(m_world, madeUpMap(), {}, events);
+        }
+    }
 
-void writeOddStatus(ByteWriter& message) {
-    message.writeU8(static_cast<std::uint8_t>(isRare() ? below(256) : below(2)));
-    message.writeF32(isRare() ? oddFloat() : 50);
-    message.writeU32(oddNumber());
-    message.writeU32(oddNumber());
-}
+    void sendWhole(Link& link) {
+        const WorldParts parts = partsOf(m_world);
+        ByteWriter message = beginMessage(HostMessage::WHOLE);
+        message.writeU32(isRare() ? oddNumber() : m_step);
+        message.writeVar(isRare() ? oddNumber() : static_cast<std::uint32_t>(parts.size()));
+        writeInputChanges(message, m_inputs, {});
+        link.sendReliable(message);
+        for (const auto& [key, part] : parts) {
+            sendChange(link, m_step + 1, key, {}, part);
+        }
+    }
 
-// Of the right form, mostly, with values from nowhere.
-ByteWriter oddMessage() {
-    // From EVERYTHING to HIT; that first one and unknown ones only now and then, as they end most of it.
-    const auto kind = static_cast<HostMessage>(below(300) == 0 ? below(256) : 4 + below(10));
-    ByteWriter message = beginMessage(kind);
-    const std::uint32_t name = isRare() ? oddNumber() : below(3);
-    switch (kind) {
-        case HostMessage::EVERYTHING:
-            break;
-        case HostMessage::NAME:
-            message.writeText(isRare() ? std::string(below(200), ':') : "test:name_" + std::to_string(below(100)));
-            break;
-        case HostMessage::RACE:
-            message.writeU32(below(3));
-            message.writeU32(oddNumber());
-            message.writeU8(static_cast<std::uint8_t>(below(2)));
-            message.writeVar(isRare() ? name : 0);
-            break;
-        case HostMessage::RIDER:
-            message.writeVar(isRare() ? oddNumber() : below(12));
-            message.writeVar(1 + below(3));
-            message.writeVar(isRare() ? name : 1);
-            message.writeText(std::string(below(isRare() ? 200 : 65), static_cast<char>(below(256))));
-            writeOddStatus(message);
-            break;
-        case HostMessage::RIDER_STATUS:
-            message.writeVar(oddNumber());
-            message.writeVar(oddNumber());
-            writeOddStatus(message);
-            break;
-        case HostMessage::YOUR_RIDERS:
-            for (int i = 0; i < 4; i++) {
-                message.writeVar(below(4));
+    // The next step, and now and then a change before it.
+    void step(Link& link, double now) {
+        m_step++;
+        StepNews news;
+        for (const auto& [key, part] : partsOf(m_world)) {
+            if (below(40) == 0) {
+                sendChange(link, m_step, below(50) == 0 ? oddKey() : key, part, below(50) == 0 ? junk(300) : part);
+                news.changes++;
             }
-            break;
-        case HostMessage::SKY:
-            message.writeU8(static_cast<std::uint8_t>(below(isRare() ? 256 : WEATHER_COUNT)));
-            message.writeF32(isRare() ? oddFloat() : 1e30f);
-            break;
-        case HostMessage::SHARED_VALUE:
-            message.writeVar(name);
-            message.writeU8(2);
-            message.writeText(std::string(below(2000), 'x'));
-            break;
-        case HostMessage::SHARED_VALUE_GONE:
-            message.writeVar(name);
-            break;
-        case HostMessage::HIT:
-            message.writeU32(oddNumber());
-            message.writeU32(oddNumber());
-            message.writeVar(oddNumber());
-            message.writeVar(oddNumber());
-            message.writeVar(oddNumber());
-            message.writeVar(oddNumber());
-            break;
-        case HostMessage::RIDER_REMOVED:
-            message.writeVar(below(12));
-            message.writeVar(1 + below(3));
-            break;
-        default:
-            message.writeBytes(junk(60));
-            break;
+        }
+        news.changes = isRare() ? oddNumber() / 2 : news.changes;
+        const std::vector<RiderInput> before = m_inputs;
+        m_inputs.resize(below(100) == 0 ? below(2000) : 6);
+        for (RiderInput& input : m_inputs) {
+            input = {static_cast<std::int8_t>(randomNumber()), 0, 255, RideButtons::fromBits(static_cast<std::uint8_t>(randomNumber()))};
+        }
+        news.inputs = m_inputs;
+        // It does the steps itself, so that what it sends fits to what the client has.
+        std::vector<RideEvent> events;
+        stepOnline(m_world, madeUpMap(), m_inputs, events);
+        const Bytes packed = below(200) == 0 ? junk(50) : packStep(news, before);
+        ByteWriter body;
+        body.writeU8(static_cast<std::uint8_t>(BodyKind::STEPS));
+        writeStepsStart(body, {isRare() ? oddNumber() : m_step, below(3) == 0 ? oddNumber() : m_step, static_cast<float>(below(9)) - 4});
+        m_sent.push_back({m_step, packed});
+        for (std::size_t i = m_sent.size(); i-- > 0 && m_sent.size() - i < 12;) {
+            const auto& [step, bytes] = m_sent[i];
+            if (body.size() + bytes.size() > 600) {
+                break;
+            }
+            writeStepPiece(body, {step, 0, 1, bytes});
+            if (isRare()) {
+                writeStepPiece(body, {step + below(4), oddNumber(), oddNumber(), bytes});
+                break;
+            }
+        }
+        body.writeBytes(junk(8));
+        link.sendBody(body, now);
     }
-    return message;
-}
 
-ByteWriter oddSnapshot(std::uint32_t step) {
-    ByteWriter body;
-    body.writeU8(static_cast<std::uint8_t>(BodyKind::SNAPSHOT));
-    SnapshotStart start;
-    start.step = below(30) == 0 ? oddNumber() : step + below(6);
-    start.race = below(3);
-    start.part = static_cast<std::uint8_t>(below(2));
-    start.parts = static_cast<std::uint8_t>(below(4));
-    start.newest_input = below(3) == 0 ? oddNumber() : step;
-    start.input_lead = static_cast<std::int16_t>(below(10) == 0 ? randomNumber() : below(5));
-    start.own.resize(below(20) == 0 ? below(17) : 2);
-    for (auto& own : start.own) {
-        own.motion.position = {static_cast<float>(below(16)) - 8, static_cast<float>(below(50)), 0};
-        own.motion.speed = below(10) == 0 ? oddFloat() : 30;
-        own.motion.attack_wait = static_cast<std::uint8_t>(below(3));
+private:
+    static bool isRare() { return below(400) == 0; }
+    static PartKey oddKey() {
+        return {static_cast<PartKind>(below(4)), below(4) == 0 ? oddNumber() % MAX_RIDER_SLOT : below(12), SPORT_BIKE};
     }
-    writeSnapshotStart(body, start);
-    for (std::uint32_t i = below(12); i > 0; i--) {
-        SnapshotRider rider;
-        rider.id = {below(10) == 0 ? oddNumber() : below(12), 1 + below(3)};
-        rider.motion.position = {static_cast<float>(below(16)) - 8, static_cast<float>(below(2) == 0 ? below(50) : randomNumber()), 0};
-        rider.motion.speed = static_cast<float>(below(500)) - 250;
-        writeSnapshotRider(body, rider);
+    void sendChange(Link& link, std::uint32_t before_step, const PartKey& key, const Bytes& before, Bytes part) {
+        // Bytes in the middle of a value that is right otherwise: many of those are taken.
+        for (std::uint32_t i = below(8) == 0 ? 1 + below(3) : 0; i > 0 && !part.empty(); i--) {
+            const std::uint32_t at = below(static_cast<std::uint32_t>(part.size()));
+            part[at] = static_cast<std::uint8_t>(below(2) == 0 ? randomNumber() : 0xFF);
+        }
+        World damaged = m_world;
+        if (setPart(damaged, key, part) && isWhole(damaged, madeUpMap()) && damaged.is_running) {
+            m_world = std::move(damaged);
+        }
+        ByteWriter message = beginMessage(HostMessage::CHANGE);
+        message.writeU32(before_step + (key.kind != PartKind::RACE && below(100) == 0 ? below(400) : 0));
+        writePartKey(message, key);
+        Bytes change = packChange(before, part);
+        if (isRare() && !change.empty()) {
+            change[below(static_cast<std::uint32_t>(change.size()))] ^= 0x55;
+        }
+        message.writeBytes(change);
+        link.sendReliable(message);
     }
-    body.writeBytes(junk(8));
-    return body;
-}
+
+    World m_world;
+    std::uint32_t m_step = 1000;
+    std::vector<RiderInput> m_inputs;
+    std::vector<std::pair<std::uint32_t, Bytes>> m_sent;
+};
 
 void testHostileRace() {
     std::printf("A host that sends nonsense during the race\n");
-    std::uint64_t messages = 0;
+    constexpr int HOSTS = 500;
     int played = 0, ended = 0;
-    std::size_t most_riders = 0;
-    for (int i = 0; i < 1000; i++) {
+    std::uint64_t whole = 0, confirmed = 0, refused = 0;
+    for (int i = 0; i < HOSTS; i++) {
         HostileSession session;
         session.host.welcome(0);
         session.run(3);
         played += isPlaying(*session.client);
         Link& link = *session.host.link();
-        for (const char* name : {"base:track", "base:bike", "test:value"}) {
-            ByteWriter message = beginMessage(HostMessage::NAME);
-            message.writeText(name);
-            link.sendReliable(message);
-        }
-        for (std::uint32_t step = 2; step < 400 && session.client->state() != ClientState::ENDED; step++) {
-            for (std::uint32_t more = below(3); more > 0; more--) {
-                link.sendReliable(oddMessage());
-                messages++;
+        HostileRace race;
+        for (int step = 0; step < 300 && isPlaying(*session.client); step++) {
+            const ClientRace& seen = session.client->race();
+            if (!seen.hasWorld() && step % 10 == 0) {
+                race.sendWhole(link);
             }
-            link.sendBody(oddSnapshot(step), session.now);
-            session.run(1);
-            most_riders = std::max(most_riders, session.client->world().riders.size());
+            race.step(link, session.now);
+            session.run(2);
+            if (below(200) == 0) {
+                link.sendReliable([] {
+                    ByteWriter players = beginMessage(HostMessage::PLAYERS);
+                    players.writeBytes(junk(200));
+                    return players;
+                }());
+            }
         }
+        const ClientStats& stats = session.client->race().stats();
+        whole += stats.whole_worlds;
+        confirmed += stats.steps_confirmed;
+        refused += stats.disagreements;
         ended += session.client->state() == ClientState::ENDED;
     }
-    check(played == 1000 && messages > 50000 && most_riders > 5,
-          std::format("the client survived 1000 such hosts with {} messages", messages));
-    check(ended > 500, std::format("and left {} of them by itself", ended));
+    check(played == HOSTS && confirmed > HOSTS * 10, std::format("the client survived {} such hosts: {} Worlds and {} steps taken, {} refused", HOSTS, whole, confirmed, refused));
+    check(ended > HOSTS / 2, std::format("and left {} of them by itself", ended));
 }
 
 void testHostileMods() {
@@ -433,39 +407,59 @@ void testHostileMods() {
 // The most that the limits let a host store in our memory.
 void testHostileMemory() {
     std::printf("A host that wants all the memory\n");
+    {
+        HostileSession session;
+        session.host.welcome(0);
+        session.run(3);
+        Link& link = *session.host.link();
+        // One rider in the highest place, and a million changes that never belong to a step.
+        World world;
+        world.content = madeUpContent();
+        startRace(world, LONG_TRACK);
+        Rider rider;
+        rider.bike = SPORT_BIKE;
+        const RiderId id = {MAX_RIDER_SLOT - 1, 1};
+        rider.machine.racer = rider.body.racer = id;
+        world.riders.put(id, rider);
+        const WorldParts parts = partsOf(world);
+        ByteWriter message = beginMessage(HostMessage::WHOLE);
+        message.writeU32(1);
+        message.writeVar(static_cast<std::uint32_t>(parts.size()));
+        message.writeVar(0);
+        link.sendReliable(message);
+        for (const auto& [key, part] : parts) {
+            ByteWriter change = beginMessage(HostMessage::CHANGE);
+            change.writeU32(2);
+            writePartKey(change, key);
+            change.writeBytes(packChange({}, part));
+            link.sendReliable(change);
+        }
+        session.run(30);
+        check(isPlaying(*session.client) && session.client->world().riders.size() == 1, "a rider in the highest place is fine");
+        ByteWriter change = beginMessage(HostMessage::CHANGE);
+        change.writeU32(3);
+        change.writeU8(static_cast<std::uint8_t>(PartKind::RIDER));
+        change.writeVar(MAX_RIDER_SLOT);
+        link.sendReliable(change);
+        session.run(5);
+        check(session.client->endReason().key == END_BAD_HOST, "one place higher isn't");
+    }
     HostileSession session;
     session.host.welcome(0);
     session.run(3);
     Link& link = *session.host.link();
-    ByteWriter track = beginMessage(HostMessage::NAME);
-    track.writeText("base:bike");
-    link.sendReliable(track);
-    for (std::uint32_t i = 0; i < 3000; i++) {
-        ByteWriter message = beginMessage(HostMessage::RIDER);
-        message.writeVar(MAX_RIDER_SLOT - 1 - i);
-        message.writeVar(UINT32_MAX);
-        message.writeVar(0);
-        message.writeText(std::string(MAX_RIDER_NAME, 'x'));
-        message.writeU8(0);
-        message.writeF32(1);
-        message.writeU32(0);
-        message.writeU32(0);
-        link.sendReliable(message);
+    HostileRace race;
+    race.sendWhole(link);
+    ByteWriter change = beginMessage(HostMessage::CHANGE);
+    change.writeU32(1000000);
+    writePartKey(change, {PartKind::OBJECTS});
+    change.writeBytes(Bytes(1000, 1));
+    for (int i = 0; i < 20000; i++) {
+        link.sendReliable(change);
+        if (i % 100 == 0) {
+            session.run(1);
+        }
     }
-    session.run(400);
-    check(isPlaying(*session.client) && session.client->world().riders.size() == 3000, "3000 riders in the highest places are fine");
-    ByteWriter message = beginMessage(HostMessage::RIDER);
-    message.writeVar(MAX_RIDER_SLOT);
-    message.writeVar(1);
-    message.writeVar(0);
-    message.writeText("x");
-    message.writeU8(0);
-    message.writeF32(1);
-    message.writeU32(0);
-    message.writeU32(0);
-    link.sendReliable(message);
-    session.run(5);
-    check(session.client->endReason().key == END_BAD_HOST, "one place higher isn't");
 
     PROCESS_MEMORY_COUNTERS memory{};
     GetProcessMemoryInfo(GetCurrentProcess(), &memory, sizeof(memory));

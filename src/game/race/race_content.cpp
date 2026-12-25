@@ -131,7 +131,6 @@ Content raceContent(const Assets& assets) {
         kind.name_key = nameKey(id);
         kind.path = buildTrackPath(track, ground);
         if (kind.path) {
-            kind.length = kind.path->path_length;
             content.tracks.add(id, kind);
         }
     }

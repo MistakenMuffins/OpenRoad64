@@ -22,9 +22,11 @@
 #include "debug/watchdog.hpp"
 #include "game/core/angles.hpp"
 #include "game/race/race.hpp"
+#include "game/race/race_content.hpp"
 #include "game/race/race_step.hpp"
 #include "game/race/track_path.hpp"
 #include "languages.hpp"
+#include "race_screen/net_race.hpp"
 #include "race_screen/race_hud.hpp"
 #include "race_screen/race_screen.hpp"
 
@@ -47,8 +49,8 @@ RaceChoices choose(const char* track, int players = 1, GameMode mode = GameMode:
     choices.mode = mode;
     choices.player_count = players;
     choices.has_own_windows = own_windows;
-    for (int i = 0; i < MAX_LOCAL_PLAYERS; i++) {
-        choices.players[i] = {idOf(BIKES[i]), i * 6, DEVICE_AUTOMATIC};
+    for (int i = 0; i < MAX_SCREEN_PLAYERS; i++) {
+        choices.players[i] = {idOf(BIKES[i]), i * 6, DEVICE_AUTOMATIC, ""};
     }
     if (players > 1) {  // whatever gamepads this PC has
         choices.players[0].device = DEVICE_KEYS_LEFT;
@@ -280,12 +282,12 @@ void testInput() {
     input.advanceTo(400);
     expect(input.inputOf(0).throttle == 255 && input.inputOf(0).steer == -80, "alone, all keys and gamepads work");
     input.handleEvent(axisEvent(PAD_2, SDL_GAMEPAD_AXIS_LEFTX, 2000, 410));
-    input.handleEvent(axisEvent(PAD_1, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 18000, 415));
+    input.handleEvent(axisEvent(PAD_1, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 20000, 415));
     input.handleEvent(keyEvent(SDL_SCANCODE_UP, false, 420));
     input.advanceTo(500);
     input.advanceTo(600);
     const RiderInput half = input.inputOf(0);
-    expect(half.steer == 0 && half.throttle > 100 && half.throttle < 150, "the trigger is a throttle by degrees, and the stick's middle is still");
+    expect(half.steer == 0 && half.throttle == 255, "a trigger pulled more than half is full throttle, as the N64's button, and the stick's middle is still");
 
     // All that a ride needs has its key.
     const std::pair<N64Input, RideButton> BUTTONS[] = {{N64_B, RideButton::BRAKE}, {N64_R, RideButton::BRAKE}, {N64_A, RideButton::WHEELIE},
@@ -658,6 +660,118 @@ void testFinish(Drawing& drawing, const std::string& folder) {
     expect(ride.screen.isDone(), "Enter leaves the results");
 }
 
+// Rides along the road by itself, through the network inside this PC.
+class OnlineRide : public NetRace {
+public:
+    using NetRace::NetRace;
+    void step(std::span<const RiderInput>, std::vector<RideEvent>& events) override {
+        const Rider* const rider = world().riders.find(ownRiders()[0]);
+        const RiderInput input = rider != nullptr ? roadInput(world(), *rider, static_cast<float>(ownRiders()[0].index) * 3) : RiderInput{};
+        NetRace::step({&input, 1}, events);
+        steps++;
+    }
+    int steps = 0;
+};
+
+// A host and somebody who has joined, each with his window, until both see the results. In real time.
+void testOnline(Drawing& drawing, const std::string& folder) {
+    constexpr int PORT = 18765;
+    const RaceChoices choices[] = {choose("base:track_pit_of_despair", 1, GameMode::ONE_LAP), choose("base:track_milk_run")};
+    Settings settings = Hands::startSettings();
+    const auto data = [&] { return GameData{drawing.assets.world, raceContent(drawing.assets), fs::path(folder) / "no_mods_here"}; };
+    std::string problem;
+    std::unique_ptr<OnlineGame> games[2];
+    games[0] = OnlineGame::host(data(), choices[0], settings.bugs, {PORT, false}, problem);
+    games[1] = OnlineGame::join(data(), choices[1], "127.0.0.1:" + std::to_string(PORT), problem);
+    expect(games[0] && games[1], ("a game is hosted and joined on this PC " + problem).c_str());
+    const auto waitFor = [&](const auto& is_done) {
+        for (int i = 0; i < 2000 && !is_done(); i++) {
+            for (const auto& game : games) {
+                game->update(SDL_GetTicksNS());
+            }
+            reportAlive();
+            SDL_Delay(5);
+        }
+        return is_done();
+    };
+    expect(waitFor([&] { return games[0]->client().players().size() == 2 && games[1]->client().players().size() == 2; }), "both are in the lobby");
+    games[0]->startRace(choices[0], settings.bugs);
+    expect(waitFor([&] { return games[0]->wantsRace() && games[1]->wantsRace(); }), "the race begins for both");
+
+    std::optional<OnlineRide> rides[2];
+    std::unique_ptr<RaceScreen> screens[2];
+    for (int i = 0; i < 2; i++) {
+        rides[i].emplace(*games[i]);
+        screens[i] = std::make_unique<RaceScreen>(drawing, *rides[i], settings, folder + "/settings.txt", choices[i], nullptr);
+    }
+    const auto draw = [&] {
+        reportAlive();
+        SDL_PumpEvents();
+        for (const auto& screen : screens) {
+            screen->draw(SDL_GetTicksNS());
+        }
+    };
+    const auto go = [&](double seconds) {
+        for (const Uint64 end = SDL_GetTicksNS() + static_cast<Uint64>(seconds * 1e9); SDL_GetTicksNS() < end;) {
+            draw();
+        }
+    };
+    const auto tap = [&](int player, SDL_Scancode code) {
+        for (const bool down : {true, false}) {
+            SDL_Event event = keyEvent(code, down, SDL_GetTicksNS());
+            event.key.key = SDL_GetKeyFromScancode(code, SDL_KMOD_NONE, false);
+            event.key.windowID = SDL_GetWindowID(screens[player]->windows()[0]->window());
+            screens[player]->handleEvent(event);
+        }
+    };
+    go(8);
+    tap(1, SDL_SCANCODE_ESCAPE);
+    const int steps = rides[1]->steps;
+    go(1);
+    expect(screens[1]->menu() != nullptr && rides[1]->steps > steps + 15, "the race goes on behind the menu");
+    tap(1, SDL_SCANCODE_ESCAPE);
+    const std::uint32_t number = rides[0]->raceNumber();
+    rides[0]->restart();
+    go(2);
+    expect(rides[1]->raceNumber() != number && rides[1]->world().race.phase == RacePhase::COUNTDOWN, "the host begins anew, for both");
+
+    float farthest = 0;  // between what both show for the same rider at the same step
+    std::map<std::uint32_t, Vec3f> places;
+    for (const Uint64 end = SDL_GetTicksNS() + 240 * SDL_NS_PER_SECOND; SDL_GetTicksNS() < end && !(screens[0]->showsResults() && screens[1]->showsResults());) {
+        draw();
+        const RiderId shown = rides[0]->ownRiders()[0];
+        for (int i = 0; i < 2; i++) {
+            const World& world = rides[i]->world();
+            const Rider* const rider = world.riders.find(shown);
+            const auto [known, is_new] = places.try_emplace(world.step, rider->machine.body.pos);
+            if (!is_new) {
+                farthest = std::max(farthest, RR_vec3Distance(known->second, rider->machine.body.pos));
+            }
+        }
+    }
+    expect(screens[0]->showsResults() && screens[1]->showsResults(), "both see the results");
+    for (int i = 0; i < 2; i++) {
+        const World& world = rides[i]->world();
+        std::printf("      window %d: %s and %s, at most %.2f m between both pictures of a rider\n", i, raceTimeText(world.riders.find(rides[0]->ownRiders()[0])->info.race_time).c_str(),
+                    raceTimeText(world.riders.find(rides[1]->ownRiders()[0])->info.race_time).c_str(), static_cast<double>(farthest));
+    }
+    expect(rides[0]->world().riders.find(rides[1]->ownRiders()[0])->info.race_time == rides[1]->world().riders.find(rides[1]->ownRiders()[0])->info.race_time, "with the same times");
+    go(1.5);
+    tap(0, SDL_SCANCODE_RETURN);
+    expect(screens[0]->isDone(), "the host leaves the results");
+    games[0]->leaveRace();
+    go(1);
+    expect(!screens[1]->isDone(), "the other can still look at them");
+    screens[0].reset();
+    rides[0].reset();
+    games[0].reset();
+    for (int i = 0; i < 100 && !screens[1]->isDone(); i++) {
+        screens[1]->draw(SDL_GetTicksNS());
+        SDL_Delay(10);
+    }
+    expect(screens[1]->isDone() && games[1]->isOver() && !games[1]->endText().empty(), ("until the host is gone: " + games[1]->endText()).c_str());
+}
+
 void testPlayers(Drawing& drawing, const std::string& folder) {
     for (const int players : {2, 3, 4}) {
         Hands ride(drawing, choose("base:track_bayside", players), folder);
@@ -829,6 +943,11 @@ int main(int argc, char** argv) {
             return 1;
         }
         std::printf("      %s, ready after %llu ms\n", drawing->renderer->cardName().c_str(), SDL_GetTicks() - before);
+        if (argc > 3 && std::string(argv[3]) == "online") {
+            testOnline(*drawing, folder);
+            stopWatchdog();
+            return finishTest("ride_test");
+        }
         if (argc > 3 && std::string(argv[3]) == "smooth") {
             testSmoothPictures(*drawing, folder);
             stopWatchdog();
@@ -840,6 +959,7 @@ int main(int argc, char** argv) {
         testDelay(*drawing, folder);
         testFinish(*drawing, folder);
         testPlayers(*drawing, folder);
+        testOnline(*drawing, folder);
         testMouseRide(*drawing, folder);
         testPoliceLights(*drawing, folder);
         testTracks(*drawing, folder);

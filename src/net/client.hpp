@@ -2,6 +2,7 @@
 // world. Several players at one PC share one Client: they are on one connection.
 #pragma once
 
+#include <cmath>
 #include <filesystem>
 #include <memory>
 #include <span>
@@ -12,7 +13,9 @@
 #include "net/link.hpp"
 
 struct ClientSettings {
-    std::vector<RiderWish> players;  // those at this PC, 1 to MAX_LOCAL_PLAYERS
+    const WorldMap* map = nullptr;   // has to stay
+    Content content;                 // before the mods add theirs; has to be the host's
+    std::vector<RiderWish> players;  // those at this PC, 1 to MAX_PLAYERS_PER_CLIENT
     std::vector<Mod> mods;           // the player's own, from readMods()
     std::filesystem::path sent_mods_folder;  // where mods from hosts are kept
     MakeScripts make_scripts;
@@ -33,9 +36,19 @@ public:
     Client(const Client&) = delete;
     Client& operator=(const Client&) = delete;
 
-    // Once a frame, as often as you like: receives, runs the steps that are due, and sends. `now` is
-    // in seconds, `inputs` has one for each player at this PC.
+    // Once a frame: receive(), then step() while nextStepTime() has come, then send(). `now` is in seconds.
+    void receive(double now);
+    // Of a clock that is steered gently, to be early enough at the host. Infinity while there are no steps to do.
+    double nextStepTime() const { return m_state == ClientState::PLAYING ? m_race.nextStepTime() : INFINITY; }
+    // `inputs` has one for each player at this PC. Adds what happened, each thing once.
+    void step(double now, std::span<const RiderInput> inputs, std::vector<RideEvent>& events);
+    void send(double now);
+    // All of it, for whoever needs no more. A button that is pressed between two steps counts in the next one.
     void update(double now, std::span<const RiderInput> inputs);
+    const std::vector<RideEvent>& events() const { return m_events; }  // of the last update()
+
+    // For the next race.
+    void setWishes(std::vector<RiderWish> wishes);
     // The riders disappear at once.
     void leave() { end(END_LEFT); }
 
@@ -47,13 +60,15 @@ public:
     void answerMods(bool get_them);
     ModProgress modProgress() const;
 
-    // In PLAYING. is_running is false while the host has no race on. The own riders are ahead, the
-    // others as last heard: draw shownRiders() instead.
+    // In PLAYING. is_running is false while the host has no race on; then track and rules are those of the next one.
     const World& world() const { return m_race.world(); }
     std::vector<RiderId> localRiders() const { return m_race.localRiders(); }
-    std::vector<ShownRider> shownRiders() const { return m_race.shownRiders(); }
-    // Those that the last update() brought.
-    const std::vector<Hit>& hits() const { return m_hits; }
+    // Everybody who is there, by the host's numbers: Rider::player.
+    struct Name {
+        std::uint32_t player = 0;
+        std::string name;
+    };
+    const std::vector<Name>& players() const { return m_names; }
 
     std::uint64_t rejoinKey() const { return m_rejoin_key; }
     const ClientRace& race() const { return m_race; }
@@ -74,9 +89,7 @@ private:
     bool receiveMessage(const Bytes& message);
     bool receiveModEntry(ByteReader& reader);
     bool receiveModData(ByteReader& reader);
-    bool receiveRider(ByteReader& reader);
-    bool receiveSharedValue(ByteReader& reader);
-    bool readName(ByteReader& reader, TextId& name) const;
+    bool receivePlayers(ByteReader& reader);
     void checkMods();
     void startPlaying();
 
@@ -97,6 +110,11 @@ private:
     std::unique_ptr<RaceScripts> m_scripts;
 
     ClientRace m_race;
-    std::vector<TextId> m_names;  // by the host's numbers
-    std::vector<Hit> m_hits;
+    std::vector<Name> m_names;
+    std::vector<RideEvent> m_events;
+    std::vector<RideButtons> m_pressed;  // since the last step, by player
+    double m_last_input = -1;            // when it was sent
+    int m_times_sent = 0;                // the input of the newest step
+    std::uint32_t m_step_sent = 0;
+    std::uint64_t m_disagreements = 0;   // of those that were told to the host
 };

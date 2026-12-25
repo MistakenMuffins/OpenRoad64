@@ -133,7 +133,9 @@ RiderInput RaceInput::inputOf(int player) const {
     RiderInput input;
     input.steer = static_cast<std::int8_t>(std::lround(steer * FULL_STICK));
     input.pitch = static_cast<std::int8_t>(std::lround((strength(N64_STICK_UP) - strength(N64_STICK_DOWN)) * FULL_STICK));
-    input.throttle = static_cast<std::uint8_t>(std::lround((mouse_holds(SDL_BUTTON_LEFT) ? 1 : strength(N64_Z)) * 255));
+    // On or off, as the N64's button. A trigger by degrees would only ask for fewer turns, and the engine brakes down to them.
+    const bool has_throttle = mouse_holds(SDL_BUTTON_LEFT) || is_held(N64_Z);
+    input.throttle = has_throttle ? 255 : 0;
     input.buttons.set(RideButton::BRAKE, is_held(N64_R) || is_held(N64_B) || mouse_holds(SDL_BUTTON_RIGHT));
     input.buttons.set(RideButton::WHEELIE, is_held(N64_A) || mouse_holds(SDL_BUTTON_MIDDLE));
     input.buttons.set(RideButton::TAUNT, is_held(N64_L));

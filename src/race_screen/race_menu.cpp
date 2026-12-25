@@ -10,8 +10,8 @@ constexpr float PANEL_WIDTH = 760, ROW_HEIGHT = 74, INSET = 34, TITLE_HEIGHT = 1
 constexpr TextStyle TITLE = {44, 7.5f, 0, CREAM};
 }  // namespace
 
-RaceMenu::RaceMenu(MenuPlace& place, RaceCamera& camera, Settings& settings, std::string settings_path, bool can_restart)
-    : m_place(place), m_camera(camera), m_settings(settings), m_settings_menu(place, settings, std::move(settings_path)), m_can_restart(can_restart) {}
+RaceMenu::RaceMenu(MenuPlace& place, RaceCamera& camera, Settings& settings, std::string settings_path, bool can_stop, bool can_restart)
+    : m_place(place), m_camera(camera), m_settings(settings), m_settings_menu(place, settings, std::move(settings_path)), m_can_stop(can_stop), m_can_restart(can_restart) {}
 
 void RaceMenu::openPage(Page page, int row) {
     m_page = page;
@@ -84,7 +84,7 @@ void RaceMenu::draw(MenuPainter& painter) {
     const float title = m_page == Page::CAMERA ? 0 : TITLE_HEIGHT;
     painter.box({first.x, first.y - title, first.w, title + ROW_HEIGHT * static_cast<float>(all_rows.size())}, {0.03f, 0.015f, 0.015f, 0.80f});
     if (m_page == Page::FIRST) {
-        painter.text(langText("race.pause.title"), first.x + INSET, first.y - TITLE_HEIGHT + 36, TITLE);
+        painter.text(langText(m_can_stop ? "race.pause.title" : "race.pause.no_stop"), first.x + INSET, first.y - TITLE_HEIGHT + 36, TITLE);
     }
     m_list.draw(painter, all_rows);
 }

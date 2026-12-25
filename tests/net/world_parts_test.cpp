@@ -1,0 +1,181 @@
+// A World that is taken apart and put together again must ride on as the first one, to the last bit; and no part from
+// outside may do harm.
+#include "net/world_parts.hpp"
+
+#include <algorithm>
+#include <cstdio>
+#include <format>
+
+#include "../assets/read_file.hpp"
+#include "../check_test.hpp"
+#include "../game/made_up_world.hpp"
+#include "assets/asset_names.hpp"
+#include "game/race/race_content.hpp"
+#include "game/race/race_step.hpp"
+
+namespace {
+
+void check(bool is_right, const std::string& what) { expect(is_right, what.c_str()); }
+
+World newRace(const Content& content, const TextId& track, int riders, int steps_per_second = RaceRules{}.steps_per_second) {
+    World world;
+    world.content = content;
+    world.rules.has_own_randoms = true;
+    world.rules.steps_per_second = steps_per_second;
+    expect(startRace(world, track), "a race");
+    for (int i = 0; i < riders; i++) {
+        const std::uint32_t bike = static_cast<std::uint32_t>(i) % static_cast<std::uint32_t>(content.bikes.size());
+        addRider(world, "Rider " + std::to_string(i), content.bikes[bike].id, i % 4 == 0 ? RiderControl::PLAYER : RiderControl::COMPUTER);
+    }
+    return world;
+}
+
+// The players ride wildly, so that there is something of everything.
+std::vector<RiderInput> wildInputs(const World& world, Random& random) {
+    std::vector<RiderInput> inputs(world.riders.slotCount());
+    for (const auto [id, rider] : world.riders) {
+        inputs[id.index] = roadInput(world, rider, RR_randF(random, 12) - 6);
+        if (RR_rand01(random) < 0.02f) {
+            inputs[id.index].buttons = RideButtons::fromBits(static_cast<std::uint8_t>(RR_randI(random, 256)));
+        }
+    }
+    return inputs;
+}
+
+// Into a World that knows nothing but the content.
+World rebuilt(const World& world, const WorldMap& map) {
+    World copy;
+    copy.content = world.content;
+    bool is_right = true;
+    for (const auto& [key, part] : partsOf(world)) {
+        const std::optional<Bytes> sent = applyChange({}, packChange({}, part));
+        is_right = is_right && sent && *sent == part && setPart(copy, key, *sent);
+    }
+    expect(is_right && isWhole(copy, map), "every part of a race is taken back");
+    return copy;
+}
+
+void testRidesOn(const Content& content, const WorldMap& map, const TextId& track, int seconds, int rate = 25) {
+    World world = newRace(content, track, 14, rate);
+    world.shared_values[SPORT_BIKE] = std::string("a text");
+    world.shared_values[CRUISER] = 1.5;
+    Random random;
+    WorldParts told = partsOf(world);
+    std::vector<RideEvent> events;
+    World copy = rebuilt(world, map);
+    std::size_t changed_bytes = 0, part_bytes = 0;
+    int crashes = 0, put_back = 0, flying = 0, differences = 0;
+    for (int i = 0; i < seconds * rate; i++) {
+        if (i % (10 * rate) == 0) {
+            copy = rebuilt(world, map);
+        }
+        const std::vector<RiderInput> inputs = wildInputs(world, random);
+        events.clear();
+        stepOnline(world, map, inputs, events);
+        std::vector<RideEvent> same_events;
+        stepOnline(copy, map, inputs, same_events);
+        crashes += static_cast<int>(std::ranges::count(events, RideEventKind::CRASH, &RideEvent::kind));
+        put_back += static_cast<int>(std::ranges::count(events, RideEventKind::PUT_BACK, &RideEvent::kind));
+        for (const auto [id, rider] : world.riders) {
+            flying += rider.machine.state == BikeState::AIRBORNE;
+        }
+        const WorldParts now = partsOf(world);
+        differences += now != partsOf(copy) || events.size() != same_events.size();
+        for (const auto& [key, part] : now) {
+            const Bytes change = packChange(told[key], part);
+            const std::optional<Bytes> again = applyChange(told[key], change);
+            differences += !again || *again != part;
+            changed_bytes += change.size();
+            part_bytes += part.size();
+        }
+        told = now;
+    }
+    check(differences == 0, std::format("{} at {} steps: put together again, it rides on in the same way", track.text(), rate));
+    std::printf("      %d crashes, %d put back, %d steps in the air, best %.0f m; a step changes %zu of %zu bytes\n", crashes, put_back,
+                flying, static_cast<double>(world.race.order[0].dist), changed_bytes / static_cast<std::size_t>(seconds * rate),
+                part_bytes / static_cast<std::size_t>(seconds * rate));
+    check(crashes > 0 && put_back > 0 && flying > 0, "with crashes, riders put back, and jumps");
+}
+
+void testPacking() {
+    Random random;
+    const auto someBytes = [&](int longest) {
+        Bytes bytes(static_cast<std::size_t>(RR_randI(random, longest)));
+        for (std::uint8_t& byte : bytes) {
+            byte = RR_randI(random, 3) == 0 ? static_cast<std::uint8_t>(RR_randI(random, 256)) : std::uint8_t{0};
+        }
+        return bytes;
+    };
+    bool is_right = true;
+    for (int i = 0; i < 20000; i++) {
+        const Bytes before = someBytes(40), after = someBytes(40);
+        is_right = is_right && applyChange(before, packChange(before, after)) == after;
+        const std::optional<Bytes> nonsense = applyChange(before, before);
+        is_right = is_right && (!nonsense || nonsense->size() <= MAX_PART);
+    }
+    expect(is_right, "a change turns one part into the other, and nonsense does no harm");
+}
+
+// What a host that means harm could send: every value that is accepted has to be harmless in the next steps.
+void testDamagedParts(const Content& content, const WorldMap& map, const TextId& track) {
+    World world = newRace(content, track, 8);
+    Random random;
+    std::vector<RideEvent> events;
+    for (int i = 0; i < 20 * 25; i++) {
+        stepOnline(world, map, wildInputs(world, random), events);
+    }
+    const WorldParts parts = partsOf(world);
+    constexpr std::uint32_t ODD[] = {0, 1, 0x7FFFFFFF, 0x80000000, 0xFFFFFFFF, 0x7F7FFFFF, 0xFF7FFFFF, 0x7F800000, 0x7FC00000, 0x4B000000, 0xCB000000, 0x3F800000, 0x461C4000};
+    int taken = 0, refused = 0;
+    for (int i = 0; i < 6000; i++) {
+        World damaged = world;
+        bool is_ok = true;
+        for (const auto& [key, part] : parts) {
+            if (RR_randI(random, 3) != 0) {
+                continue;
+            }
+            Bytes changed = part;
+            const std::uint32_t number = RR_randI(random, 2) == 0 ? ODD[RR_randI(random, static_cast<int>(std::size(ODD)))] : RR_randNext(random);
+            const auto at = static_cast<std::size_t>(RR_randI(random, static_cast<int>(changed.size())));
+            const std::size_t count = RR_randI(random, 2) == 0 ? 1 : 4;
+            for (std::size_t j = 0; j < count && at + j < changed.size(); j++) {
+                changed[at + j] = static_cast<std::uint8_t>(number >> (8 * j));
+            }
+            is_ok = is_ok && setPart(damaged, key, changed);
+        }
+        if (!is_ok || !isWhole(damaged, map)) {
+            refused++;
+            continue;
+        }
+        taken++;
+        for (int step = 0; step < 15 && damaged.is_running; step++) {  // as a client does
+            events.clear();
+            stepOnline(damaged, map, wildInputs(damaged, random), events);
+        }
+        partsOf(damaged);
+    }
+    check(taken > 300 && refused > 300, std::format("of damaged races {} were ridden on without harm, {} refused", taken, refused));
+}
+
+}  // namespace
+
+int main() {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+    testPacking();
+    testRidesOn(madeUpContent(), madeUpMap(), LONG_TRACK, 90);
+    testRidesOn(madeUpContent(), madeUpMap(), LONG_TRACK, 60, 60);
+    testDamagedParts(madeUpContent(), madeUpMap(), LONG_TRACK);
+    if (std::string(TEST_ROM).empty()) {
+        std::puts("the rest skipped: no ROM");
+        return finishTest("world_parts_test");
+    }
+    const std::optional<Assets> assets = loadAssets(readWholeFile(TEST_ROM));
+    expect(assets.has_value(), "the ROM gives its assets");
+    if (assets) {
+        const Content content = raceContent(*assets);
+        testRidesOn(content, assets->world, baseId(TRACK_BUMPS_N_JUMPS), 120);
+        testRidesOn(content, assets->world, baseId(TRACK_BAYSIDE), 90, 17);
+        testDamagedParts(content, assets->world, baseId(TRACK_BUMPS_N_JUMPS));
+    }
+    return finishTest("world_parts_test");
+}

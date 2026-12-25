@@ -27,6 +27,9 @@ void drawMenuRow(MenuPainter& painter, const MenuRow& row, const SDL_FRect& rect
         painter.text("<", value.x + 14, text_top, style);
         painter.text(">", value.x + MENU_ARROW_WIDTH + textWidth(text, style) + 22, text_top, style);
     }
+    if (is_selected && row.kind == RowKind::TEXT) {
+        painter.box({value.x + MENU_ARROW_WIDTH + textWidth(text, style) + 6, text_top - 4, 3, style.height + 8}, CREAM);
+    }
     if (!row.note.empty()) {
         const TextStyle small = {style.height * NOTE_SIZE, style.thickness * NOTE_SIZE, 0, RED};
         painter.textRight(row.note, rect.x + rect.w - NOTE_INSET, rect.y + (rect.h - small.height) / 2, small);
@@ -49,6 +52,12 @@ SDL_FRect MenuList::rowRect(int row) const {
 SDL_FRect MenuList::valueRect(int row) const {
     const SDL_FRect rect = rowRect(row);
     return {rect.x + m_place.value_left, rect.y, rect.w - m_place.value_left, rect.h};
+}
+
+SDL_FRect MenuList::noteRect(int row) const {
+    constexpr float WIDTH = 180;
+    const SDL_FRect rect = rowRect(row);
+    return {rect.x + rect.w - WIDTH, rect.y, WIDTH, rect.h};
 }
 
 void MenuList::move(const std::vector<MenuRow>& rows, int direction) {
@@ -96,7 +105,8 @@ bool MenuList::click(const std::vector<MenuRow>& rows, SDL_FPoint mouse) {
     const MenuRow& row = rows[m_selected];
     const float value_left = valueRect(m_selected).x;
     const bool on_left_arrow = row.kind == RowKind::CHOICE && mouse.x >= value_left && mouse.x < value_left + MENU_ARROW_WIDTH;
-    if (row.change) {
+    const bool is_text = row.kind == RowKind::TEXT && mouse.x < noteRect(m_selected).x;
+    if (row.change && !is_text) {
         row.change(on_left_arrow ? -1 : 1);
     }
     return true;

@@ -1,6 +1,6 @@
 // What one has to know about a rider at one step of the race to show him: plain values, taken from the
-// World in one place, riderSightOf(). For a rider of another PC they come over the network instead; all
-// that follows is the same.
+// World in one place, riderSightOf(). Online the World is a guess of what the host will say. When the host says otherwise,
+// a RiderCorrection lets the rider glide to where he really is.
 //
 // The race makes 17 to 60 steps a second, a picture can come at any time. So everybody is kept as he is now
 // and as he was a step ago, and a picture shows him somewhere between the two.
@@ -14,6 +14,7 @@
 #include "animation/rider_look.hpp"
 #include "core/text_id.hpp"
 #include "game/core/quat.hpp"
+#include "game/correction.hpp"
 #include "game/world.hpp"
 
 // What a wheel does to the ground.
@@ -65,7 +66,7 @@ RiderSight riderSightOf(const World& world, const Rider& rider);
 
 struct ShownRider {
     RiderId id;
-    TextId bike;  // its kind
+    TextId bike;  // the kind whose model it has
     RiderFigure figure;
     RiderSight now;
     RiderSight before;   // a step ago
@@ -73,8 +74,8 @@ struct ShownRider {
 };
 
 // Moves on by one step: what was now becomes before. Call it after each step of the race.
-void updateShownRiders(std::vector<ShownRider>& riders, const World& world);
-// The same for one rider whose state comes from elsewhere. `step_seconds`: since the last call for him.
+void updateShownRiders(std::vector<ShownRider>& riders, const World& world, std::span<const RiderCorrection> corrections = {});
+// The same for one rider. `step_seconds`: since the last call for him.
 void updateShownRider(std::vector<ShownRider>& riders, RiderId id, const TextId& bike, const RiderFigure& figure, const RiderSight& now, float step_seconds);
 
 const ShownRider* findRider(std::span<const ShownRider> riders, RiderId id);

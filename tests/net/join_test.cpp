@@ -20,11 +20,11 @@ bool hasEnded(const Client& client, const char* key) {
 
 void testMods() {
     std::printf("Mods\n");
-    const Mod fists = testMod("fast_fists", 2, "bike fast_fists:racer 60 20");
-    const Mod old_fists = testMod("fast_fists", 1, "bike fast_fists:racer 20 20");
-    const Mod longer = testMod("longer", 1, "track longer:track 9000\n" + filler(200000));
-    const Mod visual = testMod("pretty", 1, "track pretty:track 1", ModKind::VISUAL);
-    HostSettings settings = raceSettings(2, "longer:track");
+    const Mod fists = testMod("fast_fists", 2, "bike fast_fists:racer 60");
+    const Mod old_fists = testMod("fast_fists", 1, "bike fast_fists:racer 20");
+    const Mod longer = testMod("longer", 1, "track longer:track\n" + filler(200000));
+    const Mod visual = testMod("pretty", 1, "track pretty:track", ModKind::VISUAL);
+    HostSettings settings = raceSettings(2, textId("longer:track"));
     settings.mods = {baseMod(), longer, visual, fists};
     Session session(settings, FAR_NETWORK);
     const auto joinWith = [&](const std::string& name, std::vector<Mod> mods) -> Client& {
@@ -53,11 +53,10 @@ void testMods() {
     check(ann.state() == ClientState::PLAYING && bob.state() == ClientState::PLAYING && cy.state() == ClientState::PLAYING,
           "after yes: fetched, checked, riding");
     check(hasEnded(dee, END_MODS_REFUSED), "after no: not in the race");
-    check(bob.world().content.bikes.find(textId("fast_fists:racer"))->top_speed == 60, "the host's version counts");
+    check(bob.world().content.bikes.find(textId("fast_fists:racer"))->tuning.bike.max_torque == 60, "the host's version counts");
     check(findSentMod(folder("cy"), longer.info.hash) && findSentMod(folder("cy"), fists.info.hash), "they are saved");
     session.clients().pop_back();
     session.race(15);
-    session.stop();
     session.checkAgreement();
     Client& eve = joinWith("cy", {});
     session.idle(3);
@@ -86,7 +85,7 @@ void testScriptErrors() {
     check(!Host::start(openUdp(0, false), settings, why) && why.key == END_MOD_FAILED && why.detail.starts_with("bad_mod"),
           "the host doesn't start, and says which mod");
     settings = raceSettings();
-    settings.track = textId("base:nowhere");
+    settings.race.track = textId("base:nowhere");
     check(!Host::start(openUdp(0, false), settings, why) && why.key == END_NO_TRACK, "nor without its track");
     settings = raceSettings();
     settings.mods.push_back(settings.mods[0]);
@@ -116,8 +115,9 @@ void testScriptErrors() {
 void testLua() {
     std::printf("With Lua\n");
     Mod mod = testMod("base", 1, "");
-    mod.files["main.lua"] = "content.addBike('base:racer', { name_key = 'bike' })\n"
-                            "content.addTrack('base:long', { name_key = 'track' })\n";
+    mod.files["main.lua"] = "content.addBike('base:racer', { name_key = 'bike', max_torque = 90 })\n"
+                            "events.onRaceStart(function() shared.best = 0 end)\n"
+                            "events.onStep(function() if race.step() > 200 then return end; race.riders()[1].addScore(1); shared.best = race.riders()[1].score() end)\n";
     mod = unpackMod(packMod(mod)).value();
     HostSettings settings = raceSettings();
     settings.mods = {mod};
@@ -132,7 +132,6 @@ void testLua() {
     client.answerMods(true);
     session.idle(3);
     session.race(10);
-    session.stop();
     session.checkAgreement();
 }
 
@@ -157,7 +156,7 @@ void testBigMod() {
     session.race(10);
     const HostStats before = session.host().stats();
     const double round_trip_before = session.client(0).link()->roundTrip();
-    const std::uint64_t snapshots_before = session.client(0).race().stats().snapshots;
+    const std::uint64_t steps_before = session.client(0).race().stats().steps_confirmed;
 
     JoinSettings join;
     join.names = {"Cy"};
@@ -174,7 +173,7 @@ void testBigMod() {
         worst_round_trip = std::max(worst_round_trip, session.client(0).link()->roundTrip());
         half_way = half_way == 0 && cy.modProgress().received > cy.modProgress().total / 2 ? seconds : half_way;
     }
-    const double snapshots = static_cast<double>(session.client(0).race().stats().snapshots - snapshots_before);
+    const double steps = static_cast<double>(session.client(0).race().stats().steps_confirmed - steps_before);
     const std::uint64_t late = session.host().stats().inputs_missing - before.inputs_missing;
     const TrafficCount traffic = session.host().traffic()[2];
     std::printf("      sent %.2f MB in all, %.2f of it again\n", static_cast<double>(traffic.bytes) / 1e6,
@@ -183,10 +182,9 @@ void testBigMod() {
     check(seconds > 5.5, "not faster than the budget of 1 MB/s");
     check(worst_round_trip < round_trip_before + 0.03,
           std::format("the others' round trip went from {:.0f} to at most {:.0f} ms", round_trip_before * 1000, worst_round_trip * 1000));
-    check(snapshots > (seconds + 1) * 30 * 0.95, "they got their snapshots");
-    check(static_cast<double>(late) < (seconds + 1) * 120 * 0.05, std::format("and few of their inputs came late: {}", late));
+    check(steps > (seconds + 1) * 25 * 0.95, "they got the news of every step");
+    check(static_cast<double>(late) < (seconds + 1) * 50 * 0.05, std::format("and few of their inputs came late: {}", late));
     session.race(5);
-    session.stop();
     session.checkAgreement();
 }
 
@@ -227,7 +225,6 @@ void testRejoin() {
     session.race(40);
     check(riders().find(bobs_rider) == nullptr && session.host().players().size() == 2, "after half a minute it is given up");
     session.clients().erase(session.clients().begin() + 1);
-    session.stop();
     session.checkAgreement();
 }
 
@@ -240,9 +237,9 @@ void testStalledClient() {
     TestClient& bob = *session.clients()[1];
     const RiderId rider = bob.client->localRiders()[0];
     bob.is_stalled = true;
-    const std::uint64_t snapshots = session.client(0).race().stats().snapshots;
+    const std::uint64_t steps = session.client(0).race().stats().steps_confirmed;
     session.race(8);
-    check(session.client(0).race().stats().snapshots > snapshots + 200, "the others race on");
+    check(session.client(0).race().stats().steps_confirmed > steps + 190, "the others race on");
     check(session.host().world().riders.find(rider)->control == RiderControl::COMPUTER, "the computer rides meanwhile");
     session.host().world().shared_values[textId("test:missed")] = true;
     session.host().world().sky.weather = Weather::SNOW;
@@ -252,17 +249,10 @@ void testStalledClient() {
     check(bob.client->state() == ClientState::PLAYING && bob.client->localRiders()[0] == rider &&
               session.host().world().riders.find(rider)->control == RiderControl::PLAYER,
           "then it goes on with the same rider");
-    // The bots may brake to wait for each other, so full throttle shows whether input arrives.
-    session.run(5, [](TestClient&, std::size_t) { return RiderInput{0, 127, false, {}}; });
-    const float host_speed = session.host().world().riders.find(rider)->motion.speed;
-    const float own_speed = bob.client->world().riders.find(rider)->motion.speed;
-    check(host_speed > 40 && std::abs(host_speed - own_speed) < 3,
-          std::format("and rides: {:.1f} m/s on the host, {:.1f} on its own screen", host_speed, own_speed));
-    // It missed hits, so its list has a hole. Compare from here on.
-    bob.hits.clear();
-    bob.first_hit = session.hits().size();
+    const std::uint64_t missing = session.host().stats().inputs_missing;
+    session.race(5);
+    check(session.host().stats().inputs_missing < missing + 10, "and its input counts");
     session.race(10);
-    session.stop();
     session.checkAgreement();
 }
 
@@ -275,7 +265,7 @@ void changeEverything(World& world, const TextId& bike) {
     world.shared_values[textId("test:long_text")] = filler(15000);
     world.shared_values[textId("test:gone")] = 1.0;
     for (auto [id, rider] : world.riders) {
-        setHealth(rider, 7.3f + static_cast<float>(id.index));
+        setHealth(rider, 57.3f + static_cast<float>(id.index));
         rider.score = 1000000 + id.index;
         rider.bike = bike;
         rider.name += "!";
@@ -291,8 +281,8 @@ void testSharedState() {
     World& world = session.host().world();
     session.joinAll({"Ann", "Bob"});
     session.race(5);
-    changeEverything(world, textId("base:racer"));
-    const RiderId added = addRider(world, "From a script", textId("base:racer"), RiderControl::COMPUTER);
+    changeEverything(world, CRUISER);
+    const RiderId added = addRider(world, "From a script", CRUISER, RiderControl::COMPUTER);
     session.race(2);
     world.shared_values.erase(textId("test:gone"));
     world.shared_values[textId("test:number")] = std::string("now a text");
@@ -305,7 +295,7 @@ void testSharedState() {
               session.client(2).world().riders.find(added)->name == "From a script",
           "who joins in the middle gets it all");
     const Rider& cy = *world.riders.find(session.client(2).localRiders()[0]);
-    check(cy.motion.position.y > 30, std::format("and starts beside the last of them, {:.0f} m along", cy.motion.position.y));
+    check(cy.machine.body.pos.y > -1830, std::format("and starts beside the last of them, {:.0f} m along", cy.machine.body.pos.y + 1850));
 
     // Something else every step, and things that no player's PC would accept.
     plan->on_step = [&](World& changed) {
@@ -319,21 +309,21 @@ void testSharedState() {
     check(rate < 12000, std::format("changing things every step costs little: {:.1f} kB/s in all", rate / 1000));
     plan->on_step = nullptr;
     Rider& odd = *world.riders.find(added);
-    odd.motion.speed = std::numeric_limits<float>::quiet_NaN();
-    odd.health = std::numeric_limits<float>::infinity();
+    odd.machine.body.vel.x = std::numeric_limits<float>::quiet_NaN();
+    odd.machine.health = std::numeric_limits<float>::infinity();
     odd.bike = textId("base:nothing");
     odd.name = "Evil\n\x1B[2J" + std::string(500, 'x');
     world.sky.sun_height = std::numeric_limits<float>::quiet_NaN();
     session.race(3);
-    check(std::isfinite(world.riders.find(added)->motion.position.y) && std::isfinite(world.sky.sun_height),
+    check(std::isfinite(world.riders.find(added)->machine.body.pos.y) && std::isfinite(world.sky.sun_height),
           "nonsense from a script is put right");
     world.riders.remove(added);
     world.riders.find(session.client(0).localRiders()[0])->control = RiderControl::COMPUTER;
-    session.race(5);
+    const float before = world.riders.find(session.client(0).localRiders()[0])->machine.body.pos.y;
+    session.race(15);  // long enough for a fall on the way
     const Rider& ann = *world.riders.find(session.client(0).localRiders()[0]);
-    check(ann.motion.speed > 10 && session.client(0).world().riders.find(added) == nullptr,
-          "a script removes a rider, and gives a player's to the computer");
-    session.stop();
+    check(ann.control == RiderControl::COMPUTER && ann.machine.body.pos.y > before + 100 && session.client(0).world().riders.find(added) == nullptr,
+          std::format("a script removes a rider, and gives a player's to the computer, who rides {:.0f} m", ann.machine.body.pos.y - before));
     session.checkAgreement();
 }
 
@@ -357,20 +347,20 @@ void testRaceChange() {
     session.race(1);
     check(world.is_running && anyOldRider(world), "a race on an unknown track isn't begun");
 
-    world.request = RaceRequest{textId("base:short")};
-    session.race(3);
-    check(plan->race_starts == 2 && world.track == textId("base:short") && world.riders.size() == 7, "the race changes");
+    world.request = RaceRequest{SHORT_TRACK};
+    session.race(12);
+    check(plan->race_starts == 2 && world.track == SHORT_TRACK && world.riders.size() == 7, "the race changes");
     bool all_dead = !anyOldRider(world), all_there = true;
     for (const auto& test_client : session.clients()) {
         const Client& client = *test_client->client;
         all_dead &= !anyOldRider(client.world());
         all_there &= client.world().track == world.track && client.world().riders.size() == 7 &&
                      world.riders.find(client.localRiders()[0]) != nullptr &&
-                     client.world().riders.find(client.localRiders()[0])->motion.speed > 10;
+                     client.world().riders.find(client.localRiders()[0])->is_active && client.race().raceNumber() == 2;
     }
     check(all_there, "every client is in the new race and rides");
     check(all_dead, "IDs of riders of the old race find nobody, anywhere");
-    session.race(35);
+    session.race(75);
     check(plan->finishes == 7, "the new race can be finished");
 
     world.request = RaceRequest{};
@@ -378,16 +368,14 @@ void testRaceChange() {
     bool all_out = !world.is_running;
     for (const auto& test_client : session.clients()) {
         const Client& client = *test_client->client;
-        all_out &= client.state() == ClientState::PLAYING && !client.world().is_running && client.world().riders.empty() &&
-                   client.shownRiders().empty();
+        all_out &= client.state() == ClientState::PLAYING && !client.world().is_running && client.world().riders.empty();
     }
     check(all_out, "leaving the race ends it for everyone, who stay connected");
     session.joinAll({"Dee"});
     check(session.client(3).state() == ClientState::PLAYING && !session.client(3).world().is_running, "one can come without a race");
     session.idle(20);
-    world.request = RaceRequest{textId("base:long")};
+    world.request = RaceRequest{LONG_TRACK};
     session.race(20);
-    session.stop();
     session.checkAgreement();
 }
 
@@ -418,9 +406,7 @@ void testRefusals() {
     session.idle(1);
     check(hasEnded(session.client(2), END_OTHER_VERSION), "another version");
 
-    ClientSettings lonely;
-    lonely.players = {{"Eve", {}}};
-    lonely.make_scripts = makeTestScripts();
+    const ClientSettings lonely = clientSettings({"Eve"}, raceSettings());
     Client nobody_there(openUdp(0, false), {0x7F000001, 9}, lonely);
     for (double now = 0; now < 11; now += FRAME_SECONDS) {
         nobody_there.update(now, {});

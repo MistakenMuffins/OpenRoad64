@@ -251,16 +251,34 @@ void testRacePage(Launcher& launcher, SDL_Window* window, SDL_Renderer* renderer
     }
     check(bikes.size() == 24, "24 bikes, none of the police's");
 
+    RaceChoices bikes_only;
+    bikes_only.players[0].bike = *TextId::parse("base:bike_dumoto_500");
+    bikes_only.players[1].bike = *TextId::parse("base:bike_hammerhead");
+    bikes_only.players[2].bike = *TextId::parse("base:bike_scootster_125");
+    check(raceLevel(bikes_only) == RaceLevel::LEVEL_1, "the level follows the bike");
+    bikes_only.player_count = 3;
+    check(raceLevel(bikes_only) == RaceLevel::INSANITY, "or the fastest of several");
+    bikes_only.players[1].bike = bikes_only.players[2].bike;
+    check(raceLevel(bikes_only) == RaceLevel::LEVEL_1, "a scooter is the slowest");
+    bikes_only.level = RaceLevel::LEVEL_3;
+    check(raceLevel(bikes_only) == RaceLevel::LEVEL_3, "a chosen level stays");
+    check(!choices.level, "the level is automatic at first");
+    std::set<std::string> levels;
+    for (int i = 0; i < 8; i++) {
+        levels.insert(page.rows()[rowOf("race.level")].value);
+        click("race.level", 0.5f);
+    }
+    check(levels.size() == 8 && !choices.level, "automatic and 7 levels to choose from");
     check(choices.physics == PhysicsChoice{25}, "25 steps a second at first");
     bool are_in_order = true;
-    for (const PhysicsChoice next : {PhysicsChoice{30}, {60}, {60, true}, {17}, {20}, {25}}) {
+    for (const PhysicsChoice next : {PhysicsChoice{30}, {40}, {50}, {60}, {60, true}, {17}, {20}, {25}}) {
         click("race.physics", 0.5f);
         are_in_order &= choices.physics == next;
         if (next.has_n64_jumps) {
             savePage("race_page_n64_jumps");
         }
     }
-    check(are_in_order, "30, 60, 60 with N64 jumps, 17, 20 and 25 again to choose from");
+    check(are_in_order, "30, 40, 50, 60, 60 with N64 jumps, 17, 20 and 25 again to choose from");
     savePage("race_page_physics");
     check(choices.handling == Handling::ORIGINAL, "it handles like the N64 at first");
     click("race.handling", 0.5f);
@@ -294,6 +312,137 @@ void testRacePage(Launcher& launcher, SDL_Window* window, SDL_Renderer* renderer
     launcher.reopen();
     pressKey(launcher, SDLK_ESCAPE);
     check(!page.isOpen() && launcher.result() == LauncherResult::OPEN, "Escape goes back to the first screen");
+}
+
+// Two windows of the program host and join on this PC, for real but for the race itself.
+void testOnlinePage(Launcher& launcher, SDL_Window* window, SDL_Renderer* renderer, const std::string& folder) {
+    RacePage& page = launcher.racePage();
+    const auto rowOf = [&](RacePage& of, const char* key) { return findRow(of.rows(), langText(key)); };
+    const auto click = [&](const char* key, float across) { mouseTo(launcher, window, page.valueRect(rowOf(page, key)), across, SDL_BUTTON_LEFT); };
+    const auto type = [&](const char* text) {
+        SDL_Event event = {};
+        event.type = SDL_EVENT_TEXT_INPUT;
+        event.text.windowID = SDL_GetWindowID(window);
+        event.text.text = text;
+        launcher.handleEvent(event);
+    };
+    const auto draw = [&](const std::string& name) {
+        savePicture(launcher, window, renderer, 1024, 768, folder + "/" + name + "_4x3.png");
+        savePicture(launcher, window, renderer, 1920, 1080, folder + "/" + name + "_16x9.png");
+        SDL_SetWindowSize(window, 1280, 720);
+        SDL_SyncWindow(window);
+    };
+    pressKey(launcher, SDLK_RETURN);
+    check(page.isOpen() && page.online() == nullptr && rowOf(page, "race.host") < 0, "at first everybody plays on this PC, without a network");
+    while (launcher.raceChoices().player_count != 1) {
+        click("race.players", 0.5f);
+    }
+    click("race.play", 0.5f);
+    draw("online_host");
+    check(!SDL_TextInputActive(window), "nobody types yet");
+    click("race.name", 0.3f);
+    check(SDL_TextInputActive(window), "one types when a text's row is chosen");
+    pressKey(launcher, SDLK_W);  // moves in menus, but not here
+    type("w");
+    type("Ann\xC3\xA9");
+    pressKey(launcher, SDLK_BACKSPACE);
+    check(launcher.raceChoices().players[0].name == "wAnn" && page.selectedRow() == rowOf(page, "race.name"), "a name is typed, and Backspace takes a whole letter");
+    SDL_SetClipboardText("  Annabel\n");
+    mouseTo(launcher, window, page.rowRect(rowOf(page, "race.name")), 0.97f, SDL_BUTTON_LEFT);
+    check(launcher.raceChoices().players[0].name == "Annabel", "a click on Paste takes the clipboard");
+    SDL_SetClipboardText("18764");
+    click("race.port", 0.3f);
+    SDL_Event paste = {};
+    paste.type = SDL_EVENT_KEY_DOWN;
+    paste.key.key = SDLK_V;
+    paste.key.mod = SDL_KMOD_LCTRL;
+    launcher.handleEvent(paste);
+    check(launcher.settings().host_port == 18764, "so does Ctrl+V");
+    pressKey(launcher, SDLK_DOWN);
+    check(!SDL_TextInputActive(window) && page.selectedRow() == rowOf(page, "race.open_to"), "the arrows leave the text");
+    if (launcher.settings().host_for_network) {
+        click("race.open_to", 0.3f);  // or Windows' firewall would ask
+    }
+    check(!launcher.settings().host_for_network, "only for this PC");
+    click("race.host", 0.1f);
+    check(page.online() != nullptr && page.online()->isHost(), "the game is open");
+
+    // The other window.
+    Settings other_settings;
+    other_settings.player_name = "Bob";
+    other_settings.join_address = "127.0.0.1:18764";
+    WindowPlace place(window, renderer);
+    RacePage other(place, other_settings, folder + "/other_settings.txt");
+    other.open(launcher.settings().rom_path);
+    const auto wait = [&](const auto& is_done) {
+        for (int i = 0; i < 800 && !is_done(); i++) {
+            page.update(SDL_GetTicksNS());
+            other.update(SDL_GetTicksNS());
+            SDL_Delay(5);
+        }
+        return is_done();
+    };
+    const auto change = [](RacePage& of, const char* key, int direction) { of.rows()[findRow(of.rows(), langText(key))].change(direction); };
+    change(other, "race.play", -1);
+    change(other, "race.join", 1);
+    check(wait([&] { return page.online()->client().players().size() == 2 && other.online() != nullptr && other.online()->client().players().size() == 2; }),
+          "both see each other's names");
+    draw("online_lobby");
+    click("race.track", 0.5f);
+    const TextId track = launcher.raceChoices().track;
+    check(wait([&] { return other.online()->client().world().track == track; }) && other.rows()[findRow(other.rows(), langText("race.track"))].kind == RowKind::UNUSABLE,
+          "the other sees the track, and can't change it");
+    pressKey(launcher, SDLK_ESCAPE);
+    check(page.online() != nullptr && page.selectedRow() == rowOf(page, "race.stop_hosting"), "Escape only goes to the last row");
+    click("race.start", 0.1f);
+    bool host_starts = false, other_starts = false;
+    check(wait([&] {
+              host_starts |= page.takeStart();
+              other_starts |= other.takeStart();
+              return host_starts && other_starts;
+          }),
+          "Ride starts the race for both");
+    check(page.online()->client().localRiders()[0] != other.online()->client().localRiders()[0], "each with a rider of his own");
+    page.raceLeft();
+    check(wait([&] { return !other.online()->client().world().is_running; }) && other.online()->isConnected(), "the host ends the race, and all are back on the page");
+    page.takeStart();
+    other.takeStart();
+    pressKey(launcher, SDLK_ESCAPE);
+    pressKey(launcher, SDLK_ESCAPE);
+    check(page.online() == nullptr && page.isOpen(), "Escape on the last row ends it");
+    check(wait([&] { return other.online() == nullptr; }) && other.isOpen(), "and the other is told");
+    launcher.reopen();
+    click("race.play", 0.5f);
+    draw("online_join");
+    click("race.address", 0.3f);
+    for (int i = 0; i < 30; i++) {
+        pressKey(launcher, SDLK_BACKSPACE);
+    }
+    type("nowhere");
+    click("race.join", 0.1f);
+    check(page.online() == nullptr, "a wrong address is told at once");
+    draw("online_wrong_address");
+    pressKey(launcher, SDLK_ESCAPE);
+    check(!page.isOpen() && !SDL_TextInputActive(window), "Escape closes the page");
+}
+
+// Two programs beside each other, each with its own idea of the settings.
+void testTwoPrograms(const std::string& folder) {
+    const std::string file = folder + "/two_programs.txt";
+    const std::string same_file = folder + "//two_programs.txt";  // the other program's
+    Settings first;
+    saveSettings(file, first);
+    first = loadSettings(file);
+    Settings second = loadSettings(same_file);
+    second.volume = 3;
+    saveSettings(same_file, second);
+    first.player_name = "Ann";
+    saveSettings(file, first);
+    second.rumble = false;
+    saveSettings(same_file, second);
+    const Settings both = loadSettings(file);
+    check(both.volume == 3 && both.player_name == "Ann" && !both.rumble, "two programs keep each other's settings");
+    SDL_RemovePath(file.c_str());
 }
 
 void testSettings(SDL_Window* window, SDL_Renderer* renderer, const std::string& settings,
@@ -920,6 +1069,8 @@ void run(SDL_Window* window, SDL_Renderer* renderer, const std::string& rom, con
         mouseToRow(launcher, window, START, SDL_BUTTON_LEFT);
         check(launcher.racePage().isOpen(), "clicking Start game opens the race's page");
         testRacePage(launcher, window, renderer, folder);
+        testOnlinePage(launcher, window, renderer, folder);
+        testTwoPrograms(folder);
 #if OR64_DEV_TOOLS
         mouseToRow(launcher, window, VIEWER, SDL_BUTTON_LEFT);
         check(launcher.result() == LauncherResult::OPEN_VIEWER, "clicking Viewer opens it");

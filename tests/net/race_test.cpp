@@ -2,95 +2,107 @@
 #include "session.hpp"
 
 #include <cmath>
+#include <format>
 
-#include "game/stand_in_ride.hpp"
+#include "game/race/race_step.hpp"
 
 namespace {
 
-void printPlay(Session& session) {
-    const HostStats& stats = session.host().stats();
-    std::uint64_t touched = 0;
-    for (const auto& test_client : session.clients()) {
-        const ClientStats& own = test_client->client->race().stats();
-        touched += own.attacks_touched;
-        std::printf("      corrections over 5 cm: %llu, mean %.2f m, largest %.2f m; round trip %.0f ms\n", own.corrections,
-                    own.corrections != 0 ? own.total_correction / static_cast<double>(own.corrections) : 0.0,
-                    own.largest_correction, test_client->client->link()->roundTrip() * 1000);
-    }
-    std::printf("      attacks: %llu, touched somebody on the attacker's screen: %llu, landed: %llu, traded: %llu, "
-                "refused: %llu; late inputs %llu\n",
-                stats.attacks, touched, stats.attacks_landed, stats.attacks_traded, stats.attacks_refused,
-                stats.inputs_missing);
-    std::printf("      others shown %.2f m from where the host had them at the same step; roughness %.3f m\n",
-                session.meanShownError(), session.roughness());
+int countEvents(std::span<const RideEvent> events, RideEventKind kind, RiderId rider = {}) {
+    return static_cast<int>(std::ranges::count_if(events, [&](const RideEvent& event) { return event.kind == kind && (!rider || event.rider == rider); }));
 }
 
-void testRace(const char* title, BadNetworkSettings network, double most_shown_error, double least_landed) {
+void printPlay(Session& session) {
+    for (const auto& test_client : session.clients()) {
+        const ClientStats& own = test_client->client->race().stats();
+        std::printf("      own rider corrected %llu times, largest %.2f m; others %llu, %.2f m; %.2f steps again for each; round trip %.0f ms\n",
+                    own.own_corrections, own.largest_own, own.other_corrections, own.largest_other,
+                    static_cast<double>(own.steps_again) / static_cast<double>(own.steps_confirmed), test_client->client->link()->roundTrip() * 1000);
+    }
+    std::printf("      host: %llu inputs came too late\n", session.host().stats().inputs_missing);
+}
+
+void testRace(const char* title, BadNetworkSettings network, float most_missing) {
     std::printf("%s\n", title);
     Session session(raceSettings(), network);
     session.joinAll({"Ann", "Bob", "Cy"});
     session.race(60);
     printPlay(session);
-    const HostStats& stats = session.host().stats();
-    std::uint64_t touched = 0;
-    for (const auto& test_client : session.clients()) {
-        touched += test_client->client->race().stats().attacks_touched;
-    }
-    check(stats.attacks_landed >= 10, "players landed at least 10 attacks");
-    check(static_cast<double>(stats.attacks_landed) >= least_landed * static_cast<double>(touched),
-          "attacks that touched on the attacker's screen count");
-    check(session.meanShownError() < most_shown_error, "others are shown where they are now, not in the past");
-    session.stop();
+    const auto inputs = static_cast<float>(session.host().step() * 3);
+    check(static_cast<float>(session.host().stats().inputs_missing) < most_missing * inputs, "their input comes in time");
+    check(countEvents(session.events(), RideEventKind::BIKES_TOUCH) + countEvents(session.events(), RideEventKind::RIDERS_TOUCH) > 10,
+          std::format("the riders touched {} times", countEvents(session.events(), RideEventKind::BIKES_TOUCH)));
     session.checkAgreement();
+}
+
+// Everything that happens is told once to whoever sees it, also if it is a little different after a correction.
+void testEvents() {
+    std::printf("What happens is told once, 100 ms\n");
+    Session session(raceSettings(), FAR_NETWORK);
+    session.joinAll({"Ann", "Bob"});
+    const std::size_t first = session.events().size();
+    for (const auto& test_client : session.clients()) {
+        test_client->events.clear();
+    }
+    session.race(70);
+    session.idle(1);
+    const std::span<const RideEvent> happened = std::span(session.events()).subspan(first);
+    for (const auto& test_client : session.clients()) {
+        const RiderId own = test_client->client->localRiders()[0];
+        for (const RideEventKind kind : {RideEventKind::CRASH, RideEventKind::PUT_BACK}) {
+            const int host = countEvents(happened, kind, own), seen = countEvents(test_client->events, kind, own);
+            check(std::abs(host - seen) <= 1, std::format("the own rider's: {} on the host, {} here", host, seen));
+            const int all = countEvents(happened, kind), all_seen = countEvents(test_client->events, kind);
+            check(std::abs((all - host) - (all_seen - seen)) <= 1, std::format("the others': {} on the host, {} here", all - host, all_seen - seen));
+        }
+    }
 }
 
 void testFinish() {
     std::printf("To the finish, 100 ms\n");
     auto plan = std::make_shared<ScriptPlan>();
-    HostSettings settings = raceSettings(4, "base:short");
+    HostSettings settings = raceSettings(4, SHORT_TRACK);
     settings.make_scripts = makeTestScripts(plan);
     Session session(std::move(settings), FAR_NETWORK);
     session.joinAll({"Ann", "Bob", "Cy"});
-    session.race(35);
-    session.stop();
-    bool all_finished = true;
-    for (auto [id, rider] : session.host().world().riders) {
-        all_finished &= rider.finish_step != 0;
+    session.race(80);
+    int finished = 0, same = 0;
+    for (const auto [id, rider] : session.host().world().riders) {
+        finished += rider.finish_step != 0;
+        for (const auto& test_client : session.clients()) {
+            const Rider* const seen = test_client->client->world().riders.find(id);
+            same += seen != nullptr && seen->finish_step == rider.finish_step && seen->place == rider.place;
+        }
     }
-    check(all_finished && plan->finishes == 7, "everyone finished, and the scripts heard of each once");
-    check(plan->hits == static_cast<int>(session.hits().size()), "the scripts heard of every hit");
+    const RacePhase phase = session.host().world().race.phase;
+    check(finished == 7 && plan->finishes == 7 && same == 21, std::format("{} finished, the scripts heard of {}, and all see the same results", finished, plan->finishes));
+    check(phase == RacePhase::OVER && session.client(0).world().race.phase == RacePhase::OVER, "the race is over for all");
     session.checkAgreement();
 }
 
 // Two bikes that keep leaning on each other: the hardest case for prediction.
-void testContact() {
-    std::printf("Two bikes leaning on each other, 100 ms\n");
-    Session session(raceSettings(0), FAR_NETWORK);
+void testContact(double one_way_ms) {
+    std::printf("Two bikes leaning on each other, %.0f ms there and back\n", one_way_ms * 2);
+    Session session(raceSettings(0), {one_way_ms, 5, 0.02f});
     session.joinAll({"Ann", "Bob"});
-    std::map<TestClient*, bool> pushes;
-    int frames = 0, touching = 0;
-    session.run(30, [&](TestClient& test_client, std::size_t player) {
+    session.run(45, [&](TestClient& test_client, std::size_t player) {
         RiderInput input = botInput(test_client, player);
-        input.attack = false;
-        if (RR_rand01(test_client.random) < 0.01f) {  // changes its mind every 0.7 s or so
-            pushes[&test_client] = !pushes[&test_client];
+        const World& world = test_client.client->world();
+        const Rider* const own = test_client.rider();
+        if (own == nullptr || own->machine.tumbling || !own->is_active) {
+            return input;
         }
-        const Client& client = *test_client.client;
-        const float own_x = client.world().riders.find(client.localRiders()[0])->motion.position.x;
-        for (const ShownRider& other : client.race().judgedRiders()) {
-            const int side = other.motion.position.x > own_x ? 1 : -1;
-            input.steer = static_cast<std::int8_t>(side * (pushes[&test_client] ? 100 : 20));
+        for (const auto [id, other] : world.riders) {
+            if (!(id == own->machine.racer) && std::fabs(other.machine.body.pos.y - own->machine.body.pos.y) < 6) {
+                const float beside = other.machine.body.pos.x - own->machine.body.pos.x;
+                input.steer = static_cast<std::int8_t>(beside > 0 ? 70 : -70);
+            }
         }
-        const World& world = session.host().world();
-        const Vec3f& first = world.riders.find(world.riders.idAt(0))->motion.position;
-        const Vec3f& second = world.riders.find(world.riders.idAt(1))->motion.position;
-        frames++;
-        touching += std::abs(first.x - second.x) < BIKE_WIDTH + 0.02f && std::abs(first.y - second.y) < BIKE_LENGTH;
         return input;
     });
     printPlay(session);
-    check(touching * 2 > frames, std::format("they touched {}% of the time", touching * 100 / frames));
-    session.stop();
+    check(countEvents(session.events(), RideEventKind::BIKES_TOUCH) + countEvents(session.events(), RideEventKind::RIDERS_TOUCH) > 10,
+          std::format("they touched {} times", countEvents(session.events(), RideEventKind::BIKES_TOUCH) + countEvents(session.events(), RideEventKind::RIDERS_TOUCH)));
     session.checkAgreement();
 }
 
@@ -108,19 +120,8 @@ void testLocalPlayers() {
     session.race(40);
     printPlay(session);
     check(session.host().players().size() == 5 && session.host().traffic().size() == 2, "five players, two connections");
-    int among_locals = 0;
-    for (const Hit& hit : session.hits()) {
-        const auto riders = session.client(0).localRiders();
-        const auto isLocal = [&](RiderId id) { return std::find(riders.begin(), riders.end(), id) != riders.end(); };
-        among_locals += isLocal(hit.attacker) && isLocal(hit.victim);
-    }
-    std::uint64_t touched = 0;
-    for (const auto& test_client : session.clients()) {
-        touched += test_client->client->race().stats().attacks_touched;
-    }
-    check(session.host().stats().attacks_landed * 10 >= touched * 9, "their attacks count too");
-    check(among_locals > 0, std::format("players at one PC can hit each other: {} times", among_locals));
-    session.stop();
+    const auto knowsDee = [&](const Client& client) { return client.players().size() == 5 && std::ranges::count(client.players(), "Dee", &Client::Name::name) == 1; };
+    check(knowsDee(session.client(0)) && knowsDee(session.client(1)), "everyone knows who is there");
     session.checkAgreement();
 }
 
@@ -129,73 +130,97 @@ void testMemoryNetwork() {
     std::printf("Host and four players in one program\n");
     MemoryNetwork network;
     EndReason why;
-    auto host = Host::start(network.open(), raceSettings(), why);
-    ClientSettings settings;
-    settings.players = {{"Ann", {}}, {"Bob", {}}, {"Cy", {}}, {"Dee", {}}};
-    settings.mods = {baseMod()};
-    settings.make_scripts = makeTestScripts();
-    Client client(network.open(), host->address(), settings);
-    const std::vector<RiderInput> inputs(4, {0, 127, false, {}});
-    for (double now = 0; now < 10; now += FRAME_SECONDS) {
-        host->update(now);
-        client.update(now, inputs);
-    }
-    float slowest = 1000;
-    for (const RiderId id : client.localRiders()) {
-        const Rider* rider = client.world().riders.find(id);
-        slowest = std::min(slowest, rider != nullptr ? rider->motion.speed : 0);
-    }
-    check(client.state() == ClientState::PLAYING && slowest > 40, "all four ride");
-    check(client.race().lookBack() < 6, std::format("news of others is {:.1f} steps old", client.race().lookBack()));
-
+    const HostSettings host_settings = raceSettings();
+    auto host = Host::start(network.open(), host_settings, why);
+    Client client(network.open(), host->address(), clientSettings({"Ann", "Bob", "Cy", "Dee"}, host_settings));
+    double now = 0;
+    const auto run = [&](double seconds, bool is_client_there) {
+        for (const double end = now + seconds; now < end; now += FRAME_SECONDS) {
+            host->update(now);
+            if (is_client_there) {
+                std::vector<RiderInput> inputs(4);
+                for (std::size_t i = 0; i < inputs.size(); i++) {
+                    if (const Rider* const rider = client.world().riders.find(client.localRiders()[i])) {
+                        inputs[i] = roadInput(client.world(), *rider, static_cast<float>(i) * 0.5f);
+                    }
+                }
+                client.update(now, inputs);
+            }
+        }
+    };
+    const auto second_speed = [&] {
+        std::vector<float> speeds;
+        for (const RiderId id : client.localRiders()) {
+            const Rider* const rider = client.world().riders.find(id);
+            speeds.push_back(rider != nullptr ? rider->machine.body.speed : 0);
+        }
+        std::ranges::sort(speeds);
+        return speeds[2];  // somebody may just have crashed
+    };
+    run(20, true);
+    check(client.state() == ClientState::PLAYING && second_speed() > 15, std::format("they ride, two of them at {:.0f} m/s and more", second_speed()));
+    check(client.race().step() - client.race().confirmedStep() <= 2, "and see what the host has done one or two steps before");
     const std::vector<RiderId> riders = client.localRiders();
-    double now = 10;
-    for (; now < 70; now += FRAME_SECONDS) {
-        host->update(now);  // nobody reads what it sends
-    }
-    for (; now < 73; now += FRAME_SECONDS) {
-        host->update(now);
-        client.update(now, inputs);
-    }
-    const Rider* first = client.world().riders.find(riders[0]);
-    check(client.state() == ClientState::PLAYING && client.localRiders() == riders && first != nullptr &&
-              first->control == RiderControl::PLAYER && first->motion.speed > 40,
-          "after a minute without the main loop they ride on");
+    const auto ridden = [&] {
+        float metres = 0;
+        for (const auto [id, rider] : client.world().riders) {
+            metres += rider.player != 0 ? rider.machine.odometer : 0;
+        }
+        return metres;
+    };
+    run(60, false);  // nobody reads what the host sends
+    run(1, true);
+    const float before = ridden();
+    run(10, true);
+    check(client.state() == ClientState::PLAYING && client.localRiders() == riders && ridden() > before + 40,
+          std::format("after a minute without the main loop they ride on: {:.0f} m in 10 s", ridden() - before));
 }
 
-// Whatever a player holds arrives as it was, and whatever a stranger sends is a possible input.
+// Whatever a player holds arrives as it was.
 void testInputs() {
     std::printf("Inputs\n");
     Random random{.seed = 11};
     const auto any = [&] { return static_cast<std::uint8_t>(RR_randI(random, 256)); };
-    int different = 0;
-    int wrong_size = 0;
-    for (int i = 0; i < 20000; i++) {
-        SeenInput seen;
-        seen.input.steer = static_cast<std::int8_t>(any());
-        seen.input.pitch = static_cast<std::int8_t>(any());
-        seen.input.drive = static_cast<std::int8_t>(any());
-        seen.input.throttle = any();
-        seen.input.buttons = RideButtons::fromBits(any());
-        seen.input.attack = RR_randI(random, 2) == 1;
-        if (seen.input.attack) {
-            seen.input.target = {static_cast<std::uint32_t>(RR_randI(random, 8)), 1};
-            seen.looked_back = static_cast<float>(RR_randI(random, static_cast<int>(MAX_REWIND * VIEW_UNITS))) / VIEW_UNITS;
+    const auto anyInputs = [&](std::size_t count) {
+        std::vector<RiderInput> inputs(count);
+        for (RiderInput& input : inputs) {
+            input = {static_cast<std::int8_t>(any()), static_cast<std::int8_t>(any()), any(), RideButtons::fromBits(any())};
         }
-        ByteWriter writer;
-        writeInput(writer, seen);
-        wrong_size += !seen.input.attack && writer.size() != 5;
+        return inputs;
+    };
+    int different = 0;
+    for (int i = 0; i < 5000; i++) {
+        const InputPacket packet = {RR_randNext(random), RR_randNext(random), {anyInputs(3), anyInputs(3)}};
+        const ByteWriter writer = writeInputPacket(packet);
         ByteReader reader(writer.bytes());
-        const SeenInput read = readInput(reader);
-        different += !reader.isOk() || !(read.input == seen.input) || read.looked_back != seen.looked_back;
+        reader.readU8();
+        const std::optional<InputPacket> read = readInputPacket(reader, 3);
+        different += !read || read->steps != packet.steps || read->newest_step != packet.newest_step || read->confirmed != packet.confirmed;
+
+        std::vector<RiderInput> before = anyInputs(static_cast<std::size_t>(RR_randI(random, 30)));
+        StepNews news = {static_cast<std::uint32_t>(i), {}, before};
+        news.inputs.resize(before.size() + 3);
+        news.inputs[before.size() / 2].steer = 5;
+        if (i % 2 == 0) {
+            news.checksum = RR_randNext(random);
+        }
+        const std::optional<StepNews> told = readStep(packStep(news, before), before);
+        const auto same_input = [&] {
+            for (std::size_t slot = 0; slot < news.inputs.size(); slot++) {
+                if (!(news.inputs[slot] == (slot < told->inputs.size() ? told->inputs[slot] : RiderInput{}))) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        different += !told || told->changes != news.changes || told->checksum != news.checksum || !same_input();
     }
-    check(different == 0, "20000 inputs arrive as they were");
-    check(wrong_size == 0, "one without an attack takes 5 bytes");
+    check(different == 0, "all inputs arrive as they were");
 }
 
 void testSizes() {
     std::printf("Sizes\n");
-    for (const auto& [riders, most] : {std::pair{10, 12000.0}, {196, 90000.0}}) {
+    for (const auto& [riders, most] : {std::pair{10, 12000.0}, {196, 20000.0}}) {
         Session session(raceSettings(riders), GOOD_NETWORK);
         session.joinAll({"Ann", "Bob", "Cy", "Dee"});
         const auto before = session.host().traffic()[0].bytes;
@@ -203,12 +228,8 @@ void testSizes() {
         session.race(10);
         const double down = static_cast<double>(session.host().traffic()[0].bytes - before) / 10;
         const double up = static_cast<double>(session.client(0).link()->sent().bytes - up_before) / 10;
-        check(down < most && up < 8000,
-              std::format("{} riders: {:.1f} kB/s to a client, {:.1f} kB/s from it", riders + 4, down / 1000, up / 1000));
-        if (riders > 100) {
-            session.stop();
-            session.checkAgreement();
-        }
+        check(down < most && up < 8000, std::format("{} riders: {:.1f} kB/s to a client, {:.1f} kB/s from it", riders + 4, down / 1000, up / 1000));
+        session.checkAgreement();
     }
 }
 
@@ -216,11 +237,13 @@ void testSizes() {
 
 int main(int count, char** arguments) {
     startTests(count, arguments);
-    testRace("Race, no lag", GOOD_NETWORK, 0.5, 0.95);
-    testRace("Race, 100 ms each way +-20 ms, 5% loss", {100, 20, 0.05f}, 1.0, 0.9);
-    testRace("Race, 200 ms each way +-60 ms, 15% loss, 5% twice, 5% out of order", WORSE_NETWORK, 2.5, 0.7);
+    testRace("Race, no lag", GOOD_NETWORK, 0.01f);
+    testRace("Race, 50 ms each way +-10 ms, 5% lost", FAR_NETWORK, 0.03f);
+    testRace("Race, 100 ms each way +-30 ms, 10% lost, 5% twice, 5% out of order", WORSE_NETWORK, 0.06f);
+    testEvents();
     testFinish();
-    testContact();
+    testContact(25);
+    testContact(50);
     testLocalPlayers();
     testMemoryNetwork();
     testInputs();

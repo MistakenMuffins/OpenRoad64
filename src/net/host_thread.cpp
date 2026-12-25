@@ -6,8 +6,6 @@
 
 #include <chrono>
 
-#include "game/stand_in_ride.hpp"
-
 #ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
 #define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
 #endif
@@ -16,6 +14,7 @@ namespace {
 
 constexpr double UPDATE_SECONDS = 0.002;
 constexpr double STATUS_SECONDS = 0.1;
+constexpr double LATE_SECONDS = 0.05;
 
 double secondsNow() {
     return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -114,7 +113,7 @@ void HostThread::work(std::unique_ptr<Transport> transport, HostSettings setting
         }
         commands.clear();
         const double now = secondsNow();
-        late_updates += now - last_update > 3.0 * STEP_SECONDS;
+        late_updates += now - last_update > LATE_SECONDS;
         last_update = now;
         host->update(now);
         if (now - last_status >= STATUS_SECONDS) {

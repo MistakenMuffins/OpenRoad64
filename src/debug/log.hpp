@@ -25,7 +25,7 @@ enum LogLevel : int {
 
 struct LogSettings {
     std::filesystem::path folder;
-    int files_kept = 10;  // including the one being written
+    int files_kept = 50;  // including the one being written
     std::size_t max_file_bytes = 20 * 1024 * 1024;  // then it goes on in a new file
 };
 

@@ -3,31 +3,27 @@
 #include <algorithm>
 #include <cmath>
 
-#include "game/stand_in_ride.hpp"
+#include "game/race/race_step.hpp"
 
 namespace {
 
-constexpr std::uint32_t MAX_STEP = 1u << 30;  // 200 days; keeps sums of steps from wrapping round
-constexpr double OWN_LEAD_STEPS = 2;          // how early input should reach the host
-constexpr double VIEW_WAIT_STEPS = 2;         // one snapshot, so there is mostly a later one to move towards
-constexpr double CLOCK_JUMP_STEPS = 15;
-constexpr double CLOCK_GAIN = 0.05;  // clocks run at most this much fast or slow
+constexpr std::uint32_t MAX_STEP = 1u << 30;  // over a year; keeps sums of steps from wrapping round
+constexpr double OWN_LEAD_SECONDS = 0.04;     // how early input should reach the host; a second copy is on its way by then
+constexpr double CLOCK_JUMP_SECONDS = 0.4;
+constexpr double CLOCK_GAIN = 0.05;           // the clock runs at most this much fast or slow
+constexpr double LONGEST_AHEAD_SECONDS = 1.5;  // more is only guesswork: then the picture waits for the host
 constexpr std::size_t INPUTS_PER_PACKET = 10;
-constexpr int MAX_STEPS_PER_UPDATE = 15;
-constexpr std::size_t MAX_SAMPLES = 32;
-constexpr float ERROR_KEPT_PER_STEP = 0.88f;  // a correction is half gone after 5 steps
-constexpr float ERROR_TOO_LARGE = 15;         // metres; beyond this, sliding looks worse than jumping
+constexpr std::uint32_t MOST_NEWS_AHEAD = 4 * INPUT_HISTORY;  // steps; a host that is right stays below
+constexpr double SAME_EVENT_SECONDS = 0.4;    // a crash that the host sees a little earlier or later is the same crash
+constexpr float KEPT_PER_SECOND = 0.0008f;    // of a correction: half of it is gone after a tenth of a second
+constexpr float FASTEST_GLIDE = 300;          // metres a second, as in rider_sight.hpp: beyond that it is a cut
 constexpr float COUNTED_CORRECTION = 0.05f;
 
-Vec3f difference(const Vec3f& a, const Vec3f& b) {
-    return {a.x - b.x, a.y - b.y, a.z - b.z};
-}
-float length(const Vec3f& a) {
-    return std::sqrt(RR_vec3Dot(a, a));
-}
-// a + b * part
-Vec3f addPart(const Vec3f& a, const Vec3f& b, float part) {
-    return {a.x + b.x * part, a.y + b.y * part, a.z + b.z * part};
+Quat inverse(const Quat& q) { return {-q.x, -q.y, -q.z, q.w}; }
+
+// Only what makes sense as confirmed and nothing else: a rider can't finish and then not have finished.
+bool canBeTakenBack(RideEventKind kind) {
+    return kind != RideEventKind::FINISH && kind != RideEventKind::DRAMATIC_FINISH && kind != RideEventKind::WRECKED;
 }
 
 }  // namespace
@@ -44,431 +40,437 @@ double ClockSamples::nearlyLowest() const {
     return sorted[count / 24];  // skips the two worst of 64
 }
 
-void SteeredClock::steer(double target, double elapsed_steps) {
+void SteeredClock::steer(double target, double elapsed) {
     const double difference = target - offset;
-    if (!is_started || std::abs(difference) > CLOCK_JUMP_STEPS) {
+    if (!is_started || std::abs(difference) > CLOCK_JUMP_SECONDS) {
         offset = target;
         is_started = true;
         return;
     }
-    const double most = CLOCK_GAIN * elapsed_steps;
+    const double most = CLOCK_GAIN * elapsed;
     offset += std::clamp(difference, -most, most);
 }
 
 // --- What the host tells ---
 
-void ClientRace::begin(std::uint32_t race, std::uint32_t began_at, bool is_running, const TextId& track) {
-    m_race = race;
-    m_race_began = began_at;
-    m_world.riders.clear();
-    m_world.is_running = is_running;
-    m_world.track = track;
-    m_others.clear();
-    m_locals.assign(m_locals.size(), {});
-    setRaceStep();
-}
-
-void ClientRace::putRider(RiderId id, Rider rider) {
-    if (m_others.size() <= id.index) {
-        m_others.resize(id.index + 1);
+bool ClientRace::receiveWhole(ByteReader& reader) {
+    Whole whole;
+    whole.step = reader.readU32();
+    whole.parts = reader.readVar();
+    if (!readInputChanges(reader, whole.inputs) || !reader.isFinished() || whole.step > MAX_STEP || whole.parts == 0) {
+        return false;
     }
-    if (const Rider* known = m_world.riders.find(id)) {
-        rider.motion = known->motion;
-        rider.place = known->place;
-    } else {
-        m_others[id.index] = {};
+    m_whole = std::move(whole);
+    m_news.erase(m_news.begin(), m_news.upper_bound(m_whole->step));
+    for (auto& [step, news] : m_news) {
+        news.changes.clear();  // they changed what we no longer have
     }
-    rider.machine.racer = id;
-    rider.body.racer = id;
-    m_world.riders.put(id, std::move(rider));
+    m_has_world = false;
+    m_stats.whole_worlds++;
+    return true;
 }
 
-void ClientRace::removeRider(RiderId id) {
-    m_world.riders.remove(id);
-}
-
-void ClientRace::setLocalRiders(const std::vector<RiderId>& riders) {
-    for (std::size_t i = 0; i < m_locals.size() && i < riders.size(); i++) {
-        if (!(m_locals[i].id == riders[i])) {
-            m_locals[i] = {};
-            m_locals[i].id = riders[i];
+bool ClientRace::receiveChange(ByteReader& reader) {
+    const std::uint32_t before_step = reader.readU32();
+    const std::optional<PartKey> key = readPartKey(reader);
+    const auto bytes = reader.readRest();
+    if (!key || !reader.isOk() || before_step > MAX_STEP) {
+        return false;
+    }
+    Change change = {*key, Bytes(bytes.begin(), bytes.end())};
+    if (m_whole && m_whole->changes.size() < m_whole->parts) {
+        if (before_step != m_whole->step + 1) {
+            return false;
         }
+        m_whole->changes.push_back(std::move(change));
+        return true;
     }
-}
-
-int ClientRace::localPlayer(RiderId id) const {
-    for (std::size_t i = 0; i < m_locals.size(); i++) {
-        if (id && m_locals[i].id == id) {
-            return static_cast<int>(i);
-        }
+    const std::uint32_t done = m_whole ? m_whole->step : m_confirmed_step;
+    if ((m_has_world || m_whole) && before_step > done && before_step <= done + MOST_NEWS_AHEAD) {
+        m_news[before_step].changes.push_back(std::move(change));
     }
-    return -1;
+    return true;  // else it is for a World that went wrong; a new one is on its way
 }
 
-bool ClientRace::isSteeredHere(RiderId id) const {
-    const Rider* rider = m_world.riders.find(id);
-    return rider != nullptr && rider->control == RiderControl::PLAYER && localPlayer(id) >= 0;
-}
-
-Rider* ClientRace::steeredRider(std::size_t player) {
-    Rider* rider = m_world.riders.find(m_locals[player].id);
-    return rider != nullptr && rider->control == RiderControl::PLAYER ? rider : nullptr;
-}
-
-std::vector<RiderId> ClientRace::localRiders() const {
-    std::vector<RiderId> riders;
-    for (const Local& local : m_locals) {
-        riders.push_back(local.id);
-    }
-    return riders;
-}
-
-std::optional<double> ClientRace::receiveSnapshot(ByteReader& reader) {
-    SnapshotStart start;
-    if (!readSnapshotStart(reader, start) || start.step == 0 || start.step > MAX_STEP ||
-        start.own.size() != m_locals.size()) {
+std::optional<double> ClientRace::receiveSteps(ByteReader& reader, double now) {
+    const StepsStart start = readStepsStart(reader);
+    if (!reader.isOk() || start.newest_step == 0 || start.newest_step > MAX_STEP) {
         return std::nullopt;
     }
     std::optional<double> round_trip;
-    const bool is_newer = start.step > m_newest_snapshot;
-    if (is_newer) {
-        // Only the newest of each update counts for the clocks: if several were waiting, the others
-        // are late because of us.
-        m_new_view_sample = start.step - m_local_time;
-        const LocalStep& echoed = stepAt(start.newest_input);
-        if (start.newest_input != 0 && echoed.step == start.newest_input) {
-            m_new_own_sample = start.input_lead - echoed.clock_offset;
-            if (start.newest_input > m_newest_echo) {
-                round_trip = (m_local_time - echoed.local_time) / STEPS_PER_SECOND;
-                m_newest_echo = start.newest_input;
+    if (start.newest_step > m_newest_news) {
+        m_newest_news = start.newest_step;
+        const OwnStep& echoed = ownStep(start.newest_input);
+        if (start.newest_input > m_newest_echo && echoed.step == start.newest_input) {
+            m_newest_echo = start.newest_input;
+            if (m_samples.isEmpty()) {
+                m_clock.is_started = false;  // until now it was a guess
             }
-        }
-        m_newest_snapshot = start.step;
-        m_parts_seen = 0;
-        m_stats.snapshots++;
-        m_stats.parts_expected += start.parts;
-        // The rest speaks of riders. If a new race is on, its reliable message may still be on the way.
-        if (start.race == m_race) {
-            reconcile(start);
-        } else if (m_step == 0) {
-            m_step = start.step;
+            m_samples.add(start.input_lead * stepSeconds() - echoed.clock_offset);
+            // The input waited at the host from when it came until it sent this.
+            const double waited = start.newest_step - (start.newest_input - static_cast<double>(start.input_lead));
+            round_trip = std::max(now - echoed.at - waited * stepSeconds(), 0.0);
         }
     }
-    if (start.step == m_newest_snapshot) {
-        m_parts_seen++;
-        m_stats.parts_received++;
-        m_stats.snapshots_whole += m_parts_seen == start.parts;
-    }
-    if (start.race != m_race) {
-        return round_trip;
-    }
-
-    SnapshotRider entry;
-    while (reader.left() > 0 && readSnapshotRider(reader, entry)) {
-        Rider* rider = m_world.riders.find(entry.id);
-        if (rider == nullptr || isSteeredHere(entry.id)) {
+    while (reader.left() > 0) {
+        const StepPiece piece = readStepPiece(reader);
+        if (!reader.isOk() || piece.step > start.newest_step || piece.pieces == 0 || piece.pieces > MAX_STEP_PIECES ||
+            piece.piece >= piece.pieces || piece.bytes.size() > STEP_PIECE_BYTES || piece.bytes.empty()) {
+            return round_trip;
+        }
+        const std::uint32_t done = m_has_world || !m_whole ? m_confirmed_step : m_whole->step;
+        if (piece.step <= done || piece.step > done + INPUT_HISTORY || (!m_has_world && !m_whole)) {
             continue;
         }
-        auto& samples = m_others[entry.id.index].samples;
-        if (samples.empty() || start.step > samples.back().step) {
-            samples.push_back({start.step, entry.motion});
-            rider->motion = entry.motion;
-            rider->place = entry.place;
-            if (samples.size() > MAX_SAMPLES) {
-                samples.erase(samples.begin());
-            }
+        News& news = m_news[piece.step];
+        if (news.pieces.empty()) {
+            news.pieces.resize(piece.pieces);
+            news.missing = piece.pieces;
+        }
+        if (piece.piece < news.pieces.size() && news.pieces[piece.piece].empty()) {
+            news.pieces[piece.piece].assign(piece.bytes.begin(), piece.bytes.end());
+            news.missing--;
         }
     }
     return round_trip;
 }
 
-// --- The own riders ---
+// --- The confirmed World ---
 
-void ClientRace::setRaceStep() {
-    m_world.step = m_world.is_running && m_step > m_race_began ? m_step - m_race_began : 0;
+void ClientRace::startOver(const char* why) {
+    LOG_WARNING("net", "lost the race at step {}: {}", m_confirmed_step, why);
+    m_stats.disagreements++;
+    m_asks_whole = true;
+    m_has_world = false;
+    m_news.clear();
 }
 
-std::vector<RiderMotion> ClientRace::localMotions() {
-    std::vector<RiderMotion> motions(m_locals.size());
-    for (std::size_t i = 0; i < m_locals.size(); i++) {
-        if (const Rider* rider = steeredRider(i)) {
-            motions[i] = rider->motion;
+// False as long as something is missing, or if it makes no sense.
+bool ClientRace::takeWhole() {
+    if (!m_whole || m_whole->changes.size() < m_whole->parts) {
+        return false;
+    }
+    const Whole whole = std::move(*m_whole);
+    m_whole.reset();
+    m_confirmed.riders.clear();
+    m_confirmed.shared_values.clear();
+    for (const Change& change : whole.changes) {
+        const std::optional<Bytes> part = applyChange({}, change.bytes);
+        if (!part || !setPart(m_confirmed, change.key, *part)) {
+            startOver("a part of the World makes no sense");
+            return false;
         }
     }
-    return motions;
+    if (!isWhole(m_confirmed, m_map)) {
+        startOver("the World makes no sense");
+        return false;
+    }
+    m_confirmed_step = whole.step;
+    m_confirmed_inputs = whole.inputs;
+    m_has_world = true;
+    m_is_assumed_right = false;
+    m_is_fresh = true;
+    noteRace();
+    return true;
 }
 
-// Goes back to what the host says of an earlier step and does the own steps since then again.
-void ClientRace::reconcile(const SnapshotStart& start) {
-    const LocalStep& predicted = stepAt(start.step);
-    const bool is_known = m_step != 0 && start.step <= m_step && m_step - start.step < STEP_HISTORY;
-    bool is_right = is_known && predicted.step == start.step && predicted.after.size() == m_locals.size();
-    for (std::size_t i = 0; i < m_locals.size(); i++) {
-        Rider* rider = steeredRider(i);
-        if (rider != nullptr) {
-            rider->place = start.own[i].place;
-            is_right = is_right && m_locals[i].is_placed && isSameMotion(predicted.after[i], start.own[i].motion);
-        }
-    }
-    if (is_right) {
-        return;
-    }
-
-    const std::vector<RiderMotion> old = localMotions();
-    std::vector<bool> was_placed(m_locals.size(), false);
-    for (std::size_t i = 0; i < m_locals.size(); i++) {
-        if (Rider* rider = steeredRider(i)) {
-            was_placed[i] = m_locals[i].is_placed;
-            m_locals[i].is_placed = true;
-            rider->motion = m_locals[i].before = start.own[i].motion;
-        }
-    }
-    if (!is_known) {
-        // The first snapshot, or we are far from the host: go on from here.
-        m_step = std::max(m_step, start.step);
-        stepAt(m_step) = {m_step, std::vector<SeenInput>(m_locals.size()), localMotions(), m_own_clock.offset,
-                          m_local_time};
-    } else {
-        std::vector<SeenInput> inputs(m_locals.size());
-        for (std::uint32_t step = start.step + 1; step <= m_step; step++) {
-            LocalStep& done = stepAt(step);
-            if (done.step == step) {
-                inputs = done.inputs;
-            } else {
-                // A step we skipped. The host repeats the last input too.
-                for (SeenInput& seen : inputs) {
-                    seen.input.attack = false;
-                }
-            }
-            moveLocals(inputs, step);
-            done.after = localMotions();
-        }
-    }
-    for (std::size_t i = 0; i < m_locals.size(); i++) {
-        const Rider* rider = steeredRider(i);
-        if (rider == nullptr) {
-            continue;
-        }
-        Local& local = m_locals[i];
-        const Vec3f moved = difference(old[i].position, rider->motion.position);
-        local.error = was_placed[i] ? addPart(local.error, moved, 1) : Vec3f{};
-        if (length(local.error) > ERROR_TOO_LARGE) {
-            local.error = {};
-        }
-        if (was_placed[i] && length(moved) > COUNTED_CORRECTION) {
-            m_stats.corrections++;
-            m_stats.total_correction += length(moved);
-            m_stats.largest_correction = std::max(m_stats.largest_correction, length(moved));
-        }
+// The same race began at the same step, also after a new whole World.
+void ClientRace::noteRace() {
+    const std::uint32_t began = m_confirmed_step - m_confirmed.step;
+    if (m_confirmed.is_running && (m_race_number == 0 || began != m_race_began)) {
+        m_race_number++;
+        m_race_began = began;
+        m_reported.clear();
     }
 }
 
-// Moves the own riders one step, as stepRiders() does on the host. Tells who started an attack.
-std::vector<bool> ClientRace::moveLocals(const std::vector<SeenInput>& inputs, std::uint32_t step) {
-    std::vector<bool> attacks(m_locals.size(), false);
-    std::vector<float> pushes(m_locals.size(), 0.0f);
-    for (std::size_t i = 0; i < m_locals.size(); i++) {
-        if (Rider* rider = steeredRider(i); rider != nullptr && m_locals[i].is_placed) {
-            m_locals[i].before = rider->motion;
-            attacks[i] = stepMotion(m_world, *rider, rider->motion, inputs[i].input);
+// Exactly what the host did in this step: see Host::step(). False if it can't be done.
+bool ClientRace::confirmStep(News& news) {
+    Bytes packed;
+    for (const Bytes& piece : news.pieces) {
+        packed.insert(packed.end(), piece.begin(), piece.end());
+    }
+    const std::optional<StepNews> told = readStep(packed, m_confirmed_inputs);
+    if (!told) {
+        startOver("a step makes no sense");
+        return false;
+    }
+    // A World that just came whole has the changes before its first step already.
+    if (!m_is_fresh && news.changes.size() < told->changes) {
+        return false;  // still on their way
+    }
+    m_is_fresh = false;
+    for (const Change& change : news.changes) {
+        const std::optional<Bytes> part = applyChange(partOf(m_confirmed, change.key), change.bytes);
+        if (!part || !setPart(m_confirmed, change.key, *part)) {
+            startOver("a change makes no sense");
+            return false;
         }
     }
-    for (std::size_t i = 0; i < m_locals.size(); i++) {
-        const Rider* rider = steeredRider(i);
-        if (rider == nullptr) {
-            continue;
+    if (!news.changes.empty()) {
+        m_is_assumed_right = false;
+        if (!isWhole(m_confirmed, m_map)) {
+            startOver("the changed World makes no sense");
+            return false;
         }
-        const std::uint32_t slot = m_locals[i].id.index;
-        for (auto [other_id, other] : m_world.riders) {
-            if (other_id == m_locals[i].id) {
-                continue;
-            }
-            const auto& samples = m_others[other_id.index].samples;
-            if (isSteeredHere(other_id)) {
-                pushes[i] += contactPush(rider->motion, other.motion, slot < other_id.index);
-            } else if (!samples.empty()) {
-                // Where the others should be by then. Often a little wrong; the host settles it.
-                const auto steps_since = static_cast<std::int32_t>(step - samples.back().step);
-                const RiderMotion now = moveAhead(samples.back().motion, static_cast<float>(steps_since));
-                pushes[i] += contactPush(rider->motion, now, slot < other_id.index);
-            }
-        }
+        noteRace();
     }
-    for (std::size_t i = 0; i < m_locals.size(); i++) {
-        if (Rider* rider = steeredRider(i)) {
-            applyPush(rider->motion, pushes[i]);
-        }
-    }
-    return attacks;
-}
-
-// Whom does this attack reach on the player's screen? The nearest one, if any.
-void ClientRace::aim(std::size_t player, SeenInput& seen) {
-    const RiderMotion& own = steeredRider(player)->motion;
-    std::vector<ShownRider> targets = judgedRiders();
-    for (std::size_t i = 0; i < m_locals.size(); i++) {
-        const Rider* rider = steeredRider(i);
-        if (i != player && rider != nullptr) {
-            targets.push_back({m_locals[i].id, rider->motion, static_cast<int>(i)});
-        }
-    }
-    float nearest = INFINITY;
-    for (const ShownRider& target : targets) {
-        const float distance = length(difference(target.motion.position, own.position));
-        if (canReach(own, target.motion, 0) && distance < nearest) {
-            nearest = distance;
-            seen.input.target = target.id;
-        }
-    }
-    seen.looked_back = lookBack();
-    m_stats.attacks_touched += static_cast<bool>(seen.input.target);
-}
-
-void ClientRace::stepLocals(std::span<const RiderInput> wanted) {
-    m_step++;
-    setRaceStep();
-    std::vector<SeenInput> inputs(m_locals.size());
-    for (std::size_t i = 0; i < m_locals.size(); i++) {
-        inputs[i].input = i < wanted.size() ? wanted[i] : RiderInput{};
-        inputs[i].input.attack = m_locals[i].wants_attack;
-        inputs[i].input.target = {};
-        m_locals[i].wants_attack = false;
-        m_locals[i].error = addPart({}, m_locals[i].error, ERROR_KEPT_PER_STEP);
-    }
-    const std::vector<bool> attacks = moveLocals(inputs, m_step);
-    for (std::size_t i = 0; i < m_locals.size(); i++) {
-        // Only an attack that really starts is sent, so that the host sees what the player saw.
-        inputs[i].input.attack = attacks[i];
-        if (attacks[i]) {
-            aim(i, inputs[i]);
-        }
-    }
-    stepAt(m_step) = {m_step, std::move(inputs), localMotions(), m_own_clock.offset, m_local_time};
-}
-
-// Every packet repeats the last few inputs, so losing some packets loses nothing.
-ByteWriter ClientRace::inputBody() const {
-    std::vector<const std::vector<SeenInput>*> steps;
-    for (std::uint32_t step = m_step; steps.size() < INPUTS_PER_PACKET && step > 0; step--) {
-        const LocalStep& done = m_steps[step % STEP_HISTORY];
-        if (done.step != step) {
-            break;
-        }
-        steps.push_back(&done.inputs);
-    }
-    return writeInputs(m_step, steps);
-}
-
-void ClientRace::startUpdate(double now) {
-    const double before = m_local_time;
-    m_local_time = now * STEPS_PER_SECOND;
-    m_elapsed = m_last_update < 0 ? 0 : std::max(0.0, m_local_time - before);
-    m_last_update = now;
-}
-
-bool ClientRace::advance(std::span<const RiderInput> inputs, double round_trip) {
-    for (std::size_t i = 0; i < m_locals.size() && i < inputs.size(); i++) {
-        m_locals[i].wants_attack |= inputs[i].attack;  // pressed between two steps still counts
-    }
-    if (m_new_view_sample) {
-        m_view_samples.add(*m_new_view_sample);
-        m_new_view_sample.reset();
-    }
-    if (m_new_own_sample) {
-        m_own_samples.add(*m_new_own_sample);
-        m_new_own_sample.reset();
-    }
-    if (m_step == 0 || m_view_samples.isEmpty()) {
+    if (told->checksum && *told->checksum != checksumOf(partsOf(m_confirmed))) {
+        startOver("this PC got other results than the host");
         return false;
     }
 
-    m_view_clock.steer(m_view_samples.nearlyLowest() - VIEW_WAIT_STEPS, m_elapsed);
-    if (!m_own_samples.isEmpty()) {
-        m_own_clock.steer(OWN_LEAD_STEPS - m_own_samples.nearlyLowest(), m_elapsed);
-    } else if (!m_own_clock.is_started) {
-        m_own_clock.steer(m_newest_snapshot + round_trip * STEPS_PER_SECOND + OWN_LEAD_STEPS - m_local_time, m_elapsed);
+    m_confirmed_step++;
+    m_confirmed_inputs = told->inputs;
+    const OwnStep& own = ownStep(m_confirmed_step);
+    m_is_assumed_right = m_is_assumed_right && own.step == m_confirmed_step && own.assumed == told->inputs;
+    if (m_confirmed.is_running) {
+        std::vector<RideEvent> events;
+        stepOnline(m_confirmed, m_map, m_confirmed_inputs, events);
+        reportConfirmed(events);
     }
-    const double due = m_local_time + m_own_clock.offset;
-    if (due - m_step > MAX_STEPS_PER_UPDATE) {
-        m_step = static_cast<std::uint32_t>(due) - 1;  // skipped steps count as repeated input, as on the host
-    } else if (m_step - due > MAX_STEPS_PER_UPDATE && due > 1) {
-        // The host stood still for a while. Forgetting our steps makes the next snapshot place us.
-        m_step = static_cast<std::uint32_t>(due);
-        m_steps.assign(STEP_HISTORY, {});
-    }
-    bool has_stepped = false;
-    while (m_step + 1 <= due) {
-        stepLocals(inputs);
-        has_stepped = true;
-    }
-    smoothOthers(static_cast<float>(m_elapsed));
-    return has_stepped;
+    m_stats.steps_confirmed++;
+    return true;
 }
 
-// --- The others ---
-
-float ClientRace::lookBack() const {
-    const auto steps = static_cast<float>(m_step - (m_local_time + m_view_clock.offset));
-    return std::floor(std::clamp(steps, 0.0f, static_cast<float>(MAX_REWIND)) * VIEW_UNITS) / VIEW_UNITS;
+bool ClientRace::wasReported(const RideEvent& event, std::uint32_t step) const {
+    const auto window = static_cast<std::uint32_t>(SAME_EVENT_SECONDS / stepSeconds());
+    return std::ranges::any_of(m_reported, [&](const Reported& reported) {
+        return reported.kind == event.kind && reported.rider == event.rider && step <= reported.step + window && reported.step <= step + window;
+    });
 }
 
-std::vector<ShownRider> ClientRace::othersAt(float look_back) const {
-    const double view = m_step - static_cast<double>(look_back);
-    std::vector<ShownRider> others;
-    for (auto [id, rider] : m_world.riders) {
-        const auto& samples = m_others[id.index].samples;
-        if (samples.empty() || isSteeredHere(id)) {
-            continue;
-        }
-        const auto later = std::find_if(samples.begin(), samples.end(), [&](const Sample& s) { return s.step >= view; });
-        RiderMotion motion;
-        if (later == samples.end()) {
-            motion = moveAhead(samples.back().motion, static_cast<float>(view - samples.back().step));
-        } else if (later == samples.begin()) {
-            motion = later->motion;
-        } else {
-            const Sample& earlier = *(later - 1);
-            motion = blendMotion(earlier.motion, later->motion,
-                                 static_cast<float>((view - earlier.step) / (later->step - earlier.step)));
-        }
-        others.push_back({id, moveAhead(motion, look_back), localPlayer(id)});
-    }
-    return others;
-}
-
-// A change of speed moves the place where we expect a bike all at once; the drawing slides there.
-void ClientRace::smoothOthers(float elapsed) {
-    const float kept = std::pow(ERROR_KEPT_PER_STEP, elapsed);
-    // Between two steps and one behind, as the own riders are drawn.
-    const auto since_step = static_cast<float>(m_local_time + m_own_clock.offset - m_step) - 1;
-    for (const ShownRider& other : othersAt(lookBack())) {
-        const RiderMotion target = moveAhead(other.motion, since_step);
-        Other& stored = m_others[other.id.index];
-        const Vec3f error = difference(moveAhead(stored.drawn, elapsed).position, target.position);
-        const bool slides = stored.is_drawn && length(error) <= ERROR_TOO_LARGE;
-        stored.drawn = target;
-        stored.is_drawn = true;
-        if (slides) {
-            stored.drawn.position = addPart(target.position, error, kept);
+void ClientRace::reportConfirmed(std::span<const RideEvent> events) {
+    for (const RideEvent& event : events) {
+        const Rider* const rider = m_confirmed.riders.find(event.rider);
+        const bool is_own = rider != nullptr && isOwn(*rider);
+        if (!is_own || !canBeTakenBack(event.kind) || !wasReported(event, m_confirmed_step)) {
+            m_waiting_events.push_back(event);
         }
     }
 }
 
-std::vector<ShownRider> ClientRace::shownRiders() const {
-    const auto part = static_cast<float>(std::clamp(m_local_time + m_own_clock.offset - m_step, 0.0, 1.0));
-    std::vector<ShownRider> shown;
-    for (auto [id, rider] : m_world.riders) {
-        const int player = localPlayer(id);
-        if (isSteeredHere(id)) {
-            const Local& local = m_locals[static_cast<std::size_t>(player)];
-            if (local.is_placed) {
-                RiderMotion motion = blendMotion(local.before, rider.motion, part);
-                motion.position = addPart(motion.position, local.error, 1);
-                shown.push_back({id, motion, player});
+// --- The shown World ---
+
+bool ClientRace::isOwn(const Rider& rider) const {
+    return rider.player != 0 && std::ranges::find(m_players, rider.player) != m_players.end();
+}
+
+std::vector<RiderId> ClientRace::localRiders() const {
+    std::vector<RiderId> riders(m_players.size());
+    for (const auto [id, rider] : m_shown.riders) {
+        const auto player = std::ranges::find(m_players, rider.player) - m_players.begin();
+        if (rider.player != 0 && player < std::ssize(m_players)) {
+            riders[static_cast<std::size_t>(player)] = id;
+        }
+    }
+    return riders;
+}
+
+// The others go on as they last did. A step of our own that never was counts as the one before, as for the host.
+std::vector<RiderInput> ClientRace::assumedInputs(std::uint32_t step) {
+    std::vector<RiderInput> inputs = step == m_confirmed_step + 1 ? m_confirmed_inputs : ownStep(step - 1).assumed;
+    inputs.resize(m_shown.riders.slotCount());
+    const OwnStep& own = ownStep(step);
+    for (const auto [id, rider] : m_shown.riders) {
+        if (rider.control == RiderControl::COMPUTER) {
+            inputs[id.index] = {};
+        } else if (own.step == step && isOwn(rider)) {
+            const auto player = static_cast<std::size_t>(std::ranges::find(m_players, rider.player) - m_players.begin());
+            inputs[id.index] = player < own.players.size() ? own.players[player] : RiderInput{};
+        }
+    }
+    return inputs;
+}
+
+// The confirmed World, and the steps from there on again.
+void ClientRace::rerun() {
+    const World before = std::exchange(m_shown, m_confirmed);
+    std::vector<RideEvent> unused;
+    for (std::uint32_t step = m_confirmed_step + 1; step <= m_step; step++) {
+        std::vector<RiderInput> inputs = assumedInputs(step);
+        OwnStep& own = ownStep(step);
+        if (own.step != step) {
+            own = {};  // skipped
+            own.step = step;
+            own.players.assign(m_players.size(), {});
+            for (const auto [id, rider] : m_shown.riders) {
+                if (isOwn(rider)) {
+                    own.players[static_cast<std::size_t>(std::ranges::find(m_players, rider.player) - m_players.begin())] = inputs[id.index];
+                }
             }
-        } else if (m_others[id.index].is_drawn) {
-            shown.push_back({id, m_others[id.index].drawn, player});
+        }
+        own.assumed = std::move(inputs);
+        if (m_shown.is_running) {
+            unused.clear();
+            stepOnline(m_shown, m_map, own.assumed, unused);
+        }
+        m_stats.steps_again++;
+    }
+    m_is_assumed_right = true;
+    m_stats.reruns++;
+    glide(before);
+}
+
+// Whoever is somewhere else now is shown where he was, for the moment.
+void ClientRace::glide(const World& before) {
+    std::vector<RiderCorrection> corrections;
+    if (before.is_running && m_shown.is_running && before.step == m_shown.step) {
+        for (const auto [id, rider] : m_shown.riders) {
+            const Rider* const old = before.riders.find(id);
+            if (old == nullptr || !old->is_active || !rider.is_active) {
+                continue;
+            }
+            const auto found = std::ranges::find(m_corrections, id, &RiderCorrection::id);
+            const RiderCorrection shown = found != m_corrections.end() ? *found : RiderCorrection{id};
+            const auto away = [](const Vec3f& old_place, const Vec3f& correction, const Vec3f& place) {
+                return RR_vec3Sub(RR_vec3Add(old_place, correction), place);
+            };
+            const auto turn_away = [](const Quat& old_turn, const Quat& correction, const Quat& turn) {
+                return RR_quatNormalize(RR_quatMul(RR_quatMul(correction, old_turn), inverse(turn)));
+            };
+            RiderCorrection correction;
+            correction.id = id;
+            correction.bike_place = away(old->machine.draw_rear_pos, shown.bike_place, rider.machine.draw_rear_pos);
+            correction.rider_place = away(old->body.draw_pos, shown.rider_place, rider.body.draw_pos);
+            // One who was put back on the road, or wasn't after all, is there at once.
+            const bool is_cut = old->machine.tumbling != rider.machine.tumbling &&
+                                RR_vec3Length(correction.bike_place) > FASTEST_GLIDE * stepSeconds() / 4;
+            if (is_cut || RR_vec3Length(correction.bike_place) > FASTEST_GLIDE * stepSeconds()) {
+                m_stats.cuts++;
+                continue;
+            }
+            const float moved = RR_vec3Distance(old->machine.draw_pos, rider.machine.draw_pos);
+            if (moved > COUNTED_CORRECTION) {
+                const bool is_own = isOwn(rider);
+                (is_own ? m_stats.own_corrections : m_stats.other_corrections)++;
+                (is_own ? m_stats.total_own : m_stats.total_other) += moved;
+                float& largest = is_own ? m_stats.largest_own : m_stats.largest_other;
+                largest = std::max(largest, moved);
+            }
+            correction.bike_turn = turn_away(old->machine.body.quat, shown.bike_turn, rider.machine.body.quat);
+            correction.rider_turn = turn_away(old->body.body.quat, shown.rider_turn, rider.body.body.quat);
+            corrections.push_back(correction);
         }
     }
-    return shown;
+    m_corrections = std::move(corrections);
+}
+
+void ClientRace::fadeCorrections() {
+    const float kept = std::pow(KEPT_PER_SECOND, stepSeconds());
+    for (RiderCorrection& correction : m_corrections) {
+        correction.bike_place = RR_vec3Scale(correction.bike_place, kept);
+        correction.rider_place = RR_vec3Scale(correction.rider_place, kept);
+        correction.bike_turn = RR_quatSlerp(kept, {}, correction.bike_turn);
+        correction.rider_turn = RR_quatSlerp(kept, {}, correction.rider_turn);
+    }
+    std::erase_if(m_corrections, [&](const RiderCorrection& correction) {
+        constexpr float NOTHING = 0.001f;
+        return m_shown.riders.find(correction.id) == nullptr ||
+               (RR_vec3Length(correction.bike_place) < NOTHING && RR_vec3Length(correction.rider_place) < NOTHING &&
+                1 - std::fabs(correction.bike_turn.w) < NOTHING * NOTHING && 1 - std::fabs(correction.rider_turn.w) < NOTHING * NOTHING);
+    });
+}
+
+void ClientRace::catchUp(double now) {
+    const double elapsed = m_last_time < 0 ? 0 : std::max(now - m_last_time, 0.0);
+    m_last_time = now;
+    if (!m_has_world && !takeWhole()) {
+        return;
+    }
+    const int rate = m_shown.rules.steps_per_second;
+    while (m_has_world) {
+        const auto next = m_news.find(m_confirmed_step + 1);
+        if (next == m_news.end() || next->second.pieces.empty() || next->second.missing > 0 || !confirmStep(next->second)) {
+            break;
+        }
+        m_news.erase(m_news.begin(), m_news.upper_bound(m_confirmed_step));
+    }
+    if (!m_has_world) {
+        return;
+    }
+
+    if (m_step == 0 || m_confirmed.rules.steps_per_second != rate) {
+        // The clock counts in steps, and those are of another length now.
+        m_step = m_confirmed_step;
+        m_clock = {};
+        m_samples.clear();
+        m_own_steps.assign(INPUT_HISTORY, {});
+        m_is_assumed_right = false;
+    }
+    if (m_confirmed_step > m_step) {
+        // We were asleep, or the clock is behind. It is noted like a step of our own, because the host's answer to it is
+        // what the clock learns from: without any it would stay behind for ever.
+        m_step = m_confirmed_step;
+        m_is_assumed_right = false;
+        ownStep(m_step) = {m_step, now, m_step * static_cast<double>(stepSeconds()) - now, std::vector<RiderInput>(m_players.size()), {}};
+    }
+    if (!m_is_assumed_right) {
+        rerun();
+    }
+
+    if (!m_samples.isEmpty()) {
+        m_clock.steer(OWN_LEAD_SECONDS - m_samples.nearlyLowest(), elapsed);
+    } else if (!m_clock.is_started) {
+        m_clock.steer((m_confirmed_step + 1) * static_cast<double>(stepSeconds()) - now, 0);
+    }
+}
+
+double ClientRace::nextStepTime() const {
+    return m_has_world && m_step != 0 ? (m_step + 1) * static_cast<double>(stepSeconds()) - m_clock.offset : INFINITY;
+}
+
+bool ClientRace::step(double now, std::span<const RiderInput> inputs, std::vector<RideEvent>& events) {
+    if (!m_has_world || m_step == 0) {
+        return false;
+    }
+    const auto furthest = m_confirmed_step + static_cast<std::uint32_t>(LONGEST_AHEAD_SECONDS / stepSeconds());
+    // After a pause of the whole program, or a jump of the clock, the steps between are left out.
+    const auto due = static_cast<std::int64_t>((now + m_clock.offset) / stepSeconds());
+    if (due - static_cast<std::int64_t>(m_step) > static_cast<std::int64_t>(CLOCK_JUMP_SECONDS / stepSeconds())) {
+        const std::uint32_t skip_to = std::min(static_cast<std::uint32_t>(due) - 1, furthest - 1);
+        if (skip_to > m_step) {
+            m_step = skip_to;
+            rerun();
+        }
+    }
+    if (m_step >= furthest) {
+        return false;
+    }
+    m_step++;
+    OwnStep& own = ownStep(m_step);
+    own = {m_step, now, m_clock.offset, std::vector<RiderInput>(inputs.begin(), inputs.end()), {}};
+    own.players.resize(m_players.size());
+    own.assumed = assumedInputs(m_step);
+    if (m_shown.is_running) {
+        std::vector<RideEvent> happened;
+        stepOnline(m_shown, m_map, own.assumed, happened);
+        for (const RideEvent& event : happened) {
+            const Rider* const rider = m_shown.riders.find(event.rider);
+            if (rider != nullptr && isOwn(*rider) && canBeTakenBack(event.kind)) {
+                if (!wasReported(event, m_step)) {
+                    events.push_back(event);
+                }
+                m_reported.push_back({event.kind, event.rider, m_step});
+            }
+        }
+        std::erase_if(m_reported, [&](const Reported& reported) { return reported.step + INPUT_HISTORY < m_step; });
+    }
+    fadeCorrections();
+    events.insert(events.end(), m_waiting_events.begin(), m_waiting_events.end());
+    m_waiting_events.clear();
+    return true;
+}
+
+// Every packet repeats the last few inputs, so losing some packets loses nothing.
+InputPacket ClientRace::inputPacket() const {
+    InputPacket packet = {m_step, m_has_world ? m_confirmed_step : 0, {}};
+    for (std::uint32_t step = m_step; packet.steps.size() < INPUTS_PER_PACKET && step > 0; step--) {
+        const OwnStep& done = m_own_steps[step % INPUT_HISTORY];
+        if (done.step != step) {
+            break;
+        }
+        packet.steps.push_back(done.players);
+    }
+    return packet;
 }

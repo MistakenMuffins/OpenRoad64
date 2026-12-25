@@ -5,9 +5,9 @@
 //   CHALLENGE  client's salt u64, session u64
 //   REFUSED    client's salt u64, RefusedReason u8
 //   BYE        session u64, ByeReason u8
-//   DATA       session u64, what has arrived, reliable messages, then one body: input or a snapshot
+//   DATA       session u64, what has arrived, reliable messages, then one body: input or steps
 //
-// Input and snapshots are never sent again: a newer one is always better. Everything that must
+// Bodies are never sent again: whoever sends them repeats what the other side may lack. Everything else that must
 // arrive is a reliable message, sent again until the other side has it, and handed over in order.
 #pragma once
 
@@ -17,11 +17,12 @@
 #include "net/transport.hpp"
 
 constexpr std::uint32_t PACKET_MARK = 0x34365252;  // "RR64"
-constexpr std::uint16_t PROTOCOL_VERSION = 1;
+constexpr std::uint16_t PROTOCOL_VERSION = 2;
 constexpr std::size_t MAX_PACKET = 1200;       // fits every normal network without being split on the way
 constexpr std::size_t PACKET_OVERHEAD = 28;    // IP and UDP headers, counted in TrafficCount
 constexpr std::size_t MAX_PIECE = 1024;        // of a reliable message in one packet
-constexpr std::size_t MAX_MESSAGE = 20 * 1024;  // a reliable message; longer ones could fill our memory
+constexpr std::size_t MAX_MESSAGE = 1024 * 1024 + 256;  // a reliable message; longer ones could fill our memory
+constexpr std::size_t MAX_CLIENT_MESSAGE = 16 * 1024;   // the same for one from a client
 constexpr double TIMEOUT_SECONDS = 5;
 
 enum class PacketKind : std::uint8_t { HELLO, CHALLENGE, REFUSED, BYE, DATA };
@@ -29,8 +30,9 @@ enum class RefusedReason : std::uint8_t { OTHER_VERSION, FULL };
 enum class ByeReason : std::uint8_t {
     LEFT,
     DROPPED,  // the other side stopped answering
+    OTHER_CONTENT,  // its bikes or tracks are others
 };
-enum class BodyKind : std::uint8_t { NOTHING, INPUT, SNAPSHOT };
+enum class BodyKind : std::uint8_t { NOTHING, INPUT, STEPS };
 
 struct TrafficCount {
     std::uint64_t packets = 0;
@@ -44,8 +46,9 @@ bool readPacketStart(ByteReader& reader, PacketKind& kind);
 
 class Link {
 public:
-    Link(Transport& transport, Address address, std::uint64_t session)
-        : m_transport(&transport), m_address(address), m_session(session) {}
+    // Longer messages than that aren't taken.
+    Link(Transport& transport, Address address, std::uint64_t session, std::size_t longest_message = MAX_MESSAGE)
+        : m_transport(&transport), m_address(address), m_session(session), m_longest_message(longest_message) {}
 
     // At most MAX_MESSAGE bytes.
     void sendReliable(const ByteWriter& message);
@@ -87,6 +90,7 @@ private:
     Transport* m_transport;
     Address m_address;
     std::uint64_t m_session;
+    std::size_t m_longest_message;
     std::deque<Outgoing> m_outgoing;
     std::uint32_t m_next_number = 0;
     std::uint32_t m_next_wanted = 0;

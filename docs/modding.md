@@ -36,7 +36,7 @@ links are left out, and the game says which. A mod can be sent to another player
 
 ## A first script
 
-    content.addBike("my_mod:chopper", { name_key = "my_mod.bike.chopper", top_speed = 65, acceleration = 9 })
+    content.addBike("my_mod:chopper", { name_key = "my_mod.bike.chopper", like = "base:bike_dumoto_500", mass = 250 })
 
     events.onHit(function(attacker, victim)
         victim.addDamage(5)
@@ -69,8 +69,8 @@ players are told the result. Each function works only at its time, and says so o
 | `race.exit()` | Race | Ends the race, after this step |
 | `rider.name()` | Race | |
 | `rider.bike()` | Race | The bike's ID |
-| `rider.health()` | Race | From 0 to 100 |
-| `rider.setHealth(health)` | Race | From 0 to 100; more or less is cut off |
+| `rider.health()` | Race | What is left of the bike, from 0 to 100. At 0 the next crash is the end of the race |
+| `rider.setHealth(health)` | Race | From 0 to 100; more or less is cut off. A rider you have just added has his bike, and health, from the next step on |
 | `rider.addDamage(amount)` | Race | Takes health away |
 | `rider.score()` | Race | |
 | `rider.addScore(amount)` | Race | Less than 0 takes score away; it stops at 0 |
@@ -80,17 +80,17 @@ players are told the result. Each function works only at its time, and says so o
 | `sky.sunHeight()` | Race | |
 | `sky.setWeather(weather)` | Race | `Weather.CLEAR`, `Weather.RAIN` or `Weather.SNOW` |
 | `sky.weather()` | Race | |
-| `content.addBike(id, { name_key =, top_speed =, acceleration = })` | Loading | The ID begins with your mod's: `my_mod:chopper`. `name_key` is needed, the rest is optional |
+| `content.addBike(id, { name_key =, like =, mass =, max_torque =, max_rpm =, max_braking_torque = })` | Loading | The ID begins with your mod's: `my_mod:chopper`. `name_key` is needed. A bike has over a hundred values that fit together, so a new one is a copy of the bike in `like` (without it, of the first one) in how it looks and rides, but for what you name: `mass` in kg, torques in Nm |
 | `content.changeBike(id, { ... })` | Loading | Changes any mod's bike; what you leave out stays |
-| `content.bike(id)` | Always | A copy of its values: `content.bike("base:starter").top_speed` |
+| `content.bike(id)` | Always | A copy of its values: `content.bike("base:bike_dumoto_500").mass` |
 | `content.bikes()` | Always | A list of all IDs |
-| `content.addTrack(id, { name_key =, length = })` | Loading | |
+| `content.addTrack(id, { name_key =, like = })` | Loading | A track that goes the same way as the one in `like`. Ways of your own come later |
 | `content.changeTrack(id, { ... })` | Loading | |
-| `content.track(id)` | Always | |
+| `content.track(id)` | Always | `name_key`, and `length` in metres |
 | `content.tracks()` | Always | |
 | `events.onRaceStart(function() end)` | Loading | When a race begins |
 | `events.onStep(function() end)` | Loading | In every step of the race, so keep it short |
-| `events.onHit(function(attacker, victim) end)` | Loading | `attacker` can be `nil` |
+| `events.onHit(function(attacker, victim) end)` | Loading | When `attacker` makes `victim` crash. `attacker` can be `nil` |
 | `events.onFinish(function(rider) end)` | Loading | |
 | `shared.my_name = value` | Race | A value that every player's game knows, see below |
 | `random.int(count)` | Race | A whole number from 1 to `count`: `riders[random.int(#riders)]` |

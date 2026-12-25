@@ -75,7 +75,8 @@ float RR_racerInfoAdvance(const TrackPath& path, RacerInfo& info, int node, floa
     float node_length = info.node_length;
     int i = info.node;
     dist -= info.t * node_length;
-    while (i != node) {
+    // The original doesn't count: it always gets there. But what a host sends could be any two nodes.
+    for (int passed = 0; i != node && passed < path.nodeCount(); passed++) {
         dist += node_length;
         passed_dist += node_length;
         i = RR_pathNodeNext(path, i);

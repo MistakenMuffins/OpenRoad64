@@ -18,17 +18,19 @@ int main() {
     expect(world.riders.size() == 500, "500 riders");
 
     Rider& rider = *world.riders.find(axle);
+    expect(healthOf(rider) == 100, "nobody is hurt before his bike is there");
+    rider.machine.max_health = rider.machine.health = 120;
     addDamage(rider, 30);
-    expect(rider.health == 70, "addDamage");
+    expect(healthOf(rider) == 70 && rider.machine.health == 84, "addDamage");
     addDamage(rider, 1000);
-    expect(rider.health == 0, "health stops at 0");
+    expect(healthOf(rider) == 0, "health stops at 0");
     setHealth(rider, 1000);
-    expect(rider.health == 100, "and at 100");
+    expect(healthOf(rider) == 100, "and at 100");
 
     World copy = world;
-    copy.riders.find(axle)->health = 5;
+    setHealth(*copy.riders.find(axle), 5);
     RR_randNext(copy.random);
-    expect(rider.health == 100 && world.random.seed == 1, "two races don't touch each other");
+    expect(healthOf(rider) == 100 && world.random.seed == 1, "two races don't touch each other");
 
     world.request = RaceRequest{track};
     expect(world.riders.find(axle) != nullptr, "a request waits for the end of the step");

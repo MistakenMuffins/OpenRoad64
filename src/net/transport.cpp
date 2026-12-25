@@ -134,6 +134,22 @@ std::string addressText(Address address) {
                        address.ip & 255, address.port);
 }
 
+std::vector<Address> ownAddresses() {
+    std::vector<Address> addresses;
+    char name[256] = {};
+    addrinfo wanted{};
+    wanted.ai_family = AF_INET;
+    addrinfo* found = nullptr;
+    if (gethostname(name, sizeof(name)) != 0 || getaddrinfo(name, nullptr, &wanted, &found) != 0) {
+        return addresses;
+    }
+    for (const addrinfo* entry = found; entry != nullptr; entry = entry->ai_next) {
+        addresses.push_back({fromSocketAddress(*reinterpret_cast<const sockaddr_in*>(entry->ai_addr)).ip, 0});
+    }
+    freeaddrinfo(found);
+    return addresses;
+}
+
 struct MemoryNetwork::Queues {
     struct Waiting {
         Address from;

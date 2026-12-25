@@ -46,9 +46,17 @@ struct Settings {
     std::string speakers;     // the device's name; empty is the system's default
     bool background_sound = true;
 
+    // Online: what the race's page had last
+    std::string player_name;
+    std::string join_address = "127.0.0.1";
+    int host_port = 7764;
+    bool host_for_network = true;
+
     bool operator==(const Settings&) const = default;
 };
 
 // A missing file, or a missing line, gives the defaults.
 Settings loadSettings(const std::string& file_path);
+// Only writes what this program has changed since it read or wrote the file: another one that runs beside it may have
+// changed other things.
 bool saveSettings(const std::string& file_path, const Settings& settings);

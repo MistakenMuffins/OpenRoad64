@@ -11,14 +11,8 @@ constexpr double GIVE_UP_SECONDS = 10;
 constexpr int MAX_PACKETS_PER_UPDATE = 10000;
 constexpr std::uint64_t MAX_FETCHED_BYTES = 256 * 1024 * 1024;  // all of a host's mods together
 
-bool readStatus(ByteReader& reader, Rider& rider) {
-    const std::uint8_t control = reader.readU8();
-    rider.control = static_cast<RiderControl>(control);
-    rider.health = std::clamp(reader.readF32(), 0.0f, 100.0f);
-    rider.score = reader.readU32();
-    rider.finish_step = reader.readU32();
-    return reader.isFinished() && control < RIDER_CONTROL_COUNT;
-}
+constexpr double SECOND_COPY_SECONDS = 0.015;  // after the first: packets get lost
+constexpr std::uint64_t MOST_DISAGREEMENTS = 5;  // then it makes no sense to go on
 
 }  // namespace
 
@@ -27,9 +21,11 @@ Client::Client(std::unique_ptr<Transport> transport, Address host, ClientSetting
       m_host(host),
       m_settings(std::move(settings)),
       m_rejoin_key(m_settings.rejoin_key),
-      m_race(m_settings.players.size()) {
-    CHECK(!m_settings.players.empty() && m_settings.players.size() <= MAX_LOCAL_PLAYERS, "wrong number of players",
+      m_race(*m_settings.map, m_settings.players.size()),
+      m_pressed(m_settings.players.size()) {
+    CHECK(!m_settings.players.empty() && m_settings.players.size() <= MAX_PLAYERS_PER_CLIENT, "wrong number of players",
           m_settings.players.size());
+    m_race.startWorld().content = std::move(m_settings.content);
     std::random_device device;
     m_salt = static_cast<std::uint64_t>(device()) << 32 | device();
 }
@@ -92,7 +88,11 @@ void Client::receivePacket(Address from, std::span<const std::uint8_t> packet, d
         return;
     }
     if (kind == PacketKind::BYE) {
-        end(static_cast<ByeReason>(reader.readU8()) == ByeReason::DROPPED ? END_DROPPED : END_HOST_LEFT);
+        switch (static_cast<ByeReason>(reader.readU8())) {
+            case ByeReason::DROPPED: end(END_DROPPED); break;
+            case ByeReason::OTHER_CONTENT: end(END_CONTENT_DIFFERS); break;
+            default: end(END_HOST_LEFT); break;
+        }
         return;
     }
     std::vector<Bytes> messages;
@@ -110,23 +110,14 @@ void Client::receivePacket(Address from, std::span<const std::uint8_t> packet, d
         }
     }
     ByteReader body_reader(body);
-    if (m_state == ClientState::PLAYING && static_cast<BodyKind>(body_reader.readU8()) == BodyKind::SNAPSHOT) {
-        if (const auto round_trip = m_race.receiveSnapshot(body_reader)) {
+    if (m_state == ClientState::PLAYING && static_cast<BodyKind>(body_reader.readU8()) == BodyKind::STEPS) {
+        if (const auto round_trip = m_race.receiveSteps(body_reader, now)) {
             m_link->noteRoundTrip(*round_trip);
         }
     }
 }
 
 // --- What the host tells ---
-
-bool Client::readName(ByteReader& reader, TextId& name) const {
-    const std::uint32_t number = reader.readVar();
-    if (!reader.isOk() || number >= m_names.size()) {
-        return false;
-    }
-    name = m_names[number];
-    return true;
-}
 
 bool Client::receiveMessage(const Bytes& message) {
     ByteReader reader(message);
@@ -137,12 +128,17 @@ bool Client::receiveMessage(const Bytes& message) {
     switch (kind) {
         case HostMessage::WELCOME: {
             const std::uint64_t key = reader.readU64();
+            std::vector<std::uint32_t> players(m_settings.players.size());
+            for (std::uint32_t& player : players) {
+                player = reader.readU32();
+            }
             const std::uint32_t mods = reader.readVar();
             if (!reader.isFinished() || m_is_welcome || mods > MAX_SENT_MODS) {
                 return false;
             }
             m_is_welcome = true;
             m_rejoin_key = key;
+            m_race.setPlayers(std::move(players));
             m_mods_expected = mods;
             checkMods();
             return true;
@@ -158,144 +154,22 @@ bool Client::receiveMessage(const Bytes& message) {
         return false;  // the rest only comes after we said READY
     }
 
-    World& world = m_race.world();
     switch (kind) {
-        case HostMessage::EVERYTHING:
-            m_names.clear();
-            world.riders.clear();
-            world.shared_values.clear();
-            return reader.isFinished();
-        case HostMessage::NAME: {
-            const std::string text = reader.readText(2 * MAX_NAME_LENGTH + 1);
-            const std::optional<TextId> name = text.empty() ? TextId() : TextId::parse(text);
-            if (!reader.isFinished() || !name || m_names.size() >= MAX_SENT_NAMES) {
-                return false;
-            }
-            m_names.push_back(*name);
-            return true;
-        }
-        case HostMessage::RACE: {
-            const std::uint32_t race = reader.readU32();
-            const std::uint32_t began_at = reader.readU32();
-            const bool is_running = reader.readU8() != 0;
-            TextId track;
-            if (!readName(reader, track) || !reader.isFinished()) {
-                return false;
-            }
-            if (is_running && world.content.tracks.find(track) == nullptr) {
-                end(END_CONTENT_DIFFERS, track.text());
-                return true;
-            }
-            m_race.begin(race, began_at, is_running, track);
-            return true;
-        }
-        case HostMessage::RIDER:
-            return receiveRider(reader);
-        case HostMessage::RIDER_STATUS: {
-            const RiderId id = readRiderId(reader);
-            Rider told;
-            if (!readStatus(reader, told)) {
-                return false;
-            }
-            if (Rider* rider = world.riders.find(id)) {
-                rider->control = told.control;
-                rider->health = told.health;
-                rider->score = told.score;
-                rider->finish_step = told.finish_step;
-            }
-            return true;
-        }
-        case HostMessage::RIDER_REMOVED: {
-            const RiderId id = readRiderId(reader);
-            m_race.removeRider(id);
-            return reader.isFinished();
-        }
-        case HostMessage::YOUR_RIDERS: {
-            std::vector<RiderId> riders(m_settings.players.size());
-            for (RiderId& id : riders) {
-                id = readRiderId(reader);
-            }
-            if (!reader.isFinished()) {
-                return false;
-            }
-            m_race.setLocalRiders(riders);
-            return true;
-        }
-        case HostMessage::SKY: {
-            const std::uint8_t weather = reader.readU8();
-            const float sun_height = reader.readF32();
-            if (!reader.isFinished() || weather >= WEATHER_COUNT) {
-                return false;
-            }
-            world.sky = {static_cast<Weather>(weather), sun_height};
-            return true;
-        }
-        case HostMessage::SHARED_VALUE:
-            return receiveSharedValue(reader);
-        case HostMessage::SHARED_VALUE_GONE: {
-            TextId name;
-            if (!readName(reader, name) || !reader.isFinished()) {
-                return false;
-            }
-            world.shared_values.erase(name);
-            return true;
-        }
-        case HostMessage::HIT: {
-            Hit hit;
-            hit.number = reader.readU32();
-            hit.step = reader.readU32();
-            hit.attacker = readRiderId(reader);
-            hit.victim = readRiderId(reader);
-            m_hits.push_back(hit);
-            return reader.isFinished();
-        }
-        default:
-            return false;
+        case HostMessage::PLAYERS: return receivePlayers(reader);
+        case HostMessage::WHOLE: return m_race.receiveWhole(reader);
+        case HostMessage::CHANGE: return m_race.receiveChange(reader);
+        default: return false;
     }
 }
 
-bool Client::receiveRider(ByteReader& reader) {
-    const RiderId id = readRiderId(reader);
-    Rider rider;
-    if (!readName(reader, rider.bike)) {
-        return false;
+bool Client::receivePlayers(ByteReader& reader) {
+    m_names.clear();
+    while (reader.left() > 0 && m_names.size() < MAX_LISTED_PLAYERS) {
+        Name& entry = m_names.emplace_back();
+        entry.player = reader.readU32();
+        entry.name = cleanName(reader.readText(MAX_RIDER_NAME));
     }
-    rider.name = cleanName(reader.readText(MAX_RIDER_NAME));
-    if (!readStatus(reader, rider) || !id || id.index >= MAX_RIDER_SLOT) {
-        return false;
-    }
-    if (m_race.world().content.bikes.find(rider.bike) == nullptr) {
-        end(END_CONTENT_DIFFERS, rider.bike.text());
-        return true;
-    }
-    m_race.putRider(id, std::move(rider));
-    return true;
-}
-
-bool Client::receiveSharedValue(ByteReader& reader) {
-    TextId name;
-    if (!readName(reader, name)) {
-        return false;
-    }
-    SharedValue value;
-    switch (reader.readU8()) {
-        case 0:
-            value = reader.readU8() != 0;
-            break;
-        case 1:
-            value = reader.readF64();
-            break;
-        case 2:
-            value = reader.readText(MAX_SHARED_TEXT);
-            break;
-        default:
-            return false;
-    }
-    if (!reader.isFinished()) {
-        return false;
-    }
-    m_race.world().shared_values.insert_or_assign(name, std::move(value));
-    return true;
+    return reader.isFinished();
 }
 
 // --- Mods ---
@@ -428,24 +302,30 @@ void Client::startPlaying() {
     }
     m_scripts = m_settings.make_scripts();
     std::string error;
-    if (!m_scripts->load(mods, m_race.world(), error)) {
+    if (!m_scripts->load(mods, m_race.startWorld(), error)) {
         end(END_MOD_FAILED, error);
         return;
     }
     m_state = ClientState::PLAYING;
     ByteWriter ready = beginMessage(ClientMessage::READY);
-    ready.writeU8(static_cast<std::uint8_t>(m_settings.players.size()));
-    for (const RiderWish& player : m_settings.players) {
-        ready.writeText(cleanName(player.name));
-        ready.writeText(player.bike.text());
-    }
+    ready.writeU32(checksumOf(m_race.startWorld().content));
+    writeWishes(ready, m_settings.players);
     m_link->sendReliable(ready);
 }
 
 // --- Every frame ---
 
-void Client::update(double now, std::span<const RiderInput> inputs) {
-    m_hits.clear();
+void Client::setWishes(std::vector<RiderWish> wishes) {
+    wishes.resize(m_settings.players.size());
+    m_settings.players = std::move(wishes);
+    if (m_state == ClientState::PLAYING) {
+        ByteWriter message = beginMessage(ClientMessage::WISHES);
+        writeWishes(message, m_settings.players);
+        m_link->sendReliable(message);
+    }
+}
+
+void Client::receive(double now) {
     m_transport->update(now);
     if (m_state == ClientState::ENDED) {
         return;
@@ -453,8 +333,6 @@ void Client::update(double now, std::span<const RiderInput> inputs) {
     if (m_last_heard < 0) {
         m_last_heard = now;
     }
-    m_race.startUpdate(now);
-
     Address from;
     Bytes packet;
     for (int i = 0; i < MAX_PACKETS_PER_UPDATE && m_transport->receive(from, packet); i++) {
@@ -467,13 +345,70 @@ void Client::update(double now, std::span<const RiderInput> inputs) {
         end(END_NO_ANSWER);
         return;
     }
+    if (m_state != ClientState::PLAYING) {
+        return;
+    }
+    m_race.catchUp(now);
+    if (m_race.takeAskWhole()) {
+        if (++m_disagreements > MOST_DISAGREEMENTS) {
+            end(END_CONTENT_DIFFERS);
+            return;
+        }
+        m_link->sendReliable(beginMessage(ClientMessage::ASK_WHOLE));
+    }
+}
+
+void Client::step(double now, std::span<const RiderInput> inputs, std::vector<RideEvent>& events) {
+    if (m_state == ClientState::PLAYING) {
+        m_race.step(now, inputs, events);
+    }
+}
+
+void Client::send(double now) {
+    if (m_state == ClientState::ENDED) {
+        return;
+    }
     if (!m_is_welcome && (m_last_hello < 0 || now - m_last_hello >= HELLO_SECONDS)) {
         sendHello(now);
     }
-    if (m_state == ClientState::PLAYING && m_race.advance(inputs, m_link->roundTrip())) {
-        m_link->sendBody(m_race.inputBody(), now);
+    if (m_state == ClientState::PLAYING && m_race.step() != 0) {
+        if (m_race.step() != m_step_sent) {
+            m_step_sent = m_race.step();
+            m_times_sent = 0;
+        }
+        if (m_times_sent == 0 || (m_times_sent == 1 && now - m_last_input >= SECOND_COPY_SECONDS)) {
+            m_link->sendBody(writeInputPacket(m_race.inputPacket()), now);
+            m_last_input = now;
+            m_times_sent++;
+        }
     }
     if (m_link) {
         m_link->flush(now);
     }
+}
+
+void Client::update(double now, std::span<const RiderInput> inputs) {
+    constexpr int MOST_STEPS = 100;  // against a clock that can't be right
+    m_events.clear();
+    receive(now);
+    for (std::size_t i = 0; i < m_pressed.size() && i < inputs.size(); i++) {
+        for (int button = 0; button < RIDE_BUTTON_COUNT; button++) {
+            const auto which = static_cast<RideButton>(button);
+            m_pressed[i].set(which, m_pressed[i].has(which) || inputs[i].buttons.has(which));
+        }
+    }
+    for (int i = 0; i < MOST_STEPS && nextStepTime() <= now; i++) {
+        std::vector<RiderInput> given(inputs.begin(), inputs.end());
+        given.resize(m_pressed.size());
+        for (std::size_t player = 0; player < given.size(); player++) {
+            given[player].buttons = m_pressed[player];
+            m_pressed[player] = player < inputs.size() ? inputs[player].buttons : RideButtons{};
+        }
+        const std::uint32_t before = m_race.step();
+        step(now, given, m_events);
+        if (m_race.step() == before) {
+            break;  // it waits for the host
+        }
+    }
+    send(now);
 }

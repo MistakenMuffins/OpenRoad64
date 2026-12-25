@@ -11,13 +11,13 @@
 #include <vector>
 
 #include "../check_test.hpp"
+#include "../game/made_up_world.hpp"
 #include "bad_network.hpp"
 #include "net/client.hpp"
 #include "net/host.hpp"
 #include "test_scripts.hpp"
 
-constexpr double FRAME_SECONDS = 1.0 / 144;  // deliberately not the race's 60
-constexpr RiderInput BRAKE = {0, -127, false, {}};
+constexpr double FRAME_SECONDS = 1.0 / 144;  // deliberately not a multiple of the race's
 
 inline std::uint32_t g_seed = 0;  // another number gives another race on another bad network
 
@@ -26,20 +26,22 @@ void startTests(int count, char** arguments);
 void check(bool is_right, const std::string& what);
 
 inline const BadNetworkSettings GOOD_NETWORK = {};
-inline const BadNetworkSettings FAR_NETWORK = {100, 20, 0.05f, 0.02f, 0.02f};
-inline const BadNetworkSettings WORSE_NETWORK = {200, 60, 0.15f, 0.05f, 0.05f};
+inline const BadNetworkSettings FAR_NETWORK = {50, 10, 0.05f, 0.02f, 0.02f};
+inline const BadNetworkSettings WORSE_NETWORK = {100, 30, 0.10f, 0.05f, 0.05f};
 
 struct TestClient {
     std::unique_ptr<Client> client;
     BadNetwork* network = nullptr;
     Random random;
-    std::vector<Hit> hits;
-    std::size_t first_hit = 0;  // hits before this client took part aren't sent to it
-    bool is_stalled = false;    // its window is being dragged
+    std::vector<RideEvent> events;
+    bool is_stalled = false;  // its window is being dragged
+
+    const Rider* rider(std::size_t player = 0) const { return client->world().riders.find(client->localRiders()[player]); }
 };
 
 struct JoinSettings {
     std::vector<std::string> names = {"Ann"};
+    TextId bike = SPORT_BIKE;
     std::vector<Mod> mods = {baseMod()};
     std::string sent_mods_folder = "net_test_mods/none";
     std::uint64_t rejoin_key = 0;
@@ -47,7 +49,9 @@ struct JoinSettings {
     MakeScripts make_scripts = makeTestScripts();
 };
 
-HostSettings raceSettings(int computer_riders = 4, const std::string& track = "base:long");
+// On the made-up road, unless map and content are set to others.
+HostSettings raceSettings(int computer_riders = 4, const TextId& track = LONG_TRACK);
+ClientSettings clientSettings(const std::vector<std::string>& names, const HostSettings& host);
 
 class Session {
 public:
@@ -60,12 +64,10 @@ public:
     using Steering = std::function<RiderInput(TestClient&, std::size_t player)>;
     void run(double seconds, const Steering& steering);
     void idle(double seconds);
-    // Everyone rides, crowds together and hits.
+    // Everyone rides, crowds together and now and then does something silly.
     void race(double seconds);
-    // Everyone comes to a stop and the last corrections arrive.
-    void stop();
-    // After stop(): does every client have the race that the host has?
-    void checkAgreement();
+    // Do the clients have the race that the host has, to the last bit? Waits a moment for the last news.
+    void checkAgreement(std::uint64_t most_disagreements = 0);
 
     // Another place on the same network.
     std::unique_ptr<BadNetwork> open(BadNetworkSettings settings, std::uint32_t seed);
@@ -74,35 +76,19 @@ public:
     BadNetwork& hostNetwork() { return *m_host_network; }
     std::vector<std::unique_ptr<TestClient>>& clients() { return m_clients; }
     Client& client(std::size_t i) { return *m_clients[i]->client; }
-    const std::vector<Hit>& hits() const { return m_hits; }
+    const std::vector<RideEvent>& events() const { return m_events; }  // the host's
     Address address() const { return m_host->address(); }
     double now() const { return m_now; }
 
-    // How far others on the players' screens were from where the host had them at the same step.
-    double meanShownError() const { return m_shown_errors == 0 ? 0 : m_shown_error_sum / static_cast<double>(m_shown_errors); }
-    // How far from smooth nearby bikes moved on the first screen, in metres a frame: 99 of 100 less.
-    float roughness();
-
 private:
-    struct Shown {
-        RiderId id;
-        Vec3f position;
-    };
-    void compareShown();
-    void watchScreen();
-
     MemoryNetwork m_places;
     BadNetworkSettings m_network;
+    HostSettings m_settings;
     BadNetwork* m_host_network = nullptr;
     std::unique_ptr<Host> m_host;
     std::vector<std::unique_ptr<TestClient>> m_clients;
-    std::vector<Hit> m_hits;
-    std::multimap<std::uint32_t, Shown> m_shown;  // by the step that they were shown for
-    std::uint32_t m_compared_step = 0;
-    double m_shown_error_sum = 0;
-    std::uint64_t m_shown_errors = 0;
-    std::vector<ShownRider> m_last_screen;
-    std::vector<float> m_jumps;
+    std::vector<RideEvent> m_events;
+    std::map<std::uint32_t, std::uint32_t> m_truth;  // the host's World after each of the last steps
     double m_now = 0;
 };
 

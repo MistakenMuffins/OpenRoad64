@@ -176,7 +176,7 @@ bool Link::receive(ByteReader& reader, double now, std::vector<Bytes>& messages,
         const Incoming& piece = next->second;
         // Ours are never longer. From anyone else, the part that is too much is dropped, and what
         // is left isn't a message that makes sense.
-        if (m_joined.size() + piece.bytes.size() <= MAX_MESSAGE) {
+        if (m_joined.size() + piece.bytes.size() <= m_longest_message) {
             m_joined.insert(m_joined.end(), piece.bytes.begin(), piece.bytes.end());
         }
         if (!piece.has_more) {

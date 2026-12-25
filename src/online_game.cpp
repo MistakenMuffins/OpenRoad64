@@ -1,0 +1,207 @@
+#include "online_game.hpp"
+
+#include <algorithm>
+
+#include "core/lang.hpp"
+#include "debug/log.hpp"
+#include "mods/mod.hpp"
+#include "mods/race_scripts.hpp"
+
+namespace {
+
+constexpr Uint64 RESULTS_NS = 15 * SDL_NS_PER_SECOND;  // so long the others have for the results after the host has left them
+
+double secondsOf(Uint64 ns) { return static_cast<double>(ns) / 1e9; }
+
+std::vector<Mod> ownMods(const std::filesystem::path& folder) {
+    std::error_code error;
+    if (!std::filesystem::is_directory(folder / "mods", error)) {
+        return {};
+    }
+    std::vector<std::string> problems;
+    std::vector<Mod> mods = orderMods(readMods(folder / "mods", problems), problems);
+    for (const std::string& problem : problems) {
+        LOG_WARNING("mods", "{}", problem);
+    }
+    return mods;
+}
+
+RaceSetup setupOf(const RaceChoices& choices, const OriginalBugs& bugs) { return {choices.track, rulesOf(choices), bugs.only(BugScope::IN_RACE)}; }
+
+bool isSame(const RaceSetup& a, const RaceSetup& b) {
+    return a.track == b.track && a.bugs == b.bugs && a.rules.mode == b.rules.mode && a.rules.level == b.rules.level && a.rules.steps_per_second == b.rules.steps_per_second &&
+           a.rules.has_n64_jumps == b.rules.has_n64_jumps && a.rules.handling == b.rules.handling;
+}
+
+}  // namespace
+
+std::unique_ptr<OnlineGame> OnlineGame::host(GameData data, const RaceChoices& choices, const OriginalBugs& bugs, const HostPlace& place, std::string& problem) {
+    const auto port = static_cast<std::uint16_t>(place.port);
+    auto transport = openUdp(port, place.is_open_to_network);
+    auto own_transport = openUdp(0, false);
+    if (!transport || !own_transport) {
+        problem = langText("online.port_taken", {{"port", std::to_string(place.port)}});
+        return nullptr;
+    }
+    std::unique_ptr<OnlineGame> game(new OnlineGame(std::move(data)));
+    game->m_mods = ownMods(game->m_data.folder);
+    HostSettings settings;
+    settings.map = &game->m_data.map;
+    settings.content = game->m_data.content;
+    settings.mods = game->m_mods;
+    settings.make_scripts = makeLuaScripts;
+    settings.seed = static_cast<std::uint32_t>(SDL_GetPerformanceCounter());
+    game->m_host = std::make_unique<HostThread>(std::move(transport), std::move(settings));
+    game->connect(std::move(own_transport), *parseAddress("127.0.0.1", port), choices);
+    game->showNextRace(choices, bugs);
+    std::string addresses;
+    for (const Address& address : place.is_open_to_network ? ownAddresses() : std::vector{*parseAddress("127.0.0.1", port)}) {
+        addresses += (addresses.empty() ? "" : ", ") + addressText({address.ip, port});
+    }
+    game->m_address = addresses;
+    LOG_INFO("online", "hosts on port {}, {}", port, place.is_open_to_network ? "open to the network" : "for this PC only");
+    return game;
+}
+
+std::unique_ptr<OnlineGame> OnlineGame::join(GameData data, const RaceChoices& choices, const std::string& address, std::string& problem) {
+    const std::optional<Address> host = parseAddress(address, DEFAULT_PORT);
+    if (!host) {
+        problem = langText("online.bad_address");
+        return nullptr;
+    }
+    constexpr std::uint32_t THIS_PC = 127;
+    auto transport = openUdp(0, host->ip >> 24 != THIS_PC);
+    if (!transport) {
+        problem = langText("online.no_network");
+        return nullptr;
+    }
+    std::unique_ptr<OnlineGame> game(new OnlineGame(std::move(data)));
+    game->m_mods = ownMods(game->m_data.folder);
+    game->m_address = address;
+    game->connect(std::move(transport), *host, choices);
+    LOG_INFO("online", "joins");  // the address is nobody's business who reads the log
+    return game;
+}
+
+void OnlineGame::connect(std::unique_ptr<Transport> transport, Address host, const RaceChoices& choices) {
+    m_wishes = wishesOf(choices);
+    ClientSettings settings;
+    settings.map = &m_data.map;
+    settings.content = m_data.content;
+    settings.players = m_wishes;
+    settings.mods = m_mods;
+    settings.sent_mods_folder = m_data.folder / "mods_from_hosts";
+    settings.make_scripts = makeLuaScripts;
+    m_client = std::make_unique<Client>(std::move(transport), host, std::move(settings));
+}
+
+std::vector<RiderWish> OnlineGame::wishesOf(const RaceChoices& choices) const {
+    std::vector<RiderWish> wishes;
+    for (int i = 0; i < choices.player_count; i++) {
+        const PlayerChoice& choice = choices.players[static_cast<std::size_t>(i)];
+        const std::string name = choice.name.empty() ? langText("online.nameless") : choice.name  /* the host adds numbers */;
+        wishes.push_back({name, choice.bike, figureOf(choice, m_data.content)});
+    }
+    return wishes;
+}
+
+void OnlineGame::update(Uint64 now_ns) {
+    m_now_ns = now_ns;
+    m_client->update(secondsOf(now_ns), std::vector<RiderInput>(m_wishes.size()));
+    if (m_ends_at_ns && now_ns >= *m_ends_at_ns) {
+        m_ends_at_ns.reset();
+        m_host->run([](Host& host) { host.world().request = RaceRequest{}; });
+    }
+}
+
+std::string OnlineGame::endText() const {
+    // A host that couldn't start knows better why.
+    const EndReason reason = m_host && m_host->status().state == HostState::ENDED ? m_host->status().end_reason : m_client->endReason();
+    return langText(reason.key, {{"detail", reason.detail}});
+}
+
+std::string OnlineGame::statusText() const {
+    switch (m_client->state()) {
+        case ClientState::CONNECTING: return m_host ? langText("online.starting") : langText("online.connecting", {{"address", m_address}});
+        case ClientState::ASKING_FOR_MODS: return langText("online.mods_differ");
+        case ClientState::GETTING_MODS: {
+            const ModProgress progress = m_client->modProgress();
+            return langText("online.getting_mods", {{"percent", std::to_string(progress.received * 100 / std::max<std::uint64_t>(progress.total, 1))}});
+        }
+        case ClientState::ENDED: return endText();
+        case ClientState::PLAYING: break;
+    }
+    std::string names;
+    for (const Client::Name& player : m_client->players()) {
+        names += (names.empty() ? "" : ", ") + player.name;
+    }
+    if (m_host) {
+        return langText("online.lobby.host", {{"address", m_address}, {"names", names}});
+    }
+    return langText("online.lobby.waiting", {{"names", names}});
+}
+
+void OnlineGame::setPlayers(const RaceChoices& choices) {
+    std::vector<RiderWish> wishes = wishesOf(choices);
+    const auto isSameWish = [](const RiderWish& a, const RiderWish& b) { return a.name == b.name && a.bike == b.bike && a.figure == b.figure; };
+    if (isConnected() && !std::ranges::equal(wishes, m_wishes, isSameWish)) {
+        m_wishes = wishes;
+        m_client->setWishes(std::move(wishes));
+    }
+}
+
+// --- Only the host ---
+
+void OnlineGame::showNextRace(const RaceChoices& choices, const OriginalBugs& bugs) {
+    const RaceSetup setup = setupOf(choices, bugs);
+    if (!m_host || (m_setup && isSame(setup, *m_setup)) || m_client->world().is_running) {
+        return;
+    }
+    m_setup = setup;
+    m_host->run([setup](Host& host) { host.showNextRace(setup); });
+}
+
+void OnlineGame::startRace(const RaceChoices& choices, const OriginalBugs& bugs) {
+    if (m_host) {
+        m_setup = setupOf(choices, bugs);
+        m_ends_at_ns.reset();
+        restartRace();
+    }
+}
+
+void OnlineGame::restartRace() {
+    if (m_host && m_setup) {
+        m_host->run([setup = *m_setup](Host& host) { host.startRace(setup); });
+    }
+}
+
+void OnlineGame::setBugs(const OriginalBugs& bugs) {
+    const OriginalBugs wanted = bugs.only(BugScope::IN_RACE);
+    if (m_host && m_setup && !(m_setup->bugs == wanted)) {
+        m_setup->bugs = wanted;
+        m_host->run([wanted](Host& host) { host.world().bugs = wanted; });
+    }
+}
+
+// --- The race ---
+
+bool OnlineGame::wantsRace() const {
+    const World& world = m_client->world();
+    if (!isConnected() || !world.is_running || world.race.phase == RacePhase::OVER || m_client->race().raceNumber() == m_race_left) {
+        return false;
+    }
+    return std::ranges::all_of(m_client->localRiders(), [&](RiderId id) { return world.riders.find(id) != nullptr; });
+}
+
+void OnlineGame::leaveRace() {
+    const World& world = m_client->world();
+    m_race_left = m_client->race().raceNumber();
+    const bool goes_on = isConnected() && world.is_running;
+    if (goes_on && m_host) {
+        const bool shows_results = world.race.phase == RacePhase::OVER;
+        m_ends_at_ns = m_now_ns + (shows_results ? RESULTS_NS : 0);
+        m_setup.reset();  // to be told again once it has ended
+    } else if (goes_on && world.race.phase != RacePhase::OVER) {
+        m_client->leave();
+    }
+}

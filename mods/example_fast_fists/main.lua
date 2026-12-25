@@ -5,8 +5,8 @@
 -- IDs begin with the mod's own ID. The name is a key: the words are in lang/en.json.
 content.addBike("example_fast_fists:brawler", {
     name_key = "example_fast_fists.bike.brawler",
-    top_speed = 58,
-    acceleration = 18,
+    like = "base:bike_dumoto_500",  -- it is that bike, but for what comes now
+    max_torque = 90,
 })
 
 local EXTRA_DAMAGE = 2  -- for each hit before this one

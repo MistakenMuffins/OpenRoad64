@@ -9,7 +9,6 @@
 #include "debug/log.hpp"
 #include "game/race/race_content.hpp"
 #include "game/race/race_step.hpp"
-#include "race_view/figures.hpp"
 
 LocalRace::LocalRace(const Assets& assets, const RaceChoices& choices, const OriginalBugs& bugs, std::optional<std::uint32_t> seed)
     : m_assets(assets), m_choices(choices), m_seed(seed) {
@@ -22,15 +21,10 @@ void LocalRace::restart() {
     std::vector<NewRider> riders;
     for (int i = 0; i < m_choices.player_count; i++) {
         const PlayerChoice& choice = m_choices.players[i];
-        const BikeKind* const bike = m_world.content.bikes.find(choice.bike);
-        const bool is_cruiser = bike != nullptr && bike->tuning.is_cruiser;
-        riders.push_back({langText("race.player", {{"n", std::to_string(i + 1)}}), choice.bike, RiderControl::PLAYER,
-                          originalFigure(choice.rider + (is_cruiser ? RIDER_CHOICES : 0))});
+        riders.push_back({langText("race.player", {{"n", std::to_string(i + 1)}}), choice.bike, RiderControl::PLAYER, figureOf(choice, m_world.content)});
     }
-    m_world.rules.mode = m_choices.mode;
-    m_world.rules.steps_per_second = m_choices.physics.steps_per_second;
-    m_world.rules.has_n64_jumps = m_choices.physics.has_n64_jumps;
-    m_world.rules.handling = m_choices.handling;
+    m_race_number++;
+    m_world.rules = rulesOf(m_choices);
     m_world.random.seed = m_seed.value_or(static_cast<std::uint32_t>(SDL_GetPerformanceCounter()));
     m_riders.clear();
     if (!startRace(m_world, m_choices.track, riders)) {

@@ -15,6 +15,7 @@
 #include "languages.hpp"
 #include "drawing.hpp"
 #include "launcher.hpp"
+#include "race_screen/net_race.hpp"
 #include "race_screen/race_screen.hpp"
 #if OR64_DEV_TOOLS
 #include <string_view>
@@ -44,18 +45,30 @@ void showLauncher(Launcher& launcher, SDL_Window* window) {
 
 // The race has windows of its own, drawn with Vulkan; the launcher's is hidden meanwhile. Returns false if the whole
 // program is to end.
-bool runRaceWindows(Launcher& launcher, SDL_Window* window, const std::string& settings_path) {
+// `drawing` may be there already; what remains of it is for the next race.
+bool runRaceWindows(Launcher& launcher, SDL_Window* window, const std::string& settings_path, std::unique_ptr<Drawing>& drawing) {
     std::string problem;
-    const std::unique_ptr<Drawing> drawing = startDrawing(launcher.settings(), problem);
+    if (!drawing) {
+        drawing = startDrawing(launcher.settings(), problem);
+    }
     RaceEnd end = RaceEnd::LEFT;
     if (drawing) {
-        LocalRace race(drawing->assets, launcher.raceChoices(), launcher.settings().bugs);
-        if (race.ownRiders().empty()) {
+        std::unique_ptr<RaceDriver> race;
+        if (OnlineGame* const online = launcher.racePage().online()) {
+            race = std::make_unique<NetRace>(*online);
+        } else {
+            race = std::make_unique<LocalRace>(drawing->assets, launcher.raceChoices(), launcher.settings().bugs);
+        }
+        if (race->ownRiders().empty()) {
             problem = langText("race.cant_start");
         } else {
             SDL_HideWindow(window);
-            end = runRace(*drawing, race, launcher.settings(), settings_path, launcher.raceChoices(), window);
+            end = runRace(*drawing, *race, launcher.settings(), settings_path, launcher.raceChoices(), window);
             problem = problemText(end == RaceEnd::NO_WINDOW, end == RaceEnd::LOST);
+        }
+        launcher.racePage().raceLeft();
+        if (end == RaceEnd::LOST) {
+            drawing.reset();
         }
     }
     launcher.showMessage(problem);
@@ -163,15 +176,28 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv) {
         logScreen(window, renderer);
         SDL_AddEventWatch(onAnyEvent, nullptr);
         startWatchdog(FROZEN_SECONDS);
+        std::unique_ptr<Drawing> drawing;
         while (launcher.result() != LauncherResult::EXIT) {
             reportAlive();
+            // Loading takes a second or two, and an online race doesn't wait. So whoever waits for one has it ready.
+            const OnlineGame* const online = launcher.racePage().online();
+            if (online == nullptr) {
+                drawing.reset();
+            } else if (!drawing && online->isConnected()) {
+                std::string problem;
+                drawing = startDrawing(launcher.settings(), problem);
+                if (!drawing) {
+                    launcher.racePage().leaveOnline();
+                    launcher.showMessage(problem);
+                }
+            }
             SDL_Event event;
             while (SDL_PollEvent(&event)) {
                 launcher.handleEvent(event);
             }
             if (launcher.result() == LauncherResult::START_GAME) {
                 launcher.reopen();
-                if (!runRaceWindows(launcher, window, settings_path)) {
+                if (!runRaceWindows(launcher, window, settings_path, drawing)) {
                     break;
                 }
             }

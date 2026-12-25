@@ -11,6 +11,7 @@
 
 #include "core/lang.hpp"
 #include "debug/log.hpp"
+#include "game/race/track_path.hpp"
 #include "mods/lua_enum.hpp"
 #include "mods/mod_files.hpp"
 #include "mods/mod_lang.hpp"
@@ -141,7 +142,7 @@ private:
     int m_count = 0;
 };
 
-// Values with names: { name = "Axle", bike = "base:starter" }. One that we don't know is most
+// Values with names: { name = "Axle", bike = "base:bike_dumoto_500" }. One that we don't know is most
 // likely a typing mistake, so it is an error.
 class Options {
 public:
@@ -318,22 +319,62 @@ int skyWeather(ScriptState& state, const Args& args) {
 
 // --- content ---
 
-void readBike(const Options& options, BikeKind& bike) {
-    bike.name_key = options.has("name_key") ? options.text("name_key") : bike.name_key;
-    options.readPositive("top_speed", bike.top_speed);
-    options.readPositive("acceleration", bike.acceleration);
+// A bike has over a hundred values that have to fit together, so a new one begins as another. The first one there is, if
+// the mod names none.
+template <typename Kind>
+void readLike(const Options& options, const ContentList<Kind>& list, Kind& kind) {
+    if (options.has("like")) {
+        const TextId id = toId(options.placeOf("like"), "an ID", options.get("like"));
+        const Kind* const like = list.find(id);
+        if (like == nullptr) {
+            fail("{}: there is no '{}'", options.placeOf("like").text(), id.text());
+        }
+        const std::string name_key = kind.name_key;
+        kind = *like;
+        kind.name_key = name_key;
+    }
 }
-constexpr std::initializer_list<const char*> BIKE_OPTIONS = {"name_key", "top_speed", "acceleration"};
 
-void readTrack(const Options& options, TrackKind& track) {
-    track.name_key = options.has("name_key") ? options.text("name_key") : track.name_key;
-    options.readPositive("length", track.length);
+void readBike(const Options& options, const Content& content, BikeKind& bike) {
+    readLike(options, content.bikes, bike);
+    if (options.has("like") && bike.looks_like.empty()) {
+        bike.looks_like = toId(options.placeOf("like"), "an ID", options.get("like"));
+    }
+    bike.name_key = options.has("name_key") ? options.text("name_key") : bike.name_key;
+    BikeParams& params = bike.tuning.bike;
+    BodyParams& body = bike.tuning.body;
+    // What belongs to a value changes with it.
+    const float mass = body.mass;
+    options.readPositive("mass", body.mass);
+    if (mass > 0) {
+        const float scale = body.mass / mass;
+        body.inertia = RR_vec3Scale(body.inertia, scale);
+        body.inv_inertia = RR_vec3Scale(body.inv_inertia, 1 / scale);
+    }
+    const float torque = params.max_torque;
+    options.readPositive("max_torque", params.max_torque);
+    if (torque > 0) {
+        params.idle_torque *= params.max_torque / torque;
+        params.redline_torque *= params.max_torque / torque;
+    }
+    const float rpm = params.max_rpm;
+    options.readPositive("max_rpm", params.max_rpm);
+    if (rpm > 0) {
+        params.peak_rpm *= params.max_rpm / rpm;
+    }
+    options.readPositive("max_braking_torque", params.max_braking_torque);
 }
-constexpr std::initializer_list<const char*> TRACK_OPTIONS = {"name_key", "length"};
+constexpr std::initializer_list<const char*> BIKE_OPTIONS = {"name_key", "like", "mass", "max_torque", "max_rpm", "max_braking_torque"};
+
+void readTrack(const Options& options, const Content& content, TrackKind& track) {
+    readLike(options, content.tracks, track);
+    track.name_key = options.has("name_key") ? options.text("name_key") : track.name_key;
+}
+constexpr std::initializer_list<const char*> TRACK_OPTIONS = {"name_key", "like"};
 
 template <typename Kind>
 int addKind(ScriptState& state, const Args& args, ContentList<Kind> Content::*list, std::initializer_list<const char*> known,
-            void (*read)(const Options&, Kind&)) {
+            void (*read)(const Options&, const Content&, Kind&)) {
     Content& content = contentToChange(state, args.call());
     args.expectCount(2);
     const TextId id = toId(args.call(), "an ID", args[0]);
@@ -341,9 +382,14 @@ int addKind(ScriptState& state, const Args& args, ContentList<Kind> Content::*li
         fail("{}: the ID must begin with this mod's own, '{}:', got '{}'", args.call().text(), state.mod->id, id.text());
     }
     const Options options(args, 1, known);
-    Kind kind;
     options.text("name_key");  // an error if there is none
-    read(options, kind);
+    Kind kind = (content.*list).size() > 0 ? (content.*list)[0].value : Kind{};
+    if constexpr (std::is_same_v<Kind, BikeKind>) {
+        if ((content.*list).size() > 0 && kind.looks_like.empty()) {
+            kind.looks_like = (content.*list)[0].id;
+        }
+    }
+    read(options, content, kind);
     state.sandbox.useSteps(STEPS_PER_ADDED);
     if (!(content.*list).add(id, std::move(kind))) {
         fail("{}: '{}' is there already", args.call().text(), id.text());
@@ -353,7 +399,7 @@ int addKind(ScriptState& state, const Args& args, ContentList<Kind> Content::*li
 
 template <typename Kind>
 int changeKind(ScriptState& state, const Args& args, ContentList<Kind> Content::*list, std::initializer_list<const char*> known,
-               void (*read)(const Options&, Kind&)) {
+               void (*read)(const Options&, const Content&, Kind&)) {
     Content& content = contentToChange(state, args.call());
     args.expectCount(2);
     const TextId id = toId(args.call(), "an ID", args[0]);
@@ -362,7 +408,7 @@ int changeKind(ScriptState& state, const Args& args, ContentList<Kind> Content::
         fail("{}: there is no '{}'; if it is another mod's, name that mod in \"needs\"", args.call().text(), id.text());
     }
     Kind changed = *kind;
-    read(Options(args, 1, known), changed);
+    read(Options(args, 1, known), content, changed);
     *kind = std::move(changed);
     return 0;
 }
@@ -412,12 +458,13 @@ int contentTracks(ScriptState& state, const Args& args) {
 }
 int contentBike(ScriptState& state, const Args& args) {
     const BikeKind& bike = findKind(args, contentToRead(state).bikes);
-    return giveBack(args, state.sandbox.lua().create_table_with("name_key", bike.name_key, "top_speed", bike.top_speed,
-                                                                "acceleration", bike.acceleration));
+    return giveBack(args, state.sandbox.lua().create_table_with("name_key", bike.name_key, "mass", bike.tuning.body.mass, "max_torque",
+                                                                bike.tuning.bike.max_torque, "max_rpm", bike.tuning.bike.max_rpm,
+                                                                "max_braking_torque", bike.tuning.bike.max_braking_torque));
 }
 int contentTrack(ScriptState& state, const Args& args) {
     const TrackKind& track = findKind(args, contentToRead(state).tracks);
-    return giveBack(args, state.sandbox.lua().create_table_with("name_key", track.name_key, "length", track.length));
+    return giveBack(args, state.sandbox.lua().create_table_with("name_key", track.name_key, "length", track.path ? track.path->path_length : 0));
 }
 
 // --- events ---
@@ -576,7 +623,7 @@ int riderAddScore(Rider& rider, const Args& args) {
 }
 int riderHealth(Rider& rider, const Args& args) {
     args.expectCount(0);
-    return giveNumber(args, rider.health);
+    return giveNumber(args, healthOf(rider));
 }
 int riderName(Rider& rider, const Args& args) {
     args.expectCount(0);

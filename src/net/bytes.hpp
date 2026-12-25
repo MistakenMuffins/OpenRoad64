@@ -49,8 +49,10 @@ public:
 
 private:
     void writeLittle(std::uint64_t value, int count) {
+        const std::size_t at = m_bytes.size();
+        m_bytes.resize(at + static_cast<std::size_t>(count));
         for (int i = 0; i < count; i++) {
-            m_bytes.push_back(static_cast<std::uint8_t>(value >> (8 * i)));
+            m_bytes[at + static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(value >> (8 * i));
         }
     }
 

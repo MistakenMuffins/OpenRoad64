@@ -100,6 +100,21 @@ RiderSight riderSightOf(const World& world, const Rider& rider) {
     return state;
 }
 
+namespace {
+
+void correct(RiderSight& sight, const RiderCorrection& by) {
+    for (Vec3f* const place : {&sight.bike_place, &sight.bike_middle, &sight.rear.place, &sight.front.place}) {
+        *place = RR_vec3Add(*place, by.bike_place);
+    }
+    sight.bike_rotation = RR_quatMul(by.bike_turn, sight.bike_rotation);
+    for (Vec3f* const place : {&sight.rider_place, &sight.body_place}) {
+        *place = RR_vec3Add(*place, by.rider_place);
+    }
+    sight.rider_rotation = RR_quatMul(by.rider_turn, sight.rider_rotation);
+}
+
+}  // namespace
+
 void updateShownRider(std::vector<ShownRider>& riders, RiderId id, const TextId& bike, const RiderFigure& figure, const RiderSight& now, float step_seconds) {
     const auto found = std::ranges::find(riders, id, &ShownRider::id);
     if (found == riders.end()) {
@@ -113,14 +128,20 @@ void updateShownRider(std::vector<ShownRider>& riders, RiderId id, const TextId&
     found->jumped = hasJumped(found->before, now, step_seconds);
 }
 
-void updateShownRiders(std::vector<ShownRider>& riders, const World& world) {
+void updateShownRiders(std::vector<ShownRider>& riders, const World& world, std::span<const RiderCorrection> corrections) {
     std::erase_if(riders, [&](const ShownRider& shown) {
         const Rider* const rider = world.riders.find(shown.id);
         return rider == nullptr || !rider->is_active;
     });
     for (auto [id, rider] : world.riders) {
         if (rider.is_active) {
-            updateShownRider(riders, id, rider.bike, rider.figure, riderSightOf(world, rider), world.rules.stepSeconds());
+            const BikeKind* const kind = world.content.bikes.find(rider.bike);
+            const TextId& bike = kind != nullptr && !kind->looks_like.empty() ? kind->looks_like : rider.bike;
+            RiderSight sight = riderSightOf(world, rider);
+            if (const auto correction = std::ranges::find(corrections, id, &RiderCorrection::id); correction != corrections.end()) {
+                correct(sight, *correction);
+            }
+            updateShownRider(riders, id, bike, rider.figure, sight, world.rules.stepSeconds());
         }
     }
 }

@@ -36,7 +36,7 @@ ideas. What a player could notice as a bug has a switch instead (see below).
 | `g_frame_dt`, `g_frame_dt_sq`, `g_frame_rate` | `StepLength` |
 | `g_speed_class`, `g_race_setup.mode` | `World::rules` |
 
-Not here yet: attacks, traffic and props. Until then the game rides on `stand_in_ride`.
+Not here yet: attacks, traffic and props.
 
 ## The rules
 
@@ -47,7 +47,8 @@ Not here yet: attacks, traffic and props. Until then the game rides on `stand_in
 - Functions get a `Ride` first if they need more than the bike: the world, the ground, the step's length
   and the list of events.
 - What only shows or sounds becomes a `RideEvent`. An event never changes the race.
-- Random numbers that change the race come from `World::random`, in the original's order.
+- Random numbers that change the race come from `World::random`, in the original's order. Online each rider has a
+  row of his own (`RaceRules::has_own_randoms`, see `online.md`).
 - Sines and angles only from `core/angles`, never from `<cmath>`: each PC's own library rounds in its own
   way, and players online would drift apart. The square root is exact everywhere.
 - Whoever runs the physics holds a `ConsoleFloats` meanwhile (tiny numbers become 0, as on the console).

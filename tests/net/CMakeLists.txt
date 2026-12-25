@@ -1,3 +1,6 @@
+add_port_test(world_parts_test net)
+target_compile_definitions(world_parts_test PRIVATE TEST_ROM="${OR64_TEST_ROM}")
+
 add_library(net_test_tools STATIC bad_network.cpp session.cpp test_scripts.cpp)
 target_link_libraries(net_test_tools PUBLIC net)
 if(MSVC)

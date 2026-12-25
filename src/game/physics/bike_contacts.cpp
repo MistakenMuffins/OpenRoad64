@@ -268,7 +268,7 @@ void addHitFriction(Ride& ride, Bike& bike, BikePoint point, const Vec3f& way, c
     }
     // Else ORIGINAL BUG, kept: not multiplied by how hard the ground is hit. So it is next to nothing for a bike.
     Vec3f impulse = RR_vec3Scale(way, friction);
-    if (surface != bike.prev_surface[point] && RR_rand01(ride.world.random) < catch_chance) {
+    if (surface != bike.prev_surface[point] && RR_rand01(ride.randomOf(bike.racer)) < catch_chance) {
         if (body.speed < SLOW) {
             catch_chance = body.speed * 0.1f * catch_chance;
         }

@@ -194,7 +194,7 @@ void updateFallPose(Ride& ride, RiderBody& self) {
                 RR_riderSpheresLying(body);
             }
         } else {
-            self.fall_pose = RR_randI(ride.world.random, 2) == 0 ? FallPose::SLIDING_1 : FallPose::SLIDING_2;
+            self.fall_pose = RR_randI(ride.randomOf(self.racer), 2) == 0 ? FallPose::SLIDING_1 : FallPose::SLIDING_2;
         }
     }
 }
@@ -593,7 +593,7 @@ void RR_bikeRiderGetOff(Ride& ride, Rider& rider) {
     if (rider.control == RiderControl::PLAYER) {
         // The original picks one of three cameras for the fall. Ours is up to whoever draws; but the number
         // comes from the race's row, so it has to be taken.
-        RR_randI(ride.world.random, 350);
+        RR_randI(ride.randomOf(self.racer), 350);
     }
     ride.send({.kind = RideEventKind::RIDER_THROWN_OFF, .rider = self.racer, .other = bike.blame.racer, .place = body.pos, .velocity = body.vel});
 }

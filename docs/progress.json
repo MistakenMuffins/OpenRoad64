@@ -3,7 +3,7 @@
         {"name": "Risk tests", "parts": {"Original runs on PC": true, "Network prototype": true, "Lua in a sandbox": true, "Log and crash handler": true}},
         {"name": "Foundation", "parts": {"World and lists": true, "Languages": true, "Networking": true, "Mods": true}},
         {"name": "Assets and Vulkan", "parts": {"Models and textures": true, "Tracks and world": true, "Renderer and windows": true, "Viewer": true}},
-        {"name": "Riding, two players online", "parts": {"Physics base and tester": true, "Animations": true, "Riding physics": true, "Controls and camera": true, "Riding in the program": true, "Two players online": false}},
+        {"name": "Riding, two players online", "parts": {"Physics base and tester": true, "Animations": true, "Riding physics": true, "Controls and camera": true, "Riding in the program": true, "Two players online": true}},
         {"name": "Fighting, AI, traffic, sound", "parts": {"Fighting": false, "Computer riders": false, "Traffic and props": false, "Sound and music": false}},
         {"name": "Lua menus, HUD, lobby", "parts": {"Menus": false, "HUD": false, "Lobby": false}},
         {"name": "Lighting, sky, weather", "parts": {"Lighting": false, "Sky and weather": false, "Shadows": false, "Node editor": false}},

@@ -1,0 +1,82 @@
+// An online game as the players at this PC see it, from hosting or joining until they leave: first the lobby on the race's
+// page, then one race after the other. There is no network before it is made, and none after it is gone.
+//
+//     std::string problem;
+//     auto game = OnlineGame::host(std::move(place), choices, bugs, {port, is_open_to_network}, problem);
+//     game->update(now_ns);                       // every picture, as long as no race is shown
+//     if (game->wantsRace()) { ... NetRace race(*game); ... game->leaveRace(); }
+#pragma once
+#include <SDL3/SDL.h>
+
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "net/client.hpp"
+#include "net/host_thread.hpp"
+#include "race_choices.hpp"
+
+constexpr int DEFAULT_PORT = 7764;
+
+// What the game's rules need of the ROM. Every PC has the same.
+struct GameData {
+    WorldMap map;
+    Content content;
+    std::filesystem::path folder;  // the program's, with mods/ in it
+};
+
+struct HostPlace {
+    int port = DEFAULT_PORT;
+    bool is_open_to_network = true;  // false: only for programs on this PC
+};
+
+class OnlineGame {
+public:
+    // Null if that can't be; `problem` then says why.
+    static std::unique_ptr<OnlineGame> host(GameData data, const RaceChoices& choices, const OriginalBugs& bugs, const HostPlace& place, std::string& problem);
+    static std::unique_ptr<OnlineGame> join(GameData data, const RaceChoices& choices, const std::string& address, std::string& problem);
+
+    // Hears what the others say. The time is SDL_GetTicksNS()'s.
+    void update(Uint64 now_ns);
+    bool isHost() const { return m_host != nullptr; }
+    bool isConnected() const { return m_client->state() == ClientState::PLAYING; }
+    bool isOver() const { return m_client->state() == ClientState::ENDED; }
+    std::string endText() const;     // why, in the player's language
+    std::string statusText() const;  // what is going on, and who is there
+    Client& client() { return *m_client; }
+    const Client& client() const { return *m_client; }
+
+    // Bikes and riders of the players here, for the next race.
+    void setPlayers(const RaceChoices& choices);
+
+    // --- Only the host ---
+    // What the next race will be. The others see it while they wait.
+    void showNextRace(const RaceChoices& choices, const OriginalBugs& bugs);
+    void startRace(const RaceChoices& choices, const OriginalBugs& bugs);
+    void restartRace();
+    void setBugs(const OriginalBugs& bugs);
+
+    // --- The race ---
+    // One goes on that these players haven't left yet.
+    bool wantsRace() const;
+    // They left its picture. Before its end that ends it for everybody if they are the host's, else for them alone.
+    void leaveRace();
+
+private:
+    OnlineGame(GameData data) : m_data(std::move(data)) {}
+    void connect(std::unique_ptr<Transport> transport, Address host, const RaceChoices& choices);
+    std::vector<RiderWish> wishesOf(const RaceChoices& choices) const;
+
+    GameData m_data;
+    std::vector<Mod> m_mods;
+    std::unique_ptr<HostThread> m_host;  // before the client, so that it goes last
+    std::unique_ptr<Client> m_client;
+    std::string m_address;  // where the others find the host
+    std::optional<RaceSetup> m_setup;  // that the host has been told
+    std::vector<RiderWish> m_wishes;
+    std::uint32_t m_race_left = 0;  // ClientRace::raceNumber() of the last one whose picture was left
+    std::optional<Uint64> m_ends_at_ns;  // the race is over, but the others may still look at the results
+    Uint64 m_now_ns = 0;
+};

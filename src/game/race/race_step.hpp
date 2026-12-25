@@ -42,6 +42,12 @@ void stepRace(World& world, const WorldMap& map, std::span<const RiderInput> inp
 // STANDS IN for the computer's riders: full throttle along the road, `offset` metres to the right of its middle, and
 // slower before bends that are too tight.
 RiderInput roadInput(const World& world, const Rider& rider, float offset);
+// What a rider of the computer does until then: that, each in a lane of his own. Only from what is in the World, so every
+// PC gets the same.
+RiderInput computerInput(const World& world, const Rider& rider);
+
+// The same for a race online, in which the computer's riders need no input: every PC works it out itself.
+void stepOnline(World& world, const WorldMap& map, std::span<const RiderInput> players, std::vector<RideEvent>& events);
 
 // --- The parts of a step, in this order ---
 

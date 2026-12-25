@@ -82,9 +82,9 @@ float tireSpeedRadiusFirst(const Bike& bike, const BikeWheel& wheel) { return wh
 
 // --- Catching on the ground ---
 
-void maybeCatch(Ride& ride, const Body& body, float chance, float& friction_force, const JumpRates& rates = {}) {
+void maybeCatch(Ride& ride, RiderId racer, const Body& body, float chance, float& friction_force, const JumpRates& rates = {}) {
     constexpr float SLOW = 10;
-    if (RR_rand01(ride.world.random) < chance * rates.catch_chance) {
+    if (RR_rand01(ride.randomOf(racer)) < chance * rates.catch_chance) {
         if (body.speed < SLOW) {
             chance *= body.speed * 0.1f;
         }
@@ -99,7 +99,7 @@ void maybeCatchWheel(Ride& ride, const Bike& bike, WheelPlace place, float& fric
     if (0 < chance) {
         chance /= wheel.speed_next;
     }
-    maybeCatch(ride, bike.body, chance, friction_force, ride.jumps);
+    maybeCatch(ride, bike.racer, bike.body, chance, friction_force, ride.jumps);
 }
 
 bool hasNewSurface(const Bike& bike, BikePoint point) { return bike.obj[point].now.surface != bike.prev_surface[point]; }
@@ -549,7 +549,7 @@ void RR_bikeForcesDown(Ride& ride, Bike& bike) {
     if (body.params.mass * body.speed_next < std::abs(friction_force * ride.length.seconds)) {
         friction_force = body.params.mass * body.speed_next * ride.length.rate;  // just enough to stop it
     }
-    maybeCatch(ride, body, hasNewSurface(bike, lies_on.point) ? CATCH_CHANCE : 0, friction_force);
+    maybeCatch(ride, bike.racer, body, hasNewSurface(bike, lies_on.point) ? CATCH_CHANCE : 0, friction_force);
     const Vec3f direction = slideDirection(body, arm, normal);
     addForceAt(body, arm, RR_vec3Scale(normal, normal_force));
     addForceAt(body, arm, RR_vec3Scale(direction, -friction_force));
