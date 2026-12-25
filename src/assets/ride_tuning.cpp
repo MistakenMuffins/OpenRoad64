@@ -4,7 +4,7 @@
 
 namespace {
 
-// The tables of the decomp's src/physics/body.c and bike.c and src/ai/route.c and draft.c. They are loaded to
+// The tables of the decomp's src/physics/body.c, bike.c and attack.c, src/ai/route.c and draft.c and src/race/race_setup.c. They are loaded to
 // the memory address that is this much higher than their place in the ROM.
 constexpr std::int64_t DATA_ADDRESS = 0x7FFFF400;
 constexpr std::int64_t PHYSICS = 0x8009F260 - DATA_ADDRESS;             // g_physics
@@ -18,6 +18,10 @@ constexpr std::int64_t TIRES = 0x8009F5A0 - DATA_ADDRESS;               // s_tir
 constexpr std::int64_t TOP_SPEED = 0x800A6458 - DATA_ADDRESS;           // g_class_top_speed
 constexpr std::int64_t RUBBER_BAND_GAP = 0x800A76C0 - DATA_ADDRESS;     // s_rubber_band_gap
 constexpr std::int64_t GRIP = 0x800A76E0 - DATA_ADDRESS;                // s_class_grip
+constexpr std::int64_t WEAPON_PUSH = 0x800A550C - DATA_ADDRESS;         // s_weapon_push
+constexpr std::int64_t WEAPON_DAMAGE = 0x800A5548 - DATA_ADDRESS;       // s_weapon_damage
+constexpr std::int64_t ATTACK_MOVES = 0x800A5584 - DATA_ADDRESS;        // g_attack_moves
+constexpr std::int64_t FIRST_WEAPON = 0x800A6620 - DATA_ADDRESS;        // g_level_weapon
 constexpr std::int64_t BIKE_PARAMS = 0x8009F680 - DATA_ADDRESS;         // g_bike_param_table
 constexpr std::int64_t BIKE_PARAMS_SIZE = 0x8C;
 constexpr std::int64_t BODY_PARAMS = 0x800A0804 - DATA_ADDRESS;         // s_body_param_table
@@ -111,6 +115,36 @@ BodyParams bodyParams(RomReader reader) {
     return params;
 }
 
+// AttackMove in the decomp's bike.h.
+AttackMoveTuning attackMove(RomReader& reader, int number) {
+    AttackMoveTuning move;
+    check(reader.s32() == number, "an attack in the wrong place");
+    reader.skip(4);  // the animation: ATTACK_ANIMS in rider_animation.cpp
+    move.speed = reader.f32();
+    move.windup_end = reader.f32();
+    move.next_from = reader.f32();
+    move.hit_start = reader.f32();
+    move.hit_end = reader.f32();
+    const std::int32_t tap = reader.s32();
+    check(tap >= 0 && tap < ATTACK_MOVE_COUNT, "an attack that turns into one that doesn't exist");
+    move.tap = static_cast<AttackMove>(tap);
+    move.can_hold = reader.u16() != 0;
+    reader.skip(2);
+    move.reach = vector(reader);
+    move.angle_start = reader.f32();
+    move.angle_end = reader.f32();
+    move.radius = reader.f32();
+    reader.skip(2);  // the weapon's animation
+    move.jams_wheel = reader.u16() != 0;
+    move.hits_rider = reader.u16() != 0;
+    reader.skip(2);  // never used
+    move.hold_time = reader.f32();
+    move.stuns = reader.u16() != 0;
+    move.blinds = reader.u16() != 0;
+    check(move.speed > 0, "an attack that never ends");
+    return move;
+}
+
 }  // namespace
 
 TextId bikeId(int kind) {
@@ -133,6 +167,7 @@ BikeTuning convertBikeTuning(RomBytes rom, int kind) {
     constexpr int POLICE_SCOOTER = 27;
     constexpr int POLICE_CRUISER = 30;
     tuning.is_cruiser = (kind >= CRUISERS && kind < SPECIAL_BIKES) || kind == POLICE_SCOOTER || kind == POLICE_CRUISER;
+    tuning.gang = kind < CRUISERS ? Gang::SOLO_THRASHER_BIKE : kind < SPECIAL_BIKES ? Gang::SOLO_RUMBLER_BIKE : Gang::NONE;
     return tuning;
 }
 
@@ -177,6 +212,27 @@ RideTuning convertRideTuning(RomBytes rom) {
         level.grip = grip.f32();
         level.top_speed = top_speed.f32();
         level.rubber_band_gap = rubber_band_gap.f32();
+    }
+    RomReader first_weapon(rom, FIRST_WEAPON);
+    for (LevelTuning& level : tuning.levels) {
+        for (Weapon& weapon : level.first_weapon) {
+            const std::int32_t number = first_weapon.s32();
+            check(number >= 0 && number < WEAPON_COUNT, "a weapon that doesn't exist");
+            weapon = static_cast<Weapon>(number);
+        }
+    }
+    RomReader push(rom, WEAPON_PUSH);
+    RomReader damage(rom, WEAPON_DAMAGE);
+    for (WeaponTuning& weapon : tuning.weapons) {
+        weapon.push = push.f32();
+        weapon.damage = damage.f32();
+    }
+    RomReader moves(rom, ATTACK_MOVES);
+    for (auto& moves_of_seat : tuning.attack_moves) {
+        int number = 0;
+        for (AttackMoveTuning& move : moves_of_seat) {
+            move = attackMove(moves, number++);
+        }
     }
     return tuning;
 }

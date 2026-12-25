@@ -1,4 +1,5 @@
 // From the controller to the bike: ours against the original's bike.c.
+#include "attack_variations.hpp"
 #include "bike_variations.hpp"
 #include "game/physics/bike_controls.hpp"
 #include "original_buttons.hpp"
@@ -32,11 +33,11 @@ void varyControls(Call& call, Random& random) {
     vary(random, call.vec3(5), 1);
 }
 
-CallCheck filter(const char* name, void (*function)(RideControls&)) {
+CallCheck filter(const char* name, std::function<void(Call&, RideControls&)> function) {
     return {.function = name,
             .ours = [function](Call& call) {
                 RideControls controls = controlsOf(call);
-                function(controls);
+                function(call, controls);
                 compareControls(call, controls, COMPARED | CONTROLLER_BUTTON_R);
             },
             .variations = 20,
@@ -86,6 +87,7 @@ void varyApplied(Call& call, Random& random) {
     vary(random, call.vec3(5), 0.5f);
     rider.body.blind_time = chance(random, 20) ? 1.0f : 0.0f;
     rider.body.stun_time = chance(random, 20) ? 1.0f : 0.0f;
+    varyAttack(call, random, rider);
     call.world().rules.level = static_cast<RaceLevel>(RR_randI(random, 8));
 }
 
@@ -175,9 +177,9 @@ int main() {
     });
     const int whole = runCallTest("bike_controls_calls_test", {
         {.function = "RR_racerPlayerControls", .ours = playerControls, .variations = 40, .vary = varyPlayer},
-        filter("RR_racerControlsAtStart", RR_racerControlsAtStart),
-        filter("RR_racerControlsRelease", RR_racerControlsRelease),
-        {.function = "RR_bikeApplyControls", .ours = applyControls, .variations = 5, .vary = varyApplied, .draws_later = "RR_sfxAttackSwing"},
+        filter("RR_racerControlsAtStart", [](Call&, RideControls& controls) { RR_racerControlsAtStart(controls); }),
+        filter("RR_racerControlsRelease", [](Call& call, RideControls& controls) { RR_racerControlsRelease(call.racer(0), controls); }),
+        {.function = "RR_bikeApplyControls", .ours = applyControls, .variations = 5, .vary = varyApplied},
     });
     return are_filters_right && parts == 0 && whole == 0 ? 0 : 1;
 }

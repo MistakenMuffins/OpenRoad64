@@ -364,6 +364,7 @@ void RR_bikeReset(const Ride& ride, Bike& bike, const BikeKind& kind) {
     fresh.auto_shift = bike.auto_shift;
     fresh.top = bike.top;
     fresh.odometer = bike.odometer;
+    fresh.weapon_count = bike.weapon_count;
     fresh.max_health = bike.max_health;
     const GameMode mode = ride.world.rules.mode;
     const bool is_never_out = mode == GameMode::PED_HUNT || mode == GameMode::DEATHMATCH || mode == GameMode::TAG;
@@ -384,6 +385,7 @@ void RR_bikeInit(const Ride& ride, Bike& bike, const BikeKind& kind, bool is_cop
     }
     bike.health = bike.max_health;
     bike.odometer = 0;
+    bike.weapon_count = {};
     bike.air_gravity_scale = kind.tuning.air_gravity_scale;
 }
 

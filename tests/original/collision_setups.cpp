@@ -101,6 +101,12 @@ Vec3f placeAtSomething(Call& call, Random& random) {
             found = {place.x, place.y, place.z + RR_randF(random, 1.3f * std::fmin(height, 3.0f))};
         }
     };
+    if (chance(random, 15) && !call.world().race.pickups.empty()) {
+        for (const PickupPlace& pickup : call.world().race.pickups) {
+            consider(pickup.position, 1);
+        }
+        return found;
+    }
     if (chance(random, 15) && !call.world().placed_objects.empty()) {
         for (const PlacedObject& object : call.world().placed_objects) {
             consider(object.position, 1);
@@ -136,7 +142,6 @@ Vec3f placeAtSomething(Call& call, Random& random) {
 
 void skipLaterThings(Call& call) {
     constexpr float MOVING_REACH = 24;  // the moving grid's square and those around it
-    constexpr float PICKUP_REACH = 8;
     Cpu& cpu = call.memory().console().cpu;
     const auto isNearSomebody = [&](const Vec3f& place, float reach) {
         for (auto [id, rider] : call.world().riders) {
@@ -155,12 +160,6 @@ void skipLaterThings(Call& call) {
             function(inst, cpu.read32(inst + at::Inst::owner.offset));
         }
     };
-    for (auto [id, rider] : call.world().riders) {
-        const u32 body = cpu.read32(call.memory().racerAddress(static_cast<int>(id.index)) + at::Racer::rider.offset);
-        if (rider.is_active && cpu.read16(body + at::Rider::blow_live.offset) != 0 && cpu.read16(body + at::Rider::has_hit.offset) == 0) {
-            call.skip("somebody strikes");
-        }
-    }
     forEach("g_prop_insts", [&](u32, u32 prop) {
         if (cpu.read16(prop + at::Prop::can_be_hit.offset) != 0 && isNearSomebody(read(prop + at::Prop::body.offset + at::Body::pos_next.offset), MOVING_REACH)) {
             call.skip("a person on the road");
@@ -169,11 +168,6 @@ void skipLaterThings(Call& call) {
     forEach("g_traffic_insts", [&](u32, u32 vehicle) {
         if (cpu.read16(vehicle + at::Traffic::is_driving.offset) != 0 && isNearSomebody(read(vehicle + at::Traffic::body.offset + at::Body::pos.offset), MOVING_REACH)) {
             call.skip("a vehicle");
-        }
-    });
-    forEach("g_object_insts", [&](u32 inst, u32 link) {
-        if (cpu.read32(inst + at::Inst::type.offset) == original::INST_TYPE_PICKUP && isNearSomebody(read(link + at::Link::pos.offset), PICKUP_REACH)) {
-            call.skip("something to pick up");
         }
     });
 }

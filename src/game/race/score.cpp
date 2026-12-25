@@ -1,0 +1,59 @@
+#include "game/race/score.hpp"
+
+#include "game/core/numbers.hpp"
+#include "game/race/rules.hpp"
+
+namespace {
+
+void passTag(Ride& ride, Rider& from, Rider& to) {
+    from.info.is_it = false;
+    to.info.is_it = true;
+    ride.send({.kind = RideEventKind::TAGGED, .rider = to.machine.racer, .other = from.machine.racer, .place = to.body.body.pos});
+}
+
+// The original has the same lines twice.
+void scoreDowned(Ride& ride, Rider& hitter, Rider& victim) {
+    World& world = ride.world;
+    if (world.race.is_over || &hitter == &victim) {
+        return;
+    }
+    switch (world.rules.mode) {
+        case GameMode::DEATHMATCH: hitter.score++; break;
+        case GameMode::COP:
+            if (&hitter == firstPlayer(world) && victim.info.racing) {
+                hitter.score++;
+                bustRider(ride, victim, hitter);
+            }
+            break;
+        case GameMode::TAG:
+            if (victim.info.is_it) {
+                hitter.score++;
+            } else if (hitter.info.is_it) {
+                passTag(ride, hitter, victim);
+            }
+            break;
+        default: break;
+    }
+}
+
+}  // namespace
+
+void RR_scoreKnockout(Ride& ride, Rider& hitter, Rider& victim) { scoreDowned(ride, hitter, victim); }
+void RR_scoreCrash(Ride& ride, Rider& hitter, Rider& victim) { scoreDowned(ride, hitter, victim); }
+
+void RR_tagPass(Ride& ride, Rider& from, Rider& to) {
+    if (!ride.world.race.is_over && ride.world.rules.mode == GameMode::TAG && from.info.is_it) {
+        passTag(ride, from, to);
+    }
+}
+
+void bustRider(Ride& ride, Rider& victim, const Rider& cop) {
+    if (!victim.info.racing) {
+        return;
+    }
+    victim.info.busted = true;
+    victim.info.racing = false;
+    victim.is_out = true;
+    victim.info.race_time += wholePart(ride.world.race.time * 100.0f);
+    ride.send({.kind = RideEventKind::BUSTED, .rider = victim.machine.racer, .other = cop.machine.racer, .place = victim.body.body.pos});
+}

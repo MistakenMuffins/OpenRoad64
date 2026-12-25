@@ -39,6 +39,13 @@ ORIGINAL_BUG(PUT_BACK_BEFORE_OTHERS, IN_RACE, RACE, true)
 // Alone against the computer's riders: those ahead of the player always wait for him or run away from him, also
 // while he rides at the usual speed.
 ORIGINAL_BUG(RUBBER_BAND_ALWAYS, IN_RACE, RACE, true)
+// Who jams the front wheel of another bike isn't noted: if its rider crashes by that, somebody else gets the point,
+// or nobody.
+ORIGINAL_BUG(WHEEL_JAMS_BLAME_NOBODY, IN_RACE, RACE, true)
+// Whoever is thrown at another rider and knocks him out gets the point for it, not the one who threw him.
+ORIGINAL_BUG(CHAIN_POINT_TO_LAST, IN_RACE, RACE, true)
+// Where everybody hits harder, as in tag, blows take more health, but don't push harder than usual.
+ORIGINAL_BUG(STRONG_RACES_PUSH_AS_USUAL, IN_RACE, RACE, true)
 // In deathmatch and tag the race only ends if somebody has exactly the winning score. Who gets two points at once
 // can jump over it, and then it never ends.
 ORIGINAL_BUG(EXACT_SCORE_ENDS_RACE, IN_RACE, RACE, true)

@@ -217,6 +217,7 @@ enum class PickupKind : std::uint8_t {
     NUNCHAKU,
     CHAIN,
 };
+constexpr int PICKUP_KIND_COUNT = 16;  // from 1 on
 
 // A place where something to pick up may lie. A race uses those near its track.
 struct PickupPlace {

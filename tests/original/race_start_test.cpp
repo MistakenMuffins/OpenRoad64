@@ -9,7 +9,8 @@ namespace {
 
 // These may differ. The random numbers are for the computer riders. The order and the places come from the first
 // RR_raceTick, right after this and before anybody looks: until then the original has whatever was in the memory.
-constexpr const char* MAY_DIFFER[] = {"the random seed", " info order", " info place"};
+// So it has for the weapon's body until the first attack sets it up, and for the pose until the finish or a blow.
+constexpr const char* MAY_DIFFER[] = {"the random seed", " info order", " info place", " info pose", " attack.weapon."};
 
 struct Start {
     RaceSetup setup;
@@ -26,12 +27,20 @@ int compareStart(const OriginalGame& game, const Start& start, int& riders) {
     Cpu& cpu = race.console().cpu;
     GameMemory& memory = race.memory();
     // More players than the original's single race has: the others sit at the same machine.
+    std::uint32_t seed = 0;
+    bool is_seed_known = false;
     cpu.setProbe(memory.global("RR_raceGridSetup"), [&] {
         cpu.write32(memory.global("g_player_count"), static_cast<u32>(start.players));
         for (int i = 1; i < start.players; i++) {
             cpu.write16(memory.racerAddress(i) + at::Racer::is_cpu.offset, 0);
+            cpu.write32(memory.racerAddress(i) + at::Racer::gang.offset, cpu.read32(memory.racerAddress(0) + at::Racer::gang.offset));
         }
     });
+    // Who is "it" is drawn when everybody is there, and before the first bike.
+    cpu.setProbe(memory.global("RR_bikeInit"), [&] {
+        is_seed_known = true;
+    });
+    cpu.setProbe(memory.global("RR_racerInfoReset"), [&] { seed = is_seed_known ? seed : cpu.read32(memory.global("s_rand_seed")); });
     std::vector<Difference> differences;
     bool was_compared = false;
     cpu.setProbe(memory.global("RR_raceTick"), [&] {
@@ -54,8 +63,12 @@ int compareStart(const OriginalGame& game, const Start& start, int& riders) {
         for (const RiderId id : unused) {
             world.riders.remove(id);
         }
+        world.race.pickups.clear();
+        world.random.seed = seed;  // who is "it"
         for (auto [id, rider] : world.riders) {
             const bool is_cop = rider.info.is_cop;
+            // A computer rider's comes from who it is.
+            rider.first_weapon = rider.control == RiderControl::COMPUTER ? rider.body.attack.selected : Weapon::NONE;
             rider.machine = {};
             rider.body = {};
             rider.path = {};
@@ -100,6 +113,7 @@ int main() {
     }
     starts.push_back({{.name = "circuit", .track = 39, .level = RaceLevel::LEVEL_2, .mode = GameMode::THREE_LAPS, .bike = 7}});
     starts.push_back({{.name = "deathmatch", .track = 41, .level = RaceLevel::LEVEL_2, .mode = GameMode::DEATHMATCH, .bike = 15}});
+    starts.push_back({{.name = "tag", .track = 40, .level = RaceLevel::LEVEL_2, .mode = GameMode::TAG, .bike = 15}});
     starts.push_back({{.name = "chase", .track = 12, .level = RaceLevel::LEVEL_2, .mode = GameMode::COP, .bike = 2}});
     starts.push_back({{.name = "alone", .track = 13, .bike = 2, .riders = 1, .police = 0}});
     starts.push_back({{.name = "three players", .track = 14, .level = RaceLevel::LEVEL_3, .bike = 12}, 3});

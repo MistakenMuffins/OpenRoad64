@@ -1,4 +1,5 @@
 // A rider's body, on his bike and thrown off it: ours against the original's rider.c.
+#include "attack_variations.hpp"
 #include "calls.hpp"
 #include "game/physics/rider_step.hpp"
 
@@ -8,13 +9,6 @@ namespace {
 bool oneIn(Random& random, int number) { return RR_randI(random, number) == 0; }
 
 ::Rider& whose(Call& call, const RiderBody& body) { return *call.world().riders.find(body.racer); }
-
-// Later, with the attacks: a stun gun's sparks take random numbers from the race, wherever the cameras are.
-void skipWeaponEffect(Call& call) {
-    if (call.memory().console().cpu.read32(call.raw(0) + at::Rider::weapon_effect.offset) != 0) {
-        call.skip("a weapon's sparks");
-    }
-}
 
 void changeBody(Random& random, Body& body) {
     vary(random, body.vel, 6);
@@ -74,6 +68,7 @@ void changeOne(Call& call, Random& random) { changeRider(call, call.rider(0), ra
 void changeUpdate(Call& call, Random& random) {
     RiderBody& rider = call.rider(0);
     Bike& bike = whose(call, rider).machine;
+    varyAttack(call, random, whose(call, rider));
     if (rider.on_bike) {
         call.world().random.seed = random.seed;
         RR_randI(random, 2);
@@ -97,6 +92,7 @@ void changeUpdate(Call& call, Random& random) {
 void changeBoth(Call& call, Random& random) {
     RiderBody& rider = call.rider(1);
     Bike& bike = whose(call, rider).machine;
+    varyAttack(call, random, whose(call, rider));
     vary(random, bike.body.ang_vel, 3);
     vary(random, rider.body.impulse, 500);
     vary(random, rider.body.ang_impulse, 200);
@@ -112,7 +108,6 @@ int main() {
     return runCallTest("rider_calls_test", {
         {.function = "RR_riderUpdate",
          .ours = [](Call& call) {
-             skipWeaponEffect(call);
              RR_riderUpdate(call.ride(), whose(call, call.rider(0)));
          },
          .variations = 6,

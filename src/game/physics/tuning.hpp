@@ -9,6 +9,8 @@
 #include "assets/world_map.hpp"  // for Surface
 #include "game/core/enum_array.hpp"
 #include "game/core/vec.hpp"
+#include "game/physics/weapon.hpp"
+#include "game/race/gang.hpp"
 
 // How fast the race is. The original has one for each level of the Big Game and three special ones.
 enum class RaceLevel : std::uint8_t { LEVEL_1, LEVEL_2, LEVEL_3, LEVEL_4, LEVEL_5, SCOOTER, INSANITY, COP };
@@ -17,6 +19,10 @@ constexpr std::size_t RACE_LEVEL_COUNT = 8;
 // What rubs on the ground. The tires get better with the level.
 enum class FrictionKind : std::uint8_t { NONE, PERSON, TIRE_1, TIRE_2, TIRE_3, TIRE_4, TIRE_5, MACHINE };
 constexpr std::size_t FRICTION_KIND_COUNT = 8;
+
+// How a rider sits.
+enum class SeatKind : std::uint8_t { SPORT, CRUISER };
+constexpr std::size_t SEAT_KIND_COUNT = 2;
 
 // --- A kind of bike ---
 
@@ -81,6 +87,7 @@ struct BikeTuning {
     float extra_health = 0;
     float air_gravity_scale = 1;  // how hard it falls
     bool is_cruiser = false;      // its rider leans back
+    Gang gang = Gang::NONE;       // of a player who rides it
 };
 
 // --- The same for all bikes ---
@@ -109,6 +116,32 @@ struct LevelTuning {
     float grip = 1;             // times everybody's weight
     float top_speed = 0;        // about what its bikes reach, in metres a second
     float rubber_band_gap = 0;  // so far behind the others a rider gets the most help
+    EnumArray<Weapon, SeatKind, SEAT_KIND_COUNT> first_weapon;  // what a player begins with
+};
+
+// One of the moves of a rider who attacks. Times are parts of the move: 0 is its beginning, 1 its end.
+struct AttackMoveTuning {
+    float speed = 0;       // so much of the move in a second, once the arm comes down
+    float windup_end = 0;  // the arm is up
+    float hold_time = 0;   // where it waits while the button is held
+    float next_from = 0;   // another move may begin
+    float hit_start = 0;   // it can hit from here ...
+    float hit_end = 0;     // ... to here
+    AttackMove tap = AttackMove::NONE;  // what it turns into if the button is let go at once; NONE: it stays
+    bool can_hold = false;
+    Vec3f reach;           // where the blow lands, along the rider's axes
+    float angle_start = 0;  // the blow turns from here ...
+    float angle_end = 0;    // ... to here
+    float radius = 0;       // of the hand
+    bool jams_wheel = false;
+    bool hits_rider = false;
+    bool stuns = false;
+    bool blinds = false;
+};
+
+struct WeaponTuning {
+    float push = 0;
+    float damage = 0;  // health; for what stuns or blinds: seconds
 };
 
 struct RideTuning {
@@ -119,4 +152,6 @@ struct RideTuning {
     EnumArray<Friction, FrictionKind, FRICTION_KIND_COUNT> friction;
     SurfaceTunings surfaces;
     EnumArray<LevelTuning, RaceLevel, RACE_LEVEL_COUNT> levels;
+    EnumArray<EnumArray<AttackMoveTuning, AttackMove, ATTACK_MOVE_COUNT>, SeatKind, SEAT_KIND_COUNT> attack_moves;
+    EnumArray<WeaponTuning, Weapon, WEAPON_COUNT> weapons;
 };

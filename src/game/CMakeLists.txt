@@ -4,6 +4,7 @@ add_library(game STATIC
     core/quat.cpp
     core/vec.cpp
     original_bugs.cpp
+    physics/attack.cpp
     physics/bike.cpp
     physics/bike_step.cpp
     physics/bike_controls.cpp
@@ -15,15 +16,20 @@ add_library(game STATIC
     physics/forces.cpp
     physics/ground.cpp
     physics/handling.cpp
+    physics/hits.cpp
     physics/rider_step.cpp
+    physics/weapons.cpp
     physics/wheel_forces.cpp
     race/bezier2.cpp
+    race/grudges.cpp
+    race/pickups.cpp
     race/put_back.cpp
     race/race.cpp
     race/race_content.cpp
     race/race_step.cpp
     race/racer_info.cpp
     race/roads.cpp
+    race/score.cpp
     race/track_path.cpp
     race/track_turns.cpp
     world.cpp)

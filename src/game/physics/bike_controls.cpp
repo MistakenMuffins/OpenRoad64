@@ -4,7 +4,9 @@
 
 #include "game/core/angles.hpp"
 #include "game/core/numbers.hpp"
+#include "game/physics/attack.hpp"
 #include "game/physics/bike_parts.hpp"
+#include "game/physics/weapons.hpp"
 
 namespace {
 
@@ -160,8 +162,8 @@ void RR_racerNoControls(RideControls& controls) {
     controls.held = {RideButton::BRAKE};
 }
 
-void RR_racerControlsRelease(RideControls& controls) {
-    // Later, with the attacks: his blow ends.
+void RR_racerControlsRelease(Rider& rider, RideControls& controls) {
+    stopAttack(rider.body.attack, true);
     controls.held = {};
     controls.changed = {};
     controls.turn = 0;
@@ -251,11 +253,14 @@ void RR_bikeApplyControls(Ride& ride, Rider& rider, const RideControls& controls
     bike.desired_roll = controls.steer.x;
     updateWheelie(ride, bike, controls.held.has(RideButton::WHEELIE));
     if (bike.tumbling) {
-        return;  // later, with the attacks: he can still pick his next weapon
+        if (controls.held.has(RideButton::NEXT_WEAPON) && controls.changed.has(RideButton::NEXT_WEAPON)) {
+            selectNextWeapon(ride, rider);
+        }
+        return;
     }
     if (bike.state == BikeState::AIRBORNE) {
         turnInAir(bike, controls.steer);
     }
     lean(ride, rider);
-    // Later, with the attacks: RR_riderAttackControls.
+    RR_riderAttackControls(ride, rider, controls.held, controls.changed, controls.steer.x);
 }
