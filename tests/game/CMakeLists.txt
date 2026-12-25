@@ -1,15 +1,19 @@
 set(RR64_DECOMP_DIR "P:/Decomps/RoadRash64" CACHE PATH "The Road Rash 64 decomp")
 
 # The original C, straight from the decomp. Its warnings aren't ours to fix.
-add_library(original STATIC
-    ${RR64_DECOMP_DIR}/src/core/util.c
-    ${RR64_DECOMP_DIR}/src/core/vec.c
-    original_stubs.c)
-target_include_directories(original PRIVATE ${RR64_DECOMP_DIR}/include ${RR64_DECOMP_DIR}/src)
-target_compile_options(original PRIVATE -w)
+if(EXISTS ${RR64_DECOMP_DIR}/src/core/vec.c)
+    add_library(original STATIC
+        ${RR64_DECOMP_DIR}/src/core/util.c
+        ${RR64_DECOMP_DIR}/src/core/vec.c
+        original_stubs.c)
+    target_include_directories(original PRIVATE ${RR64_DECOMP_DIR}/include ${RR64_DECOMP_DIR}/src)
+    target_compile_options(original PRIVATE -w)
+    add_port_test(vec_test game original)
+    add_port_test(random_test game original)
+else()
+    message(STATUS "vec_test and random_test need the decomp: left out")
+endif()
 
-add_port_test(vec_test game original)
-add_port_test(random_test game original)
 add_port_test(world_test game)
 add_port_test(original_bugs_test game)
 add_port_test(many_riders_test game)
