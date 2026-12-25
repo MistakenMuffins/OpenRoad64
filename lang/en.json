@@ -483,8 +483,6 @@
     "bugs.rider_shadow_not_turned.help": "A fallen rider's shadow always points the same way, however they lie.",
     "bugs.sparks_to_one_side": "Sparks fly to one side",
     "bugs.sparks_to_one_side.help": "Sparks, dust and dirt all fly off to the same side instead of spreading out.",
-    "bugs.far_dust_is_huge": "Huge dust far away",
-    "bugs.far_dust_is_huge.help": "In a split screen, dust and sparks beside another player are drawn just as large when they are far away from you.",
     "bugs.camera_raised_twice": "Camera jumps at hills",
     "bugs.camera_raised_twice.help": "When a hill behind you leaves the camera no room, it jerks upwards.",
     "bugs.camera_reset_keeps_tilt": "Camera reset stays tilted",

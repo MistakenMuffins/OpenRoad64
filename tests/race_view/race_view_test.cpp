@@ -315,7 +315,7 @@ void testParticles() {
     expect(with_bug > 395 && spread_out > 150 && spread_out < 250, "sparks all fly to one side, or not without the bug");
 
     // Two players far apart, dust beside the first one.
-    for (const bool has_bug : {true, false}) {
+    {
         Stage split;
         updateShownRider(split.show.riders, RIDER, {}, {}, riding(0), STEP_SECONDS);
         updateShownRider(split.show.riders, OTHER, {}, {}, riding(500), STEP_SECONDS);
@@ -323,7 +323,6 @@ void testParticles() {
         views.emplace_back(RIDER, splitScreen(2)[0]);
         views.emplace_back(OTHER, splitScreen(2)[1]);
         RaceLook look;
-        look.bugs.set(OriginalBug::FAR_DUST_IS_HUGE, has_bug);
         for (RaceView& view : views) {
             view.step(split.show, STEP_SECONDS, {split.map, split.surfaces}, look.bugs, STEP_SECONDS);
         }
@@ -331,7 +330,7 @@ void testParticles() {
         split.show.tell({&scrape, 1}, views, look.bugs);
         split.show.draw(1, 0, look, views);
         const auto sprites = [&](std::size_t view) { return views[view].toView(Scene{}).only_here->sprites.size(); };
-        expect(sprites(0) > 0 && (sprites(1) > 0) == has_bug, has_bug ? "sparks far away are shown in the other view, with the bug" : "and not without it");
+        expect(sprites(0) > 0 && sprites(1) > 0, "a crash far away is seen in the other view too");
     }
 
     // What comes out of a weapon holds still within one of the original's frames.
