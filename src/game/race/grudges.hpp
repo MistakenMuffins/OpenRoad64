@@ -43,8 +43,9 @@ const Deed* findDeed(const Deeds& deeds, RiderId victim);
 // Forgets what was lately; what counts for the whole race stays.
 void forgetLately(Deeds& deeds);
 
-// Both of them taunt later, after a bump or an attack.
+// These also make computer riders think sooner about hitting back (CpuState::decisions). Both taunt later after a bump or an
+// attack, and whoever knocks somebody out may taunt right away.
 void RR_grudgeBump(Ride& ride, Rider& a, Rider& b);
 void RR_grudgeAttack(Ride& ride, Rider& attacker, Rider& target);  // only if they are near
-void RR_grudgeHit(Rider& attacker, const Rider& victim);
-void RR_grudgeKnockout(Rider& attacker, const Rider& victim);
+void RR_grudgeHit(Ride& ride, Rider& attacker, Rider& victim);
+void RR_grudgeKnockout(Ride& ride, Rider& attacker, const Rider& victim);

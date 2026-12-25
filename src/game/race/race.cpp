@@ -131,6 +131,8 @@ void RR_raceGridSetup(Ride& ride) {
         world.riders.find(world.race.order[static_cast<std::size_t>(number)].rider)->info.is_it = true;
         world.race.everybodys_power = PowerUp::QUAD_DAMAGE;
     }
+    // With numbers of its own that begin like the race's: the original chooses them earlier, while it loads.
+    world.race.obstacles = chooseObstacles(ride.path, world.random);
     RR_pickupsPlace(ride);
     Vec2f offset;
     int front_slot = 0;

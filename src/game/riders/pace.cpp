@@ -142,8 +142,8 @@ float speedToLose(CpuRider& self) {
         if (!(excess > 0)) {
             continue;
         }
-        // ORIGINAL BUG: the root of the difference of the squares, which is always more than the difference of the speeds.
-        const float to_lose = self.ride.has(OriginalBug::COMPUTER_BRAKES_EARLY) ? std::sqrt(radius * excess) : speed - std::sqrt(radius * most);
+        // The root of the difference of the squares: more than the difference of the speeds, so they brake with a margin.
+        const float to_lose = std::sqrt(radius * excess);
         const float brake_time = to_lose / (gravity * front_grip * self.drive.brake_grip);
         if (dist < brake_time * (2.0f * speed - to_lose) * 0.5f) {
             return to_lose;

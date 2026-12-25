@@ -20,6 +20,12 @@ void RR_attackSetDamage(const RideTuning& tuning, RiderAttack& attack);
 
 // Starts, holds and ends his moves, and picks the weapon. `steer_x` decides the side if nobody is near.
 void RR_riderAttackControls(Ride& ride, Rider& rider, RideButtons held, RideButtons changed, float steer_x);
+// Whether the next rider is the one to hit and not the nearest: close, and of another gang, while the nearest is of the
+// rider's own.
+bool isNearerEnemy(const Rider& rider, const Rider& nearest, const Rider& next);
+// The side to hit on: 1 left, -1 right. On the road by who is further to the right, else by where the target is: `way`
+// leads there.
+float sideTowards(const Rider& rider, const Rider& target, const Vec3f& way);
 // Ends the move at once: he is dazed or falls. `can_attack`: whether the next one may begin.
 void stopAttack(RiderAttack& attack, bool can_attack);
 // Everything as before a race, but for the weapons and what he has picked up.

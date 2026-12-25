@@ -200,7 +200,7 @@ how hard the push was. `blow.knocks_out` says whether he has none left. `blow.x`
 
 Before a race the computer picks its riders among all of `content.riders()` that have the race's `level`: some of the players'
 gang, some of their rivals and some of a third. Within a gang the first in the list count as the best, so whom you add comes
-last. Each has a `drive_style`, a `fight_style` (only an ID as yet) and a `pace_style`. Distances are in metres, along the track.
+last. Each has a `drive_style`, a `fight_style` (one of the game's) and a `pace_style`. Distances are in metres, along the track.
 
 | Drive style | |
 |---|---|

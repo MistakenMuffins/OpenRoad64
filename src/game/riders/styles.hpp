@@ -70,6 +70,12 @@ struct RiderTables {
     // For a first player of each gang: which gangs the eight groups of riders are from.
     static constexpr std::size_t GROUP_COUNT = 8;
     std::array<std::array<Gang, GROUP_COUNT>, GANG_COUNT> gang_order{};
+    // [own][the other one's], see FightStyle.
+    std::array<std::array<GangRelation, GANG_COUNT>, GANG_COUNT> gang_relations = [] {
+        std::array<std::array<GangRelation, GANG_COUNT>, GANG_COUNT> unknown;
+        unknown.fill([] { std::array<GangRelation, GANG_COUNT> row; row.fill(GangRelation::UNKNOWN); return row; }());
+        return unknown;
+    }();
 };
 
 // Whose styles players have while the computer rides for them, and everybody who has none of their own.

@@ -7,6 +7,9 @@
 
 #include "game/riders/cpu_rider.hpp"
 
+// How far a is ahead of b along the track.
+float RR_racerGap(const World& world, const Rider& a, const Rider& b);
+
 // Every step: sets CpuState::wanted_offset and how hard they steer there.
 void RR_cpuPickOffset(CpuRider& self);
 // Anywhere between the road's edges.

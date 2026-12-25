@@ -686,6 +686,7 @@ GameMemory::GameMemory(Console& console, const OriginalGame& game)
                  .state = global("g_state"),
                  .state_next = global("s_state_next")},
       m_riders{.frame_count = global("g_frame_count"),
+               .attacks = global("g_cpu_attacks"),
                .stuck_checks = global("s_stuck_checks"),
                .smooth_speed = global("s_smooth_speed"),
                .smooth_accel = global("s_smooth_accel"),
@@ -935,8 +936,8 @@ ControlsFilter GameMemory::filterAt(u32 function) const {
 
 // --- The computer's riders ---
 
-// The original's list, whose order is that of our obstacles. It has room for 191: on tracks with more it leaves some out.
-// Then ours gets the same ones for this race.
+// The original's list, whose order is that of our obstacles. It chose them while it loaded, with random numbers that ours
+// don't know: ours gets the same ones. path_test compares how they are chosen.
 void GameMemory::readObstacles(RaceCopy& copy) {
     Cpu& cpu = m_console.cpu;
     const u32 first = cpu.read32(m_riders.obstacles);
@@ -953,9 +954,7 @@ void GameMemory::readObstacles(RaceCopy& copy) {
                              .radius = cpu.readFloat(address + at::Obstacle::radius.offset),
                              .dist = cpu.readFloat(address + at::Obstacle::dist.offset)});
     }
-    TrackPath path = *track->path;
-    path.obstacles = std::move(obstacles);
-    track->path = std::make_shared<const TrackPath>(std::move(path));
+    copy.world.race.obstacles = std::move(obstacles);
 }
 
 void GameMemory::exchangeCharacter(Exchange& x, World& world, ::Rider& rider, u32 racer) {
@@ -979,6 +978,27 @@ void GameMemory::exchangeCharacter(Exchange& x, World& world, ::Rider& rider, u3
     exchange_style(at::Racer::pace_style, m_riders.pace_styles, at::PaceStyle::SIZE, tables.pace_styles, rider.character.pace);
 }
 
+// In the original it points into a table of attacks, each with its move first.
+void GameMemory::exchangeNextAttack(Exchange& x, AttackMove& ours) {
+    using Way = Exchange::Way;
+    constexpr u32 SIZE = 8, COUNT = 7;
+    Cpu& cpu = m_console.cpu;
+    const u32 place = x.address() + at::CpuState::next_attack.offset;
+    const u32 attack = cpu.read32(place);
+    const AttackMove original = attack == 0 ? AttackMove::NONE : static_cast<AttackMove>(cpu.read32(attack));
+    if (x.way() == Way::READ) {
+        ours = original;
+    } else if (x.way() == Way::COMPARE && ours != original) {
+        x.report("next_attack", -1, std::to_string(static_cast<int>(original)), std::to_string(static_cast<int>(ours)));
+    } else if (x.way() == Way::WRITE) {
+        u32 found = 0;
+        for (u32 i = 0; i < COUNT && ours != AttackMove::NONE; i++) {
+            found = static_cast<AttackMove>(cpu.read32(m_riders.attacks + i * SIZE)) == ours ? m_riders.attacks + i * SIZE : found;
+        }
+        cpu.write32(place, found);
+    }
+}
+
 void GameMemory::exchangeCpu(Exchange& x, const World& world, ::Rider& rider, u32 number) {
     using namespace at::CpuState;
     using Way = Exchange::Way;
@@ -989,17 +1009,26 @@ void GameMemory::exchangeCpu(Exchange& x, const World& world, ::Rider& rider, u3
     x(cruise_offset, state.cruise_offset);
     x(easy_radius, state.easy_radius);
     x.rider(lead_player, state.lead_player);
-    x.rider(main_target, state.targets.main);
-    x.rider(near_target, state.targets.nearest);
-    const auto exchange_wish = [&](RiderId target, bool& wants) {
-        if (target) {
-            x.item<u8>(wants_hit, static_cast<int>(target.index), wants);
-        } else if (x.way() == Way::READ) {
-            wants = false;
+    x.rider(main_target, state.main_target);
+    x.rider(near_target, state.near_target);
+    x(target_time, state.target_time);
+    // The original keeps one for everybody, also where there was nothing to think about yet.
+    std::vector<CpuDecision> decisions;
+    for (u32 i = 0; i < MAX_RACERS; i++) {
+        const auto known = std::ranges::find(state.decisions, RiderId{i, 1}, &CpuDecision::other);
+        CpuDecision decision = known != state.decisions.end() ? *known : CpuDecision{.other = {i, 1}};
+        x.item<f32>(decide_time, static_cast<int>(i), decision.next_time);
+        x.item<u8>(wants_hit, static_cast<int>(i), decision.wants_hit);
+        if (decision.wants_hit || decision.next_time != 0) {
+            decisions.push_back(decision);
         }
-    };
-    exchange_wish(state.targets.main, state.targets.wants_main);
-    exchange_wish(state.targets.nearest, state.targets.wants_nearest);
+    }
+    if (x.way() == Way::READ) {
+        state.decisions = std::move(decisions);
+    }
+    exchangeNextAttack(x, state.next_attack);
+    x(attack_time, state.attack_time);
+    x(win_taunt_time, state.win_taunt_time);
     x(taunt_time, state.taunt_time);
     x(cruise_time, state.cruise_time);
     x(wanted_offset, state.wanted_offset);

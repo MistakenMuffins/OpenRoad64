@@ -117,6 +117,7 @@ struct CallCheck {
     // these texts in it may differ, and must at least once; all others must still be the same.
     std::optional<OriginalBug> without = std::nullopt;
     std::vector<std::string> may_differ = {};
+    bool is_all_fixed = false;          // ours runs with all of them off and still has to do the same
 };
 
 // Changes a number a little, or now and then to something quite different.

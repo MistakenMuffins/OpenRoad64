@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <format>
 #include <mutex>
+#include <optional>
 #include <thread>
 
 #include "assets/asset_names.hpp"
@@ -19,11 +20,24 @@ bool isSame(float a, float b) { return std::bit_cast<u32>(a) == std::bit_cast<u3
 
 class PathCheck {
 public:
-    PathCheck(const OriginalGame& game, int track, GameMode mode)
+    // `seed` is for choosing the obstacles; without it, whatever the original has then.
+    PathCheck(const OriginalGame& game, int track, GameMode mode, std::optional<u32> seed = {})
         : m_race(game, {.name = "path", .track = track, .mode = mode, .riders = 2, .police = 0}), m_cpu(m_race.console().cpu), m_mode(mode) {
         const TrackKind* const kind = game.content.tracks.find(baseId(AssetKind::TRACK, track));
         m_path = kind != nullptr ? kind->path : nullptr;
         m_random.seed = static_cast<u32>(track) + 1;
+        m_cpu.setProbe(global("RR_obstaclesBuild"), [this, seed] {
+            if (seed) {
+                m_cpu.write32(global("s_rand_seed"), *seed);
+            }
+            m_obstacle_random.seed = m_cpu.read32(global("s_rand_seed"));
+        });
+    }
+
+    // Only the choice of the obstacles, which changes from race to race.
+    void runObstacles() {
+        m_race.start();
+        compareObstacles();
     }
 
     void run() {
@@ -49,7 +63,6 @@ public:
     }
     int crossed() const { return m_crossed; }
     int leftOut() const { return m_left_out; }
-    bool hasMoreObstacles() const { return m_has_more_obstacles; }
 
     const std::string& report() const { return m_report; }
     int differences() const { return m_differences; }
@@ -277,27 +290,22 @@ private:
         }
     }
 
-    // The original makes room for the 191st by throwing out another by chance, even if it then finds that it has that one already. Those that it keeps are ours too,
-    // but some at the same distance can be the other way round.
+    // Both choose with the same random numbers.
     void compareObstacles() {
-        constexpr std::size_t ROOM = 191;
         using namespace at::Obstacle;
-        const std::vector<Obstacle>& ours = m_path->obstacles;
+        const std::vector<Obstacle> ours = chooseObstacles(*m_path, m_obstacle_random);
         std::size_t count = 0;
         for (u32 address = m_cpu.read32(global("g_obstacles")); address != 0; address = m_cpu.read32(address + next.offset), count++) {
             const auto is_this = [&](const Obstacle& obstacle) {
                 return isSame(obstacle.pos.x, m_cpu.readFloat(address)) && isSame(obstacle.pos.y, m_cpu.readFloat(address + 4)) &&
                        isSame(obstacle.radius, m_cpu.readFloat(address + radius.offset)) && isSame(obstacle.dist, m_cpu.readFloat(address + dist.offset));
             };
-            if (ours.size() >= ROOM ? std::ranges::none_of(ours, is_this) : count >= ours.size() || !is_this(ours[count])) {
+            if (count >= ours.size() || !is_this(ours[count])) {
                 differ(std::format("obstacle {}", count), std::format("at {:.9g}", m_cpu.readFloat(address + dist.offset)), "another or none");
                 return;
             }
         }
-        m_has_more_obstacles = ours.size() > count;
-        if (ours.size() < ROOM) {
-            compareInt("the number of obstacles", static_cast<int>(ours.size()), static_cast<int>(count));
-        }
+        compareInt("the number of obstacles", static_cast<int>(ours.size()), static_cast<int>(count));
     }
 
     OriginalRace m_race;
@@ -309,14 +317,89 @@ private:
     int m_differences = 0;
     int m_crossed = 0;
     int m_left_out = 0;
-    bool m_has_more_obstacles = false;
     Random m_random;
+    Random m_obstacle_random;
 };
 
 struct Job {
     int track;
     GameMode mode;
 };
+
+// Whether there are too many obstacles, so that it depends on the random numbers which ones are known.
+bool isChoice(const TrackPath& path) {
+    constexpr u32 SEEDS = 50;
+    const std::vector<Obstacle> first = chooseObstacles(path, {1});
+    for (u32 seed = 2; seed <= SEEDS; seed++) {
+        if (!std::ranges::equal(first, chooseObstacles(path, {seed}), {}, &Obstacle::dist, &Obstacle::dist)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// The tracks with more obstacles than there is room for, with many random numbers. Among them are some where the rest of the
+// way has none, which is rare.
+int compareChoices(const OriginalGame& game) {
+    constexpr unsigned THREADS = 5;
+    constexpr u32 SEEDS = 30;          // on each track
+    constexpr u32 SEARCHED = 20000;
+    constexpr int CUT_SHORT = 5;
+    struct Choice {
+        int track;
+        u32 seed;
+    };
+    std::vector<Choice> choices;
+    int tracks = 0, cut_short = 0;
+    for (int track = 0; track < static_cast<int>(game.content.tracks.size()); track++) {
+        const TrackKind* const kind = game.content.tracks.find(baseId(AssetKind::TRACK, track));
+        if (kind == nullptr || !kind->path || !isChoice(*kind->path)) {
+            continue;
+        }
+        tracks++;
+        float last = 0;
+        for (const Obstacle& obstacle : kind->path->found_obstacles) {
+            last = std::max(last, obstacle.dist);
+        }
+        for (u32 seed = 1; seed <= SEEDS; seed++) {
+            choices.push_back({track, seed * 0x9E3779B9});
+        }
+        int found = 0;
+        for (u32 seed = 1; seed <= SEARCHED && found < CUT_SHORT; seed++) {
+            if (chooseObstacles(*kind->path, {seed}).back().dist < last * 0.9f) {
+                choices.push_back({track, seed});
+                found++;
+            }
+        }
+        cut_short += found;
+    }
+    std::atomic<std::size_t> next = 0;
+    std::atomic<int> differences = 0;
+    std::mutex mutex;
+    std::vector<std::jthread> threads;
+    for (unsigned i = 0; i < THREADS; i++) {
+        threads.emplace_back([&] {
+            for (std::size_t number = next++; number < choices.size(); number = next++) {
+                PathCheck check(game, choices[number].track, GameMode::THRASH, choices[number].seed);
+                std::string error;
+                try {
+                    check.runObstacles();
+                } catch (const std::exception& stopped) {
+                    error = std::format("      stopped: {}\n", stopped.what());
+                }
+                differences += check.differences() + (error.empty() ? 0 : 1);
+                if (check.differences() > 0 || !error.empty()) {
+                    const std::scoped_lock lock(mutex);
+                    std::printf("track %d, obstacles with seed %u:\n%s%s", choices[number].track, choices[number].seed, check.report().c_str(), error.c_str());
+                }
+            }
+        });
+    }
+    threads.clear();
+    std::printf("%d tracks with more obstacles than there is room for, chosen %zu times (%d times the last part of the way has none): %d differences\n", tracks, choices.size(),
+                cut_short, differences.load());
+    return differences;
+}
 
 }  // namespace
 
@@ -340,7 +423,7 @@ int main() {
     }
     std::atomic<std::size_t> next = 0;
     std::atomic<int> differences = 0;
-    std::atomic<int> nodes = 0, segs = 0, turns = 0, signs = 0, obstacles = 0, too_many = 0, crossed = 0, left_out = 0;
+    std::atomic<int> nodes = 0, segs = 0, turns = 0, signs = 0, obstacles = 0, crossed = 0, left_out = 0;
     std::mutex mutex;
     const auto work = [&] {
         for (std::size_t i = next++; i < jobs.size(); i = next++) {
@@ -356,11 +439,10 @@ int main() {
                 segs += check.path()->segCount();
                 turns += static_cast<int>(check.path()->turns.size());
                 signs += static_cast<int>(check.path()->signs.size());
-                obstacles += static_cast<int>(check.path()->obstacles.size());
+                obstacles += static_cast<int>(check.path()->found_obstacles.size());
             }
             crossed += check.crossed();
             left_out += check.leftOut();
-            too_many += check.hasMoreObstacles() ? 1 : 0;
             const std::scoped_lock lock(mutex);
             differences += check.differences() + (error.empty() ? 0 : 1);
             if (check.differences() > 0 || !error.empty()) {
@@ -374,7 +456,9 @@ int main() {
             threads.emplace_back(work);
         }
     }
-    std::printf("%zu tracks (%d circuits) with %d nodes, %d segments, %d turns, %d signs and %d obstacles (on %d tracks more than the original has room for), %d places found (%d searches left out: before the start): %d differences\npath_test %s\n", jobs.size(), circuits, nodes.load(),
-                segs.load(), turns.load(), signs.load(), obstacles.load(), too_many.load(), crossed.load(), left_out.load(), differences.load(), differences == 0 ? "passed" : "FAILED");
+    std::printf("%zu tracks (%d circuits) with %d nodes, %d segments, %d turns, %d signs and %d obstacles found, %d places found (%d searches left out: before the start): %d differences\n", jobs.size(), circuits, nodes.load(),
+                segs.load(), turns.load(), signs.load(), obstacles.load(), crossed.load(), left_out.load(), differences.load());
+    differences += compareChoices(*game);
+    std::printf("path_test %s\n", differences == 0 ? "passed" : "FAILED");
     return differences == 0 ? 0 : 1;
 }

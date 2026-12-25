@@ -14,8 +14,10 @@
 #include "assets/track.hpp"
 #include "assets/world_map.hpp"
 #include "game/core/quat.hpp"
+#include "game/core/random.hpp"
 #include "game/physics/ground.hpp"
 #include "game/race/bezier2.hpp"
+#include "game/race/obstacle.hpp"
 
 // A point of the middle of the road (even numbers), or the control point between two of them (odd ones). The
 // small numbers are packed as in RoadNode; left and right are those of somebody who rides along the path.
@@ -63,13 +65,6 @@ struct TrackSign {
     Quat rotation;
 };
 
-// Something that stands on the road or its edge, for the computer's riders to ride round.
-struct Obstacle {
-    Vec2f pos;
-    float radius = 0;
-    float dist = 0;  // along the path
-};
-
 struct TrackPath {
     static constexpr int NO_SEG = -1;
 
@@ -86,7 +81,7 @@ struct TrackPath {
     TrackPlace start_place;
     std::vector<Turn> turns;
     std::vector<TrackSign> signs;
-    std::vector<Obstacle> obstacles;  // by distance
+    std::vector<Obstacle> found_obstacles;  // as they are met on the way, some twice; for chooseObstacles
 
     int nodeCount() const { return static_cast<int>(nodes.size()); }
     int lastCurve() const { return nodeCount() - 3; }
@@ -96,6 +91,10 @@ struct TrackPath {
         return {nodes[i].pos, nodes[i + 2].pos, nodes[i + 1].pos};
     }
 };
+
+// The obstacles that the computer's riders know in this race, by distance. There is room for 191: for each one more a
+// random one is forgotten.
+std::vector<Obstacle> chooseObstacles(const TrackPath& path, Random random);
 
 // Nothing if the track's roads don't lead from its start to its finish. Needs ConsoleFloats, as the physics.
 std::shared_ptr<const TrackPath> buildTrackPath(const Track& track, const Ground& ground);

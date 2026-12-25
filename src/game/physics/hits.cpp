@@ -74,7 +74,7 @@ void RR_racerRamRider(Ride& ride, Rider& attacker, Rider& victim, float impulse)
     const bool is_chain = to_blame.racer && to_blame.racer != attacker_id;
     setLastHitter(victim, attacker_id);
     if (body.health == 0) {
-        RR_grudgeKnockout(attacker, victim);
+        RR_grudgeKnockout(ride, attacker, victim);
         // ORIGINAL BUG: in a chain the points go to the attacker, although the one who began it is to blame.
         Rider* const starter = is_chain && !ride.has(OriginalBug::CHAIN_POINT_TO_LAST) ? ride.world.riders.find(to_blame.racer) : nullptr;
         RR_scoreKnockout(ride, starter != nullptr ? *starter : attacker, victim);
@@ -144,14 +144,14 @@ void RR_attackHitRacer(Ride& ride, Rider& attacker, Rider& victim, float damage)
     const RiderId attacker_id = attacker.machine.racer;
     if (body.health == 0) {
         RR_scoreKnockout(ride, attacker, victim);
-        RR_grudgeKnockout(attacker, victim);
+        RR_grudgeKnockout(ride, attacker, victim);
         if (attacker.gang == Gang::COPS) {
             bustRider(ride, victim, attacker);
         }
         setBlame(victim, attacker_id, 0);
         ride.send(blowEvent(RideEventKind::KNOCKED_OUT, attacker, victim, body.body.pos, damage));
     } else {
-        RR_grudgeHit(attacker, victim);
+        RR_grudgeHit(ride, attacker, victim);
         setBlameTime(victim);
         setBlame(victim, {}, 0);
     }

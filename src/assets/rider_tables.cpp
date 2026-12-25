@@ -11,6 +11,7 @@ namespace {
 // ride_tuning.cpp.
 constexpr std::int64_t DATA_ADDRESS = 0x7FFFF400;
 constexpr std::int64_t GANG_ORDER = 0x800A222C - DATA_ADDRESS;    // g_gang_order
+constexpr std::int64_t GANG_RELATION = 0x800A234C - DATA_ADDRESS;  // g_gang_relation
 constexpr std::int64_t FIGHT_STYLES = 0x800A24F0 - DATA_ADDRESS;  // g_fight_styles
 constexpr std::int64_t FIGHT_STYLE_SIZE = 0xBC;
 constexpr int FIGHT_STYLE_COUNT = 21;
@@ -62,16 +63,52 @@ DriveStyle driveStyle(RomReader& reader) {
 
 FightStyle fightStyle(RomReader& reader) {
     FightStyle style;
-    reader.skip(6 * sizeof(float));  // from here on, what isn't kept comes with the attacks
+    style.target_time = reader.f32();
+    style.decide_delay_min = reader.f32();
+    style.decide_delay_max = reader.f32();
+    style.attack_delay_min = reader.f32();
+    style.attack_delay_max = reader.f32();
+    style.main_chance = reader.f32();
     style.main_range = reader.f32();
     style.main_side = reader.f32();
-    reader.skip(sizeof(float));
+    style.near_chance = reader.f32();
     style.near_range = reader.f32();
     style.near_side = reader.f32();
     style.close_range = reader.f32();
     style.close_in = reader.f32();
-    reader.skip(30 * sizeof(float));
+    style.behind_chance = reader.f32();
+    style.usual_chance = reader.f32();
+    style.own_gang_chance = reader.f32();
+    style.rival_gang_chance = reader.f32();
+    style.second_gang_chance = reader.f32();
+    style.second_rival_chance = reader.f32();
+    style.solo_chance = reader.f32();
+    style.solo_rival_chance = reader.f32();
+    style.police_chance = reader.f32();
+    style.no_gang_chance = reader.f32();
+    style.player_chance = reader.f32();
+    style.computer_chance = reader.f32();
+    style.react_delay = reader.f32();
+    style.bumped_grudge = reader.f32();
+    style.attacked_grudge = reader.f32();
+    style.hit_grudge = reader.f32();
+    style.knocked_out_grudge = reader.f32();
+    style.ever_bumped_grudge = reader.f32();
+    style.ever_attacked_grudge = reader.f32();
+    style.ever_hit_grudge = reader.f32();
+    style.knockouts_grudge = reader.f32();
+    style.gang_attacked_grudge = reader.f32();
+    style.gang_hit_grudge = reader.f32();
+    style.gang_knocked_out_grudge = reader.f32();
+    style.gang_ever_attacked_grudge = reader.f32();
+    style.gang_ever_hit_grudge = reader.f32();
+    style.gang_knockouts_grudge = reader.f32();
+    style.special_progress = reader.f32();
+    style.special_chance = reader.f32();
+    style.win_taunt_chance = reader.f32();
     style.taunt_delay = reader.f32();
+    style.taunt_chance = reader.f32();
+    style.taunt_gap = reader.f32();
     return style;
 }
 
@@ -185,6 +222,14 @@ RiderTables convertRiderTables(RomBytes rom) {
             // The row of UNKNOWN names no gang at all, and nothing reads it.
             const int number = order.s32();
             entry = i == 0 ? Gang::UNKNOWN : gang(number);
+        }
+    }
+    RomReader relation(rom, GANG_RELATION);
+    for (auto& row : tables.gang_relations) {
+        for (GangRelation& entry : row) {
+            const int number = relation.s32();
+            check(number >= 0 && number < GANG_RELATION_COUNT, "gangs that are nothing to each other");
+            entry = static_cast<GangRelation>(number);
         }
     }
     return tables;

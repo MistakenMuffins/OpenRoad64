@@ -38,6 +38,7 @@ public:
     }
     constexpr std::uint8_t bits() const { return m_bits; }
     constexpr RideButtons operator&(RideButtons other) const { return fromBits(m_bits & other.m_bits); }  // in both
+    constexpr RideButtons operator|(RideButtons other) const { return fromBits(m_bits | other.m_bits); }  // in either
     constexpr RideButtons operator^(RideButtons other) const { return fromBits(m_bits ^ other.m_bits); }  // in one of them
     constexpr bool operator==(const RideButtons&) const = default;
 

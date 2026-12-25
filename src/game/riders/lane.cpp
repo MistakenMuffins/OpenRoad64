@@ -3,16 +3,18 @@
 #include <cmath>
 
 #include "game/core/numbers.hpp"
+#include "game/riders/cpu_attack.hpp"
 
 namespace {
 
 const PathNode& nodeOf(const CpuRider& self) { return self.ride.path.nodes[static_cast<std::size_t>(self.rider.path.node)]; }
 
-// How far a is ahead of b, and how far b is to the right of a.
-float RR_racerGap(const World& world, const Rider& a, const Rider& b) { return trackPosOf(world, a).dist - trackPosOf(world, b).dist; }
+// How far b is to the right of a.
 float RR_racerSideGap(const Rider& a, const Rider& b) { return b.path.road_offset - a.path.road_offset; }
 
 }  // namespace
+
+float RR_racerGap(const World& world, const Rider& a, const Rider& b) { return trackPosOf(world, a).dist - trackPosOf(world, b).dist; }
 
 float RR_cpuRandOffset(CpuRider& self) {
     const PathNode& node = nodeOf(self);
@@ -78,14 +80,14 @@ float offsetForTargets(const CpuRider& self) {
     constexpr float BIKE_LENGTH = 1.8f;
     const CpuState& cpu = self.cpu;
     const FightStyle& fight = self.fight;
-    const Rider* const main = self.find(cpu.targets.main);
-    const Rider* const near = self.find(cpu.targets.nearest);
+    const Rider* const main = self.find(cpu.main_target);
+    const Rider* const near = self.find(cpu.near_target);
     const auto dist_to = [&](const Rider* target) { return target != nullptr ? std::fabs(RR_racerGap(self.ride.world, self.rider, *target)) : NOBODY; };
     const auto is_player = [](const Rider* target) { return target->control == RiderControl::PLAYER; };
     const float main_dist = dist_to(main);
     const float near_dist = dist_to(near);
-    const bool wants_main = main != nullptr && cpu.targets.wants_main;
-    const bool wants_nearest = near != nullptr && cpu.targets.wants_nearest;
+    const bool wants_main = main != nullptr && wantsToHit(cpu, cpu.main_target);
+    const bool wants_nearest = near != nullptr && wantsToHit(cpu, cpu.near_target);
     bool goes_to_main = false;
     bool goes_to_near = false;
     if (wants_main && wants_nearest) {
@@ -96,12 +98,7 @@ float offsetForTargets(const CpuRider& self) {
         } else {
             goes_to_main = main_dist < near_dist;
             goes_to_near = !goes_to_main;
-            if (!self.ride.has(OriginalBug::COMPUTER_SHUNS_FAR_TARGETS)) {
-                goes_to_main = goes_to_main && main_dist < fight.main_range;
-                goes_to_near = goes_to_near && near_dist < fight.near_range;
-            }
-            // ORIGINAL BUG: nobody asks how far away that one is. Beyond the range the share below is above 1, and they
-            // ride away from the target instead of up to them.
+            // However far away that one is. Beyond the range the share below is above 1, and they ride away from the target.
         }
     } else if (wants_main) {
         goes_to_main = main_dist < fight.main_range;
@@ -195,9 +192,9 @@ float RR_cpuPickGap(CpuRider& self, float offset, float wanted, const GapList& g
     CpuState& cpu = self.cpu;
     const DriveStyle& drive = self.drive;
     const auto gap_at = [](const GapList& list, const NearestGap& nearest) { return list.gaps[static_cast<std::size_t>(nearest.number)]; };
-    // ORIGINAL BUG: about the road's left edge instead of the middle, so that nearly everybody counts as on the right.
-    const float middle = self.ride.has(OriginalBug::COMPUTER_MISTAKES_LEFT_GAPS) ? (cpu.right_edge - cpu.left_edge) * -0.5f : 0.0f;
-    const NearestGap clear = nearestGap(clear_gaps, offset, middle < offset);
+    // Among the clear gaps nearly everybody counts as on the right: from about the road's left edge on.
+    const float left_edge = (cpu.right_edge - cpu.left_edge) * -0.5f;
+    const NearestGap clear = nearestGap(clear_gaps, offset, left_edge < offset);
     if (clear.dist == 0) {
         const Vec2f gap = gap_at(clear_gaps, clear);
         if (RR_outsideRange(offset, gap.x, gap.y) == 0) {
@@ -286,14 +283,10 @@ public:
         constexpr float NOW = 0.25f;
         constexpr float FULL_WIDTH = 0.75f;
         constexpr float KEEP_CLEAR = 1.2f;
-        const std::vector<Obstacle>& obstacles = m_path.obstacles;
+        const std::vector<Obstacle>& obstacles = m_self.ride.world.race.obstacles;
         std::uint32_t& next = m_self.cpu.next_obstacle;
-        float own_dist = m_self.dist();
-        // ORIGINAL BUG: the obstacles are only counted along the first round. In the others nobody avoids them.
-        if (!m_self.ride.has(OriginalBug::COMPUTER_FORGETS_OBSTACLES)) {
-            own_dist -= static_cast<float>(m_self.rider.info.lap) * m_path.lap_length;
-            next = 0;
-        }
+        // The things' distances are those of the first round. In later ones the riders have passed them all and avoid none.
+        const float own_dist = m_self.dist();
         const auto is_passed = [&](const Obstacle& obstacle) { return !(own_dist < obstacle.dist + obstacle.radius + PASSED); };
         std::size_t i = next;
         while (i < obstacles.size() && is_passed(obstacles[i])) {
