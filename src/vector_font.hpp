@@ -12,6 +12,7 @@ struct TextStyle {
     float thickness;        // of the lines
     float slant = 0.0f;     // 0 = upright, 0.2 = leaning forward
     SDL_FColor color = {1.0f, 1.0f, 1.0f, 1.0f};
+    bool has_outline = true;  // a menu draws a dark one, which a plain background doesn't need
 };
 
 // Whether our lettering has every letter of it.

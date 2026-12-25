@@ -36,28 +36,56 @@ struct PadInput {
     bool operator==(const PadInput&) const = default;
 };
 
-// Two players can share a keyboard, each with keys of his own. Alone, a player can use both.
-constexpr int KEY_SET_COUNT = 2;
-using KeySet = std::array<SDL_Scancode, N64_INPUT_COUNT>;
+constexpr int MAX_SCREEN_PLAYERS = 4;  // at one PC: as many as a split screen has parts
 
-// Which keys and which gamepad input stand for each N64 input. Starts as the defaults.
+constexpr SDL_JoystickID KEYS_AND_MOUSE = 0;  // the device in use, if it is no gamepad: none has that number
+
+enum Rumble : int { RUMBLE_OFF, RUMBLE_LIGHT, RUMBLE_MEDIUM, RUMBLE_FULL };
+constexpr Uint32 RUMBLE_MS = 250;
+Uint16 rumbleStrength(int rumble);  // for SDL
+
+using KeySet = std::array<SDL_Scancode, N64_INPUT_COUNT>;  // SDL_SCANCODE_UNKNOWN where there is no key
+
+// Which keys and which gamepad input stand for each N64 input, and how strongly his gamepad shakes.
+struct PlayerControls {
+    KeySet keys = {};
+    std::array<PadInput, N64_INPUT_COUNT> pad;
+    int rumble = RUMBLE_FULL;
+
+    bool operator==(const PlayerControls&) const = default;
+};
+
+// Of everybody at this PC. Starts as the defaults: the first player has keys on the left of the keyboard and the second on
+// the right, the others none. No key is there twice.
 struct Controls {
-    std::array<KeySet, KEY_SET_COUNT> keys;  // on the left and on the right of the keyboard
-    std::array<PadInput, N64_INPUT_COUNT> pad;  // of every gamepad
+    std::array<PlayerControls, MAX_SCREEN_PLAYERS> players;
 
     Controls();
     bool operator==(const Controls&) const = default;
 };
 
-// If something else already uses it, the two trade places, so nothing is left without one.
-void bindKey(Controls& controls, int key_set, int input, SDL_Scancode key);
-void bindPad(Controls& controls, int input, PadInput pad);
+bool hasKeys(const PlayerControls& controls);  // at least one
 
-// For the settings file: "key1_a=X", "key2_a=Right Ctrl", "pad_a=a". readControl() ignores what it doesn't know.
+// If something else already uses it, the two trade places, so nothing is left without one.
+struct KeyTrade {
+    int player = -1;          // another one who had the key
+    bool is_refused = false;  // he keeps it, because there was none to give him for it
+};
+KeyTrade bindKey(Controls& controls, int player, int input, SDL_Scancode key);
+void bindPad(PlayerControls& controls, int input, PadInput pad);
+
+// This player's defaults, but not the keys that another one uses by now. False if there were some. With `takes_back` he gets
+// those back for which the other one gets his own back.
+bool resetControls(Controls& controls, int player, bool takes_back);
+
+// For the settings file: "key1_a=X" and "pad1_a=a" of the first player, "rumble1=3". They ignore what they don't know.
 std::string writeControls(const Controls& controls);
 void readControl(Controls& controls, const std::string& name, const std::string& value);
+// From before each player had his own: "pad_a=a" and "rumble=1" were for all.
+void readOldControl(Controls& controls, const std::string& name, const std::string& value);
 
 // For the screen, in the chosen language.
 std::string inputLabel(int input);  // with what it does in a race
 std::string keyLabel(SDL_Scancode key);
 std::string padLabel(PadInput pad);
+std::string shoulderLabel(bool right);  // short, as it is printed on the gamepad

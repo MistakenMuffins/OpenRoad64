@@ -44,8 +44,8 @@ public:
 
     LauncherResult result() const { return m_result; }
     const Settings& settings() const { return m_settings; }
-    // With START_GAME: what to ride. A race may change the settings.
-    const RaceChoices& raceChoices() const { return m_race_page.choices(); }
+    // With START_GAME: what to ride. A race may change the settings, and who rides in the next one.
+    RaceChoices& raceChoices() { return m_race_choices; }
     Settings& settings() { return m_settings; }
     GameUi& ui() { return m_ui; }
 
@@ -94,6 +94,7 @@ private:
     std::string m_art_folder;
     std::string m_settings_path;
     Settings m_settings;
+    RaceChoices m_race_choices;
     SettingsMenu m_settings_menu;
     GameUi m_ui;
     RacePage m_race_page;

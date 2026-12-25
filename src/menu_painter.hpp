@@ -8,12 +8,19 @@
 #include "mods/draw_list.hpp"
 #include "vector_font.hpp"
 
+enum class ButtonLook { PLAIN, POINTED, CHOSEN, WAITING };
+
+struct Hint {
+    std::vector<std::string> keys;  // or buttons: any of them does it
+    std::string text;
+};
+
 class MenuPainter {
 public:
     virtual ~MenuPainter() = default;
 
     virtual void box(const SDL_FRect& rect, SDL_FColor color) = 0;
-    // Text with a dark outline, so it reads over any background.
+    // Text with a dark outline, so it reads over any background, unless the style has none.
     virtual void text(const std::string& text, float x, float y, const TextStyle& style) = 0;
 
     // Until clipToAll() only what is in there is drawn.
@@ -34,7 +41,18 @@ public:
     float lines(const std::string& text, float x, float y, float width, float line_height, const TextStyle& style);
     // Behind the selected row.
     void highlight(const SDL_FRect& rect);
+    // A plate whose right edge is slanted: its top reaches `slant` further than its bottom.
+    void sign(const SDL_FRect& rect, float slant, SDL_FColor color);
+    // Inside the place: smaller if it has to be, then in two lines, and cut off only after that.
+    void textInside(const std::string& text, const SDL_FRect& place, const TextStyle& style, bool is_centered);
+    // A flat button with its text in the middle.
+    void choiceButton(const std::string& label, const SDL_FRect& rect, ButtonLook look);
+    // What the keys or buttons do now, one after the other from the left.
+    void hintLine(const std::vector<Hint>& hints, const SDL_FRect& rect);
 };
+
+// Where the buttons of all choices go, side by side, up to the right end of `row`.
+std::vector<SDL_FRect> choiceRects(const std::vector<std::string>& choices, const SDL_FRect& row);
 
 TextStyle sharpStyle(const TextLook& look);  // DrawFont::SHARP for a script
 
@@ -49,6 +67,8 @@ public:
 
 // Cuts a long text into lines, between words.
 std::vector<std::string> linesOf(const std::string& text, const TextStyle& style, float width);
+// Smaller letters for a text that is too long, but not so small that nobody can read them.
+TextStyle styleThatFits(const std::string& text, float width, TextStyle style);
 // Cuts off the end of a text that is too long, such as a sound device's name.
 std::string fitText(std::string text, float width, const TextStyle& style);
 

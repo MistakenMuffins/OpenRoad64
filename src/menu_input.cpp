@@ -93,7 +93,29 @@ void MenuInput::ignorePush(SDL_GamepadAxis axis) {
     }
 }
 
+void MenuInput::noticeDevice(const SDL_Event& event) {
+    switch (event.type) {
+    case SDL_EVENT_KEY_DOWN:
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+    case SDL_EVENT_MOUSE_MOTION:
+    case SDL_EVENT_MOUSE_WHEEL:
+        m_device = KEYS_AND_MOUSE;
+        break;
+    case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+        m_device = event.gbutton.which;
+        break;
+    case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+        if (std::abs(static_cast<int>(event.gaxis.value)) > STICK_PUSHED) {
+            m_device = event.gaxis.which;
+        }
+        break;
+    default:
+        break;
+    }
+}
+
 MenuPress MenuInput::read(const SDL_Event& event) {
+    noticeDevice(event);
     MenuPress press;
     switch (event.type) {
     case SDL_EVENT_KEY_DOWN:

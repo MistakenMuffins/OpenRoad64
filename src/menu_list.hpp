@@ -18,7 +18,7 @@ enum class RowKind {
     CHOICE,    // on and off, or one of several
     VOLUME,
     SLIDER,    // `part` of the way, set with the mouse by `slide`
-    CONTROL,   // an N64 input with its keys and gamepad button
+    CONTROL,   // an N64 input: its key is the value, its gamepad button is at the `right`
     ACTION,
     TEXT,      // to type; the page itself reads the keys. `change` pastes
     UNUSABLE,  // shown, but can't be changed; the help says why
@@ -29,13 +29,16 @@ struct MenuRow {
     std::string label;
     std::string value;
     std::string help;
-    std::function<void(int direction)> change;  // direction: -1 back, 1 on
+    std::function<void(int direction)> change;  // direction: so many choices on, or back if less than 0
     std::string note = {};                      // at the right end, small
     std::string key = {};                       // its name, the same in every language; only scripts' rows have one
     std::string right = {};                     // at the right end, as large as the rest
     std::optional<SDL_FColor> color = {};
     float part = 0;                             // of a SLIDER, 0 to 1
     std::function<void(float part)> slide = {};
+    std::vector<std::string> choices = {};      // all of a CHOICE, if one can choose among them directly
+    int chosen = 0;                             // of them
+    int input = 0;                              // of a CONTROL: its N64Input
 };
 
 inline bool canBeSelected(const MenuRow& row) { return row.kind != RowKind::HEADING && row.kind != RowKind::INFO && row.kind != RowKind::SPACE; }

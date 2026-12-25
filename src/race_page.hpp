@@ -20,14 +20,14 @@
 class RacePage {
 public:
     // Before `ui` loads its scripts. Has the settings, because it remembers names and addresses there.
-    RacePage(MenuPlace& place, GameUi& ui, Settings& settings, std::string settings_path);
+    // The choices are also the settings menu's, which shows and changes the players and their devices, too.
+    RacePage(MenuPlace& place, GameUi& ui, Settings& settings, std::string settings_path, RaceChoices& choices);
 
     // Reads the tracks and bikes from the ROM the first time. False if that can't be done.
     bool open(const std::string& rom_path);
     void close();
     bool isOpen() const { return m_menu.isOpen(); }
     bool takeStart() { return std::exchange(m_wants_start, false); }  // the player wants to ride now
-    const RaceChoices& choices() const { return m_choices; }
 
     // Every picture: hears what the others in an online game say.
     void update(Uint64 now_ns);
@@ -78,7 +78,7 @@ private:
     std::string m_rom_path;         // of the lists
     std::vector<TrackChoice> m_tracks;
     std::vector<BikeChoice> m_bikes;
-    RaceChoices m_choices;
+    RaceChoices& m_choices;
     std::size_t m_track = 0;
     ScriptMenu m_menu;
     bool m_wants_start = false;

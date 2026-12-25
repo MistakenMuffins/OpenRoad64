@@ -34,7 +34,6 @@ constexpr SwitchSetting SWITCHES[] = {
     {"vsync", &Settings::vsync},
     {"show_frame_rate", &Settings::show_frame_rate},
     {"smooth_distance", &Settings::smooth_distance},
-    {"rumble", &Settings::rumble},
     {"background_sound", &Settings::background_sound},
     {"host_for_network", &Settings::host_for_network},
 };
@@ -159,6 +158,9 @@ bool replaceFile(const std::string& file_path, const std::string& text) {
 Settings loadSettings(const std::string& file_path) {
     Settings settings;
     const Lines lines = readLines(file_path);
+    for (const auto& [name, value] : lines) {
+        readOldControl(settings.controls, name, value);
+    }
     for (const auto& [name, value] : lines) {
         readSetting(settings, name, value);
     }

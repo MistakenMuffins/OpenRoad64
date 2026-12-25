@@ -31,8 +31,9 @@
 class RaceScreen {
 public:
     // The first player rides in `window`, in which nothing else may draw meanwhile. If each has a window, the others get new
-    // ones on the same screen. Without `window` all are new. All of these have to stay.
-    RaceScreen(Drawing& drawing, RaceDriver& driver, GameUi& ui, Settings& settings, std::string settings_path, const RaceChoices& choices, SDL_Window* window);
+    // ones on the same screen. Without `window` all are new. All of these have to stay. What the players change in `choices`
+    // counts for the next race, but their devices also for this one.
+    RaceScreen(Drawing& drawing, RaceDriver& driver, GameUi& ui, Settings& settings, std::string settings_path, RaceChoices& choices, SDL_Window* window);
     ~RaceScreen();
     RaceScreen(const RaceScreen&) = delete;
     RaceScreen& operator=(const RaceScreen&) = delete;
@@ -75,6 +76,7 @@ private:
     void openResults();
     void handleMenuEvent(RaceMenu& menu, const SDL_Event& event);
     void applySettings();
+    void applyControls();
     void openMenuIfItStops(int player);
     void moveCamera(void (*move)(RaceCamera& camera, int direction), int direction);
     RaceWindow* windowOf(const SDL_Event& event);
@@ -87,7 +89,9 @@ private:
     GameUi& m_ui;
     Settings& m_settings;
     const std::string m_settings_path;
-    const RaceChoices m_choices;
+    RaceChoices& m_next_choices;
+    RaceChoices m_choices;  // of this race
+    Controls m_controls;    // of those who ride in it
     LetterPictures m_letters;
     RacePictures m_pictures;
     std::vector<std::unique_ptr<RaceWindow>> m_windows;
@@ -131,4 +135,4 @@ enum class RaceEnd {
 };
 
 // Shows it until the player leaves.
-RaceEnd runRace(Drawing& drawing, RaceDriver& driver, GameUi& ui, Settings& settings, const std::string& settings_path, const RaceChoices& choices, SDL_Window* window);
+RaceEnd runRace(Drawing& drawing, RaceDriver& driver, GameUi& ui, Settings& settings, const std::string& settings_path, RaceChoices& choices, SDL_Window* window);

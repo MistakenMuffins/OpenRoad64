@@ -12,59 +12,79 @@
 namespace {
 
 constexpr int ON_TABS = -1;
-// The first two are the numbers of the key sets.
-enum Column : int { COLUMN_KEYS_LEFT, COLUMN_KEYS_RIGHT, COLUMN_GAMEPAD, COLUMN_COUNT };
+enum Column : int { COLUMN_KEY, COLUMN_GAMEPAD, COLUMN_COUNT };
 
 constexpr const char* TAB_KEYS[TAB_COUNT] = {"settings.tabs.gameplay", "settings.tabs.graphics", "settings.tabs.controls",
                                              "settings.tabs.bugs",     "settings.tabs.audio",    "settings.tabs.mods",
                                              "settings.tabs.about"};
-constexpr const char* COLUMN_KEYS[COLUMN_COUNT] = {"settings.controls.keys_left", "settings.controls.keys_right",
-                                                   "settings.controls.gamepad"};
+constexpr const char* COLUMN_KEYS[COLUMN_COUNT] = {"settings.controls.keys", "settings.controls.gamepad"};
 constexpr const char* BUG_GROUP_KEYS[BUG_GROUP_COUNT] = {"settings.bugs.tires", "settings.bugs.crashes", "settings.bugs.walls",
                                                          "settings.bugs.race",  "settings.bugs.camera",  "settings.bugs.looks"};
 
-// The panel fits a 4:3 screen, and is centred on wider ones. All x below are from its left side.
-constexpr float PANEL_WIDTH = 1248.0f;
-constexpr float TABS_TOP = 44.0f;
-constexpr float TABS_HEIGHT = 74.0f;
-constexpr float TABS_WIDTH = 1176.0f;  // of all together; the rest is for the cross
-constexpr float TAB_GAP_MIN = 28.0f;   // between two names
-constexpr TextStyle TAB_TEXT = {23.0f, 4.0f};
-constexpr float TEXT_INSET = 34.0f;
-constexpr float VALUE_LEFT = 640.0f;
-constexpr float HELP_BOTTOM = 1024.0f;  // the last line ends here, others are above it
-constexpr float HELP_LINE_HEIGHT = 32.0f;
-constexpr TextStyle HELP_TEXT = {19.0f, 2.8f};
+struct InputGroup {
+    const char* heading_key;
+    std::vector<N64Input> inputs;
+};
+const InputGroup INPUT_GROUPS[] = {
+    {"settings.controls.riding", {N64_Z, N64_R, N64_B, N64_STICK_LEFT, N64_STICK_RIGHT, N64_STICK_UP, N64_STICK_DOWN, N64_A}},
+    {"settings.controls.fighting", {N64_C_RIGHT, N64_C_DOWN, N64_C_LEFT, N64_C_UP, N64_L}},
+    {"settings.controls.other", {N64_START, N64_DPAD_UP, N64_DPAD_DOWN, N64_DPAD_LEFT, N64_DPAD_RIGHT}},
+};
 
-constexpr float ROWS_TOP = 156.0f;
-constexpr float ROW_HEIGHT = 70.0f;
-constexpr TextStyle ROW_TEXT = {27.0f, 4.4f};
+// The panel fits a 4:3 screen, and is wider and centred on wider ones.
+constexpr float PANEL_MARGIN = 40.0f;
+constexpr float PANEL_LEAST_WIDTH = 1360.0f;
+constexpr float PANEL_MOST_WIDTH = 1720.0f;
+constexpr float RAIL_PART = 0.17f;   // of its width: the sections
+constexpr float ASIDE_PART = 0.23f;  // and the help
+constexpr float HINTS_HEIGHT = 56.0f;
+constexpr float INSET = 24.0f;  // of texts from the edge of their part
 
-// Controls has far more rows, so they are smaller, and columns with names above them.
-constexpr float CONTROL_ROWS_TOP = 186.0f;
-constexpr float CONTROL_ROW_HEIGHT = 38.0f;
-constexpr TextStyle CONTROL_TEXT = {19.0f, 3.1f};
-constexpr float COLUMN_NAMES_TOP = 150.0f;
-constexpr float COLUMN_LEFT[COLUMN_COUNT] = {366.0f, 634.0f, 902.0f};
-constexpr float COLUMN_WIDTH[COLUMN_COUNT] = {268.0f, 268.0f, PANEL_WIDTH - 902.0f};
-constexpr float CONTROL_INSET = 20.0f;
+constexpr float CONTENT_TOP = PANEL_MARGIN + 24.0f;
+constexpr float CONTENT_BOTTOM = SCREEN_HEIGHT - PANEL_MARGIN - HINTS_HEIGHT - 16.0f;
+constexpr float CLOSE_SIZE = 60.0f;
 
-// Bugs has so many rows that they scroll.
-constexpr float BUG_ROW_HEIGHT = 48.0f;
-constexpr int BUG_ROWS_SHOWN = 16;
-constexpr TextStyle BUG_TEXT = {21.0f, 3.4f};
-constexpr float SCROLL_BAR_WIDTH = 14.0f;
+constexpr float TAB_HEIGHT = 66.0f;
+constexpr float TAB_SLANT = 20.0f;
+constexpr TextStyle TAB_TEXT = {23.0f, 3.8f, 0.0f, DIM, false};
+
+constexpr float ROW_HEIGHT = 52.0f;
+constexpr float ROW_MARGIN = 20.0f;  // beside the rows; the scroll bar is in there
+constexpr float CHOICE_MARGIN = 10.0f;
+constexpr float CHOICE_GAP = 24.0f;  // at least that far from the row's name
+constexpr float SCROLL_BAR_WIDTH = 10.0f;
+constexpr TextStyle ROW_TEXT = {21.0f, 3.5f, 0.0f, DIM, false};
+constexpr TextStyle HEADING_TEXT = {17.0f, 2.8f, 0.0f, ORANGE, false};
+constexpr TextStyle NOTE_TEXT = {14.0f, 2.3f, 0.0f, ORANGE, false};
+constexpr float NOTE_WIDTH = 100.0f;
+
+// "< value >", where the choices don't fit beside each other.
+constexpr float ARROWS_MOST_WIDTH = 400.0f;
+constexpr float ARROW_SIZE = 44.0f;
+
+constexpr float VOLUME_STEP = 38.0f;
+constexpr float VOLUME_WIDTH = (VOLUME_MAX + 1) * VOLUME_STEP;  // left of the first bar it is silent
+
+// Help.
+constexpr float ASIDE_TOP = PANEL_MARGIN + CLOSE_SIZE + 16.0f;
+constexpr float HELP_LINE_HEIGHT = 30.0f;
+constexpr TextStyle NAME_TEXT = {22.0f, 3.7f, 0.0f, ORANGE, false};
+constexpr TextStyle HELP_TEXT = {19.0f, 2.8f, 0.0f, DIM, false};
+constexpr TextStyle MESSAGE_TEXT = {19.0f, 2.8f, 0.0f, CREAM, false};
+
+// The Controls: a name with help below it, and a button at the right.
+constexpr float CONTROLS_TOP_HEIGHT = 156.0f;
+constexpr float CONTROLS_BUTTON_TOP = PANEL_MARGIN + CLOSE_SIZE + 16.0f;
+constexpr float CONTROLS_BUTTON_HEIGHT = 56.0f;
+constexpr float CONTROL_COLUMN_PART = 0.29f;  // of the row's width
+constexpr TextStyle TITLE_TEXT = {32.0f, 5.4f, 0.0f, CREAM, false};
 
 // About has text instead of rows.
-constexpr float ABOUT_TOP = 196.0f;
-constexpr float ABOUT_LINE_HEIGHT = 44.0f;
-constexpr float ABOUT_GAP = 36.0f;
-constexpr TextStyle ABOUT_NAME = {60.0f, 12.0f, 0.16f, CREAM};
-constexpr TextStyle ABOUT_VERSION = {27.0f, 4.4f, 0.0f, RED};
-constexpr TextStyle ABOUT_TEXT = {25.0f, 3.8f, 0.0f, CREAM};
-
-constexpr float VOLUME_LEFT = VALUE_LEFT + MENU_ARROW_WIDTH;
-constexpr float VOLUME_STEP = 40.0f;
+constexpr float ABOUT_LINE_HEIGHT = 40.0f;
+constexpr float ABOUT_GAP = 32.0f;
+constexpr TextStyle ABOUT_NAME = {52.0f, 10.0f, 0.16f, CREAM, false};
+constexpr TextStyle ABOUT_VERSION = {24.0f, 3.9f, 0.0f, ORANGE, false};
+constexpr TextStyle ABOUT_TEXT = {22.0f, 3.4f, 0.0f, CREAM, false};
 
 const std::vector<SDL_Point> WINDOW_SIZES = {{1024, 768},  {1280, 720},  {1280, 960},  {1600, 900},
                                              {1920, 1080}, {2560, 1080}, {2560, 1440}, {3440, 1440}, {3840, 2160}};
@@ -91,10 +111,23 @@ std::vector<std::string> speakerNames() {
     return names;
 }
 
+bool isIn(const SDL_FRect& rect, SDL_FPoint point) { return SDL_PointInRectFloat(&point, &rect); }
+
+// The first one that can be selected, or ON_TABS.
+int firstRow(const std::vector<MenuRow>& rows) {
+    const auto found = std::ranges::find_if(rows, canBeSelected);
+    return found == rows.end() ? ON_TABS : static_cast<int>(found - rows.begin());
+}
+
 }  // namespace
 
-SettingsMenu::SettingsMenu(MenuPlace& place, Settings& settings, std::string settings_path)
-    : m_place(place), m_window(place.window()), m_settings(settings), m_settings_path(std::move(settings_path)) {}
+SettingsMenu::SettingsMenu(MenuPlace& place, Settings& settings, std::string settings_path, RaceChoices& choices)
+    : m_place(place),
+      m_window(place.window()),
+      m_settings(settings),
+      m_settings_path(std::move(settings_path)),
+      m_choices(choices),
+      m_boxes(choices, settings.controls) {}
 
 void SettingsMenu::applyAll() {
     applyBackgroundInput();
@@ -105,9 +138,11 @@ void SettingsMenu::applyAll() {
     }
 }
 
-void SettingsMenu::open() {
+void SettingsMenu::open(SDL_JoystickID device, bool is_in_race) {
     SDL_InitSubSystem(SDL_INIT_AUDIO);  // to list the speakers; without it there is just the default
     m_open = true;
+    m_is_in_race = is_in_race;
+    m_input.useDevice(device);
     openTab(TAB_GAMEPLAY);
 }
 
@@ -116,7 +151,7 @@ void SettingsMenu::close() {
         SDL_QuitSubSystem(SDL_INIT_AUDIO);
     }
     m_open = false;
-    m_listening = false;
+    m_listening = Listening::NOTHING;
     m_dragging_volume = false;
     m_dragging_scroll_bar = false;
 }
@@ -127,7 +162,7 @@ void SettingsMenu::save() {
     }
 }
 
-// ---- What is on each tab ----
+// ---- What is in each section ----
 
 std::vector<MenuRow> SettingsMenu::rows() {
     switch (m_tab) {
@@ -136,7 +171,7 @@ std::vector<MenuRow> SettingsMenu::rows() {
     case TAB_GRAPHICS:
         return graphicsRows();
     case TAB_CONTROLS:
-        return controlsRows();
+        return showsBoxes() ? std::vector<MenuRow>() : playerRows();
     case TAB_BUGS:
         return bugRows();
     case TAB_AUDIO:
@@ -149,41 +184,50 @@ std::vector<MenuRow> SettingsMenu::rows() {
     }
 }
 
-MenuRow SettingsMenu::onOffRow(const char* label_key, bool Settings::*setting, const char* help_key) {
-    return {RowKind::CHOICE, langText(label_key), onOff(m_settings.*setting), langText(help_key),
-            [this, setting](int) { m_settings.*setting = !(m_settings.*setting); }};
+MenuRow SettingsMenu::headingRow(const char* label_key) const { return {RowKind::HEADING, langText(label_key), "", "", {}}; }
+
+MenuRow SettingsMenu::onOffRow(const char* label_key, bool is_on, const char* help_key, std::function<void(bool is_on)> set) {
+    MenuRow row = {RowKind::CHOICE, langText(label_key), onOff(is_on), langText(help_key), [is_on, set = std::move(set)](int) { set(!is_on); }};
+    row.choices = {onOff(false), onOff(true)};
+    row.chosen = is_on ? 1 : 0;
+    return row;
 }
 
-MenuRow SettingsMenu::choiceRow(const char* label_key, int Settings::*setting,
-                                    const std::vector<Choice>& choices, const char* help_key) {
+MenuRow SettingsMenu::onOffRow(const char* label_key, bool& setting, const char* help_key) {
+    return onOffRow(label_key, setting, help_key, [&setting](bool is_on) { setting = is_on; });
+}
+
+MenuRow SettingsMenu::choiceRow(const char* label_key, int& setting, const std::vector<Choice>& choices, const char* help_key) {
     const int count = static_cast<int>(choices.size());
-    int current = 0;
+    MenuRow row = {RowKind::CHOICE, langText(label_key), "", langText(help_key), {}};
     for (int i = 0; i < count; i++) {
-        if (choices[i].value == m_settings.*setting) {
-            current = i;
+        row.choices.push_back(choices[i].label);
+        if (choices[i].value == setting) {
+            row.chosen = i;
         }
     }
-    const auto change = [this, setting, choices, current, count](int direction) {
-        m_settings.*setting = choices[(current + direction + count) % count].value;
+    row.value = row.choices[row.chosen];
+    row.change = [&setting, choices, current = row.chosen, count](int direction) {
+        setting = choices[(current + direction + count) % count].value;
     };
-    return {RowKind::CHOICE, langText(label_key), choices[current].label, langText(help_key), change};
+    return row;
 }
 
 std::vector<MenuRow> SettingsMenu::gameplayRows() {
-    MenuRow slots = {RowKind::CHOICE, langText("settings.gameplay.save_slots"),
-                         std::to_string(m_settings.save_slots), langText("settings.gameplay.save_slots.help"),
-                         [this](int direction) {
-                             const int slot = m_settings.save_slots - 1 + direction + SAVE_SLOTS_MAX;
-                             m_settings.save_slots = slot % SAVE_SLOTS_MAX + 1;
-                         }};
+    std::vector<Choice> slot_counts;
+    for (int count = 1; count <= SAVE_SLOTS_MAX; count++) {
+        slot_counts.push_back({count, std::to_string(count)});
+    }
     return {
-        onOffRow("settings.gameplay.open_launcher", &Settings::open_launcher, "settings.gameplay.open_launcher.help"),
-        onOffRow("settings.gameplay.background_input", &Settings::background_input,
-                 "settings.gameplay.background_input.help"),
-        std::move(slots),
-        choiceRow("settings.gameplay.hud", &Settings::hud,
+        headingRow("settings.gameplay.start_heading"),
+        onOffRow("settings.gameplay.open_launcher", m_settings.open_launcher, "settings.gameplay.open_launcher.help"),
+        onOffRow("settings.gameplay.skip_intro", m_settings.skip_intro, "settings.gameplay.skip_intro.help"),
+        headingRow("settings.gameplay.game_heading"),
+        choiceRow("settings.gameplay.hud", m_settings.hud,
                   {{0, langText("settings.gameplay.hud.n64")}, {1, langText("settings.gameplay.hud.plain")}}, "settings.gameplay.hud.help"),
-        onOffRow("settings.gameplay.skip_intro", &Settings::skip_intro, "settings.gameplay.skip_intro.help"),
+        choiceRow("settings.gameplay.save_slots", m_settings.save_slots, slot_counts, "settings.gameplay.save_slots.help"),
+        onOffRow("settings.gameplay.background_input", m_settings.background_input, "settings.gameplay.background_input.help"),
+        headingRow("settings.gameplay.program_heading"),
         languageRow(),
         {RowKind::UNUSABLE, langText("settings.gameplay.updates"), "", langText("settings.gameplay.updates.help"), {}},
         {RowKind::UNUSABLE, langText("settings.gameplay.discord"), "", langText("settings.gameplay.discord.help"), {}},
@@ -212,17 +256,27 @@ MenuRow SettingsMenu::languageRow() {
         m_settings.language = all[(current + direction + count) % count].code;
         useLanguage(m_settings.language);
     };
-    return {RowKind::CHOICE, label, all[current].name, langText("settings.gameplay.language.help"), change};
+    MenuRow row = {RowKind::CHOICE, label, all[current].name, langText("settings.gameplay.language.help"), change};
+    for (const Language& language : all) {
+        row.choices.push_back(language.name);
+    }
+    row.chosen = current;
+    return row;
 }
 
 std::vector<MenuRow> SettingsMenu::graphicsRows() {
+    MenuRow mode = onOffRow("settings.graphics.window_mode", m_settings.fullscreen, "settings.graphics.window_mode.help",
+                            [this](bool is_fullscreen) { setFullscreen(is_fullscreen); });
+    mode.choices = {langText("settings.graphics.window_mode.window"), langText("settings.graphics.window_mode.fullscreen")};
+    mode.value = mode.choices[mode.chosen];
     return {
+        headingRow("settings.graphics.window_heading"),
         windowSizeRow(),
-        {RowKind::CHOICE, langText("settings.graphics.window_mode"),
-         langText(m_settings.fullscreen ? "settings.graphics.window_mode.fullscreen"
-                                        : "settings.graphics.window_mode.window"),
-         langText("settings.graphics.window_mode.help"), [this](int) { setFullscreen(!m_settings.fullscreen); }},
-        choiceRow("settings.graphics.resolution", &Settings::internal_resolution,
+        std::move(mode),
+        onOffRow("settings.graphics.vsync", m_settings.vsync, "settings.graphics.vsync.help", [this](bool is_on) { setVsync(is_on); }),
+        onOffRow("settings.graphics.frame_rate", m_settings.show_frame_rate, "settings.graphics.frame_rate.help"),
+        headingRow("settings.graphics.picture_heading"),
+        choiceRow("settings.graphics.resolution", m_settings.internal_resolution,
                   {{0, langText("settings.graphics.resolution.window")},
                    {1, langText("settings.graphics.resolution.original")},
                    {2, "2x"},
@@ -231,27 +285,24 @@ std::vector<MenuRow> SettingsMenu::graphicsRows() {
                    {6, "6x"},
                    {8, "8x"}},
                   "settings.graphics.resolution.help"),
-        choiceRow("settings.graphics.anti_aliasing", &Settings::anti_aliasing,
+        choiceRow("settings.graphics.anti_aliasing", m_settings.anti_aliasing,
                   {{0, onOff(false)}, {2, "2x"}, {4, "4x"}, {8, "8x"}}, "settings.graphics.anti_aliasing.help"),
-        choiceRow("settings.graphics.aspect_ratio", &Settings::aspect_ratio,
+        choiceRow("settings.graphics.aspect_ratio", m_settings.aspect_ratio,
                   {{0, langText("settings.graphics.aspect_ratio.original")},
                    {1, langText("settings.graphics.aspect_ratio.fill")}},
                   "settings.graphics.aspect_ratio.help"),
-        choiceRow("settings.graphics.texture_filter", &Settings::texture_filter,
+        choiceRow("settings.graphics.texture_filter", m_settings.texture_filter,
                   {{0, langText("settings.graphics.texture_filter.original")},
                    {1, langText("settings.graphics.texture_filter.smooth")},
                    {2, langText("settings.graphics.texture_filter.sharp")}},
                   "settings.graphics.texture_filter.help"),
-        {RowKind::CHOICE, langText("settings.graphics.vsync"), onOff(m_settings.vsync),
-         langText("settings.graphics.vsync.help"), [this](int) { setVsync(!m_settings.vsync); }},
-        onOffRow("settings.graphics.frame_rate", &Settings::show_frame_rate, "settings.graphics.frame_rate.help"),
-        {RowKind::HEADING, langText("settings.graphics.game_heading"), "", "", {}},
-        choiceRow("settings.graphics.draw_distance", &Settings::draw_distance,
+        headingRow("settings.graphics.game_heading"),
+        choiceRow("settings.graphics.draw_distance", m_settings.draw_distance,
                   {{0, langText("settings.graphics.draw_distance.original")},
                    {1, langText("settings.graphics.draw_distance.further")},
                    {2, langText("settings.graphics.draw_distance.no_limit")}},
                   "settings.graphics.draw_distance.help"),
-        choiceRow("settings.graphics.detail", &Settings::detail_distance,
+        choiceRow("settings.graphics.detail", m_settings.detail_distance,
                   {{0, langText("settings.graphics.detail.original")},
                    {1, langText("settings.graphics.detail.far")},
                    {2, langText("settings.graphics.detail.farthest")}},
@@ -299,25 +350,68 @@ MenuRow SettingsMenu::windowSizeRow() {
             }};
 }
 
-std::vector<MenuRow> SettingsMenu::controlsRows() {
-    std::vector<MenuRow> rows;
-    for (int input = 0; input < N64_INPUT_COUNT; input++) {
-        rows.push_back({RowKind::CONTROL, inputLabel(input), "", langText("settings.controls.help"), {}});
+// The same device row as on the race's page.
+MenuRow SettingsMenu::deviceRow() {
+    MenuRow row = {RowKind::CHOICE, langText("settings.controls.device"), "", "", {}};
+    for (int device = 0; device < DEVICE_COUNT; device++) {
+        row.choices.push_back(deviceLabel(device));
     }
-    const auto change_rumble = [this](int) {
-        m_settings.rumble = !m_settings.rumble;
-        if (m_settings.rumble) {
-            buzz();
+    int& device = m_choices.players[static_cast<std::size_t>(m_player)].device;
+    row.chosen = device;
+    row.value = row.choices[device];
+    row.change = [&device](int direction) { device = (device + direction + DEVICE_COUNT) % DEVICE_COUNT; };
+    const std::vector<SDL_JoystickID> gamepads = connectedGamepads();
+    const PlayerDevices devices = devicesOf(m_player);
+    row.help = devices.hasNone() ? langText("race.device.none")
+                                 : langText("settings.controls.device.help", {{"devices", devicesText(devices, gamepads)}});
+    return row;
+}
+
+MenuRow SettingsMenu::controlRow(int input, const PlayerDevices& devices) {
+    const PlayerControls& own = shownControls();
+    MenuRow row = {RowKind::CONTROL, inputLabel(input), keyLabel(own.keys[input]), langText("settings.controls.help"),
+                   [this](int) { m_listening = Listening::INPUT; }};
+    row.right = padLabel(own.pad[input]);
+    row.input = input;
+    for (int other = 0; other < MAX_SCREEN_PLAYERS; other++) {
+        const SDL_Scancode key = m_settings.controls.players[other].keys[input];
+        if (other != m_player && devices.keys[other] && key != SDL_SCANCODE_UNKNOWN) {
+            row.help += " " + langText("settings.controls.also", {{"key", keyLabel(key)}});
         }
-    };
+    }
+    return row;
+}
+
+std::vector<MenuRow> SettingsMenu::playerRows() {
     const auto reset = [this](int) {
-        m_settings.controls = Controls();
-        m_message = langText("settings.controls.reset.done");
+        const bool has_all = resetControls(m_settings.controls, m_player, true);
+        m_message = langText(has_all ? "settings.controls.reset.done" : "settings.controls.reset.some_taken");
     };
-    rows.push_back({RowKind::CHOICE, langText("settings.controls.rumble"), onOff(m_settings.rumble),
-                    langText("settings.controls.rumble.help"), change_rumble});
-    rows.push_back({RowKind::ACTION, langText("settings.controls.reset"), "", langText("settings.controls.reset.help"),
-                    reset});
+    MenuRow rumble = choiceRow("settings.controls.rumble", shownControls().rumble,
+                               {{RUMBLE_OFF, onOff(false)},
+                                {RUMBLE_LIGHT, langText("settings.controls.rumble.light")},
+                                {RUMBLE_MEDIUM, langText("settings.controls.rumble.medium")},
+                                {RUMBLE_FULL, langText("settings.controls.rumble.full")}},
+                               "settings.controls.rumble.help");
+    rumble.change = [this, choose = rumble.change](int direction) {
+        choose(direction);
+        buzz();
+    };
+    std::vector<MenuRow> rows = {
+        deviceRow(),
+        {RowKind::ACTION, langText("settings.controls.find_device"),
+         m_listening == Listening::DEVICE ? langText("settings.controls.press") : "", langText("settings.controls.find_device.help"),
+         [this](int) { m_listening = Listening::DEVICE; }},
+        std::move(rumble),
+    };
+    const PlayerDevices devices = devicesOf(m_player);
+    for (const InputGroup& group : INPUT_GROUPS) {
+        rows.push_back(headingRow(group.heading_key));
+        for (const N64Input input : group.inputs) {
+            rows.push_back(controlRow(input, devices));
+        }
+    }
+    rows.push_back({RowKind::ACTION, langText("settings.controls.reset"), "", langText("settings.controls.reset.help"), reset});
     return rows;
 }
 
@@ -330,21 +424,21 @@ std::vector<MenuRow> SettingsMenu::bugRows() {
         m_message = langText(message_key);
     };
     std::vector<MenuRow> rows = {
+        headingRow("settings.bugs.all_heading"),
         {RowKind::ACTION, langText("settings.bugs.all_on"), "", langText("settings.bugs.all_on.help"),
          [change_all](int) { change_all(true, "settings.bugs.all_on.done"); }},
         {RowKind::ACTION, langText("settings.bugs.all_off"), "", langText("settings.bugs.all_off.help"),
          [change_all](int) { change_all(false, "settings.bugs.all_off.done"); }},
     };
     for (int group = 0; group < BUG_GROUP_COUNT; group++) {
-        rows.push_back({RowKind::HEADING, langText(BUG_GROUP_KEYS[group]), "", "", {}});
+        rows.push_back(headingRow(BUG_GROUP_KEYS[group]));
         for (const OriginalBugInfo& info : ORIGINAL_BUGS) {
             if (static_cast<int>(info.group) != group) {
                 continue;
             }
             const std::string key = "bugs." + settingName(info.bug);
-            const bool is_on = m_settings.bugs.has(info.bug);
-            MenuRow row = {RowKind::CHOICE, langText(key), onOff(is_on), langText(key + ".help"),
-                           [this, bug = info.bug, is_on](int) { m_settings.bugs.set(bug, !is_on); }};
+            MenuRow row = onOffRow(key.c_str(), m_settings.bugs.has(info.bug), (key + ".help").c_str(),
+                                   [this, bug = info.bug](bool is_on) { m_settings.bugs.set(bug, is_on); });
             if (info.scope == BugScope::IN_RACE) {
                 row.help += " " + langText("settings.bugs.host.help");
                 row.note = langText("settings.bugs.host");
@@ -357,11 +451,11 @@ std::vector<MenuRow> SettingsMenu::bugRows() {
 
 std::vector<MenuRow> SettingsMenu::audioRows() {
     return {
+        headingRow("settings.audio.heading"),
         {RowKind::VOLUME, langText("settings.audio.volume"), "", langText("settings.audio.volume.help"),
          [this](int direction) { m_settings.volume = std::clamp(m_settings.volume + direction, 0, VOLUME_MAX); }},
         speakersRow(),
-        onOffRow("settings.audio.background_sound", &Settings::background_sound,
-                 "settings.audio.background_sound.help"),
+        onOffRow("settings.audio.background_sound", m_settings.background_sound, "settings.audio.background_sound.help"),
     };
 }
 
@@ -421,50 +515,119 @@ void SettingsMenu::applyBackgroundInput() {
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, m_settings.background_input ? "1" : "0");
 }
 
-// So you can feel that rumble works.
 void SettingsMenu::buzz() {
-    int count = 0;
-    SDL_JoystickID* const gamepads = SDL_GetGamepads(&count);
-    for (int i = 0; i < count; i++) {
-        SDL_RumbleGamepad(SDL_GetGamepadFromID(gamepads[i]), 0x8000, 0x8000, 300);
+    std::vector<SDL_JoystickID> gamepads = devicesOf(m_player).gamepads;
+    if (std::ranges::find(gamepads, m_input.deviceInUse()) != gamepads.end()) {
+        gamepads = {m_input.deviceInUse()};
     }
-    SDL_free(gamepads);
+    const Uint16 strength = rumbleStrength(shownControls().rumble);
+    for (const SDL_JoystickID gamepad : gamepads) {
+        SDL_RumbleGamepad(SDL_GetGamepadFromID(gamepad), strength, strength, RUMBLE_MS);
+    }
+}
+
+// ---- Players ----
+
+PlayerDevices SettingsMenu::devicesOf(int player) const {
+    return assignDevices(m_choices, m_settings.controls, connectedGamepads())[static_cast<std::size_t>(player)];
+}
+
+std::string SettingsMenu::playerName(int player) const { return langText("race.player", {{"n", std::to_string(player + 1)}}); }
+
+void SettingsMenu::openPlayer(int player) {
+    m_player = player;
+    m_row = 0;
+    m_scroll = 0;
+    m_column = m_input.deviceInUse() == KEYS_AND_MOUSE ? COLUMN_KEY : COLUMN_GAMEPAD;
+    m_message.clear();
+}
+
+void SettingsMenu::openBoxes(int player) {
+    m_player = -1;
+    m_row = 0;
+    m_scroll = 0;
+    placeBoxes();
+    m_boxes.select({PlayerBoxes::Part::BOX, player});
+    m_message.clear();
+}
+
+void SettingsMenu::addPlayer() {
+    if (m_choices.is_count_fixed) {
+        m_message = langText("settings.controls.players_fixed");
+        return;
+    }
+    m_boxes.select({PlayerBoxes::Part::BOX, m_choices.player_count});
+    m_choices.player_count++;
+    m_message = m_is_in_race ? langText("settings.controls.next_race") : "";
+}
+
+void SettingsMenu::removePlayer(int player) {
+    if (m_choices.is_count_fixed) {
+        m_message = langText("settings.controls.players_fixed");
+        return;
+    }
+    ::removePlayer(m_choices, m_settings.controls, player);
+    m_boxes.select({PlayerBoxes::Part::BOX, std::min(player, m_choices.player_count - 1)});
+    m_pointed_spot = {};
+    m_message = m_is_in_race ? langText("settings.controls.next_race") : "";
+    save();
+}
+
+void SettingsMenu::useSpot(PlayerBoxes::Spot spot) {
+    switch (spot.part) {
+    case PlayerBoxes::Part::NOTHING: break;
+    case PlayerBoxes::Part::BOX: openPlayer(spot.player); break;
+    case PlayerBoxes::Part::CROSS: removePlayer(spot.player); break;
+    case PlayerBoxes::Part::ADD: addPlayer(); break;
+    }
 }
 
 // ---- Moving around ----
 
 void SettingsMenu::openTab(int tab) {
     m_tab = (tab + TAB_COUNT) % TAB_COUNT;
-    m_row = rows().empty() ? ON_TABS : 0;
-    m_column = COLUMN_KEYS_LEFT;
-    m_scroll = 0;
-    m_message.clear();
+    openBoxes(0);
+    enterRows();
 }
 
-// Up from the first row is the tab bar, and up from there the last row.
+void SettingsMenu::enterRows() {
+    m_row = showsBoxes() ? 0 : firstRow(rows());
+    m_pointed_choice = -1;
+}
+
+// Up from the first row are the sections, and down from the last one is the first again.
 void SettingsMenu::moveRow(int direction) {
-    const std::vector<MenuRow> all_rows = rows();
-    const int places = static_cast<int>(all_rows.size()) + 1;
-    do {
-        m_row = (m_row + 1 + direction + places) % places - 1;
-    } while (m_row != ON_TABS && all_rows[m_row].kind == RowKind::HEADING);
-    scrollTo(m_row);
     m_message.clear();
+    m_pointed_choice = -1;
+    if (showsBoxes()) {
+        if (!m_boxes.move(0, direction)) {
+            m_row = ON_TABS;
+        }
+        return;
+    }
+    const std::vector<MenuRow> all_rows = rows();
+    const int count = static_cast<int>(all_rows.size());
+    do {
+        m_row += direction;
+    } while (m_row >= 0 && m_row < count && !canBeSelected(all_rows[m_row]));
+    if (m_row < 0) {
+        m_row = ON_TABS;
+        m_scroll = 0;
+        return;
+    }
+    if (m_row == count) {
+        m_row = firstRow(all_rows);
+    }
+    scrollTo(m_row);
 }
 
-bool SettingsMenu::isShown(int row) const {
-    return m_tab != TAB_BUGS || (row >= m_scroll && row < m_scroll + BUG_ROWS_SHOWN);
-}
+bool SettingsMenu::isShown(int row) const { return row >= m_scroll && row < m_scroll + rowsShown(); }
 
-int SettingsMenu::scrollEnd() const {
-    constexpr int ACTION_COUNT = 2;
-    constexpr int ROW_COUNT = ACTION_COUNT + BUG_GROUP_COUNT + static_cast<int>(std::size(ORIGINAL_BUGS));
-    return m_tab == TAB_BUGS ? std::max(ROW_COUNT - BUG_ROWS_SHOWN, 0) : 0;
-}
+int SettingsMenu::scrollEnd() { return std::max(static_cast<int>(rows().size()) - rowsShown(), 0); }
 
 // With the row before it, which can be the group's heading.
 void SettingsMenu::scrollTo(int row) {
-    m_scroll = std::clamp(m_scroll, row - BUG_ROWS_SHOWN + 1, std::max(row - 1, 0));
+    m_scroll = std::clamp(m_scroll, row - rowsShown() + 1, std::max(row - 1, 0));
     m_scroll = std::clamp(m_scroll, 0, scrollEnd());
 }
 
@@ -474,56 +637,62 @@ void SettingsMenu::scroll(int rows) {
 
 void SettingsMenu::scrollWithMouse(SDL_FPoint mouse) {
     const SDL_FRect bar = scrollBarRect();
-    const float part = (mouse.y - bar.y) / bar.h * static_cast<float>(scrollEnd() + BUG_ROWS_SHOWN) - BUG_ROWS_SHOWN / 2.0f;
+    const int shown = rowsShown();
+    const float part = (mouse.y - bar.y) / bar.h * static_cast<float>(scrollEnd() + shown) - static_cast<float>(shown) / 2.0f;
     m_scroll = std::clamp(static_cast<int>(std::lround(part)), 0, scrollEnd());
+}
+
+void SettingsMenu::change(const MenuRow& row, int direction) {
+    m_message.clear();
+    row.change(direction);
+    applyBackgroundInput();
+    save();
 }
 
 void SettingsMenu::confirm() {
     if (m_row == ON_TABS) {
-        moveRow(1);
-        return;
-    }
-    const MenuRow row = rows()[m_row];
-    m_message.clear();
-    if (row.kind == RowKind::CONTROL) {
-        m_listening = true;
-    } else if (row.change) {
-        row.change(1);
-        applyBackgroundInput();
-        save();
+        enterRows();
+    } else if (showsBoxes()) {
+        useSpot(m_boxes.selected());
+    } else if (const MenuRow row = rows()[m_row]; row.change) {
+        change(row, 1);
     }
 }
 
-void SettingsMenu::change(int direction, bool repeat) {
+void SettingsMenu::moveAcross(int direction, bool repeat) {
     if (m_row == ON_TABS) {
-        openTab(m_tab + direction);
-        m_row = ON_TABS;
+        if (direction > 0) {
+            enterRows();
+        }
+        return;
+    }
+    if (showsBoxes()) {
+        m_boxes.move(direction, 0);
         return;
     }
     const MenuRow row = rows()[m_row];
     if (row.kind == RowKind::CONTROL) {
         m_column = std::clamp(m_column + direction, 0, COLUMN_COUNT - 1);
     } else if (row.kind == RowKind::VOLUME || (row.kind == RowKind::CHOICE && !repeat)) {
-        m_message.clear();
-        row.change(direction);
-        applyBackgroundInput();
-        save();
+        change(row, direction);
     }
 }
 
 void SettingsMenu::goBack() {
     m_message.clear();
-    if (m_listening) {
-        m_listening = false;
+    if (isListening()) {
+        m_listening = Listening::NOTHING;
+    } else if (m_tab == TAB_CONTROLS && !showsBoxes()) {
+        openBoxes(m_player);
     } else {
         close();
     }
 }
 
-// While waiting for the new key or button of the selected control. Returns
-// whether the event was used up.
+// ---- Waiting for a key, button or device ----
+
+// Whether the event was used up.
 bool SettingsMenu::listen(const SDL_Event& event) {
-    PadInput pad;
     switch (event.type) {
     case SDL_EVENT_KEY_DOWN:
         if (event.key.repeat) {
@@ -531,58 +700,110 @@ bool SettingsMenu::listen(const SDL_Event& event) {
         }
         if (event.key.scancode == SDL_SCANCODE_ESCAPE) {
             goBack();
-        } else if (m_column != COLUMN_GAMEPAD && *SDL_GetScancodeName(event.key.scancode) != '\0') {
-            bindKey(m_settings.controls, m_column, m_row, event.key.scancode);
-            m_listening = false;
-            save();
+            return true;
         }
-        return true;
+        break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
-        goBack();
-        return true;
-    case SDL_EVENT_MOUSE_MOTION:
-        return true;
-    case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
-        if (m_column != COLUMN_GAMEPAD) {
+        if (event.button.button == SDL_BUTTON_RIGHT) {
             goBack();
             return true;
         }
-        pad.button = static_cast<SDL_GamepadButton>(event.gbutton.button);
         break;
+    case SDL_EVENT_MOUSE_MOTION:
+        return true;
+    case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
     case SDL_EVENT_GAMEPAD_AXIS_MOTION:
-        if (m_column != COLUMN_GAMEPAD || std::abs(static_cast<int>(event.gaxis.value)) <= STICK_PUSHED) {
-            return false;
-        }
-        pad.axis = static_cast<SDL_GamepadAxis>(event.gaxis.axis);
-        pad.direction = event.gaxis.value < 0 ? -1 : 1;
-        m_input.ignorePush(pad.axis);  // it shouldn't also move the highlight
         break;
     default:
         return false;
     }
-    bindPad(m_settings.controls, m_row, pad);
-    m_listening = false;
-    save();
+    m_input.noticeDevice(event);
+    m_listening == Listening::INPUT ? listenForInput(event) : listenForDevice(event);
     return true;
 }
 
+void SettingsMenu::listenForInput(const SDL_Event& event) {
+    if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
+        goBack();
+    } else if (event.type == SDL_EVENT_KEY_DOWN) {
+        if (m_column == COLUMN_KEY && *SDL_GetScancodeName(event.key.scancode) != '\0') {
+            takeKey(event.key.scancode);
+        }
+    } else if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+        if (m_column == COLUMN_GAMEPAD) {
+            takePad({static_cast<SDL_GamepadButton>(event.gbutton.button)});
+        } else {
+            goBack();
+        }
+    } else if (m_column == COLUMN_GAMEPAD && std::abs(static_cast<int>(event.gaxis.value)) > STICK_PUSHED) {
+        const auto axis = static_cast<SDL_GamepadAxis>(event.gaxis.axis);
+        m_input.ignorePush(axis);  // it shouldn't also move the highlight
+        takePad({SDL_GAMEPAD_BUTTON_INVALID, axis, event.gaxis.value < 0 ? -1 : 1});
+    }
+}
+
+void SettingsMenu::listenForDevice(const SDL_Event& event) {
+    if (event.type == SDL_EVENT_KEY_DOWN) {
+        takeDevice(DEVICE_KEYS);
+    } else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
+        takeDevice(DEVICE_MOUSE);
+    } else if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+        const std::vector<SDL_JoystickID> gamepads = connectedGamepads();
+        const auto number = static_cast<int>(std::ranges::find(gamepads, event.gbutton.which) - gamepads.begin());
+        if (number < static_cast<int>(gamepads.size()) && DEVICE_GAMEPAD + number < DEVICE_COUNT) {
+            takeDevice(DEVICE_GAMEPAD + number);
+        }
+    }
+}
+
+void SettingsMenu::takeKey(SDL_Scancode key) {
+    const KeyTrade trade = bindKey(m_settings.controls, m_player, rows()[m_row].input, key);
+    if (trade.is_refused) {
+        m_message = langText("settings.controls.key_refused", {{"key", keyLabel(key)}, {"player", playerName(trade.player)}});
+        return;  // he can press another one
+    }
+    m_message = trade.player < 0 ? "" : langText("settings.controls.key_traded", {{"player", playerName(trade.player)}});
+    m_listening = Listening::NOTHING;
+    save();
+}
+
+void SettingsMenu::takePad(PadInput pad) {
+    bindPad(shownControls(), rows()[m_row].input, pad);
+    m_listening = Listening::NOTHING;
+    save();
+}
+
+void SettingsMenu::takeDevice(int device) {
+    m_choices.players[static_cast<std::size_t>(m_player)].device = device;
+    m_listening = Listening::NOTHING;
+    m_message = langText("settings.controls.find_device.done", {{"device", deviceLabel(device)}});
+}
+
+// ---- Input ----
+
 void SettingsMenu::handleEvent(const SDL_Event& event) {
-    if (m_listening && listen(event)) {
+    if (isListening() && listen(event)) {
         return;
     }
     const MenuPress press = m_input.read(event);
+    const bool is_on_tabs = m_row == ON_TABS;
     switch (press.action) {
     case MenuAction::UP:
-        moveRow(-1);
+    case MenuAction::DOWN: {
+        const int direction = press.action == MenuAction::UP ? -1 : 1;
+        if (!is_on_tabs) {
+            moveRow(direction);
+        } else if (!press.repeat) {  // whoever holds the key to get to the first row wants no other section
+            openTab(m_tab + direction);
+            m_row = ON_TABS;
+        }
         return;
-    case MenuAction::DOWN:
-        moveRow(1);
-        return;
+    }
     case MenuAction::LEFT:
-        change(-1, press.repeat);
+        moveAcross(-1, press.repeat);
         return;
     case MenuAction::RIGHT:
-        change(1, press.repeat);
+        moveAcross(1, press.repeat);
         return;
     case MenuAction::PREVIOUS_TAB:
         openTab(m_tab - 1);
@@ -621,23 +842,41 @@ void SettingsMenu::handleEvent(const SDL_Event& event) {
         constexpr int WHEEL_ROWS = 3;
         scroll(event.wheel.y > 0 ? -WHEEL_ROWS : WHEEL_ROWS);
         pointAt(m_place.toLayout(event.wheel.mouse_x, event.wheel.mouse_y));
+    } else if (showsBoxes() && !is_on_tabs) {
+        const bool is_removal = (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_DELETE && !event.key.repeat) ||
+                                (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && event.gbutton.button == SDL_GAMEPAD_BUTTON_WEST);
+        const PlayerBoxes::Spot spot = m_boxes.selected();
+        if (is_removal && spot.part == PlayerBoxes::Part::BOX && spot.player > 0) {
+            removePlayer(spot.player);
+        }
     }
 }
 
 // Highlights what the mouse is on. Returns whether that is a row.
 bool SettingsMenu::pointAt(SDL_FPoint mouse) {
     m_pointed_tab = -1;
+    m_pointed_choice = -1;
+    m_pointed_spot = {};
+    m_points_at_back = m_tab == TAB_CONTROLS && !showsBoxes() && isIn(backRect(), mouse);
     for (int tab = 0; tab <= TAB_COUNT; tab++) {
-        const SDL_FRect rect = tab == TAB_COUNT ? closeRect() : tabRect(tab);
-        if (SDL_PointInRectFloat(&mouse, &rect)) {
+        if (isIn(tab == TAB_COUNT ? closeRect() : tabRect(tab), mouse)) {
             m_pointed_tab = tab;
             return false;
         }
     }
+    if (showsBoxes()) {
+        placeBoxes();
+        m_pointed_spot = m_boxes.spotAt(mouse);
+        if (m_pointed_spot.part != PlayerBoxes::Part::NOTHING) {
+            const bool is_cross = m_pointed_spot.part == PlayerBoxes::Part::CROSS;
+            m_boxes.select(is_cross ? PlayerBoxes::Spot{PlayerBoxes::Part::BOX, m_pointed_spot.player} : m_pointed_spot);
+            m_row = 0;
+        }
+        return false;
+    }
     const std::vector<MenuRow> all_rows = rows();
-    for (int row = 0; row < static_cast<int>(all_rows.size()); row++) {
-        const SDL_FRect rect = rowRect(row);
-        if (!isShown(row) || all_rows[row].kind == RowKind::HEADING || !SDL_PointInRectFloat(&mouse, &rect)) {
+    for (int row = m_scroll; row < static_cast<int>(all_rows.size()) && isShown(row); row++) {
+        if (!canBeSelected(all_rows[row]) || !isIn(rowRect(row), mouse)) {
             continue;
         }
         if (row != m_row) {
@@ -645,9 +884,13 @@ bool SettingsMenu::pointAt(SDL_FPoint mouse) {
             m_message.clear();
         }
         if (all_rows[row].kind == RowKind::CONTROL) {
-            m_column = COLUMN_KEYS_LEFT;
-            while (m_column + 1 < COLUMN_COUNT && mouse.x >= controlRect(row, m_column + 1).x) {
-                m_column++;
+            m_column = mouse.x < controlRect(row, COLUMN_GAMEPAD).x ? COLUMN_KEY : COLUMN_GAMEPAD;
+        } else if (all_rows[row].kind == RowKind::CHOICE) {
+            const std::vector<SDL_FRect> buttons = choiceRectsOf(all_rows[row], row);
+            for (int i = 0; i < static_cast<int>(buttons.size()); i++) {
+                if (isIn(buttons[i], mouse)) {
+                    m_pointed_choice = i;
+                }
             }
         }
         return true;
@@ -656,8 +899,7 @@ bool SettingsMenu::pointAt(SDL_FPoint mouse) {
 }
 
 void SettingsMenu::click(SDL_FPoint mouse) {
-    const SDL_FRect bar = scrollBarRect();
-    if (scrollEnd() > 0 && SDL_PointInRectFloat(&mouse, &bar)) {
+    if (scrollEnd() > 0 && isIn(scrollBarRect(), mouse)) {
         m_dragging_scroll_bar = true;
         scrollWithMouse(mouse);
         return;
@@ -667,24 +909,43 @@ void SettingsMenu::click(SDL_FPoint mouse) {
         close();
     } else if (m_pointed_tab >= 0) {
         openTab(m_pointed_tab);
+    } else if (m_points_at_back) {
+        goBack();
     } else if (on_row) {
-        const RowKind kind = rows()[m_row].kind;
-        const float value_left = valueRect(m_row).x;
-        if (kind == RowKind::VOLUME) {
-            if (mouse.x >= value_left) {
-                m_dragging_volume = true;
-                setVolumeWithMouse(mouse);
-            }
-        } else if (kind == RowKind::CHOICE && mouse.x >= value_left && mouse.x < value_left + MENU_ARROW_WIDTH) {
-            change(-1, false);
-        } else {
-            confirm();
+        clickRow(mouse);
+    } else {
+        useSpot(m_pointed_spot);
+    }
+}
+
+void SettingsMenu::clickRow(SDL_FPoint mouse) {
+    const MenuRow row = rows()[m_row];
+    if (row.kind == RowKind::VOLUME) {
+        if (mouse.x >= volumeRect(m_row).x) {
+            m_dragging_volume = true;
+            setVolumeWithMouse(mouse);
         }
+        return;
+    }
+    if (row.kind != RowKind::CHOICE) {
+        confirm();
+        return;
+    }
+    const std::vector<SDL_FRect> buttons = choiceRectsOf(row, m_row);
+    const bool shows_all = buttons.size() == row.choices.size() && !row.choices.empty();
+    if (m_pointed_choice < 0) {
+        if (mouse.x < buttons[0].x) {
+            confirm();  // on the row's name; between the buttons it is just a miss
+        }
+    } else if (!shows_all) {
+        change(row, m_pointed_choice == 0 ? -1 : 1);
+    } else if (m_pointed_choice != row.chosen) {
+        change(row, m_pointed_choice - row.chosen);
     }
 }
 
 void SettingsMenu::setVolumeWithMouse(SDL_FPoint mouse) {
-    const float across = (mouse.x - panelLeft() - VOLUME_LEFT) / VOLUME_STEP;
+    const float across = (mouse.x - volumeRect(m_row).x) / VOLUME_STEP - 1.0f;
     const int volume = std::clamp(static_cast<int>(std::ceil(across)), 0, VOLUME_MAX);
     if (volume != m_settings.volume) {
         m_settings.volume = volume;
@@ -692,143 +953,271 @@ void SettingsMenu::setVolumeWithMouse(SDL_FPoint mouse) {
     }
 }
 
+int SettingsMenu::findControl(int input) {
+    const std::vector<MenuRow> all_rows = rows();
+    const auto found = std::ranges::find_if(all_rows, [input](const MenuRow& row) { return row.kind == RowKind::CONTROL && row.input == input; });
+    return found == all_rows.end() ? -1 : static_cast<int>(found - all_rows.begin());
+}
+
+// ---- Where everything is ----
+
+SDL_FRect SettingsMenu::panelRect() const {
+    const float width = std::clamp(m_place.width() - 2.0f * PANEL_MARGIN, PANEL_LEAST_WIDTH, PANEL_MOST_WIDTH);
+    const float left = std::max((m_place.width() - width) / 2.0f, 0.0f);
+    return {left, PANEL_MARGIN, width, SCREEN_HEIGHT - 2.0f * PANEL_MARGIN};
+}
+
+SDL_FRect SettingsMenu::railRect() const {
+    const SDL_FRect panel = panelRect();
+    return {panel.x, panel.y, panel.w * RAIL_PART, panel.h - HINTS_HEIGHT};
+}
+
+SDL_FRect SettingsMenu::asideRect() const {
+    const SDL_FRect panel = panelRect();
+    const float width = panel.w * ASIDE_PART;
+    return {panel.x + panel.w - width, panel.y, width, panel.h - HINTS_HEIGHT};
+}
+
+SDL_FRect SettingsMenu::contentRect() const {
+    const SDL_FRect panel = panelRect();
+    const float left = panel.x + railRect().w;
+    const float right = m_tab == TAB_CONTROLS ? panel.x + panel.w : asideRect().x;
+    return {left, CONTENT_TOP, right - left, CONTENT_BOTTOM - CONTENT_TOP};
+}
+
+SDL_FRect SettingsMenu::hintRect() const {
+    const SDL_FRect panel = panelRect();
+    return {panel.x, panel.y + panel.h - HINTS_HEIGHT, panel.w, HINTS_HEIGHT};
+}
+
+SDL_FRect SettingsMenu::tabRect(int tab) const {
+    const SDL_FRect rail = railRect();
+    return {rail.x, CONTENT_TOP + static_cast<float>(tab) * TAB_HEIGHT, rail.w - 8.0f, TAB_HEIGHT};
+}
+
+SDL_FRect SettingsMenu::closeRect() const {
+    const SDL_FRect panel = panelRect();
+    return {panel.x + panel.w - CLOSE_SIZE, panel.y, CLOSE_SIZE, CLOSE_SIZE};
+}
+
+SDL_FRect SettingsMenu::backRect() const {
+    const SDL_FRect content = contentRect();
+    const float width = textWidth(langText("settings.controls.all_players"), ROW_TEXT) + 2.0f * INSET;
+    return {content.x + content.w - ROW_MARGIN - width, CONTROLS_BUTTON_TOP, width, CONTROLS_BUTTON_HEIGHT};
+}
+
+void SettingsMenu::placeBoxes() {
+    const SDL_FRect content = contentRect();
+    const float width = textWidth(langText("settings.controls.add_player"), ROW_TEXT) + 2.0f * INSET;
+    const SDL_FRect add_button = {content.x + content.w - ROW_MARGIN - width, CONTROLS_BUTTON_TOP, width, CONTROLS_BUTTON_HEIGHT};
+    m_boxes.place({content.x + ROW_MARGIN, rowsTop(), content.w - 2.0f * ROW_MARGIN, CONTENT_BOTTOM - rowsTop()}, add_button);
+}
+
+float SettingsMenu::rowsTop() const { return m_tab == TAB_CONTROLS ? CONTENT_TOP + CONTROLS_TOP_HEIGHT : CONTENT_TOP; }
+
+int SettingsMenu::rowsShown() const { return static_cast<int>((CONTENT_BOTTOM - rowsTop()) / ROW_HEIGHT); }
+
+SDL_FRect SettingsMenu::rowRect(int row) const {
+    const SDL_FRect content = contentRect();
+    return {content.x + ROW_MARGIN, rowsTop() + static_cast<float>(row - m_scroll) * ROW_HEIGHT, content.w - 2.0f * ROW_MARGIN, ROW_HEIGHT};
+}
+
+SDL_FRect SettingsMenu::scrollBarRect() const {
+    const SDL_FRect content = contentRect();
+    const float left = content.x + content.w - (ROW_MARGIN + SCROLL_BAR_WIDTH) / 2.0f;
+    return {left, rowsTop(), SCROLL_BAR_WIDTH, static_cast<float>(rowsShown()) * ROW_HEIGHT};
+}
+
+std::vector<SDL_FRect> SettingsMenu::choiceRectsOf(const MenuRow& row, int index) const {
+    const SDL_FRect rect = rowRect(index);
+    const SDL_FRect place = {rect.x, rect.y, rect.w - CHOICE_MARGIN, rect.h};
+    const float right = place.x + place.w;
+    float arrows_width = row.choices.empty() ? ARROWS_MOST_WIDTH : 0.0f;
+    for (const std::string& choice : row.choices) {
+        arrows_width = std::clamp(textWidth(choice, ROW_TEXT) + 2.0f * ARROW_SIZE + 24.0f, arrows_width, ARROWS_MOST_WIDTH);
+    }
+    const std::vector<SDL_FRect> all = choiceRects(row.choices, place);
+    const float label_right = rect.x + INSET + textWidth(row.label, ROW_TEXT) + CHOICE_GAP + (row.note.empty() ? 0.0f : NOTE_WIDTH);
+    // Two always fit; then rather the name goes on in a second line.
+    if (all.size() == 2 || (!all.empty() && all[0].x >= std::min(label_right, right - arrows_width))) {
+        return all;
+    }
+    const float top = rect.y + (rect.h - ARROW_SIZE) / 2.0f;
+    return {{right - arrows_width, top, ARROW_SIZE, ARROW_SIZE}, {right - ARROW_SIZE, top, ARROW_SIZE, ARROW_SIZE}};
+}
+
+SDL_FRect SettingsMenu::volumeRect(int row) const {
+    const SDL_FRect rect = rowRect(row);
+    return {rect.x + rect.w - CHOICE_MARGIN - VOLUME_WIDTH, rect.y, VOLUME_WIDTH, rect.h};
+}
+
+SDL_FRect SettingsMenu::controlRect(int row, int column) const {
+    constexpr float EDGE = 4.0f;  // to the rows above and below, and half of it to the other column
+    const SDL_FRect rect = rowRect(row);
+    const float width = rect.w * CONTROL_COLUMN_PART;
+    const float left = rect.x + rect.w - CHOICE_MARGIN - static_cast<float>(COLUMN_COUNT - column) * width;
+    return {left + EDGE, rect.y + EDGE, width - EDGE, rect.h - 2.0f * EDGE};
+}
+
 // ---- Drawing ----
 
-float SettingsMenu::panelLeft() const {
-    return std::max((m_place.width() - PANEL_WIDTH) / 2.0f, 0.0f);
+void SettingsMenu::draw(MenuPainter& painter) {
+    const std::vector<MenuRow> all_rows = rows();
+    const SDL_FRect hint_place = hintRect();
+    painter.box(panelRect(), PLATE);
+    painter.box(railRect(), PLATE_DARK);
+    if (m_tab != TAB_CONTROLS) {
+        painter.box(asideRect(), PLATE_LIGHT);
+    }
+    painter.box(hint_place, PLATE_DARK);
+    drawTabs(painter);
+
+    if (m_tab == TAB_CONTROLS) {
+        drawControlsTop(painter, all_rows);
+    } else {
+        drawAside(painter, all_rows);
+    }
+    if (showsBoxes()) {
+        placeBoxes();
+        m_boxes.draw(painter, m_row != ON_TABS, m_pointed_spot);
+    } else if (m_tab == TAB_ABOUT) {
+        drawAbout(painter);
+    }
+    for (int row = m_scroll; row < static_cast<int>(all_rows.size()) && isShown(row); row++) {
+        drawRow(painter, all_rows[row], row);
+    }
+    if (const int end = std::max(static_cast<int>(all_rows.size()) - rowsShown(), 0); end > 0) {
+        drawScrollBar(painter, end);
+    }
+    painter.hintLine(hints(all_rows), {hint_place.x + INSET, hint_place.y, hint_place.w - 2.0f * INSET, hint_place.h});
 }
 
 // Smaller in a language whose names need more room.
 TextStyle SettingsMenu::tabText() const {
-    float names_width = 0.0f;
+    float widest = 0.0f;
     for (const char* const key : TAB_KEYS) {
-        names_width += textWidth(langText(key), TAB_TEXT);
+        widest = std::max(widest, textWidth(langText(key), TAB_TEXT));
     }
-    const float size = std::min((TABS_WIDTH - int(TAB_COUNT) * TAB_GAP_MIN) / names_width, 1.0f);
-    return {TAB_TEXT.height * size, TAB_TEXT.thickness * size};
-}
-
-// Each tab is as wide as its name, with the same gap between all.
-SDL_FRect SettingsMenu::tabRect(int tab) const {
-    const TextStyle style = tabText();
-    float names_width = 0.0f;
-    float names_before = 0.0f;
-    for (int i = 0; i < TAB_COUNT; i++) {
-        names_before = i == tab ? names_width : names_before;
-        names_width += textWidth(langText(TAB_KEYS[i]), style);
-    }
-    const float gap = (TABS_WIDTH - names_width) / int(TAB_COUNT);
-    return {panelLeft() + names_before + tab * gap, TABS_TOP, textWidth(langText(TAB_KEYS[tab]), style) + gap, TABS_HEIGHT};
-}
-
-SDL_FRect SettingsMenu::closeRect() const {
-    return {panelLeft() + TABS_WIDTH, TABS_TOP, PANEL_WIDTH - TABS_WIDTH, TABS_HEIGHT};
-}
-
-SDL_FRect SettingsMenu::rowRect(int row) const {
-    if (m_tab == TAB_CONTROLS) {
-        return {panelLeft(), CONTROL_ROWS_TOP + row * CONTROL_ROW_HEIGHT, PANEL_WIDTH, CONTROL_ROW_HEIGHT};
-    }
-    if (m_tab == TAB_BUGS) {
-        return {panelLeft(), ROWS_TOP + (row - m_scroll) * BUG_ROW_HEIGHT, PANEL_WIDTH - SCROLL_BAR_WIDTH * 2, BUG_ROW_HEIGHT};
-    }
-    return {panelLeft(), ROWS_TOP + row * ROW_HEIGHT, PANEL_WIDTH, ROW_HEIGHT};
-}
-
-SDL_FRect SettingsMenu::scrollBarRect() const {
-    return {panelLeft() + PANEL_WIDTH - SCROLL_BAR_WIDTH, ROWS_TOP, SCROLL_BAR_WIDTH, BUG_ROWS_SHOWN * BUG_ROW_HEIGHT};
-}
-
-SDL_FRect SettingsMenu::valueRect(int row) const {
-    const SDL_FRect rect = rowRect(row);
-    if (m_tab == TAB_CONTROLS) {
-        // Under the keyboard column, with the text lined up.
-        const float left = COLUMN_LEFT[COLUMN_KEYS_LEFT] + CONTROL_INSET - MENU_ARROW_WIDTH;
-        return {rect.x + left, rect.y, COLUMN_WIDTH[COLUMN_KEYS_LEFT], rect.h};
-    }
-    return {rect.x + VALUE_LEFT, rect.y, rect.w - VALUE_LEFT, rect.h};
-}
-
-SDL_FRect SettingsMenu::controlRect(int input, int column) const {
-    const SDL_FRect row = rowRect(input);
-    return {row.x + COLUMN_LEFT[column], row.y, COLUMN_WIDTH[column], row.h};
-}
-
-int SettingsMenu::findRow(const std::string& label) {
-    return ::findRow(rows(), label);
-}
-
-void SettingsMenu::draw(MenuPainter& painter) {
-    painter.box({0.0f, 0.0f, m_place.width(), SCREEN_HEIGHT}, {0.03f, 0.015f, 0.015f, 0.80f});
-    drawTabs(painter);
-
-    const float left = panelLeft();
-    if (m_tab == TAB_CONTROLS) {
-        TextStyle style = CONTROL_TEXT;
-        style.color = RED;
-        painter.text("N64", left + TEXT_INSET, COLUMN_NAMES_TOP, style);
-        for (int column = 0; column < COLUMN_COUNT; column++) {
-            painter.text(langText(COLUMN_KEYS[column]), left + COLUMN_LEFT[column] + CONTROL_INSET, COLUMN_NAMES_TOP, style);
-        }
-    }
-    if (m_tab == TAB_ABOUT) {
-        drawAbout(painter);
-    }
-    const std::vector<MenuRow> all_rows = rows();
-    for (int row = 0; row < static_cast<int>(all_rows.size()); row++) {
-        if (isShown(row)) {
-            drawRow(painter, all_rows[row], row);
-        }
-    }
-    if (scrollEnd() > 0) {
-        drawScrollBar(painter);
-    }
-
-    std::string help = m_row == ON_TABS ? langText("settings.tabs.help") : all_rows[m_row].help;
-    if (m_listening) {
-        help = langText(m_column != COLUMN_GAMEPAD ? "settings.controls.press_key" : "settings.controls.press_button");
-    }
-    const std::string& text = m_message.empty() ? help : m_message;
-    TextStyle style = HELP_TEXT;
-    style.color = m_message.empty() ? DIM : CREAM;
-    const float width = PANEL_WIDTH - 2 * TEXT_INSET;
-    const int line_count = std::max(static_cast<int>(linesOf(text, style, width).size()), 1);
-    painter.lines(text, left + TEXT_INSET, HELP_BOTTOM - line_count * HELP_LINE_HEIGHT, width, HELP_LINE_HEIGHT, style);
-}
-
-void SettingsMenu::drawScrollBar(MenuPainter& painter) {
-    const SDL_FRect bar = scrollBarRect();
-    const float row_height = bar.h / static_cast<float>(scrollEnd() + BUG_ROWS_SHOWN);
-    painter.box(bar, {DIM.r, DIM.g, DIM.b, 0.25f});
-    painter.box({bar.x, bar.y + m_scroll * row_height, bar.w, BUG_ROWS_SHOWN * row_height}, m_dragging_scroll_bar ? CREAM : RED);
+    TextStyle style = TAB_TEXT;
+    const float size = std::min((tabRect(0).w - INSET - TAB_SLANT - 16.0f) / widest, 1.0f);
+    style.height *= size;
+    style.thickness *= size;
+    return style;
 }
 
 void SettingsMenu::drawTabs(MenuPainter& painter) {
-    const float left = panelLeft();
-    painter.box({left, TABS_TOP + TABS_HEIGHT - 2.0f, PANEL_WIDTH, 2.0f}, {DIM.r, DIM.g, DIM.b, 0.5f});
-    const TextStyle names = tabText();
-    for (int tab = 0; tab <= TAB_COUNT; tab++) {
-        const bool is_close = tab == TAB_COUNT;
-        const SDL_FRect rect = is_close ? closeRect() : tabRect(tab);
+    TextStyle style = tabText();
+    for (int tab = 0; tab < TAB_COUNT; tab++) {
+        const SDL_FRect rect = tabRect(tab);
         const bool is_open = tab == m_tab;
-        if (is_open && m_row == ON_TABS) {
-            painter.box(rect, {RED.r, RED.g, RED.b, 0.5f});
-        } else if (tab == m_pointed_tab) {
-            painter.box(rect, {RED.r, RED.g, RED.b, 0.24f});
-        }
         if (is_open) {
-            painter.box({rect.x, rect.y + rect.h - 6.0f, rect.w, 6.0f}, RED);
+            painter.sign(rect, TAB_SLANT, RED);
+            if (m_row == ON_TABS) {
+                painter.box({rect.x, rect.y, 8.0f, rect.h}, CREAM);
+            }
         }
-        TextStyle style = is_close ? TAB_TEXT : names;
         style.color = is_open || tab == m_pointed_tab ? CREAM : DIM;
-        painter.textCentered(is_close ? "X" : langText(TAB_KEYS[tab]), rect, style);
+        painter.text(langText(TAB_KEYS[tab]), rect.x + INSET, rect.y + (rect.h - style.height) / 2.0f, style);
+    }
+    const bool points_at_close = m_pointed_tab == TAB_COUNT;
+    if (points_at_close) {
+        painter.box(closeRect(), RED);
+    }
+    TextStyle cross = TAB_TEXT;
+    cross.color = points_at_close ? CREAM : DIM;
+    painter.textCentered("X", closeRect(), cross);
+}
+
+std::string SettingsMenu::helpText(const std::vector<MenuRow>& all_rows) const {
+    if (m_listening == Listening::DEVICE) {
+        return langText("settings.controls.find_device.press");
+    }
+    if (m_listening == Listening::INPUT) {
+        return langText(m_column == COLUMN_KEY ? "settings.controls.press_key" : "settings.controls.press_button");
+    }
+    if (m_row == ON_TABS) {
+        return langText("settings.tabs.help");
+    }
+    return showsBoxes() ? langText("settings.controls.players.help") : all_rows[m_row].help;
+}
+
+void SettingsMenu::drawAside(MenuPainter& painter, const std::vector<MenuRow>& all_rows) {
+    constexpr float GAP = 18.0f;
+    const SDL_FRect aside = asideRect();
+    const float left = aside.x + INSET;
+    const float width = aside.w - 2.0f * INSET;
+    float top = ASIDE_TOP;
+    const std::string name = m_row == ON_TABS ? langText(TAB_KEYS[m_tab]) : all_rows[m_row].label;
+    TextStyle name_style = NAME_TEXT;
+    for (const std::string& line : linesOf(name, NAME_TEXT, width)) {
+        name_style = styleThatFits(line, width, name_style);  // a long word
+    }
+    top += painter.lines(name, left, top, width, HELP_LINE_HEIGHT, name_style) + GAP;
+    top += painter.lines(helpText(all_rows), left, top, width, HELP_LINE_HEIGHT, HELP_TEXT) + GAP;
+    painter.lines(m_message, left, top, width, HELP_LINE_HEIGHT, MESSAGE_TEXT);
+}
+
+// A message stands where the help is, for lack of room.
+void SettingsMenu::drawControlsTop(MenuPainter& painter, const std::vector<MenuRow>& all_rows) {
+    constexpr float HELP_TOP = CONTENT_TOP + 56.0f;
+    placeBoxes();
+    const float left = contentRect().x + ROW_MARGIN + INSET;
+    const SDL_FRect button = showsBoxes() ? m_boxes.addRect() : backRect();
+    painter.text(showsBoxes() ? langText("settings.controls.players") : playerName(m_player), left, CONTENT_TOP + 4.0f, TITLE_TEXT);
+    const bool has_message = !m_message.empty();
+    painter.lines(has_message ? m_message : helpText(all_rows), left, HELP_TOP, button.x - INSET - left, HELP_LINE_HEIGHT,
+                  has_message ? MESSAGE_TEXT : HELP_TEXT);
+    if (!showsBoxes()) {
+        painter.choiceButton(langText("settings.controls.all_players"), button, m_points_at_back ? ButtonLook::CHOSEN : ButtonLook::POINTED);
     }
 }
 
+// What Enter, a click or A does with what is in use now; null: nothing.
+const char* SettingsMenu::confirmText(const std::vector<MenuRow>& all_rows) const {
+    if (m_row == ON_TABS) {
+        return showsBoxes() || !all_rows.empty() ? "settings.hints.open" : nullptr;
+    }
+    if (showsBoxes()) {
+        return m_boxes.selected().part == PlayerBoxes::Part::ADD ? "settings.hints.add" : "settings.hints.open";
+    }
+    switch (all_rows[m_row].kind) {
+    case RowKind::ACTION: return "settings.hints.choose";
+    case RowKind::UNUSABLE: return nullptr;
+    default: return "settings.hints.change";
+    }
+}
+
+std::vector<Hint> SettingsMenu::hints(const std::vector<MenuRow>& all_rows) const {
+    if (isListening()) {
+        return {{{langText("keys.escape")}, langText("settings.hints.cancel")}};
+    }
+    const bool has_gamepad = m_input.deviceInUse() != KEYS_AND_MOUSE;
+    std::vector<Hint> hints;
+    if (const char* const text_key = confirmText(all_rows)) {
+        hints.push_back({{has_gamepad ? padLabel({SDL_GAMEPAD_BUTTON_SOUTH}) : langText("settings.hints.click")}, langText(text_key)});
+    }
+    hints.push_back({{has_gamepad ? padLabel({SDL_GAMEPAD_BUTTON_EAST}) : langText("settings.hints.right_click")}, langText("settings.hints.back")});
+    hints.push_back({has_gamepad ? std::vector{shoulderLabel(false), shoulderLabel(true)} : std::vector<std::string>{"Q", "E"},
+                     langText("settings.hints.section")});
+    if (showsBoxes() && m_row != ON_TABS && m_boxes.selected().part == PlayerBoxes::Part::BOX && m_boxes.selected().player > 0) {
+        hints.push_back({{has_gamepad ? padLabel({SDL_GAMEPAD_BUTTON_WEST}) : langText("keys.delete")}, langText("settings.hints.remove")});
+    }
+    return hints;
+}
+
+void SettingsMenu::drawScrollBar(MenuPainter& painter, int scroll_end) {
+    const SDL_FRect bar = scrollBarRect();
+    const int shown = rowsShown();
+    const float row_height = bar.h / static_cast<float>(scroll_end + shown);
+    painter.box(bar, BUTTON);
+    painter.box({bar.x, bar.y + static_cast<float>(m_scroll) * row_height, bar.w, static_cast<float>(shown) * row_height}, m_dragging_scroll_bar ? CREAM : RED);
+}
+
 void SettingsMenu::drawAbout(MenuPainter& painter) {
-    const float left = panelLeft() + TEXT_INSET;
-    const float width = PANEL_WIDTH - 2 * TEXT_INSET;
-    float top = ABOUT_TOP;
+    const SDL_FRect content = contentRect();
+    const float left = content.x + ROW_MARGIN + INSET;
+    const float width = content.w - 2.0f * (ROW_MARGIN + INSET);
+    float top = content.y + ABOUT_GAP;
     painter.text("Open Road 64", left, top, ABOUT_NAME);
     top += ABOUT_NAME.height + ABOUT_GAP;
     painter.text(langText("launcher.version", {{"version", OR64_VERSION}}), left, top, ABOUT_VERSION);
@@ -842,45 +1231,78 @@ void SettingsMenu::drawAbout(MenuPainter& painter) {
 
 void SettingsMenu::drawRow(MenuPainter& painter, const MenuRow& row, int index) {
     const SDL_FRect rect = rowRect(index);
-    const bool is_selected = index == m_row;
-    TextStyle style = m_tab == TAB_CONTROLS ? CONTROL_TEXT : m_tab == TAB_BUGS ? BUG_TEXT : ROW_TEXT;
-    drawMenuRow(painter, row, rect, valueRect(index), is_selected, style);
-    style.color = is_selected ? CREAM : DIM;
-    if (row.kind == RowKind::VOLUME) {
-        drawVolume(painter, rect, style.color);
-    } else if (row.kind == RowKind::CONTROL) {
-        for (int column = 0; column < COLUMN_COUNT; column++) {
-            drawControl(painter, index, column, style);
+    if (row.kind == RowKind::HEADING) {
+        const float top = rect.y + rect.h - HEADING_TEXT.height - 10.0f;
+        painter.text(row.label, rect.x + INSET, top, HEADING_TEXT);
+        for (int column = 0; m_tab == TAB_CONTROLS && column < COLUMN_COUNT; column++) {
+            const SDL_FRect place = controlRect(index, column);
+            painter.textCentered(langText(COLUMN_KEYS[column]), {place.x, top, place.w, HEADING_TEXT.height}, HEADING_TEXT);
         }
+        return;
+    }
+    const bool is_selected = index == m_row;
+    if (is_selected) {
+        painter.box(rect, ROW_IN_USE);
+        painter.box({rect.x, rect.y, 6.0f, rect.h}, RED);
+    }
+    TextStyle style = ROW_TEXT;
+    style.color = row.kind == RowKind::UNUSABLE ? UNUSABLE : is_selected ? CREAM : DIM;
+    const float text_top = rect.y + (rect.h - style.height) / 2.0f;
+    float label_right = rect.x + rect.w - CHOICE_MARGIN;
+    if (row.kind == RowKind::CHOICE) {
+        drawChoices(painter, row, index);
+        label_right = choiceRectsOf(row, index)[0].x - (row.note.empty() ? 0.0f : NOTE_WIDTH);
+    } else if (row.kind == RowKind::VOLUME) {
+        drawVolume(painter, index);
+        label_right = volumeRect(index).x;
+    } else if (row.kind == RowKind::CONTROL) {
+        drawControl(painter, row, index);
+        label_right = controlRect(index, COLUMN_KEY).x;
+    } else if (!row.value.empty()) {
+        painter.textRight(row.value, label_right - 14.0f, text_top, style);
+        label_right -= 14.0f + textWidth(row.value, style);
+    }
+    painter.textInside(row.label, {rect.x + INSET, rect.y, label_right - CHOICE_GAP / 2.0f - rect.x - INSET, rect.h}, style, false);
+}
+
+void SettingsMenu::drawChoices(MenuPainter& painter, const MenuRow& row, int index) {
+    const std::vector<SDL_FRect> buttons = choiceRectsOf(row, index);
+    const int pointed = index == m_row ? m_pointed_choice : -1;
+    const bool shows_all = buttons.size() == row.choices.size();
+    for (int i = 0; i < static_cast<int>(buttons.size()); i++) {
+        const bool is_chosen = shows_all && i == row.chosen;
+        const std::string& label = shows_all ? row.choices[i] : i == 0 ? "<" : ">";
+        painter.choiceButton(label, buttons[i], is_chosen ? ButtonLook::CHOSEN : i == pointed ? ButtonLook::POINTED : ButtonLook::PLAIN);
+    }
+    if (!shows_all) {
+        TextStyle style = ROW_TEXT;
+        style.color = CREAM;
+        const SDL_FRect between = {buttons[0].x + buttons[0].w, buttons[0].y, buttons[1].x - buttons[0].x - buttons[0].w, buttons[0].h};
+        painter.textInside(row.value, {between.x + 8.0f, between.y, between.w - 16.0f, between.h}, style, true);
+    }
+    if (!row.note.empty()) {
+        painter.textRight(row.note, buttons[0].x - 16.0f, buttons[0].y + (buttons[0].h - NOTE_TEXT.height) / 2.0f, NOTE_TEXT);
     }
 }
 
 // Ten bars, taller to the right.
-void SettingsMenu::drawVolume(MenuPainter& painter, const SDL_FRect& area, SDL_FColor color) {
+void SettingsMenu::drawVolume(MenuPainter& painter, int index) {
     constexpr float BAR_WIDTH = 28.0f;
-    constexpr float EDGE = 3.0f;
+    const SDL_FRect area = volumeRect(index);
     const float bottom = area.y + area.h / 2.0f + 17.0f;
     for (int i = 0; i < VOLUME_MAX; i++) {
         const float height = 12.0f + 22.0f * (i + 1) / VOLUME_MAX;
-        const SDL_FRect bar = {area.x + VOLUME_LEFT + i * VOLUME_STEP, bottom - height, BAR_WIDTH, height};
-        painter.box({bar.x - EDGE, bar.y - EDGE, bar.w + EDGE * 2.0f, bar.h + EDGE * 2.0f}, OUTLINE);
-        const SDL_FColor empty = {color.r * 0.3f, color.g * 0.3f, color.b * 0.3f, 1.0f};
-        painter.box(bar, i < m_settings.volume ? color : empty);
+        const float left = area.x + (i + 2) * VOLUME_STEP - BAR_WIDTH;
+        painter.box({left, bottom - height, BAR_WIDTH, height}, i < m_settings.volume ? CREAM : BUTTON_POINTED);
     }
 }
 
-void SettingsMenu::drawControl(MenuPainter& painter, int input, int column, TextStyle style) {
-    const SDL_FRect rect = controlRect(input, column);
-    const bool is_selected = input == m_row && column == m_column;
-    if (is_selected) {
-        painter.box(rect, {RED.r, RED.g, RED.b, m_listening ? 0.9f : 0.5f});
-    } else {
-        style.color = DIM;
+void SettingsMenu::drawControl(MenuPainter& painter, const MenuRow& row, int index) {
+    const std::string* const labels[COLUMN_COUNT] = {&row.value, &row.right};
+    for (int column = 0; column < COLUMN_COUNT; column++) {
+        const bool is_selected = index == m_row && column == m_column;
+        const bool is_waiting = is_selected && m_listening == Listening::INPUT;
+        painter.choiceButton(is_waiting ? langText("settings.controls.press") : *labels[column], controlRect(index, column),
+                             is_waiting ? ButtonLook::WAITING : is_selected ? ButtonLook::CHOSEN : ButtonLook::PLAIN);
     }
-    std::string label = column == COLUMN_GAMEPAD ? padLabel(m_settings.controls.pad[input])
-                                                 : keyLabel(m_settings.controls.keys[column][input]);
-    if (is_selected && m_listening) {
-        label = langText("settings.controls.press");
-    }
-    painter.text(fitText(label, rect.w - CONTROL_INSET, style), rect.x + CONTROL_INSET, rect.y + (rect.h - style.height) / 2.0f, style);
 }

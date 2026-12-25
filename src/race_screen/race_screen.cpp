@@ -35,18 +35,20 @@ SDL_Rect placeOf(int number, int count, const Settings& settings, SDL_Window* ex
 
 }  // namespace
 
-RaceScreen::RaceScreen(Drawing& drawing, RaceDriver& driver, GameUi& ui, Settings& settings, std::string settings_path, const RaceChoices& choices, SDL_Window* window)
+RaceScreen::RaceScreen(Drawing& drawing, RaceDriver& driver, GameUi& ui, Settings& settings, std::string settings_path, RaceChoices& choices, SDL_Window* window)
     : m_drawing(drawing),
       m_driver(driver),
       m_ui(ui),
       m_settings(settings),
       m_settings_path(std::move(settings_path)),
+      m_next_choices(choices),
       m_choices(choices),
+      m_controls(settings.controls),
       m_letters(*drawing.renderer),
       m_pictures(drawing),
-      m_input(settings.controls),
+      m_input(m_controls),
       m_vsync(settings.vsync) {
-    m_input.setDevices(assignDevices(m_choices, connectedGamepads()));
+    m_input.setDevices(assignDevices(m_choices, m_controls, connectedGamepads()));
     drawing.renderer->setSettings(renderSettings(settings));
     ui.enterRace(m_pictures);
     setActions();
@@ -202,7 +204,7 @@ void RaceScreen::tellEvents() {
 
 // Not while the race stands still or is over, nor while another program has the keyboard, unless gamepads work there too.
 bool RaceScreen::mayRumble() const {
-    return m_settings.rumble && !isStopped() && !showsResults() && (m_settings.background_input || SDL_GetKeyboardFocus() != nullptr);
+    return !isStopped() && !showsResults() && (m_settings.background_input || SDL_GetKeyboardFocus() != nullptr);
 }
 
 void RaceScreen::stopRumble(bool all) {
@@ -229,11 +231,13 @@ void RaceScreen::feel(const std::vector<RideEvent>& events) {
             if (view == m_views.end()) {
                 continue;
             }
-            const SDL_JoystickID device = m_input.deviceInUse(static_cast<int>(view - m_views.begin()));
-            if (device == KEYS_AND_MOUSE) {
+            const auto player = static_cast<std::size_t>(view - m_views.begin());
+            const SDL_JoystickID device = m_input.deviceInUse(static_cast<int>(player));
+            const Uint16 strength = rumbleStrength(m_controls.players[player].rumble);
+            if (device == KEYS_AND_MOUSE || strength == 0) {
                 continue;
             }
-            SDL_RumbleGamepad(SDL_GetGamepadFromID(device), 0xC000, 0xC000, 250);
+            SDL_RumbleGamepad(SDL_GetGamepadFromID(device), strength, strength, RUMBLE_MS);
             if (std::ranges::find(m_shaken, device) == m_shaken.end()) {
                 m_shaken.push_back(device);
             }
@@ -409,7 +413,7 @@ std::unique_ptr<RaceMenu> RaceScreen::makeMenu(RaceWindow& window) {
     m_actions.can_restart = m_driver.canRestart();
     const MenuRow go_on = {RowKind::ACTION, langText("race.pause.go_on"), "", "", [this](int) { m_actions.resume(); }};
     const MenuRow leave = {RowKind::ACTION, langText("race.pause.leave"), "", "", [this](int) { m_actions.leave(); }};
-    return std::make_unique<RaceMenu>(window, m_ui, m_settings, m_settings_path,
+    return std::make_unique<RaceMenu>(window, m_ui, m_settings, m_settings_path, m_next_choices,
                                       std::map<std::string, std::vector<MenuRow>>{{"base:pause", {go_on, leave}}, {"base:results", {leave}}});
 }
 
@@ -458,7 +462,7 @@ void RaceScreen::handleMenuEvent(RaceMenu& menu, const SDL_Event& event) {
             break;
         case Wish::LEAVE: m_is_done = true; break;
         case Wish::QUIT: m_wants_quit = true; break;
-        case Wish::SETTINGS: menu.settingsMenu().open(); break;
+        case Wish::SETTINGS: menu.openSettings(); break;
     }
 }
 
@@ -475,6 +479,33 @@ void RaceScreen::applySettings() {
         }
     }
     m_driver.setBugs(m_settings.bugs);
+    applyControls();
+}
+
+// Changed keys and devices count at once. Whoever was added or removed counts for the next race only, so everybody here is
+// looked for where he is now.
+void RaceScreen::applyControls() {
+    std::array<bool, MAX_SCREEN_PLAYERS> is_removed = {};
+    for (std::size_t i = 0; i < m_choices.persons.size(); i++) {
+        const auto person = std::ranges::find(m_next_choices.persons, m_choices.persons[i]);
+        is_removed[i] = person == m_next_choices.persons.end();
+        if (!is_removed[i]) {
+            const auto now = static_cast<std::size_t>(person - m_next_choices.persons.begin());
+            m_controls.players[i] = m_settings.controls.players[now];
+            m_choices.players[i].device = m_next_choices.players[now].device;
+        }
+    }
+    // A removed player rides on with what he had, but without keys that somebody has taken since.
+    for (std::size_t i = 0; i < is_removed.size(); i++) {
+        for (std::size_t other = 0; is_removed[i] && other < is_removed.size(); other++) {
+            for (const SDL_Scancode key : m_controls.players[other].keys) {
+                if (!is_removed[other]) {
+                    std::ranges::replace(m_controls.players[i].keys, key, SDL_SCANCODE_UNKNOWN);
+                }
+            }
+        }
+    }
+    m_input.setDevices(assignDevices(m_choices, m_controls, connectedGamepads()));
 }
 
 void RaceScreen::handleEvent(const SDL_Event& event) {
@@ -487,14 +518,14 @@ void RaceScreen::handleEvent(const SDL_Event& event) {
             return;
         case SDL_EVENT_GAMEPAD_ADDED:
             SDL_OpenGamepad(event.gdevice.which);
-            m_input.setDevices(assignDevices(m_choices, connectedGamepads()));
+            m_input.setDevices(assignDevices(m_choices, m_controls, connectedGamepads()));
             return;
         case SDL_EVENT_GAMEPAD_REMOVED: {
             // Whoever rode with it needs a moment.
             const int player = m_input.whoHas(event.gdevice.which);
             const bool rode_with_it = player >= 0 && m_input.deviceInUse(player) == event.gdevice.which;
             SDL_CloseGamepad(SDL_GetGamepadFromID(event.gdevice.which));
-            m_input.setDevices(assignDevices(m_choices, connectedGamepads()));
+            m_input.setDevices(assignDevices(m_choices, m_controls, connectedGamepads()));
             if (rode_with_it) {
                 openMenuIfItStops(player);
             }
@@ -508,7 +539,7 @@ void RaceScreen::handleEvent(const SDL_Event& event) {
         case SDL_EVENT_KEY_DOWN:
             if (event.key.key == SDLK_F11) {
                 if (RaceWindow* const window = windowOf(event); window != nullptr && !event.key.repeat) {
-                    SettingsMenu(*window, m_settings, m_settings_path).toggleFullscreen();
+                    SettingsMenu(*window, m_settings, m_settings_path, m_next_choices).toggleFullscreen();
                 }
                 return;
             }
@@ -523,8 +554,9 @@ void RaceScreen::handleEvent(const SDL_Event& event) {
         const SDL_JoystickID gamepad = event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ? event.gbutton.which : event.gaxis.which;
         const int owner = is_gamepad ? m_input.whoHas(gamepad) : -1;
         const bool is_mouse = event.type >= SDL_EVENT_MOUSE_MOTION && event.type <= SDL_EVENT_MOUSE_WHEEL;
-        // As in the original, only the player who opened it moves through it with his controller.
-        const bool is_others = (owner >= 0 && owner != m_menu_player) || (is_mouse && window != nullptr && window != &m_menu->place());
+        // As in the original, only the player who opened it moves through it with his controller. But if it asks for a
+        // key or button, that can be another player's.
+        const bool is_others = (owner >= 0 && owner != m_menu_player && !m_menu->settingsMenu().isListening()) || (is_mouse && window != nullptr && window != &m_menu->place());
         if (is_others) {
             return;
         }
@@ -651,7 +683,7 @@ DrawResult RaceScreen::draw(Uint64 now_ns) {
     return m_drawing.renderer->draw(frames);
 }
 
-RaceEnd runRace(Drawing& drawing, RaceDriver& driver, GameUi& ui, Settings& settings, const std::string& settings_path, const RaceChoices& choices, SDL_Window* window) {
+RaceEnd runRace(Drawing& drawing, RaceDriver& driver, GameUi& ui, Settings& settings, const std::string& settings_path, RaceChoices& choices, SDL_Window* window) {
     // Closing a window goes back to the launcher if there are several; handleEvent() decides.
     SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0");
     RaceEnd end = RaceEnd::LEFT;

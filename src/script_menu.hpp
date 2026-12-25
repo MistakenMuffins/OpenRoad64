@@ -21,6 +21,7 @@ public:
     ScriptMenu(const ScriptMenu&) = delete;
     ScriptMenu& operator=(const ScriptMenu&) = delete;
 
+    SDL_JoystickID deviceInUse() const { return m_input.deviceInUse(); }
     bool isOpen() const { return !m_ui.scripts().openMenus().empty(); }
     void setTime(Uint64 now_ns) { m_now_ns = now_ns; }  // before each picture, for UiMenu::wait
     void handleEvent(const SDL_Event& event);

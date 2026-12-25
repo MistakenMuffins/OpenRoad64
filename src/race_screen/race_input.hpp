@@ -17,8 +17,6 @@
 #include "game/world.hpp"
 #include "race_choices.hpp"
 
-constexpr SDL_JoystickID KEYS_AND_MOUSE = 0;  // no gamepad has that number
-
 class RaceInput {
 public:
     explicit RaceInput(const Controls& controls) : m_controls(controls) {}

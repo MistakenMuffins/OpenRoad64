@@ -26,6 +26,7 @@ add_library(launcher STATIC
     src/online_game.cpp
     src/online_ui.cpp
     src/picture_scene.cpp
+    src/player_boxes.cpp
     src/race_choices.cpp
     src/race_page.cpp
     src/road_scene.cpp

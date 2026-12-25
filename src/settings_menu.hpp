@@ -7,22 +7,29 @@
 #include "menu_input.hpp"
 #include "menu_list.hpp"
 #include "menu_painter.hpp"
+#include "player_boxes.hpp"
+#include "race_choices.hpp"
 #include "settings.hpp"
 
 enum SettingsTab : int { TAB_GAMEPLAY, TAB_GRAPHICS, TAB_CONTROLS, TAB_BUGS, TAB_AUDIO, TAB_MODS, TAB_ABOUT, TAB_COUNT };
 
-// The settings, on tabs along the top. It draws over whatever is behind it, so the
-// launcher and a race can both open it. The caller keeps the Settings, and
-// while isOpen() passes every event to handleEvent() and calls draw() last.
+// The settings: their sections on the left, the rows of one in the middle, and help for the row in use on the right. The
+// Controls need more room and have their help on top: first a box for each player, then the rows of the one that was opened.
+//
+// It draws over whatever is behind it, so the launcher and a race can both open it. The caller keeps the Settings and the
+// RaceChoices, of which the players and their devices are shown here, too. While isOpen() he passes every event to
+// handleEvent() and calls draw() last.
 class SettingsMenu {
 public:
-    SettingsMenu(MenuPlace& place, Settings& settings, std::string settings_path);
+    SettingsMenu(MenuPlace& place, Settings& settings, std::string settings_path, RaceChoices& choices);
 
     void applyAll();  // once, at the start
-    void open();
+    // With the device that opened it, see MenuInput. During a race, players are added and removed for the next one.
+    void open(SDL_JoystickID device, bool is_in_race = false);
     void close();
     bool isOpen() const { return m_open; }
     bool wantsQuit() const { return m_wants_quit; }
+    bool isListening() const { return m_listening != Listening::NOTHING; }  // for a new key, button or device
 
     void handleEvent(const SDL_Event& event);
     void draw(MenuPainter& painter);
@@ -30,23 +37,31 @@ public:
 
     // For the test. Rectangles are in layout units.
     int tab() const { return m_tab; }
-    int selectedRow() const { return m_row; }
-    bool listening() const { return m_listening; }
-    int findRow(const std::string& label);
+    int selectedRow() const { return m_row; }  // -1: the sections
+    int shownPlayer() const { return m_player; }
+    const PlayerBoxes& boxes() const { return m_boxes; }
+    int findRow(const std::string& label) { return ::findRow(rows(), label); }
+    int findControl(int input);
     MenuRow row(int index) { return rows()[index]; }
     void scrollTo(int row);  // so that it can be seen
+    SDL_FRect panelRect() const;
     SDL_FRect scrollBarRect() const;
     SDL_FRect tabRect(int tab) const;
     SDL_FRect closeRect() const;
+    SDL_FRect backRect() const;  // from a player's rows to the boxes
     SDL_FRect rowRect(int row) const;
-    SDL_FRect valueRect(int row) const;
-    SDL_FRect controlRect(int input, int column) const;
+    // The buttons of all its choices, or just the two arrows.
+    std::vector<SDL_FRect> choiceRectsOf(const MenuRow& row, int index) const;
+    SDL_FRect volumeRect(int row) const;
+    SDL_FRect controlRect(int row, int column) const;
 
 private:
+    enum class Listening { NOTHING, INPUT, DEVICE };
+
     std::vector<MenuRow> rows();
     std::vector<MenuRow> gameplayRows();
     std::vector<MenuRow> graphicsRows();
-    std::vector<MenuRow> controlsRows();
+    std::vector<MenuRow> playerRows();
     std::vector<MenuRow> bugRows();
     std::vector<MenuRow> audioRows();
 
@@ -54,21 +69,39 @@ private:
         int value;
         std::string label;
     };
-    MenuRow onOffRow(const char* label_key, bool Settings::*setting, const char* help_key);
-    MenuRow choiceRow(const char* label_key, int Settings::*setting, const std::vector<Choice>& choices,
-                          const char* help_key);
+    MenuRow headingRow(const char* label_key) const;
+    MenuRow onOffRow(const char* label_key, bool is_on, const char* help_key, std::function<void(bool is_on)> set);
+    MenuRow onOffRow(const char* label_key, bool& setting, const char* help_key);
+    MenuRow choiceRow(const char* label_key, int& setting, const std::vector<Choice>& choices, const char* help_key);
     MenuRow languageRow();
     MenuRow windowSizeRow();
     MenuRow speakersRow();
+    MenuRow deviceRow();
+    MenuRow controlRow(int input, const PlayerDevices& devices);
 
     void openTab(int tab);
+    void openPlayer(int player);
+    void openBoxes(int player);  // with that one selected
+    void enterRows();            // from the sections
     void moveRow(int direction);
+    void moveAcross(int direction, bool repeat);
     void confirm();
-    void change(int direction, bool repeat);
+    void change(const MenuRow& row, int direction);
     void goBack();
+    void addPlayer();
+    void removePlayer(int player);
+    void useSpot(PlayerBoxes::Spot spot);
+
     bool listen(const SDL_Event& event);
+    void listenForInput(const SDL_Event& event);
+    void listenForDevice(const SDL_Event& event);
+    void takeKey(SDL_Scancode key);
+    void takePad(PadInput pad);
+    void takeDevice(int device);
+
     bool pointAt(SDL_FPoint mouse);
     void click(SDL_FPoint mouse);
+    void clickRow(SDL_FPoint mouse);
     void setVolumeWithMouse(SDL_FPoint mouse);
     void scroll(int rows);
     void scrollWithMouse(SDL_FPoint mouse);
@@ -78,32 +111,56 @@ private:
     void setVsync(bool vsync);
     void applyWindowSize();
     void applyBackgroundInput();
-    void buzz();
+    void buzz();  // the shown player's gamepad, so that he feels what he chose
 
-    float panelLeft() const;
-    TextStyle tabText() const;
+    bool showsBoxes() const { return m_tab == TAB_CONTROLS && m_player < 0; }
+    PlayerControls& shownControls() { return m_settings.controls.players[static_cast<std::size_t>(m_player)]; }
+    PlayerDevices devicesOf(int player) const;
+    std::string playerName(int player) const;
+    std::string helpText(const std::vector<MenuRow>& all_rows) const;
+    std::vector<Hint> hints(const std::vector<MenuRow>& all_rows) const;
+    const char* confirmText(const std::vector<MenuRow>& all_rows) const;
+
+    SDL_FRect railRect() const;
+    SDL_FRect contentRect() const;  // beside the sections; the help is part of it only on the Controls
+    SDL_FRect asideRect() const;    // the help
+    SDL_FRect hintRect() const;
+    float rowsTop() const;
+    int rowsShown() const;
     bool isShown(int row) const;  // not scrolled away
-    int scrollEnd() const;        // the farthest that the rows scroll
+    int scrollEnd();              // the farthest that the rows scroll
+    void placeBoxes();
+    TextStyle tabText() const;
     void drawTabs(MenuPainter& painter);
+    void drawAside(MenuPainter& painter, const std::vector<MenuRow>& all_rows);
+    void drawControlsTop(MenuPainter& painter, const std::vector<MenuRow>& all_rows);
     void drawAbout(MenuPainter& painter);
     void drawRow(MenuPainter& painter, const MenuRow& row, int index);
-    void drawVolume(MenuPainter& painter, const SDL_FRect& area, SDL_FColor color);
-    void drawControl(MenuPainter& painter, int input, int column, TextStyle style);
-    void drawScrollBar(MenuPainter& painter);
+    void drawChoices(MenuPainter& painter, const MenuRow& row, int index);
+    void drawVolume(MenuPainter& painter, int index);
+    void drawControl(MenuPainter& painter, const MenuRow& row, int index);
+    void drawScrollBar(MenuPainter& painter, int scroll_end);
 
     MenuPlace& m_place;
     SDL_Window* m_window;
     Settings& m_settings;
     std::string m_settings_path;
+    RaceChoices& m_choices;
+    PlayerBoxes m_boxes;
     MenuInput m_input;
     bool m_open = false;
+    bool m_is_in_race = false;
     bool m_wants_quit = false;
     int m_tab = TAB_GAMEPLAY;
-    int m_row = 0;             // ON_TABS: the tab bar itself is selected
-    int m_column = 0;          // on Controls: the keys of one player or the other, or the gamepad
+    int m_row = 0;             // ON_TABS: the sections themselves are selected
+    int m_player = -1;         // on Controls: whose rows these are, or -1 for the boxes of all
+    int m_column = 0;          // of a CONTROL: the key or the gamepad button
     int m_scroll = 0;          // so many rows are above the ones that are shown
     int m_pointed_tab = -1;    // under the mouse; TAB_COUNT is the close cross
-    bool m_listening = false;  // for the selected control's new key or button
+    int m_pointed_choice = -1; // under the mouse, in the selected row
+    bool m_points_at_back = false;
+    PlayerBoxes::Spot m_pointed_spot;
+    Listening m_listening = Listening::NOTHING;
     bool m_dragging_volume = false;
     bool m_dragging_scroll_bar = false;
     std::string m_message;

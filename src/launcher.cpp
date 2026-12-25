@@ -87,9 +87,9 @@ Launcher::Launcher(SDL_Window* window, SDL_Renderer* renderer, std::string setti
       m_art_folder(art_folder),
       m_settings_path(std::move(settings_path)),
       m_settings(loadSettings(m_settings_path)),
-      m_settings_menu(m_place, m_settings, m_settings_path),
+      m_settings_menu(m_place, m_settings, m_settings_path, m_race_choices),
       m_ui(m_settings),
-      m_race_page(m_place, m_ui, m_settings, m_settings_path) {
+      m_race_page(m_place, m_ui, m_settings, m_settings_path, m_race_choices) {
     if (m_settings.language != currentLanguage()) {
         useLanguage(m_settings.language);
     }
@@ -198,7 +198,7 @@ void Launcher::activate(int row) {
         openRomDialog();
         break;
     case ROW_SETTINGS:
-        m_settings_menu.open();
+        m_settings_menu.open(m_input.deviceInUse());
         break;
 #if OR64_DEV_TOOLS
     case ROW_VIEWER:

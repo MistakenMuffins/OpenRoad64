@@ -2,6 +2,7 @@
 #pragma once
 #include <SDL3/SDL.h>
 
+#include <algorithm>
 #include <array>
 #include <optional>
 #include <span>
@@ -12,11 +13,10 @@
 #include "core/text_id.hpp"
 #include "game/world.hpp"
 
-constexpr int MAX_SCREEN_PLAYERS = 4;  // at one PC: as many as a split screen has parts
 constexpr int RIDER_CHOICES = 20;  // 10 men and 10 women, each with clothes for sports bikes and for cruisers
 
 // Gamepads count from DEVICE_GAMEPAD on, in the order in which they were plugged in.
-enum RideDevice : int { DEVICE_AUTOMATIC, DEVICE_KEYS_LEFT, DEVICE_KEYS_RIGHT, DEVICE_MOUSE, DEVICE_GAMEPAD };
+enum RideDevice : int { DEVICE_AUTOMATIC, DEVICE_KEYS, DEVICE_MOUSE, DEVICE_GAMEPAD };
 constexpr int DEVICE_COUNT = DEVICE_GAMEPAD + MAX_SCREEN_PLAYERS;
 
 struct PlayerChoice {
@@ -42,9 +42,17 @@ struct RaceChoices {
     int wheelie_steps = 60;  // see RaceRules: the N64 throws off whoever holds a wheelie
     std::optional<RaceLevel> level;  // nothing: that of the fastest bike, see raceLevel()
     int player_count = 1;
+    bool is_count_fixed = false;  // the host of an online game has been told
     bool has_own_windows = false;  // one for each player instead of a split screen
     std::array<PlayerChoice, MAX_SCREEN_PLAYERS> players;
+    // Who that is: each keeps his number when he moves up, and whoever comes new gets a new one. So a race knows its
+    // players again after some have been added or removed for the next one.
+    std::array<int, MAX_SCREEN_PLAYERS> persons = {0, 1, 2, 3};
+    int next_person = MAX_SCREEN_PLAYERS;
 };
+
+// Those after him move up, with all that they have chosen and their controls. Not for the only one.
+void removePlayer(RaceChoices& choices, Controls& controls, int player);
 
 // The level in whose shop the original has that bike. The tires, the lean springs and the grip follow from it.
 RaceLevel shopLevel(const TextId& bike);
@@ -57,16 +65,18 @@ RiderFigure figureOf(const PlayerChoice& choice, const Content& content);
 
 // What one player rides with.
 struct PlayerDevices {
-    std::array<bool, KEY_SET_COUNT> keys = {};
+    std::array<bool, MAX_SCREEN_PLAYERS> keys = {};  // whose keys: his own, and maybe those of somebody who doesn't need them
     bool mouse = false;
     std::vector<SDL_JoystickID> gamepads;
 
-    bool hasNone() const { return !keys[0] && !keys[1] && !mouse && gamepads.empty(); }
+    bool hasKeys() const { return std::ranges::find(keys, true) != keys.end(); }
+    bool hasNone() const { return !hasKeys() && !mouse && gamepads.empty(); }
 };
 
-// Somebody who plays alone and chose nothing can use the whole keyboard and every gamepad. Of several players those who
-// chose something get that. The others get a gamepad each; if there are too few, the first ones share the keyboard.
-std::vector<PlayerDevices> assignDevices(const RaceChoices& choices, std::span<const SDL_JoystickID> gamepads);
+// Somebody who plays alone and chose nothing can use every gamepad and the whole keyboard: also the second player's keys. Of
+// several players those who chose something get that. The others get a gamepad each; if there are too few, the first ones
+// share the keyboard. Whoever has no keys of his own gets the first or second player's there, if those don't need them.
+std::vector<PlayerDevices> assignDevices(const RaceChoices& choices, const Controls& controls, std::span<const SDL_JoystickID> gamepads);
 std::vector<SDL_JoystickID> connectedGamepads();
 
 std::string deviceLabel(int device);

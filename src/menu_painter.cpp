@@ -6,6 +6,12 @@
 
 #include "menu_style.hpp"
 
+namespace {
+constexpr TextStyle BUTTON_TEXT = {18, 3.0f, 0, DIM, false};
+constexpr TextStyle HINT_TEXT = {17, 2.8f, 0, DIM, false};
+constexpr float BUTTON_INSET = 14;  // on both sides of its text
+}  // namespace
+
 void MenuPainter::textCentered(const std::string& label, const SDL_FRect& place, const TextStyle& style) {
     text(label, place.x + (place.w - textWidth(label, style)) / 2, place.y + (place.h - style.height) / 2, style);
 }
@@ -23,9 +29,82 @@ float MenuPainter::lines(const std::string& long_text, float x, float y, float w
     return height;
 }
 
+void MenuPainter::textInside(const std::string& label, const SDL_FRect& place, const TextStyle& wanted, bool is_centered) {
+    const TextStyle style = styleThatFits(label, place.w, wanted);
+    std::vector<std::string> lines = {label};
+    constexpr float ROUNDING = 0.5f;  // a text made to fit can be wider by less than this
+    if (textWidth(label, style) > place.w + ROUNDING) {
+        lines = linesOf(label, style, place.w);
+        for (std::size_t i = 2; i < lines.size(); i++) {
+            lines[1] += " " + lines[i];
+        }
+        lines.resize(std::min<std::size_t>(lines.size(), 2));
+    }
+    const float line_height = style.height * 1.35f;
+    float top = place.y + (place.h - style.height - static_cast<float>(lines.size() - 1) * line_height) / 2;
+    for (const std::string& line : lines) {
+        const std::string shown = fitText(line, place.w + ROUNDING, style);
+        text(shown, is_centered ? place.x + (place.w - textWidth(shown, style)) / 2 : place.x, top, style);
+        top += line_height;
+    }
+}
+
 void MenuPainter::highlight(const SDL_FRect& rect) {
     box(rect, {RED.r, RED.g, RED.b, 0.24f});
     box({rect.x, rect.y, 8.0f, rect.h}, RED);
+}
+
+void MenuPainter::sign(const SDL_FRect& rect, float slant, SDL_FColor color) {
+    const DrawColor plain = {color.r, color.g, color.b, color.a};
+    const DrawnCorner top_left = {rect.x, rect.y, 0, 0, plain};
+    const DrawnCorner top_right = {rect.x + rect.w, rect.y, 0, 0, plain};
+    const DrawnCorner bottom_right = {rect.x + rect.w - slant, rect.y + rect.h, 0, 0, plain};
+    const DrawnCorner bottom_left = {rect.x, rect.y + rect.h, 0, 0, plain};
+    triangles({std::nullopt, {top_left, top_right, bottom_right, top_left, bottom_right, bottom_left}});
+}
+
+void MenuPainter::choiceButton(const std::string& label, const SDL_FRect& rect, ButtonLook look) {
+    const SDL_FColor color = look == ButtonLook::CHOSEN    ? CREAM
+                             : look == ButtonLook::WAITING ? RED
+                             : look == ButtonLook::POINTED ? BUTTON_POINTED
+                                                           : BUTTON;
+    TextStyle style = BUTTON_TEXT;
+    style.color = look == ButtonLook::CHOSEN ? ON_CREAM : look == ButtonLook::PLAIN ? DIM : CREAM;
+    box(rect, color);
+    textInside(label, {rect.x + BUTTON_INSET / 2, rect.y, rect.w - BUTTON_INSET, rect.h}, style, true);
+}
+
+void MenuPainter::hintLine(const std::vector<Hint>& hints, const SDL_FRect& rect) {
+    constexpr float KEY_INSET = 10, KEY_GAP = 6, TEXT_GAP = 12, HINT_GAP = 36;
+    constexpr float KEY_HEIGHT = 32;
+    TextStyle style = HINT_TEXT;
+    const float text_top = rect.y + (rect.h - style.height) / 2;
+    float x = rect.x;
+    for (const Hint& hint : hints) {
+        for (const std::string& key : hint.keys) {
+            const SDL_FRect plate = {x, rect.y + (rect.h - KEY_HEIGHT) / 2, textWidth(key, style) + KEY_INSET * 2, KEY_HEIGHT};
+            box(plate, BUTTON_POINTED);
+            style.color = CREAM;
+            textCentered(key, plate, style);
+            x += plate.w + KEY_GAP;
+        }
+        x += TEXT_GAP - KEY_GAP;
+        style.color = DIM;
+        text(hint.text, x, text_top, style);
+        x += textWidth(hint.text, style) + HINT_GAP;
+    }
+}
+
+std::vector<SDL_FRect> choiceRects(const std::vector<std::string>& choices, const SDL_FRect& row) {
+    constexpr float HEIGHT = 38, GAP = 4, LEAST_WIDTH = 48;
+    std::vector<SDL_FRect> rects(choices.size());
+    float right = row.x + row.w;
+    for (std::size_t i = choices.size(); i-- > 0;) {
+        const float width = std::max(textWidth(choices[i], BUTTON_TEXT) + BUTTON_INSET * 2, LEAST_WIDTH);
+        rects[i] = {right - width, row.y + (row.h - HEIGHT) / 2, width, HEIGHT};
+        right -= width + GAP;
+    }
+    return rects;
 }
 
 TextStyle sharpStyle(const TextLook& look) {
@@ -95,6 +174,14 @@ std::vector<std::string> linesOf(const std::string& text, const TextStyle& style
     return lines;
 }
 
+TextStyle styleThatFits(const std::string& text, float width, TextStyle style) {
+    constexpr float SMALLEST = 0.75f;
+    const float size = std::clamp(width / std::max(textWidth(text, style), 1.0f), SMALLEST, 1.0f);
+    style.height *= size;
+    style.thickness *= size;
+    return style;
+}
+
 std::string fitText(std::string text, float width, const TextStyle& style) {
     if (textWidth(text, style) <= width) {
         return text;
@@ -114,10 +201,12 @@ void ScreenPainter::box(const SDL_FRect& rect, SDL_FColor color) {
 }
 
 void ScreenPainter::text(const std::string& text, float x, float y, const TextStyle& style) {
-    TextStyle outline = style;
-    outline.thickness += OUTLINE_WIDTH;
-    outline.color = OUTLINE;
-    drawText(m_renderer, text, x, y, outline, m_scale);
+    if (style.has_outline) {
+        TextStyle outline = style;
+        outline.thickness += OUTLINE_WIDTH;
+        outline.color = OUTLINE;
+        drawText(m_renderer, text, x, y, outline, m_scale);
+    }
     drawText(m_renderer, text, x, y, style, m_scale);
 }
 

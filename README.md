@@ -25,7 +25,8 @@ art, and the lettering is drawn by our own code. Players bring their own ROM; it
 |---|---|
 | `src/main.cpp` | Opens the window, runs the launcher, starts the game |
 | `src/launcher.cpp` | The first screen: start, ROM choice, settings, exit |
-| `src/settings_menu.cpp` | The settings on their tabs; the game can open the same menu later |
+| `src/settings_menu.cpp` | The settings with their sections, in the launcher and over a race |
+| `src/player_boxes.cpp` | The players on its Controls page, where they are added and removed |
 | `src/languages.cpp` | Reads the language files, changes the language |
 | `src/crash_message.cpp` | What the player sees after a crash, in their language |
 | `src/menu_input.cpp` | Turns keys, gamepad and right click into menu actions |
@@ -33,12 +34,12 @@ art, and the lettering is drawn by our own code. Players bring their own ROM; it
 | `src/online_game.cpp` | Hosts a game or joins one, for the race page and the race screen |
 | `src/online_ui.cpp` | What Lua sees and does in an online game: the players, the chat, being ready |
 | `src/game_ui.cpp`, `src/script_menu.cpp` | The HUD and the menus that mods make with Lua; the base game's are in `mods/base/` |
-| `src/menu_painter.cpp`, `src/menu_list.cpp` | Text, boxes and rows for every menu, in the launcher and over a race |
+| `src/menu_painter.cpp`, `src/menu_list.cpp` | Text, boxes, buttons and rows for every menu, in the launcher and over a race |
 | `src/picture_scene.cpp` | The moving scene behind it, made from the pictures in `art/` |
 | `src/road_scene.cpp` | A road drawn by code, used when there is no background picture |
 | `src/vector_font.cpp` | Our lettering |
 | `src/rom.cpp` | Checks the ROM is USA v1.0, in any of the three byte orders |
-| `src/controls.cpp` | Which key and gamepad button stands for each N64 button |
+| `src/controls.cpp` | Which key and gamepad button stands for each N64 button, and how strong the rumble is, for each player |
 | `src/drawing.cpp` | Loads the ROM and starts Vulkan with the player's settings; chooses which part of the world is drawn |
 | `src/settings.cpp` | `settings.txt`, kept beside the program |
 | `src/core/`, `src/debug/` | Parts for the whole game: lists, JSON, texts; log, crash handler, watchdog |

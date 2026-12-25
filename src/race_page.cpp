@@ -60,8 +60,8 @@ std::optional<Assets> readAssets(const std::string& rom_path) {
 
 }  // namespace
 
-RacePage::RacePage(MenuPlace& place, GameUi& ui, Settings& settings, std::string settings_path)
-    : m_ui(ui), m_settings(settings), m_settings_path(std::move(settings_path)), m_menu(ui, place, {}) {
+RacePage::RacePage(MenuPlace& place, GameUi& ui, Settings& settings, std::string settings_path, RaceChoices& choices)
+    : m_ui(ui), m_settings(settings), m_settings_path(std::move(settings_path)), m_choices(choices), m_menu(ui, place, {}) {
     addSetupFunctions();
     addPlayerFunctions();
     addOnlineFunctions();
@@ -92,7 +92,7 @@ bool RacePage::open(const std::string& rom_path) {
         }
         m_rom_path = rom_path;
         for (int i = 0; i < MAX_SCREEN_PLAYERS; i++) {
-            m_choices.players[i] = {m_bikes[0].id, i, DEVICE_AUTOMATIC, ""};
+            m_choices.players[i] = {m_bikes[0].id, i, m_choices.players[i].device, ""};
         }
         m_choices.players[0].name = m_settings.player_name;
         chooseTrack(0);
@@ -214,7 +214,7 @@ void RacePage::addPlayerFunctions() {
     ask("player", [this](const UiArgs& args) {
         const PlayerChoice& player = playerOf(args);
         const std::vector<SDL_JoystickID> gamepads = connectedGamepads();
-        const std::vector<PlayerDevices> devices = assignDevices(m_choices, gamepads);
+        const std::vector<PlayerDevices> devices = assignDevices(m_choices, m_settings.controls, gamepads);
         const auto number = static_cast<std::size_t>(&player - m_choices.players.data());
         const bool has_any = number < devices.size() && !devices[number].hasNone();
         return UiValue(UiValue::Fields{{"name", player.name},
@@ -315,6 +315,7 @@ void RacePage::close() {
 
 void RacePage::update(Uint64 now_ns) {
     m_menu.setTime(now_ns);
+    m_choices.is_count_fixed = m_online != nullptr;
     if (m_online) {
         m_online->update(now_ns);
         if (m_online->isOver()) {

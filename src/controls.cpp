@@ -19,7 +19,7 @@ constexpr PadInput padAxis(SDL_GamepadAxis axis, int direction) {
 struct InputInfo {
     const char* file_name;
     const char* label_key;
-    SDL_Scancode default_keys[KEY_SET_COUNT];
+    SDL_Scancode default_keys[2];  // of the first two players
     PadInput default_pad;
 };
 
@@ -46,8 +46,27 @@ constexpr InputInfo INPUTS[] = {
 };
 static_assert(SDL_arraysize(INPUTS) == N64_INPUT_COUNT);
 
-std::string keySetName(int key_set) {
-    return "key" + std::to_string(key_set + 1) + "_";
+PlayerControls defaultControls(int player) {
+    PlayerControls controls;
+    for (int input = 0; input < N64_INPUT_COUNT; input++) {
+        if (player < static_cast<int>(std::size(INPUTS[input].default_keys))) {
+            controls.keys[input] = INPUTS[input].default_keys[player];
+        }
+        controls.pad[input] = INPUTS[input].default_pad;
+    }
+    return controls;
+}
+
+bool hasKey(const PlayerControls& controls, SDL_Scancode key) { return std::ranges::find(controls.keys, key) != controls.keys.end(); }
+
+// Another player who has it, or -1.
+int whoElseHas(const Controls& controls, int player, SDL_Scancode key) {
+    for (int other = 0; other < MAX_SCREEN_PLAYERS; other++) {
+        if (other != player && hasKey(controls.players[other], key)) {
+            return other;
+        }
+    }
+    return -1;
 }
 
 // "a", "leftshoulder"; a stick or trigger ends in its direction: "leftx-".
@@ -58,17 +77,16 @@ std::string padToText(PadInput pad) {
     return std::string(SDL_GetGamepadStringForAxis(pad.axis)) + (pad.direction < 0 ? "-" : "+");
 }
 
-bool padFromText(const std::string& text, PadInput& pad) {
-    if (text.empty()) {
-        return false;
-    }
-    if (text.back() == '-' || text.back() == '+') {
+// Changes nothing if there is no such thing.
+void padFromText(const std::string& text, PadInput& pad) {
+    if (text.ends_with('-') || text.ends_with('+')) {
         const SDL_GamepadAxis axis = SDL_GetGamepadAxisFromString(text.substr(0, text.size() - 1).c_str());
-        pad = padAxis(axis, text.back() == '-' ? -1 : 1);
-        return axis != SDL_GAMEPAD_AXIS_INVALID;
+        if (axis != SDL_GAMEPAD_AXIS_INVALID) {
+            pad = padAxis(axis, text.back() == '-' ? -1 : 1);
+        }
+    } else if (const SDL_GamepadButton button = SDL_GetGamepadButtonFromString(text.c_str()); button != SDL_GAMEPAD_BUTTON_INVALID) {
+        pad = padButton(button);
     }
-    pad = padButton(SDL_GetGamepadButtonFromString(text.c_str()));
-    return pad.button != SDL_GAMEPAD_BUTTON_INVALID;
 }
 
 // The keys with a word on them. Letters, digits, signs and F1 are the same in every language, and
@@ -121,8 +139,8 @@ std::string keyName(SDL_Keycode key) {
     return name.starts_with(KEYPAD) ? langText("keys.keypad", {{"key", name.substr(KEYPAD.size())}}) : name;
 }
 
-// What is printed on the connected gamepad, or on an Xbox one if there is none.
-std::string faceButtonLabel(SDL_GamepadButton button) {
+// Of the connected gamepad, or an Xbox one if there is none.
+SDL_GamepadType gamepadType() {
     SDL_GamepadType type = SDL_GAMEPAD_TYPE_XBOXONE;
     int count = 0;
     SDL_JoystickID* const gamepads = SDL_GetGamepads(&count);
@@ -130,7 +148,12 @@ std::string faceButtonLabel(SDL_GamepadButton button) {
         type = SDL_GetGamepadTypeForID(gamepads[0]);
     }
     SDL_free(gamepads);
-    switch (SDL_GetGamepadButtonLabelForType(type, button)) {
+    return type;
+}
+
+// What is printed on it.
+std::string faceButtonLabel(SDL_GamepadButton button) {
+    switch (SDL_GetGamepadButtonLabelForType(gamepadType(), button)) {
     case SDL_GAMEPAD_BUTTON_LABEL_A: return "A";
     case SDL_GAMEPAD_BUTTON_LABEL_B: return "B";
     case SDL_GAMEPAD_BUTTON_LABEL_X: return "X";
@@ -151,54 +174,113 @@ std::string faceButtonLabel(SDL_GamepadButton button) {
 
 }  // namespace
 
+Uint16 rumbleStrength(int rumble) {
+    switch (rumble) {
+    case RUMBLE_OFF: return 0;
+    case RUMBLE_LIGHT: return 0x4000;
+    case RUMBLE_MEDIUM: return 0x8000;
+    default: return 0xC000;
+    }
+}
+
 Controls::Controls() {
-    for (int input = 0; input < N64_INPUT_COUNT; input++) {
-        for (int key_set = 0; key_set < KEY_SET_COUNT; key_set++) {
-            keys[key_set][input] = INPUTS[input].default_keys[key_set];
+    for (int player = 0; player < MAX_SCREEN_PLAYERS; player++) {
+        players[player] = defaultControls(player);
+    }
+}
+
+bool hasKeys(const PlayerControls& controls) {
+    return std::ranges::any_of(controls.keys, [](SDL_Scancode key) { return key != SDL_SCANCODE_UNKNOWN; });
+}
+
+KeyTrade bindKey(Controls& controls, int player, int input, SDL_Scancode key) {
+    KeySet& own = controls.players[player].keys;
+    const SDL_Scancode before = own[input];
+    const int other = whoElseHas(controls, player, key);
+    if (other >= 0) {
+        if (before == SDL_SCANCODE_UNKNOWN) {
+            return {other, true};
         }
-        pad[input] = INPUTS[input].default_pad;
+        std::ranges::replace(controls.players[other].keys, key, before);
     }
+    std::ranges::replace(own, key, before);
+    own[input] = key;
+    return {other, false};
 }
 
-void bindKey(Controls& controls, int key_set, int input, SDL_Scancode key) {
-    const SDL_Scancode before = controls.keys[key_set][input];
-    for (KeySet& keys : controls.keys) {
-        std::ranges::replace(keys, key, before);
-    }
-    controls.keys[key_set][input] = key;
-}
-
-void bindPad(Controls& controls, int input, PadInput pad) {
+void bindPad(PlayerControls& controls, int input, PadInput pad) {
     std::ranges::replace(controls.pad, pad, PadInput(controls.pad[input]));
     controls.pad[input] = pad;
 }
 
+bool resetControls(Controls& controls, int player, bool takes_back) {
+    PlayerControls& own = controls.players[player];
+    const KeySet before = own.keys;
+    own = defaultControls(player);
+    bool has_all = true;
+    for (int input = 0; input < N64_INPUT_COUNT; input++) {
+        SDL_Scancode& key = own.keys[input];
+        const int other = key != SDL_SCANCODE_UNKNOWN ? whoElseHas(controls, player, key) : -1;
+        if (other < 0) {
+            continue;
+        }
+        KeySet& others = controls.players[other].keys;
+        const auto place = std::ranges::find(others, key);
+        if (takes_back && before[input] != SDL_SCANCODE_UNKNOWN && before[input] == defaultControls(other).keys[place - others.begin()]) {
+            *place = before[input];
+        } else {
+            has_all = false;
+            key = hasKey(own, before[input]) ? SDL_SCANCODE_UNKNOWN : before[input];
+        }
+    }
+    return has_all;
+}
+
 std::string writeControls(const Controls& controls) {
     std::string text;
-    for (int input = 0; input < N64_INPUT_COUNT; input++) {
-        const std::string name = INPUTS[input].file_name;
-        for (int key_set = 0; key_set < KEY_SET_COUNT; key_set++) {
-            text += keySetName(key_set) + name + "=" + SDL_GetScancodeName(controls.keys[key_set][input]) + "\n";
+    for (int player = 0; player < MAX_SCREEN_PLAYERS; player++) {
+        const PlayerControls& own = controls.players[player];
+        const std::string number = std::to_string(player + 1);
+        for (int input = 0; input < N64_INPUT_COUNT; input++) {
+            const std::string name = number + "_" + INPUTS[input].file_name;
+            text += "key" + name + "=" + SDL_GetScancodeName(own.keys[input]) + "\n";
+            text += "pad" + name + "=" + padToText(own.pad[input]) + "\n";
         }
-        text += "pad_" + name + "=" + padToText(controls.pad[input]) + "\n";
+        text += "rumble" + number + "=" + std::to_string(own.rumble) + "\n";
     }
     return text;
 }
 
 void readControl(Controls& controls, const std::string& name, const std::string& value) {
-    for (int input = 0; input < N64_INPUT_COUNT; input++) {
-        const std::string file_name = INPUTS[input].file_name;
-        for (int key_set = 0; key_set < KEY_SET_COUNT; key_set++) {
-            const SDL_Scancode key = name == keySetName(key_set) + file_name ? SDL_GetScancodeFromName(value.c_str()) : SDL_SCANCODE_UNKNOWN;
-            if (key != SDL_SCANCODE_UNKNOWN) {
-                controls.keys[key_set][input] = key;
+    for (int player = 0; player < MAX_SCREEN_PLAYERS; player++) {
+        PlayerControls& own = controls.players[player];
+        const std::string number = std::to_string(player + 1);
+        for (int input = 0; input < N64_INPUT_COUNT; input++) {
+            const std::string input_name = number + "_" + INPUTS[input].file_name;
+            if (name == "key" + input_name) {
+                const SDL_Scancode key = SDL_GetScancodeFromName(value.c_str());
+                if (key != SDL_SCANCODE_UNKNOWN || value.empty()) {
+                    own.keys[input] = key;
+                }
+            } else if (name == "pad" + input_name) {
+                padFromText(value, own.pad[input]);
             }
         }
-        if (name == "pad_" + file_name) {
-            PadInput pad;
-            if (padFromText(value, pad)) {
-                controls.pad[input] = pad;
+        if (name == "rumble" + number) {
+            own.rumble = SDL_clamp(SDL_atoi(value.c_str()), int(RUMBLE_OFF), int(RUMBLE_FULL));
+        }
+    }
+}
+
+void readOldControl(Controls& controls, const std::string& name, const std::string& value) {
+    for (PlayerControls& own : controls.players) {
+        for (int input = 0; input < N64_INPUT_COUNT; input++) {
+            if (name == std::string("pad_") + INPUTS[input].file_name) {
+                padFromText(value, own.pad[input]);
             }
+        }
+        if (name == "rumble") {
+            own.rumble = value == "1" ? RUMBLE_FULL : RUMBLE_OFF;
         }
     }
 }
@@ -209,6 +291,9 @@ std::string inputLabel(int input) {
 
 // What the player's own keyboard has there, if our lettering can draw it.
 std::string keyLabel(SDL_Scancode key) {
+    if (key == SDL_SCANCODE_UNKNOWN) {
+        return langText("keys.none");
+    }
     const SDL_Keycode code = SDL_GetKeyFromScancode(key, SDL_KMOD_NONE, false);
     const std::string name = SDL_GetKeyName(code);
     return !name.empty() && canDrawText(name) ? keyName(code) : SDL_GetScancodeName(key);
@@ -242,5 +327,16 @@ std::string padLabel(PadInput pad) {
     case SDL_GAMEPAD_BUTTON_DPAD_LEFT: return langText("gamepad.dpad_left");
     case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: return langText("gamepad.dpad_right");
     default: return SDL_GetGamepadStringForButton(pad.button);
+    }
+}
+
+std::string shoulderLabel(bool right) {
+    switch (gamepadType()) {
+    case SDL_GAMEPAD_TYPE_PS3:
+    case SDL_GAMEPAD_TYPE_PS4:
+    case SDL_GAMEPAD_TYPE_PS5: return right ? "R1" : "L1";
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO:
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR: return right ? "R" : "L";
+    default: return right ? "RB" : "LB";
     }
 }

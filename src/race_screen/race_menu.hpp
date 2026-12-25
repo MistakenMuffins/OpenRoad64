@@ -13,9 +13,10 @@
 class RaceMenu {
 public:
     // All but the last two have to stay.
-    RaceMenu(MenuPlace& place, GameUi& ui, Settings& settings, std::string settings_path, std::map<std::string, std::vector<MenuRow>> fallback);
+    RaceMenu(MenuPlace& place, GameUi& ui, Settings& settings, std::string settings_path, RaceChoices& choices, std::map<std::string, std::vector<MenuRow>> fallback);
 
     bool isOpen() const { return m_settings_menu.isOpen() || m_menu.isOpen(); }
+    void openSettings() { m_settings_menu.open(m_menu.deviceInUse(), true); }
     void listenForText() { m_menu.listenForText(); }
     void setTime(Uint64 now_ns) { m_menu.setTime(now_ns); }
     void handleEvent(const SDL_Event& event);

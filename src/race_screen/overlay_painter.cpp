@@ -57,11 +57,13 @@ void OverlayPainter::originalText(const DrawnText& drawn) {
 void OverlayPainter::text(const std::string& text, float x, float y, const TextStyle& style) {
     tellTextWatcher(text, x, y, style);
     const std::vector<char> shown = lettersOf(text);
-    TextStyle outline = style;
-    outline.thickness += OUTLINE_WIDTH * std::min(style.height / 19, 1.0f);  // the HUD of a quarter has small letters
-    outline.color = OUTLINE;
-    outline.color.a = style.color.a;
-    letters(shown, x, y, outline, style);
+    if (style.has_outline) {
+        TextStyle outline = style;
+        outline.thickness += OUTLINE_WIDTH * std::min(style.height / 19, 1.0f);  // the HUD of a quarter has small letters
+        outline.color = OUTLINE;
+        outline.color.a = style.color.a;
+        letters(shown, x, y, outline, style);
+    }
     letters(shown, x, y, style, style);
 }
 

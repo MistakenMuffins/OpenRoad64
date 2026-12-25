@@ -7,7 +7,7 @@
 //                                             feel: only how the race follows the players' hands
 //                                             ui: only what scripts draw and hear
 //                                             hud: only the base game's HUD: beside the original's, in windows of all shapes, in whole races
-//                                             rumble: only which gamepads shake
+//                                             rumble: only the players' gamepads: which ones shake, and what their buttons do
 //                                             rides: all but the first four, so that all can run side by side
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -45,7 +45,7 @@ struct Size {
     int width, height;
 };
 constexpr Size PICTURE_SIZES[] = {{1280, 720}, {1024, 768}, {1920, 1080}, {2560, 1080}, {3840, 2160}};
-constexpr SDL_JoystickID PAD_1 = 501, PAD_2 = 502;  // never plugged in: only their events are made up
+constexpr SDL_JoystickID PAD_1 = 501, PAD_2 = 502, PAD_3 = 503, PAD_4 = 504;  // never plugged in: only their events are made up
 
 TextId idOf(const char* text) { return *TextId::parse(text); }
 
@@ -60,8 +60,8 @@ RaceChoices choose(const char* track, int players = 1, GameMode mode = GameMode:
         choices.players[i] = {idOf(BIKES[i]), i * 6, DEVICE_AUTOMATIC, ""};
     }
     if (players > 1) {  // whatever gamepads this PC has
-        choices.players[0].device = DEVICE_KEYS_LEFT;
-        choices.players[1].device = DEVICE_KEYS_RIGHT;
+        choices.players[0].device = DEVICE_KEYS;
+        choices.players[1].device = DEVICE_KEYS;
     }
     return choices;
 }
@@ -117,8 +117,9 @@ private:
 // A race with the players' hands.
 class Hands {
 public:
-    Hands(Drawing& drawing, const RaceChoices& choices, const std::string& folder, int pictures_per_second = 60, const fs::path& mods_folder = {})
-        : settings(startSettings()),
+    Hands(Drawing& drawing, const RaceChoices& wanted, const std::string& folder, int pictures_per_second = 60, const fs::path& mods_folder = {}, const Controls& controls = {})
+        : settings(startSettings(controls)),
+          choices(wanted),
           m_drawing(drawing),
           m_folder(folder),
           m_picture_ns(SDL_NS_PER_SECOND / static_cast<Uint64>(pictures_per_second)),
@@ -129,8 +130,9 @@ public:
         go(0);
     }
 
-    static Settings startSettings() {
+    static Settings startSettings(const Controls& controls = {}) {
         Settings settings;
+        settings.controls = controls;
         settings.vsync = false;
         settings.background_input = true;  // the hidden desktop's windows have no keyboard
         return settings;
@@ -280,6 +282,7 @@ private:
 
 public:
     Settings settings;
+    RaceChoices choices;  // of the next race, too
 
 private:
     Drawing& m_drawing;
@@ -318,7 +321,7 @@ void testInput() {
     RaceChoices choices;
     const std::vector<SDL_JoystickID> pads = {PAD_1, PAD_2};
 
-    input.setDevices(assignDevices(choices, pads));
+    input.setDevices(assignDevices(choices, controls, pads));
     input.handleEvent(keyEvent(SDL_SCANCODE_SPACE, true, 100));
     input.handleEvent(keyEvent(SDL_SCANCODE_SPACE, false, 105));
     input.handleEvent(keyEvent(SDL_SCANCODE_Q, true, 250));
@@ -355,30 +358,40 @@ void testInput() {
     bool all_work = true;
     input.releaseAll();
     Uint64 time = 1000;
-    for (int set = 0; set < KEY_SET_COUNT; set++) {
+    for (int set = 0; set < 2; set++) {
         for (const auto& [control, wanted] : BUTTONS) {
-            input.handleEvent(keyEvent(controls.keys[set][control], true, time));
+            input.handleEvent(keyEvent(controls.players[set].keys[control], true, time));
             input.advanceTo(time + 1);
             all_work &= input.inputOf(0).buttons == RideButtons{wanted};
-            input.handleEvent(keyEvent(controls.keys[set][control], false, time + 2));
+            input.handleEvent(keyEvent(controls.players[set].keys[control], false, time + 2));
             time += 10;
         }
     }
     expect(all_work, "every button of a ride has a key on both sides");
 
+    constexpr std::array LEFT = {true, false, false, false}, RIGHT = {false, true, false, false}, BOTH = {true, true, false, false};
     choices.player_count = 2;
-    std::vector<PlayerDevices> devices = assignDevices(choices, {});
-    expect(devices[0].keys == std::array{true, false} && devices[1].keys == std::array{false, true}, "two without gamepads share the keyboard");
-    devices = assignDevices(choices, {pads.data(), 1});
-    expect(devices[0].keys == std::array{true, true} && devices[1].gamepads == std::vector{PAD_1}, "with one gamepad the second player gets it");
-    devices = assignDevices(choices, pads);
+    std::vector<PlayerDevices> devices = assignDevices(choices, controls, {});
+    expect(devices[0].keys == LEFT && devices[1].keys == RIGHT, "two without gamepads share the keyboard");
+    devices = assignDevices(choices, controls, {pads.data(), 1});
+    expect(devices[0].keys == BOTH && devices[1].gamepads == std::vector{PAD_1}, "with one gamepad the second player gets it");
+    devices = assignDevices(choices, controls, pads);
     expect(devices[0].gamepads == std::vector{PAD_1} && devices[1].gamepads == std::vector{PAD_2}, "with two, each has one");
     choices.players[1].device = DEVICE_MOUSE;
-    devices = assignDevices(choices, {});
-    expect(devices[1].mouse && devices[1].keys[0] && devices[0].keys == std::array{false, true}, "who takes the mouse gets the left keys, the other the right ones");
+    devices = assignDevices(choices, controls, {});
+    expect(devices[1].mouse && devices[1].keys == RIGHT && devices[0].keys == LEFT, "who takes the mouse keeps his keys, and so does the other");
     choices.player_count = 4;
-    devices = assignDevices(choices, {});
-    expect(devices[3].hasNone(), "a fourth player without anything is told");
+    devices = assignDevices(choices, controls, {});
+    expect(devices[2].hasNone() && devices[3].hasNone(), "a third and a fourth player without anything are told");
+    Controls with_third = controls;
+    bindKey(with_third, 2, N64_Z, SDL_SCANCODE_7);
+    devices = assignDevices(choices, with_third, {});
+    expect(!devices[2].hasNone() && devices[2].keys[2] && devices[3].hasNone(), "until they get keys");
+    choices.player_count = 3;
+    choices.players[1].device = DEVICE_GAMEPAD;
+    choices.players[0].device = DEVICE_KEYS;
+    devices = assignDevices(choices, controls, {pads.data(), 1});
+    expect(devices[2].keys == RIGHT, "or if the second player doesn't need his");
 }
 
 SDL_Event buttonEvent(SDL_JoystickID pad, SDL_GamepadButton button, bool down, Uint64 time) {
@@ -396,7 +409,7 @@ void testDeviceInUse() {
     const Controls controls;
     RaceInput input(controls);
     RaceChoices choices;
-    input.setDevices(assignDevices(choices, std::vector{PAD_1, PAD_2}));
+    input.setDevices(assignDevices(choices, controls, std::vector{PAD_1, PAD_2}));
     Uint64 time = 100;
     const auto after = [&](const SDL_Event& event, bool is_typing = false) {
         input.handleEvent(event, is_typing);
@@ -428,14 +441,14 @@ void testDeviceInUse() {
     after(keyEvent(SDL_SCANCODE_F11, true, time));
     after(keyEvent(SDL_SCANCODE_A, true, time), true);
     expect(input.deviceInUse(0) == PAD_2, "keys that aren't for riding, or that write something, don't");
-    input.setDevices(assignDevices(choices, std::vector{PAD_1}));
+    input.setDevices(assignDevices(choices, controls, std::vector{PAD_1}));
     expect(input.deviceInUse(0) == KEYS_AND_MOUSE, "without that gamepad the keys are left");
 
     choices.player_count = 2;
-    choices.players[0].device = DEVICE_KEYS_LEFT;
+    choices.players[0].device = DEVICE_KEYS;
     choices.players[1].device = DEVICE_GAMEPAD;
     input.releaseAll();
-    input.setDevices(assignDevices(choices, std::vector{PAD_1, PAD_2}));
+    input.setDevices(assignDevices(choices, controls, std::vector{PAD_1, PAD_2}));
     expect(input.deviceInUse(0) == KEYS_AND_MOUSE && input.deviceInUse(1) == PAD_1, "who has only a gamepad rides with it from the start");
     after(axisEvent(PAD_1, SDL_GAMEPAD_AXIS_LEFTX, FULL, time));
     after(keyEvent(SDL_SCANCODE_LEFT, true, time));
@@ -854,7 +867,7 @@ void testEventsOnce(Drawing& drawing, const std::string& folder) {
     const fs::path mods = modsWith(folder, "counter", "local count = 0\n"
                                                       "events.onRide(function(event) assert(event.kind and event.rider.name()) count = count + 1 end)\n"
                                                       "hud.add('counter:count', function() draw.text(count, 0, 0) end, { order = -1 })\n");
-    const RaceChoices choices = choose("base:track_milk_run");
+    RaceChoices choices = choose("base:track_milk_run");
     Settings settings = Hands::startSettings();
     ToldRace race(drawing.assets, choices, settings.bugs, 1);
     GameUi ui(settings, mods);
@@ -895,7 +908,7 @@ void testPictureRates(Drawing& drawing, const std::string& folder) {
                                  {9.0071, SDL_SCANCODE_A, true},   {9.2222, SDL_SCANCODE_A, false}, {10.4, SDL_SCANCODE_S, true}};
     std::vector<Vec3f> ends;
     for (const double rate : {25.0, 30.0, 60.0, 144.0, 500.0}) {
-        const RaceChoices choices = choose("base:track_milk_run");
+        RaceChoices choices = choose("base:track_milk_run");
         Settings settings = Hands::startSettings();
         WatchedRace race(drawing.assets, choices, settings.bugs, 1);
         GameUi ui(settings);
@@ -969,7 +982,7 @@ void testRedoneSteps(Drawing& drawing, const std::string& folder) {
     int crashes = 0, hits = 0;
     for (const char* track : {"base:track_bumps_n_jumps", "base:track_milk_run", "base:track_bayside", "base:track_the_wall"}) {
         for (const double rate : {60.0, 37.0, 144.0, 11.0}) {
-            const RaceChoices choices = choose(track, 2);
+            RaceChoices choices = choose(track, 2);
             Settings settings = Hands::startSettings();
             RecordedRace<LocalRace> redone(drawing.assets, choices, settings.bugs, 1);
             RecordedRace<OnceRace> once(drawing.assets, choices, settings.bugs, 1);
@@ -1231,7 +1244,7 @@ void testWheelies(Drawing& drawing) {
     int thrown = 0;
     constexpr int RIDES = 60;
     for (int ride = 0; ride < RIDES; ride++) {
-        const RaceChoices choices = choose(ride % 2 == 0 ? "base:track_milk_run" : "base:track_bumps_n_jumps");
+        RaceChoices choices = choose(ride % 2 == 0 ? "base:track_milk_run" : "base:track_bumps_n_jumps");
         LocalRace race(drawing.assets, choices, Settings{}.bugs, static_cast<std::uint32_t>(ride + 1));
         const Rider& rider = *race.world().riders.find(race.ownRiders()[0]);
         const auto steps = static_cast<std::uint32_t>(race.world().rules.steps_per_second);
@@ -1308,6 +1321,35 @@ void testDelay(Drawing& drawing, const std::string& folder) {
     }
 }
 
+// The Controls page while a race stands still behind it.
+void testSetupInRace(Hands& ride) {
+    SettingsMenu& menu = ride.screen.menu()->settingsMenu();
+    const PlayerBoxes& boxes = menu.boxes();
+    const auto clickControl = [&](int input, int column) {
+        menu.scrollTo(menu.findControl(input));
+        ride.click(menu.controlRect(menu.findControl(input), column));
+    };
+    ride.click(menu.tabRect(TAB_CONTROLS));
+    ride.click(boxes.addRect());
+    expect(ride.choices.player_count == 2 && ride.world().riders.size() == ride.race.world().riders.size() && ride.race.ownRiders().size() == 1,
+           "a player who is added counts for the next race");
+    s_drawn.clear();
+    watchDrawnText(onDrawnText);
+    ride.screen.frame(0, 1280, 720);
+    watchDrawnText(nullptr);
+    expect(std::ranges::any_of(s_drawn, [](const ShownText& drawn) { return langText("settings.controls.next_race").starts_with(drawn.text) && drawn.text.size() > 8; }), "and it says so");
+    ride.picture("race_players");
+    ride.click(boxes.boxRect(0));
+    clickControl(N64_Z, 0);
+    ride.tap(SDL_SCANCODE_U);
+    ride.picture("race_player");
+    expect(ride.settings.controls.players[0].keys[N64_Z] == SDL_SCANCODE_U, "a key is changed during the race");
+    ride.tap(SDL_SCANCODE_ESCAPE);
+    ride.click(boxes.crossRect(1));
+    expect(ride.choices.player_count == 1 && ride.race.ownRiders().size() == 1 && ride.settings.controls.players[0].keys[N64_Z] == SDL_SCANCODE_U,
+           "removing the other one again leaves it");
+}
+
 void testRace(Drawing& drawing, const std::string& folder) {
     Hands ride(drawing, choose("base:track_milk_run"), folder);
     ride.go(2.5);
@@ -1367,20 +1409,25 @@ void testRace(Drawing& drawing, const std::string& folder) {
     ride.click(menu.tabRect(TAB_BUGS), 0.5f);
     ride.picture("race_settings");
     menu.scrollTo(menu.findRow(langText("bugs.rear_ground_test")));
-    ride.click(menu.valueRect(menu.findRow(langText("bugs.rear_ground_test"))));
+    const int bug_row = menu.findRow(langText("bugs.rear_ground_test"));
+    ride.click(menu.choiceRectsOf(menu.row(bug_row), bug_row)[0]);
     expect(!ride.world().bugs.has(OriginalBug::REAR_GROUND_TEST) && ride.world().bugs.has(OriginalBug::HITS_WITHOUT_FRICTION), "a bug of the race changes at once");
     expect(!loadSettings(folder + "/settings.txt").bugs.has(OriginalBug::REAR_GROUND_TEST), "and is saved");
     for (int tab = 0; tab < TAB_COUNT; tab++) {
         ride.click(menu.tabRect(tab), 0.5f);
         ride.picture("race_settings_" + std::to_string(tab));
     }
+    testSetupInRace(ride);
     ride.tap(SDL_SCANCODE_ESCAPE);
     expect(!menu.isOpen() && ride.screen.menu() != nullptr, "Escape goes back to the pause menu");
 
     ride.clickRow("race.pause.restart");
     expect(ride.screen.menu() == nullptr && ride.world().race.phase == RacePhase::COUNTDOWN && ride.world().step < 10, "Restart begins with the countdown");
     ride.waitForStart();
-    ride.go(1);
+    ride.key(SDL_SCANCODE_U, true);
+    ride.go(2);
+    ride.key(SDL_SCANCODE_U, false);
+    expect(ride.speed() > 5, "the changed key is the throttle at once");
     ride.tap(SDL_SCANCODE_ESCAPE);
     ride.clickRow("race.pause.leave");
     expect(ride.screen.isDone(), "Leave leaves");
@@ -1440,7 +1487,7 @@ public:
 
 // A host and somebody who has joined, each with his window, until both see the results. In real time.
 void testOnline(Drawing& drawing, const std::string& folder) {
-    const RaceChoices choices[] = {choose("base:track_pit_of_despair", 1, GameMode::ONE_LAP), choose("base:track_milk_run")};
+    RaceChoices choices[] = {choose("base:track_pit_of_despair", 1, GameMode::ONE_LAP), choose("base:track_milk_run")};
     Settings settings = Hands::startSettings();
     const auto data = [&] { return GameData{drawing.assets.world, raceContent(drawing.assets), fs::path(folder) / "no_mods_here"}; };
     std::string problem;
@@ -1605,7 +1652,7 @@ void testOnline(Drawing& drawing, const std::string& folder) {
 
 // Two players at the host's PC, who share a window and chat with each other.
 void testOnlineSplit(Drawing& drawing, const std::string& folder) {
-    const RaceChoices choices = choose("base:track_milk_run", 2);
+    RaceChoices choices = choose("base:track_milk_run", 2);
     Settings settings = Hands::startSettings();
     std::string problem;
     std::unique_ptr<OnlineGame> game;
@@ -1732,7 +1779,7 @@ void testProgramWindow(Drawing& drawing, const std::string& folder) {
 
         const bool has_own_windows = number % 3 == 2;
         const int players = has_own_windows ? 3 : 1;
-        const RaceChoices choices = choose("base:track_milk_run", players, GameMode::THRASH, has_own_windows);
+        RaceChoices choices = choose("base:track_milk_run", players, GameMode::THRASH, has_own_windows);
         LocalRace race(drawing.assets, choices, settings.bugs, 1);
         GameUi ui(settings);
         RaceScreen screen(drawing, race, ui, settings, folder + "/settings.txt", choices, window);
@@ -1793,6 +1840,9 @@ public:
         wanted.userdata = this;
         wanted.Rumble = [](void* self, Uint16 low, Uint16 high) {
             static_cast<FakeGamepad*>(self)->is_shaking = low > 0 || high > 0;
+            if (low > 0) {
+                static_cast<FakeGamepad*>(self)->strength = low;
+            }
             return true;
         };
         id = SDL_AttachVirtualJoystick(&wanted);
@@ -1812,7 +1862,59 @@ public:
 
     SDL_JoystickID id = 0;
     bool is_shaking = false;
+    Uint16 strength = 0;  // of the last time that it shook
 };
+
+// Four gamepads with four layouts at once.
+void testFourLayouts(Drawing& drawing, const std::string& folder) {
+    const FakeGamepad pads[MAX_SCREEN_PLAYERS];
+    constexpr SDL_GamepadButton THROTTLE[] = {SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_WEST, SDL_GAMEPAD_BUTTON_NORTH};
+    RaceChoices choices = choose("base:track_bayside", MAX_SCREEN_PLAYERS);
+    Controls controls;
+    for (int player = 0; player < MAX_SCREEN_PLAYERS; player++) {
+        choices.players[player].device = pads[player].device();
+        bindPad(controls.players[player], N64_Z, {THROTTLE[player]});
+    }
+    Hands ride(drawing, choices, folder, 60, {}, controls);
+    ride.waitForStart();
+    // Each presses the throttle of the next player, which is something else for himself; only the last one his own.
+    for (int player = 0; player + 1 < MAX_SCREEN_PLAYERS; player++) {
+        ride.button(pads[player].id, THROTTLE[player + 1], true);
+    }
+    ride.button(pads[3].id, THROTTLE[3], true);
+    ride.go(2);
+    expect(ride.speed(3) > 5 && ride.speed(0) < 5 && ride.speed(1) < 5 && ride.speed(2) < 5, "of four players only the one rides who presses his own throttle");
+    for (int player = 0; player + 1 < MAX_SCREEN_PLAYERS; player++) {
+        ride.button(pads[player].id, THROTTLE[player + 1], false);
+        ride.button(pads[player].id, THROTTLE[player], true);
+    }
+    ride.go(3);
+    std::printf("      speeds %.1f, %.1f, %.1f, %.1f\n", ride.speed(0), ride.speed(1), ride.speed(2), ride.speed(3));
+    bool all_ride = true;
+    for (std::size_t player = 0; player < MAX_SCREEN_PLAYERS; player++) {
+        all_ride = all_ride && ride.speed(player) > 5;
+    }
+    expect(all_ride, "and all four at once, each with a layout of his own");
+}
+
+// The same without a window, input by input.
+void testOwnLayouts() {
+    RaceChoices choices;
+    choices.player_count = MAX_SCREEN_PLAYERS;
+    Controls controls;
+    bindPad(controls.players[1], N64_A, {SDL_GAMEPAD_BUTTON_NORTH});
+    bindPad(controls.players[2], N64_L, {SDL_GAMEPAD_BUTTON_NORTH});
+    bindPad(controls.players[3], N64_C_LEFT, {SDL_GAMEPAD_BUTTON_NORTH});
+    RaceInput input(controls);
+    input.setDevices(assignDevices(choices, controls, std::vector{PAD_1, PAD_2, PAD_3, PAD_4}));
+    for (const SDL_JoystickID pad : {PAD_1, PAD_2, PAD_3, PAD_4}) {
+        input.handleEvent(buttonEvent(pad, SDL_GAMEPAD_BUTTON_NORTH, true, 10));
+    }
+    input.advanceTo(20);
+    expect(input.inputOf(0).buttons == RideButtons{} && input.inputOf(1).buttons == RideButtons{RideButton::WHEELIE} && input.inputOf(2).buttons == RideButtons{RideButton::TAUNT} &&
+               input.inputOf(3).buttons == RideButtons{RideButton::KICK},
+           "the same button is something else for each of four players");
+}
 
 // Hard hits all the time: only the gamepad that somebody rides with may shake.
 void testRumble(Drawing& drawing, const std::string& folder) {
@@ -1890,6 +1992,58 @@ void testRumble(Drawing& drawing, const std::string& folder) {
         expect(first.is_shaking && !second.is_shaking, "the first player's keys don't stop the second one's gamepad");
         ride.reset();
         expect(!first.is_shaking, "it stops when they leave");
+    }
+    {
+        RaceChoices choices = choose("base:track_milk_run", 2);
+        choices.players[0].device = first.device();
+        choices.players[1].device = second.device();
+        Controls controls;
+        controls.players[0].rumble = RUMBLE_LIGHT;
+        Hands ride(drawing, choices, folder, 60, {}, controls);
+        ride.race.has_hits = true;
+        ride.go(SOME_STEPS);
+        std::printf("      light %d, full %d\n", first.strength, second.strength);
+        expect(first.is_shaking && second.is_shaking && first.strength > 0 && first.strength < second.strength && second.strength == 0xC000,
+               "each gamepad shakes as strongly as its player wants, and Full is as strong as ever");
+
+        // In the menu.
+        ride.race.has_hits = false;
+        ride.go(0.6);
+        SDL_Delay(300);
+        ride.button(first.id, SDL_GAMEPAD_BUTTON_START, true);
+        ride.go(0);
+        expect(!first.is_shaking && !second.is_shaking, "both are still again");
+        ride.clickRow("race.pause.settings");
+        SettingsMenu& menu = ride.screen.menu()->settingsMenu();
+        const auto choose_rumble = [&](int player, int rumble) {
+            ride.click(menu.tabRect(TAB_CONTROLS));
+            ride.click(menu.boxes().boxRect(player));
+            const int row = menu.findRow(langText("settings.controls.rumble"));
+            ride.click(menu.choiceRectsOf(menu.row(row), row)[static_cast<std::size_t>(rumble)]);
+        };
+        first.strength = 0;
+        choose_rumble(1, RUMBLE_MEDIUM);
+        SDL_Delay(RUMBLE_MS + 50);
+        ride.go(0);  // it has ended by now, as on a slow disk
+        expect(second.strength == rumbleStrength(RUMBLE_MEDIUM) && second.strength < 0xC000 && first.strength == 0, "choosing a strength is felt, but only by its player");
+        choose_rumble(1, RUMBLE_OFF);
+        expect(!second.is_shaking, "Off is felt too");
+
+        // The other one's button, although the first one has opened the menu.
+        const int find = menu.findRow(langText("settings.controls.find_device"));
+        ride.click(menu.rowRect(find));
+        ride.button(second.id, SDL_GAMEPAD_BUTTON_NORTH, true);
+        expect(!menu.isListening() && ride.choices.players[1].device == second.device(), "a player shows which gamepad he wants by pressing a button");
+
+        // He is removed for the next race, but rides on in this one.
+        ride.click(menu.tabRect(TAB_CONTROLS));
+        ride.click(menu.boxes().crossRect(1));
+        menu.close();
+        ride.button(first.id, SDL_GAMEPAD_BUTTON_START, true);
+        ride.race.has_hits = true;
+        second.strength = 0;
+        ride.go(SOME_STEPS);
+        expect(first.strength == rumbleStrength(RUMBLE_LIGHT) && second.strength == 0, "in the race each keeps his strength, and Off is none, also for a player who was removed meanwhile");
     }
     SDL_PumpEvents();
     SDL_FlushEvents(SDL_EVENT_JOYSTICK_AXIS_MOTION, SDL_EVENT_GAMEPAD_STEAM_HANDLE_UPDATED);
@@ -2004,6 +2158,7 @@ int main(int argc, char** argv) {
     startWatchdog(10);
     testInput();
     testDeviceInUse();
+    testOwnLayouts();
     {
         Settings settings = Hands::startSettings();
         settings.rom_path = argv[1];
@@ -2052,6 +2207,7 @@ int main(int argc, char** argv) {
         }
         if (argc > 3 && std::string(argv[3]) == "rumble") {
             testRumble(*drawing, folder);
+            testFourLayouts(*drawing, folder);
             stopWatchdog();
             expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
             return finishTest("ride_test");
@@ -2091,6 +2247,7 @@ int main(int argc, char** argv) {
         testOnlineSplit(*drawing, folder);
         testMouseRide(*drawing, folder);
         testRumble(*drawing, folder);
+        testFourLayouts(*drawing, folder);
         testPoliceLights(*drawing, folder);
         testTracks(*drawing, folder);
         testMemory(*drawing, folder, argc > 3 && !is_part ? std::atoi(argv[3]) : 16);

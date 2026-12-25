@@ -1,6 +1,7 @@
 #include "race_choices.hpp"
 
 #include <algorithm>
+#include <utility>
 
 #include "core/lang.hpp"
 #include "race_view/figures.hpp"
@@ -81,45 +82,65 @@ std::vector<SDL_JoystickID> connectedGamepads() {
     return gamepads;
 }
 
-std::vector<PlayerDevices> assignDevices(const RaceChoices& choices, std::span<const SDL_JoystickID> gamepads) {
-    std::vector<PlayerDevices> result(static_cast<std::size_t>(choices.player_count));
-    if (choices.player_count == 1 && choices.players[0].device == DEVICE_AUTOMATIC) {
-        result[0].keys = {true, true};
-        result[0].gamepads.assign(gamepads.begin(), gamepads.end());
-        return result;
+void removePlayer(RaceChoices& choices, Controls& controls, int player) {
+    const int last = choices.player_count - 1;
+    for (int i = player; i < last; i++) {
+        std::swap(choices.players[i], choices.players[i + 1]);
+        std::swap(choices.persons[i], choices.persons[i + 1]);
+        std::swap(controls.players[i], controls.players[i + 1]);
     }
+    choices.players[last].rider = last;
+    choices.players[last].device = DEVICE_AUTOMATIC;
+    choices.players[last].name.clear();
+    choices.persons[last] = choices.next_person++;
+    resetControls(controls, last, false);
+    choices.player_count = last;
+}
 
-    std::array<bool, KEY_SET_COUNT> is_free = {true, true};
+std::vector<PlayerDevices> assignDevices(const RaceChoices& choices, const Controls& controls, std::span<const SDL_JoystickID> gamepads) {
+    std::vector<PlayerDevices> result(static_cast<std::size_t>(choices.player_count));
     std::vector<SDL_JoystickID> free_gamepads(gamepads.begin(), gamepads.end());
-    std::vector<PlayerDevices*> waiting;
+    std::vector<std::size_t> waiting;
+    std::vector<std::size_t> at_keyboard;
     for (std::size_t i = 0; i < result.size(); i++) {
         const int device = choices.players[i].device;
         if (device == DEVICE_AUTOMATIC) {
-            waiting.push_back(&result[i]);
+            waiting.push_back(i);
         } else if (device >= DEVICE_GAMEPAD) {
             const auto number = static_cast<std::size_t>(device - DEVICE_GAMEPAD);
-            if (number < gamepads.size()) {
+            if (number < gamepads.size() && std::erase(free_gamepads, gamepads[number]) > 0) {
                 result[i].gamepads = {gamepads[number]};
-                std::erase(free_gamepads, gamepads[number]);
             }
         } else {
-            // The left hand does with the keys what the mouse can't.
-            const int key_set = device == DEVICE_KEYS_RIGHT ? 1 : 0;
+            // One hand does with the keys what the mouse can't.
             result[i].mouse = device == DEVICE_MOUSE;
-            result[i].keys[key_set] = true;
-            is_free[key_set] = false;
+            at_keyboard.push_back(i);
         }
     }
 
-    const std::size_t with_keys = waiting.size() - std::min(waiting.size(), free_gamepads.size());
+    const bool is_alone = result.size() == 1 && !waiting.empty();
+    const std::size_t with_keys = is_alone ? 1 : waiting.size() - std::min(waiting.size(), free_gamepads.size());
     for (std::size_t i = 0; i < waiting.size(); i++) {
-        if (i >= with_keys) {
-            waiting[i]->gamepads = {free_gamepads[i - with_keys]};
-        } else if (with_keys == 1) {
-            waiting[i]->keys = is_free;
-        } else if (const auto set = std::ranges::find(is_free, true); set != is_free.end()) {
-            waiting[i]->keys[static_cast<std::size_t>(set - is_free.begin())] = true;
-            *set = false;
+        if (i < with_keys) {
+            at_keyboard.push_back(waiting[i]);
+        } else {
+            result[waiting[i]].gamepads = {free_gamepads[i - with_keys]};
+        }
+    }
+    if (is_alone) {
+        result[0].gamepads = free_gamepads;
+    }
+
+    for (const std::size_t player : at_keyboard) {
+        result[player].keys[player] = hasKeys(controls.players[player]);
+    }
+    const bool has_whole_keyboard = at_keyboard.size() == 1 && with_keys == 1;
+    for (const std::size_t player : at_keyboard) {
+        for (const std::size_t set : {0, 1}) {
+            const bool is_used = std::ranges::any_of(result, [set](const PlayerDevices& devices) { return devices.keys[set]; });
+            if (!is_used && (has_whole_keyboard || !result[player].hasKeys())) {
+                result[player].keys[set] = hasKeys(controls.players[set]);
+            }
         }
     }
     return result;
@@ -128,8 +149,7 @@ std::vector<PlayerDevices> assignDevices(const RaceChoices& choices, std::span<c
 std::string deviceLabel(int device) {
     switch (device) {
         case DEVICE_AUTOMATIC: return langText("race.device.automatic");
-        case DEVICE_KEYS_LEFT: return langText("race.device.keys_left");
-        case DEVICE_KEYS_RIGHT: return langText("race.device.keys_right");
+        case DEVICE_KEYS: return langText("race.device.keys");
         case DEVICE_MOUSE: return langText("race.device.mouse");
         default: return langText("race.device.gamepad", {{"n", std::to_string(device - DEVICE_GAMEPAD + 1)}});
     }
@@ -141,10 +161,8 @@ std::string devicesText(const PlayerDevices& devices, std::span<const SDL_Joysti
     if (devices.mouse) {
         add(DEVICE_MOUSE);
     }
-    for (int set = 0; set < KEY_SET_COUNT; set++) {
-        if (devices.keys[set]) {
-            add(DEVICE_KEYS_LEFT + set);
-        }
+    if (devices.hasKeys()) {
+        add(DEVICE_KEYS);
     }
     for (const SDL_JoystickID gamepad : devices.gamepads) {
         add(DEVICE_GAMEPAD + static_cast<int>(std::ranges::find(gamepads, gamepad) - gamepads.begin()));

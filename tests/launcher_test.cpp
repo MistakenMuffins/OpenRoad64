@@ -7,6 +7,7 @@
 #include <SDL3/SDL_main.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -48,6 +49,7 @@ void pressGamepad(Launcher& launcher, SDL_GamepadButton button) {
     SDL_Event event = {};
     event.type = SDL_EVENT_GAMEPAD_BUTTON_DOWN;
     event.gbutton.button = static_cast<Uint8>(button);
+    event.gbutton.which = 1;
     launcher.handleEvent(event);
 }
 
@@ -56,6 +58,7 @@ void pushStick(Launcher& launcher, Sint16 value, SDL_GamepadAxis axis = SDL_GAME
     event.type = SDL_EVENT_GAMEPAD_AXIS_MOTION;
     event.gaxis.axis = static_cast<Uint8>(axis);
     event.gaxis.value = value;
+    event.gaxis.which = 1;
     launcher.handleEvent(event);
 }
 
@@ -158,13 +161,45 @@ void turnWheel(Launcher& launcher, float up) {
     launcher.handleEvent(event);
 }
 
+// A click on that choice of a row in the settings: the button with its name, or an arrow ("<" or ">").
+void clickChoice(Launcher& launcher, SDL_Window* window, const std::string& label, const std::string& choice) {
+    SettingsMenu& menu = launcher.settingsMenu();
+    const int index = menu.findRow(label);
+    if (index < 0) {
+        check(false, (label + " is a row").c_str());
+        return;
+    }
+    menu.scrollTo(index);
+    const MenuRow row = menu.row(index);
+    const std::vector<SDL_FRect> buttons = menu.choiceRectsOf(row, index);
+    const bool is_arrow = choice == "<" || choice == ">";
+    const auto number = is_arrow ? (choice == ">" ? 1 : 0) : std::ranges::find(row.choices, choice) - row.choices.begin();
+    const bool is_there = is_arrow ? buttons.size() == 2 && row.choices.size() != 2 : number < static_cast<long>(row.choices.size()) && buttons.size() == row.choices.size();
+    if (!is_there) {
+        check(false, (label + " can be clicked at " + choice).c_str());
+        return;
+    }
+    mouseTo(launcher, window, buttons[static_cast<size_t>(number)], 0.5f, SDL_BUTTON_LEFT);
+}
+
+struct ShownText {
+    std::string text;
+    SDL_FRect place;
+};
+std::vector<ShownText> s_drawn;  // since the last look
+
+void onDrawnText(std::string_view text, const SDL_FRect& place) {
+    s_drawn.push_back({std::string(text), place});
+}
+
 // The tab with a switch for each of the original's bugs.
 void testBugs(Launcher& launcher, SDL_Window* window, const std::function<void(const std::string&)>& savePage) {
     SettingsMenu& menu = launcher.settingsMenu();
     const OriginalBugs& bugs = launcher.settings().bugs;
+    // On its name: then the next choice comes.
     const auto click = [&](const std::string& label) {
         menu.scrollTo(menu.findRow(label));
-        mouseTo(launcher, window, menu.valueRect(menu.findRow(label)), 0.3f, SDL_BUTTON_LEFT);
+        mouseTo(launcher, window, menu.rowRect(menu.findRow(label)), 0.1f, SDL_BUTTON_LEFT);
     };
     const auto count = [&] { return std::ranges::count_if(ORIGINAL_BUGS, [&](const auto& info) { return bugs.has(info.bug); }); };
     mouseTo(launcher, window, menu.tabRect(TAB_BUGS), 0.5f, SDL_BUTTON_LEFT);
@@ -181,6 +216,11 @@ void testBugs(Launcher& launcher, SDL_Window* window, const std::function<void(c
         each_alone = each_alone && bugs == before;
     }
     check(each_alone, "each bug has a switch that changes it alone");
+    clickChoice(launcher, window, "Sinking tail", "Off");
+    clickChoice(launcher, window, "Sinking tail", "Off");
+    check(!bugs.has(OriginalBug::REAR_GROUND_TEST), "a click on Off turns it off, and once more changes nothing");
+    clickChoice(launcher, window, "Sinking tail", "On");
+    check(bugs == OriginalBugs::defaults(), "and one on On turns it on");
     savePage("tab_bugs_end");
 
     click("All fixed");
@@ -192,19 +232,18 @@ void testBugs(Launcher& launcher, SDL_Window* window, const std::function<void(c
         turnWheel(launcher, -1);
     }
     const SDL_FRect last = menu.rowRect(menu.findRow(langText("bugs.rider_shadow_not_turned")));
-    check(last.y > 100 && last.y + last.h < 960, "the wheel scrolls to the end");
+    check(last.y > 50 && last.y + last.h < 960, "the wheel scrolls to the end");
     mouseTo(launcher, window, menu.scrollBarRect(), 0.5f, SDL_BUTTON_LEFT);
     SDL_Event drag = {};
     drag.type = SDL_EVENT_MOUSE_MOTION;
     drag.motion.state = SDL_BUTTON_LMASK;
     launcher.handleEvent(drag);
-    check(menu.rowRect(0).y > 100, "the scroll bar can be dragged back to the start");
-    pressKey(launcher, SDLK_UP);
+    check(menu.rowRect(0).y > 50, "the scroll bar can be dragged back to the start");
     for (int i = 0; i < 60 && menu.selectedRow() != menu.findRow("Frozen police lights"); i++) {
         pressKey(launcher, SDLK_DOWN);
     }
     const SDL_FRect selected = menu.rowRect(menu.selectedRow());
-    check(selected.y > 100 && selected.y + selected.h < 960, "the selected bug is always in sight");
+    check(selected.y > 50 && selected.y + selected.h < 960, "the selected bug is always in sight");
     pressKey(launcher, SDLK_LEFT);
     check(!bugs.has(OriginalBug::POLICE_LIGHTS_FROZEN), "keys change a bug");
 }
@@ -377,7 +416,8 @@ void testOnlinePage(Launcher& launcher, SDL_Window* window, SDL_Renderer* render
     other_settings.join_address = "127.0.0.1:18764";
     WindowPlace place(window, renderer);
     GameUi other_ui(other_settings);
-    RacePage other(place, other_ui, other_settings, folder + "/other_settings.txt");
+    RaceChoices other_choices;
+    RacePage other(place, other_ui, other_settings, folder + "/other_settings.txt", other_choices);
     other.open(launcher.settings().rom_path);
     const auto wait = [&](const auto& is_done) {
         for (int i = 0; i < 800 && !is_done(); i++) {
@@ -714,28 +754,308 @@ void testTwoPrograms(const std::string& folder) {
     saveSettings(same_file, second);
     first.player_name = "Ann";
     saveSettings(file, first);
-    second.rumble = false;
+    second.controls.players[2].rumble = RUMBLE_LIGHT;
     saveSettings(same_file, second);
     const Settings both = loadSettings(file);
-    check(both.volume == 3 && both.player_name == "Ann" && !both.rumble, "two programs keep each other's settings");
+    check(both.volume == 3 && both.player_name == "Ann" && both.controls.players[2].rumble == RUMBLE_LIGHT, "two programs keep each other's settings");
+    SDL_RemovePath(file.c_str());
+}
+
+// What Enter and A do now, as the line at the bottom says, and whether it is the gamepad's.
+void testHints(Launcher& launcher, SDL_Window* window) {
+    SettingsMenu& menu = launcher.settingsMenu();
+    const auto shows = [&](const char* text) {
+        s_drawn.clear();
+        watchDrawnText(onDrawnText);
+        launcher.draw(1.0f);
+        watchDrawnText(nullptr);
+        return std::ranges::any_of(s_drawn, [&](const ShownText& drawn) { return drawn.text == text && drawn.place.y > 980.0f; });
+    };
+    mouseTo(launcher, window, menu.tabRect(TAB_GRAPHICS), 0.5f, SDL_BUTTON_LEFT);
+    pressKey(launcher, SDLK_DOWN);
+    check(shows("Click") && shows("Change") && shows("Right click") && shows("Back") && shows("Q") && shows("E") && !shows("LB"), "the hints are for mouse and keyboard");
+    pressGamepad(launcher, SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+    check(shows("A") && shows("B") && shows("LB") && shows("RB") && !shows("Click") && !shows("Q"), "or for the gamepad, once that is used");
+    pushStick(launcher, 5000);
+    check(shows("LB"), "a drifting stick changes nothing");
+    pressGamepad(launcher, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
+    check(menu.tab() == TAB_CONTROLS, "RB is the next section, as they say");
+    pressGamepad(launcher, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
+    check(menu.tab() == TAB_GRAPHICS, "and LB the one before");
+    mouseTo(launcher, window, menu.rowRect(3), 0.1f, 0);
+    check(shows("Click") && !shows("LB"), "moving the mouse brings the mouse's back");
+    mouseTo(launcher, window, menu.tabRect(TAB_MODS), 0.5f, SDL_BUTTON_LEFT);
+    check(!shows("Click") && shows("Right click"), "where nothing can be changed they don't say so");
+}
+
+void openPlayer(Launcher& launcher, SDL_Window* window, int player) {
+    SettingsMenu& menu = launcher.settingsMenu();
+    mouseTo(launcher, window, menu.tabRect(TAB_CONTROLS), 0.5f, SDL_BUTTON_LEFT);
+    for (int added = launcher.raceChoices().player_count; added <= player; added++) {
+        mouseTo(launcher, window, menu.boxes().addRect(), 0.5f, SDL_BUTTON_LEFT);
+    }
+    mouseTo(launcher, window, menu.boxes().boxRect(player), 0.5f, SDL_BUTTON_LEFT);
+}
+
+// The players' boxes, and what each has behind his.
+void testControls(Launcher& launcher, SDL_Window* window, const std::function<void(const std::string&)>& savePage) {
+    using Part = PlayerBoxes::Part;
+    enum { KEY, GAMEPAD };
+    SettingsMenu& menu = launcher.settingsMenu();
+    const PlayerBoxes& boxes = menu.boxes();
+    const RaceChoices& choices = launcher.raceChoices();
+    const Controls& controls = launcher.settings().controls;
+    const auto clickIn = [&](const SDL_FRect& rect) { mouseTo(launcher, window, rect, 0.5f, SDL_BUTTON_LEFT); };
+    const auto clickControl = [&](int input, int column) {
+        menu.scrollTo(menu.findControl(input));
+        clickIn(menu.controlRect(menu.findControl(input), column));
+    };
+
+    launcher.raceChoices().player_count = 3;  // as the race page does it
+    clickIn(menu.tabRect(TAB_CONTROLS));
+    check(choices.player_count == 3 && menu.shownPlayer() < 0, "there is a box for each player");
+    savePage("tab_controls_3");
+    clickIn(boxes.crossRect(2));
+    savePage("tab_controls_2");
+    pressKey(launcher, SDLK_DELETE);
+    check(choices.player_count == 1, "a click on the cross and Delete remove a player");
+    clickIn(boxes.crossRect(0));
+    pressKey(launcher, SDLK_ESCAPE);
+    pressKey(launcher, SDLK_DELETE);
+    check(choices.player_count == 1 && menu.isOpen(), "but never the first one");
+    launcher.raceChoices().is_count_fixed = true;
+    clickIn(boxes.addRect());
+    check(choices.player_count == 1, "in an online game nobody can be added");
+    launcher.raceChoices().is_count_fixed = false;
+    mouseTo(launcher, window, boxes.boxRect(0), 0.5f, 0);
+    savePage("tab_controls_1");
+    check(boxes.boxRect(0).x > menu.tabRect(0).x + menu.tabRect(0).w, "his box is beside the sections");
+
+    // With the gamepad alone.
+    pressGamepad(launcher, SDL_GAMEPAD_BUTTON_DPAD_UP);
+    check(boxes.selected().part == Part::ADD, "up goes to Add player");
+    pressGamepad(launcher, SDL_GAMEPAD_BUTTON_SOUTH);
+    check(choices.player_count == 2 && boxes.selected() == PlayerBoxes::Spot{Part::BOX, 1}, "A adds one and selects him");
+    pressGamepad(launcher, SDL_GAMEPAD_BUTTON_DPAD_LEFT);
+    check(boxes.selected().player == 0, "left is the first player");
+    pressGamepad(launcher, SDL_GAMEPAD_BUTTON_DPAD_UP);
+    pressGamepad(launcher, SDL_GAMEPAD_BUTTON_SOUTH);
+    pressGamepad(launcher, SDL_GAMEPAD_BUTTON_DPAD_UP);
+    pressGamepad(launcher, SDL_GAMEPAD_BUTTON_DPAD_UP);
+    pressGamepad(launcher, SDL_GAMEPAD_BUTTON_SOUTH);
+    check(choices.player_count == 4 && !boxes.canAdd(), "four is the most");
+    const PlayerBoxes::Spot last = boxes.selected();
+    clickIn(boxes.addRect());
+    check(choices.player_count == 4 && last.player == 3, "then the button is gone");
+    savePage("tab_controls_4");
+    pressGamepad(launcher, SDL_GAMEPAD_BUTTON_DPAD_UP);
+    check(boxes.selected().player == 1, "up from the fourth is the second");
+    pressGamepad(launcher, SDL_GAMEPAD_BUTTON_DPAD_UP);
+    check(menu.selectedRow() == -1, "and from there the sections");
+    pressGamepad(launcher, SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+    pressGamepad(launcher, SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+    pressGamepad(launcher, SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+    pressGamepad(launcher, SDL_GAMEPAD_BUTTON_SOUTH);
+    check(menu.shownPlayer() == 3, "A opens a player");
+    pressGamepad(launcher, SDL_GAMEPAD_BUTTON_EAST);
+    check(menu.shownPlayer() < 0 && menu.isOpen() && boxes.selected().player == 3, "B goes back to the boxes");
+    openPlayer(launcher, window, 2);
+    mouseTo(launcher, window, menu.rowRect(0), 0.5f, SDL_BUTTON_RIGHT);
+    check(menu.shownPlayer() < 0 && menu.isOpen(), "right click too");
+    openPlayer(launcher, window, 2);
+    clickIn(menu.backRect());
+    check(menu.shownPlayer() < 0 && menu.isOpen(), "and the button with a click");
+
+    // Devices, which are the race page's.
+    openPlayer(launcher, window, 1);
+    savePage("tab_controls_setup");
+    clickChoice(launcher, window, "Rides with", ">");
+    check(choices.players[1].device == DEVICE_KEYS, "the arrows change the device");
+    pressKey(launcher, SDLK_DOWN);
+    pressKey(launcher, SDLK_RETURN);
+    check(menu.isListening(), "one can also press something on the device");
+    clickIn(menu.rowRect(5));
+    check(!menu.isListening() && choices.players[1].device == DEVICE_MOUSE, "a click takes the mouse");
+    pressKey(launcher, SDLK_RETURN);
+    pressKey(launcher, SDLK_SPACE);
+    check(choices.players[1].device == DEVICE_KEYS, "a key the keyboard");
+    pressKey(launcher, SDLK_RETURN);
+    pressKey(launcher, SDLK_ESCAPE);
+    check(!menu.isListening() && menu.shownPlayer() == 1 && choices.players[1].device == DEVICE_KEYS, "Escape neither");
+
+    // Rumble.
+    check(menu.findRow("Rumble") == 2 && controls.players[1].rumble == RUMBLE_FULL, "Rumble is near the top, and Full");
+    clickChoice(launcher, window, "Rumble", "Light");
+    check(controls.players[1].rumble == RUMBLE_LIGHT && controls.players[0].rumble == RUMBLE_FULL, "each has a strength of his own");
+
+    // Keys of the first player.
+    openPlayer(launcher, window, 0);
+    clickControl(N64_A, KEY);
+    check(menu.isListening() && menu.row(menu.selectedRow()).input == N64_A, "clicking a key waits for a new one");
+    savePage("tab_controls_press");
+    pressKey(launcher, SDLK_ESCAPE);
+    check(!menu.isListening() && menu.shownPlayer() == 0 && controls.players[0] == Controls().players[0], "Escape cancels it");
+    pressKey(launcher, SDLK_RETURN);
+    pressKey(launcher, SDLK_RETURN, true);
+    check(menu.isListening(), "still holding Enter isn't the new key");
+    pressKey(launcher, SDLK_C);
+    check(!menu.isListening() && controls.players[0].keys[N64_A] == SDL_SCANCODE_C && controls.players[0].keys[N64_C_DOWN] == SDL_SCANCODE_SPACE,
+          "a key in use trades places");
+    pressKey(launcher, SDLK_RETURN);
+    pressKey(launcher, SDLK_LEFTBRACKET);
+    check(controls.players[0].keys[N64_A] == SDL_SCANCODE_LEFTBRACKET, "a free key is taken");
+    openPlayer(launcher, window, 1);
+    clickControl(N64_Z, KEY);
+    pressKey(launcher, SDLK_W);
+    check(controls.players[1].keys[N64_Z] == SDL_SCANCODE_W && controls.players[0].keys[N64_Z] == SDL_SCANCODE_UP,
+          "a key of another player trades places too");
+    savePage("tab_controls_traded");
+    pressKey(launcher, SDLK_RETURN);
+    pressGamepad(launcher, SDL_GAMEPAD_BUTTON_EAST);
+    check(!menu.isListening() && menu.shownPlayer() == 1, "a gamepad can leave the key wait");
+    openPlayer(launcher, window, 2);
+    clickControl(N64_Z, KEY);
+    pressKey(launcher, SDLK_W);
+    check(menu.isListening() && controls.players[2].keys[N64_Z] == SDL_SCANCODE_UNKNOWN && controls.players[1].keys[N64_Z] == SDL_SCANCODE_W,
+          "who has nothing to trade can't take another's key");
+    savePage("tab_controls_refused");
+    pressKey(launcher, SDLK_7);
+    check(!menu.isListening() && controls.players[2].keys[N64_Z] == SDL_SCANCODE_7, "but a free one");
+
+    // Buttons of the second player.
+    const auto pad_before = controls.players[0].pad;
+    openPlayer(launcher, window, 1);
+    clickControl(N64_Z, GAMEPAD);
+    pushStick(launcher, 30000, SDL_GAMEPAD_AXIS_LEFT_TRIGGER);
+    check(controls.players[1].pad[N64_Z].axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER && controls.players[1].pad[N64_R].axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER,
+          "a trigger can be chosen, and trades places");
+    pressGamepad(launcher, SDL_GAMEPAD_BUTTON_SOUTH);
+    pressGamepad(launcher, SDL_GAMEPAD_BUTTON_EAST);
+    check(controls.players[1].pad[N64_Z].button == SDL_GAMEPAD_BUTTON_EAST && menu.shownPlayer() == 1, "gamepad B can be chosen");
+    const int row = menu.selectedRow();
+    pressGamepad(launcher, SDL_GAMEPAD_BUTTON_SOUTH);
+    pushStick(launcher, -30000);
+    pushStick(launcher, -31000);
+    check(controls.players[1].pad[N64_Z] == Controls().players[1].pad[N64_STICK_UP] &&
+              controls.players[1].pad[N64_STICK_UP].button == SDL_GAMEPAD_BUTTON_EAST && menu.selectedRow() == row,
+          "a stick can be chosen without moving the highlight");
+    pushStick(launcher, 0);
+    check(controls.players[0].pad == pad_before && controls.players[2].pad == pad_before && controls.players[3].pad == pad_before,
+          "nobody else's gamepad has changed");
+
+    // Removing one in the middle.
+    const Controls before = controls;
+    const std::array<int, MAX_SCREEN_PLAYERS> persons = choices.persons;
+    openPlayer(launcher, window, 3);
+    clickChoice(launcher, window, "Rumble", "Medium");
+    clickIn(menu.backRect());
+    clickIn(boxes.crossRect(1));
+    check(choices.player_count == 3 && controls.players[0] == before.players[0] && controls.players[1] == before.players[2] && controls.players[2].rumble == RUMBLE_MEDIUM &&
+              choices.persons[1] == persons[2] && choices.persons[2] == persons[3],
+          "those after a removed player move up with their keys, buttons and rumble");
+    clickIn(boxes.addRect());
+    check(choices.player_count == 4 && controls.players[3] == Controls().players[3] && choices.persons[3] != persons[1], "who is added starts with the defaults");
+    clickIn(boxes.crossRect(3));
+    clickIn(boxes.crossRect(2));
+    clickIn(boxes.crossRect(1));
+    const PlayerControls& second = controls.players[1];
+    check(choices.player_count == 1 && second.pad == Controls().players[1].pad && second.keys[N64_STICK_LEFT] == SDL_SCANCODE_LEFT &&
+              controls.players[0].keys[N64_Z] == SDL_SCANCODE_UP && second.keys[N64_Z] != SDL_SCANCODE_UP,
+          "but doesn't get the key that another one has by now");
+    openPlayer(launcher, window, 1);
+    clickControl(N64_L, GAMEPAD);
+    pressGamepad(launcher, SDL_GAMEPAD_BUTTON_NORTH);
+    pressKey(launcher, SDLK_ESCAPE);
+}
+
+// Both show and change the same.
+void testPlayersAgree(Launcher& launcher, SDL_Window* window) {
+    constexpr int MAIN_START = 0, MAIN_SETTINGS = 2;
+    RacePage& page = launcher.racePage();
+    const RaceChoices& choices = launcher.raceChoices();
+    const auto rowOf = [&](const char* key) { return findRow(page.rows(), langText(key)); };
+    const auto click = [&](const char* key) { mouseTo(launcher, window, page.valueRect(rowOf(key)), 0.5f, SDL_BUTTON_LEFT); };
+    const auto valueOf = [&](const char* key) { return page.rows()[rowOf(key)].value; };
+    const int device_before = choices.players[1].device;
+
+    mouseToRow(launcher, window, MAIN_SETTINGS, SDL_BUTTON_LEFT);
+    openPlayer(launcher, window, 3);
+    openPlayer(launcher, window, 1);
+    while (choices.players[1].device != DEVICE_KEYS) {
+        clickChoice(launcher, window, "Rides with", ">");
+    }
+    launcher.settingsMenu().close();
+    mouseToRow(launcher, window, MAIN_START, SDL_BUTTON_LEFT);
+    while (valueOf("race.player_shown") != "Player 2") {
+        click("race.player_shown");
+    }
+    check(valueOf("race.players") == "4" && valueOf("race.device") == "Keyboard", "the race's page shows what was chosen in the Controls");
+    click("race.device");
+    while (choices.player_count != 2) {
+        click("race.players");
+    }
+    pressKey(launcher, SDLK_ESCAPE);
+    mouseToRow(launcher, window, MAIN_SETTINGS, SDL_BUTTON_LEFT);
+    openPlayer(launcher, window, 1);
+    SettingsMenu& menu = launcher.settingsMenu();
+    check(choices.player_count == 2 && menu.row(menu.findRow("Rides with")).value == "Mouse", "and the Controls what was chosen there");
+    menu.close();
+    launcher.raceChoices().players[1].device = device_before;
+    launcher.raceChoices().player_count = 3;
+}
+
+// Files from before each player had controls of his own.
+void testOldControls(const std::string& folder) {
+    const std::string file = folder + "/old_settings.txt";
+    const auto load = [&](const std::string& text) {
+        SDL_SaveFile(file.c_str(), text.data(), text.size());
+        return loadSettings(file);
+    };
+    const auto rumbles = [](const Settings& settings, int wanted) {
+        return std::ranges::all_of(settings.controls.players, [wanted](const PlayerControls& controls) { return controls.rumble == wanted; });
+    };
+    check(rumbles(load("rumble=1\n"), RUMBLE_FULL) && rumbles(load("rumble=0\n"), RUMBLE_OFF) && rumbles(load(""), RUMBLE_FULL),
+          "an old file's rumble is Full or Off for everybody");
+    check(load("rumble1=1\nrumble2=2\n").controls.players[0].rumble == RUMBLE_LIGHT, "a new one's is each player's own");
+
+    const Settings old = load("key1_a=X\nkey1_c_left=Space\nkey2_z=8\npad_b=x\npad_z=leftx-\nrumble=0\n");
+    const Controls& controls = old.controls;
+    const Controls defaults;
+    check(controls.players[0].keys[N64_A] == SDL_SCANCODE_X && controls.players[1].keys[N64_Z] == SDL_SCANCODE_8 &&
+              controls.players[0].keys[N64_Z] == defaults.players[0].keys[N64_Z],
+          "changed keys go to the first and the second player");
+    check(std::ranges::all_of(controls.players, [](const PlayerControls& own) {
+              return own.pad[N64_B].button == SDL_GAMEPAD_BUTTON_WEST && own.pad[N64_Z] == PadInput{SDL_GAMEPAD_BUTTON_INVALID, SDL_GAMEPAD_AXIS_LEFTX, -1};
+          }), "changed buttons go to everybody");
+    check(saveSettings(file, old) && loadSettings(file) == old, "saved as a new file it stays the same");
+    SDL_RemovePath(file.c_str());
+
+    // Who has moved up without keys has none after a start either.
+    Settings moved;
+    RaceChoices choices;
+    choices.player_count = 3;
+    removePlayer(choices, moved.controls, 1);
+    saveSettings(file, moved);
+    check(!hasKeys(moved.controls.players[1]) && loadSettings(file) == moved, "no keys are remembered too");
     SDL_RemovePath(file.c_str());
 }
 
 void testSettings(SDL_Window* window, SDL_Renderer* renderer, const std::string& settings,
                   const std::string& folder, const std::string& art) {
     constexpr int MAIN_SETTINGS = 2;
-    enum { KEYS_LEFT, KEYS_RIGHT, GAMEPAD };
     Settings expected;
     {
         Launcher launcher(window, renderer, settings, art);
         SettingsMenu& menu = launcher.settingsMenu();
         const Settings& now = launcher.settings();
-        const auto clickValue = [&](const char* label, float across) {
-            mouseTo(launcher, window, menu.valueRect(menu.findRow(label)), across, SDL_BUTTON_LEFT);
-        };
+        const auto choose = [&](const char* label, const char* choice) { clickChoice(launcher, window, label, choice); };
         const auto savePage = [&](const std::string& name) {
             savePicture(launcher, window, renderer, 1024, 768, folder + "/" + name + "_4x3.png");
             savePicture(launcher, window, renderer, 1920, 1080, folder + "/" + name + "_16x9.png");
+            savePicture(launcher, window, renderer, 1280, 720, folder + "/" + name + "_720.png");
+            savePicture(launcher, window, renderer, 3840, 2160, folder + "/" + name + "_4k.png");
+            SDL_SetWindowSize(window, 1920, 1080);
+            SDL_SyncWindow(window);
         };
 
         mouseToRow(launcher, window, MAIN_SETTINGS, SDL_BUTTON_LEFT);
@@ -754,7 +1074,7 @@ void testSettings(SDL_Window* window, SDL_Renderer* renderer, const std::string&
         pressGamepad(launcher, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
         check(menu.tab() == TAB_ABOUT, "the left shoulder button goes back a tab, round the end");
         savePage("tab_about");
-        pressKey(launcher, SDLK_DOWN);
+        pressKey(launcher, SDLK_RIGHT);
         pressKey(launcher, SDLK_RETURN);
         mouseTo(launcher, window, menu.rowRect(0), 0.5f, SDL_BUTTON_LEFT);
         check(menu.tab() == TAB_ABOUT && menu.selectedRow() == -1, "About has nothing to select");
@@ -762,24 +1082,36 @@ void testSettings(SDL_Window* window, SDL_Renderer* renderer, const std::string&
         check(menu.tab() == TAB_MODS && menu.selectedRow() == 0, "Mods is before it");
         savePage("tab_mods");
         pressGamepad(launcher, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
-        pressKey(launcher, SDLK_UP);
-        pressKey(launcher, SDLK_RIGHT);
-        check(menu.tab() == TAB_GAMEPLAY && menu.selectedRow() == -1, "left and right on the tab bar change the tab");
         pressKey(launcher, SDLK_DOWN);
-        check(menu.selectedRow() == 0, "down leaves the tab bar");
+        check(menu.tab() == TAB_GAMEPLAY && menu.selectedRow() == -1, "up and down among the sections change them, round the end");
+        pressKey(launcher, SDLK_DOWN, true);
+        check(menu.tab() == TAB_GAMEPLAY, "holding down doesn't rush through them");
+        pressKey(launcher, SDLK_RIGHT);
+        check(menu.selectedRow() == 1, "right goes to the first row below the heading");
+        pressKey(launcher, SDLK_UP);
+        check(menu.selectedRow() == -1, "and up from there back to the sections");
+        pressGamepad(launcher, SDL_GAMEPAD_BUTTON_SOUTH);
+        check(menu.selectedRow() == 1, "the gamepad's A opens a section too");
 
-        clickValue("Background input", 0.5f);
-        check(now.background_input, "clicking a setting changes it");
+        choose("Background input", "On");
+        check(now.background_input, "clicking a choice chooses it");
+        choose("Background input", "On");
+        check(now.background_input, "clicking it again changes nothing");
         pressKey(launcher, SDLK_RIGHT, true);
         check(now.background_input, "holding right doesn't flick it");
-        clickValue("Save state slots", 0.02f);
-        check(now.save_slots == SAVE_SLOTS_MAX - 1, "the left arrow goes back");
-        clickValue("Save state slots", 0.5f);
-        clickValue("Save state slots", 0.5f);
-        check(now.save_slots == 1, "past the last is the first");
+        choose("Save state slots", "4");
+        check(now.save_slots == 4, "any of them, not only the next");
+        choose("Save state slots", "10");
+        pressKey(launcher, SDLK_LEFT);
+        check(now.save_slots == SAVE_SLOTS_MAX - 1, "left goes back");
+        mouseTo(launcher, window, menu.rowRect(menu.selectedRow()), 0.05f, SDL_BUTTON_LEFT);
+        pressKey(launcher, SDLK_RETURN);
+        check(now.save_slots == 1, "a click on the name and Enter go on, and past the last is the first");
+        choose("HUD", "Plain");
+        check(now.hud == 1, "the HUD is chosen with a click");
         const Settings before = now;
         for (const char* label : {"Language", "Check for updates", "Discord", "Discord rich presence"}) {
-            clickValue(label, 0.5f);
+            mouseTo(launcher, window, menu.rowRect(menu.findRow(label)), 0.9f, SDL_BUTTON_LEFT);
         }
         check(now == before && menu.isOpen(), "what can't be used yet does nothing");
 
@@ -790,38 +1122,39 @@ void testSettings(SDL_Window* window, SDL_Renderer* renderer, const std::string&
         mouseTo(launcher, window, menu.rowRect(heading - 1), 0.1f, 0);
         pressKey(launcher, SDLK_DOWN);
         check(menu.selectedRow() == heading + 1, "a heading is stepped over");
-        clickValue("Anti-aliasing", 0.5f);
-        clickValue("Internal resolution", 0.02f);
-        clickValue("Detail distance", 0.5f);
-        clickValue("Draw distance", 0.02f);
-        clickValue("Aspect ratio", 0.5f);
-        clickValue("Texture filtering", 0.02f);
-        clickValue("Show frame rate", 0.5f);
+        choose("Anti-aliasing", "8x");
+        choose("Internal resolution", "<");
+        choose("Detail distance", "Far");
+        choose("Draw distance", "No limit");
+        choose("Aspect ratio", "Fill the window");
+        choose("Texture filtering", "Sharp");
+        choose("Show frame rate", "On");
         check(now.anti_aliasing == 8 && now.internal_resolution == 8 && now.detail_distance == 1 && now.show_frame_rate && now.draw_distance == 2,
               "the graphics choices change");
         check(now.aspect_ratio == 1 && now.texture_filter == 2, "aspect ratio and texture filtering change");
-        clickValue("Window mode", 0.5f);
+        choose("Window mode", "Fullscreen");
         check(now.fullscreen && menu.row(menu.findRow("Window size")).kind == RowKind::UNUSABLE,
               "fullscreen has no window size");
         pressKey(launcher, SDLK_F11);
         check(!now.fullscreen, "F11 goes back to a window");
         SDL_SetWindowSize(window, 800, 600);
         SDL_SyncWindow(window);
-        clickValue("Window size", 0.5f);
+        choose("Window size", ">");
         SDL_SyncWindow(window);
         int width = 0;
         int height = 0;
         SDL_GetWindowSize(window, &width, &height);
         check(width == now.window_width && height == now.window_height && width > 800, "the window takes the next size");
-        clickValue("Window size", 0.02f);
-        clickValue("Window size", 0.5f);
+        choose("Window size", "<");
+        choose("Window size", ">");
         check(width == now.window_width && height == now.window_height, "smaller, then larger, is the same size again");
 
         testBugs(launcher, window, savePage);
+        testHints(launcher, window);
 
         mouseTo(launcher, window, menu.tabRect(TAB_AUDIO), 0.5f, SDL_BUTTON_LEFT);
-        const SDL_FRect value = menu.valueRect(0);
-        const auto volumeAt = [&](int bars) { return (50.0f + bars * 40.0f - 20.0f) / value.w; };
+        const SDL_FRect value = menu.volumeRect(menu.findRow("Master volume"));
+        const auto volumeAt = [&](int bars) { return (bars + 0.5f) / (VOLUME_MAX + 1); };
         mouseTo(launcher, window, value, volumeAt(4), SDL_BUTTON_LEFT);
         check(now.volume == 4, "clicking the volume bar sets it");
         mouseTo(launcher, window, value, 0.01f, SDL_BUTTON_LEFT);
@@ -831,52 +1164,13 @@ void testSettings(SDL_Window* window, SDL_Renderer* renderer, const std::string&
             pressKey(launcher, SDLK_RIGHT, i > 0);
         }
         check(now.volume == 7, "holding right raises the volume");
-        clickValue("Speakers", 0.5f);
+        choose("Speakers", ">");
         check(!now.speakers.empty(), "speakers can be chosen");
-        clickValue("Sound in background", 0.5f);
+        choose("Sound in background", "Off");
         check(!now.background_sound, "sound in background turns off");
         savePage("tab_audio");
 
-        mouseTo(launcher, window, menu.tabRect(TAB_CONTROLS), 0.5f, SDL_BUTTON_LEFT);
-        clickValue("Rumble", 0.5f);
-        check(!now.rumble, "clicking Rumble turns it off");
-        mouseTo(launcher, window, menu.controlRect(N64_A, KEYS_LEFT), 0.5f, SDL_BUTTON_LEFT);
-        check(menu.listening() && menu.selectedRow() == N64_A, "clicking a key waits for a new one");
-        savePage("tab_controls");
-        pressKey(launcher, SDLK_ESCAPE);
-        check(!menu.listening() && menu.isOpen() && now.controls == Controls(), "Escape cancels it");
-        pressKey(launcher, SDLK_RETURN);
-        pressKey(launcher, SDLK_RETURN, true);
-        check(menu.listening(), "still holding Enter isn't the new key");
-        pressKey(launcher, SDLK_C);
-        const Controls& controls = now.controls;
-        check(!menu.listening() && controls.keys[KEYS_LEFT][N64_A] == SDL_SCANCODE_C &&
-                  controls.keys[KEYS_LEFT][N64_C_DOWN] == SDL_SCANCODE_SPACE,
-              "a key in use trades places");
-        pressKey(launcher, SDLK_RETURN);
-        pressKey(launcher, SDLK_LEFTBRACKET);
-        check(controls.keys[KEYS_LEFT][N64_A] == SDL_SCANCODE_LEFTBRACKET, "a free key is taken");
-        mouseTo(launcher, window, menu.controlRect(N64_Z, KEYS_RIGHT), 0.5f, SDL_BUTTON_LEFT);
-        pressKey(launcher, SDLK_W);
-        check(controls.keys[KEYS_RIGHT][N64_Z] == SDL_SCANCODE_W && controls.keys[KEYS_LEFT][N64_Z] == SDL_SCANCODE_UP,
-              "a key of the other player trades places too");
-        pressKey(launcher, SDLK_RETURN);
-        pressGamepad(launcher, SDL_GAMEPAD_BUTTON_EAST);
-        check(!menu.listening() && menu.isOpen(), "a gamepad can leave the key wait");
-
-        mouseTo(launcher, window, menu.controlRect(N64_Z, GAMEPAD), 0.5f, SDL_BUTTON_LEFT);
-        pushStick(launcher, 30000, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER);
-        check(controls.pad[N64_Z].axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, "a trigger can be chosen");
-        pressGamepad(launcher, SDL_GAMEPAD_BUTTON_SOUTH);
-        pressGamepad(launcher, SDL_GAMEPAD_BUTTON_EAST);
-        check(controls.pad[N64_Z].button == SDL_GAMEPAD_BUTTON_EAST && menu.isOpen(), "gamepad B can be chosen");
-        pressGamepad(launcher, SDL_GAMEPAD_BUTTON_SOUTH);
-        pushStick(launcher, -30000);
-        pushStick(launcher, -31000);
-        check(controls.pad[N64_Z] == Controls().pad[N64_STICK_UP] &&
-                  controls.pad[N64_STICK_UP].button == SDL_GAMEPAD_BUTTON_EAST && menu.selectedRow() == N64_Z,
-              "a stick can be chosen without moving the highlight");
-        pushStick(launcher, 0);
+        testControls(launcher, window, savePage);
         expected = now;
     }
     check(loadSettings(settings) == expected, "every setting is remembered");
@@ -884,11 +1178,14 @@ void testSettings(SDL_Window* window, SDL_Renderer* renderer, const std::string&
         Launcher launcher(window, renderer, settings, art);
         SettingsMenu& menu = launcher.settingsMenu();
         mouseToRow(launcher, window, MAIN_SETTINGS, SDL_BUTTON_LEFT);
-        mouseTo(launcher, window, menu.tabRect(TAB_CONTROLS), 0.5f, SDL_BUTTON_LEFT);
-        mouseTo(launcher, window, menu.rowRect(menu.findRow("Reset to defaults")), 0.2f, SDL_BUTTON_LEFT);
-        check(launcher.settings().controls == Controls(), "Reset to defaults resets the controls");
+        for (int player = 0; player < MAX_SCREEN_PLAYERS; player++) {
+            openPlayer(launcher, window, player);
+            menu.scrollTo(menu.findRow("Reset to defaults"));
+            mouseTo(launcher, window, menu.rowRect(menu.findRow("Reset to defaults")), 0.2f, SDL_BUTTON_LEFT);
+        }
+        check(launcher.settings().controls == Controls(), "Reset to defaults resets the controls of each player");
         mouseTo(launcher, window, menu.tabRect(TAB_GAMEPLAY), 0.5f, SDL_BUTTON_LEFT);
-        mouseTo(launcher, window, menu.rowRect(0), 0.2f, SDL_BUTTON_LEFT);
+        clickChoice(launcher, window, "Open launcher at start", "Off");
         mouseTo(launcher, window, menu.rowRect(menu.findRow("Quit to desktop")), 0.2f, SDL_BUTTON_LEFT);
         check(launcher.result() == LauncherResult::EXIT, "Quit to desktop leaves");
     }
@@ -928,16 +1225,6 @@ void testScene(SDL_Window* window, SDL_Renderer* renderer, const std::string& se
 
 // ---- Languages ----
 
-struct ShownText {
-    std::string text;
-    SDL_FRect place;
-};
-std::vector<ShownText> s_drawn;  // since the last look
-
-void onDrawnText(std::string_view text, const SDL_FRect& place) {
-    s_drawn.push_back({std::string(text), place});
-}
-
 // Every text of English in brackets and with its vowels doubled, about a third longer. So on the
 // screen, words without brackets don't come from the language files.
 std::string makeTestLanguage(const std::string& english) {
@@ -967,9 +1254,10 @@ std::string readText(const std::string& path) {
 
 // Names, numbers and signs, which are the same in every language.
 bool isLanguageFree(const std::string& text, const std::string& speakers) {
-    static const std::set<std::string> SAME = {"Open", "Road", "64", "N64", "Open Road 64", ""};
-    if (text.ends_with("...") && speakers.starts_with(text.substr(0, text.size() - 3))) {
-        return true;  // the system's own name for them, cut to fit
+    static const std::set<std::string> SAME = {"Open", "Road", "64", "N64", "Open Road 64", "LB", "RB", "English", ""};
+    const std::string whole = text.ends_with("...") ? text.substr(0, text.size() - 3) : text;
+    if (whole.size() > 4 && speakers.find(whole) != std::string::npos) {
+        return true;  // the system's own name for them, in two lines or cut to fit
     }
     const bool only_numbers = text.find_first_not_of("0123456789 x") == std::string::npos;
     const bool function_key = text.size() <= 3 && text[0] == 'F';
@@ -1017,9 +1305,17 @@ void lookAtSettings(Launcher& launcher, SDL_Window* window, std::set<std::string
     SettingsMenu& menu = launcher.settingsMenu();
     for (int tab = 0; tab < TAB_COUNT; tab++) {
         mouseTo(launcher, window, menu.tabRect(tab), 0.5f, SDL_BUTTON_LEFT);
+        lookAtTexts(launcher, english, too_long);
+        if (tab == TAB_CONTROLS) {
+            openPlayer(launcher, window, MAX_SCREEN_PLAYERS - 1);
+            pressKey(launcher, SDLK_ESCAPE);
+            lookAtTexts(launcher, english, too_long);
+            openPlayer(launcher, window, 0);
+        }
         pressKey(launcher, SDLK_UP);
         lookAtTexts(launcher, english, too_long);
-        pressKey(launcher, SDLK_DOWN);
+        pressKey(launcher, SDLK_RIGHT);
+        const int first = menu.selectedRow();
         while (menu.selectedRow() >= 0) {
             lookAtTexts(launcher, english, too_long);
             const MenuRow row = menu.row(menu.selectedRow());
@@ -1037,15 +1333,15 @@ void lookAtSettings(Launcher& launcher, SDL_Window* window, std::set<std::string
                 pressKey(launcher, SDLK_RETURN);
                 lookAtTexts(launcher, english, too_long);
                 pressKey(launcher, SDLK_ESCAPE);
-                pressKey(launcher, SDLK_RIGHT);
-                lookAtTexts(launcher, english, too_long);
-                pressKey(launcher, SDLK_LEFT);
                 pressKey(launcher, SDLK_LEFT);
             } else if (row.label == langText("settings.controls.reset")) {
                 pressKey(launcher, SDLK_RETURN);
                 lookAtTexts(launcher, english, too_long);
             }
             pressKey(launcher, SDLK_DOWN);
+            if (menu.selectedRow() == first) {
+                break;
+            }
         }
     }
 }
@@ -1059,12 +1355,12 @@ void checkTabNames(Launcher& launcher) {
         const auto found = std::ranges::find(s_drawn, langText(std::string("settings.tabs.") + key), &ShownText::text);
         names.push_back(found != s_drawn.end() ? found->place : SDL_FRect{});
     }
-    names.push_back(launcher.settingsMenu().closeRect());
     bool apart = names[0].w > 0.0f;
-    for (size_t i = 1; i < names.size(); i++) {
-        apart = apart && names[i].x - (names[i - 1].x + names[i - 1].w) >= 12.0f;
+    for (size_t i = 0; i < names.size(); i++) {
+        const SDL_FRect tab = launcher.settingsMenu().tabRect(static_cast<int>(i));
+        apart = apart && names[i].x + names[i].w <= tab.x + tab.w - 12.0f && (i == 0 || names[i].y - (names[i - 1].y + names[i - 1].h) >= 12.0f);
     }
-    check(apart, "the names of the tabs are well apart");
+    check(apart, "the names of the tabs are well apart, and within their signs");
 }
 
 // In the corner of the first screen, clear of everything else, and on About.
@@ -1120,11 +1416,24 @@ void testOverlaps(SDL_Window* window, SDL_Renderer* renderer, const std::string&
     check(menu.isOpen(), "the settings open to look for overlapping texts");
     for (int tab = 0; tab < TAB_COUNT; tab++) {
         mouseTo(launcher, window, menu.tabRect(tab), 0.5f, SDL_BUTTON_LEFT);
+        look();
+        if (tab == TAB_CONTROLS) {
+            for (int players = 1; players <= MAX_SCREEN_PLAYERS; players++) {
+                openPlayer(launcher, window, players - 1);
+                pressKey(launcher, SDLK_ESCAPE);
+                look();
+            }
+            openPlayer(launcher, window, 1);
+        }
         pressKey(launcher, SDLK_UP);
         look();
-        for (pressKey(launcher, SDLK_DOWN); menu.selectedRow() >= 0; pressKey(launcher, SDLK_DOWN)) {
+        pressKey(launcher, SDLK_RIGHT);
+        const int first = menu.selectedRow();
+        for (int last = -1; menu.selectedRow() > last; pressKey(launcher, SDLK_DOWN)) {
+            last = menu.selectedRow();
             look();
         }
+        check(menu.selectedRow() == first, "down from the last row is the first");
     }
     watchDrawnText(nullptr);
     for (const std::string& pair : on_others) {
@@ -1150,10 +1459,10 @@ void testLanguages(SDL_Window* window, SDL_Renderer* renderer, const std::string
         mouseToRow(launcher, window, 2, SDL_BUTTON_LEFT);
         const int row = menu.findRow("Language");
         check(menu.row(row).kind == RowKind::CHOICE && menu.row(row).value == "English", "now there is a choice");
-        mouseTo(launcher, window, menu.valueRect(row), 0.5f, SDL_BUTTON_LEFT);
+        clickChoice(launcher, window, "Language", "[EEngliish]");
         check(currentLanguage() == "test" && menu.row(row).label == "[Laanguuaagee]", "it changes the words at once");
         check(loadSettings(settings).language == "test", "it is saved by its code");
-        mouseTo(launcher, window, menu.valueRect(row), 0.02f, SDL_BUTTON_LEFT);
+        clickChoice(launcher, window, "[Laanguuaagee]", "English");
         check(currentLanguage() == "en" && menu.findRow("Language") == row, "and back to English");
         pressKey(launcher, SDLK_LEFT);
         check(currentLanguage() == "test", "keys change it too");
@@ -1183,6 +1492,8 @@ void testLanguages(SDL_Window* window, SDL_Renderer* renderer, const std::string
             mouseTo(launcher, window, launcher.settingsMenu().tabRect(tab), 0.5f, SDL_BUTTON_LEFT);
             savePicture(launcher, window, renderer, 1024, 768, folder + "/language_tab_" + std::to_string(tab) + ".png");
         }
+        openPlayer(launcher, window, 1);
+        savePicture(launcher, window, renderer, 1024, 768, folder + "/language_player.png");
         watchDrawnText(nullptr);
         for (const std::string& text : untranslated) {
             std::printf("      still English: %s\n", text.c_str());
@@ -1241,9 +1552,11 @@ void testUnsavedSettings(SDL_Window* window, SDL_Renderer* renderer, const std::
     watchDrawnText(onDrawnText);
     launcher.draw(1.0f);
     watchDrawnText(nullptr);
-    const bool told = std::any_of(s_drawn.begin(), s_drawn.end(), [](const ShownText& drawn) {
-        return drawn.text == langText("settings.not_saved");
-    });
+    std::string shown;  // it can go on in the next line
+    for (const ShownText& drawn : s_drawn) {
+        shown += drawn.text + " ";
+    }
+    const bool told = shown.find(langText("settings.not_saved")) != std::string::npos;
     check(told && s_warnings.size() == 1, "settings that can't be saved are told and logged");
     for (const std::string& line : s_warnings) {
         std::printf("      %s\n", line.c_str());
@@ -1259,7 +1572,7 @@ void testLettering() {
     check(textWidth("\xC3", style) > 0.0f && textWidth("a\u00A0b", style) == textWidth("a b", style),
           "broken UTF-8 and the no-break space are fine");
     bool same = true;
-    for (int i = 0; i < SDL_SCANCODE_COUNT; i++) {
+    for (int i = SDL_SCANCODE_UNKNOWN + 1; i < SDL_SCANCODE_COUNT; i++) {
         const auto key = static_cast<SDL_Scancode>(i);
         const std::string name = SDL_GetKeyName(SDL_GetKeyFromScancode(key, SDL_KMOD_NONE, false));
         const std::string expected = !name.empty() && canDrawText(name) ? name : SDL_GetScancodeName(key);
@@ -1347,6 +1660,8 @@ void run(SDL_Window* window, SDL_Renderer* renderer, const std::string& rom, con
         testOnlinePage(launcher, window, renderer, folder);
         testGuide(launcher);
         testTwoPrograms(folder);
+        testOldControls(folder);
+        testPlayersAgree(launcher, window);
 #if OR64_DEV_TOOLS
         mouseToRow(launcher, window, VIEWER, SDL_BUTTON_LEFT);
         check(launcher.result() == LauncherResult::OPEN_VIEWER, "clicking Viewer opens it");

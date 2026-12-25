@@ -35,8 +35,6 @@ struct Settings {
     bool smooth_distance = true;  // smaller pictures of textures for far away, so they don't shimmer
     int anisotropy = 16;          // keeps those sharp on the road; 1 is off
 
-    // Controls
-    bool rumble = true;
     Controls controls;
 
     // The original's bugs, each with its own switch. Those of a race only count for who hosts it.

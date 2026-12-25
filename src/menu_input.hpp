@@ -1,6 +1,8 @@
 #pragma once
 #include <SDL3/SDL.h>
 
+#include "controls.hpp"
+
 enum class MenuAction { NONE, UP, DOWN, LEFT, RIGHT, CONFIRM, BACK, PREVIOUS_TAB, NEXT_TAB };
 
 struct MenuPress {
@@ -14,6 +16,11 @@ class MenuInput {
 public:
     MenuPress read(const SDL_Event& event);
 
+    // What the menu was used with last: a gamepad or KEYS_AND_MOUSE. read() notices that, too.
+    SDL_JoystickID deviceInUse() const { return m_device; }
+    void useDevice(SDL_JoystickID device) { m_device = device; }
+    void noticeDevice(const SDL_Event& event);
+
     // Ignores this push of the left stick, until it comes back to the middle.
     void ignorePush(SDL_GamepadAxis axis);
 
@@ -21,6 +28,7 @@ private:
     MenuAction readStick(const SDL_GamepadAxisEvent& axis);
 
     bool m_stick_held[2] = {};  // across, up-down
+    SDL_JoystickID m_device = KEYS_AND_MOUSE;
 };
 
 // How far a stick or trigger has to go to count.
