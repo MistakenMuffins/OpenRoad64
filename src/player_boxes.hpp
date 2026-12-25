@@ -26,7 +26,8 @@ public:
     // To the box that way, or the button above them. False if there is nothing further up.
     bool move(int across, int down);
 
-    void draw(MenuPainter& painter, bool is_in_use, Spot pointed) const;
+    // The selected one is highlighted only while it `is_in_use`. `pointed_cross`: under the mouse, or -1.
+    void draw(MenuPainter& painter, bool is_in_use, int pointed_cross) const;
 
     bool canAdd() const { return m_choices.player_count < MAX_SCREEN_PLAYERS; }
     SDL_FRect boxRect(int player) const;

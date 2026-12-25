@@ -124,6 +124,7 @@ ScriptMenu::Shown ScriptMenu::look() {
         m_opened_ns = m_now_ns;
         m_message.clear();
         m_points_at_close = false;
+        m_list.light();
         m_list.letGo();
         m_list.scrollToTop();
         // The first row, or the one that was selected before another menu opened over this one.
@@ -137,6 +138,7 @@ ScriptMenu::Shown ScriptMenu::look() {
     }
     if (const int wanted = rowWith(open.select); wanted >= 0) {
         m_list.select(wanted);
+        m_list.light();
         placeList(shown);
         m_list.scrollToSelected(shown.rows);
     }
@@ -281,6 +283,37 @@ bool ScriptMenu::isWaiting(const UiMenu& menu) const {
     return m_now_ns < m_opened_ns + static_cast<Uint64>(std::max(menu.wait, 0.0f) * 1e9f);
 }
 
+// Whether it is on the cross, which then is all that is highlighted.
+bool ScriptMenu::pointAtClose(const Shown& shown, SDL_FPoint mouse) {
+    const SDL_FRect close = closeRect();
+    m_points_at_close = shown.menu.look == MenuLook::PAGE && SDL_PointInRectFloat(&mouse, &close);
+    if (m_points_at_close) {
+        m_list.dim();
+    }
+    return m_points_at_close;
+}
+
+// After the mouse was on the cross the first press only shows again which row is selected, but Enter and A use the cross.
+// Returns whether that was all.
+bool ScriptMenu::goOnFromMouse(const Shown& shown, const MenuPress& press, const SDL_Event& event) {
+    const bool is_confirm = press.action == MenuAction::CONFIRM;
+    const bool is_arrow = press.action == MenuAction::UP || press.action == MenuAction::DOWN || press.action == MenuAction::LEFT || press.action == MenuAction::RIGHT;
+    if (m_list.isLit()) {
+        return false;
+    }
+    if (is_confirm && m_points_at_close) {
+        if (!press.repeat) {
+            goBack(shown.id);
+        }
+        return true;
+    }
+    if (is_confirm || is_arrow || event.type == SDL_EVENT_KEY_DOWN) {
+        m_points_at_close = false;
+        m_list.light();
+    }
+    return is_confirm || is_arrow;
+}
+
 void ScriptMenu::handleMouse(const Shown& shown, const SDL_Event& event) {
     if (event.type == SDL_EVENT_MOUSE_BUTTON_UP) {
         if (event.button.button == SDL_BUTTON_LEFT) {
@@ -297,17 +330,13 @@ void ScriptMenu::handleMouse(const Shown& shown, const SDL_Event& event) {
         }
     } else if (event.type == SDL_EVENT_MOUSE_MOTION) {
         const SDL_FPoint mouse = m_place.toLayout(event.motion.x, event.motion.y);
-        const SDL_FRect close = closeRect();
-        m_points_at_close = shown.menu.look == MenuLook::PAGE && SDL_PointInRectFloat(&mouse, &close);
-        if (!m_list.drag(shown.rows, mouse)) {
+        if (!m_list.drag(shown.rows, mouse) && !pointAtClose(shown, mouse)) {
             m_list.pointAt(shown.rows, mouse);
         }
     } else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_LEFT) {
         const SDL_FPoint mouse = m_place.toLayout(event.button.x, event.button.y);
-        const SDL_FRect close = closeRect();
-        m_points_at_close = shown.menu.look == MenuLook::PAGE && SDL_PointInRectFloat(&mouse, &close);
         m_message.clear();
-        if (m_points_at_close) {
+        if (pointAtClose(shown, mouse)) {
             goBack(shown.id);
         } else if (m_list.pointAt(shown.rows, mouse)) {
             tellSelected(shown);  // the script may ask which one it is
@@ -330,7 +359,9 @@ void ScriptMenu::handleEvent(const SDL_Event& event) {
     const int before = m_list.selected();
     const auto row = static_cast<std::size_t>(before);
     const bool is_text = row < shown.rows.size() && row < shown.script_rows.size() && shown.rows[row].kind == RowKind::TEXT;
-    if (is_text && typeInto(shown.script_rows[row], event)) {
+    if (goOnFromMouse(shown, press, event)) {
+        // It only moved the highlight, or used the cross.
+    } else if (is_text && typeInto(shown.script_rows[row], event)) {
         // It was for the text.
     } else if (press.action == MenuAction::BACK) {
         m_message.clear();
@@ -386,7 +417,7 @@ void ScriptMenu::draw(MenuPainter& painter) {
     m_list.draw(painter, shown.rows);
 
     // The help, or what there is to say.
-    const std::string own_help = shown.rows.empty() ? "" : shown.rows[m_list.selected()].help;
+    const std::string own_help = shown.rows.empty() || !m_list.isLit() ? "" : shown.rows[m_list.selected()].help;
     const std::string& text = !m_message.empty() ? m_message : !own_help.empty() ? own_help : menu.help;
     if (text.empty()) {
         return;

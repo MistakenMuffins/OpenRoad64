@@ -63,6 +63,11 @@ public:
     void place(const ListPlace& place) { m_place = place; }
     void select(int row) { m_selected = row; }
     int selected() const { return m_selected; }
+    // Only one thing is highlighted at a time: not the selected row while the mouse is on something beside the rows. It is
+    // again once the mouse is on a row, or with light().
+    void light() { m_is_lit = true; }
+    void dim() { m_is_lit = false; }
+    bool isLit() const { return m_is_lit && m_held != Held::SCROLL_BAR; }
 
     // The rows are made anew each time, as every change may change others. These return whether the list used it.
     bool act(const std::vector<MenuRow>& rows, const MenuPress& press);
@@ -98,6 +103,7 @@ private:
     int m_selected = 0;
     int m_scroll = 0;  // so many rows are above the ones that are shown
     Held m_held = Held::NOTHING;
+    bool m_is_lit = true;
 };
 
 int findRow(const std::vector<MenuRow>& rows, const std::string& label);  // -1 if there is none

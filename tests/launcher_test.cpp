@@ -23,6 +23,7 @@
 #include "core/lang.hpp"
 #include "crash_message.hpp"
 #include "debug/log.hpp"
+#include "highlights.hpp"
 #include "languages.hpp"
 #include "launcher.hpp"
 
@@ -343,6 +344,19 @@ void testRacePage(Launcher& launcher, SDL_Window* window, SDL_Renderer* renderer
     check(choices.players[1].device == DEVICE_COUNT - 1 && choices.players[1].rider == 2 && choices.players[0].rider == 0, "each player has choices of his own");
     savePage("race_page_players");
     click("race.device", 0.3f);
+    const auto isLit = [&](const std::string& name) { return highlightsOf(page) == std::vector{name}; };
+    const std::string shown_row = "row " + std::to_string(rowOf("race.rider"));
+    mouseTo(launcher, window, page.rowRect(rowOf("race.rider")), 0.2f, 0);
+    check(isLit(shown_row), "the row under the mouse is highlighted");
+    mouseTo(launcher, window, page.closeRect(), 0.5f, 0);
+    check(isLit("close"), "on the cross only that is, and no row");
+    mouseTo(launcher, window, {0, 0, 2, 2}, 0.5f, 0);
+    check(highlightsOf(page).empty(), "beside it nothing");
+    pressKey(launcher, SDLK_DOWN);
+    check(isLit(shown_row), "then a key shows again where one was");
+    mouseTo(launcher, window, page.closeRect(), 0.5f, 0);
+    mouseTo(launcher, window, page.rowRect(rowOf("race.rider")), 0.2f, 0);
+    check(isLit(shown_row), "and back on the row it is highlighted alone");
     mouseTo(launcher, window, page.closeRect(), 0.5f, SDL_BUTTON_LEFT);
     check(!page.isOpen(), "the cross closes the page");
     mouseToRow(launcher, window, 0, SDL_BUTTON_LEFT);
@@ -778,7 +792,7 @@ void testHints(Launcher& launcher, SDL_Window* window) {
         return std::ranges::any_of(s_drawn, [&](const ShownText& drawn) { return drawn.text == text && drawn.place.y > 980.0f; });
     };
     mouseTo(launcher, window, menu.tabRect(TAB_GRAPHICS), 0.5f, SDL_BUTTON_LEFT);
-    pressKey(launcher, SDLK_DOWN);
+    pressKey(launcher, SDLK_RIGHT);
     check(shows("Click") && shows("Change") && shows("Right click") && shows("Back") && shows("Q") && shows("E") && !shows("LB"), "the hints are for mouse and keyboard");
     pressGamepad(launcher, SDL_GAMEPAD_BUTTON_DPAD_DOWN);
     check(shows("A") && shows("B") && shows("LB") && shows("RB") && !shows("Click") && !shows("Q"), "or for the gamepad, once that is used");
@@ -801,6 +815,115 @@ void openPlayer(Launcher& launcher, SDL_Window* window, int player) {
         mouseTo(launcher, window, menu.boxes().addRect(), 0.5f, SDL_BUTTON_LEFT);
     }
     mouseTo(launcher, window, menu.boxes().boxRect(player), 0.5f, SDL_BUTTON_LEFT);
+}
+
+// Only one thing is highlighted at a time, whatever the mouse or the keys go to.
+void testHighlights(Launcher& launcher, SDL_Window* window, const std::function<void(const std::string&)>& savePage) {
+    SettingsMenu& menu = launcher.settingsMenu();
+    const PlayerBoxes& boxes = menu.boxes();
+    const RaceChoices& choices = launcher.raceChoices();
+    const auto pointAt = [&](const SDL_FRect& rect) { mouseTo(launcher, window, rect, 0.5f, 0); };
+    const auto clickIn = [&](const SDL_FRect& rect) { mouseTo(launcher, window, rect, 0.5f, SDL_BUTTON_LEFT); };
+    const auto isLit = [&](const std::string& name) {
+        const std::vector<std::string> found = highlightsOf(menu);
+        if (found != std::vector{name}) {
+            std::printf("      not %s but %d:", name.c_str(), static_cast<int>(found.size()));
+            for (const std::string& other : found) {
+                std::printf(" %s", other.c_str());
+            }
+            std::printf("\n");
+        }
+        return found == std::vector{name};
+    };
+    const auto rowName = [](int row) { return "row " + std::to_string(row); };
+
+    bool are_alone = true;
+    for (int tab = 0; tab < TAB_COUNT; tab++) {
+        clickIn(menu.tabRect(tab));
+        are_alone &= isLit("tab " + std::to_string(tab));
+        if (tab == TAB_ABOUT || tab == TAB_CONTROLS) {
+            continue;
+        }
+        const int row = menu.selectedRow();
+        pointAt(menu.rowRect(row));
+        are_alone &= isLit(rowName(row));
+        for (int other = 0; other < TAB_COUNT; other++) {
+            pointAt(menu.tabRect(other));
+            are_alone &= isLit("tab " + std::to_string(other)) && menu.tab() == tab;
+        }
+        pointAt(menu.closeRect());
+        are_alone &= isLit("close");
+        pointAt(menu.rowRect(row));
+        are_alone &= isLit(rowName(row));
+    }
+    check(are_alone, "in every section either a row, a section or the cross is highlighted, never two");
+
+    clickIn(menu.tabRect(TAB_GRAPHICS));
+    pointAt(menu.rowRect(8));
+    pointAt(menu.tabRect(TAB_AUDIO));
+    savePage("tab_graphics_pointed");
+    pointAt({menu.tabRect(TAB_ABOUT).x + 20, menu.tabRect(TAB_ABOUT).y + 200, 10, 10});
+    check(highlightsOf(menu).empty(), "below the sections nothing is highlighted");
+    pressKey(launcher, SDLK_DOWN);
+    check(isLit("row 8"), "and a key shows again which row it was");
+    pressKey(launcher, SDLK_DOWN);
+    check(isLit("row 9"), "from where the next one goes on");
+    pointAt(menu.tabRect(TAB_GRAPHICS));
+    pressKey(launcher, SDLK_RIGHT);
+    check(isLit("row 9"), "right from the open section goes back to the same row");
+    pointAt(menu.tabRect(TAB_AUDIO));
+    pressKey(launcher, SDLK_UP);
+    check(isLit("tab " + std::to_string(TAB_BUGS)) && menu.tab() == TAB_BUGS, "up and down go on from the section under the mouse");
+    pointAt(menu.tabRect(TAB_AUDIO));
+    pressGamepad(launcher, SDL_GAMEPAD_BUTTON_SOUTH);
+    check(isLit("row 1") && menu.tab() == TAB_AUDIO, "and A opens it");
+    pressGamepad(launcher, SDL_GAMEPAD_BUTTON_DPAD_UP);
+    check(isLit("tab " + std::to_string(TAB_AUDIO)), "with the gamepad the row's highlight goes too when it goes to the sections");
+    pressGamepad(launcher, SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+    check(isLit("row 1"), "and comes back");
+    clickIn(menu.tabRect(TAB_BUGS));
+    pointAt(menu.rowRect(4));
+    pointAt(menu.scrollBarRect());
+    check(isLit("scroll bar"), "the scroll bar is highlighted alone");
+    pointAt(menu.rowRect(4));
+    check(isLit("row 4"), "and the row again after it");
+
+    // The boxes, and a player's rows.
+    launcher.raceChoices().player_count = 2;
+    clickIn(menu.tabRect(TAB_CONTROLS));
+    pointAt(boxes.boxRect(1));
+    are_alone = isLit("box 1");
+    pointAt(menu.tabRect(TAB_AUDIO));
+    are_alone &= isLit("tab " + std::to_string(TAB_AUDIO));
+    pressKey(launcher, SDLK_DELETE);
+    are_alone &= choices.player_count == 2;  // a box that isn't highlighted isn't removed
+    pointAt(boxes.crossRect(1));
+    are_alone &= isLit("cross 1");
+    pointAt(boxes.addRect());
+    are_alone &= isLit("add");
+    pointAt(menu.closeRect());
+    are_alone &= isLit("close");
+    pointAt(boxes.boxRect(0));
+    are_alone &= isLit("box 0");
+    check(are_alone, "nor two of the players' boxes and what is around them");
+    clickIn(boxes.boxRect(0));
+    pointAt(menu.rowRect(2));
+    are_alone = isLit("row 2");
+    pointAt(menu.backRect());
+    are_alone &= isLit("back");
+    pointAt(menu.tabRect(TAB_CONTROLS));
+    are_alone &= isLit("tab " + std::to_string(TAB_CONTROLS));
+    const int control = menu.findControl(N64_Z);
+    clickIn(menu.controlRect(control, 0));
+    are_alone &= menu.isListening() && isLit(rowName(control));
+    pointAt(menu.tabRect(TAB_AUDIO));
+    turnWheel(launcher, -1);
+    are_alone &= menu.isListening() && isLit(rowName(control));
+    pressKey(launcher, SDLK_ESCAPE);
+    check(are_alone, "nor in a player's rows, also while it waits for a key");
+    clickIn(menu.backRect());
+    check(isLit("box 0"), "back at the boxes his is highlighted");
+    launcher.raceChoices().player_count = 1;
 }
 
 // The players' boxes, and what each has behind his.
@@ -1208,6 +1331,7 @@ void testSettings(SDL_Window* window, SDL_Renderer* renderer, const std::string&
 
         testBugs(launcher, window, savePage);
         testHints(launcher, window);
+        testHighlights(launcher, window, savePage);
 
         mouseTo(launcher, window, menu.tabRect(TAB_AUDIO), 0.5f, SDL_BUTTON_LEFT);
         const SDL_FRect value = menu.volumeRect(menu.findRow("Master volume"));
@@ -1368,6 +1492,8 @@ void lookAtSettings(Launcher& launcher, SDL_Window* window, std::set<std::string
             pressKey(launcher, SDLK_ESCAPE);
             lookAtTexts(launcher, english, too_long);
             openPlayer(launcher, window, 0);
+        } else {
+            pressKey(launcher, SDLK_RIGHT);  // from the section under the mouse to its rows
         }
         pressKey(launcher, SDLK_UP);
         lookAtTexts(launcher, english, too_long);

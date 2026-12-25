@@ -57,6 +57,9 @@ public:
 
 private:
     enum class Listening { NOTHING, INPUT, DEVICE };
+    // What the mouse is on, if that is something else than what is selected. Only one thing is highlighted at a time: this,
+    // or if it is NOTHING, what is selected. BESIDE: the mouse has left one of the others for where there is nothing.
+    enum class Pointed { NOTHING, TAB, CLOSE, BACK, CROSS, SCROLL_BAR, BESIDE };
 
     std::vector<MenuRow> rows();
     std::vector<MenuRow> gameplayRows();
@@ -82,7 +85,8 @@ private:
     void openTab(int tab);
     void openPlayer(int player);
     void openBoxes(int player);  // with that one selected
-    void enterRows();            // from the sections
+    void enterRows();            // from the sections, to where one was
+    void leaveRows();            // to the sections
     void moveRow(int direction);
     void moveAcross(int direction, bool repeat);
     void confirm();
@@ -90,7 +94,8 @@ private:
     void goBack();
     void addPlayer();
     void removePlayer(int player);
-    void useSpot(PlayerBoxes::Spot spot);
+    void usePointed();
+    bool goOnFromMouse(const MenuPress& press);
 
     bool listen(const SDL_Event& event);
     void listenForInput(const SDL_Event& event);
@@ -101,6 +106,7 @@ private:
 
     bool pointAt(SDL_FPoint mouse);
     void click(SDL_FPoint mouse);
+    Pointed pointedAt(SDL_FPoint mouse);
     void clickRow(SDL_FPoint mouse);
     void setVolumeWithMouse(SDL_FPoint mouse);
     void scroll(int rows);
@@ -113,6 +119,8 @@ private:
     void applyBackgroundInput();
     void buzz();  // the shown player's gamepad, so that he feels what he chose
 
+    bool isSelectedLit() const { return m_pointed == Pointed::NOTHING; }
+    bool pointsAtTab(int tab) const { return m_pointed == Pointed::TAB && m_pointed_number == tab; }
     bool showsBoxes() const { return m_tab == TAB_CONTROLS && m_player < 0; }
     PlayerControls& shownControls() { return m_settings.controls.players[static_cast<std::size_t>(m_player)]; }
     PlayerDevices devicesOf(int player) const;
@@ -152,14 +160,15 @@ private:
     bool m_is_in_race = false;
     bool m_wants_quit = false;
     int m_tab = TAB_GAMEPLAY;
+    static constexpr int ON_TABS = -1;
     int m_row = 0;             // ON_TABS: the sections themselves are selected
+    int m_row_left = ON_TABS;  // where one was before going to the sections, or ON_TABS
     int m_player = -1;         // on Controls: whose rows these are, or -1 for the boxes of all
     int m_column = 0;          // of a CONTROL: the key or the gamepad button
     int m_scroll = 0;          // so many rows are above the ones that are shown
-    int m_pointed_tab = -1;    // under the mouse; TAB_COUNT is the close cross
+    Pointed m_pointed = Pointed::NOTHING;
+    int m_pointed_number = 0;  // of the TAB, or the player whose CROSS it is
     int m_pointed_choice = -1; // under the mouse, in the selected row
-    bool m_points_at_back = false;
-    PlayerBoxes::Spot m_pointed_spot;
     Listening m_listening = Listening::NOTHING;
     bool m_dragging_volume = false;
     bool m_dragging_scroll_bar = false;

@@ -182,6 +182,7 @@ bool MenuList::pointAt(const std::vector<MenuRow>& rows, SDL_FPoint mouse) {
         const SDL_FRect rect = rowRect(row);
         if (isShown(row) && canBeSelected(rows[row]) && SDL_PointInRectFloat(&mouse, &rect)) {
             m_selected = row;
+            m_is_lit = true;
             return true;
         }
     }
@@ -234,7 +235,7 @@ void MenuList::draw(MenuPainter& painter, const std::vector<MenuRow>& rows) cons
             SDL_FRect value = valueRect(row);
             rect.w -= bar_width;
             value.w -= bar_width;
-            drawMenuRow(painter, rows[row], rect, value, row == m_selected && canBeSelected(rows[row]), m_place.style);
+            drawMenuRow(painter, rows[row], rect, value, row == m_selected && isLit() && canBeSelected(rows[row]), m_place.style);
         }
     }
     if (has_scroll_bar) {

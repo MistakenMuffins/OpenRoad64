@@ -58,6 +58,8 @@ private:
     void goBack(const std::string& id);
     bool isWaiting(const UiMenu& menu) const;
     void handleMouse(const Shown& shown, const SDL_Event& event);
+    bool pointAtClose(const Shown& shown, SDL_FPoint mouse);
+    bool goOnFromMouse(const Shown& shown, const MenuPress& press, const SDL_Event& event);
 
     GameUi& m_ui;
     MenuPlace& m_place;

@@ -83,7 +83,7 @@ bool PlayerBoxes::move(int across, int down) {
     return true;
 }
 
-void PlayerBoxes::draw(MenuPainter& painter, bool is_in_use, Spot pointed) const {
+void PlayerBoxes::draw(MenuPainter& painter, bool is_in_use, int pointed_cross) const {
     const std::vector<SDL_JoystickID> gamepads = connectedGamepads();
     const std::vector<PlayerDevices> devices = assignDevices(m_choices, m_controls, gamepads);
     for (int player = 0; player < m_choices.player_count; player++) {
@@ -108,11 +108,11 @@ void PlayerBoxes::draw(MenuPainter& painter, bool is_in_use, Spot pointed) const
             top += DEVICE_LINE;
         }
         if (player > 0) {
-            painter.choiceButton("X", crossRect(player), pointed == Spot{Part::CROSS, player} ? ButtonLook::WAITING : ButtonLook::PLAIN);
+            painter.choiceButton("X", crossRect(player), pointed_cross == player ? ButtonLook::WAITING : ButtonLook::PLAIN);
         }
     }
     if (canAdd()) {
-        const bool is_selected = (is_in_use && m_selected.part == Part::ADD) || pointed.part == Part::ADD;
+        const bool is_selected = is_in_use && m_selected.part == Part::ADD;
         painter.choiceButton(langText("settings.controls.add_player"), m_add_button, is_selected ? ButtonLook::CHOSEN : ButtonLook::POINTED);
     }
 }

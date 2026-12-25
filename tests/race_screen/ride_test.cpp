@@ -22,6 +22,7 @@
 #include <format>
 #include <fstream>
 
+#include "../highlights.hpp"
 #include "../render/render_test_tools.hpp"
 #include "core/lang.hpp"
 #include "debug/crash.hpp"
@@ -1330,6 +1331,10 @@ void testSetupInRace(Hands& ride) {
         ride.click(menu.controlRect(menu.findControl(input), column));
     };
     ride.click(menu.tabRect(TAB_CONTROLS));
+    ride.mouse({boxes.boxRect(0).x + 50, boxes.boxRect(0).y + 50});
+    const bool is_box_lit = highlightsOf(menu) == std::vector<std::string>{"box 0"};
+    ride.mouse({menu.tabRect(TAB_AUDIO).x + 50, menu.tabRect(TAB_AUDIO).y + 20});
+    expect(is_box_lit && highlightsOf(menu) == std::vector{"tab " + std::to_string(TAB_AUDIO)}, "either a box or a section is highlighted");
     ride.click(boxes.addRect());
     expect(ride.choices.player_count == 2 && ride.world().riders.size() == ride.race.world().riders.size() && ride.race.ownRiders().size() == 1,
            "a player who is added counts for the next race");
