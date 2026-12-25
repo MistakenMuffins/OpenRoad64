@@ -179,6 +179,9 @@ void Host::receivePacket(Address from, std::span<const std::uint8_t> packet, dou
     }
     for (const Bytes& message : messages) {
         receiveMessage(*client, message);
+        if (findClient(from, session) == nullptr) {
+            return;  // it was refused
+        }
     }
     ByteReader body_reader(body);
     if (client->is_ready && static_cast<BodyKind>(body_reader.readU8()) == BodyKind::INPUT) {

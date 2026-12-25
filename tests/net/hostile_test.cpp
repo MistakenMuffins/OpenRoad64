@@ -132,6 +132,67 @@ void testBadPlayer() {
     session.checkAgreement();
 }
 
+// Somebody who gets in as every player does, has another game's bikes, and sends more in the packet that gets him refused.
+void testRefusedPlayer() {
+    std::printf("A player who is refused and goes on talking\n");
+    Session session(raceSettings(), GOOD_NETWORK);
+    session.joinAll({"Ann", "Bob"});
+    const auto transport = session.open(GOOD_NETWORK, 6);
+    std::unique_ptr<Link> link;
+    bool is_out = false;
+    const auto sendHello = [&](std::uint64_t answer) {
+        ByteWriter hello = beginPacket(PacketKind::HELLO);
+        hello.writeU16(PROTOCOL_VERSION);
+        hello.writeU64(5);
+        hello.writeU64(answer);
+        hello.writeU64(0);
+        hello.writeU8(1);
+        transport->send(session.address(), hello.bytes());
+    };
+    const auto update = [&] {
+        transport->update(session.now());
+        Address from;
+        Bytes packet;
+        while (transport->receive(from, packet)) {
+            ByteReader reader(packet);
+            PacketKind kind;
+            if (!readPacketStart(reader, kind)) {
+                continue;
+            }
+            reader.readU64();
+            if (kind == PacketKind::CHALLENGE && !link) {
+                const std::uint64_t answer = reader.readU64();
+                link = std::make_unique<Link>(*transport, session.address(), answer);
+                sendHello(answer);
+            }
+            is_out |= kind == PacketKind::BYE;
+        }
+        if (link) {
+            link->flush(session.now());
+        }
+    };
+    for (int i = 0; i < 100 && !link; i++) {
+        sendHello(0);
+        session.race(FRAME_SECONDS);
+        update();
+    }
+    check(link != nullptr, "he gets in");
+    if (!link) {
+        return;
+    }
+    for (int i = 0; i < 6; i++) {
+        ByteWriter message = beginMessage(ClientMessage::READY);
+        message.writeU32(1);  // no game's checksum
+        link->sendReliable(message);
+    }
+    for (int i = 0; i < 30; i++) {
+        update();
+        session.race(FRAME_SECONDS);
+    }
+    check(is_out && session.host().players().size() == 2, "who is refused can't say anything more");
+    session.checkAgreement();
+}
+
 // --- A host that means harm ---
 
 // Answers as a host does until the client is in the race, then lets the test send what it likes.
@@ -479,6 +540,7 @@ int main(int count, char** arguments) {
     g_random.seed = 77 + g_seed;
     testStrangers();
     testBadPlayer();
+    testRefusedPlayer();
     testHostileRace();
     testHostileMods();
     testHostileMemory();
