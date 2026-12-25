@@ -289,7 +289,7 @@
     "settings.controls.press_key": "Press the new key. Escape cancels.",
     "settings.controls.press_button": "Press the new button, or push a stick. Escape cancels.",
     "settings.controls.rumble": "Rumble",
-    "settings.controls.rumble.help": "Shakes your gamepad, if it can.",
+    "settings.controls.rumble.help": "Shakes the gamepad you ride with, if it can.",
     "settings.controls.reset": "Reset to defaults",
     "settings.controls.reset.help": "Puts every key and button back.",
     "settings.controls.reset.done": "All keys and buttons are back to the defaults.",

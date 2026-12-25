@@ -1,6 +1,9 @@
 // Turns keys, mouse and gamepads into what each player does in each step of the race. Events keep their time and count
 // for the step in which they happened, so it doesn't matter how often pictures are drawn. Whatever was pressed and let
 // go again between two steps still counts for one.
+//
+// A player rides with one device at a time: keyboard and mouse, or one gamepad. It is the one of his that he used last. A
+// key of his, a mouse or gamepad button, or a stick or trigger pushed halfway changes it, and counts for the ride already.
 #pragma once
 #include <SDL3/SDL.h>
 
@@ -14,14 +17,20 @@
 #include "game/world.hpp"
 #include "race_choices.hpp"
 
+constexpr SDL_JoystickID KEYS_AND_MOUSE = 0;  // no gamepad has that number
+
 class RaceInput {
 public:
     explicit RaceInput(const Controls& controls) : m_controls(controls) {}
 
-    void setDevices(std::vector<PlayerDevices> devices) { m_devices = std::move(devices); }
+    void setDevices(std::vector<PlayerDevices> devices);
     const std::vector<PlayerDevices>& devices() const { return m_devices; }
 
-    void handleEvent(const SDL_Event& event);
+    // The gamepad that he rides with now, or KEYS_AND_MOUSE.
+    SDL_JoystickID deviceInUse(int player) const { return m_in_use[static_cast<std::size_t>(player)]; }
+
+    // `is_typing`: the keys write something now, so nobody begins to ride with them.
+    void handleEvent(const SDL_Event& event, bool is_typing = false);
     // Until `time_ns`, as SDL_GetTicksNS() counts. Then inputOf() is what the step that ends there needs.
     void advanceTo(Uint64 time_ns);
     // The same for a step that hasn't ended yet: inputOf() is what it would need if nothing changed any more. The step's
@@ -53,6 +62,7 @@ private:
         float now = 0;   // -1 to 1
         float most = 0;  // farthest from the middle since the last step
         bool has_moved = false;
+        bool is_pushed = false;  // far enough to be meant
         float value() const { return has_moved ? most : now; }
     };
     struct Gamepad {
@@ -60,14 +70,23 @@ private:
         std::array<Axis, SDL_GAMEPAD_AXIS_COUNT> axes;
     };
 
+    struct WaitingEvent {
+        SDL_Event event;
+        bool is_typing;
+    };
+
     void beginStep();
     void applyUntil(Uint64 time_ns);
-    void apply(const SDL_Event& event);
-    float strengthOf(const PlayerDevices& devices, int input, bool with_keys) const;  // of an N64Input: 0 to 1
+    void apply(const SDL_Event& event, bool is_typing);
+    void useKey(SDL_Scancode key);
+    void useMouse();
+    void useGamepad(SDL_JoystickID gamepad);
+    float strengthOf(int player, int input, bool with_keys) const;  // of an N64Input: 0 to 1
 
     const Controls& m_controls;
     std::vector<PlayerDevices> m_devices;  // by player
-    std::deque<SDL_Event> m_events;        // that no step has seen yet
+    std::vector<SDL_JoystickID> m_in_use;  // by player, see deviceInUse()
+    std::deque<WaitingEvent> m_events;     // that no step has seen yet
     std::array<Button, SDL_SCANCODE_COUNT> m_keys;
     std::map<SDL_JoystickID, Gamepad> m_gamepads;
     std::array<Button, 8> m_mouse_buttons;

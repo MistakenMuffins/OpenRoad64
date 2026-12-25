@@ -8,6 +8,7 @@ namespace {
 constexpr float FULL_STICK = 80;      // see RiderInput
 constexpr float STICK_MIDDLE = 0.1f;  // a gamepad's stick is never quite in the middle
 constexpr float PRESSED = 0.5f;       // so far a stick or trigger has to go to count as a button
+constexpr float LET_GO = 0.3f;        // and so far back before it can be pushed again
 constexpr float MOUSE_WAY = 0.35f;    // full steering that far from the window's middle, in parts of its width
 
 float withoutMiddle(float value) { return std::clamp((std::abs(value) - STICK_MIDDLE) / (1 - STICK_MIDDLE), 0.0f, 1.0f); }
@@ -20,7 +21,21 @@ float mouseSteer(const SDL_MouseMotionEvent& motion) {
 
 }  // namespace
 
-void RaceInput::handleEvent(const SDL_Event& event) {
+void RaceInput::setDevices(std::vector<PlayerDevices> devices) {
+    m_devices = std::move(devices);
+    m_in_use.resize(m_devices.size(), KEYS_AND_MOUSE);
+    for (std::size_t player = 0; player < m_devices.size(); player++) {
+        const PlayerDevices& his = m_devices[player];
+        const bool has_keys = his.keys[0] || his.keys[1] || his.mouse;
+        SDL_JoystickID& in_use = m_in_use[player];
+        const bool still_has_it = in_use == KEYS_AND_MOUSE ? has_keys : std::ranges::find(his.gamepads, in_use) != his.gamepads.end();
+        if (!still_has_it) {
+            in_use = has_keys || his.gamepads.empty() ? KEYS_AND_MOUSE : his.gamepads[0];
+        }
+    }
+}
+
+void RaceInput::handleEvent(const SDL_Event& event, bool is_typing) {
     switch (event.type) {
         case SDL_EVENT_KEY_DOWN:
         case SDL_EVENT_KEY_UP:
@@ -30,7 +45,7 @@ void RaceInput::handleEvent(const SDL_Event& event) {
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
         case SDL_EVENT_GAMEPAD_BUTTON_UP:
         case SDL_EVENT_GAMEPAD_AXIS_MOTION:
-        case SDL_EVENT_GAMEPAD_REMOVED: m_events.push_back(event); break;
+        case SDL_EVENT_GAMEPAD_REMOVED: m_events.push_back({event, is_typing}); break;
         default: break;
     }
 }
@@ -69,24 +84,54 @@ void RaceInput::beginStep() {
 }
 
 void RaceInput::applyUntil(Uint64 time_ns) {
-    while (!m_events.empty() && m_events.front().common.timestamp <= time_ns) {
-        apply(m_events.front());
+    while (!m_events.empty() && m_events.front().event.common.timestamp <= time_ns) {
+        apply(m_events.front().event, m_events.front().is_typing);
         m_events.pop_front();
     }
 }
 
-void RaceInput::apply(const SDL_Event& event) {
+void RaceInput::useKey(SDL_Scancode key) {
+    for (std::size_t player = 0; player < m_devices.size(); player++) {
+        for (int set = 0; set < KEY_SET_COUNT; set++) {
+            if (m_devices[player].keys[set] && std::ranges::find(m_controls.keys[set], key) != m_controls.keys[set].end()) {
+                m_in_use[player] = KEYS_AND_MOUSE;
+            }
+        }
+    }
+}
+
+void RaceInput::useMouse() {
+    for (std::size_t player = 0; player < m_devices.size(); player++) {
+        if (m_devices[player].mouse) {
+            m_in_use[player] = KEYS_AND_MOUSE;
+        }
+    }
+}
+
+void RaceInput::useGamepad(SDL_JoystickID gamepad) {
+    if (const int player = whoHas(gamepad); player >= 0) {
+        m_in_use[static_cast<std::size_t>(player)] = gamepad;
+    }
+}
+
+void RaceInput::apply(const SDL_Event& event, bool is_typing) {
     switch (event.type) {
         case SDL_EVENT_KEY_DOWN:
         case SDL_EVENT_KEY_UP:
             if (!event.key.repeat && event.key.scancode < SDL_SCANCODE_COUNT) {
                 m_keys[event.key.scancode].set(event.type == SDL_EVENT_KEY_DOWN);
+                if (event.type == SDL_EVENT_KEY_DOWN && !is_typing) {
+                    useKey(event.key.scancode);
+                }
             }
             break;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
         case SDL_EVENT_MOUSE_BUTTON_UP:
             if (event.button.button < m_mouse_buttons.size()) {
                 m_mouse_buttons[event.button.button].set(event.type == SDL_EVENT_MOUSE_BUTTON_DOWN);
+                if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
+                    useMouse();
+                }
             }
             break;
         case SDL_EVENT_MOUSE_MOTION: m_mouse_steer = mouseSteer(event.motion); break;
@@ -94,6 +139,9 @@ void RaceInput::apply(const SDL_Event& event) {
         case SDL_EVENT_GAMEPAD_BUTTON_UP:
             if (event.gbutton.button < SDL_GAMEPAD_BUTTON_COUNT) {
                 m_gamepads[event.gbutton.which].buttons[event.gbutton.button].set(event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN);
+                if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+                    useGamepad(event.gbutton.which);
+                }
             }
             break;
         case SDL_EVENT_GAMEPAD_AXIS_MOTION:
@@ -102,6 +150,13 @@ void RaceInput::apply(const SDL_Event& event) {
                 axis.now = std::max(static_cast<float>(event.gaxis.value) / SDL_JOYSTICK_AXIS_MAX, -1.0f);
                 axis.most = axis.has_moved && std::abs(axis.most) > std::abs(axis.now) ? axis.most : axis.now;
                 axis.has_moved = true;
+                const float way = std::abs(axis.now);
+                if (way >= PRESSED && !axis.is_pushed) {
+                    axis.is_pushed = true;
+                    useGamepad(event.gaxis.which);
+                } else if (way < LET_GO) {
+                    axis.is_pushed = false;
+                }
             }
             break;
         case SDL_EVENT_GAMEPAD_REMOVED: m_gamepads.erase(event.gdevice.which); break;
@@ -116,37 +171,36 @@ void RaceInput::releaseAll() {
     m_gamepads.clear();
 }
 
-float RaceInput::strengthOf(const PlayerDevices& devices, int input, bool with_keys) const {
-    float strength = 0;
-    for (int set = 0; set < KEY_SET_COUNT; set++) {
-        if (with_keys && devices.keys[set] && m_keys[m_controls.keys[set][input]].counts()) {
-            strength = 1;
+float RaceInput::strengthOf(int player, int input, bool with_keys) const {
+    const SDL_JoystickID in_use = deviceInUse(player);
+    if (in_use == KEYS_AND_MOUSE) {
+        const PlayerDevices& devices = m_devices[static_cast<std::size_t>(player)];
+        bool is_down = false;
+        for (int set = 0; set < KEY_SET_COUNT; set++) {
+            is_down |= with_keys && devices.keys[set] && m_keys[m_controls.keys[set][input]].counts();
         }
+        return is_down ? 1.0f : 0.0f;
+    }
+    const auto gamepad = m_gamepads.find(in_use);
+    if (gamepad == m_gamepads.end()) {
+        return 0;
     }
     const PadInput& pad = m_controls.pad[input];
-    for (const SDL_JoystickID id : devices.gamepads) {
-        const auto gamepad = m_gamepads.find(id);
-        if (gamepad == m_gamepads.end()) {
-            continue;
-        }
-        if (pad.button != SDL_GAMEPAD_BUTTON_INVALID) {
-            strength = gamepad->second.buttons[pad.button].counts() ? 1 : strength;
-        } else {
-            const float value = gamepad->second.axes[pad.axis].value() * static_cast<float>(pad.direction);
-            strength = value > 0 ? std::max(strength, withoutMiddle(value)) : strength;
-        }
+    if (pad.button != SDL_GAMEPAD_BUTTON_INVALID) {
+        return gamepad->second.buttons[pad.button].counts() ? 1.0f : 0.0f;
     }
-    return strength;
+    const float value = gamepad->second.axes[pad.axis].value() * static_cast<float>(pad.direction);
+    return value > 0 ? withoutMiddle(value) : 0;
 }
 
 RiderInput RaceInput::inputOf(int player, bool with_keys) const {
-    const PlayerDevices& devices = m_devices[static_cast<std::size_t>(player)];
-    const auto strength = [&](int input) { return strengthOf(devices, input, with_keys); };
+    const bool has_mouse = m_devices[static_cast<std::size_t>(player)].mouse && deviceInUse(player) == KEYS_AND_MOUSE;
+    const auto strength = [&](int input) { return strengthOf(player, input, with_keys); };
     const auto is_held = [&](int input) { return strength(input) >= PRESSED; };
-    const auto mouse_holds = [&](int button) { return devices.mouse && m_mouse_buttons[button].counts(); };
+    const auto mouse_holds = [&](int button) { return has_mouse && m_mouse_buttons[button].counts(); };
 
     float steer = strength(N64_STICK_RIGHT) - strength(N64_STICK_LEFT);
-    if (devices.mouse && steer == 0) {
+    if (has_mouse && steer == 0) {
         steer = m_mouse_steer;
     }
     RiderInput input;

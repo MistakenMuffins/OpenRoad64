@@ -63,7 +63,9 @@ private:
     std::vector<RiderInput> inputs() const;
     float raceSeconds() const;
     void tellEvents();  // those of the last step, once that is certain
-    void feel(const std::vector<RideEvent>& events);  // shakes the gamepads
+    bool mayRumble() const;
+    void feel(const std::vector<RideEvent>& events);  // shakes the gamepads that the players ride with
+    void stopRumble(bool all);  // of all gamepads, or of those that nobody rides with any more
     enum class Wish { NONE, GO_ON, RESTART, LEAVE, QUIT, SETTINGS };
     void setActions();  // what the menus' scripts can do here
     std::unique_ptr<RaceMenu> makeMenu(RaceWindow& window);
@@ -90,6 +92,7 @@ private:
     RacePictures m_pictures;
     std::vector<std::unique_ptr<RaceWindow>> m_windows;
     RaceInput m_input;
+    std::vector<SDL_JoystickID> m_shaken;  // gamepads that may still rumble
     std::optional<RaceShow> m_show;
     std::vector<RaceView> m_views;  // by player
     Scene m_around;                 // the world that stands around the race

@@ -55,6 +55,7 @@ RaceScreen::RaceScreen(Drawing& drawing, RaceDriver& driver, GameUi& ui, Setting
 }
 
 RaceScreen::~RaceScreen() {
+    stopRumble(true);
     closeMenu();
     m_ui.leaveRace();
 }
@@ -199,9 +200,25 @@ void RaceScreen::tellEvents() {
     m_ui.scripts().sendRideEvents(m_events);
 }
 
+// Not while the race stands still or is over, nor while another program has the keyboard, unless gamepads work there too.
+bool RaceScreen::mayRumble() const {
+    return m_settings.rumble && !isStopped() && !showsResults() && (m_settings.background_input || SDL_GetKeyboardFocus() != nullptr);
+}
+
+void RaceScreen::stopRumble(bool all) {
+    std::erase_if(m_shaken, [&](SDL_JoystickID gamepad) {
+        const int player = m_input.whoHas(gamepad);
+        if (!all && player >= 0 && m_input.deviceInUse(player) == gamepad) {
+            return false;
+        }
+        SDL_RumbleGamepad(SDL_GetGamepadFromID(gamepad), 0, 0, 0);
+        return true;
+    });
+}
+
 // The original shakes the controller for every hard hit.
 void RaceScreen::feel(const std::vector<RideEvent>& events) {
-    if (!m_settings.rumble) {
+    if (!mayRumble()) {
         return;
     }
     for (const RideEvent& event : events) {
@@ -212,8 +229,13 @@ void RaceScreen::feel(const std::vector<RideEvent>& events) {
             if (view == m_views.end()) {
                 continue;
             }
-            for (const SDL_JoystickID gamepad : m_input.devices()[static_cast<std::size_t>(view - m_views.begin())].gamepads) {
-                SDL_RumbleGamepad(SDL_GetGamepadFromID(gamepad), 0xC000, 0xC000, 250);
+            const SDL_JoystickID device = m_input.deviceInUse(static_cast<int>(view - m_views.begin()));
+            if (device == KEYS_AND_MOUSE) {
+                continue;
+            }
+            SDL_RumbleGamepad(SDL_GetGamepadFromID(device), 0xC000, 0xC000, 250);
+            if (std::ranges::find(m_shaken, device) == m_shaken.end()) {
+                m_shaken.push_back(device);
             }
         }
     }
@@ -295,6 +317,7 @@ void RaceScreen::moveOn(Uint64 now_ns) {
             openResults();
         }
     }
+    stopRumble(!mayRumble());
     if (m_menu) {
         m_menu->setTime(now_ns);
     }
@@ -455,7 +478,7 @@ void RaceScreen::applySettings() {
 }
 
 void RaceScreen::handleEvent(const SDL_Event& event) {
-    m_input.handleEvent(event);
+    m_input.handleEvent(event, isTyping());
     switch (event.type) {
         case SDL_EVENT_QUIT: m_wants_quit = true; return;
         case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
@@ -469,9 +492,10 @@ void RaceScreen::handleEvent(const SDL_Event& event) {
         case SDL_EVENT_GAMEPAD_REMOVED: {
             // Whoever rode with it needs a moment.
             const int player = m_input.whoHas(event.gdevice.which);
+            const bool rode_with_it = player >= 0 && m_input.deviceInUse(player) == event.gdevice.which;
             SDL_CloseGamepad(SDL_GetGamepadFromID(event.gdevice.which));
             m_input.setDevices(assignDevices(m_choices, connectedGamepads()));
-            if (player >= 0) {
+            if (rode_with_it) {
                 openMenuIfItStops(player);
             }
             return;

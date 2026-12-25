@@ -2,12 +2,13 @@
 // is the same however fast the PC is. Start it only on a desktop that nobody looks at. The pictures show the original's
 // art, so they stay on your own PC.
 //
-//     ride_test ROM FOLDER [RACES|smooth|feel|rides|ui|hud]     FOLDER gets the output and pictures; RACES: how many to start for the memory test;
+//     ride_test ROM FOLDER [RACES|smooth|feel|rides|ui|hud|rumble]     FOLDER gets the output and pictures; RACES: how many to start for the memory test;
 //                                             smooth: only whether the pictures move evenly
 //                                             feel: only how the race follows the players' hands
 //                                             ui: only what scripts draw and hear
 //                                             hud: only the base game's HUD: beside the original's, in windows of all shapes, in whole races
-//                                             rides: all but these four, so that all can run side by side
+//                                             rumble: only which gamepads shake
+//                                             rides: all but the first four, so that all can run side by side
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 #define NOMINMAX
@@ -26,6 +27,7 @@
 #include "debug/crash.hpp"
 #include "debug/watchdog.hpp"
 #include "game/core/angles.hpp"
+#include "game/physics/collisions.hpp"
 #include "game/race/race.hpp"
 #include "game/race/race_content.hpp"
 #include "game/race/race_step.hpp"
@@ -79,15 +81,23 @@ public:
     void step(std::span<const RiderInput> inputs, std::vector<RideEvent>& events) override {
         LocalRace::step(changed(inputs), events);
         set();
+        hit(events);
     }
     void redo(std::span<const RiderInput> inputs, std::vector<RideEvent>& events) override {
         LocalRace::redo(changed(inputs), events);
         set();
+        hit(events);
     }
     std::function<void(World&)> stage;
     std::function<RiderInput(const Rider&, std::size_t player)> hands;  // instead of the real input
+    bool has_hits = false;  // tells of a hard hit for every player in every step
 
 private:
+    void hit(std::vector<RideEvent>& events) const {
+        for (std::size_t i = 0; has_hits && i < ownRiders().size(); i++) {
+            events.push_back({.kind = RideEventKind::HIT_GROUND, .rider = ownRiders()[i], .strength = 2 * HARD_HIT});
+        }
+    }
     std::vector<RiderInput> changed(std::span<const RiderInput> inputs) const {
         std::vector<RiderInput> result(inputs.begin(), inputs.end());
         for (std::size_t i = 0; hands && i < result.size() && i < ownRiders().size(); i++) {
@@ -330,7 +340,7 @@ void testInput() {
     input.handleEvent(keyEvent(SDL_SCANCODE_UP, true, 310));
     input.handleEvent(axisEvent(PAD_2, SDL_GAMEPAD_AXIS_LEFTX, -32768, 320));
     input.advanceTo(400);
-    expect(input.inputOf(0).throttle == 255 && input.inputOf(0).steer == -80, "alone, all keys and gamepads work");
+    expect(input.inputOf(0).throttle == 0 && input.inputOf(0).steer == -80, "alone, all keys and gamepads work, but only those of the last device");
     input.handleEvent(axisEvent(PAD_2, SDL_GAMEPAD_AXIS_LEFTX, 2000, 410));
     input.handleEvent(axisEvent(PAD_1, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 20000, 415));
     input.handleEvent(keyEvent(SDL_SCANCODE_UP, false, 420));
@@ -369,6 +379,70 @@ void testInput() {
     choices.player_count = 4;
     devices = assignDevices(choices, {});
     expect(devices[3].hasNone(), "a fourth player without anything is told");
+}
+
+SDL_Event buttonEvent(SDL_JoystickID pad, SDL_GamepadButton button, bool down, Uint64 time) {
+    SDL_Event event = {};
+    event.type = down ? SDL_EVENT_GAMEPAD_BUTTON_DOWN : SDL_EVENT_GAMEPAD_BUTTON_UP;
+    event.gbutton.which = pad;
+    event.gbutton.button = static_cast<Uint8>(button);
+    event.common.timestamp = time;
+    return event;
+}
+
+// Each player rides with the device that he used last.
+void testDeviceInUse() {
+    constexpr int DRIFT = 8000, RESTING = 14000, FULL = 32767;  // of 32767
+    const Controls controls;
+    RaceInput input(controls);
+    RaceChoices choices;
+    input.setDevices(assignDevices(choices, std::vector{PAD_1, PAD_2}));
+    Uint64 time = 100;
+    const auto after = [&](const SDL_Event& event, bool is_typing = false) {
+        input.handleEvent(event, is_typing);
+        input.advanceTo(time);
+        time += 100;
+        return input.inputOf(0);
+    };
+
+    after(keyEvent(SDL_SCANCODE_W, true, time));
+    after(axisEvent(PAD_1, SDL_GAMEPAD_AXIS_LEFTX, DRIFT, time));
+    RiderInput now = after(axisEvent(PAD_1, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, RESTING, time));
+    expect(now.steer == 0 && now.throttle == 255 && now.buttons == RideButtons{} && input.deviceInUse(0) == KEYS_AND_MOUSE,
+           "a drifting stick and a resting trigger neither ride nor take over");
+    now = after(axisEvent(PAD_1, SDL_GAMEPAD_AXIS_LEFTX, -FULL, time));
+    expect(now.steer == -80 && now.throttle == 0 && input.deviceInUse(0) == PAD_1, "a push of the stick takes over and steers already");
+    now = after(axisEvent(PAD_1, SDL_GAMEPAD_AXIS_LEFTX, -RESTING, time));
+    expect(now.steer < 0 && now.steer > -80, "then it steers by degrees");
+    after(axisEvent(PAD_1, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, FULL, time));
+    now = after(keyEvent(SDL_SCANCODE_D, true, time));
+    expect(now.steer == 80 && now.throttle == 255 && input.deviceInUse(0) == KEYS_AND_MOUSE, "a key takes over and steers already");
+    now = after(axisEvent(PAD_1, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, FULL - 3000, time));
+    expect(now.steer == 80 && input.deviceInUse(0) == KEYS_AND_MOUSE, "a trigger that is still held doesn't take over again");
+    after(axisEvent(PAD_1, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 0, time));
+    now = after(axisEvent(PAD_1, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, FULL, time));
+    expect(now.throttle == 255 && now.steer < 0 && input.deviceInUse(0) == PAD_1, "but one that is pulled again does");
+    input.handleEvent(buttonEvent(PAD_2, SDL_GAMEPAD_BUTTON_SOUTH, true, time));
+    now = after(buttonEvent(PAD_2, SDL_GAMEPAD_BUTTON_SOUTH, false, time));
+    expect(now.buttons == RideButtons{RideButton::WHEELIE} && now.throttle == 0 && input.deviceInUse(0) == PAD_2, "so does a short press on another gamepad");
+    after(keyEvent(SDL_SCANCODE_F11, true, time));
+    after(keyEvent(SDL_SCANCODE_A, true, time), true);
+    expect(input.deviceInUse(0) == PAD_2, "keys that aren't for riding, or that write something, don't");
+    input.setDevices(assignDevices(choices, std::vector{PAD_1}));
+    expect(input.deviceInUse(0) == KEYS_AND_MOUSE, "without that gamepad the keys are left");
+
+    choices.player_count = 2;
+    choices.players[0].device = DEVICE_KEYS_LEFT;
+    choices.players[1].device = DEVICE_GAMEPAD;
+    input.releaseAll();
+    input.setDevices(assignDevices(choices, std::vector{PAD_1, PAD_2}));
+    expect(input.deviceInUse(0) == KEYS_AND_MOUSE && input.deviceInUse(1) == PAD_1, "who has only a gamepad rides with it from the start");
+    after(axisEvent(PAD_1, SDL_GAMEPAD_AXIS_LEFTX, FULL, time));
+    after(keyEvent(SDL_SCANCODE_LEFT, true, time));
+    after(buttonEvent(PAD_2, SDL_GAMEPAD_BUTTON_SOUTH, true, time));
+    now = after(keyEvent(SDL_SCANCODE_A, true, time));
+    expect(now.steer == -80 && now.buttons == RideButtons{} && input.inputOf(1).steer == 80 && input.deviceInUse(0) == KEYS_AND_MOUSE && input.deviceInUse(1) == PAD_1,
+           "two players with different devices don't disturb each other");
 }
 
 // --- Races ---
@@ -1706,6 +1780,121 @@ void testMouseRide(Drawing& drawing, const std::string& folder) {
     expect(turned > 0.03f || ride.rider().machine.tumbling, "the pointer steers");
 }
 
+// A gamepad that only SDL knows, and that remembers how it is shaken.
+class FakeGamepad {
+public:
+    FakeGamepad() {
+        SDL_VirtualJoystickDesc wanted;
+        SDL_INIT_INTERFACE(&wanted);
+        wanted.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+        wanted.naxes = SDL_GAMEPAD_AXIS_COUNT;
+        wanted.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+        wanted.name = "ride_test";
+        wanted.userdata = this;
+        wanted.Rumble = [](void* self, Uint16 low, Uint16 high) {
+            static_cast<FakeGamepad*>(self)->is_shaking = low > 0 || high > 0;
+            return true;
+        };
+        id = SDL_AttachVirtualJoystick(&wanted);
+        expect(id != 0 && SDL_OpenGamepad(id) != nullptr, "SDL has a gamepad for the test");
+    }
+    ~FakeGamepad() {
+        SDL_CloseGamepad(SDL_GetGamepadFromID(id));
+        SDL_DetachVirtualJoystick(id);
+    }
+    FakeGamepad(const FakeGamepad&) = delete;
+    FakeGamepad& operator=(const FakeGamepad&) = delete;
+
+    int device() const {
+        const std::vector<SDL_JoystickID> all = connectedGamepads();
+        return DEVICE_GAMEPAD + static_cast<int>(std::ranges::find(all, id) - all.begin());
+    }
+
+    SDL_JoystickID id = 0;
+    bool is_shaking = false;
+};
+
+// Hard hits all the time: only the gamepad that somebody rides with may shake.
+void testRumble(Drawing& drawing, const std::string& folder) {
+    FakeGamepad first, second;
+    constexpr double SOME_STEPS = 0.2;
+    // By itself a gamepad stops after a quarter of a second, so what is stopped has to be so sooner.
+    const auto stops = [&](const FakeGamepad& pad, const auto& act) {
+        const bool was_shaking = pad.is_shaking;
+        const Uint64 before = SDL_GetTicks();
+        act();
+        const Uint64 taken = SDL_GetTicks() - before;
+        std::printf("      %s, %s after %llu ms\n", was_shaking ? "shaking" : "still", pad.is_shaking ? "shaking" : "still", taken);
+        return was_shaking && !pad.is_shaking && taken < 200;
+    };
+    {
+        Hands ride(drawing, choose("base:track_milk_run"), folder);
+        ride.race.has_hits = true;
+        const auto shake = [&] {
+            ride.button(first.id, SDL_GAMEPAD_BUTTON_DPAD_UP, true);
+            ride.button(first.id, SDL_GAMEPAD_BUTTON_DPAD_UP, false);
+            ride.go(SOME_STEPS);
+        };
+        ride.key(SDL_SCANCODE_W, true);
+        ride.axis(first.id, SDL_GAMEPAD_AXIS_LEFTX, 0.2f);
+        ride.go(SOME_STEPS);
+        expect(!first.is_shaking && !second.is_shaking, "no gamepad shakes while the player rides with the keys");
+        shake();
+        expect(first.is_shaking && !second.is_shaking, "the one that he takes shakes, the other doesn't");
+        expect(stops(first, [&] { ride.key(SDL_SCANCODE_A, true); ride.go(0); }), "back at the keys it stops at once");
+        ride.go(SOME_STEPS);
+        expect(!first.is_shaking, "and stays still");
+
+        shake();
+        expect(stops(first, [&] { ride.button(first.id, SDL_GAMEPAD_BUTTON_START, true); ride.go(0); }) && ride.screen.menu() != nullptr, "it stops with a pause");
+        ride.button(first.id, SDL_GAMEPAD_BUTTON_START, true);
+        ride.go(SOME_STEPS);
+        expect(first.is_shaking && ride.screen.menu() == nullptr, "and goes on after it");
+        ride.settings.background_input = false;
+        if (SDL_GetKeyboardFocus() == nullptr) {  // always on the hidden desktop
+            expect(stops(first, [&] { ride.go(0); }), "it stops when another program has the keyboard");
+        }
+        ride.settings.background_input = true;
+        ride.go(SOME_STEPS);
+        expect(first.is_shaking, "unless gamepads work in the background");
+        ride.race.stage = [](World& world) { world.race.phase = RacePhase::OVER; };
+        ride.go(SOME_STEPS);
+        expect(!first.is_shaking && ride.screen.showsResults(), "it is still once the race is over");
+    }
+    {
+        Hands ride(drawing, choose("base:track_milk_run"), folder);
+        const auto unplug = [&](const FakeGamepad& pad) {
+            SDL_Event event = {};
+            event.type = SDL_EVENT_GAMEPAD_REMOVED;
+            event.gdevice.which = pad.id;
+            ride.send(event);
+            SDL_OpenGamepad(pad.id);  // the race has closed it
+            ride.go(0);
+        };
+        ride.button(first.id, SDL_GAMEPAD_BUTTON_SOUTH, true);
+        ride.go(0);
+        unplug(second);
+        expect(ride.screen.menu() == nullptr, "the race goes on without a gamepad that nobody rides with");
+        unplug(first);
+        expect(ride.screen.menu() != nullptr, "and waits for the player whose gamepad is gone");
+    }
+    {
+        RaceChoices choices = choose("base:track_milk_run", 2);
+        choices.players[1].device = first.device();
+        auto ride = std::make_unique<Hands>(drawing, choices, folder);
+        ride->race.has_hits = true;
+        ride->go(SOME_STEPS);
+        ride->key(SDL_SCANCODE_W, true);
+        ride->key(SDL_SCANCODE_UP, true);
+        ride->go(SOME_STEPS);
+        expect(first.is_shaking && !second.is_shaking, "the first player's keys don't stop the second one's gamepad");
+        ride.reset();
+        expect(!first.is_shaking, "it stops when they leave");
+    }
+    SDL_PumpEvents();
+    SDL_FlushEvents(SDL_EVENT_JOYSTICK_AXIS_MOTION, SDL_EVENT_GAMEPAD_STEAM_HANDLE_UPDATED);
+}
+
 // The same race with blinking lights, once more with them, and with frozen ones.
 void testPoliceLights(Drawing& drawing, const std::string& folder) {
     int differences = 0;
@@ -1814,6 +2003,7 @@ int main(int argc, char** argv) {
     }
     startWatchdog(10);
     testInput();
+    testDeviceInUse();
     {
         Settings settings = Hands::startSettings();
         settings.rom_path = argv[1];
@@ -1860,6 +2050,12 @@ int main(int argc, char** argv) {
             expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
             return finishTest("ride_test");
         }
+        if (argc > 3 && std::string(argv[3]) == "rumble") {
+            testRumble(*drawing, folder);
+            stopWatchdog();
+            expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
+            return finishTest("ride_test");
+        }
         if (argc > 3 && std::string(argv[3]) == "window") {
             testProgramWindow(*drawing, folder);
             stopWatchdog();
@@ -1894,6 +2090,7 @@ int main(int argc, char** argv) {
         testOnline(*drawing, folder);
         testOnlineSplit(*drawing, folder);
         testMouseRide(*drawing, folder);
+        testRumble(*drawing, folder);
         testPoliceLights(*drawing, folder);
         testTracks(*drawing, folder);
         testMemory(*drawing, folder, argc > 3 && !is_part ? std::atoi(argv[3]) : 16);
