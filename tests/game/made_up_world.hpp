@@ -158,7 +158,7 @@ inline RiderTables makeRiders() {
                                               .drive = id("drive_", i % 2), .fight = id("fight_", i % 2), .pace = id("pace_", i % 2)});
     }
     for (std::array<Gang, RiderTables::GROUP_COUNT>& order : riders.gang_order) {
-        order = {Gang::THRASHERS, Gang::RUMBLERS, Gang::NOBODY, Gang::THRASHERS_2, Gang::RUMBLERS_2, Gang::NOBODY, Gang::POLICE, Gang::NONE};
+        order = {Gang::THRASHERS, Gang::RUMBLERS, Gang::UNKNOWN, Gang::THRASHERS_2, Gang::RUMBLERS_2, Gang::UNKNOWN, Gang::COPS, Gang::NONE};
     }
     return riders;
 }

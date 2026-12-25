@@ -9,7 +9,7 @@
 #include "assets/world_map.hpp"  // for Surface
 #include "game/core/enum_array.hpp"
 #include "game/core/vec.hpp"
-#include "game/riders/gang.hpp"
+#include "game/race/gang.hpp"
 
 // How fast the race is. The original has one for each level of the Big Game and three special ones.
 enum class RaceLevel : std::uint8_t { LEVEL_1, LEVEL_2, LEVEL_3, LEVEL_4, LEVEL_5, SCOOTER, INSANITY, COP };

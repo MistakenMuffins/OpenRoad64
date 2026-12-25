@@ -177,9 +177,9 @@ RiderTables convertRiderTables(RomBytes rom) {
     RomReader order(rom, GANG_ORDER);
     for (int i = 0; i < GANG_COUNT; i++) {
         for (Gang& entry : tables.gang_order[static_cast<std::size_t>(i)]) {
-            // The row of NOBODY names no gang at all, and nothing reads it.
+            // The row of UNKNOWN names no gang at all, and nothing reads it.
             const int number = order.s32();
-            entry = i == 0 ? Gang::NOBODY : gang(number);
+            entry = i == 0 ? Gang::UNKNOWN : gang(number);
         }
     }
     return tables;

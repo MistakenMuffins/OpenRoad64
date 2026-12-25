@@ -385,7 +385,7 @@ private:
             gangs.push_back(static_cast<Gang>(1 + RR_randI(m_random, GANG_COUNT - 1)));
         }
         // The original finds nobody and crashes. A player among the police makes it take a skill that it never set.
-        if (std::ranges::count(gangs, Gang::POLICE) > 0 || !haveRiders(pick, gangs[0])) {
+        if (std::ranges::count(gangs, Gang::COPS) > 0 || !haveRiders(pick, gangs[0])) {
             return;
         }
         const Registers registers = m_cpu.regs;

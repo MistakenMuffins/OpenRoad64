@@ -999,7 +999,7 @@ void GameMemory::exchangeStanding(Exchange& x, RaceCopy& copy) {
             });
         });
         exchange_at(racer, name(""), [&](Exchange& part) {
-            part(at::Racer::gang, rider.character.gang);
+            part(at::Racer::gang, rider.gang);
             exchangeCharacter(part, world, rider, racer);
         });
         if (rider.control == RiderControl::COMPUTER) {

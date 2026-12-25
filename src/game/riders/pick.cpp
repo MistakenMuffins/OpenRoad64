@@ -58,7 +58,7 @@ public:
         std::vector<PickedRider> picked;
         for (int i = 0; i < total && nextGroup(); i++) {
             std::vector<Candidate>& candidates = m_candidates[m_group];
-            Candidate& rider = candidates[static_cast<std::size_t>(m_group == Gang::POLICE ? choosePolice(candidates) : choose(candidates))];
+            Candidate& rider = candidates[static_cast<std::size_t>(m_group == Gang::COPS ? choosePolice(candidates) : choose(candidates))];
             picked.push_back({rider.profile, rider.used % 2});
             rider.used++;
             m_left[m_group]--;
@@ -107,7 +107,7 @@ private:
     bool nextGroup() {
         for (const bool needs_place : {true, false}) {
             for (int i = 0; i < GANG_COUNT; i++) {
-                const bool has_place = needs_place ? m_left[m_group] > 0 : m_group != Gang::POLICE;
+                const bool has_place = needs_place ? m_left[m_group] > 0 : m_group != Gang::COPS;
                 if (has_place && !m_candidates[m_group].empty()) {
                     return true;
                 }
@@ -156,7 +156,7 @@ std::vector<PickedRider> RR_cpuPickRiders(const RiderTables& tables, const Rider
 }
 
 RiderCharacter characterOf(const TextId& id, const RiderProfile& profile) {
-    return {id, profile.gang, profile.drive, profile.fight, profile.pace};
+    return {id, profile.drive, profile.fight, profile.pace};
 }
 
 int RR_skinPickUnused(const World& world, int skin) {
@@ -183,8 +183,8 @@ void addComputerRiders(World& world) {
     std::vector<Gang> players;
     for (auto [id, rider] : world.riders) {
         const BikeKind* const bike = world.content.bikes.find(rider.bike);
-        rider.character.gang = bike != nullptr ? bike->tuning.gang : Gang::NONE;
-        players.push_back(rider.character.gang);
+        rider.gang = bike != nullptr ? bike->tuning.gang : Gang::NONE;
+        players.push_back(rider.gang);
     }
     const RaceLevel level = world.rules.level == RaceLevel::COP ? RaceLevel::LEVEL_5 : world.rules.level;
     RiderPick pick;
@@ -202,6 +202,7 @@ void addComputerRiders(World& world) {
         if (Rider* const rider = world.riders.find(id)) {
             rider->figure = originalFigure(RR_skinPickUnused(world, profile.skin));
             rider->character = characterOf(picked.profile, profile);
+            rider->gang = profile.gang;
         }
     }
 }

@@ -104,6 +104,7 @@ struct Rider {
     RacerInfo info;  // how he stands in the race
     PathPos path;    // and where he is beside the track's path
     Random random;   // his own row, see RaceRules::has_own_randoms
+    Gang gang = Gang::UNKNOWN;  // a player's comes from the bike
     RiderCharacter character;
     CpuState cpu;    // while the computer rides for him
 };

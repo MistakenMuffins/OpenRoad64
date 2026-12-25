@@ -113,6 +113,7 @@ int raceAddRider(ScriptState& state, const Args& args) {
     if (profile != nullptr) {
         Rider& rider = *world.riders.find(id);
         rider.figure = originalFigure(RR_skinPickUnused(world, profile->skin));
+        rider.gang = profile->gang;
         rider.character = characterOf(toId(options.placeOf("profile"), "a rider's ID", options.get("profile")), *profile);
     }
     return giveBack(args, riderForLua(state, id));
@@ -779,6 +780,7 @@ int riderSetControl(World&, Rider& rider, const Args& args) {
 // Their styles and gang. Name, bike and clothes stay.
 int riderSetProfile(World& world, Rider& rider, const Args& args) {
     const RiderProfile& profile = toProfile(world, args.call(), args.only());
+    rider.gang = profile.gang;
     setCharacter(rider, characterOf(toId(args.call(), "a rider's ID", args.only()), profile));
     return 0;
 }
@@ -797,7 +799,7 @@ int riderSetStyles(World& world, Rider& rider, const Args& args) {
 int riderName(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.name); }
 int riderBike(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.bike.text()); }
 int riderControl(const World&, const Rider& rider, const Args& args) { return giveBack(args, enumToText(rider.control)); }
-int riderGang(const World&, const Rider& rider, const Args& args) { return giveBack(args, enumToText(rider.character.gang)); }
+int riderGang(const World&, const Rider& rider, const Args& args) { return giveBack(args, enumToText(rider.gang)); }
 // Nothing for players, whom nobody has given one.
 int riderProfile(const World&, const Rider& rider, const Args& args) {
     const std::string& id = rider.character.profile.text();

@@ -8,12 +8,10 @@
 #include "game/core/vec.hpp"
 #include "game/ride_buttons.hpp"
 #include "game/rider_id.hpp"
-#include "game/riders/gang.hpp"
 
 // Who somebody is. Empty names mean those of PLAYER_PROFILE.
 struct RiderCharacter {
     TextId profile;  // "base:rider_level_1_thrashers_1"
-    Gang gang = Gang::NOBODY;  // for a player it comes from the bike
     TextId drive;    // the three styles: from the profile, but a mod can give somebody others
     TextId fight;
     TextId pace;

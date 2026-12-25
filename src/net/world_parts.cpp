@@ -189,8 +189,8 @@ void listMembers(Data& data, T& path) {
 }
 template <typename Data, Is<RiderCharacter> T>
 void listMembers(Data& data, T& character) {
-    auto& [profile, gang, drive, fight, pace] = character;
-    data(profile, gang, drive, fight, pace);
+    auto& [profile, drive, fight, pace] = character;
+    data(profile, drive, fight, pace);
 }
 template <typename Data, Is<CpuTargets> T>
 void listMembers(Data& data, T& targets) {
@@ -214,9 +214,9 @@ void listMembers(Data& data, T& figure) {
 template <typename Data, Is<Rider> T>
 void listMembers(Data& data, T& rider) {
     auto& [name, bike, figure, control, player, finish_step, place, finish_pose, is_out, score, order, is_active, machine, body, buttons_before,
-           controls_filter, info, path, random, character, cpu] = rider;
+           controls_filter, info, path, random, gang, character, cpu] = rider;
     data(name, bike, figure, control, player, finish_step, place, finish_pose, is_out, score, order, is_active, machine, body, buttons_before,
-         controls_filter, info, path, random, character, cpu);
+         controls_filter, info, path, random, gang, character, cpu);
 }
 
 template <typename Data, Is<TrackPos> T>

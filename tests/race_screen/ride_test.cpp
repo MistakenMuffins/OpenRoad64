@@ -21,6 +21,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <set>
 
 #include "../highlights.hpp"
 #include "../render/render_test_tools.hpp"
@@ -58,6 +59,7 @@ RaceChoices choose(const char* track, int players = 1, GameMode mode = GameMode:
     choices.mode = mode;
     choices.player_count = players;
     choices.has_own_windows = own_windows;
+    choices.computer_riders.count = 0;
     for (int i = 0; i < MAX_SCREEN_PLAYERS; i++) {
         choices.players[i] = {idOf(BIKES[i]), i * 6, DEVICE_AUTOMATIC, ""};
     }
@@ -2103,6 +2105,37 @@ void testTracks(Drawing& drawing, const std::string& folder) {
     }
 }
 
+// Those whom the computer brings: with names of their own, on the road, and there again after a restart.
+void testComputerRiders(Drawing& drawing, const std::string& folder) {
+    expect(RaceChoices().computer_riders.count == 10, "ten of the computer's riders, unless one chooses otherwise");
+    for (const int count : {10, 50}) {
+        RaceChoices choices = choose("base:track_milk_run");
+        choices.computer_riders.count = count;
+        Hands ride(drawing, choices, folder);
+        ride.key(SDL_SCANCODE_W, true);
+        ride.go(1);
+        ride.picture(std::format("riders_{}_grid", count));
+        ride.waitForStart();
+        for (const int seconds : {4, 12, 20}) {
+            ride.go(seconds == 4 ? 4 : 8);
+            ride.picture(std::format("riders_{}_{}s", count, seconds));
+        }
+        std::set<std::string> names;
+        int on_their_way = 0;
+        for (const auto [id, rider] : ride.race.world().riders) {
+            if (rider.control == RiderControl::COMPUTER) {
+                names.insert(rider.name);
+                on_their_way += trackPosOf(ride.race.world(), rider).dist > 200 ? 1 : 0;
+            }
+        }
+        std::printf("      %d of them, %zu names, %d further than 200 m after 20 s\n", count, names.size(), on_their_way);
+        expect(names.size() >= 10 && !names.contains("") && on_their_way == count, "all have names and get on");
+        ride.race.restart();
+        ride.go(0.2);
+        expect(static_cast<int>(ride.race.world().riders.size()) == count + 1 && ride.race.world().step < 20, "after a restart as many again");
+    }
+}
+
 std::size_t programMemory() {
     PROCESS_MEMORY_COUNTERS_EX counters = {};
     counters.cb = sizeof(counters);
@@ -2218,6 +2251,12 @@ int main(int argc, char** argv) {
             expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
             return finishTest("ride_test");
         }
+        if (argc > 3 && std::string(argv[3]) == "riders") {
+            testComputerRiders(*drawing, folder);
+            stopWatchdog();
+            expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
+            return finishTest("ride_test");
+        }
         if (argc > 3 && std::string(argv[3]) == "window") {
             testProgramWindow(*drawing, folder);
             stopWatchdog();
@@ -2255,6 +2294,7 @@ int main(int argc, char** argv) {
         testRumble(*drawing, folder);
         testFourLayouts(*drawing, folder);
         testPoliceLights(*drawing, folder);
+        testComputerRiders(*drawing, folder);
         testTracks(*drawing, folder);
         testMemory(*drawing, folder, argc > 3 && !is_part ? std::atoi(argv[3]) : 16);
         std::printf("      %d messages of the validation layer\n", drawing->renderer->stats().validation_messages);

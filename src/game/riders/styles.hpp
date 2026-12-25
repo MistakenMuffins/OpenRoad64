@@ -13,7 +13,7 @@
 #include "core/text_id.hpp"
 #include "game/physics/tuning.hpp"
 #include "game/riders/fight_style.hpp"
-#include "game/riders/gang.hpp"
+#include "game/race/gang.hpp"
 
 // How somebody steers and brakes: "base:drive_level_1_1" to "base:drive_level_5_5", the best of each level first.
 struct DriveStyle {
@@ -53,7 +53,7 @@ struct PaceStyle {
 struct RiderProfile {
     std::array<std::string, 2> names;  // for the first and the second time that they are in a race
     std::optional<RaceLevel> level;    // in whose races they ride; nothing: never picked
-    Gang gang = Gang::NOBODY;
+    Gang gang = Gang::UNKNOWN;
     TextId bike;
     int skin = 0;  // see originalFigure()
     int weapon = 0;  // the original's number. Later, with the weapons

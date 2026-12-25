@@ -44,10 +44,10 @@ struct EnumNames<Gang> {
     static constexpr const char* NAME = "Gang";
     static constexpr int COUNT = GANG_COUNT;
     static constexpr std::pair<const char*, Gang> VALUES[] = {
-        {"NOBODY", Gang::NOBODY},         {"THRASHERS", Gang::THRASHERS},
+        {"UNKNOWN", Gang::UNKNOWN},       {"THRASHERS", Gang::THRASHERS},
         {"THRASHERS_2", Gang::THRASHERS_2}, {"RUMBLERS", Gang::RUMBLERS},
         {"RUMBLERS_2", Gang::RUMBLERS_2}, {"SOLO_THRASHER_BIKE", Gang::SOLO_THRASHER_BIKE},
-        {"SOLO_RUMBLER_BIKE", Gang::SOLO_RUMBLER_BIKE}, {"POLICE", Gang::POLICE},
+        {"SOLO_RUMBLER_BIKE", Gang::SOLO_RUMBLER_BIKE}, {"COPS", Gang::COPS},
         {"NONE", Gang::NONE}};
 };
 

@@ -314,6 +314,20 @@ void testRacePage(Launcher& launcher, SDL_Window* window, SDL_Renderer* renderer
         click("race.level", 0.5f);
     }
     check(levels.size() == 8 && !choices.level, "automatic and 7 levels to choose from");
+    check(choices.computer_riders == ComputerRiders{10, 0.5f}, "ten average riders of the computer at first");
+    std::set<int> counts;
+    std::set<float> skills;
+    for (int i = 0; i < 14; i++) {
+        counts.insert(choices.computer_riders.count);
+        click("race.computer_riders", 0.5f);
+    }
+    for (int i = 0; i < 5; i++) {
+        skills.insert(choices.computer_riders.skill);
+        click("race.skill", 0.5f);
+    }
+    check(counts.size() == 14 && *counts.begin() == 0 && *counts.rbegin() == 200 && skills == std::set<float>{0, 0.25f, 0.5f, 0.75f, 1}, "from none to 200, and from easiest to toughest");
+    check(choices.computer_riders == ComputerRiders{10, 0.5f}, "and round to where it was");
+    savePage("race_page_riders");
     check(choices.physics == PhysicsChoice{25}, "25 steps a second at first");
     bool are_in_order = true;
     for (const PhysicsChoice next : {PhysicsChoice{30}, {40}, {50}, {60}, {60, true}, {17}, {20}, {25}}) {

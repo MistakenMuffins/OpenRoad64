@@ -84,7 +84,7 @@ draws random numbers, only works in `main.lua`. A dot and a colon both work:
 | `rider.bike()` | Race | The bike's ID |
 | `rider.control()` | Race | `RiderControl.PLAYER` or `COMPUTER`: who rides for them |
 | `rider.setControl(control)` | Race | `RiderControl.COMPUTER`: the computer rides from now on, also for a player. `PLAYER` gives them back; a rider that has no player then only rolls on. Online, a player who comes back after a lost connection rides again by themselves |
-| `rider.gang()` | Race | A `Gang`: `NOBODY`, `THRASHERS`, `THRASHERS_2`, `RUMBLERS`, `RUMBLERS_2`, `SOLO_THRASHER_BIKE`, `SOLO_RUMBLER_BIKE`, `POLICE` or `NONE` |
+| `rider.gang()` | Race | A `Gang`: `UNKNOWN`, `THRASHERS`, `THRASHERS_2`, `RUMBLERS`, `RUMBLERS_2`, `SOLO_THRASHER_BIKE`, `SOLO_RUMBLER_BIKE`, `COPS` or `NONE` |
 | `rider.profile()` | Race | The ID in `content.riders()`, or `nil` for whoever has none, such as players |
 | `rider.setProfile(id)` | Race | Gives them the styles and the gang of that rider. Name, bike and clothes stay |
 | `rider.styles()` | Race | `{ drive, fight, pace }`: the IDs of their styles |
