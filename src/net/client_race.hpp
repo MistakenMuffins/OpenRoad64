@@ -63,6 +63,7 @@ public:
 
     // Where the scripts put their content, before anything comes from the host.
     World& startWorld() { return m_confirmed; }
+    const Content& content() const { return m_confirmed.content; }
     void setPlayers(std::vector<std::uint32_t> numbers) { m_players = std::move(numbers); }
 
     // --- What the host tells. False: it makes no sense ---

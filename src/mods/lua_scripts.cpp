@@ -1,4 +1,3 @@
-#include <bit>
 #include <format>
 #include <initializer_list>
 #include <utility>
@@ -11,7 +10,7 @@
 namespace {
 
 constexpr int MAX_COSTLY_ERRORS = 3;  // then the mod is switched off, or every step would be slow
-constexpr std::string_view MAIN_FILE = "main.lua";
+constexpr const char* MAIN_FILE = "main.lua";
 
 #if OR64_DEV_TOOLS
 // Of a table also what is in it, such as race.riders().
@@ -51,7 +50,6 @@ class LuaScripts final : public RaceScripts {
 public:
     bool load(const std::vector<Mod>& mods, World& world, std::string& error) override {
         m_state = std::make_unique<ScriptState>();
-        m_failures.clear();
         const Content before = world.content;
         for (const Mod& mod : mods) {
             if (const std::optional<ScriptError> problem = loadMod(mod, world)) {
@@ -108,42 +106,21 @@ public:
 #endif
 
 private:
-    ScriptMod& addMod(const std::string& id, ModKind kind) {
-        ScriptMod& mod = m_state->mods.emplace_back();
-        mod.id = id;
-        mod.kind = kind;
-        mod.memory = &m_state->sandbox.addMemory(MAX_SCRIPT_MEMORY);
-        addGameFunctions(*m_state, mod);
-        return mod;
-    }
-
     std::optional<ScriptError> loadMod(const Mod& source, World& world) {
-        ScriptMod& mod = addMod(source.info.id, source.info.kind);
-        for (const auto& [path, contents] : source.files) {
-            if (path.ends_with(".lua")) {
-                mod.files.emplace(path, contents);
-            }
-        }
-        const auto main = mod.files.find(std::string(MAIN_FILE));
-        if (main == mod.files.end()) {
-            return std::nullopt;  // only pictures or words
-        }
+        ScriptMod& mod = addScriptMod(*m_state, source.info.id, source.info.kind);
         enter(world, mod, Moment::LOADING);
-        std::optional<ScriptError> error = m_state->sandbox.compile(*mod.memory, main->second, mod.id + "/" + main->first, mod.globals);
-        if (!error) {
-            error = m_state->sandbox.call(*mod.memory, 0, 0, LOAD_LIMIT);
-        }
+        const std::optional<ScriptError> error = loadScripts(*m_state, mod, source, MAIN_FILE);
         leave();
         return error;
     }
 
     void enter(World& world, ScriptMod& mod, Moment moment) {
-        m_state->world = &world;
+        m_state->world = m_state->changeable = &world;
         m_state->mod = &mod;
         m_state->moment = moment;
     }
     void leave() {
-        m_state->world = nullptr;
+        m_state->world = m_state->changeable = nullptr;
         m_state->mod = nullptr;
         m_state->moment = Moment::NOTHING;
     }
@@ -169,14 +146,8 @@ private:
         leave();
     }
 
-    // At once, with Lua's call stack. A script that fails in every step would fill the log, so of
-    // each place only the 1st, 2nd, 4th, 8th... time.
     void report(ScriptMod& mod, const ScriptError& error) {
-        const unsigned failures = ++m_failures[error.file + ":" + std::to_string(error.line)];
-        if (std::has_single_bit(failures)) {
-            const std::string times = failures > 1 ? std::format(" (failed here {} times)", failures) : "";
-            writeLog(LOG_LEVEL_ERROR, "lua", error.file, error.line, std::format("{}: {}{}\n{}", mod.id, error.text, times, error.stack));
-        }
+        logScriptError(*m_state, mod, error);
         if (error.is_costly && ++mod.costly_errors == MAX_COSTLY_ERRORS && !mod.is_console) {
             mod.is_off = true;
             writeLog(LOG_LEVEL_ERROR, "lua", error.file, error.line,
@@ -193,14 +164,13 @@ private:
                 return mod;
             }
         }
-        ScriptMod& console = addMod(CONSOLE_NAME, ModKind::GAMEPLAY);
+        ScriptMod& console = addScriptMod(*m_state, CONSOLE_NAME, ModKind::GAMEPLAY);
         console.is_console = true;
         return console;
     }
 #endif
 
     std::unique_ptr<ScriptState> m_state;
-    std::map<std::string, unsigned> m_failures;  // at each file and line
 };
 
 }  // namespace

@@ -17,7 +17,7 @@
 #include "net/transport.hpp"
 
 constexpr std::uint32_t PACKET_MARK = 0x34365252;  // "RR64"
-constexpr std::uint16_t PROTOCOL_VERSION = 3;
+constexpr std::uint16_t PROTOCOL_VERSION = 4;
 constexpr std::size_t MAX_PACKET = 1200;       // fits every normal network without being split on the way
 constexpr std::size_t PACKET_OVERHEAD = 28;    // IP and UDP headers, counted in TrafficCount
 constexpr std::size_t MAX_PIECE = 1024;        // of a reliable message in one packet
@@ -26,11 +26,12 @@ constexpr std::size_t MAX_CLIENT_MESSAGE = 16 * 1024;   // the same for one from
 constexpr double TIMEOUT_SECONDS = 5;
 
 enum class PacketKind : std::uint8_t { HELLO, CHALLENGE, REFUSED, BYE, DATA };
-enum class RefusedReason : std::uint8_t { OTHER_VERSION, FULL };
+enum class RefusedReason : std::uint8_t { OTHER_VERSION, FULL, REMOVED };
 enum class ByeReason : std::uint8_t {
     LEFT,
     DROPPED,  // the other side stopped answering
     OTHER_CONTENT,  // its bikes or tracks are others
+    REMOVED,  // by the player who hosts
 };
 enum class BodyKind : std::uint8_t { NOTHING, INPUT, STEPS };
 

@@ -11,6 +11,8 @@ constexpr double GIVE_UP_SECONDS = 10;
 constexpr int MAX_PACKETS_PER_UPDATE = 10000;
 constexpr std::uint64_t MAX_FETCHED_BYTES = 256 * 1024 * 1024;  // all of a host's mods together
 
+constexpr int MOST_PING_MS = 9999;  // that anybody has to show
+
 constexpr double SECOND_COPY_SECONDS = 0.015;  // after the first: packets get lost
 constexpr std::uint64_t MOST_DISAGREEMENTS = 5;  // then it makes no sense to go on
 
@@ -80,7 +82,7 @@ void Client::receivePacket(Address from, std::span<const std::uint8_t> packet, d
     if (kind == PacketKind::REFUSED && number == m_salt && !m_is_welcome) {
         const auto reason = static_cast<RefusedReason>(reader.readU8());
         if (reader.isFinished()) {
-            end(reason == RefusedReason::FULL ? END_FULL : END_OTHER_VERSION);
+            end(reason == RefusedReason::FULL ? END_FULL : reason == RefusedReason::REMOVED ? END_REMOVED : END_OTHER_VERSION);
         }
         return;
     }
@@ -91,6 +93,7 @@ void Client::receivePacket(Address from, std::span<const std::uint8_t> packet, d
         switch (static_cast<ByeReason>(reader.readU8())) {
             case ByeReason::DROPPED: end(END_DROPPED); break;
             case ByeReason::OTHER_CONTENT: end(END_CONTENT_DIFFERS); break;
+            case ByeReason::REMOVED: end(END_REMOVED); break;
             default: end(END_HOST_LEFT); break;
         }
         return;
@@ -138,6 +141,7 @@ bool Client::receiveMessage(const Bytes& message) {
             }
             m_is_welcome = true;
             m_rejoin_key = key;
+            m_own_players = players;
             m_race.setPlayers(std::move(players));
             m_mods_expected = mods;
             checkMods();
@@ -151,11 +155,13 @@ bool Client::receiveMessage(const Bytes& message) {
             break;
     }
     if (m_state != ClientState::PLAYING) {
-        return false;  // the rest only comes after we said READY
+        return false;  // the rest only comes after we said ENTER
     }
 
     switch (kind) {
         case HostMessage::PLAYERS: return receivePlayers(reader);
+        case HostMessage::PINGS: return receivePings(reader);
+        case HostMessage::CHAT: return receiveChat(reader);
         case HostMessage::WHOLE: return m_race.receiveWhole(reader);
         case HostMessage::CHANGE: return m_race.receiveChange(reader);
         default: return false;
@@ -163,13 +169,55 @@ bool Client::receiveMessage(const Bytes& message) {
 }
 
 bool Client::receivePlayers(ByteReader& reader) {
-    m_names.clear();
-    while (reader.left() > 0 && m_names.size() < MAX_LISTED_PLAYERS) {
-        Name& entry = m_names.emplace_back();
-        entry.player = reader.readU32();
-        entry.name = cleanName(reader.readText(MAX_RIDER_NAME));
+    m_lobby.players.clear();
+    while (reader.isOk() && reader.left() > 0 && m_lobby.players.size() < MAX_LISTED_PLAYERS) {
+        const std::uint8_t flags = reader.readU8();
+        const int ping_ms = static_cast<int>(std::min<std::uint32_t>(reader.readVar(), MOST_PING_MS));
+        const std::size_t first = m_lobby.players.size();
+        for (int left = reader.readU8(); left > 0 && reader.isOk(); left--) {
+            LobbyPlayer player;
+            player.number = reader.readU32();
+            player.is_ready = reader.readU8() != 0;
+            const RiderWish wish = readWishes(reader, 1)[0];
+            player.name = wish.name;
+            player.bike = wish.bike;
+            player.figure = wish.figure;
+            player.pc = m_lobby.players.size() > first ? m_lobby.players[first].number : player.number;
+            player.is_host = (flags & PC_IS_HOST) != 0;
+            player.is_away = (flags & PC_IS_AWAY) != 0;
+            player.is_own = std::ranges::find(m_own_players, player.number) != m_own_players.end();
+            player.ping_ms = ping_ms;
+            m_lobby.players.push_back(std::move(player));
+        }
     }
     return reader.isFinished();
+}
+
+bool Client::receivePings(ByteReader& reader) {
+    while (reader.isOk() && reader.left() > 0) {
+        const std::uint32_t pc = reader.readU32();
+        const int ping_ms = static_cast<int>(std::min<std::uint32_t>(reader.readVar(), MOST_PING_MS));
+        for (LobbyPlayer& player : m_lobby.players) {
+            player.ping_ms = player.pc == pc ? ping_ms : player.ping_ms;
+        }
+    }
+    return reader.isFinished();
+}
+
+bool Client::receiveChat(ByteReader& reader) {
+    ChatLine line;
+    line.number = reader.readU32();
+    line.player = reader.readU32();
+    line.name = cleanName(reader.readText(MAX_RIDER_NAME));
+    line.text = cleanText(reader.readText(MAX_CHAT_BYTES), MAX_CHAT_BYTES);
+    if (!reader.isFinished() || (!m_lobby.chat.empty() && line.number <= m_lobby.chat.back().number)) {
+        return false;
+    }
+    m_lobby.chat.push_back(std::move(line));
+    if (m_lobby.chat.size() > CHAT_LINES_KEPT) {
+        m_lobby.chat.pop_front();
+    }
+    return true;
 }
 
 // --- Mods ---
@@ -201,6 +249,16 @@ bool Client::receiveModEntry(ByteReader& reader) {
     m_mods.push_back(std::move(wanted));
     checkMods();
     return true;
+}
+
+std::vector<Mod> Client::mods() const {
+    std::vector<Mod> mods;
+    for (const WantedMod& wanted : m_mods) {
+        if (wanted.mod) {
+            mods.push_back(*wanted.mod);
+        }
+    }
+    return mods;
 }
 
 std::vector<ModInfo> Client::missingMods() const {
@@ -307,10 +365,10 @@ void Client::startPlaying() {
         return;
     }
     m_state = ClientState::PLAYING;
-    ByteWriter ready = beginMessage(ClientMessage::READY);
-    ready.writeU32(checksumOf(m_race.startWorld().content));
-    writeWishes(ready, m_settings.players);
-    m_link->sendReliable(ready);
+    ByteWriter enter = beginMessage(ClientMessage::ENTER);
+    enter.writeU32(checksumOf(m_race.startWorld().content));
+    writeWishes(enter, m_settings.players);
+    m_link->sendReliable(enter);
 }
 
 // --- Every frame ---
@@ -325,7 +383,29 @@ void Client::setWishes(std::vector<RiderWish> wishes) {
     }
 }
 
+void Client::setReady(std::size_t player, bool is_ready) {
+    if (m_state == ClientState::PLAYING && player < m_settings.players.size()) {
+        ByteWriter message = beginMessage(ClientMessage::READY);
+        message.writeU8(static_cast<std::uint8_t>(player));
+        message.writeU8(is_ready);
+        m_link->sendReliable(message);
+    }
+}
+
+bool Client::say(std::size_t player, std::string_view text) {
+    const std::string clean = cleanText(text, MAX_CHAT_BYTES);
+    if (m_state != ClientState::PLAYING || player >= m_settings.players.size() || clean.empty() || !m_chat_limit.take(m_now)) {
+        return false;
+    }
+    ByteWriter message = beginMessage(ClientMessage::SAY);
+    message.writeU8(static_cast<std::uint8_t>(player));
+    message.writeText(clean);
+    m_link->sendReliable(message);
+    return true;
+}
+
 void Client::receive(double now) {
+    m_now = now;
     m_transport->update(now);
     if (m_state == ClientState::ENDED) {
         return;
@@ -349,6 +429,8 @@ void Client::receive(double now) {
         return;
     }
     m_race.catchUp(now);
+    m_lobby.race = {world().track, world().rules, world().bugs};
+    m_lobby.is_race_on = world().is_running;
     if (m_race.takeAskWhole()) {
         if (++m_disagreements > MOST_DISAGREEMENTS) {
             end(END_CONTENT_DIFFERS);

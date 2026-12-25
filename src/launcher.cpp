@@ -84,29 +84,35 @@ Launcher::Launcher(SDL_Window* window, SDL_Renderer* renderer, std::string setti
     : m_window(window),
       m_renderer(renderer),
       m_place(window, renderer),
+      m_art_folder(art_folder),
       m_settings_path(std::move(settings_path)),
       m_settings(loadSettings(m_settings_path)),
       m_settings_menu(m_place, m_settings, m_settings_path),
-      m_race_page(m_place, m_settings, m_settings_path) {
+      m_ui(m_settings),
+      m_race_page(m_place, m_ui, m_settings, m_settings_path) {
     if (m_settings.language != currentLanguage()) {
         useLanguage(m_settings.language);
     }
     m_rom_status = checkAndLogRom(m_settings.rom_path);
     m_selected = m_rom_status == RomStatus::READY ? ROW_START : ROW_ROM;
-    m_scene.background = loadPicture(art_folder, "launcher_background.png");
-    m_scene.rocks_1 = loadPicture(art_folder, "launcher_rocks_1.png");
-    m_scene.rocks_2 = loadPicture(art_folder, "launcher_rocks_2.png");
-    m_scene.pole = loadPicture(art_folder, "launcher_pole.png");
-    m_title = loadPicture(art_folder, "title.png");
+    loadPictures();
     m_settings_menu.applyAll();
     if (!m_settings.open_launcher && m_rom_status == RomStatus::READY) {
         openRacePage();
     }
 }
 
+void Launcher::loadPictures() {
+    m_scene.background = loadPicture("launcher_background.png");
+    m_scene.rocks_1 = loadPicture("launcher_rocks_1.png");
+    m_scene.rocks_2 = loadPicture("launcher_rocks_2.png");
+    m_scene.pole = loadPicture("launcher_pole.png");
+    m_title = loadPicture("title.png");
+}
+
 // No such file is fine; a file that can't be used is worth telling.
-SDL_Texture* Launcher::loadPicture(const std::string& art_folder, const std::string& name) {
-    const std::string path = art_folder + "/" + name;
+SDL_Texture* Launcher::loadPicture(const std::string& name) {
+    const std::string path = m_art_folder + "/" + name;
     if (!SDL_GetPathInfo(path.c_str(), nullptr)) {
         return nullptr;
     }
@@ -127,13 +133,24 @@ SDL_Texture* Launcher::loadPicture(const std::string& art_folder, const std::str
     return texture;
 }
 
-Launcher::~Launcher() {
-    SDL_DestroyTexture(m_title);
-    SDL_DestroyTexture(m_scene.pole);
-    SDL_DestroyTexture(m_scene.rocks_2);
-    SDL_DestroyTexture(m_scene.rocks_1);
-    SDL_DestroyTexture(m_scene.background);
-    SDL_DestroyTexture(m_canvas);
+Launcher::~Launcher() { dropRenderer(); }
+
+void Launcher::dropRenderer() {
+    for (SDL_Texture* const texture : {m_title, m_scene.pole, m_scene.rocks_2, m_scene.rocks_1, m_scene.background, m_canvas}) {
+        SDL_DestroyTexture(texture);
+    }
+    m_title = nullptr;
+    m_scene = {};
+    m_canvas = nullptr;
+    m_renderer = nullptr;
+    m_place.useRenderer(nullptr);
+}
+
+void Launcher::useRenderer(SDL_Renderer* renderer) {
+    m_renderer = renderer;
+    m_place.useRenderer(renderer);
+    m_place.setVsync(m_settings.vsync);
+    loadPictures();
 }
 
 SDL_FRect Launcher::rowRect(int row) {

@@ -1,16 +1,18 @@
 #include "mods/lua_api.hpp"
 
 #include <algorithm>
-#include <cfloat>
+#include <bit>
 #include <cmath>
 #include <format>
 #include <initializer_list>
 #include <optional>
-#include <stdexcept>
 #include <variant>
 
 #include "core/lang.hpp"
 #include "debug/log.hpp"
+#include "game/race/race.hpp"
+#include "game/race/racer_info.hpp"
+#include "game/race/rules.hpp"
 #include "game/race/track_path.hpp"
 #include "mods/lua_enum.hpp"
 #include "mods/mod_files.hpp"
@@ -23,198 +25,41 @@ constexpr std::int64_t STEPS_PER_ADDED = 1000;
 constexpr int MAX_RANDOM_COUNT = 1 << 24;  // up to here a float holds every whole number
 constexpr std::size_t MAX_LANG_ARGS = 8;
 
-// Thrown by our functions. Lua gets it as an error with the script's file and line.
-struct ScriptProblem : std::runtime_error {
-    using std::runtime_error::runtime_error;
-};
-
-template <typename... Values>
-[[noreturn]] void fail(std::format_string<Values...> format, Values&&... values) {
-    throw ScriptProblem(std::format(format, std::forward<Values>(values)...));
-}
-
-// "number 5", "'fast'", "nil": what the script gave us instead of the right thing.
-std::string describe(lua_State* lua, int index) {
-    const std::string text = luaToText(lua, index).substr(0, 60);
-    switch (lua_type(lua, index)) {
-    case LUA_TNONE:
-    case LUA_TNIL: return "nil";
-    case LUA_TNUMBER: return "number " + text;
-    case LUA_TSTRING: return "'" + text + "'";
-    default: return text;
-    }
-}
-
-std::string describe(const sol::object& object) {
-    object.push();
-    std::string text = describe(object.lua_state(), -1);
-    lua_pop(object.lua_state(), 1);
-    return text;
-}
-
-// Which function a message is about: "race.addRider", or "race.addRider: name" for one of its
-// options. Only put together when something is wrong, as that is slower than most of the calls.
-struct CallName {
-    const char* module;  // empty for none
-    const char* function;
-    const char* option = "";
-
-    std::string text() const {
-        return std::string(module) + (*module != '\0' ? "." : "") + function + (*option != '\0' ? ": " : "") + option;
-    }
-};
-
-// --- Reading values. `what` completes "race.change needs ..." ---
-
-float toFloat(const CallName& call, const char* what, const sol::object& value) {
-    const double number = value.get_type() == sol::type::number ? value.as<double>() : NAN;
-    if (!(std::abs(number) <= FLT_MAX)) {  // also false for "not a number", which would spread through the race
-        fail("{} needs {}, got {}", call.text(), what, describe(value));
-    }
-    return static_cast<float>(number);
-}
-
-std::string toText(const CallName& call, const char* what, const sol::object& value) {
-    if (value.get_type() != sol::type::string) {
-        fail("{} needs {}, got {}", call.text(), what, describe(value));
-    }
-    return value.as<std::string>();
-}
-
-TextId toId(const CallName& call, const char* what, const sol::object& value) {
-    const std::string text = toText(call, what, value);
-    const std::optional<TextId> id = TextId::parse(text);
-    if (!id) {
-        fail("{} needs {} such as 'my_mod:name', got {}", call.text(), what, describe(value));
-    }
-    return *id;
-}
-
-template <typename Enum>
-Enum toEnum(const CallName& call, const sol::object& value) {
-    const std::optional<Enum> found =
-        value.get_type() == sol::type::string ? enumFromText<Enum>(value.as<std::string>()) : std::nullopt;
-    if (!found) {
-        fail("{} needs a {}, got {}", call.text(), EnumNames<Enum>::NAME, describe(value));
-    }
-    return *found;
-}
-
-// The values given to one of our functions.
-class Args {
-public:
-    // Both rider.addDamage(20) and Lua's usual rider:addDamage(20) work: with the colon, Lua passes
-    // the table before it as the first value, and that is skipped.
-    Args(lua_State* lua, const char* module, const char* function)
-        : m_lua(lua), m_call{module, function} {
-        if (lua_type(lua, 1) == LUA_TTABLE && *module != '\0' && luaL_getmetafield(lua, 1, "__name") != LUA_TNIL) {
-            m_skipped = lua_type(lua, -1) == LUA_TSTRING && std::string_view(lua_tostring(lua, -1)) == module ? 1 : 0;
-            lua_pop(lua, 1);
-        }
-        m_count = lua_gettop(lua) - m_skipped;
-    }
-
-    lua_State* lua() const { return m_lua; }
-    const CallName& call() const { return m_call; }
-    int count() const { return m_count; }
-    // From 0; nil if there are fewer.
-    sol::object operator[](int number) const {
-        return number < m_count ? sol::object(m_lua, number + 1 + m_skipped) : sol::make_object(m_lua, sol::lua_nil);
-    }
-    void expectCount(int wanted) const {
-        if (m_count != wanted) {
-            fail("{} takes {} value{}, got {}", m_call.text(), wanted, wanted == 1 ? "" : "s", m_count);
-        }
-    }
-
-    // The only value, in its kinds.
-    float number(const char* what) const { return toFloat(m_call, what, only()); }
-    TextId id(const char* what) const { return toId(m_call, what, only()); }
-    sol::object only() const {
-        expectCount(1);
-        return (*this)[0];
-    }
-
-private:
-    lua_State* m_lua;
-    CallName m_call;
-    int m_skipped = 0;
-    int m_count = 0;
-};
-
-// Values with names: { name = "Axle", bike = "base:bike_dumoto_500" }. One that we don't know is most
-// likely a typing mistake, so it is an error.
-class Options {
-public:
-    Options(const Args& args, int number, std::initializer_list<const char*> known) : m_call(args.call()) {
-        const sol::object given = args[number];
-        if (given.get_type() != sol::type::table) {
-            fail("{} needs its options as {{ name = value }}, got {}", m_call.text(), describe(given));
-        }
-        m_table = given.as<sol::table>();
-        for (const auto& [key, value] : m_table) {
-            const std::string name = key.get_type() == sol::type::string ? key.as<std::string>() : describe(key);
-            if (std::none_of(known.begin(), known.end(), [&name](const char* each) { return name == each; })) {
-                fail("{} has no option '{}'", m_call.text(), name);
-            }
-        }
-    }
-
-    bool has(const char* name) const { return get(name).get_type() != sol::type::lua_nil; }
-    sol::object get(const char* name) const { return m_table.raw_get<sol::object>(name); }
-    CallName placeOf(const char* name) const { return {m_call.module, m_call.function, name}; }
-
-    std::string text(const char* name) const { return toText(placeOf(name), "a text", get(name)); }
-    // Keeps the value there is if the option isn't given.
-    void readPositive(const char* name, float& value) const {
-        if (has(name)) {
-            value = toFloat(placeOf(name), "a number", get(name));
-            if (value <= 0) {
-                fail("{} must be more than 0", placeOf(name).text());
-            }
-        }
-    }
-
-private:
-    CallName m_call;
-    sol::table m_table;
-};
-
 // --- When which function works ---
 
-World& raceFor(const ScriptState& state, const CallName& call) {
-    if (state.moment != Moment::RACE) {
+const World& raceFor(const ScriptState& state, const CallName& call) {
+    if (state.is_ui && (state.world == nullptr || state.moment == Moment::LOADING)) {
+        fail("{} only works during a race; race.isRunning() tells whether there is one", call.text());
+    }
+    if (!state.is_ui && state.moment != Moment::RACE) {
         fail("{} only works during a race, in a function given to events.onRaceStart, events.onStep and so on", call.text());
     }
     return *state.world;
 }
 
-World& raceToChange(const ScriptState& state, const CallName& call) {
-    World& world = raceFor(state, call);
+void expectMayChange(const ScriptState& state, const CallName& call) {
+    if (state.is_ui) {
+        fail("{} changes the race, and ui.lua can only look at it: that belongs into main.lua", call.text());
+    }
     if (state.mod->kind == ModKind::VISUAL) {
         fail("{} changes the race, and {} is a visual mod: use \"kind\": \"gameplay\" in its mod.json", call.text(), state.mod->id);
     }
-    return world;
+}
+
+World& raceToChange(const ScriptState& state, const CallName& call) {
+    if (!state.is_ui) {
+        raceFor(state, call);  // an error at the wrong time
+    }
+    expectMayChange(state, call);
+    return *state.changeable;
 }
 
 Content& contentToChange(const ScriptState& state, const CallName& call) {
-    if (state.moment != Moment::LOADING) {
+    if (!state.is_ui && state.moment != Moment::LOADING) {
         fail("{} only works while the mod loads, so that all players have the same", call.text());
     }
-    if (state.mod->kind == ModKind::VISUAL) {
-        fail("{} changes the race, and {} is a visual mod: use \"kind\": \"gameplay\" in its mod.json", call.text(), state.mod->id);
-    }
-    return state.world->content;
-}
-
-template <typename Value>
-int giveBack(const Args& args, const Value& value) {
-    return sol::stack::push(args.lua(), value);
-}
-
-// Whole numbers without ".0", as a modder would write them.
-int giveNumber(const Args& args, double number) {
-    return number == std::floor(number) && std::abs(number) < 1e15 ? giveBack(args, static_cast<lua_Integer>(number)) : giveBack(args, number);
+    expectMayChange(state, call);
+    return state.changeable->content;
 }
 
 // --- race ---
@@ -241,14 +86,13 @@ int raceAddRider(ScriptState& state, const Args& args) {
 }
 
 int raceRiders(ScriptState& state, const Args& args) {
-    World& world = raceFor(state, args.call());
+    const World& world = raceFor(state, args.call());
     args.expectCount(0);
-    sol::table list = state.sandbox.lua().create_table(static_cast<int>(world.riders.size()));
-    int number = 0;
+    std::vector<RiderId> ids;
     for (const auto [id, rider] : world.riders) {
-        list.raw_set(++number, riderForLua(state, id));
+        ids.push_back(id);
     }
-    return giveBack(args, list);
+    return giveBack(args, ridersForLua(state, ids));
 }
 
 int raceTrack(ScriptState& state, const Args& args) {
@@ -258,7 +102,7 @@ int raceTrack(ScriptState& state, const Args& args) {
 
 int raceIsRunning(ScriptState& state, const Args& args) {
     args.expectCount(0);
-    return giveBack(args, state.moment == Moment::RACE && state.world->is_running);
+    return giveBack(args, state.moment != Moment::LOADING && state.world != nullptr && state.world->is_running);
 }
 
 int raceStep(ScriptState& state, const Args& args) {
@@ -285,6 +129,102 @@ int raceExit(ScriptState& state, const Args& args) {
     args.expectCount(0);
     raceToChange(state, args.call()).request = RaceRequest{};
     return 0;
+}
+
+int raceRiderCount(ScriptState& state, const Args& args) {
+    args.expectCount(0);
+    return giveBack(args, raceFor(state, args.call()).riders.size());
+}
+
+int racePhase(ScriptState& state, const Args& args) {
+    args.expectCount(0);
+    return giveBack(args, enumToText(raceFor(state, args.call()).race.phase));
+}
+
+int raceTime(ScriptState& state, const Args& args) {
+    args.expectCount(0);
+    return giveBack(args, raceFor(state, args.call()).race.time);
+}
+
+int raceClock(ScriptState& state, const Args& args) {
+    args.expectCount(0);
+    return giveBack(args, raceFor(state, args.call()).race.clock);
+}
+
+int raceMode(ScriptState& state, const Args& args) {
+    args.expectCount(0);
+    return giveBack(args, enumToText(raceFor(state, args.call()).rules.mode));
+}
+
+int raceLevelOf(ScriptState& state, const Args& args) {
+    args.expectCount(0);
+    return giveBack(args, enumToText(raceFor(state, args.call()).rules.level));
+}
+
+const TrackPath* pathOf(const World& world) {
+    const TrackKind* const track = world.content.tracks.find(world.track);
+    return track != nullptr ? track->path.get() : nullptr;
+}
+
+int lapCount(const World& world) {
+    const TrackPath* const path = pathOf(world);
+    return path != nullptr ? lapsAfterFirst(*path, world.rules.mode) + 1 : 1;
+}
+
+int raceLaps(ScriptState& state, const Args& args) {
+    args.expectCount(0);
+    return giveBack(args, lapCount(raceFor(state, args.call())));
+}
+
+int raceIsCircuit(ScriptState& state, const Args& args) {
+    args.expectCount(0);
+    const TrackPath* const path = pathOf(raceFor(state, args.call()));
+    return giveBack(args, path != nullptr && path->start != 0);
+}
+
+// 3, 2, 1, and 0 for a while after the start.
+int raceCountdown(ScriptState& state, const Args& args) {
+    args.expectCount(0);
+    switch (countdownSign(raceFor(state, args.call()))) {
+    case CountdownSign::THREE: return giveBack(args, 3);
+    case CountdownSign::TWO: return giveBack(args, 2);
+    case CountdownSign::ONE: return giveBack(args, 1);
+    case CountdownSign::GO: return giveBack(args, 0);
+    case CountdownSign::NONE: break;
+    }
+    return giveBack(args, sol::lua_nil);
+}
+
+// Who has finished comes first, by time; then the others as they are on the road, and last who is out.
+int raceResults(ScriptState& state, const Args& args) {
+    const World& world = raceFor(state, args.call());
+    args.expectCount(0);
+    std::vector<RiderId> ids;
+    for (const auto [id, rider] : world.riders) {
+        ids.push_back(id);
+    }
+    std::ranges::stable_sort(ids, {}, [&world](RiderId id) {
+        const Rider& rider = *world.riders.find(id);
+        const int group = rider.info.finished ? 0 : rider.info.wrecked || rider.info.busted ? 2 : 1;
+        return std::pair(group, rider.info.finished ? rider.info.race_time : rider.order);
+    });
+    return giveBack(args, ridersForLua(state, ids));
+}
+
+int raceOwnRiders(ScriptState& state, const Args& args) {
+    const World& world = raceFor(state, args.call());
+    args.expectCount(0);
+    if (!state.is_ui) {
+        fail("{} only works in ui.lua: the race itself is the same for everybody", args.call().text());
+    }
+    std::vector<RiderId> ids = state.own_riders;
+    std::erase_if(ids, [&world](RiderId id) { return world.riders.find(id) == nullptr; });
+    return giveBack(args, ridersForLua(state, ids));
+}
+
+int raceTimeTextForLua(ScriptState&, const Args& args) {
+    const float seconds = args.number("a time in seconds");
+    return giveBack(args, raceTimeText(static_cast<int>(std::clamp(seconds, 0.0f, 1e7f) * 100 + 0.01f)));
 }
 
 // --- sky ---
@@ -413,8 +353,8 @@ int changeKind(ScriptState& state, const Args& args, ContentList<Kind> Content::
     return 0;
 }
 
-const Content& contentToRead(const ScriptState& state) {
-    return state.world->content;
+const Content& contentToRead(const ScriptState& state, const CallName& call) {
+    return state.is_ui ? raceFor(state, call).content : state.world->content;
 }
 
 template <typename Kind>
@@ -451,33 +391,38 @@ int contentChangeTrack(ScriptState& state, const Args& args) {
     return changeKind(state, args, &Content::tracks, TRACK_OPTIONS, readTrack);
 }
 int contentBikes(ScriptState& state, const Args& args) {
-    return listIds(state, args, contentToRead(state).bikes);
+    return listIds(state, args, contentToRead(state, args.call()).bikes);
 }
 int contentTracks(ScriptState& state, const Args& args) {
-    return listIds(state, args, contentToRead(state).tracks);
+    return listIds(state, args, contentToRead(state, args.call()).tracks);
 }
 int contentBike(ScriptState& state, const Args& args) {
-    const BikeKind& bike = findKind(args, contentToRead(state).bikes);
+    const BikeKind& bike = findKind(args, contentToRead(state, args.call()).bikes);
     return giveBack(args, state.sandbox.lua().create_table_with("name_key", bike.name_key, "mass", bike.tuning.body.mass, "max_torque",
                                                                 bike.tuning.bike.max_torque, "max_rpm", bike.tuning.bike.max_rpm,
                                                                 "max_braking_torque", bike.tuning.bike.max_braking_torque));
 }
 int contentTrack(ScriptState& state, const Args& args) {
-    const TrackKind& track = findKind(args, contentToRead(state).tracks);
+    const TrackKind& track = findKind(args, contentToRead(state, args.call()).tracks);
     return giveBack(args, state.sandbox.lua().create_table_with("name_key", track.name_key, "length", track.path ? track.path->path_length : 0));
 }
 
 // --- events ---
 
 int addHandler(ScriptState& state, const Args& args, RaceEvent event) {
+    const bool is_for_ui = event == RaceEvent::RIDE || event == RaceEvent::RACE_START;
+    if (state.is_ui && !is_for_ui) {
+        fail("{} doesn't work in ui.lua, which only shows the race: it belongs into main.lua", args.call().text());
+    }
+    if (!state.is_ui && event == RaceEvent::RIDE) {
+        fail("{} only works in ui.lua: what it tells is for messages, sounds and the like", args.call().text());
+    }
     // In a race it would add one more every time. The console is typed by hand, so there it is fine.
     if (state.moment != Moment::LOADING && !state.mod->is_console) {
         fail("{} only works while the mod loads, not inside another event", args.call().text());
     }
     const sol::object function = args.only();
-    if (function.get_type() != sol::type::function) {
-        fail("{} needs a function, got {}", args.call().text(), describe(function));
-    }
+    expectFunction(args.call(), function);
     state.handlers[static_cast<std::size_t>(event)].push_back({state.mod, function});
     return 0;
 }
@@ -493,6 +438,9 @@ int eventsOnHit(ScriptState& state, const Args& args) {
 }
 int eventsOnFinish(ScriptState& state, const Args& args) {
     return addHandler(state, args, RaceEvent::FINISH);
+}
+int eventsOnRide(ScriptState& state, const Args& args) {
+    return addHandler(state, args, RaceEvent::RIDE);
 }
 
 // --- random: the race's own numbers, so asking for one changes the race ---
@@ -621,43 +569,141 @@ int riderAddScore(Rider& rider, const Args& args) {
     rider.score = static_cast<std::uint32_t>(std::clamp(score, 0.0, static_cast<double>(UINT32_MAX)));
     return 0;
 }
-int riderHealth(Rider& rider, const Args& args) {
-    args.expectCount(0);
-    return giveNumber(args, healthOf(rider));
+
+// Reading. How many values they were given is looked at before.
+int riderName(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.name); }
+int riderBike(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.bike.text()); }
+int riderControl(const World&, const Rider& rider, const Args& args) { return giveBack(args, enumToText(rider.control)); }
+int riderHealth(const World&, const Rider& rider, const Args& args) { return giveNumber(args, healthOf(rider)); }
+int riderMaxHealth(const World&, const Rider&, const Args& args) { return giveBack(args, 100); }
+int riderBodyHealth(const World&, const Rider& rider, const Args& args) { return giveBack(args, std::max(rider.body.health, 0.0f)); }
+int riderMaxBodyHealth(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.body.max_health); }
+int riderScore(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.score); }
+// The race counts places from its first step on; before that, as they stand on the grid.
+int riderPlace(const World& world, const Rider& rider, const Args& args) {
+    return rider.place != 0           ? giveBack(args, rider.place)
+           : world.race.is_set_up ? giveBack(args, rider.order + 1)
+                                  : giveBack(args, sol::lua_nil);
 }
-int riderName(Rider& rider, const Args& args) {
-    args.expectCount(0);
-    return giveBack(args, rider.name);
+int riderLap(const World& world, const Rider& rider, const Args& args) { return giveBack(args, std::min(rider.info.lap + 1, lapCount(world))); }
+int riderLaps(const World& world, const Rider&, const Args& args) { return giveBack(args, lapCount(world)); }
+// The race's clock, which stops for him when he has finished or is out.
+int riderTime(const World& world, const Rider& rider, const Args& args) {
+    const bool is_done = !rider.info.racing && world.race.phase != RacePhase::COUNTDOWN;
+    return giveBack(args, is_done ? static_cast<double>(rider.info.race_time) / 100 : static_cast<double>(world.race.time));
 }
-int riderBike(Rider& rider, const Args& args) {
-    args.expectCount(0);
-    return giveBack(args, rider.bike.text());
+int riderIsRacing(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.info.racing); }
+int riderIsFinished(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.info.finished); }
+int riderIsWrecked(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.info.wrecked); }
+int riderIsBusted(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.info.busted); }
+int riderIsPolice(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.info.is_cop); }
+int riderIsOnBike(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.machine.rider_on); }
+
+float shownSpeed(const Rider& rider) { return std::max(rider.machine.speedometer, 0.0f); }
+int riderSpeed(const World&, const Rider& rider, const Args& args) { return giveBack(args, shownSpeed(rider)); }
+int riderMph(const World&, const Rider& rider, const Args& args) {
+    constexpr float MPH_PER_MPS = 2.237f;
+    return giveBack(args, shownSpeed(rider) * MPH_PER_MPS);
 }
-int riderScore(Rider& rider, const Args& args) {
-    args.expectCount(0);
-    return giveBack(args, rider.score);
+int riderRpm(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.machine.avg_rpm); }
+int riderMaxRpm(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.machine.params.max_rpm); }
+int riderGear(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.machine.gear); }
+
+// Along the track since the start, laps included. Nothing if the race doesn't know it yet.
+std::optional<float> distanceOf(const World& world, const Rider& rider) {
+    const auto found = std::ranges::find(world.race.order, rider.machine.racer, &TrackPos::rider);
+    return found != world.race.order.end() ? std::optional(found->dist) : std::nullopt;
 }
-int riderPlace(Rider& rider, const Args& args) {
-    args.expectCount(0);
-    return rider.place != 0 ? giveBack(args, rider.place) : giveBack(args, sol::lua_nil);
+int riderDistance(const World& world, const Rider& rider, const Args& args) {
+    const std::optional<float> distance = distanceOf(world, rider);
+    return distance ? giveBack(args, *distance) : giveBack(args, sol::lua_nil);
+}
+int riderDistanceLeft(const World& world, const Rider& rider, const Args& args) {
+    const std::optional<float> distance = distanceOf(world, rider);
+    const TrackPath* const path = pathOf(world);
+    if (rider.info.finished) {
+        return giveBack(args, 0);
+    }
+    if (!distance || path == nullptr || !hasFinish(world.rules.mode)) {
+        return giveBack(args, sol::lua_nil);
+    }
+    return giveBack(args, std::max(finishDist(*path, world.rules.mode) - *distance, 0.0f));
 }
 
+// Behind the first player who is still in the race.
+int riderMetresBehindLeader(const World& world, const Rider& rider, const Args& args) {
+    const std::optional<float> distance = distanceOf(world, rider);
+    const auto leader = static_cast<std::size_t>(world.race.leader);
+    if (!distance || leader >= world.race.order.size()) {
+        return giveBack(args, sol::lua_nil);
+    }
+    return giveBack(args, world.race.order[leader].dist - *distance);
+}
+int riderWaterDepth(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.machine.water_depth); }
+// The rider nearest to him on the track, and how many metres that one is ahead.
+int riderNearest(ScriptState& state, const Rider& rider, const Args& args) {
+    if (rider.info.nearest_gap == NO_GAP || state.world->riders.find(rider.info.nearest) == nullptr) {
+        return giveBack(args, sol::lua_nil);
+    }
+    giveBack(args, riderForLua(state, rider.info.nearest));
+    giveBack(args, rider.info.nearest_gap);
+    return 2;
+}
+// Which way to go, and whether that is only the way back to the track.
+int riderSign(const World& world, const Rider& rider, const Args& args) {
+    const TrackPath* const path = pathOf(world);
+    const RacerArrow arrow = path != nullptr && distanceOf(world, rider) ? RR_racerArrow(*path, world, rider) : RacerArrow();
+    if (arrow.kind == TurnKind::NONE) {
+        return giveBack(args, sol::lua_nil);
+    }
+    giveBack(args, enumToText(arrow.kind));
+    giveBack(args, arrow.reason != RacerArrow::Reason::TURN);
+    return 2;
+}
+
+// Only one of them is there, and in isInRace none.
 struct RiderFunction {
     const char* name;
-    int (*run)(Rider&, const Args&);
-    bool is_change;
+    int (*read)(const World&, const Rider&, const Args&);
+    int (*change)(Rider&, const Args&) = nullptr;
+    int (*read_others)(ScriptState&, const Rider&, const Args&) = nullptr;  // that gives other riders
 };
 constexpr RiderFunction RIDER_FUNCTIONS[] = {
-    {"addDamage", riderAddDamage, true}, {"setHealth", riderSetHealth, true}, {"addScore", riderAddScore, true},
-    {"health", riderHealth, false},      {"name", riderName, false},          {"bike", riderBike, false},
-    {"score", riderScore, false},        {"place", riderPlace, false},        {"isInRace", nullptr, false},
+    {"addDamage", nullptr, riderAddDamage},
+    {"setHealth", nullptr, riderSetHealth},
+    {"addScore", nullptr, riderAddScore},
+    {"name", riderName},
+    {"bike", riderBike},
+    {"control", riderControl},
+    {"health", riderHealth},
+    {"maxHealth", riderMaxHealth},
+    {"bodyHealth", riderBodyHealth},
+    {"maxBodyHealth", riderMaxBodyHealth},
+    {"score", riderScore},
+    {"place", riderPlace},
+    {"lap", riderLap},
+    {"laps", riderLaps},
+    {"time", riderTime},
+    {"isInRace", nullptr},
+    {"isRacing", riderIsRacing},
+    {"isFinished", riderIsFinished},
+    {"isWrecked", riderIsWrecked},
+    {"isBusted", riderIsBusted},
+    {"isPolice", riderIsPolice},
+    {"isOnBike", riderIsOnBike},
+    {"speed", riderSpeed},
+    {"mph", riderMph},
+    {"rpm", riderRpm},
+    {"maxRpm", riderMaxRpm},
+    {"gear", riderGear},
+    {"distance", riderDistance},
+    {"distanceLeft", riderDistanceLeft},
+    {"metresBehindLeader", riderMetresBehindLeader},
+    {"waterDepth", riderWaterDepth},
+    {"nearest", nullptr, nullptr, riderNearest},
+    {"sign", riderSign},
 };
 
-struct GameFunction {
-    const char* module;  // the table it is in; empty for none
-    const char* name;
-    int (*run)(ScriptState&, const Args&);
-};
 constexpr GameFunction GAME_FUNCTIONS[] = {
     {"race", "addRider", raceAddRider},
     {"race", "riders", raceRiders},
@@ -665,6 +711,18 @@ constexpr GameFunction GAME_FUNCTIONS[] = {
     {"race", "isRunning", raceIsRunning},
     {"race", "step", raceStep},
     {"race", "stepsPerSecond", raceStepsPerSecond},
+    {"race", "riderCount", raceRiderCount},
+    {"race", "phase", racePhase},
+    {"race", "time", raceTime},
+    {"race", "clock", raceClock},
+    {"race", "mode", raceMode},
+    {"race", "level", raceLevelOf},
+    {"race", "laps", raceLaps},
+    {"race", "isCircuit", raceIsCircuit},
+    {"race", "countdown", raceCountdown},
+    {"race", "results", raceResults},
+    {"race", "ownRiders", raceOwnRiders},
+    {"race", "timeText", raceTimeTextForLua},
     {"race", "change", raceChange},
     {"race", "exit", raceExit},
     {"sky", "changeSun", skyChangeSun},
@@ -683,6 +741,7 @@ constexpr GameFunction GAME_FUNCTIONS[] = {
     {"events", "onStep", eventsOnStep},
     {"events", "onHit", eventsOnHit},
     {"events", "onFinish", eventsOnFinish},
+    {"events", "onRide", eventsOnRide},
     {"random", "int", randomInt},
     {"random", "float", randomFloat},
     {"", "log", logLine},
@@ -690,20 +749,6 @@ constexpr GameFunction GAME_FUNCTIONS[] = {
     {"", "langText", langTextForLua},
     {"", "require", requireFile},
 };
-
-// Runs our code for Lua: what it throws becomes an error in the script. Lua's own errors are
-// exceptions of another type and go through.
-template <typename Code>
-int runForLua(lua_State* lua, const Code& code) {
-    try {
-        return code();
-    } catch (const std::exception& problem) {
-        luaL_where(lua, 1);
-        lua_pushstring(lua, problem.what());
-        lua_concat(lua, 2);
-    }
-    return lua_error(lua);
-}
 
 // The functions of ours that Lua calls have the state and an entry of the lists above as upvalues.
 template <typename Entry>
@@ -735,19 +780,25 @@ RiderId fromKey(std::uint64_t key) {
 
 int callRiderFunction(lua_State* lua) {
     return runForLua(lua, [lua] {
-        const ScriptState& state = stateOf(lua);
+        ScriptState& state = stateOf(lua);
         const auto& function = entryOf<RiderFunction>(lua);
         const Args args(lua, "rider", function.name);
-        World& world = function.is_change ? raceToChange(state, args.call()) : raceFor(state, args.call());
-        Rider* const rider = world.riders.find(fromKey(static_cast<std::uint64_t>(lua_tointeger(lua, lua_upvalueindex(3)))));
-        if (function.run == nullptr) {  // isInRace
+        const RiderId id = fromKey(static_cast<std::uint64_t>(lua_tointeger(lua, lua_upvalueindex(3))));
+        Rider* const changeable = function.change != nullptr ? raceToChange(state, args.call()).riders.find(id) : nullptr;
+        const World& world = raceFor(state, args.call());
+        const Rider* const rider = world.riders.find(id);
+        if (function.change == nullptr) {
             args.expectCount(0);
-            return giveBack(args, rider != nullptr);
+        }
+        if (function.read == nullptr && function.change == nullptr && function.read_others == nullptr) {
+            return giveBack(args, rider != nullptr);  // isInRace
         }
         if (rider == nullptr) {
             fail("{}: this rider is no longer in the race", args.call().text());
         }
-        return function.run(*rider, args);
+        return function.change != nullptr        ? function.change(*changeable, args)
+               : function.read_others != nullptr ? function.read_others(state, *rider, args)
+                                                 : function.read(world, *rider, args);
     });
 }
 
@@ -835,12 +886,11 @@ sol::table makeShared(ScriptState& state) {
 
 }  // namespace
 
-void addGameFunctions(ScriptState& state, ScriptMod& mod) {
+void addModules(ScriptState& state, ScriptMod& mod, std::span<const GameFunction> functions) {
     sol::state_view lua = state.sandbox.lua();
     lua_State* const raw = lua.lua_state();
-    mod.globals = state.sandbox.makeGlobals();
     std::map<std::string, sol::table> modules;
-    for (const GameFunction& function : GAME_FUNCTIONS) {
+    for (const GameFunction& function : functions) {
         pushUpvalues(raw, state, function);
         lua_pushcclosure(raw, callGameFunction, 2);
         const sol::object made(raw, -1);
@@ -855,12 +905,55 @@ void addGameFunctions(ScriptState& state, ScriptMod& mod) {
         }
         module->second.raw_set(function.name, made);
     }
-    for (const auto& [name, functions] : modules) {
-        mod.globals.raw_set(name, strictTable(lua, name, functions));
+    for (const auto& [name, content] : modules) {
+        mod.globals.raw_set(name, strictTable(lua, name, content));
     }
+}
+
+ScriptMod& addScriptMod(ScriptState& state, const std::string& id, ModKind kind) {
+    ScriptMod& mod = state.mods.emplace_back();
+    mod.id = id;
+    mod.kind = kind;
+    mod.memory = &state.sandbox.addMemory(MAX_SCRIPT_MEMORY);
+    mod.globals = state.sandbox.makeGlobals();
+    addModules(state, mod, GAME_FUNCTIONS);
     mod.globals.raw_set("shared", makeShared(state));
+    sol::state_view lua = state.sandbox.lua();
     addEnum<Weather>(lua, mod.globals);
     addEnum<RiderControl>(lua, mod.globals);
+    addEnum<GameMode>(lua, mod.globals);
+    addEnum<RaceLevel>(lua, mod.globals);
+    addEnum<RacePhase>(lua, mod.globals);
+    addEnum<Handling>(lua, mod.globals);
+    addEnum<TurnKind>(lua, mod.globals);
+    if (state.is_ui) {
+        addEnum<RideEventKind>(lua, mod.globals);
+    }
+    return mod;
+}
+
+std::optional<ScriptError> loadScripts(ScriptState& state, ScriptMod& mod, const Mod& source, const std::string& main_file) {
+    for (const auto& [path, contents] : source.files) {
+        if (path.ends_with(".lua")) {
+            mod.files.emplace(path, contents);
+        }
+    }
+    const auto main = mod.files.find(main_file);
+    if (main == mod.files.end()) {
+        return std::nullopt;  // only pictures or words
+    }
+    if (auto error = state.sandbox.compile(*mod.memory, main->second, mod.id + "/" + main->first, mod.globals)) {
+        return error;
+    }
+    return state.sandbox.call(*mod.memory, 0, 0, LOAD_LIMIT);
+}
+
+void logScriptError(ScriptState& state, const ScriptMod& mod, const ScriptError& error) {
+    const unsigned failures = ++state.failures[error.file + ":" + std::to_string(error.line)];
+    if (std::has_single_bit(failures)) {
+        const std::string times = failures > 1 ? std::format(" (failed here {} times)", failures) : "";
+        writeLog(LOG_LEVEL_ERROR, "lua", error.file, error.line, std::format("{}: {}{}\n{}", mod.id, error.text, times, error.stack));
+    }
 }
 
 sol::object riderForLua(ScriptState& state, RiderId id) {
@@ -898,6 +991,15 @@ sol::object riderForLua(ScriptState& state, RiderId id) {
     });
     state.riders.emplace(key, rider);
     return rider;
+}
+
+sol::table ridersForLua(ScriptState& state, std::span<const RiderId> ids) {
+    sol::table list = state.sandbox.lua().create_table(static_cast<int>(ids.size()));
+    int number = 0;
+    for (const RiderId id : ids) {
+        list.raw_set(++number, riderForLua(state, id));
+    }
+    return list;
 }
 
 void forgetOldRiders(ScriptState& state) {

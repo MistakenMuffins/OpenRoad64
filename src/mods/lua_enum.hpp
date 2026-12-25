@@ -14,6 +14,8 @@
 
 #include <sol/sol.hpp>
 
+#include "game/physics/ride.hpp"
+#include "game/race/track_path.hpp"
 #include "game/world.hpp"
 
 // The names of an enum's values, in one place for each enum. A new value in world.hpp doesn't
@@ -35,6 +37,89 @@ struct EnumNames<RiderControl> {
     static constexpr int COUNT = RIDER_CONTROL_COUNT;
     static constexpr std::pair<const char*, RiderControl> VALUES[] = {
         {"PLAYER", RiderControl::PLAYER}, {"COMPUTER", RiderControl::COMPUTER}};
+};
+
+template <>
+struct EnumNames<GameMode> {
+    static constexpr const char* NAME = "GameMode";
+    static constexpr int COUNT = GAME_MODE_COUNT;
+    static constexpr std::pair<const char*, GameMode> VALUES[] = {
+        {"THRASH", GameMode::THRASH},         {"ONE_LAP", GameMode::ONE_LAP},       {"THREE_LAPS", GameMode::THREE_LAPS},
+        {"SEVEN_LAPS", GameMode::SEVEN_LAPS}, {"PED_HUNT", GameMode::PED_HUNT},     {"DEATHMATCH", GameMode::DEATHMATCH},
+        {"TAG", GameMode::TAG},               {"COP", GameMode::COP}};
+};
+
+template <>
+struct EnumNames<RaceLevel> {
+    static constexpr const char* NAME = "RaceLevel";
+    static constexpr int COUNT = static_cast<int>(RACE_LEVEL_COUNT);
+    static constexpr std::pair<const char*, RaceLevel> VALUES[] = {
+        {"LEVEL_1", RaceLevel::LEVEL_1}, {"LEVEL_2", RaceLevel::LEVEL_2}, {"LEVEL_3", RaceLevel::LEVEL_3},   {"LEVEL_4", RaceLevel::LEVEL_4},
+        {"LEVEL_5", RaceLevel::LEVEL_5}, {"SCOOTER", RaceLevel::SCOOTER}, {"INSANITY", RaceLevel::INSANITY}, {"COP", RaceLevel::COP}};
+};
+
+template <>
+struct EnumNames<RacePhase> {
+    static constexpr const char* NAME = "RacePhase";
+    static constexpr int COUNT = RACE_PHASE_COUNT;
+    static constexpr std::pair<const char*, RacePhase> VALUES[] = {
+        {"COUNTDOWN", RacePhase::COUNTDOWN}, {"RACING", RacePhase::RACING}, {"OVER", RacePhase::OVER}};
+};
+
+template <>
+struct EnumNames<Handling> {
+    static constexpr const char* NAME = "Handling";
+    static constexpr int COUNT = HANDLING_COUNT;
+    static constexpr std::pair<const char*, Handling> VALUES[] = {{"ORIGINAL", Handling::ORIGINAL}, {"QUICK", Handling::QUICK}};
+};
+
+template <>
+struct EnumNames<TurnKind> {
+    static constexpr const char* NAME = "Turn";
+    static constexpr int COUNT = TURN_KIND_COUNT;
+    static constexpr std::pair<const char*, TurnKind> VALUES[] = {
+        {"NONE", TurnKind::NONE}, {"STRAIGHT", TurnKind::STRAIGHT}, {"BACK", TurnKind::BACK}, {"LEFT", TurnKind::LEFT}, {"LEFT_SHARP", TurnKind::LEFT_SHARP}, {"RIGHT", TurnKind::RIGHT}, {"RIGHT_SHARP", TurnKind::RIGHT_SHARP}};
+};
+
+template <>
+struct EnumNames<RideEventKind> {
+    static constexpr const char* NAME = "RideEvent";
+    static constexpr int COUNT = RIDE_EVENT_KIND_COUNT;
+    static constexpr std::pair<const char*, RideEventKind> VALUES[] = {
+        {"HIT_GROUND", RideEventKind::HIT_GROUND},
+        {"HIT_DEBRIS", RideEventKind::HIT_DEBRIS},
+        {"SCRAPE", RideEventKind::SCRAPE},
+        {"WHEELS_LAND", RideEventKind::WHEELS_LAND},
+        {"TIRE_SMOKE", RideEventKind::TIRE_SMOKE},
+        {"WHEEL_SPRAY", RideEventKind::WHEEL_SPRAY},
+        {"TAKE_OFF", RideEventKind::TAKE_OFF},
+        {"LAND", RideEventKind::LAND},
+        {"RIDER_IMPACT", RideEventKind::RIDER_IMPACT},
+        {"RIDER_SPRAY", RideEventKind::RIDER_SPRAY},
+        {"RIDER_THROWN_OFF", RideEventKind::RIDER_THROWN_OFF},
+        {"BIKES_TOUCH", RideEventKind::BIKES_TOUCH},
+        {"HIT_WALL", RideEventKind::HIT_WALL},
+        {"HIT_OBJECT", RideEventKind::HIT_OBJECT},
+        {"HIT_RIDER", RideEventKind::HIT_RIDER},
+        {"HOP", RideEventKind::HOP},
+        {"WALL_SPARKS", RideEventKind::WALL_SPARKS},
+        {"RIDER_HIT_WALL", RideEventKind::RIDER_HIT_WALL},
+        {"RIDER_HIT_OBJECT", RideEventKind::RIDER_HIT_OBJECT},
+        {"RIDERS_TOUCH", RideEventKind::RIDERS_TOUCH},
+        {"KNOCKED_OUT", RideEventKind::KNOCKED_OUT},
+        {"CRASH", RideEventKind::CRASH},
+        {"SLIDE_START", RideEventKind::SLIDE_START},
+        {"SLIDE_SAVED", RideEventKind::SLIDE_SAVED},
+        {"WHEELIE", RideEventKind::WHEELIE},
+        {"ROTATION", RideEventKind::ROTATION},
+        {"ENDO", RideEventKind::ENDO},
+        {"BARREL_ROLL", RideEventKind::BARREL_ROLL},
+        {"PUT_BACK", RideEventKind::PUT_BACK},
+        {"SHORTCUT", RideEventKind::SHORTCUT},
+        {"FINISH", RideEventKind::FINISH},
+        {"DRAMATIC_FINISH", RideEventKind::DRAMATIC_FINISH},
+        {"WRECKED", RideEventKind::WRECKED},
+    };
 };
 
 // Every value has a name, in the enum's order.

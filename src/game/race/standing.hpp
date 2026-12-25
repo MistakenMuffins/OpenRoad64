@@ -63,6 +63,7 @@ enum class RacePhase : std::uint8_t {
     RACING,
     OVER,  // the results are shown while the bikes roll out
 };
+constexpr int RACE_PHASE_COUNT = 3;
 
 struct TrackPos {
     RiderId rider;

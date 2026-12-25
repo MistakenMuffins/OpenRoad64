@@ -1,6 +1,9 @@
 // What the game modes mean for a race: from RR_raceLoadEnter and RR_pathNodesBuild in the decomp.
 #pragma once
 
+#include <format>
+#include <string>
+
 #include "game/race/track_path.hpp"
 #include "game/world.hpp"
 
@@ -27,6 +30,10 @@ inline float finishDist(const TrackPath& path, GameMode mode) {
 constexpr int DEATHMATCH_GOAL = 7;
 constexpr int TAG_GOAL = 3;
 constexpr bool hasScore(GameMode mode) { return mode == GameMode::PED_HUNT || mode == GameMode::COP || !hasFinish(mode); }
+
+inline std::string raceTimeText(int hundredths) {  // "1:23.45"
+    return std::format("{}:{:02}.{:02}", hundredths / 6000, hundredths / 100 % 60, hundredths % 100);
+}
 
 // --- Who is there ---
 

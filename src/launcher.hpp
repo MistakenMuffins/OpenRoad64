@@ -4,6 +4,7 @@
 #include <string>
 
 #include "debug/log.hpp"
+#include "game_ui.hpp"
 #include "menu_input.hpp"
 #include "menu_painter.hpp"
 #include "picture_scene.hpp"
@@ -24,6 +25,8 @@ enum class LauncherResult {
 // The first screen in the game's own window: start, pick the ROM, settings, exit.
 // The caller owns the window and the loop: pass every event to handleEvent(),
 // call draw() each frame, and stop once result() isn't OPEN.
+//
+// A race is shown in the same window. Only one of the two can draw in it, so the launcher's renderer has to go meanwhile.
 class Launcher {
 public:
     // `art_folder` holds the launcher_*.png pictures; without a background we draw our own road.
@@ -35,12 +38,16 @@ public:
     void handleEvent(const SDL_Event& event);
     void draw(float seconds);
 
+    // Forgets everything made with the renderer, before that is destroyed. Nothing may be drawn until there is a new one.
+    void dropRenderer();
+    void useRenderer(SDL_Renderer* renderer);
+
     LauncherResult result() const { return m_result; }
     const Settings& settings() const { return m_settings; }
-    // With START_GAME: what to ride. A race may change the settings; call settingsChanged() after it.
+    // With START_GAME: what to ride. A race may change the settings.
     const RaceChoices& raceChoices() const { return m_race_page.choices(); }
     Settings& settings() { return m_settings; }
-    void settingsChanged() { m_settings_menu.applyAll(); }
+    GameUi& ui() { return m_ui; }
 
     // Shows a line of text under the menu, e.g. after coming back from the game.
     void showMessage(const std::string& message);
@@ -70,7 +77,8 @@ private:
     void handleMenuEvent(const SDL_Event& event);
     std::string rowLabel(int row) const;
     std::string rowHelp(int row) const;
-    SDL_Texture* loadPicture(const std::string& art_folder, const std::string& name);
+    void loadPictures();
+    SDL_Texture* loadPicture(const std::string& name);
     void countFrame();
     void drawBackground(float width, float scale, float seconds);
     void drawTitle(float scale);
@@ -83,9 +91,11 @@ private:
     SDL_Texture* m_canvas = nullptr;
     ScenePictures m_scene;
     SDL_Texture* m_title = nullptr;  // instead of our lettering, or null
+    std::string m_art_folder;
     std::string m_settings_path;
     Settings m_settings;
     SettingsMenu m_settings_menu;
+    GameUi m_ui;
     RacePage m_race_page;
     MenuInput m_input;
     RomStatus m_rom_status = RomStatus::MISSING;

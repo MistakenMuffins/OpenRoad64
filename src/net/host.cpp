@@ -19,6 +19,8 @@ constexpr double MOD_BURST_SECONDS = 0.05;       // how much unused budget is sa
 constexpr double LONGEST_AHEAD_SECONDS = 1;      // no honest client's input comes earlier
 constexpr int TIMES_SENT = 3;                    // each step goes out in so many packets, in case some get lost
 constexpr double CHECK_SECONDS = 1;              // from one checksum to the next
+constexpr double PLAYERS_SECONDS = 0.1;          // from one list of players to the next, however often they change something
+constexpr double PINGS_SECONDS = 2;
 constexpr std::uint32_t MOST_STEPS_BEHIND = INPUT_HISTORY - 2;  // who lacks more gets the whole World again
 
 std::uint64_t randomU64() {
@@ -47,6 +49,8 @@ std::uint64_t keyedHash(const std::uint64_t (&key)[2], std::uint64_t first, std:
     mix(4);
     return a ^ b ^ c ^ d;
 }
+
+std::uint32_t pingOf(const Link& link) { return static_cast<std::uint32_t>(std::lround(link.roundTrip() * 1000)); }
 
 }  // namespace
 
@@ -106,7 +110,7 @@ std::vector<ConnectedPlayer> Host::players() const {
     std::vector<ConnectedPlayer> result;
     for (const auto& client : m_clients) {
         for (const Player& player : client->players) {
-            result.push_back({player.wish.name, player.rider, client->link.roundTrip(), client->is_silent, client->is_ready});
+            result.push_back({player.wish.name, player.rider, client->link.roundTrip(), client->is_silent, client->is_in_game});
         }
     }
     return result;
@@ -124,7 +128,7 @@ std::vector<TrafficCount> Host::traffic() const {
 
 void Host::sendToAll(const ByteWriter& message) {
     for (const auto& client : m_clients) {
-        if (client->is_ready && !client->is_silent) {
+        if (client->is_in_game && !client->is_silent) {
             client->link.sendReliable(message);
         }
     }
@@ -145,6 +149,8 @@ Host::Client* Host::findClient(Address from, std::uint64_t session) {
     return nullptr;
 }
 
+bool Host::isRemoved(Address address) const { return !isOwn(address) && std::ranges::any_of(m_removed, [&](const Removed& removed) { return removed.address.ip == address.ip; }); }
+
 void Host::receivePacket(Address from, std::span<const std::uint8_t> packet, double now) {
     ByteReader reader(packet);
     PacketKind kind;
@@ -157,6 +163,13 @@ void Host::receivePacket(Address from, std::span<const std::uint8_t> packet, dou
     }
     const std::uint64_t session = reader.readU64();
     Client* client = findClient(from, session);
+    if (kind == PacketKind::DATA && std::ranges::any_of(m_removed, [&](const Removed& removed) { return removed.address == from && removed.session == session; })) {
+        // It hasn't heard of it: the first news got lost.
+        ByteWriter bye = beginPacket(PacketKind::BYE);
+        bye.writeU64(session);
+        bye.writeU8(static_cast<std::uint8_t>(ByeReason::REMOVED));
+        m_transport->send(from, bye.bytes());
+    }
     if (client == nullptr || !reader.isOk()) {
         return;
     }
@@ -174,8 +187,9 @@ void Host::receivePacket(Address from, std::span<const std::uint8_t> packet, dou
     if (client->is_silent) {
         LOG_INFO("net", "{} is back", addressText(from));
         client->is_silent = false;
-        client->needs_whole = client->is_ready;
+        client->needs_whole = client->is_in_game;
         returnRiders(*client);
+        m_is_list_stale = true;
     }
     for (const Bytes& message : messages) {
         receiveMessage(*client, message);
@@ -184,7 +198,7 @@ void Host::receivePacket(Address from, std::span<const std::uint8_t> packet, dou
         }
     }
     ByteReader body_reader(body);
-    if (client->is_ready && static_cast<BodyKind>(body_reader.readU8()) == BodyKind::INPUT) {
+    if (client->is_in_game && static_cast<BodyKind>(body_reader.readU8()) == BodyKind::INPUT) {
         receiveInput(*client, body_reader);
     }
 }
@@ -229,6 +243,11 @@ void Host::receiveHello(Address from, ByteReader& reader, double now) {
     const auto old = std::find_if(m_clients.begin(), m_clients.end(), [&](const auto& other) {
         return rejoin_key != 0 && other->rejoin_key == rejoin_key;
     });
+    // Who has a key is one of those who are still here, perhaps behind the same router.
+    if (old == m_clients.end() && isRemoved(from)) {
+        refuse(RefusedReason::REMOVED);
+        return;
+    }
     std::size_t others = 0;
     for (const auto& other : m_clients) {
         others += old != m_clients.end() && other == *old ? 0 : other->players.size();
@@ -243,6 +262,7 @@ void Host::receiveHello(Address from, ByteReader& reader, double now) {
         goSilent(**old);
         client->players = std::move((*old)->players);
         m_clients.erase(old);
+        m_is_list_stale = true;
         for (std::size_t i = player_count; i < client->players.size(); i++) {
             m_world.riders.remove(client->players[i].rider);
         }
@@ -250,6 +270,7 @@ void Host::receiveHello(Address from, ByteReader& reader, double now) {
     client->players.resize(player_count);
     for (Player& player : client->players) {
         player.number = player.number != 0 ? player.number : m_next_player++;
+        player.is_ready = false;
     }
     client->last_heard = now;
     client->rejoin_key = randomU64() | 1;  // 0 means "never been here"
@@ -287,20 +308,30 @@ void Host::receiveMessage(Client& client, const Bytes& message) {
             }
             break;
         }
-        case ClientMessage::READY:
-            if (!client.is_ready) {
-                readyClient(client, reader);
+        case ClientMessage::ENTER:
+            if (!client.is_in_game) {
+                admitClient(client, reader);
             }
             break;
         case ClientMessage::WISHES:
-            if (client.is_ready) {
+            if (client.is_in_game) {
                 takeWishes(client, reader);
             }
             break;
         case ClientMessage::ASK_WHOLE:
-            if (client.is_ready && !client.needs_whole) {
+            if (client.is_in_game && !client.needs_whole) {
                 LOG_WARNING("net", "{} lost the race and gets it again", addressText(client.link.address()));
                 client.needs_whole = true;
+            }
+            break;
+        case ClientMessage::READY:
+            if (client.is_in_game) {
+                takeReady(client, reader);
+            }
+            break;
+        case ClientMessage::SAY:
+            if (client.is_in_game) {
+                takeChat(client, reader);
             }
             break;
     }
@@ -315,7 +346,7 @@ void Host::sendModPieces(double now) {
     for (const auto& client : m_clients) {
         // What was sent again counts too. Else a full line, which delays the answers, would be
         // filled even more by everything going out twice.
-        if (!client->is_ready) {
+        if (!client->is_in_game) {
             const std::uint64_t resent = client->link.sent().resent_bytes;
             m_mod_budget -= static_cast<double>(resent - client->resent_bytes_charged);
             client->resent_bytes_charged = resent;
@@ -348,6 +379,7 @@ void Host::sendModPieces(double now) {
 
 void Host::goSilent(Client& client) {
     client.is_silent = true;
+    m_is_list_stale = true;
     for (const Player& player : client.players) {
         if (Rider* rider = m_world.riders.find(player.rider)) {
             rider->control = RiderControl::COMPUTER;
@@ -376,7 +408,7 @@ void Host::watchSilence(double now) {
 void Host::dropClient(Client& client) {
     removeRiders(client);
     std::erase_if(m_clients, [&](const auto& other) { return other.get() == &client; });
-    tellPlayers();
+    m_is_list_stale = true;
 }
 
 // --- Players ---
@@ -396,14 +428,17 @@ void Host::takeWishes(Client& client, ByteReader& reader) {
     for (std::size_t i = 0; i < wishes.size(); i++) {
         Player& player = client.players[i];
         player.wish = wishes[i];
+        if (m_world.content.bikes.find(player.wish.bike) == nullptr) {
+            player.wish.bike = m_world.content.bikes[0].id;
+        }
         for (int n = 2; isNameTaken(player); n++) {
-            player.wish.name = std::format("{} ({})", cutName(wishes[i].name, MAX_RIDER_NAME - 8), n);
+            player.wish.name = std::format("{} ({})", cleanText(wishes[i].name, MAX_RIDER_NAME - 8), n);
         }
     }
-    tellPlayers();
+    m_is_list_stale = true;
 }
 
-void Host::readyClient(Client& client, ByteReader& reader) {
+void Host::admitClient(Client& client, ByteReader& reader) {
     const std::uint32_t content = reader.readU32();
     if (reader.isOk() && content != checksumOf(m_world.content)) {
         LOG_WARNING("net", "refused {}: its bikes or tracks are others", addressText(client.link.address()));
@@ -416,7 +451,7 @@ void Host::readyClient(Client& client, ByteReader& reader) {
         return;
     }
     client.newest_input = m_step;
-    client.is_ready = true;
+    client.is_in_game = true;
     client.needs_whole = true;
     returnRiders(client);
     for (Player& player : client.players) {
@@ -426,13 +461,11 @@ void Host::readyClient(Client& client, ByteReader& reader) {
             placeRider(player, RiderControl::PLAYER);
         }
     }
-    tellPlayers();
 }
 
 // The step after this puts him on the grid, or beside the last one who rides.
 void Host::placeRider(Player& player, RiderControl control) {
-    const TextId& bike = player.wish.bike;
-    player.rider = addRider(m_world, player.wish.name, m_world.content.bikes.find(bike) != nullptr ? bike : m_world.content.bikes[0].id, control);
+    player.rider = addRider(m_world, player.wish.name, player.wish.bike, control);
     Rider& rider = *m_world.riders.find(player.rider);
     rider.figure = player.wish.figure;
     rider.player = player.number;
@@ -453,17 +486,110 @@ void Host::returnRiders(Client& client) {
     }
 }
 
+// --- The lobby ---
+
+void Host::removePlayer(std::uint32_t number) {
+    const auto found = std::ranges::find_if(m_clients, [&](const auto& client) { return std::ranges::find(client->players, number, &Player::number) != client->players.end(); });
+    if (found == m_clients.end() || isOwn((*found)->link.address())) {
+        return;
+    }
+    // Also whoever has connected from there without having come in yet: nobody sees him, so he could be a way back.
+    std::vector<Client*> leaving = {found->get()};
+    for (const auto& client : m_clients) {
+        const Address address = client->link.address();
+        if (client != *found && !client->is_in_game && address.ip == leaving[0]->link.address().ip && !isOwn(address)) {
+            leaving.push_back(client.get());
+        }
+    }
+    for (Client* const client : leaving) {
+        LOG_INFO("net", "{} was removed", addressText(client->link.address()));
+        m_removed.push_back({client->link.address(), client->link.session()});
+        client->link.sendBye(ByeReason::REMOVED);
+        dropClient(*client);
+    }
+}
+
+void Host::takeReady(Client& client, ByteReader& reader) {
+    const std::size_t player = reader.readU8();
+    const bool is_ready = reader.readU8() != 0;
+    if (reader.isFinished() && player < client.players.size() && client.players[player].is_ready != is_ready) {
+        client.players[player].is_ready = is_ready;
+        m_is_list_stale = true;
+    }
+}
+
+// Who speaks follows from the connection, so nobody can speak for somebody at another PC.
+void Host::takeChat(Client& client, ByteReader& reader) {
+    const std::size_t player = reader.readU8();
+    std::string text = cleanText(reader.readText(MAX_CLIENT_MESSAGE), MAX_CHAT_BYTES);
+    if (!reader.isFinished() || player >= client.players.size() || text.empty() || !client.chat_limit.take(m_now)) {
+        return;
+    }
+    m_chat.push_back({m_next_line++, client.players[player].number, client.players[player].wish.name, std::move(text)});
+    if (m_chat.size() > CHAT_LINES_KEPT) {
+        m_chat.pop_front();
+    }
+}
+
+void Host::tellLobby(double now) {
+    if (m_is_list_stale && now - m_players_told_at >= PLAYERS_SECONDS) {
+        tellPlayers();
+        m_is_list_stale = false;
+        m_players_told_at = now;
+    }
+    if (now - m_pings_told_at >= PINGS_SECONDS) {
+        tellPings();
+        m_pings_told_at = now;
+    }
+    for (const auto& client : m_clients) {
+        if (client->is_in_game && !client->is_silent) {
+            tellChat(*client);
+        }
+    }
+}
+
 void Host::tellPlayers() {
     ByteWriter message = beginMessage(HostMessage::PLAYERS);
     for (const auto& client : m_clients) {
+        if (!client->is_in_game) {
+            continue;
+        }
+        message.writeU8(static_cast<std::uint8_t>((isOwn(client->link.address()) ? PC_IS_HOST : 0) | (client->is_silent ? PC_IS_AWAY : 0)));
+        message.writeVar(pingOf(client->link));
+        message.writeU8(static_cast<std::uint8_t>(client->players.size()));
         for (const Player& player : client->players) {
-            if (client->is_ready) {
-                message.writeU32(player.number);
-                message.writeText(player.wish.name);
-            }
+            message.writeU32(player.number);
+            message.writeU8(player.is_ready);
+            writeWishes(message, {&player.wish, 1});
         }
     }
     sendToAll(message);
+}
+
+void Host::tellPings() {
+    ByteWriter message = beginMessage(HostMessage::PINGS);
+    for (const auto& client : m_clients) {
+        if (client->is_in_game) {
+            message.writeU32(client->players[0].number);
+            message.writeVar(pingOf(client->link));
+        }
+    }
+    sendToAll(message);
+}
+
+// All lines that it hasn't got: the new ones, or those from before it came or while it was silent.
+void Host::tellChat(Client& client) {
+    for (const ChatLine& line : m_chat) {
+        if (line.number > client.chat_told) {
+            ByteWriter message = beginMessage(HostMessage::CHAT);
+            message.writeU32(line.number);
+            message.writeU32(line.player);
+            message.writeText(line.name);
+            message.writeText(line.text);
+            client.link.sendReliable(message);
+        }
+    }
+    client.chat_told = m_next_line - 1;
 }
 
 void Host::receiveInput(Client& client, ByteReader& reader) {
@@ -531,7 +657,8 @@ void Host::beginRace() {
     for (const auto& client : m_clients) {
         for (Player& player : client->players) {
             player.late_buttons = {};
-            if (client->is_ready) {
+            player.is_ready = false;  // that was for this race
+            if (client->is_in_game) {
                 placeRider(player, client->is_silent ? RiderControl::COMPUTER : RiderControl::PLAYER);
             }
         }
@@ -541,6 +668,7 @@ void Host::beginRace() {
         const RiderId id = addRider(m_world, wish.name, is_known ? wish.bike : m_world.content.bikes[0].id, RiderControl::COMPUTER);
         m_world.riders.find(id)->figure = wish.figure;
     }
+    m_is_list_stale = true;
     m_is_new_race = true;
     LOG_INFO("net", "a race on {} with {} riders, {} steps a second", m_world.track.text(), m_world.riders.size(), m_world.rules.steps_per_second);
 }
@@ -570,7 +698,7 @@ void Host::takeInput(Client& client) {
 void Host::collectInputs() {
     m_inputs.assign(m_world.riders.slotCount(), {});
     for (const auto& client : m_clients) {
-        if (client->is_ready && !client->is_silent) {
+        if (client->is_in_game && !client->is_silent) {
             takeInput(*client);
         }
     }
@@ -656,7 +784,7 @@ std::uint32_t Host::tellChanges() {
         writePartKey(message, key);
         message.writeBytes(packChange(before, after));
         for (const auto& client : m_clients) {
-            if (client->is_ready && !client->is_silent && !client->needs_whole) {
+            if (client->is_in_game && !client->is_silent && !client->needs_whole) {
                 client->link.sendReliable(message);
             }
         }
@@ -717,7 +845,7 @@ void Host::step(double now) {
     StepNews news;
     news.changes = tellChanges();
     for (const auto& client : m_clients) {
-        const bool is_here = client->is_ready && !client->is_silent;
+        const bool is_here = client->is_in_game && !client->is_silent;
         if (is_here && (client->needs_whole || m_step - client->confirmed > MOST_STEPS_BEHIND)) {
             sendWhole(*client);
         }
@@ -740,7 +868,7 @@ void Host::step(double now) {
         runScripts(first_event);
     }
     for (const auto& client : m_clients) {
-        if (client->is_ready && !client->is_silent) {
+        if (client->is_in_game && !client->is_silent) {
             sendSteps(*client, now);
         }
     }
@@ -804,6 +932,7 @@ void Host::update(double now) {
         step(now);
     }
     sendModPieces(now);
+    tellLobby(now);
     for (const auto& client : m_clients) {
         if (!client->is_silent) {
             client->link.flush(now);

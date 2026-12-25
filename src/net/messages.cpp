@@ -17,6 +17,12 @@ RiderInput fromBytes(const std::array<std::uint8_t, INPUT_BYTES>& bytes) {
     return {static_cast<std::int8_t>(bytes[0]), static_cast<std::int8_t>(bytes[1]), bytes[2], RideButtons::fromBits(bytes[3])};
 }
 
+// With these two names could look the same, or a line like somebody else's.
+bool isInvisible(std::uint32_t letter) {
+    constexpr std::uint32_t RANGES[][2] = {{0xAD, 0xAD}, {0x61C, 0x61C}, {0x200B, 0x200F}, {0x2028, 0x202E}, {0x2060, 0x206F}, {0xFEFF, 0xFEFF}, {0xE0000, 0xE0FFF}};
+    return std::ranges::any_of(RANGES, [&](const auto& range) { return letter >= range[0] && letter <= range[1]; });
+}
+
 // How many bytes the letter at the front takes in proper UTF-8; 0 if it isn't one, or is a control
 // character.
 std::size_t letterLength(std::string_view text) {
@@ -38,7 +44,7 @@ std::size_t letterLength(std::string_view text) {
     }
     constexpr std::uint32_t SMALLEST[] = {0, 0, 0xA0, 0x800, 0x10000};  // 0x80 to 0x9F control screens
     const bool is_half = letter >= 0xD800 && letter <= 0xDFFF;
-    return letter >= SMALLEST[length] && letter <= 0x10FFFF && !is_half ? length : 0;
+    return letter >= SMALLEST[length] && letter <= 0x10FFFF && !is_half && !isInvisible(letter) ? length : 0;
 }
 
 }  // namespace
@@ -56,20 +62,22 @@ ByteWriter beginMessage(ClientMessage kind) {
 }
 
 std::string cleanName(std::string_view name) {
-    const std::string clean = cutName(name, MAX_RIDER_NAME);
+    const std::string clean = cleanText(name, MAX_RIDER_NAME);
     return clean.empty() ? "?" : clean;
 }
 
-std::string cutName(std::string_view name, std::size_t most_bytes) {
+std::string cleanText(std::string_view text, std::size_t most_bytes) {
     std::string clean;
-    while (!name.empty()) {
-        const std::size_t length = letterLength(name);
+    while (!text.empty()) {
+        const std::size_t length = letterLength(text);
+        const bool is_space_in_front = clean.empty() && text.front() == ' ';
         if (clean.size() + length > most_bytes) {
             break;
         }
-        clean += name.substr(0, length);
-        name.remove_prefix(std::max<std::size_t>(length, 1));
+        clean += text.substr(0, is_space_in_front ? 0 : length);
+        text.remove_prefix(std::max<std::size_t>(length, 1));
     }
+    clean.resize(clean.find_last_not_of(' ') + 1);  // to nothing if there is no other letter
     return clean;
 }
 

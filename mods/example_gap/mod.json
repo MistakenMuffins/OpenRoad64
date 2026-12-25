@@ -1,0 +1,7 @@
+{
+    "id": "example_gap",
+    "version": 1,
+    "name": "Example: Gap to the nearest rider",
+    "kind": "visual",
+    "needs": ["base"]
+}

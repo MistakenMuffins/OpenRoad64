@@ -36,6 +36,8 @@ public:
     // Instead of the last step. Its events come again.
     virtual void redo(std::span<const RiderInput>, std::vector<RideEvent>&) {}
 
+    // Others are there to talk to.
+    virtual bool hasChat() const { return false; }
     // Whether the race stands still while somebody has the menu open, and may begin again. Online it doesn't.
     virtual bool canStop() const = 0;
     // From the countdown on, with the same riders; their IDs may be others. Only the host can.

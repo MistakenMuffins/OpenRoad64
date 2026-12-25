@@ -2,7 +2,7 @@
 
 A mod is a folder in `mods/`. It can add bikes and tracks, change existing ones, and react to what
 happens in a race. The base game is a mod too (`mods/base`), so it has nothing that yours can't use.
-`mods/example_fast_fists` is a small finished mod to copy from.
+`mods/example_fast_fists` is a small finished mod to copy from, and `mods/example_gap` one that adds to the HUD and the menus.
 
     mods/my_mod/
         mod.json          what it is
@@ -54,7 +54,8 @@ players are told the result. Each function works only at its time, and says so o
 
 ## Every function
 
-*Loading*: while `main.lua` runs. *Race*: inside an event. A dot and a colon both work:
+*Loading*: while `main.lua` runs. *Race*: inside an event; in `ui.lua`, whenever there is a race. What changes the race, or
+draws random numbers, only works in `main.lua`. A dot and a colon both work:
 `rider.addDamage(20)` and `rider:addDamage(20)`.
 
 | Function | When | What |
@@ -62,19 +63,55 @@ players are told the result. Each function works only at its time, and says so o
 | `race.addRider({ name =, bike =, control = })` | Race | Adds a rider at the back and returns it. Without `bike` it gets the first bike there is, without `control` it is `RiderControl.COMPUTER` |
 | `race.riders()` | Race | A list of all riders |
 | `race.track()` | Race | The track's ID |
-| `race.isRunning()` | Always | `false` while loading |
+| `race.isRunning()` | Always | `false` while loading, and in `ui.lua` whenever there is no race |
+| `race.riderCount()` | Race | |
+| `race.results()` | Race | A list of all riders: who has finished by time, then the others as they are on the road, and last who is out |
+| `race.ownRiders()` | Only `ui.lua` | A list of the riders of the players at this PC |
+| `race.phase()` | Race | `RacePhase.COUNTDOWN`, `RACING` or `OVER` |
+| `race.time()` | Race | Seconds since the start |
+| `race.clock()` | Race | Seconds, but it runs from the countdown on |
+| `race.countdown()` | Race | 3, 2, 1, then 0 for a moment after the start, else `nil` |
+| `race.mode()` | Race | `GameMode.THRASH`, `ONE_LAP`, `THREE_LAPS`, `SEVEN_LAPS`, `PED_HUNT`, `DEATHMATCH`, `TAG` or `COP` |
+| `race.level()` | Race | `RaceLevel.LEVEL_1` to `LEVEL_5`, `SCOOTER`, `INSANITY` or `COP` |
+| `race.laps()` | Race | How many the race has; 1 where the track isn't a circuit |
+| `race.isCircuit()` | Race | |
+| `race.timeText(seconds)` | Always | `"1:23.45"` |
 | `race.step()` | Race | Steps since the race began |
 | `race.stepsPerSecond()` | Race | How many steps a second has: 17, 20, 25, 30 or 60, the same for the whole race. The host chooses it |
 | `race.change(track)` | Race | Goes to another track, after this step |
 | `race.exit()` | Race | Ends the race, after this step |
 | `rider.name()` | Race | |
 | `rider.bike()` | Race | The bike's ID |
+| `rider.control()` | Race | `RiderControl.PLAYER` or another: who rides for him |
 | `rider.health()` | Race | What is left of the bike, from 0 to 100. At 0 the next crash is the end of the race |
+| `rider.maxHealth()` | Race | 100 |
+| `rider.bodyHealth()` | Race | The rider's own health, in points |
+| `rider.maxBodyHealth()` | Race | |
 | `rider.setHealth(health)` | Race | From 0 to 100; more or less is cut off. A rider you have just added has his bike, and health, from the next step on |
 | `rider.addDamage(amount)` | Race | Takes health away |
 | `rider.score()` | Race | |
 | `rider.addScore(amount)` | Race | Less than 0 takes score away; it stops at 0 |
 | `rider.place()` | Race | From 1, or `nil` as long as there is none |
+| `rider.lap()` | Race | The lap he is in, from 1 |
+| `rider.laps()` | Race | The same as `race.laps()` |
+| `rider.time()` | Race | Seconds since the start; they stop for him when he has finished or is out |
+| `rider.isRacing()` | Race | `false` once he has finished or is out |
+| `rider.isFinished()` | Race | |
+| `rider.isWrecked()` | Race | Out of the race, as his bike is beyond repair |
+| `rider.isBusted()` | Race | Out of the race: the police has him |
+| `rider.isPolice()` | Race | |
+| `rider.isOnBike()` | Race | |
+| `rider.speed()` | Race | In metres a second, as the speedometer has it |
+| `rider.mph()` | Race | The same in miles an hour, not rounded |
+| `rider.rpm()` | Race | The engine's, as the needle shows it. At full speed a little more than `maxRpm()` |
+| `rider.maxRpm()` | Race | |
+| `rider.gear()` | Race | |
+| `rider.distance()` | Race | Metres along the track since the start, all laps together; `nil` if unknown |
+| `rider.distanceLeft()` | Race | Metres to the finish, or `nil` where there is none |
+| `rider.metresBehindLeader()` | Race | Behind the first player who is still in the race |
+| `rider.nearest()` | Race | Two values: the rider nearest to him on the track, and how many metres that one is ahead (less than 0: behind). `nil` if there is none |
+| `rider.sign()` | Race | Two values: which way to go, such as `Turn.LEFT_SHARP`, and `true` if that is only the way back to the track. `nil` if there is no sign now |
+| `rider.waterDepth()` | Race | Grows while his bike is in water; above 0.15 it sinks |
 | `rider.isInRace()` | Race | `false` once the rider has left. Then every other function of the rider is an error |
 | `sky.changeSun({ height = })` | Race | Degrees above the horizon, -90 to 90 |
 | `sky.sunHeight()` | Race | |
@@ -88,10 +125,11 @@ players are told the result. Each function works only at its time, and says so o
 | `content.changeTrack(id, { ... })` | Loading | |
 | `content.track(id)` | Always | `name_key`, and `length` in metres |
 | `content.tracks()` | Always | |
-| `events.onRaceStart(function() end)` | Loading | When a race begins |
+| `events.onRaceStart(function() end)` | Loading | When a race begins. Also in `ui.lua` |
 | `events.onStep(function() end)` | Loading | In every step of the race, so keep it short |
 | `events.onHit(function(attacker, victim) end)` | Loading | When `attacker` makes `victim` crash. `attacker` can be `nil` |
 | `events.onFinish(function(rider) end)` | Loading | |
+| `events.onRide(function(event) end)` | Loading, only `ui.lua` | Whatever happens to the bikes and riders, once each; see "HUD and menus" |
 | `shared.my_name = value` | Race | A value that every player's game knows, see below |
 | `random.int(count)` | Race | A whole number from 1 to `count`: `riders[random.int(#riders)]` |
 | `random.float(max)` | Race | From 0 to `max` |
@@ -129,6 +167,204 @@ The log has the file, the line and the calls that led there, at the moment it ha
 
 A mistake while loading stops the race from starting. One in an event only ends that call; the race
 and the other mods go on. If it happens in every step, only the 1st, 2nd, 4th, 8th... are logged.
+
+## HUD and menus
+
+What a player sees over the race is made with Lua too. That is in a second file, `ui.lua`, beside `main.lua` or instead of
+it. Both kinds of mod can have one. It runs on each player's own PC, apart from the race's scripts: it can look at the race
+but never change it. So everybody may have the HUD they like, also online. There the host's gameplay mods bring their `ui.lua`
+along as well.
+
+The base game does it the same way: `mods/base/ui.lua` has its HUD. You can replace, move or remove each piece.
+There are two kinds, `mods/base/hud/n64.lua` and `plain.lua`; the player chooses one in the settings, also during a race. The same
+piece has the same name in both: `base:speedometer`, `health`, `weapon`, `sign` (the way to go), `time`, `place`, `lap`, `score`, `status`
+(out of the race, in the water ...), `finish_distance`, `gap` (to the nearest rider), `messages` and `countdown`. The N64 has no `time`, and
+the plain kind has only `speedometer`, `health`, `time`, `place`, `lap`, `status` and `countdown`.
+
+    -- ui.lua of the mod my_mod
+    hud.add("my_mod:gap", function(view)
+        local other, metres = view.rider.nearest()
+        if other then
+            draw.text(other.name() .. string.format(" %.0f m", metres), view.width / 2, 200, { size = 8, align = Align.CENTER })
+        end
+    end)
+    hud.move("base:place", 0, 20)
+
+### The view
+
+A piece's function runs for every picture, once for each player's part of the window, and gets its `view`:
+
+| `view` | |
+|---|---|
+| `view.width`, `view.height` | The part's size. It is always 240 high, and as wide as its shape makes it: 320 for 4:3. The top left corner is 0, 0 |
+| `view.rider` | Whose part it is |
+| `view.race` | The same as `race` |
+| `view.players` | How many parts the window has |
+| `view.column`, `view.row` | Which of them this is: 1 or 2 |
+| `view.pixel` | How large one of the N64's pixels is here: 1, or 2 in a part half as high as the window |
+| `view.seconds` | A clock for whatever moves or blinks. It stands still while the race does |
+
+Pieces are not drawn while a menu covers their window. Nothing is ever drawn outside of the player's own part.
+
+### Drawing
+
+| Function | When | What |
+|---|---|---|
+| `hud.add(id, function(view) end, { order =, whole_window = })` | Loading, menu | The ID begins with your mod's. What has a higher `order` is drawn later, over the others; it is 0 without one. With `whole_window = true` it is drawn once for the whole window; `view.rider` is then `nil` if several players share it |
+| `hud.replace(id, function(view) end, { ... })` | Loading, menu | Any mod's piece. Name that mod in `needs`, so that it loads first |
+| `hud.move(id, right, down)` | Loading, menu | |
+| `hud.remove(id)` | Loading, menu | |
+| `hud.names()` | Always | A list of all IDs, as they are drawn |
+| `draw.text(text, x, y, { size =, color =, align =, font =, shadow = })` | Drawing | `x`, `y` is the top left corner of its capital letters, and `size` how high those are (10 without it); of the N64's fonts both count the empty row of pixels above the letters. With `Align.RIGHT` or `Align.CENTER`, `x` is its right end or its middle. `Font.SHARP` is the launcher's lettering; `Font.ORIGINAL_SMALL`, `ORIGINAL_MEDIUM` and `ORIGINAL_LARGE` are the N64's, and `Font.ORIGINAL` is the one of them that fits the size best. `shadow = true` puts a black copy one N64 pixel further down and right, under the N64's letters |
+| `draw.textWidth(text, { ... })` | Always | With the same options |
+| `draw.fontSize(font)` | Always | How high the letters of an N64 font are without being made larger, with the empty row above them. 0 for `Font.SHARP` |
+| `draw.box(x, y, width, height, color)` | Drawing | |
+| `draw.picture(id, x, y, { width =, height =, turn =, color =, left =, top =, right =, bottom =, mirror = })` | Drawing | A sprite or texture of the game: `base:sprite_countdown_3`. `turn` in degrees, clockwise, around its middle. `left` to `bottom`, from 0 to 1, choose a part of it. `color` is multiplied with the picture's own |
+| `draw.pictureSize(id)` | Always | Two values, width and height, in the N64's pixels |
+| `draw.hasPictures()` | Always | The pictures come from the ROM and are only ready during a race. On the launcher this is `false`, and `draw.picture` is an error |
+| `draw.triangles(corners, { color =, picture = })` | Drawing | `corners` is a list, three for each triangle: `{ x, y, color =, u =, v = }`. `u` and `v` are the place in the picture, from 0 to 1 |
+| `draw.clip(x, y, width, height, function() end)` | Drawing | What the function draws is cut off outside of this box |
+| `color(red, green, blue, alpha)` | Always | Each from 0 to 1; `alpha` is how solid it is. There are also `Color.WHITE`, `BLACK`, `CREAM`, `RED`, `DIM`, `EDGE` and `PANEL`, as the menus have them |
+| `settings.hud()` | Always | What the player chose in the settings: `HudStyle.N64` or `HudStyle.PLAIN` |
+
+*Drawing*: only in a piece of the HUD, or in the `draw` of a menu.
+
+### Menus
+
+    menu.add("my_mod:horn", { title_key = "my_mod.horn", rows = function()
+        return {
+            { kind = Row.CHOICE, label_key = "my_mod.horn.sound", value = SOUNDS[sound], on_change = function(direction)
+                sound = (sound - 1 + direction) % #SOUNDS + 1
+            end },
+            { kind = Row.ACTION, label_key = "my_mod.horn.done", on_use = menu.close },
+        }
+    end })
+    menu.addRow("base:pause", function()
+        return { kind = Row.ACTION, label_key = "my_mod.horn", on_use = function() menu.open("my_mod:horn") end }
+    end, { after = "race.pause.camera" })
+
+A menu works with mouse, keyboard and gamepad without your doing anything, and scrolls if it has more rows than fit. `rows` is
+asked again for every picture, so the rows always show what is so now.
+
+| Function | When | What |
+|---|---|---|
+| `menu.add(id, { rows =, title_key =, title =, status =, look =, width =, value_left =, top =, wait =, on_back =, on_wheel =, on_click =, draw = })` | Loading, menu | See below |
+| `menu.replace(id, { ... })` | Loading, menu | Any mod's menu |
+| `menu.addRow(id, function() return { ... } end, { before =, after = })` | Loading, menu | Adds a row to any mod's menu, beside the row with that `key`, or at the end. If the function returns `nil` there is no row |
+| `menu.removeRow(id, key)` | Loading, menu | |
+| `menu.open(id)` | Menu | Opens it over the one that is open |
+| `menu.close()` | Menu | Goes back to the one below |
+| `menu.isOpen(id)` | Always | |
+| `menu.select(key)` | Menu | |
+| `menu.selected()` | Always | The `key` of the selected row |
+| `menu.showMessage(text)` | Menu | Tells the player something, until he does the next thing |
+
+*Menu*: in whatever runs because the player does something: `on_use`, `on_change`, `on_text`, `on_back`, `on_wheel` and `on_click`.
+Only there can a script also change anything outside of itself, such as `game.leave()`.
+
+| Menu option | |
+|---|---|
+| `rows` | A function that returns a list of rows. `false` in the list is no row: `can_restart and { ... }` |
+| `title_key` or `title`, `status` | `status` is a line below the title. Each is a text or a function that returns one |
+| `look` | `Look.PANEL`, a box in the middle, `Look.BOTTOM`, which leaves the view free, or `Look.PAGE`, the whole window |
+| `width`, `value_left`, `top` | How wide it is, where the values begin, and where a `Look.PANEL` begins instead of being in the middle |
+| `wait` | So many seconds nothing can be used after it has opened |
+| `on_back` | Instead of closing, when the player goes back |
+| `on_wheel(direction)`, `on_click(x, y)` | The mouse wheel, instead of scrolling; a click beside all rows |
+| `draw(view)` | Draws below the rows. `view` is the whole window |
+
+| Row option | |
+|---|---|
+| `kind` | `Row.ACTION`, `CHOICE`, `SLIDER`, `TEXT`, `HEADING`, `INFO` or `SPACE` |
+| `key` | Its name for other mods, the same in every language. Without one it is the `label_key` |
+| `label_key` or `label`, `value_key` or `value`, `right` | From left to right |
+| `note_key` or `note` | Small, at the right end |
+| `help_key` or `help` | Shown below the menu while the row is selected |
+| `is_enabled` | `false`: shown, but it can't be used |
+| `color` | |
+| `on_use()` | Enter, a click or A |
+| `on_change(direction)` | Of a `CHOICE`: -1 or 1. Of a `SLIDER`: the new number |
+| `min`, `max`, `step`, `shown` | Of a `SLIDER`, whose `value` is a number. `shown` is what is written beside it |
+| `text`, `max_length`, `on_text(text)` | Of a `TEXT`: what is typed so far, how many letters it can have, and what gets every change |
+
+The base game's menus are `base:race`, the page before a race; `base:pause` and `base:camera`, which it opens; and `base:results`.
+Online there are `base:lobby`, `base:phrases`, `base:remove`, `base:talk` for the same during a race, and `base:say`, in which one
+types after pressing T: the race and the player go on behind that one.
+They are in `mods/base/menus`, where you also find their rows' keys. Once `base:results` closes, the race is left. If `base:pause`
+can't be shown, the player gets a small one of the program's own.
+
+### What menus can do
+
+| Function | When | What |
+|---|---|---|
+| `game.resume()` | Menu | Closes all menus |
+| `game.restart()`, `game.leave()`, `game.quit()` | Menu | The race begins anew; back to the page before it; ends the program |
+| `game.openSettings()` | Menu | |
+| `game.player()` | Always | Which player at this PC opened the menu, from 1 |
+| `game.canStop()`, `game.canRestart()` | Always | Online the race goes on behind the menu, and only the host can restart it |
+| `camera.tilt(direction)`, `camera.zoom(direction)` | Menu | The camera of the player who opened the menu. 1 is up and farther away, -1 down and closer |
+| `camera.reset()` | Menu | |
+
+These need a race. The following ones are what the page before it chooses. The players at this PC count from 1.
+
+| Function | When | What |
+|---|---|---|
+| `setup.tracks()` | Always | A list of `{ id, name_key, is_circuit, metres }`. `langText(name_key)` is its name |
+| `setup.bikes()` | Always | A list of `{ id, name_key, is_cruiser }`, without the police's |
+| `setup.physicsChoices()` | Always | A list of `{ steps_per_second, has_n64_jumps }` |
+| `setup.race()` | Always | `{ track, mode, level, is_level_automatic, steps_per_second, has_n64_jumps, handling }` of the next race |
+| `setup.setTrack(id)` | Menu | |
+| `setup.setMode(mode)` | Menu | A `GameMode`. Only circuits have laps |
+| `setup.setLevel(level)` | Menu | A `RaceLevel`, or `nil` for the one that fits the fastest bike |
+| `setup.setPhysics(steps_per_second, has_n64_jumps)` | Menu | One of `setup.physicsChoices()` |
+| `setup.setHandling(handling)` | Menu | `Handling.ORIGINAL` or `Handling.QUICK` |
+| `setup.playerCount()`, `setup.mostPlayers()` | Always | |
+| `setup.setPlayerCount(count)` | Menu | Not while online |
+| `setup.hasOwnWindows()` | Always | Instead of a split screen |
+| `setup.setOwnWindows(true)` | Menu | |
+| `setup.player(number)` | Always | `{ name, bike, rider, device, rides_with }`. `device` is the name of what he chose, `rides_with` of what he gets, empty if there is nothing |
+| `setup.riderCount()` | Always | How many riders there are to choose from: first the men, then as many women |
+| `setup.setName(number, name)`, `setup.setBike(number, id)`, `setup.setRider(number, rider)` | Menu | |
+| `setup.changeDevice(number, direction)` | Menu | The next or the previous one |
+| `setup.start()` | Menu | Off to the race. Online only for the host |
+| `online.isOnline()`, `online.isHost()`, `online.isConnected()` | Always | |
+| `online.status()` | Always | A line on what is going on |
+| `online.host()`, `online.join()` | Menu | Give back what is wrong, or `nil` |
+| `online.leave()` | Menu | Not during a race: there it is `game.leave()` |
+| `online.race()` | Always | What the host has chosen, like `setup.race()`; `nil` if not connected |
+| `online.missingMods()` | Always | The IDs of the host's mods that this PC doesn't have |
+| `online.getMods()` | Menu | Gets them from the host |
+| `online.isRaceOn()` | Always | Also for whoever has left it early |
+| `online.players()` | Always | A list of everybody who is there: `{ number, pc, name, bike, bike_key, rider, is_ready, is_host, is_own, is_away, ping }`. `rider` counts as in `setup.player()`. Those with the same `pc` share a connection |
+| `online.setReady(is_ready)` | Menu | For all players at this PC. It shows once the host has heard of it |
+| `online.chat(after)` | Always | A list of `{ number, player, name, text }`, the oldest first. With a number, only the lines after that one |
+| `online.say(text, number)` | Menu | Whether it was sent: not if there is nothing to read in it, or if there were too many in a short time. `number` is which player at this PC says it, 1 without one |
+| `online.kick(number)` | Menu | Only for the host. All players at that PC go, and nobody can join from there again until he stops hosting |
+| `online.address()`, `online.port()`, `online.isOpenToNetwork()` | Always | Where to join, and how to host. The game remembers them |
+| `online.setAddress(text)`, `online.setPort(number)`, `online.setOpenToNetwork(true)` | Menu | |
+
+### What happens in the race
+
+`events.onRide` hears of everything that happens to bikes and riders, once each: for messages and the like.
+
+    events.onRide(function(event)
+        if event.kind == RideEvent.CRASH and event.other then
+            log(event.other.name(), "made", event.rider.name(), "crash")
+        end
+    end)
+
+`event.kind` is one of `RideEvent.CRASH`, `KNOCKED_OUT`, `RIDER_THROWN_OFF`, `WHEELIE`, `ROTATION`, `ENDO`, `BARREL_ROLL` (their
+`event.strength` is the angle in degrees), `SLIDE_START`, `SLIDE_SAVED`, `TAKE_OFF`, `LAND` (seconds in the air), `HIT_GROUND`,
+`HIT_WALL`, `HIT_OBJECT`, `HIT_RIDER`, `BIKES_TOUCH`, `RIDERS_TOUCH`, `RIDER_HIT_WALL`, `RIDER_HIT_OBJECT`, `RIDER_IMPACT` (how hard),
+`HOP`, `SHORTCUT` (the part of the race that he has skipped), `PUT_BACK`, `FINISH`, `DRAMATIC_FINISH`, `WRECKED`, and for sparks and
+dust `HIT_DEBRIS`, `SCRAPE`, `WHEELS_LAND`, `TIRE_SMOKE`, `WHEEL_SPRAY`, `RIDER_SPRAY`, `WALL_SPARKS`. `event.rider` is who it happened to,
+`event.other` who else was in it, or `nil`.
+
+### When something is wrong
+
+A mod whose `ui.lua` fails while it loads is left out, with all that it changed; the others go on. A piece that fails isn't
+drawn in that picture, not even half, and the log says why. One that takes more than a million Lua instructions or a quarter
+of a second three times is off until the mods load again.
 
 ## Limits
 

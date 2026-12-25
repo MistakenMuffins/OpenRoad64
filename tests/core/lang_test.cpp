@@ -91,8 +91,8 @@ struct Literal {
     bool in_lang_text;  // it is the first thing in langText(...)
 };
 
-// The strings in C++ source, without those in comments and includes. Raw strings, R"(...)", are skipped.
-std::vector<Literal> findLiterals(const std::string& source) {
+// The strings in C++ or Lua source, without those in comments and includes. Raw strings, R"(...)", are skipped.
+std::vector<Literal> findLiterals(const std::string& source, std::string_view comment) {
     std::vector<Literal> found;
     std::size_t at = 0;
     const auto skipPast = [&](const char* end, std::size_t from) {
@@ -101,7 +101,7 @@ std::vector<Literal> findLiterals(const std::string& source) {
     };
     while (at < source.size()) {
         const std::string_view rest = std::string_view(source).substr(at);
-        if (rest.starts_with("//") || rest.starts_with("#include")) {
+        if (rest.starts_with(comment) || rest.starts_with("#include")) {
             skipPast("\n", at);
         } else if (rest.starts_with("/*")) {
             skipPast("*/", at + 2);
@@ -159,21 +159,27 @@ void testKeysInSource() {
     }
     expect(all_there, "every bug has a name and a help");
 
-    for (const auto& entry : std::filesystem::recursive_directory_iterator(port / "src")) {
-        const std::string type = entry.path().extension().string();
-        if (type != ".cpp" && type != ".hpp") {
+    std::vector<std::filesystem::path> files;
+    for (const char* const folder : {"src", "mods/base"}) {
+        for (const auto& entry : std::filesystem::recursive_directory_iterator(port / folder)) {
+            files.push_back(entry.path());
+        }
+    }
+    for (const std::filesystem::path& path : files) {
+        const std::string type = path.extension().string();
+        if (type != ".cpp" && type != ".hpp" && type != ".lua") {
             continue;
         }
-        for (const Literal& literal : findLiterals(readFile(entry.path()))) {
+        for (const Literal& literal : findLiterals(readFile(path), type == ".lua" ? "--" : "//")) {
             const std::string& text = literal.text;
             const std::size_t dot = text.find('.');
             const bool looks_like_key = dot != std::string::npos && groups.contains(text.substr(0, dot + 1)) &&
                                         text.find_first_not_of(KEY_LETTERS) == std::string::npos &&
-                                        text != "settings.txt" && text != BUG_KEYS;
+                                        text != "settings.txt" && text != "ui.lua" && text != BUG_KEYS;
             if (const auto key = used.find(text); key != used.end()) {
                 key->second = true;
             } else if (looks_like_key || (literal.in_lang_text && !text.empty())) {
-                const std::string file = entry.path().filename().string();
+                const std::string file = path.filename().string();
                 std::printf("      %s: \"%s\" isn't in lang/en.json\n", file.c_str(), text.c_str());
                 all_there = false;
             }

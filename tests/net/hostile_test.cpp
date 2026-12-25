@@ -88,7 +88,7 @@ Bytes damagedPacket(Session& session, std::uint64_t link_session, std::uint32_t&
     for (std::uint32_t i = 0; i < pieces; i++) {
         Bytes message = junk(24);  // often the right size for some message
         if (!message.empty()) {
-            message[0] %= 5;
+            message[0] %= 7;
         }
         packet.writeU32(below(4) == 0 ? randomNumber() : next_piece++);
         packet.writeU16(static_cast<std::uint16_t>(message.size() | (below(4) == 0 ? 0x8000 : 0)));
@@ -114,7 +114,7 @@ void testBadPlayer() {
     Session session(raceSettings(), GOOD_NETWORK);
     session.joinAll({"Ann", "Bob", "Cy"});
     session.race(3);
-    std::uint32_t next_piece = 1;  // Ann's READY was the first
+    std::uint32_t next_piece = 1;  // Ann's ENTER was the first
     int odd_inputs = 0;
     for (int i = 0; i < 100000; i++) {
         const Client& ann = session.client(0);
@@ -132,65 +132,166 @@ void testBadPlayer() {
     session.checkAgreement();
 }
 
-// Somebody who gets in as every player does, has another game's bikes, and sends more in the packet that gets him refused.
-void testRefusedPlayer() {
-    std::printf("A player who is refused and goes on talking\n");
-    Session session(raceSettings(), GOOD_NETWORK);
-    session.joinAll({"Ann", "Bob"});
-    const auto transport = session.open(GOOD_NETWORK, 6);
-    std::unique_ptr<Link> link;
-    bool is_out = false;
-    const auto sendHello = [&](std::uint64_t answer) {
-        ByteWriter hello = beginPacket(PacketKind::HELLO);
-        hello.writeU16(PROTOCOL_VERSION);
-        hello.writeU64(5);
-        hello.writeU64(answer);
-        hello.writeU64(0);
-        hello.writeU8(1);
-        transport->send(session.address(), hello.bytes());
-    };
-    const auto update = [&] {
-        transport->update(session.now());
+// Somebody who gets in as every player does, and then writes his messages himself.
+class HostileClient {
+public:
+    HostileClient(Session& session, std::uint32_t seed, std::uint32_t ip = 0) : m_session(session), m_transport(session.open(GOOD_NETWORK, seed)) {
+        if (ip != 0) {
+            session.hostNetwork().setIp(address().port, ip);
+        }
+        for (int i = 0; i < 100 && !m_link; i++) {
+            sendHello(0);
+            session.idle(FRAME_SECONDS);
+            update();
+        }
+    }
+
+    void update() {
+        m_transport->update(m_session.now());
         Address from;
         Bytes packet;
-        while (transport->receive(from, packet)) {
+        while (m_transport->receive(from, packet)) {
             ByteReader reader(packet);
             PacketKind kind;
             if (!readPacketStart(reader, kind)) {
                 continue;
             }
             reader.readU64();
-            if (kind == PacketKind::CHALLENGE && !link) {
-                const std::uint64_t answer = reader.readU64();
-                link = std::make_unique<Link>(*transport, session.address(), answer);
-                sendHello(answer);
+            if (kind == PacketKind::CHALLENGE && !m_link) {
+                const std::uint64_t session = reader.readU64();
+                m_link = std::make_unique<Link>(*m_transport, m_session.address(), session);
+                sendHello(session);
+            } else if (kind == PacketKind::BYE) {
+                m_is_out = true;
+            } else if (kind == PacketKind::DATA && m_link) {
+                std::vector<Bytes> messages;
+                std::span<const std::uint8_t> body;
+                m_link->receive(reader, m_session.now(), messages, body);
             }
-            is_out |= kind == PacketKind::BYE;
         }
-        if (link) {
-            link->flush(session.now());
+        if (m_link) {
+            m_link->flush(m_session.now());
         }
-    };
-    for (int i = 0; i < 100 && !link; i++) {
-        sendHello(0);
-        session.race(FRAME_SECONDS);
-        update();
     }
-    check(link != nullptr, "he gets in");
-    if (!link) {
-        return;
+    void run(double seconds) {
+        for (const double end = m_session.now() + seconds; m_session.now() < end;) {
+            m_session.race(FRAME_SECONDS);
+            update();
+        }
     }
-    for (int i = 0; i < 6; i++) {
+    void enter(std::uint32_t checksum) {
+        ByteWriter message = beginMessage(ClientMessage::ENTER);
+        message.writeU32(checksum);
+        writeWishes(message, std::vector<RiderWish>{{"Mallory", SPORT_BIKE}});
+        m_link->sendReliable(message);
+    }
+    void say(std::uint8_t player, std::string_view text) {
+        ByteWriter message = beginMessage(ClientMessage::SAY);
+        message.writeU8(player);
+        message.writeText(text);
+        m_link->sendReliable(message);
+    }
+    void setReady(std::uint8_t player, std::uint8_t is_ready) {
         ByteWriter message = beginMessage(ClientMessage::READY);
-        message.writeU32(1);  // no game's checksum
-        link->sendReliable(message);
+        message.writeU8(player);
+        message.writeU8(is_ready);
+        m_link->sendReliable(message);
     }
-    for (int i = 0; i < 30; i++) {
-        update();
-        session.race(FRAME_SECONDS);
+    Link& link() { return *m_link; }
+    Address address() const { return m_transport->address(); }
+    bool isOut() const { return m_is_out; }
+
+private:
+    void sendHello(std::uint64_t session) {
+        ByteWriter hello = beginPacket(PacketKind::HELLO);
+        hello.writeU16(PROTOCOL_VERSION);
+        hello.writeU64(5);
+        hello.writeU64(session);
+        hello.writeU64(0);
+        hello.writeU8(1);
+        m_transport->send(m_session.address(), hello.bytes());
     }
-    check(is_out && session.host().players().size() == 2, "who is refused can't say anything more");
+
+    Session& m_session;
+    std::unique_ptr<BadNetwork> m_transport;
+    std::unique_ptr<Link> m_link;
+    bool m_is_out = false;
+};
+
+void testHostileLobby() {
+    std::printf("A player who sends nonsense to the lobby\n");
+    Session session(raceSettings(), GOOD_NETWORK);
+    session.joinAll({"Ann", "Bob"});
+    const Client& ann = session.client(0);
+    HostileClient mallory(session, 5);
+    mallory.say(0, "too early");
+    mallory.setReady(0, 1);
+    mallory.enter(checksumOf(session.host().world().content));
+    mallory.run(1);
+    check(ann.players().size() == 3 && ann.lobby().chat.empty(), "nobody writes before he is in the game");
+
+    mallory.say(1, "as a second player");
+    mallory.say(255, "as somebody else");
+    mallory.setReady(1, 1);
+    mallory.setReady(255, 1);
+    mallory.say(0, "\n\x1B\xFF \xE2\x80\xAE ");
+    mallory.run(0.5);
+    const auto isNobodyReady = [&] { return std::ranges::none_of(ann.players(), &LobbyPlayer::is_ready); };
+    check(ann.lobby().chat.empty() && isNobodyReady(), "nobody speaks or gets ready for others, and nothing unreadable is said");
+
+    mallory.say(0, "a\nAnn: b\x1B[2J\xE2\x80\xAE" + std::string(5000, 'x'));
+    mallory.run(0.5);
+    const auto& chat = ann.lobby().chat;
+    check(chat.size() == 1 && chat[0].name == "Mallory" && chat[0].text.starts_with("aAnn: b[2Jxxx") && chat[0].text.size() == MAX_CHAT_BYTES, "a line is cleaned and cut");
+
+    // Every message that there could be, and none that removes somebody.
+    for (int i = 0; i < 20000; i++) {
+        ByteWriter message;
+        message.writeU8(static_cast<std::uint8_t>(i));
+        message.writeBytes(junk(40));
+        mallory.link().sendReliable(message);
+        if (i % 50 == 0) {
+            mallory.run(FRAME_SECONDS);
+        }
+    }
+    mallory.run(3);
+    check(ann.players().size() == 3 && isPlaying(ann) && isPlaying(session.client(1)), "no message removes anybody");
+
+    const std::uint32_t lines_before = chat.back().number;
+    const std::uint64_t bytes_before = session.host().traffic()[0].bytes;
+    const double start = session.now();
+    for (int i = 0; i < 50000; i++) {
+        mallory.say(0, std::string(200, 'x'));
+        mallory.setReady(0, i % 2 == 0);
+        if (i % 50 == 0) {
+            mallory.run(FRAME_SECONDS);
+        }
+    }
+    const double seconds = session.now() - start;
+    const std::uint32_t lines = chat.back().number - lines_before;
+    const double rate = static_cast<double>(session.host().traffic()[0].bytes - bytes_before) / seconds;
+    check(lines <= HOST_LINES_AT_ONCE + seconds + 1 && chat.size() <= CHAT_LINES_KEPT, std::format("of 50000 lines in {:.0f} s {} get through", seconds, lines));
+    check(rate < 16000, std::format("and the others get {:.1f} kB/s meanwhile", rate / 1000));
     session.checkAgreement();
+
+    // It is refused by its first message, and more follow in the same packet.
+    HostileClient other(session, 6);
+    other.enter(1);
+    for (int i = 0; i < 5; i++) {
+        other.say(0, "still here?");
+    }
+    other.run(0.5);
+    check(other.isOut() && session.host().players().size() == 3, "who is refused can't say anything more");
+
+    // A second connection that waits unseen until the first one is removed.
+    HostileClient spare(session, 7, mallory.address().ip);
+    spare.run(0.5);
+    session.host().removePlayer(ann.players().back().number);
+    spare.run(0.1);
+    mallory.update();
+    spare.enter(checksumOf(session.host().world().content));
+    spare.run(1);
+    check(mallory.isOut() && spare.isOut() && ann.players().size() == 2, "who is removed has no way back that he prepared");
 }
 
 // --- A host that means harm ---
@@ -401,11 +502,10 @@ void testHostileRace() {
             race.step(link, session.now);
             session.run(2);
             if (below(200) == 0) {
-                link.sendReliable([] {
-                    ByteWriter players = beginMessage(HostMessage::PLAYERS);
-                    players.writeBytes(junk(200));
-                    return players;
-                }());
+                constexpr HostMessage LOBBY[] = {HostMessage::PLAYERS, HostMessage::PINGS, HostMessage::CHAT};
+                ByteWriter message = beginMessage(LOBBY[below(3)]);
+                message.writeBytes(junk(200));
+                link.sendReliable(message);
             }
         }
         const ClientStats& stats = session.client->race().stats();
@@ -463,6 +563,47 @@ void testHostileMods() {
     pushy.host.link()->sendReliable(data);
     pushy.run(5);
     check(pushy.client->endReason().key == END_BAD_HOST, "a mod that the player hasn't agreed to");
+}
+
+void testHostileChat() {
+    std::printf("A host that sends nonsense to the lobby\n");
+    const auto line = [](std::uint32_t number, std::string_view name, std::string_view text) {
+        ByteWriter message = beginMessage(HostMessage::CHAT);
+        message.writeU32(number);
+        message.writeU32(oddNumber());
+        message.writeText(name);
+        message.writeText(text);
+        return message;
+    };
+    HostileSession session;
+    session.host.welcome(0);
+    session.run(3);
+    Link& link = *session.host.link();
+    ByteWriter players = beginMessage(HostMessage::PLAYERS);
+    players.writeU8(255);
+    players.writeVar(UINT32_MAX);
+    players.writeU8(1);
+    players.writeU32(7);
+    players.writeU8(9);
+    players.writeText("Eve\x1B\xE2\x80\x8B");
+    players.writeText("no such: bike");
+    players.writeU8(3);
+    players.writeU8(255);
+    link.sendReliable(players);
+    for (std::uint32_t i = 1; i <= 20000; i++) {
+        link.sendReliable(line(i, "\n", "\x1B[2J " + std::string(200, 'y')));
+        if (i % 100 == 0) {
+            session.run(1);
+        }
+    }
+    session.run(300);
+    const LobbyState& lobby = session.client->lobby();
+    check(isPlaying(*session.client) && lobby.players.size() == 1 && lobby.players[0].name == "Eve" && lobby.players[0].bike.empty() && lobby.players[0].ping_ms < 10000,
+          "names, bikes and times are made harmless");
+    check(lobby.chat.size() == CHAT_LINES_KEPT && lobby.chat.back().number == 20000 && lobby.chat.back().name == "?" && lobby.chat.back().text.starts_with("[2J"), "of 20000 lines the last ones are kept");
+    link.sendReliable(line(20000, "Eve", "again"));
+    session.run(5);
+    check(session.client->endReason().key == END_BAD_HOST, "the same line twice ends it");
 }
 
 // The most that the limits let a host store in our memory.
@@ -540,9 +681,10 @@ int main(int count, char** arguments) {
     g_random.seed = 77 + g_seed;
     testStrangers();
     testBadPlayer();
-    testRefusedPlayer();
+    testHostileLobby();
     testHostileRace();
     testHostileMods();
+    testHostileChat();
     testHostileMemory();
     return finishTest("hostile_test");
 }

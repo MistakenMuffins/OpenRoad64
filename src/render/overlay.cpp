@@ -145,6 +145,37 @@ void Overlay::clipTo(float x, float y, float width, float height) {
 
 void Overlay::clipToAll() { m_clip = {}; }
 
+BitmapFont withoutEdges(BitmapFont font) {
+    for (auto& [character, letter] : font.letters) {
+        if (letter.width <= 1 || letter.height <= 1) {
+            continue;
+        }
+        const float across = (letter.right - letter.left) / letter.width / 2;
+        const float down = (letter.bottom - letter.top) / letter.height / 2;
+        letter.left += across;
+        letter.right -= across;
+        letter.top += down;
+        letter.bottom -= down;
+        letter.x += 0.5f;
+        letter.y += 0.5f;
+        letter.width -= 1;
+        letter.height -= 1;
+    }
+    return font;
+}
+
+BitmapFont withLettersOf(BitmapFont font, const BitmapFont& other) {
+    const float shrink = font.line_height / other.line_height;
+    for (const auto& [character, letter] : other.letters) {
+        BitmapFont::Letter smaller = letter;
+        for (float* const length : {&smaller.width, &smaller.height, &smaller.x, &smaller.y, &smaller.advance}) {
+            *length *= shrink;
+        }
+        font.letters.emplace(character, smaller);  // changes nothing if it is there
+    }
+    return font;
+}
+
 float textWidth(const BitmapFont& font, std::string_view text, float scale) {
     float widest = 0;
     float width = 0;

@@ -181,6 +181,8 @@ std::vector<MenuRow> SettingsMenu::gameplayRows() {
         onOffRow("settings.gameplay.background_input", &Settings::background_input,
                  "settings.gameplay.background_input.help"),
         std::move(slots),
+        choiceRow("settings.gameplay.hud", &Settings::hud,
+                  {{0, langText("settings.gameplay.hud.n64")}, {1, langText("settings.gameplay.hud.plain")}}, "settings.gameplay.hud.help"),
         onOffRow("settings.gameplay.skip_intro", &Settings::skip_intro, "settings.gameplay.skip_intro.help"),
         languageRow(),
         {RowKind::UNUSABLE, langText("settings.gameplay.updates"), "", langText("settings.gameplay.updates.help"), {}},

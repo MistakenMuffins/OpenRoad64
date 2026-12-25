@@ -50,6 +50,7 @@ std::unique_ptr<OnlineGame> OnlineGame::host(GameData data, const RaceChoices& c
     settings.content = game->m_data.content;
     settings.mods = game->m_mods;
     settings.make_scripts = makeLuaScripts;
+    settings.own_client = own_transport->address();
     settings.seed = static_cast<std::uint32_t>(SDL_GetPerformanceCounter());
     game->m_host = std::make_unique<HostThread>(std::move(transport), std::move(settings));
     game->connect(std::move(own_transport), *parseAddress("127.0.0.1", port), choices);
@@ -131,14 +132,7 @@ std::string OnlineGame::statusText() const {
         case ClientState::ENDED: return endText();
         case ClientState::PLAYING: break;
     }
-    std::string names;
-    for (const Client::Name& player : m_client->players()) {
-        names += (names.empty() ? "" : ", ") + player.name;
-    }
-    if (m_host) {
-        return langText("online.lobby.host", {{"address", m_address}, {"names", names}});
-    }
-    return langText("online.lobby.waiting", {{"names", names}});
+    return m_host ? langText("online.lobby.host", {{"address", m_address}}) : langText("online.lobby.waiting");
 }
 
 void OnlineGame::setPlayers(const RaceChoices& choices) {
@@ -151,6 +145,12 @@ void OnlineGame::setPlayers(const RaceChoices& choices) {
 }
 
 // --- Only the host ---
+
+void OnlineGame::kick(std::uint32_t player) {
+    if (m_host) {
+        m_host->run([player](Host& host) { host.removePlayer(player); });
+    }
+}
 
 void OnlineGame::showNextRace(const RaceChoices& choices, const OriginalBugs& bugs) {
     const RaceSetup setup = setupOf(choices, bugs);

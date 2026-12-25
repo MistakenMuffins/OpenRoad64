@@ -21,7 +21,8 @@ bool BadNetwork::receive(Address& from, Bytes& packet) {
     }
     while (m_inner->receive(from, packet)) {
         if (!m_is_cut) {
-            from = outside(from);
+            const auto ip = m_ips.find(from.port);
+            from = ip != m_ips.end() ? Address{ip->second, from.port} : outside(from);
             if (m_tamper) {
                 m_tamper(packet);
             }

@@ -18,7 +18,7 @@ struct BadNetworkSettings {
 };
 
 // Wraps a MemoryNetwork's transport and spoils what it sends. Put it on both ends for both
-// directions. Everyone seems to be at another PC: players in the same program are treated differently.
+// directions. Everyone seems to be at a PC of his own: players in the same program are treated differently.
 class BadNetwork : public Transport {
 public:
     BadNetwork(std::unique_ptr<Transport> inner, BadNetworkSettings settings, std::uint32_t seed)
@@ -33,6 +33,8 @@ public:
     void setCut(bool cut) { m_is_cut = cut; }
     // As if this packet had come from there.
     void inject(Address from, Bytes packet) { m_injected.emplace_back(from, std::move(packet)); }
+    // Whoever sends from this port seems to be at that address, so that several can be behind one router.
+    void setIp(std::uint16_t port, std::uint32_t ip) { m_ips[port] = ip; }
     // Changes packets as they arrive.
     void setTamper(std::function<void(Bytes&)> tamper) { m_tamper = std::move(tamper); }
 
@@ -41,7 +43,7 @@ private:
         Address to;
         Bytes packet;
     };
-    static Address outside(Address inside) { return {0x0A000001, inside.port}; }
+    static Address outside(Address inside) { return {0x0A000000u + inside.port, inside.port}; }
     static Address inside(Address outside) { return {0, outside.port}; }
     void hold(Address to, std::span<const std::uint8_t> packet);
 
@@ -50,6 +52,7 @@ private:
     Random m_random;
     std::multimap<double, Held> m_held;  // by the time when each is let go
     std::deque<std::pair<Address, Bytes>> m_injected;
+    std::map<std::uint16_t, std::uint32_t> m_ips;
     std::function<void(Bytes&)> m_tamper;
     double m_now = 0;
     double m_line_free_at = 0;

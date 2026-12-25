@@ -1,10 +1,11 @@
-// What menus are drawn with: boxes and text in layout units, on the launcher's own window or over a race.
+// What menus and the HUD are drawn with, in layout units: on the launcher's own window or over a race.
 #pragma once
 #include <SDL3/SDL.h>
 
 #include <string>
 #include <vector>
 
+#include "mods/draw_list.hpp"
 #include "vector_font.hpp"
 
 class MenuPainter {
@@ -15,13 +16,35 @@ public:
     // Text with a dark outline, so it reads over any background.
     virtual void text(const std::string& text, float x, float y, const TextStyle& style) = 0;
 
+    // Until clipToAll() only what is in there is drawn.
+    virtual void clipTo(const SDL_FRect& rect) = 0;
+    virtual void clipToAll() = 0;
+    virtual void triangles(const DrawnTriangles& triangles) = 0;
+    // What comes from the ROM is only there during a race. Without it there is no picture, and our own letters stand in for
+    // the original's.
+    virtual void picture(const DrawnPicture& /*picture*/) {}
+    virtual void originalText(const DrawnText& drawn);
+
     // --- Made of these ---
+    // What a script drew, for a view that fills `area`.
+    void drawList(const DrawList& list, const SDL_FRect& area);
     void textCentered(const std::string& text, const SDL_FRect& place, const TextStyle& style);
     void textRight(const std::string& text, float right, float y, const TextStyle& style);
     // Goes on in the next line, between words. Returns the height.
     float lines(const std::string& text, float x, float y, float width, float line_height, const TextStyle& style);
     // Behind the selected row.
     void highlight(const SDL_FRect& rect);
+};
+
+TextStyle sharpStyle(const TextLook& look);  // DrawFont::SHARP for a script
+
+// What a script gets to know on the launcher.
+class ScreenKnowledge : public DrawKnowledge {
+public:
+    float textWidth(const std::string& text, const TextLook& look) const override { return ::textWidth(text, sharpStyle(look)); }
+    float fontSize(DrawFont) const override { return 0; }
+    bool hasPictures() const override { return false; }
+    std::optional<Size> pictureSize(const TextId&) const override { return std::nullopt; }
 };
 
 // Cuts a long text into lines, between words.
@@ -35,6 +58,9 @@ public:
     ScreenPainter(SDL_Renderer* renderer, float scale) : m_renderer(renderer), m_scale(scale) {}
     void box(const SDL_FRect& rect, SDL_FColor color) override;
     void text(const std::string& text, float x, float y, const TextStyle& style) override;
+    void clipTo(const SDL_FRect& rect) override;
+    void clipToAll() override { SDL_SetRenderClipRect(m_renderer, nullptr); }
+    void triangles(const DrawnTriangles& triangles) override;
 
 private:
     SDL_Renderer* m_renderer;
@@ -56,6 +82,7 @@ public:
 class WindowPlace : public MenuPlace {
 public:
     WindowPlace(SDL_Window* window, SDL_Renderer* renderer) : m_window(window), m_renderer(renderer) {}
+    void useRenderer(SDL_Renderer* renderer) { m_renderer = renderer; }
     SDL_Window* window() const override { return m_window; }
     float width() const override;
     SDL_FPoint toLayout(float mouse_x, float mouse_y) const override;

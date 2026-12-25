@@ -2,10 +2,12 @@
 // is the same however fast the PC is. Start it only on a desktop that nobody looks at. The pictures show the original's
 // art, so they stay on your own PC.
 //
-//     ride_test ROM FOLDER [RACES|smooth|feel|rides]     FOLDER gets the output and pictures; RACES: how many to start for the memory test;
+//     ride_test ROM FOLDER [RACES|smooth|feel|rides|ui|hud]     FOLDER gets the output and pictures; RACES: how many to start for the memory test;
 //                                             smooth: only whether the pictures move evenly
 //                                             feel: only how the race follows the players' hands
-//                                             rides: all but these two, so that the three can run side by side
+//                                             ui: only what scripts draw and hear
+//                                             hud: only the base game's HUD: beside the original's, in windows of all shapes, in whole races
+//                                             rides: all but these four, so that all can run side by side
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 #define NOMINMAX
@@ -17,6 +19,7 @@
 #include <cmath>
 #include <filesystem>
 #include <format>
+#include <fstream>
 
 #include "../render/render_test_tools.hpp"
 #include "core/lang.hpp"
@@ -26,10 +29,10 @@
 #include "game/race/race.hpp"
 #include "game/race/race_content.hpp"
 #include "game/race/race_step.hpp"
+#include "game/race/rules.hpp"
 #include "game/race/track_path.hpp"
 #include "languages.hpp"
 #include "race_screen/net_race.hpp"
-#include "race_screen/race_hud.hpp"
 #include "race_screen/race_screen.hpp"
 
 namespace fs = std::filesystem;
@@ -39,7 +42,7 @@ namespace {
 struct Size {
     int width, height;
 };
-constexpr Size PICTURE_SIZES[] = {{1280, 720}, {1024, 768}, {1920, 1080}, {3840, 2160}};
+constexpr Size PICTURE_SIZES[] = {{1280, 720}, {1024, 768}, {1920, 1080}, {2560, 1080}, {3840, 2160}};
 constexpr SDL_JoystickID PAD_1 = 501, PAD_2 = 502;  // never plugged in: only their events are made up
 
 TextId idOf(const char* text) { return *TextId::parse(text); }
@@ -62,23 +65,56 @@ RaceChoices choose(const char* track, int players = 1, GameMode mode = GameMode:
 }
 
 // Texts that are drawn, for looking whether they fit.
-struct DrawnText {
+struct ShownText {
     std::string text;
     SDL_FRect place;
 };
-std::vector<DrawnText> s_drawn;
+std::vector<ShownText> s_drawn;
 void onDrawnText(std::string_view text, const SDL_FRect& place) { s_drawn.push_back({std::string(text), place}); }
+
+// A race in which a test can change what has come out of a step, for showing a certain state, and what the players do.
+class StagedRace : public LocalRace {
+public:
+    using LocalRace::LocalRace;
+    void step(std::span<const RiderInput> inputs, std::vector<RideEvent>& events) override {
+        LocalRace::step(changed(inputs), events);
+        set();
+    }
+    void redo(std::span<const RiderInput> inputs, std::vector<RideEvent>& events) override {
+        LocalRace::redo(changed(inputs), events);
+        set();
+    }
+    std::function<void(World&)> stage;
+    std::function<RiderInput(const Rider&, std::size_t player)> hands;  // instead of the real input
+
+private:
+    std::vector<RiderInput> changed(std::span<const RiderInput> inputs) const {
+        std::vector<RiderInput> result(inputs.begin(), inputs.end());
+        for (std::size_t i = 0; hands && i < result.size() && i < ownRiders().size(); i++) {
+            if (const Rider* const rider = world().riders.find(ownRiders()[i])) {
+                result[i] = hands(*rider, i);
+            }
+        }
+        return result;
+    }
+    void set() {
+        if (stage) {
+            stage(const_cast<World&>(world()));
+        }
+    }
+};
 
 // A race with the players' hands.
 class Hands {
 public:
-    Hands(Drawing& drawing, const RaceChoices& choices, const std::string& folder, int pictures_per_second = 60)
+    Hands(Drawing& drawing, const RaceChoices& choices, const std::string& folder, int pictures_per_second = 60, const fs::path& mods_folder = {})
         : settings(startSettings()),
           m_drawing(drawing),
           m_folder(folder),
           m_picture_ns(SDL_NS_PER_SECOND / static_cast<Uint64>(pictures_per_second)),
           race(drawing.assets, choices, settings.bugs, 1),
-          screen(drawing, race, settings, folder + "/settings.txt", choices, nullptr) {
+          ui(settings, mods_folder),
+          screen(drawing, race, ui, settings, folder + "/settings.txt", choices, nullptr) {
         expect(screen.hasWindows() && static_cast<int>(race.ownRiders().size()) == choices.player_count, ("a race opens for " + choices.track.text()).c_str());
         go(0);
     }
@@ -222,7 +258,7 @@ public:
 
 private:
     static void checkTexts(const std::string& name, float width) {
-        for (const DrawnText& drawn : s_drawn) {
+        for (const ShownText& drawn : s_drawn) {
             const SDL_FRect& place = drawn.place;
             const bool fits = place.x >= 0 && place.y >= 0 && place.x + place.w <= width && place.y + place.h <= 1080;
             if (!fits || drawn.text.ends_with("...")) {
@@ -242,7 +278,8 @@ private:
     Uint64 m_picture_ns;
 
 public:
-    LocalRace race;
+    StagedRace race;
+    GameUi ui;
     RaceScreen screen;
 };
 
@@ -359,6 +396,420 @@ private:
     }
 };
 
+// Keeps what happened in each step, as it was in the end: a step that is done again counts once.
+class ToldRace : public LocalRace {
+public:
+    using LocalRace::LocalRace;
+    void step(std::span<const RiderInput> inputs, std::vector<RideEvent>& events) override {
+        LocalRace::step(inputs, events);
+        steps.push_back(events.size());
+    }
+    void redo(std::span<const RiderInput> inputs, std::vector<RideEvent>& events) override {
+        LocalRace::redo(inputs, events);
+        steps.back() = events.size();
+        redone++;
+    }
+    std::vector<std::size_t> steps;
+    int redone = 0;
+};
+
+// A folder whose mods/ has the base mod, and one that is only for a test.
+fs::path modsWith(const std::string& folder, const std::string& id, const std::string& ui) {
+    const fs::path place = fs::path(folder) / id;
+    fs::create_directories(place / "mods" / id);
+    fs::copy(fs::path(PORT_FOLDER) / "mods/base", place / "mods/base", fs::copy_options::recursive | fs::copy_options::overwrite_existing);
+    std::ofstream(place / "mods" / id / "mod.json") << std::format(R"({{ "id": "{0}", "version": 1, "name": "{0}", "kind": "visual" }})", id);
+    std::ofstream(place / "mods" / id / "ui.lua") << ui;
+    return place;
+}
+
+// The menus of a race with a mod's row, its own menu, and with scripts that fail.
+void testScriptMenus(Drawing& drawing, const std::string& folder) {
+    const auto findCaption = [](RaceMenu& menu, const std::string& label) { return findRow(menu.rows(), label); };
+    {
+        const fs::path mods = modsWith(folder, "rows", R"(
+            local failed = 0
+            hud.add("rows:cheat", function() if not pcall(game.leave) and not pcall(camera.zoom, 1) then draw.text("no", 5, 5) end end)
+            menu.addRow("base:pause", function()
+                return { kind = Row.ACTION, label = "Mine", on_use = function() menu.open("rows:menu") end }
+            end, { after = "race.pause.camera" })
+            menu.add("rows:menu", { title = "Mine", rows = function()
+                local rows = { { kind = Row.ACTION, label = "Closer", on_use = function() camera.zoom(-1) end },
+                               { kind = Row.ACTION, label = "Again", on_use = game.restart }, { kind = Row.ACTION, label = "On", on_use = game.resume },
+                               { kind = Row.ACTION, label = "Fails", on_use = function() error("oh") end },
+                               { kind = Row.SLIDER, label = "Slide", value = failed, min = 0, max = 10, on_change = function(n) failed = n end } }
+                for i = 1, 30 do rows[#rows + 1] = { kind = Row.ACTION, label = "Row " .. i } end
+                return rows
+            end })
+        )");
+        Hands ride(drawing, choose("base:track_milk_run"), folder, 60, mods);
+        ride.waitForStart();
+        ride.go(0.5);
+        expect(!ride.screen.isDone(), "a piece of the HUD can't leave the race");
+        ride.tap(SDL_SCANCODE_ESCAPE);
+        RaceMenu* menu = ride.screen.menu();
+        const int own = findCaption(*menu, "Mine");
+        expect(own > 0 && menu->rows()[static_cast<std::size_t>(own) - 1].label == langText("race.pause.camera"), "a mod's row is where it wants");
+        ride.picture("menu_pause");
+        ride.click(menu->rowRect(own));
+        ride.picture("menu_mod");
+        const Vec3d eye = ride.eye();
+        const std::uint32_t step = ride.world().step;
+        ride.click(menu->rowRect(findCaption(*menu, "Closer")));
+        ride.go(1);
+        const Vec3d closer = ride.eye();
+        expect(std::hypot(eye.x - closer.x, eye.y - closer.y, eye.z - closer.z) > 0.2 && ride.world().step == step, "its menu moves the camera, not the race");
+        ride.click(menu->rowRect(findCaption(*menu, "Fails")));
+        expect(ride.screen.menu() == menu, "one of its rows fails, and the menu is still there");
+        ride.picture("menu_mod_failed");
+        ride.tap(SDL_SCANCODE_ESCAPE);
+        expect(findCaption(*menu, langText("race.pause.go_on")) == 0, "Escape goes back to the menu below");
+        ride.click(menu->rowRect(findCaption(*menu, "Mine")));
+        ride.click(menu->rowRect(findCaption(*menu, "On")));
+        ride.go(0.5);
+        expect(ride.screen.menu() == nullptr && ride.world().step > step, "game.resume() closes all of them");
+        ride.tap(SDL_SCANCODE_ESCAPE);
+        expect(findCaption(*ride.screen.menu(), langText("race.pause.go_on")) == 0, "and the next time it begins with the first");
+        ride.click(ride.screen.menu()->rowRect(own));
+        ride.click(ride.screen.menu()->rowRect(findCaption(*ride.screen.menu(), "Again")));
+        expect(ride.screen.menu() == nullptr && ride.world().race.phase == RacePhase::COUNTDOWN, "game.restart() begins anew");
+    }
+    {
+        // The example that the guide tells people to copy.
+        const fs::path mods = modsWith(folder, "example_gap", "");
+        fs::copy(fs::path(PORT_FOLDER) / "mods/example_gap", mods / "mods/example_gap", fs::copy_options::recursive | fs::copy_options::overwrite_existing);
+        Hands ride(drawing, choose("base:track_milk_run", 2), folder, 60, mods);
+        ride.waitForStart();
+        const auto gapsShown = [&](const char* name) {
+            ride.picture(name);
+            return std::ranges::count_if(s_drawn, [](const auto& drawn) { return drawn.text.ends_with(" m") && drawn.text.find("  ") != std::string::npos; });
+        };
+        expect(gapsShown("example_gap") == 2, "the example shows both players how far the other is");
+        ride.tap(SDL_SCANCODE_ESCAPE);
+        RaceMenu* const menu = ride.screen.menu();
+        const int own = findCaption(*menu, "Nearest rider");
+        expect(own > 0, "its row is in the menu, in words of its own language file");
+        ride.click(menu->rowRect(own));
+        expect(menu->rows().size() == 4 && menu->rows()[1].kind == RowKind::SLIDER, "and opens its menu");
+        ride.picture("example_gap_menu");
+        ride.click(menu->rowRect(0));
+        ride.tap(SDL_SCANCODE_ESCAPE);
+        ride.tap(SDL_SCANCODE_ESCAPE);
+        expect(ride.screen.menu() == nullptr && gapsShown("example_gap_off") == 0, "where it is turned off");
+    }
+    // One mod's menu fails while it is shown; the other time the base game's own file is broken.
+    const fs::path failing = modsWith(folder, "failing", "menu.replace('base:pause', { title = 'x', rows = function() return nothing.here end })");
+    const fs::path broken = modsWith(folder, "broken", "");
+    std::ofstream(broken / "mods/base/menus/pause.lua") << "this is no Lua";
+    for (const fs::path& mods : {failing, broken}) {
+        Hands ride(drawing, choose("base:track_milk_run"), folder, 60, mods);
+        ride.go(1);
+        ride.tap(SDL_SCANCODE_ESCAPE);
+        expect(ride.screen.menu() != nullptr && ride.screen.menu()->rows().size() == 2, "a broken menu still has two rows");
+        ride.picture("menu_" + mods.filename().string());
+        const std::uint32_t step = ride.world().step;
+        ride.clickRow("race.pause.go_on");
+        ride.go(0.5);
+        expect(ride.screen.menu() == nullptr && ride.world().step > step, "one goes on");
+        ride.tap(SDL_SCANCODE_ESCAPE);
+        ride.clickRow("race.pause.leave");
+        expect(ride.screen.isDone(), "the other leaves");
+    }
+}
+
+// A race that is over whenever the test wants.
+class EndedRace : public LocalRace {
+public:
+    using LocalRace::LocalRace;
+    const World& world() const override {
+        if (!is_over) {
+            return LocalRace::world();
+        }
+        m_shown = LocalRace::world();
+        m_shown.race.phase = RacePhase::OVER;
+        return m_shown;
+    }
+    bool is_over = false;
+
+private:
+    mutable World m_shown;
+};
+
+// Each player has them in his own window, and any of these can leave.
+void testResultWindows(Drawing& drawing, const std::string& folder) {
+    RaceChoices choices = choose("base:track_milk_run", 2);
+    choices.has_own_windows = true;
+    Settings settings = Hands::startSettings();
+    EndedRace race(drawing.assets, choices, settings.bugs);
+    GameUi ui(settings);
+    RaceScreen screen(drawing, race, ui, settings, folder + "/settings.txt", choices, nullptr);
+    const auto at = [](double seconds) { return SDL_NS_PER_SECOND + static_cast<Uint64>(seconds * 1e9); };
+    screen.moveOn(at(0));
+    screen.moveOn(at(0.1));
+    race.is_over = true;
+    for (int i = 0; i < 30; i++) {
+        screen.moveOn(at(0.2 + i * 0.1));
+        screen.frame(0);
+        screen.frame(1);
+    }
+    const Size size = PICTURE_SIZES[0];
+    const ImageId image = drawing.renderer->addImage(size.width, size.height);
+    Frame frame = screen.frame(1, size.width, size.height);
+    frame.window = {};
+    frame.image = image;
+    expect(drawing.renderer->draw({&frame, 1}) == DrawResult::DRAWN, "the second window shows the results");
+    savePicture(drawing.renderer->readImage(image), folder + "/results_window_2.ppm");
+    drawing.renderer->remove(image);
+    SDL_Event click = {};
+    click.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+    click.button.windowID = SDL_GetWindowID(screen.windows()[1]->window());
+    click.button.button = SDL_BUTTON_LEFT;
+    click.button.x = click.button.y = 100;
+    expect(!screen.isDone(), "they stay");
+    screen.handleEvent(click);
+    expect(screen.isDone(), "a click in it leaves the race");
+}
+
+// All that a script can draw, in one part of the window and in several. To look at.
+void testScriptPictures(Drawing& drawing, const std::string& folder) {
+    const fs::path mods = modsWith(folder, "painter", R"(
+        hud.add("painter:all", function(view)
+            local x, y = view.width / 2 - 60, 60
+            for i, font in ipairs({ Font.ORIGINAL_SMALL, Font.ORIGINAL_MEDIUM, Font.ORIGINAL_LARGE, Font.SHARP }) do
+                local text = i == 2 and "0123" or "Road 64_"
+                local look = { font = font, size = i == 4 and 11 or draw.fontSize(font), shadow = true, color = color(1, 0.6, 0.2) }
+                draw.box(x, y, draw.textWidth(text, look), look.size, color(0, 0, 1, 0.5))
+                draw.text(text, x, y, look)
+                y = y + look.size + 4
+            end
+            draw.text("right", view.width, 40, { align = Align.RIGHT, size = 10 })
+            draw.text("middle", view.width / 2, 40, { align = Align.CENTER, size = 22, font = Font.ORIGINAL_SMALL, shadow = true })
+            draw.picture("base:sprite_turn_left", 10, 60)
+            draw.picture("base:sprite_turn_left", 60, 60, { mirror = true, turn = 45, color = color(1, 1, 1, 0.5) })
+            draw.picture("base:sprite_turn_left", 10, 110, { right = 0.5, width = 48, height = 48 })
+            draw.clip(70, 120, 30, 30, function() draw.box(0, 0, 500, 500, Color.RED) end)
+            draw.triangles({ { 10, 170 }, { 50, 170, color = Color.RED }, { 10, 200, color = Color.CREAM } }, { color = Color.BLACK })
+            draw.triangles({ { 60, 170, u = 0, v = 0 }, { 100, 170, u = 1, v = 0 }, { 60, 200, u = 0, v = 1 } }, { picture = "base:sprite_turn_left" })
+            draw.box(-500, 215, 5000, 2, Color.WHITE)
+            draw.text(view.column .. " " .. view.row, view.width / 2, 222, { size = 8 })
+        end)
+        hud.add("painter:whole", function(view) draw.box(view.width / 2 - 20, 1, 40, 4, Color.RED) end, { whole_window = true })
+    )");
+    for (const int players : {1, 2, 4}) {
+        Hands ride(drawing, choose("base:track_milk_run", players), folder, 60, mods);
+        ride.go(6);
+        ride.picture(std::format("script_{}", players));
+    }
+}
+
+// How long the CPU works for a picture's HUD, letters and all.
+void testHudCost(Drawing& drawing, const std::string& folder) {
+    for (const auto& [players, style] : {std::pair(1, HudStyle::N64), {2, HudStyle::N64}, {4, HudStyle::N64}, {1, HudStyle::PLAIN}, {4, HudStyle::PLAIN}}) {
+        Hands ride(drawing, choose("base:track_milk_run", players), folder);
+        ride.settings.hud = static_cast<int>(style);
+        ride.go(6);
+        constexpr int PICTURES = 1000;
+        const Uint64 before = SDL_GetTicksNS();
+        for (int i = 0; i < PICTURES; i++) {
+            ride.screen.frame(0);
+        }
+        std::printf("      a picture's HUD takes %.3f ms with %d players, %s\n", static_cast<double>(SDL_GetTicksNS() - before) / 1e6 / PICTURES, players, scriptText(style).c_str());
+    }
+}
+
+// --- The base game's HUD ---
+
+// What the original's HUD had to show in a picture of it, for each player.
+struct HudState {
+    float rpm, max_rpm, mph, bike, rider;  // the last two from 0 to 1
+    std::uint32_t place;
+    int lap;
+    float gap;
+    const char* nearest;
+    float to_finish = 0;
+};
+struct HudScene {
+    const char* name;
+    const char* track;
+    GameMode mode;
+    std::vector<HudState> players;
+};
+
+void setState(World& world, RiderId id, const HudState& state) {
+    Rider& rider = *world.riders.find(id);
+    Bike& bike = rider.machine;
+    bike.avg_rpm = state.rpm / state.max_rpm * bike.params.max_rpm;
+    bike.speedometer = (state.mph + 0.01f) / 2.237f;
+    bike.health = state.bike * bike.max_health;
+    rider.body.health = state.rider * rider.body.max_health;
+    rider.place = state.place;
+    rider.info.lap = state.lap - 1;
+    for (const auto [other_id, other] : world.riders) {
+        if (other_id != id && state.nearest == other.name) {
+            rider.info.nearest = other_id;
+        }
+    }
+    rider.info.nearest_gap = state.gap;
+    if (state.to_finish > 0) {
+        const auto found = std::ranges::find(world.race.order, id, &TrackPos::rider);
+        if (found != world.race.order.end()) {
+            found->dist = finishDist(*world.content.tracks.find(world.track)->path, world.rules.mode) - state.to_finish;
+        }
+    }
+}
+
+// The same values as in pictures of the original, 4:3, to look at side by side.
+void testHudStates(Drawing& drawing, const std::string& folder) {
+    const HudScene SCENES[] = {
+        {"lap1", "base:track_double_eight", GameMode::THREE_LAPS, {{7520.6f, 8250, 114.09f, 1, 1, 7, 1, -4.237f, "Dave"}}},
+        {"finish1", "base:track_milk_run", GameMode::THRASH, {{8229.9f, 8250, 125.92f, 41 / 60.0f, 1, 6, 1, 6.177f, "Cass", 61.5f}}},
+        {"lap2", "base:track_double_eight", GameMode::THREE_LAPS,
+         {{7500.5f, 8250, 114.9f, 1, 0.728f, 6, 1, 1.027f, "Player 2"}, {7602.5f, 8250, 116.54f, 1, 1, 5, 1, -1.027f, "Player 1"}}},
+        {"lap4", "base:track_double_eight", GameMode::THREE_LAPS,
+         {{7514.1f, 8250, 114.64f, 1, 1, 7, 1, 0.3f, ""}, {7707.7f, 8250, 117.93f, 1, 1, 5, 1, 0.3f, ""}, {8262.9f, 9150, 123.3f, 1, 0.69f, 3, 1, 0.5f, ""}, {8356.8f, 9150, 125.1f, 1, 0.69f, 2, 1, -0.5f, ""}}},
+    };
+    for (const HudScene& scene : SCENES) {
+        Hands ride(drawing, choose(scene.track, static_cast<int>(scene.players.size()), scene.mode), folder);
+        const std::vector<RiderId> own(ride.race.ownRiders().begin(), ride.race.ownRiders().end());
+        ride.race.stage = [&](World& world) {
+            int other = 0;
+            for (auto [id, rider] : world.riders) {
+                const auto player = std::ranges::find(own, id) - own.begin();
+                rider.name = player < std::ssize(own) ? std::format("Player {}", player + 1) : other++ == 0 ? scene.players[0].nearest : std::format("Other {}", other);
+            }
+            for (std::size_t i = 0; i < own.size(); i++) {
+                setState(world, own[i], scene.players[i]);
+            }
+        };
+        ride.race.hands = [&](const Rider& rider, std::size_t) { return roadInput(ride.world(), rider, 0); };
+        ride.waitForStart();
+        ride.go(8);
+        savePicture(ride.look(1280, 960), std::format("{}/hud_{}.ppm", folder, scene.name));
+    }
+}
+
+// All splits in windows of all shapes, in both styles, changed in the middle of the race.
+void testHudShapes(Drawing& drawing, const std::string& folder) {
+    constexpr Size SHAPES[] = {{1024, 768}, {1280, 720}, {2560, 1080}, {3840, 1080}};
+    for (const int players : {1, 2, 3, 4}) {
+        Hands ride(drawing, choose("base:track_bayside", players), folder);
+        ride.settings.aspect_ratio = 1;
+        drawing.renderer->setSettings(renderSettings(ride.settings));
+        ride.race.hands = [&](const Rider& rider, std::size_t player) { return roadInput(ride.world(), rider, static_cast<float>(player) * 3); };
+        ride.waitForStart();
+        ride.go(10);
+        for (const HudStyle style : {HudStyle::N64, HudStyle::PLAIN}) {
+            ride.settings.hud = static_cast<int>(style);
+            ride.go(0);
+            for (const Size& size : SHAPES) {
+                savePicture(ride.look(size.width, size.height), std::format("{}/shape_{}_{}_{}x{}.ppm", folder, style == HudStyle::N64 ? "n64" : "plain", players, size.width, size.height));
+            }
+        }
+        ride.settings.aspect_ratio = 0;
+        drawing.renderer->setSettings(renderSettings(ride.settings));
+    }
+}
+
+// Whole races, now and then without anybody steering: falls, water, junctions, laps, the finish. The scripts must not fail once.
+// Keeps the first picture of each message, warning and sign.
+void testHudRaces(Drawing& drawing, const std::string& folder) {
+    struct Race {
+        const char* track;
+        int players;
+        GameMode mode;
+    };
+    constexpr Race RACES[] = {
+        {"base:track_milk_run", 1, GameMode::THRASH}, {"base:track_bayside", 2, GameMode::THRASH}, {"base:track_that_dam_race", 1, GameMode::THRASH},
+        {"base:track_pit_of_despair", 1, GameMode::THREE_LAPS}, {"base:track_figure_eight", 4, GameMode::THREE_LAPS}};
+    std::map<std::string, int> seen;
+    for (const Race& race : RACES) {
+        Hands ride(drawing, choose(race.track, race.players, race.mode), folder, 30);
+        ride.race.hands = [&](const Rider& rider, std::size_t player) {
+            RiderInput input = roadInput(ride.world(), rider, static_cast<float>(player) * 3);
+            if ((ride.world().step / 25 + player * 7) % 45 >= 40) {
+                input.steer = player % 2 == 0 ? 70 : -70;
+            }
+            return input;
+        };
+        const Uint64 start = SDL_GetTicks();
+        int pictures = 0;
+        for (; pictures < 30 * 60 * 8 && !ride.screen.showsResults(); pictures++) {
+            ride.go(0);
+            for (std::size_t i = 0; i < ride.race.ownRiders().size(); i++) {
+                UiView view;
+                view.players = race.players;
+                view.pixel = race.players > 1 ? 2.0f : 1.0f;
+                view.row = race.players > 2 ? static_cast<int>(i) / 2 : static_cast<int>(i);
+                view.column = race.players > 2 ? static_cast<int>(i) % 2 : 0;
+                view.seconds = ride.world().race.clock;
+                view.rider = ride.race.ownRiders()[i];
+                for (const auto& drawn : ride.ui.scripts().drawHud(view, false)) {
+                    std::string what;
+                    if (const auto* const text = std::get_if<DrawnText>(&drawn)) {
+                        what = text->text;
+                    } else if (const auto* const picture = std::get_if<DrawnPicture>(&drawn)) {
+                        what = picture->picture.text();
+                    }
+                    std::erase_if(what, [](char letter) { return letter >= '0' && letter <= '9'; });
+                    bool is_name = false;
+                    for (const auto [other_id, other] : ride.world().riders) {
+                        is_name = is_name || what == other.name;
+                    }
+                    if (what.size() > 3 && !is_name && seen[what]++ == 3) {
+                        std::string file = what;
+                        std::ranges::replace_if(file, [](char letter) { return !SDL_isalnum(letter); }, '_');
+                        savePicture(ride.look(1280, 720), std::format("{}/seen_{}.ppm", folder, file));
+                    }
+                }
+            }
+        }
+        std::printf("      %s with %d: %.0f s of race in %.0f s, %s\n", race.track, race.players, pictures / 30.0, static_cast<double>(SDL_GetTicks() - start) / 1000,
+                    ride.screen.showsResults() ? "to the results" : "not over yet");
+        for (const RiderId id : ride.race.ownRiders()) {
+            const RacerInfo& info = ride.world().riders.find(id)->info;
+            std::printf("        lap %d, finished %d, wrecked %d\n", info.lap + 1, info.finished, info.wrecked);
+        }
+    }
+    for (const auto& [what, count] : seen) {
+        std::printf("      seen in %d pictures: %s\n", count, what.c_str());
+    }
+}
+
+// Scripts hear of everything once, though steps are done again when the player does something else.
+void testEventsOnce(Drawing& drawing, const std::string& folder) {
+    const fs::path mods = modsWith(folder, "counter", "local count = 0\n"
+                                                      "events.onRide(function(event) assert(event.kind and event.rider.name()) count = count + 1 end)\n"
+                                                      "hud.add('counter:count', function() draw.text(count, 0, 0) end, { order = -1 })\n");
+    const RaceChoices choices = choose("base:track_milk_run");
+    Settings settings = Hands::startSettings();
+    ToldRace race(drawing.assets, choices, settings.bugs, 1);
+    GameUi ui(settings, mods);
+    RaceScreen screen(drawing, race, ui, settings, folder + "/settings.txt", choices, nullptr);
+    const auto at = [](double seconds) { return SDL_NS_PER_SECOND + static_cast<Uint64>(seconds * 1e9); };
+    screen.handleEvent(keyEvent(SDL_SCANCODE_W, true, at(0)));
+    for (int picture = 0; picture < 60 * 30; picture++) {
+        const double seconds = picture / 60.0;
+        reportAlive();
+        if (picture % 7 == 0) {  // left and right all the time, into whatever is there
+            const bool is_left = picture % 14 == 0;
+            screen.handleEvent(keyEvent(SDL_SCANCODE_A, is_left, at(seconds) - 1'000'000));
+            screen.handleEvent(keyEvent(SDL_SCANCODE_D, !is_left, at(seconds) - 1'000'000));
+        }
+        screen.moveOn(at(seconds));
+    }
+    // Not the first step, which puts everybody on the grid, nor the last one, whose time isn't over.
+    std::size_t wanted = 0;
+    for (std::size_t i = 1; i + 1 < race.steps.size(); i++) {
+        wanted += race.steps[i];
+    }
+    UiView view;
+    view.rider = race.ownRiders()[0];
+    const DrawList drawn = ui.scripts().drawHud(view, false);
+    const std::string told = drawn.empty() ? "nothing" : std::get<DrawnText>(drawn[0]).text;
+    std::printf("      %zu events, %d of %zu steps done again, a script was told of %s\n", wanted, race.redone, race.steps.size(), told.c_str());
+    expect(race.redone > 100 && wanted > 100 && told == std::to_string(wanted), "a script hears of everything once");
+}
+
 // The same keys at the same moments, seen at different picture rates.
 void testPictureRates(Drawing& drawing, const std::string& folder) {
     struct Press {
@@ -373,7 +824,8 @@ void testPictureRates(Drawing& drawing, const std::string& folder) {
         const RaceChoices choices = choose("base:track_milk_run");
         Settings settings = Hands::startSettings();
         WatchedRace race(drawing.assets, choices, settings.bugs, 1);
-        RaceScreen screen(drawing, race, settings, folder + "/settings.txt", choices, nullptr);
+        GameUi ui(settings);
+        RaceScreen screen(drawing, race, ui, settings, folder + "/settings.txt", choices, nullptr);
         constexpr Uint64 START = SDL_NS_PER_SECOND;
         std::size_t next = 0;
         for (int picture = 0; race.world().step <= WatchedRace::WATCHED_STEP;  /* until that one is over */ picture++) {
@@ -447,8 +899,9 @@ void testRedoneSteps(Drawing& drawing, const std::string& folder) {
             Settings settings = Hands::startSettings();
             RecordedRace<LocalRace> redone(drawing.assets, choices, settings.bugs, 1);
             RecordedRace<OnceRace> once(drawing.assets, choices, settings.bugs, 1);
-            RaceScreen redone_screen(drawing, redone, settings, folder + "/settings.txt", choices, nullptr);
-            RaceScreen once_screen(drawing, once, settings, folder + "/settings.txt", choices, nullptr);
+            GameUi redone_ui(settings), once_ui(settings);
+            RaceScreen redone_screen(drawing, redone, redone_ui, settings, folder + "/settings.txt", choices, nullptr);
+            RaceScreen once_screen(drawing, once, once_ui, settings, folder + "/settings.txt", choices, nullptr);
             constexpr SDL_Scancode KEYS[] = {SDL_SCANCODE_A, SDL_SCANCODE_D, SDL_SCANCODE_SPACE, SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RSHIFT};
             bool is_down[std::size(KEYS)] = {};
             Random random;
@@ -557,7 +1010,8 @@ void testSmoothPictures(Drawing& drawing, const std::string& folder) {
         choices.physics = physics;
         Settings settings = Hands::startSettings();
         RidingRace race(drawing.assets, choices, settings.bugs, 1);
-        RaceScreen screen(drawing, race, settings, folder + "/settings.txt", choices, nullptr);
+        GameUi ui(settings);
+        RaceScreen screen(drawing, race, ui, settings, folder + "/settings.txt", choices, nullptr);
         std::array<std::array<Smoothness, WATCHED>, PARTS> seen;
         int listed[PARTS] = {};
         const RiderId player = race.ownRiders()[0];
@@ -649,7 +1103,8 @@ Smoothness rideByMouse(Drawing& drawing, const std::string& folder, double& lean
     };
     {
         Race race(drawing.assets, choices, settings.bugs, 1);
-        RaceScreen screen(drawing, race, settings, folder + "/settings.txt", choices, nullptr);
+        GameUi ui(settings);
+        RaceScreen screen(drawing, race, ui, settings, folder + "/settings.txt", choices, nullptr);
         screen.handleEvent(keyEvent(SDL_SCANCODE_W, true, at(0)));
         Uint64 most = 0;
         for (int picture = 0; picture < 60 * 14; picture++) {
@@ -675,7 +1130,8 @@ Smoothness rideByMouse(Drawing& drawing, const std::string& folder, double& lean
         const double push = 8 + i * 0.04 / TRIES;
         for (int pushes = 0; pushes < 2; pushes++) {
             Race race(drawing.assets, choices, settings.bugs, 1);
-            RaceScreen screen(drawing, race, settings, folder + "/settings.txt", choices, nullptr);
+            GameUi ui(settings);
+            RaceScreen screen(drawing, race, ui, settings, folder + "/settings.txt", choices, nullptr);
             screen.handleEvent(keyEvent(SDL_SCANCODE_W, true, at(0)));
             if (pushes == 1) {
                 steer(screen, 1, at(push));
@@ -752,7 +1208,8 @@ void testDelay(Drawing& drawing, const std::string& folder) {
             const auto ride = [&](bool presses, std::vector<float>& turns) {
                 Settings settings = Hands::startSettings();
                 LocalRace race(drawing.assets, choices, settings.bugs, 1);
-                RaceScreen screen(drawing, race, settings, folder + "/settings.txt", choices, nullptr);
+                GameUi ui(settings);
+                RaceScreen screen(drawing, race, ui, settings, folder + "/settings.txt", choices, nullptr);
                 const auto at = [](double seconds) { return SDL_NS_PER_SECOND + static_cast<Uint64>(seconds * 1e9); };
                 screen.handleEvent(keyEvent(SDL_SCANCODE_W, true, at(0)));
                 if (presses) {
@@ -896,25 +1353,31 @@ void testFinish(Drawing& drawing, const std::string& folder) {
 class OnlineRide : public NetRace {
 public:
     using NetRace::NetRace;
-    void step(std::span<const RiderInput>, std::vector<RideEvent>& events) override {
+    void step(std::span<const RiderInput> inputs, std::vector<RideEvent>& events) override {
+        wanted = inputs[0];
         const Rider* const rider = world().riders.find(ownRiders()[0]);
         const RiderInput input = rider != nullptr ? roadInput(world(), *rider, static_cast<float>(ownRiders()[0].index) * 3) : RiderInput{};
         NetRace::step({&input, 1}, events);
         steps++;
     }
     int steps = 0;
+    RiderInput wanted;  // what the player's own hands did
 };
 
 // A host and somebody who has joined, each with his window, until both see the results. In real time.
 void testOnline(Drawing& drawing, const std::string& folder) {
-    constexpr int PORT = 18765;
     const RaceChoices choices[] = {choose("base:track_pit_of_despair", 1, GameMode::ONE_LAP), choose("base:track_milk_run")};
     Settings settings = Hands::startSettings();
     const auto data = [&] { return GameData{drawing.assets.world, raceContent(drawing.assets), fs::path(folder) / "no_mods_here"}; };
     std::string problem;
     std::unique_ptr<OnlineGame> games[2];
-    games[0] = OnlineGame::host(data(), choices[0], settings.bugs, {PORT, false}, problem);
-    games[1] = OnlineGame::join(data(), choices[1], "127.0.0.1:" + std::to_string(PORT), problem);
+    // Another of these tests may run on this PC.
+    int port = 18765;
+    for (; !games[0] && port < 18775; port++) {
+        problem.clear();
+        games[0] = OnlineGame::host(data(), choices[0], settings.bugs, {port, false}, problem);
+    }
+    games[1] = OnlineGame::join(data(), choices[1], "127.0.0.1:" + std::to_string(port - 1), problem);
     expect(games[0] && games[1], ("a game is hosted and joined on this PC " + problem).c_str());
     const auto waitFor = [&](const auto& is_done) {
         for (int i = 0; i < 2000 && !is_done(); i++) {
@@ -931,10 +1394,12 @@ void testOnline(Drawing& drawing, const std::string& folder) {
     expect(waitFor([&] { return games[0]->wantsRace() && games[1]->wantsRace(); }), "the race begins for both");
 
     std::optional<OnlineRide> rides[2];
+    std::optional<GameUi> uis[2];
     std::unique_ptr<RaceScreen> screens[2];
     for (int i = 0; i < 2; i++) {
         rides[i].emplace(*games[i]);
-        screens[i] = std::make_unique<RaceScreen>(drawing, *rides[i], settings, folder + "/settings.txt", choices[i], nullptr);
+        uis[i].emplace(settings).setOnlineGame([&games, i] { return games[i].get(); });
+        screens[i] = std::make_unique<RaceScreen>(drawing, *rides[i], uis[i].value(), settings, folder + "/settings.txt", choices[i], nullptr);
     }
     const auto draw = [&] {
         reportAlive();
@@ -957,7 +1422,67 @@ void testOnline(Drawing& drawing, const std::string& folder) {
         }
     };
     go(8);
+    expect(games[1]->say("See you at the finish") && games[0]->lobby().is_race_on, "somebody writes during the race");
+    go(1);
+    const auto& chat = games[0]->lobby().chat;
+    expect(chat.size() == 1 && chat[0].player == games[1]->lobby().players[1].number && games[1]->lobby().chat.size() == 1, "and both get it there");
+
+    const auto savePictureOf = [&](int player, const std::string& name) {
+        for (const Size& size : PICTURE_SIZES) {
+            const ImageId image = drawing.renderer->addImage(size.width, size.height);
+            Frame frame = screens[player]->frame(0, size.width, size.height);
+            frame.window = {};
+            frame.image = image;
+            expect(drawing.renderer->draw({&frame, 1}) == DrawResult::DRAWN, name.c_str());
+            savePicture(drawing.renderer->readImage(image), std::format("{}/{}_{}x{}.ppm", folder, name, size.width, size.height));
+            drawing.renderer->remove(image);
+        }
+    };
+
+    // By keys: T, some letters, which must not steer, and Enter.
+    const auto type = [&](const char* text) {
+        SDL_Event event = {};
+        event.type = SDL_EVENT_TEXT_INPUT;
+        event.text.windowID = SDL_GetWindowID(screens[1]->windows()[0]->window());
+        event.text.text = text;
+        screens[1]->handleEvent(event);
+    };
+    const int steps_before = rides[1]->steps;
+    tap(1, SDL_SCANCODE_T);
+    expect(screens[1]->menu() != nullptr && screens[1]->menu()->rows().size() == 1, "T opens a line to type in");
+    type("Behind you");
+    screens[1]->handleEvent(keyEvent(SDL_SCANCODE_W, true, SDL_GetTicksNS()));
+    screens[1]->handleEvent(keyEvent(SDL_SCANCODE_A, true, SDL_GetTicksNS()));
+    go(0.5);
+    expect(rides[1]->steps > steps_before && rides[1]->wanted.throttle == 0 && rides[1]->wanted.steer == 0, "keys don't steer meanwhile, and the race goes on");
+    savePictureOf(1, "online_typing");
+    screens[1]->handleEvent(keyEvent(SDL_SCANCODE_W, false, SDL_GetTicksNS()));
+    screens[1]->handleEvent(keyEvent(SDL_SCANCODE_A, false, SDL_GetTicksNS()));
+    tap(1, SDL_SCANCODE_RETURN);
+    expect(screens[1]->menu() == nullptr, "Enter sends it");
+    screens[1]->handleEvent(keyEvent(SDL_SCANCODE_W, true, SDL_GetTicksNS()));
+    go(0.3);
+    expect(rides[1]->wanted.throttle == 255, "and the keys ride again");
+    screens[1]->handleEvent(keyEvent(SDL_SCANCODE_W, false, SDL_GetTicksNS()));
+    go(1);
+    expect(games[0]->lobby().chat.size() == 2 && games[0]->lobby().chat[1].text == "Behind you", "and the host gets it");
+    savePictureOf(0, "online_chat");
+    tap(1, SDL_SCANCODE_T);
+    type("nothing");
     tap(1, SDL_SCANCODE_ESCAPE);
+    go(0.5);
+    expect(screens[1]->menu() == nullptr && games[0]->lobby().chat.size() == 2, "Escape sends nothing");
+
+    tap(1, SDL_SCANCODE_ESCAPE);
+    {
+        RaceMenu* const menu = screens[1]->menu();
+        const int talk = findRow(menu->rows(), langText("race.talk"));
+        expect(talk > 0, "the menu has the players and the chat");
+        menu->rows()[static_cast<std::size_t>(talk)].change(1);
+        expect(findRow(menu->rows(), games[0]->lobby().players[0].name) > 0, "everybody is there");
+        savePictureOf(1, "online_talk");
+        tap(1, SDL_SCANCODE_ESCAPE);
+    }
     const int steps = rides[1]->steps;
     go(1);
     expect(screens[1]->menu() != nullptr && rides[1]->steps > steps + 15, "the race goes on behind the menu");
@@ -1004,6 +1529,65 @@ void testOnline(Drawing& drawing, const std::string& folder) {
     expect(screens[1]->isDone() && games[1]->isOver() && !games[1]->endText().empty(), ("until the host is gone: " + games[1]->endText()).c_str());
 }
 
+// Two players at the host's PC, who share a window and chat with each other.
+void testOnlineSplit(Drawing& drawing, const std::string& folder) {
+    const RaceChoices choices = choose("base:track_milk_run", 2);
+    Settings settings = Hands::startSettings();
+    std::string problem;
+    std::unique_ptr<OnlineGame> game;
+    for (int port = 18775; !game && port < 18785; port++) {
+        problem.clear();
+        game = OnlineGame::host({drawing.assets.world, raceContent(drawing.assets), fs::path(folder) / "no_mods_here"}, choices, settings.bugs, {port, false}, problem);
+    }
+    expect(game != nullptr, ("two players host at one PC " + problem).c_str());
+    const auto waitFor = [&](const auto& is_done) {
+        for (int i = 0; i < 2000 && !is_done(); i++) {
+            game->update(SDL_GetTicksNS());
+            reportAlive();
+            SDL_Delay(5);
+        }
+        return is_done();
+    };
+    expect(waitFor([&] { return game->client().players().size() == 2; }), "both are there");
+    expect(game->say("From before the race") && waitFor([&] { return game->lobby().chat.size() == 1; }), "one writes in the lobby");
+    game->startRace(choices, settings.bugs);
+    expect(waitFor([&] { return game->wantsRace(); }), "the race begins");
+    NetRace race(*game);
+    GameUi ui(settings);
+    ui.setOnlineGame([&] { return game.get(); });
+    RaceScreen screen(drawing, race, ui, settings, folder + "/settings.txt", choices, nullptr);
+    const auto go = [&](double seconds) {
+        for (const Uint64 end = SDL_GetTicksNS() + static_cast<Uint64>(seconds * 1e9); SDL_GetTicksNS() < end;) {
+            reportAlive();
+            SDL_PumpEvents();
+            screen.draw(SDL_GetTicksNS());
+        }
+    };
+    go(1);
+    expect(game->say("I am right behind you, look out", 1) && game->say("No", 0), "both write during the race");
+    go(1);
+    const auto isShown = [](const char* text) { return std::ranges::any_of(s_drawn, [&](const ShownText& drawn) { return drawn.text.find(text) != std::string::npos; }); };
+    for (const Size& size : PICTURE_SIZES) {
+        const ImageId image = drawing.renderer->addImage(size.width, size.height);
+        s_drawn.clear();
+        watchDrawnText(onDrawnText);
+        Frame frame = screen.frame(0, size.width, size.height);
+        watchDrawnText(nullptr);
+        frame.window = {};
+        frame.image = image;
+        expect(drawing.renderer->draw({&frame, 1}) == DrawResult::DRAWN && isShown("I am right") && isShown(": No") && !isShown("From before"),
+               "a split window shows the lines of this race, not those of the lobby");
+        savePicture(drawing.renderer->readImage(image), std::format("{}/online_split_{}x{}.ppm", folder, size.width, size.height));
+        drawing.renderer->remove(image);
+    }
+    go(9);
+    s_drawn.clear();
+    watchDrawnText(onDrawnText);
+    screen.frame(0, 1280, 720);
+    watchDrawnText(nullptr);
+    expect(!s_drawn.empty() && !isShown("I am right"), "and only for some seconds");
+}
+
 void testPlayers(Drawing& drawing, const std::string& folder) {
     for (const int players : {2, 3, 4}) {
         Hands ride(drawing, choose("base:track_bayside", players), folder);
@@ -1038,6 +1622,72 @@ void testPlayers(Drawing& drawing, const std::string& folder) {
     close.window.windowID = SDL_GetWindowID(ride.screen.windows()[1]->window());
     ride.screen.handleEvent(close);
     expect(ride.screen.isDone(), "closing a window leaves the race");
+}
+
+int windowCount() {
+    int count = 0;
+    SDL_free(SDL_GetWindows(&count));
+    return count;
+}
+
+// Launcher and race take turns in the program's window. Here plain colours are the launcher.
+void testProgramWindow(Drawing& drawing, const std::string& folder) {
+    SDL_Window* const window = SDL_CreateWindow("Launcher", 960, 540, SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+    expect(window != nullptr, "the program's window opens");
+    SDL_SetWindowPosition(window, 90, 70);
+    SDL_SyncWindow(window);
+    const auto place = [window] {
+        SDL_Rect result;
+        SDL_SyncWindow(window);
+        SDL_GetWindowPosition(window, &result.x, &result.y);
+        SDL_GetWindowSize(window, &result.w, &result.h);
+        return result;
+    };
+    const SDL_Rect before = place();
+    const int windows_before = windowCount();
+    Settings settings = Hands::startSettings();
+    bool can_launcher_draw = true;
+    for (int number = 0; number < 6; number++) {
+        SDL_Renderer* const renderer = SDL_CreateRenderer(window, "vulkan");
+        can_launcher_draw = can_launcher_draw && renderer != nullptr;
+        for (int picture = 0; picture < 5; picture++) {
+            SDL_SetRenderDrawColor(renderer, 200, 0, 0, 255);
+            can_launcher_draw = SDL_RenderClear(renderer) && SDL_RenderPresent(renderer) && can_launcher_draw;
+        }
+        SDL_DestroyRenderer(renderer);
+
+        const bool has_own_windows = number % 3 == 2;
+        const int players = has_own_windows ? 3 : 1;
+        const RaceChoices choices = choose("base:track_milk_run", players, GameMode::THRASH, has_own_windows);
+        LocalRace race(drawing.assets, choices, settings.bugs, 1);
+        GameUi ui(settings);
+        RaceScreen screen(drawing, race, ui, settings, folder + "/settings.txt", choices, window);
+        expect(screen.hasWindows() && screen.windows()[0]->window() == window, "the first player rides in the program's window");
+        expect(windowCount() == windows_before + players - 1, "there are only new ones for the others");
+        int drawn = 0;
+        for (int picture = 0; picture < 400 && drawn < 10; picture++) {
+            reportAlive();
+            SDL_PumpEvents();
+            drawn += screen.draw(SDL_GetTicksNS()) == DrawResult::DRAWN;
+            SDL_Delay(2);
+        }
+        expect(drawn == 10, "the race is drawn in it");
+        if (!has_own_windows) {
+            const SDL_Rect now = place();
+            expect(SDL_RectsEqual(&now, &before), "it stays where it is");
+        }
+        SDL_Event close = {};
+        close.type = SDL_EVENT_WINDOW_CLOSE_REQUESTED;
+        close.window.windowID = SDL_GetWindowID(window);
+        screen.handleEvent(close);
+        expect(screen.wantsQuit() == !has_own_windows && screen.isDone() == has_own_windows, "closing it ends the program, but with several windows only the race");
+    }
+    const SDL_Rect after = place();
+    std::printf("      before %d,%d %dx%d, after %d,%d %dx%d\n", before.x, before.y, before.w, before.h, after.x, after.y, after.w, after.h);
+    expect(can_launcher_draw, "the launcher can draw again after each race");
+    expect(SDL_RectsEqual(&after, &before) && std::string(SDL_GetWindowTitle(window)) == "Launcher", "afterwards the window is as it was");
+    expect(windowCount() == windows_before, "and the only one");
+    SDL_DestroyWindow(window);
 }
 
 void testMouseRide(Drawing& drawing, const std::string& folder) {
@@ -1177,6 +1827,7 @@ int main(int argc, char** argv) {
         std::printf("      %s, ready after %llu ms\n", drawing->renderer->cardName().c_str(), SDL_GetTicks() - before);
         if (argc > 3 && std::string(argv[3]) == "online") {
             testOnline(*drawing, folder);
+            testOnlineSplit(*drawing, folder);
             stopWatchdog();
             return finishTest("ride_test");
         }
@@ -1185,7 +1836,34 @@ int main(int argc, char** argv) {
             testLeaning(*drawing, folder);
             testWheelies(*drawing);
             testDelay(*drawing, folder);
+            testEventsOnce(*drawing, folder);
             stopWatchdog();
+            return finishTest("ride_test");
+        }
+        if (argc > 3 && std::string(argv[3]) == "ui") {
+            testEventsOnce(*drawing, folder);
+            testScriptPictures(*drawing, folder);
+            testHudCost(*drawing, folder);
+            testResultWindows(*drawing, folder);
+            expect(log.problems() == 0, "nothing in the log");
+            testScriptMenus(*drawing, folder);
+            expect(log.takeProblems() > 0 && drawing->renderer->stats().validation_messages == 0, "the log tells of the broken scripts");
+            stopWatchdog();
+            return finishTest("ride_test");
+        }
+        if (argc > 3 && std::string(argv[3]) == "hud") {
+            testHudStates(*drawing, folder);
+            testHudShapes(*drawing, folder);
+            testHudRaces(*drawing, folder);
+            testHudCost(*drawing, folder);
+            stopWatchdog();
+            expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
+            return finishTest("ride_test");
+        }
+        if (argc > 3 && std::string(argv[3]) == "window") {
+            testProgramWindow(*drawing, folder);
+            stopWatchdog();
+            expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
             return finishTest("ride_test");
         }
         if (argc > 3 && std::string(argv[3]) == "smooth") {
@@ -1196,6 +1874,13 @@ int main(int argc, char** argv) {
         const bool is_part = argc > 3 && std::string(argv[3]) == "rides";
         testRace(*drawing, folder);
         testPictureRates(*drawing, folder);
+        testEventsOnce(*drawing, folder);
+        testScriptPictures(*drawing, folder);
+        testHudCost(*drawing, folder);
+        testResultWindows(*drawing, folder);
+        expect(log.problems() == 0, "no warnings and errors in the log so far");
+        testScriptMenus(*drawing, folder);
+        expect(log.takeProblems() > 0, "the log tells of the broken scripts");
         if (!is_part) {
             testSmoothPictures(*drawing, folder);
             testRedoneSteps(*drawing, folder);
@@ -1205,7 +1890,9 @@ int main(int argc, char** argv) {
         }
         testFinish(*drawing, folder);
         testPlayers(*drawing, folder);
+        testProgramWindow(*drawing, folder);
         testOnline(*drawing, folder);
+        testOnlineSplit(*drawing, folder);
         testMouseRide(*drawing, folder);
         testPoliceLights(*drawing, folder);
         testTracks(*drawing, folder);

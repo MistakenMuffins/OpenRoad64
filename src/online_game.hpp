@@ -45,13 +45,25 @@ public:
     bool isOver() const { return m_client->state() == ClientState::ENDED; }
     std::string endText() const;     // why, in the player's language
     std::string statusText() const;  // what is going on, and who is there
+    const std::string& address() const { return m_address; }  // where the others find the host, for them to type
     Client& client() { return *m_client; }
     const Client& client() const { return *m_client; }
 
     // Bikes and riders of the players here, for the next race.
     void setPlayers(const RaceChoices& choices);
 
+    // --- The lobby. It goes on during a race: then NetRace hears what the others say, instead of update() ---
+    // Who is there with which bike, who is ready, the chat, and the host's choices. As the host has told it so far.
+    const LobbyState& lobby() const { return m_client->lobby(); }
+    // `player` counts those at this PC, from 0. Every start of a race takes the marks away again.
+    void setReady(bool is_ready, int player = 0) { m_client->setReady(static_cast<std::size_t>(player), is_ready); }
+    // False if it wasn't sent: nothing readable in it, or too many lines in a short time.
+    bool say(std::string_view text, int player = 0) { return m_client->say(static_cast<std::size_t>(player), text); }
+
     // --- Only the host ---
+    // Takes LobbyPlayer::number out of the game with all others at his PC. Nobody gets in from his address any more, as
+    // long as this game is hosted. Does nothing for the host's own players.
+    void kick(std::uint32_t player);
     // What the next race will be. The others see it while they wait.
     void showNextRace(const RaceChoices& choices, const OriginalBugs& bugs);
     void startRace(const RaceChoices& choices, const OriginalBugs& bugs);

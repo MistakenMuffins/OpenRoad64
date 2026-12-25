@@ -27,12 +27,14 @@ public:
     // The same for a step that hasn't ended yet: inputOf() is what it would need if nothing changed any more. The step's
     // own advanceTo() still comes, with the same result as if nobody had looked.
     void lookAt(Uint64 time_ns);
-    RiderInput inputOf(int player) const;
+    RiderInput inputOf(int player, bool with_keys = true) const;
     // As if everything had been let go: the window lost the keyboard.
     void releaseAll();
 
     // Who pressed his pause button with this event, or -1.
     int whoPauses(const SDL_Event& event) const;
+    // Who wants to type something to the others, or -1: the key is T, unless somebody rides with it.
+    int whoTalks(const SDL_Event& event) const;
     // Whose gamepad it is, or -1.
     int whoHas(SDL_JoystickID gamepad) const;
 
@@ -61,7 +63,7 @@ private:
     void beginStep();
     void applyUntil(Uint64 time_ns);
     void apply(const SDL_Event& event);
-    float strengthOf(const PlayerDevices& devices, int input) const;  // of an N64Input: 0 to 1
+    float strengthOf(const PlayerDevices& devices, int input, bool with_keys) const;  // of an N64Input: 0 to 1
 
     const Controls& m_controls;
     std::vector<PlayerDevices> m_devices;  // by player

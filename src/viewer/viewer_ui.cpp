@@ -34,40 +34,8 @@ ViewerText::ViewerText(const Drawing& drawing) {
         const auto found = drawing.uploaded.fonts.find(baseId(number));
         return found == drawing.uploaded.fonts.end() ? BitmapFont() : found->second;
     };
-    small = font(FONT_SMALL);
-    large = font(FONT_LARGE);
-    // The letters stand side by side in their pictures. Made larger, each would show the edge of its
-    // neighbour, so half a pixel is left off all around; there is nothing in it.
-    const auto trim = [&](BitmapFont& trimmed, FontNumber number) {
-        const Font* const source = drawing.assets.fonts.find(baseId(number));
-        for (auto& [character, letter] : trimmed.letters) {
-            const Glyph* const glyph = source != nullptr ? source->find(character) : nullptr;
-            if (glyph == nullptr || glyph->width <= 1 || glyph->height <= 1) {
-                continue;
-            }
-            const float across = (letter.right - letter.left) / letter.width / 2;
-            const float down = (letter.bottom - letter.top) / letter.height / 2;
-            letter.left += across;
-            letter.right -= across;
-            letter.top += down;
-            letter.bottom -= down;
-            letter.x += 0.5f;
-            letter.y += 0.5f;
-            letter.width -= 1;
-            letter.height -= 1;
-        }
-    };
-    trim(small, FONT_SMALL);
-    trim(large, FONT_LARGE);
-    // The small font lacks signs that the large one has, such as the _ of names.
-    const float shrink = small.line_height / large.line_height;
-    for (const auto& [character, letter] : large.letters) {
-        BitmapFont::Letter smaller = letter;
-        for (float* const length : {&smaller.width, &smaller.height, &smaller.x, &smaller.y, &smaller.advance}) {
-            *length *= shrink;
-        }
-        small.letters.emplace(character, smaller);  // changes nothing if it is there
-    }
+    large = withoutEdges(font(FONT_LARGE));
+    small = withLettersOf(withoutEdges(font(FONT_SMALL)), large);  // it lacks some, such as the _ of names
 }
 
 float ViewerText::add(Overlay& overlay, const BitmapFont& font, std::string_view text, float x, float y, SDL_FColor color, float max_width) const {

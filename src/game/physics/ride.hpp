@@ -52,6 +52,7 @@ enum class RideEventKind : std::uint8_t {
     DRAMATIC_FINISH,  // among the first three while his bike tumbles; FINISH comes before it
     WRECKED,       // his bike is beyond repair: he is out of the race
 };
+constexpr int RIDE_EVENT_KIND_COUNT = 33;
 
 struct RideEvent {
     RideEventKind kind;

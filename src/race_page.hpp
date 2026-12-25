@@ -1,30 +1,31 @@
-// The page before a race: which track, how many laps, who rides what with which controls. Also where one hosts or joins
-// a race, and waits for the others. It is drawn over the launcher's scene, like the settings.
+// The page before a race, as the program sees it: what is chosen there, and the online game. How it looks and which rows it
+// has is in mods/base/menus/race.lua, which gets at all of this with setup.* and online.*. It is drawn over the launcher's
+// scene, like the settings.
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "game/world.hpp"
-#include "menu_input.hpp"
-#include "menu_list.hpp"
+#include "game_ui.hpp"
 #include "menu_painter.hpp"
 #include "online_game.hpp"
 #include "race_choices.hpp"
+#include "script_menu.hpp"
 #include "settings.hpp"
 
 class RacePage {
 public:
-    // Has the settings, because it remembers names and addresses there.
-    RacePage(MenuPlace& place, Settings& settings, std::string settings_path)
-        : m_place(place), m_settings(settings), m_settings_path(std::move(settings_path)) {}
+    // Before `ui` loads its scripts. Has the settings, because it remembers names and addresses there.
+    RacePage(MenuPlace& place, GameUi& ui, Settings& settings, std::string settings_path);
 
     // Reads the tracks and bikes from the ROM the first time. False if that can't be done.
     bool open(const std::string& rom_path);
     void close();
-    bool isOpen() const { return m_is_open; }
+    bool isOpen() const { return m_menu.isOpen(); }
     bool takeStart() { return std::exchange(m_wants_start, false); }  // the player wants to ride now
     const RaceChoices& choices() const { return m_choices; }
 
@@ -35,16 +36,16 @@ public:
     void raceLeft();
     void leaveOnline();
 
-    void handleEvent(const SDL_Event& event);
-    void draw(MenuPainter& painter);
-    void showMessage(const std::string& message) { m_message = message; }
+    void handleEvent(const SDL_Event& event) { m_menu.handleEvent(event); }
+    void draw(MenuPainter& painter) { m_menu.draw(painter); }
+    void showMessage(const std::string& message) { m_menu.showMessage(message); }
 
     // For the test. Rectangles are in layout units.
-    std::vector<MenuRow> rows();
-    int selectedRow() const { return m_list.selected(); }
-    SDL_FRect rowRect(int row) { placeList(); return m_list.rowRect(row); }
-    SDL_FRect valueRect(int row) { placeList(); return m_list.valueRect(row); }
-    SDL_FRect closeRect() const;
+    std::vector<MenuRow> rows() { return m_menu.rows(); }
+    int selectedRow() { return m_menu.selectedRow(); }
+    SDL_FRect rowRect(int row) { return m_menu.rowRect(row); }
+    SDL_FRect valueRect(int row) { return m_menu.valueRect(row); }
+    SDL_FRect closeRect() const { return m_menu.closeRect(); }
 
 private:
     struct TrackChoice {
@@ -59,42 +60,26 @@ private:
         bool is_cruiser = false;
     };
 
-    enum class Play { HERE, HOST, JOIN };
+    void addSetupFunctions();
+    void addPlayerFunctions();
+    void addOnlineFunctions();
+    void add(const char* module, const char* name, UiUse use, std::function<UiValue(const UiArgs&)> run);
+    PlayerChoice& playerOf(const UiArgs& args);  // the first argument, which counts from 1
 
-    void addRaceRows(std::vector<MenuRow>& rows);
-    void addPlayerRows(std::vector<MenuRow>& rows);
-    void addOnlineRows(std::vector<MenuRow>& rows);
-    MenuRow textRow(const char* key, const char* help, std::string& text, const std::string& shown);
-    void goOnline();
-    bool typeInto(std::string& text, const SDL_Event& event);
-    void paste(std::string& text);
-    void textChanged();
-    void goBack();
-    void listenForText(const MenuRow& row);
-    std::string statusText() const;
-
-    PlayerChoice& player() { return m_choices.players[m_player]; }
+    std::string goOnline(bool as_host);  // the problem, if there is one
     const TrackChoice& track() const { return m_tracks[m_track]; }
-    void chooseTrack(int track);
-    void placeList();
+    void chooseTrack(std::size_t track);
 
-    MenuPlace& m_place;
+    GameUi& m_ui;
     Settings& m_settings;
     std::string m_settings_path;
     std::unique_ptr<OnlineGame> m_online;
-    Play m_play = Play::HERE;
-    std::string m_port;               // as it is typed
-    std::string* m_typed = nullptr;   // the text of the selected row, or null
-    std::string m_rom_path;  // of the lists
+    bool m_has_hosts_mods = false;  // in m_ui
+    std::string m_rom_path;         // of the lists
     std::vector<TrackChoice> m_tracks;
     std::vector<BikeChoice> m_bikes;
     RaceChoices m_choices;
-    int m_track = 0;
-    int m_player = 0;  // whose bike, rider and controls are shown
-    MenuList m_list;
-    MenuInput m_input;
-    bool m_is_open = false;
+    std::size_t m_track = 0;
+    ScriptMenu m_menu;
     bool m_wants_start = false;
-    bool m_points_at_close = false;
-    std::string m_message;
 };

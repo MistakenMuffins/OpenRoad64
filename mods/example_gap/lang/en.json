@@ -1,0 +1,11 @@
+{
+    "example_gap.menu": "Nearest rider",
+    "example_gap.is_shown": "Show it",
+    "example_gap.yes": "Yes",
+    "example_gap.no": "No",
+    "example_gap.size": "Size",
+    "example_gap.range": "Up to",
+    "example_gap.range.help": "Riders who are farther away aren't shown.",
+    "example_gap.metres": "{n} m",
+    "example_gap.done": "Done"
+}

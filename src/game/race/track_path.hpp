@@ -45,6 +45,7 @@ struct PathSeg {
 
 // The numbers are the original's.
 enum class TurnKind : std::uint8_t { NONE, STRAIGHT, BACK, LEFT, LEFT_SHARP, RIGHT, RIGHT_SHARP };
+constexpr int TURN_KIND_COUNT = 7;
 
 // A junction on the way.
 struct Turn {

@@ -302,7 +302,10 @@ void testGuide() {
     const std::string guide(std::istreambuf_iterator<char>(file), {});
     TestRace race("");
     std::set<std::string> listed;
-    for (std::size_t at = guide.find("\n| `", guide.find("## Every function")); at != std::string::npos; at = guide.find("\n| `", at + 1)) {
+    // What only ui.lua has is in a chapter of its own; ui_test looks at that.
+    const std::size_t chapter = guide.find("## Every function");
+    const std::size_t chapter_end = guide.find("\n## ", chapter);
+    for (std::size_t at = guide.find("\n| `", chapter); at < chapter_end; at = guide.find("\n| `", at + 1)) {
         std::string name = guide.substr(at + 4, guide.find_first_of("(` =", at + 4) - at - 4);
         listed.insert(name);
         const std::string code = name.starts_with("rider.") ? "race.riders()[1]" + name.substr(5) : name;

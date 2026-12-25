@@ -173,8 +173,10 @@ struct RaceRequest {
 // How fast steering, throttle and heading follow the player. In the original they go a fixed part of the way in each step,
 // so the more steps, the quicker. QUICK: as with 60 steps a second at any rate. All else stays the original's.
 enum class Handling : std::uint8_t { ORIGINAL, QUICK };
+constexpr int HANDLING_COUNT = 2;
 
 enum class GameMode : std::uint8_t { THRASH, ONE_LAP, THREE_LAPS, SEVEN_LAPS, PED_HUNT, DEATHMATCH, TAG, COP };
+constexpr int GAME_MODE_COUNT = 8;
 
 struct RaceRules {
     GameMode mode = GameMode::THRASH;

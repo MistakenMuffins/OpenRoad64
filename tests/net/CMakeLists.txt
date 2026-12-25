@@ -9,6 +9,7 @@ endif()
 
 add_port_test(race_test net_test_tools)
 add_port_test(join_test net_test_tools)
+add_port_test(lobby_test net_test_tools)
 add_port_test(hostile_test net_test_tools)
 target_link_libraries(hostile_test PRIVATE psapi)
 add_port_test(host_thread_test net_test_tools)

@@ -116,10 +116,10 @@ void RaceInput::releaseAll() {
     m_gamepads.clear();
 }
 
-float RaceInput::strengthOf(const PlayerDevices& devices, int input) const {
+float RaceInput::strengthOf(const PlayerDevices& devices, int input, bool with_keys) const {
     float strength = 0;
     for (int set = 0; set < KEY_SET_COUNT; set++) {
-        if (devices.keys[set] && m_keys[m_controls.keys[set][input]].counts()) {
+        if (with_keys && devices.keys[set] && m_keys[m_controls.keys[set][input]].counts()) {
             strength = 1;
         }
     }
@@ -139,9 +139,9 @@ float RaceInput::strengthOf(const PlayerDevices& devices, int input) const {
     return strength;
 }
 
-RiderInput RaceInput::inputOf(int player) const {
+RiderInput RaceInput::inputOf(int player, bool with_keys) const {
     const PlayerDevices& devices = m_devices[static_cast<std::size_t>(player)];
-    const auto strength = [&](int input) { return strengthOf(devices, input); };
+    const auto strength = [&](int input) { return strengthOf(devices, input, with_keys); };
     const auto is_held = [&](int input) { return strength(input) >= PRESSED; };
     const auto mouse_holds = [&](int button) { return devices.mouse && m_mouse_buttons[button].counts(); };
 
@@ -169,6 +169,26 @@ int RaceInput::whoHas(SDL_JoystickID gamepad) const {
     const auto has_it = [&](const PlayerDevices& devices) { return std::ranges::find(devices.gamepads, gamepad) != devices.gamepads.end(); };
     const auto found = std::ranges::find_if(m_devices, has_it);
     return found == m_devices.end() ? -1 : static_cast<int>(found - m_devices.begin());
+}
+
+int RaceInput::whoTalks(const SDL_Event& event) const {
+    constexpr SDL_Scancode KEY = SDL_SCANCODE_T;
+    if (event.type != SDL_EVENT_KEY_DOWN || event.key.repeat || event.key.scancode != KEY) {
+        return -1;
+    }
+    int first = 0;  // who has the keyboard, or just the first player
+    for (std::size_t player = m_devices.size(); player-- > 0;) {
+        for (int set = 0; set < KEY_SET_COUNT; set++) {
+            if (!m_devices[player].keys[set]) {
+                continue;
+            }
+            if (std::ranges::find(m_controls.keys[set], KEY) != m_controls.keys[set].end()) {
+                return -1;
+            }
+            first = static_cast<int>(player);
+        }
+    }
+    return first;
 }
 
 int RaceInput::whoPauses(const SDL_Event& event) const {

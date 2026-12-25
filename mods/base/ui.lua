@@ -1,0 +1,36 @@
+-- The base game's menus and HUD. Each menu and each piece has a name, so that a mod can replace or change it. How this
+-- works is in docs/modding.md, in the chapter "HUD and menus".
+
+require("menus/race")
+require("menus/pause")
+require("menus/results")
+require("menus/online")
+
+local STYLES = { [HudStyle.N64] = require("hud/n64"), [HudStyle.PLAIN] = require("hud/plain") }
+
+-- In the order in which they are drawn. Not every style has all of them. The style is asked for in every picture, so the
+-- player can change it in the middle of a race.
+local PIECES = {
+    "speedometer", "health", "weapon", "sign", "time", "place", "lap", "score", "status", "finish_distance", "gap", "messages",
+}
+
+for _, name in ipairs(PIECES) do
+    hud.add("base:" .. name, function(view)
+        local drawPiece = STYLES[settings.hud()][name]
+        if drawPiece then
+            drawPiece(view)
+        end
+    end)
+end
+
+-- In the middle of the window, whatever the number of players. The original has no sign for the start itself.
+hud.add("base:countdown", function(view)
+    local number = view.race.countdown()
+    if number and number > 0 then
+        local picture = "base:sprite_countdown_" .. number
+        local width, height = draw.pictureSize(picture)
+        draw.picture(picture, (view.width - width) / 2, (view.height - height) / 2)
+    end
+end, { whole_window = true })
+
+hud.add("base:chat", require("hud/chat"), { whole_window = true })

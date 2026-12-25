@@ -17,17 +17,20 @@ add_library(launcher STATIC
     src/controls.cpp
     src/crash_message.cpp
     src/drawing.cpp
+    src/game_ui.cpp
     src/languages.cpp
     src/launcher.cpp
     src/menu_input.cpp
     src/menu_list.cpp
     src/menu_painter.cpp
     src/online_game.cpp
+    src/online_ui.cpp
     src/picture_scene.cpp
     src/race_choices.cpp
     src/race_page.cpp
     src/road_scene.cpp
     src/rom.cpp
+    src/script_menu.cpp
     src/settings.cpp
     src/settings_menu.cpp
     src/vector_font.cpp)
@@ -60,7 +63,8 @@ endif()
 
 add_executable(launcher_test tests/launcher_test.cpp)
 target_link_libraries(launcher_test PRIVATE launcher)
-target_compile_definitions(launcher_test PRIVATE LANG_FOLDER="${CMAKE_CURRENT_SOURCE_DIR}/lang")
+target_compile_definitions(launcher_test PRIVATE LANG_FOLDER="${CMAKE_CURRENT_SOURCE_DIR}/lang"
+                                                 OR64_MODDING_GUIDE="${CMAKE_CURRENT_SOURCE_DIR}/docs/modding.md")
 
 # Rides whole races. Only on a desktop that nobody looks at: it opens windows.
 add_executable(ride_test tests/race_screen/ride_test.cpp)
@@ -88,7 +92,9 @@ if(WIN32)
         COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:SDL3::SDL3> $<TARGET_FILE_DIR:OpenRoad64>)
 endif()
 
-# Your own launcher pictures and the languages, copied beside the program on every build.
+# Your own launcher pictures, the languages and the base mod, copied beside the program on every build. The example mods
+# stay where they are: who wants one copies it.
 add_custom_target(copy_art_and_languages ALL
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/art $<TARGET_FILE_DIR:OpenRoad64>/art
-    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/lang $<TARGET_FILE_DIR:OpenRoad64>/lang)
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/lang $<TARGET_FILE_DIR:OpenRoad64>/lang
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/mods/base $<TARGET_FILE_DIR:OpenRoad64>/mods/base)

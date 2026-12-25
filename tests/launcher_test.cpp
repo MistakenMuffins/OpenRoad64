@@ -9,7 +9,10 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <functional>
+#include <iterator>
 #include <set>
 #include <string>
 #include <utility>
@@ -25,6 +28,7 @@
 namespace {
 
 int s_failures = 0;
+std::vector<std::string> s_warnings;  // from the log
 
 void check(bool passed, const char* what) {
     std::printf("%s  %s\n", passed ? "ok  " : "FAIL", what);
@@ -372,7 +376,8 @@ void testOnlinePage(Launcher& launcher, SDL_Window* window, SDL_Renderer* render
     other_settings.player_name = "Bob";
     other_settings.join_address = "127.0.0.1:18764";
     WindowPlace place(window, renderer);
-    RacePage other(place, other_settings, folder + "/other_settings.txt");
+    GameUi other_ui(other_settings);
+    RacePage other(place, other_ui, other_settings, folder + "/other_settings.txt");
     other.open(launcher.settings().rom_path);
     const auto wait = [&](const auto& is_done) {
         for (int i = 0; i < 800 && !is_done(); i++) {
@@ -388,12 +393,61 @@ void testOnlinePage(Launcher& launcher, SDL_Window* window, SDL_Renderer* render
     check(wait([&] { return page.online()->client().players().size() == 2 && other.online() != nullptr && other.online()->client().players().size() == 2; }),
           "both see each other's names");
     draw("online_lobby");
+    OnlineGame& game = *page.online();
+    const auto rowWith = [](RacePage& of, const std::string& label) { return findRow(of.rows(), label); };
+    check(rowOf(page, "race.start") >= 0 && rowOf(page, "race.stop_hosting") >= 0 && rowOf(other, "race.start") < 0 && rowOf(other, "race.leave") >= 0,
+          "the lobby is open for both, and only the host can start");
+    check(page.rows()[rowWith(page, "Bob")].kind == RowKind::ACTION && page.rows()[rowWith(page, "Annabel")].kind == RowKind::INFO && other.rows()[rowWith(other, "Annabel")].kind == RowKind::INFO,
+          "it shows everybody, and the host can choose the others");
+    const auto ridesOf = [&](const char* name) { return page.rows()[rowWith(page, name)].value; };
+    check(ridesOf("Bob").starts_with(langText("bike.dumoto_500")) && ridesOf("Annabel").find("base:") == std::string::npos, "with what they ride");
+    check(page.rows()[rowOf(page, "race.start")].help.find("Bob") != std::string::npos, "and sees who isn't ready");
+    change(other, "race.ready", 1);
+    check(other.online()->say("Hello!") && !game.say(" "), "one can write to the others");
+    check(wait([&] { return game.lobby().chat.size() == 1 && std::ranges::count(game.lobby().players, true, &LobbyPlayer::is_ready) == 1; }) &&
+              game.lobby().chat[0].name == "Bob" && game.lobby().chat[0].text == "Hello!",
+          "the host sees who is ready, and the chat");
+    check(page.rows()[rowOf(page, "race.start")].help.find("Bob") == std::string::npos && page.rows()[rowWith(page, "Bob")].right.starts_with(langText("race.lobby.is_ready")) &&
+              other.rows()[rowOf(other, "race.ready")].value == langText("race.ready.yes"),
+          "the lobby shows that he is ready");
+    const auto saysInLobby = [&](RacePage& of, const std::string& text) { return std::ranges::any_of(of.rows(), [&](const MenuRow& row) { return row.kind == RowKind::INFO && row.value == text; }); };
+    check(saysInLobby(page, "Hello!") && saysInLobby(other, "Hello!"), "and what he wrote");
+    click("race.say", 0.2f);
+    type("Hi Bob");
+    pressKey(launcher, SDLK_RETURN);
+    check(wait([&] { return saysInLobby(other, "Hi Bob"); }) && page.rows()[rowOf(page, "race.say")].value.empty(), "the host answers by typing");
+    pressKey(launcher, SDLK_DOWN);
+    pressKey(launcher, SDLK_RETURN);
+    draw("online_phrases");
+    pressKey(launcher, SDLK_RETURN);
+    check(wait([&] { return saysInLobby(other, langText("race.phrase.hello")); }) && rowOf(page, "race.phrases") >= 0, "or without a keyboard");
+    std::string long_line;
+    for (int i = 0; i < 28; i++) {
+        long_line += "again ";
+    }
+    check(other.online()->say(long_line) && wait([&] { return game.lobby().chat.size() == 4; }), "a long line arrives");
+    int again = 0;
+    for (const MenuRow& row : page.rows()) {
+        for (std::size_t at = row.value.find("again"); at != std::string::npos; at = row.value.find("again", at + 1)) {
+            again++;
+        }
+    }
+    check(again == 28, "and takes several rows");
+    draw("online_lobby_chat");
+    const auto& there = other.online()->lobby().players;
+    check(there.size() == 2 && there[0].is_host && !there[0].is_own && !there[1].is_host && there[1].is_own, "the other sees who the host is");
+    click("race.choose.host", 0.1f);
+    check(rowOf(page, "race.track") >= 0 && page.selectedRow() == rowOf(page, "race.track"), "from there one goes to the race, bike and rider");
+    draw("online_race_page");
+    change(other, "race.choose", 1);
     click("race.track", 0.5f);
     const TextId track = launcher.raceChoices().track;
     check(wait([&] { return other.online()->client().world().track == track; }) && other.rows()[findRow(other.rows(), langText("race.track"))].kind == RowKind::UNUSABLE,
           "the other sees the track, and can't change it");
     pressKey(launcher, SDLK_ESCAPE);
-    check(page.online() != nullptr && page.selectedRow() == rowOf(page, "race.stop_hosting"), "Escape only goes to the last row");
+    check(page.online() != nullptr && rowOf(page, "race.stop_hosting") >= 0, "Escape goes back to the lobby");
+    pressKey(launcher, SDLK_ESCAPE);
+    check(page.online() != nullptr && page.selectedRow() == rowOf(page, "race.stop_hosting"), "and then only to the row that leaves");
     click("race.start", 0.1f);
     bool host_starts = false, other_starts = false;
     check(wait([&] {
@@ -407,10 +461,23 @@ void testOnlinePage(Launcher& launcher, SDL_Window* window, SDL_Renderer* render
     check(wait([&] { return !other.online()->client().world().is_running; }) && other.online()->isConnected(), "the host ends the race, and all are back on the page");
     page.takeStart();
     other.takeStart();
+    other.online()->kick(there[0].number);
+    game.kick(game.lobby().players[0].number);
+    check(!wait([&] { return game.lobby().players.size() < 2; }), "nobody can remove the host");
+    const auto clickBob = [&] { mouseTo(launcher, window, page.rowRect(rowWith(page, "Bob")), 0.2f, SDL_BUTTON_LEFT); };
+    clickBob();
+    check(rowOf(page, "race.lobby.remove.yes") >= 0 && page.selectedRow() == rowOf(page, "race.lobby.remove.no"), "the lobby asks before it removes somebody");
+    draw("online_remove");
+    pressKey(launcher, SDLK_RETURN);
+    check(rowWith(page, "Bob") >= 0 && game.lobby().players.size() == 2, "No keeps him");
+    clickBob();
+    click("race.lobby.remove.yes", 0.1f);
+    check(wait([&] { return other.online() == nullptr; }) && other.isOpen() && page.online()->lobby().players.size() == 1, "the host removes the other");
+    change(other, "race.join", 1);
+    check(wait([&] { return other.online() == nullptr; }), "who can't come back");
     pressKey(launcher, SDLK_ESCAPE);
     pressKey(launcher, SDLK_ESCAPE);
-    check(page.online() == nullptr && page.isOpen(), "Escape on the last row ends it");
-    check(wait([&] { return other.online() == nullptr; }) && other.isOpen(), "and the other is told");
+    check(page.online() == nullptr && page.isOpen() && rowOf(page, "race.host") >= 0, "Escape on that row ends it, and one is back on the race's page");
     launcher.reopen();
     click("race.play", 0.5f);
     draw("online_join");
@@ -424,6 +491,215 @@ void testOnlinePage(Launcher& launcher, SDL_Window* window, SDL_Renderer* render
     draw("online_wrong_address");
     pressKey(launcher, SDLK_ESCAPE);
     check(!page.isOpen() && !SDL_TextInputActive(window), "Escape closes the page");
+}
+
+// Every function that the program gives to scripts is in the guide. Is it also there for them? The guide's table says so.
+void testGuide(Launcher& launcher) {
+    std::ifstream file(OR64_MODDING_GUIDE);
+    const std::string guide(std::istreambuf_iterator<char>(file), {});
+    const std::vector<std::string> names = launcher.ui().scripts().functionNames();
+    std::string missing;
+    for (const std::string& name : names) {
+        if (guide.find("`" + name + "(") == std::string::npos) {
+            missing += name + " ";
+        }
+    }
+    check(names.size() > 40 && missing.empty(), ("docs/modding.md has all of the program's functions " + missing).c_str());
+    std::string too_many;
+    for (const char* const module : {"setup.", "online.", "game.", "camera."}) {
+        for (std::size_t at = guide.find("`" + std::string(module)); at != std::string::npos; at = guide.find("`" + std::string(module), at + 1)) {
+            const std::string name = guide.substr(at + 1, guide.find_first_of("(`", at + 1) - at - 1);
+            if (std::ranges::find(names, name) == names.end()) {
+                too_many += name + " ";
+            }
+        }
+    }
+    check(too_many.empty(), ("and no others " + too_many).c_str());
+}
+
+// A menu that a script makes, with everything that a menu can have, in a window.
+void testScriptMenu(SDL_Window* window, SDL_Renderer* renderer, const std::string& folder) {
+    namespace fs = std::filesystem;
+    const fs::path place_of_mods = fs::path(folder) / "menu_mods";
+    const auto write = [&](const std::string& script) {
+        fs::create_directories(place_of_mods / "mods/test");
+        std::ofstream(place_of_mods / "mods/test/mod.json") << R"({ "id": "test", "version": 1, "name": "Test", "kind": "visual" })";
+        std::ofstream(place_of_mods / "mods/test/ui.lua") << script;
+    };
+    write(R"(
+        used, number, typed, changed, wheel, clicked = "", 5, "", 0, 0, 0
+        menu.add("test:long", { title = "Long", look = Look.PAGE, status = function() return used .. " " .. number .. " " .. typed .. " " .. changed end, rows = function()
+            local rows = {
+                { kind = Row.HEADING, label = "Heading" },
+                { kind = Row.INFO, label = "Info", right = "right" },
+                { kind = Row.ACTION, label = "First", on_use = function() used = "first" end },
+                { kind = Row.ACTION, label = "Off", is_enabled = false, on_use = function() used = "off" end },
+                { kind = Row.CHOICE, label = "Choice", value = changed, on_change = function(d) changed = changed + d end },
+                { kind = Row.SLIDER, label = "Slider", value = number, min = 0, max = 10, step = 1, on_change = function(n) number = n end },
+                { kind = Row.TEXT, label = "Text", text = typed, max_length = 5, on_text = function(t) typed = t end, on_use = function() used = "text" end },
+                { kind = Row.SPACE },
+            }
+            for i = 1, 100 do rows[#rows + 1] = { kind = Row.ACTION, label = "Row " .. i, on_use = function() used = "row " .. i menu.showMessage("Used " .. i) end } end
+            return rows
+        end })
+        menu.add("test:panel", { title = "Panel", on_wheel = function(d) wheel = wheel + d end, on_click = function(x, y) clicked = clicked + 1 end,
+                                 rows = function() return { { kind = Row.INFO, label = wheel .. " " .. clicked } } end })
+        menu.add("test:broken", { rows = function() return { { kind = Row.ACTION, label = 1 .. nil } } end })
+    )");
+    Settings settings;
+    GameUi ui(settings, place_of_mods);
+    ui.load();
+    WindowPlace place(window, renderer);
+    ScriptMenu menu(ui, place, {});
+    const auto mouseEvent = [&](Uint32 type, float x, float y) {
+        int height = 0;
+        SDL_GetWindowSize(window, nullptr, &height);
+        SDL_Event event = {};
+        event.type = type;
+        if (type == SDL_EVENT_MOUSE_MOTION) {
+            event.motion.x = x * height / 1080.0f;
+            event.motion.y = y * height / 1080.0f;
+        } else {
+            event.button.button = SDL_BUTTON_LEFT;
+            event.button.x = x * height / 1080.0f;
+            event.button.y = y * height / 1080.0f;
+        }
+        menu.handleEvent(event);
+    };
+    const auto click = [&](float x, float y) {
+        mouseEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, x, y);
+        mouseEvent(SDL_EVENT_MOUSE_BUTTON_UP, x, y);
+    };
+    const auto key = [&](SDL_Keycode code) {
+        SDL_Event event = {};
+        event.type = SDL_EVENT_KEY_DOWN;
+        event.key.key = code;
+        event.key.scancode = SDL_GetScancodeFromKey(code, nullptr);
+        menu.handleEvent(event);
+    };
+    const auto wheel = [&](float up) {
+        SDL_Event event = {};
+        event.type = SDL_EVENT_MOUSE_WHEEL;
+        event.wheel.y = up;
+        menu.handleEvent(event);
+    };
+    const auto status = [&] { return ui.scripts().menu("test:long")->status; };
+    const auto isInSight = [&](int row) {
+        const SDL_FRect rect = menu.rowRect(row);
+        return rect.y >= 160 && rect.y + rect.h <= 960;
+    };
+    const auto picture = [&](const std::string& name) {
+        for (const SDL_Point size : {SDL_Point{1280, 720}, SDL_Point{1024, 768}, SDL_Point{2560, 1080}}) {
+            SDL_SetWindowSize(window, size.x, size.y);
+            SDL_SyncWindow(window);
+            SDL_PumpEvents();
+            SDL_SetRenderDrawColorFloat(renderer, 0.2f, 0.3f, 0.4f, 1);
+            SDL_RenderClear(renderer);
+            ScreenPainter painter(renderer, static_cast<float>(size.y) / 1080.0f);
+            menu.draw(painter);
+            SDL_Surface* const shown = SDL_RenderReadPixels(renderer, nullptr);
+            check(shown != nullptr && SDL_SavePNG(shown, (folder + "/" + name + "_" + std::to_string(size.x) + ".png").c_str()), name.c_str());
+            SDL_DestroySurface(shown);
+        }
+        SDL_SetWindowSize(window, 1280, 720);
+        SDL_SyncWindow(window);
+    };
+
+    ui.scripts().open("test:long");
+    check(menu.selectedRow() == 2, "the first row that can be used is selected");
+    key(SDLK_RETURN);
+    check(status().starts_with("first"), "Enter uses it");
+    key(SDLK_DOWN);
+    key(SDLK_RETURN);
+    check(status().starts_with("first"), "a row that is off does nothing");
+    key(SDLK_DOWN);
+    key(SDLK_RIGHT);
+    key(SDLK_RIGHT);
+    key(SDLK_LEFT);
+    check(status().ends_with(" 1"), "keys change a choice");
+    key(SDLK_DOWN);
+    key(SDLK_RIGHT);
+    check(status() == "first 6  1", "and a slider by one step");
+    const SDL_FRect slider = menu.valueRect(5);
+    const float slider_y = slider.y + slider.h / 2;
+    mouseEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, slider.x + 40, slider_y);
+    mouseEvent(SDL_EVENT_MOUSE_MOTION, slider.x + 1000, slider_y + 300);
+    check(status() == "first 10  1", "the mouse drags it, and may leave the row");
+    mouseEvent(SDL_EVENT_MOUSE_BUTTON_UP, slider.x + 1000, slider_y);
+    mouseEvent(SDL_EVENT_MOUSE_MOTION, slider.x + 40, slider_y);
+    check(status() == "first 10  1", "until the button is let go");
+    picture("script_menu");
+    key(SDLK_DOWN);
+    SDL_Event text = {};
+    text.type = SDL_EVENT_TEXT_INPUT;
+    text.text.text = "abcdefg";
+    check(SDL_TextInputActive(window), "a text's row listens for letters");
+    menu.handleEvent(text);
+    check(status() == "first 10 abcde 1", "a text takes as many letters as it may have");
+    key(SDLK_BACKSPACE);
+    key(SDLK_RETURN);
+    check(status() == "text 10 abcd 1", "Enter uses what is typed");
+    key(SDLK_DOWN);
+    check(!SDL_TextInputActive(window) && menu.selectedRow() == 8, "the next row, after the space, doesn't listen");
+
+    check(!isInSight(107), "100 rows don't fit");
+    key(SDLK_UP);
+    for (int i = 0; i < 5; i++) {
+        key(SDLK_UP);
+    }
+    check(menu.selectedRow() == 107 && isInSight(107), "from the first one up it is the last, which is scrolled to");
+    key(SDLK_RETURN);
+    check(status().starts_with("row 100"), "and works");
+    picture("script_menu_end");
+    wheel(1);
+    check(isInSight(104) && !isInSight(107), "the wheel scrolls");
+    const SDL_FRect row = menu.rowRect(100);
+    click(row.x + 100, row.y + 20);
+    check(status().starts_with("row 93"), "a click uses the row that is there now");
+    const float bar = row.x + row.w - 5;
+    mouseEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, bar, 900);
+    mouseEvent(SDL_EVENT_MOUSE_MOTION, bar - 200, 100);
+    check(isInSight(0) && !isInSight(50), "the bar is dragged to the top");
+    mouseEvent(SDL_EVENT_MOUSE_MOTION, bar - 200, 560);
+    check(!isInSight(0) && isInSight(54), "and to the middle");
+    mouseEvent(SDL_EVENT_MOUSE_BUTTON_UP, bar, 560);
+    for (int i = 0; i < 3; i++) {
+        SDL_Event event = {};
+        event.type = SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+        event.gbutton.button = SDL_GAMEPAD_BUTTON_DPAD_DOWN;
+        menu.handleEvent(event);
+    }
+    check(isInSight(menu.selectedRow()), "the gamepad scrolls to what it selects");
+
+    ui.scripts().open("test:panel");
+    wheel(-1);
+    key(SDLK_RETURN);
+    click(10, 10);
+    check(menu.rows()[0].label == "1 2", "a menu can take the wheel and the clicks itself");
+    picture("script_panel");
+    key(SDLK_ESCAPE);
+    check(menu.rows().size() == 108 && isInSight(menu.selectedRow()), "Escape goes back to the one below, to the same row");
+
+    s_warnings.clear();
+    ui.scripts().open("test:broken");
+    check(menu.rows().size() == 1 && !s_warnings.empty(), "a broken menu has one row, and the log says why");
+    picture("script_broken");
+    key(SDLK_RETURN);
+    check(menu.rows().size() == 108, "which goes back");
+    s_warnings.clear();
+    key(SDLK_ESCAPE);
+    check(!menu.isOpen(), "and Escape closes the last one");
+
+    // Online the host's mods count.
+    Mod hosts;
+    hosts.info.id = "hosts";
+    hosts.info.version = 1;
+    hosts.files["ui.lua"] = "hud.add('hosts:piece', function() end)";
+    ui.useHostMods({hosts});
+    check(ui.scripts().hudNames() == std::vector<std::string>{"hosts:piece"} && ui.scripts().hasMenu("test:long"), "a host's mod comes along, and one's own look stays");
+    ui.useOwnMods();
+    check(ui.scripts().hudNames().empty(), "until the game is left");
+    fs::remove_all(place_of_mods);
 }
 
 // Two programs beside each other, each with its own idea of the settings.
@@ -652,12 +928,11 @@ void testScene(SDL_Window* window, SDL_Renderer* renderer, const std::string& se
 
 // ---- Languages ----
 
-struct DrawnText {
+struct ShownText {
     std::string text;
     SDL_FRect place;
 };
-std::vector<DrawnText> s_drawn;  // since the last look
-std::vector<std::string> s_warnings;  // from the log
+std::vector<ShownText> s_drawn;  // since the last look
 
 void onDrawnText(std::string_view text, const SDL_FRect& place) {
     s_drawn.push_back({std::string(text), place});
@@ -707,10 +982,10 @@ void lookAtTexts(Launcher& launcher, std::set<std::string>& english, std::set<st
     s_drawn.clear();
     launcher.draw(1.0f);
     bool goes_on = false;  // the next text is another line of the same long one
-    const DrawnText* before = nullptr;
-    for (const DrawnText& drawn : s_drawn) {
+    const ShownText* before = nullptr;
+    for (const ShownText& drawn : s_drawn) {
         const SDL_FRect& place = drawn.place;
-        const DrawnText* const last = std::exchange(before, &drawn);
+        const ShownText* const last = std::exchange(before, &drawn);
         if (last != nullptr && last->text == drawn.text && last->place.x == place.x && last->place.y == place.y) {
             continue;  // first the outline, then the text itself
         }
@@ -727,7 +1002,7 @@ void lookAtTexts(Launcher& launcher, std::set<std::string>& english, std::set<st
         if (place.x < 0.0f || place.x + place.w > SCREEN_WIDTH) {
             too_long.insert("off a 4:3 screen: " + drawn.text);
         }
-        for (const DrawnText& other : s_drawn) {
+        for (const ShownText& other : s_drawn) {
             const bool same_line = std::abs(other.place.y - place.y) < place.h;
             if (same_line && other.place.x > place.x && other.place.x < place.x + place.w) {
                 too_long.insert("runs into the next text: " + drawn.text);
@@ -781,7 +1056,7 @@ void checkTabNames(Launcher& launcher) {
     s_drawn.clear();
     launcher.draw(1.0f);
     for (const char* const key : {"gameplay", "graphics", "controls", "bugs", "audio", "mods", "about"}) {
-        const auto found = std::ranges::find(s_drawn, langText(std::string("settings.tabs.") + key), &DrawnText::text);
+        const auto found = std::ranges::find(s_drawn, langText(std::string("settings.tabs.") + key), &ShownText::text);
         names.push_back(found != s_drawn.end() ? found->place : SDL_FRect{});
     }
     names.push_back(launcher.settingsMenu().closeRect());
@@ -802,7 +1077,7 @@ void testVersion(SDL_Window* window, SDL_Renderer* renderer, const std::string& 
     const auto placeOfVersion = [&] {
         s_drawn.clear();
         launcher.draw(1.0f);
-        const auto found = std::ranges::find(s_drawn, version, &DrawnText::text);
+        const auto found = std::ranges::find(s_drawn, version, &ShownText::text);
         return found != s_drawn.end() ? found->place : SDL_FRect{};
     };
     watchDrawnText(onDrawnText);
@@ -811,7 +1086,7 @@ void testVersion(SDL_Window* window, SDL_Renderer* renderer, const std::string& 
           "the version is in the bottom right corner");
     launcher.showMessage(langText("render.no_vulkan", {{"reason", "VK_ERROR_INCOMPATIBLE_DRIVER"}}));
     placeOfVersion();
-    check(std::ranges::none_of(s_drawn, [&](const DrawnText& other) {
+    check(std::ranges::none_of(s_drawn, [&](const ShownText& other) {
               return other.text != version && SDL_HasRectIntersectionFloat(&corner, &other.place);
           }), "a long message doesn't reach it");
     mouseToRow(launcher, window, 2, SDL_BUTTON_LEFT);
@@ -831,8 +1106,8 @@ void testOverlaps(SDL_Window* window, SDL_Renderer* renderer, const std::string&
     const auto look = [&] {
         s_drawn.clear();
         launcher.draw(1.0f);
-        for (const DrawnText& a : s_drawn) {
-            for (const DrawnText& b : s_drawn) {
+        for (const ShownText& a : s_drawn) {
+            for (const ShownText& b : s_drawn) {
                 if (a.text != b.text && SDL_HasRectIntersectionFloat(&a.place, &b.place)) {
                     on_others.insert(a.text + " / " + b.text);
                 }
@@ -966,7 +1241,7 @@ void testUnsavedSettings(SDL_Window* window, SDL_Renderer* renderer, const std::
     watchDrawnText(onDrawnText);
     launcher.draw(1.0f);
     watchDrawnText(nullptr);
-    const bool told = std::any_of(s_drawn.begin(), s_drawn.end(), [](const DrawnText& drawn) {
+    const bool told = std::any_of(s_drawn.begin(), s_drawn.end(), [](const ShownText& drawn) {
         return drawn.text == langText("settings.not_saved");
     });
     check(told && s_warnings.size() == 1, "settings that can't be saved are told and logged");
@@ -1070,6 +1345,7 @@ void run(SDL_Window* window, SDL_Renderer* renderer, const std::string& rom, con
         check(launcher.racePage().isOpen(), "clicking Start game opens the race's page");
         testRacePage(launcher, window, renderer, folder);
         testOnlinePage(launcher, window, renderer, folder);
+        testGuide(launcher);
         testTwoPrograms(folder);
 #if OR64_DEV_TOOLS
         mouseToRow(launcher, window, VIEWER, SDL_BUTTON_LEFT);
@@ -1084,6 +1360,7 @@ void run(SDL_Window* window, SDL_Renderer* renderer, const std::string& rom, con
     }
     testSettings(window, renderer, settings, folder, art != nullptr ? art : folder + "/no_art");
     testOwnArt(window, renderer, settings, folder);
+    testScriptMenu(window, renderer, folder);
     testLettering();
     testUnsavedSettings(window, renderer, folder);
     testVersion(window, renderer, settings, folder);

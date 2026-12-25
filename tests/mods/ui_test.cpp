@@ -1,0 +1,517 @@
+// ui.lua: what it can read, draw and must not do; the pieces of the HUD; what goes wrong in one mod and not in the others;
+// and what a picture costs.
+#include "script_helper.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <fstream>
+#include <iterator>
+
+#include "mods/mod_lang.hpp"
+#include "mods/ui_scripts.hpp"
+
+namespace {
+
+// Letters are as wide as they are high, and there is one picture.
+class TestKnowledge : public DrawKnowledge {
+public:
+    float textWidth(const std::string& text, const TextLook& look) const override { return static_cast<float>(text.size()) * look.size; }
+    float fontSize(DrawFont font) const override { return font == DrawFont::SHARP ? 0 : 11.0f; }
+    bool hasPictures() const override { return has_pictures; }
+    std::optional<Size> pictureSize(const TextId& picture) const override {
+        const bool is_there = picture.text() == "base:sprite_test" || picture.text().starts_with("base:sprite_hud") || picture.text().starts_with("base:sprite_weapon") ||
+                              picture.text().starts_with("base:sprite_countdown");
+        return is_there ? std::optional(Size{40, 20}) : std::nullopt;
+    }
+    bool has_pictures = true;
+};
+
+Mod makeUiMod(const std::string& id, const std::string& ui) {
+    Mod mod = makeMod(id, "");
+    mod.info.kind = ModKind::VISUAL;
+    mod.files["ui.lua"] = ui;
+    return mod;
+}
+
+// A race, and scripts that look at it.
+struct TestUi {
+    TestRace race{""};
+    TestKnowledge knowledge;
+    std::unique_ptr<UiScripts> ui = makeUiScripts();
+    std::vector<std::string> problems;
+    int commands = 0;
+    HudStyle style = HudStyle::N64;  // the player's choice
+    UiView view = {.width = 400, .pixel = 2, .players = 2, .column = 1, .seconds = 7, .rider = {}};
+
+    explicit TestUi(const std::vector<Mod>& mods, bool has_race = true) {
+        ui->setKnowledge(&knowledge);
+        ui->addFunction({"game", "test", UiUse::COMMAND, [this](const UiArgs& args) {
+            commands += args.whole(0, 1, 10);
+            return UiValue();
+        }});
+        ui->addFunction({"game", "sum", UiUse::QUESTION, [](const UiArgs& args) {
+            double sum = 0;
+            const UiArgs options = args.fields(0, {"a", "b"});
+            for (const char* const name : {"a", "b"}) {
+                sum += options.field(name).isNil() ? 0 : options.field(name).number();
+            }
+            return UiValue(UiValue::Fields{{"sum", sum}, {"list", UiValue::List{1, "two", true}}});
+        }});
+        // The base game's menus name these while they load.
+        for (const auto& [module, name] : {std::pair("game", "leave"), {"camera", "zoom"}}) {
+            ui->addFunction({module, name, UiUse::COMMAND, [](const UiArgs&) { return UiValue(); }});
+        }
+        ui->addFunction({"online", "isOnline", UiUse::QUESTION, [](const UiArgs&) { return UiValue(false); }});
+        ui->addFunction({"settings", "hud", UiUse::QUESTION, [this](const UiArgs&) { return UiValue(scriptText(style)); }});
+        ui->load(mods, problems);
+        race.world.race.is_set_up = true;
+        race.world.race.order = {{race.crank, 120}, {race.axle, 80}};
+        race.world.riders.find(race.axle)->order = 1;
+        if (has_race) {
+            setRace();
+        }
+        forgetLog();
+    }
+    explicit TestUi(const std::string& code) : TestUi(std::vector<Mod>{makeUiMod("test_mod", code)}) {}
+
+    void setRace() { ui->setRace(&race.world, {&race.axle, 1}); }
+    Rider& axle() { return *race.world.riders.find(race.axle); }
+    DrawList draw(bool is_whole_window = false) {
+        view.rider = is_whole_window ? RiderId() : race.axle;
+        return ui->drawHud(view, is_whole_window);
+    }
+    std::string text() {  // of all that is drawn, one line each
+        std::string all;
+        for (const auto& drawn : draw()) {
+            if (const auto* const text = std::get_if<DrawnText>(&drawn)) {
+                all += text->text + "\n";
+            }
+        }
+        return all;
+    }
+};
+
+std::string logged() {
+    std::string all;
+    for (const std::string& line : g_log) {
+        all += line;
+    }
+    return all;
+}
+
+// Runs the code while a piece is drawn. Without `wanted` it must work, else fail with that in the log.
+void expectInHud(const std::string& code, const std::string& wanted) {
+    TestUi test("hud.add('test_mod:piece', function(view) " + code + "\nend)");
+    expectText(test.problems.empty() ? "" : test.problems[0], "", "loads");
+    test.draw();
+    expectText(logged(), wanted, code.substr(0, 110).c_str());
+}
+
+void expectWhenLoaded(const std::string& code, const std::string& wanted) {
+    const TestUi test(code);
+    expectText(test.problems.empty() ? "" : test.problems[0], wanted, code.substr(0, 110).c_str());
+}
+
+void testReading() {
+    std::puts("What it reads:");
+    expectInHud("assert(view.width == 400 and view.height == 240 and view.pixel == 2 and view.players == 2 and view.seconds == 7)", "");
+    expectInHud("assert(view.column == 2 and view.row == 1)", "");
+    expectInHud("local r = view.rider assert(r.name() == 'Axle' and r:health() == 100 and r.maxHealth() == 100 and r.isOnBike() ~= nil)", "");
+    expectInHud("assert(view.race.riderCount() == 2 and race.riders()[2].name() == 'Crank' and view.race.phase() == RacePhase.COUNTDOWN)", "");
+    expectInHud("assert(#race.ownRiders() == 1 and race.ownRiders()[1] == view.rider and race.isRunning())", "");
+    expectInHud("assert(race.mode() == GameMode.THRASH and race.level() == RaceLevel.LEVEL_1 and race.laps() == 1 and not race.isCircuit())", "");
+    expectInHud("assert(race.timeText(83.45) == '1:23.45' and race.timeText(0) == '0:00.00')", "");
+    expectInHud("assert(view.rider.place() == 2 and view.rider.distance() == 80 and view.rider.metresBehindLeader() == 40)", "");
+    expectInHud("assert(view.rider.nearest() == nil and view.rider.waterDepth() == 0 and view.rider.time() == 0)", "");
+    expectInHud("assert(race.results()[1].name() == 'Crank')", "");
+    expectInHud("assert(#content.bikes() > 0 and sky.weather() == Weather.CLEAR)", "");
+    expectInHud("view.wdith = 3", "can't be changed");
+    expectInHud("return view.wdith", "view has no 'wdith'");
+    expectInHud("return race.phsae()", "race has no 'phsae'");
+    expectInHud("return race.phase() == RacePhase.RUNNING", "RacePhase has no 'RUNNING'");
+
+    TestUi test("hud.add('test_mod:piece', function(view)\n"
+                "  local r = view.rider\n"
+                "  local other, gap = r.nearest()\n"
+                "  draw.text(('%s %.1f %.2f %.0f %d'):format(other.name(), gap, r.mph(), r.rpm(), r.gear()), 0, 0)\n"
+                "  draw.text(('%g %g %.1f'):format(r.bodyHealth(), r.maxBodyHealth(), race.clock()), 0, 0)\n"
+                "  draw.text(tostring(r.sign()) .. ' ' .. tostring(select(2, r.sign())), 0, 0)\n"
+                "  draw.text(('%s %s %s'):format(r.isWrecked(), r.isFinished(), r.time()), 0, 0)\n"
+                "end)");
+    Rider& axle = test.axle();
+    axle.info.nearest = test.race.crank;
+    axle.info.nearest_gap = 40;
+    axle.machine.speedometer = 10;
+    axle.machine.avg_rpm = 8371;
+    axle.machine.gear = 3;
+    axle.body.health = 550;
+    axle.body.max_health = 1100;
+    axle.path.off_since = 1;
+    axle.path.way_angle = 3;
+    axle.info.wrecked = true;
+    axle.info.race_time = 1234;
+    test.race.world.race.phase = RacePhase::RACING;
+    test.race.world.race.clock = 2.5f;
+    expectText(test.text(), "Crank 40.0 22.37 8371 3\n550 1100 2.5\nTurn.BACK true\ntrue false 12.34\n", "the values are the race's");
+    expectText(logged(), "", "without an error");
+
+    TestUi none({makeUiMod("test_mod", "hud.add('test_mod:piece', function(view) assert(view.rider == nil and not race.isRunning()) race.track() end)")}, false);
+    none.draw();
+    expectText(logged(), "race.track only works during a race; race.isRunning() tells whether there is one", "without a race it says so");
+}
+
+void testNotChanging() {
+    std::puts("It can't change the race:");
+    expectInHud("view.rider.addDamage(5)", "rider.addDamage changes the race, and ui.lua can only look at it");
+    expectInHud("race.exit()", "race.exit changes the race");
+    expectInHud("race.addRider({ name = 'Bo' })", "race.addRider changes the race");
+    expectInHud("sky.setWeather(Weather.RAIN)", "sky.setWeather changes the race");
+    expectInHud("shared.points = 3", "can only look at it");
+    expectInHud("random.int(5)", "random");
+    expectInHud("game.test(1)", "game.test only works when the player does something in a menu");
+    expectInHud("hud.add('test_mod:other', function() end)", "hud.add only works while ui.lua loads");
+    expectInHud("menu.close()", "menu.close only works when the player does something in a menu");
+    expectWhenLoaded("content.changeBike('base:starter', { mass = 5 })", "content.changeBike changes the race");
+    expectWhenLoaded("events.onStep(function() end)", "events.onStep doesn't work in ui.lua");
+    expectWhenLoaded("draw.box(0, 0, 1, 1, Color.RED)", "draw.box only works in a function given to hud.add");
+    expectWhenLoaded("race.riders()", "race.riders only works during a race");
+    expectWhileLoading("events.onRide(function() end)", "events.onRide only works in ui.lua");
+    expectWhileLoading("hud.add('test_mod:a', function() end)", "hud");
+    expectInHud("local t = game.sum({ a = 2, b = 3 }) assert(t.sum == 5 and t.list[2] == 'two' and t.list[3] == true)", "");
+    expectInHud("game.sum({ c = 2 })", "game.sum has no option 'c'");
+    expectInHud("game.sum({ a = 'x' })", "game.sum: a needs a number, got 'x'");
+}
+
+void testDrawing() {
+    std::puts("Drawing:");
+    TestUi test("hud.add('test_mod:piece', function(view)\n"
+                "  draw.text('abc', 100, 20, { size = 10, align = Align.RIGHT, color = color(1, 0, 0, 0.5), font = Font.ORIGINAL_SMALL, shadow = true })\n"
+                "  draw.box(1, 2, 3, 4, Color.WHITE)\n"
+                "  draw.clip(10, 10, 100, 100, function()\n"
+                "    draw.picture('base:sprite_test', 5, 6, { turn = 90, left = 0.5, mirror = true })\n"
+                "    draw.clip(50, 50, 100, 100, function() draw.text(7, 0, 0) end)\n"
+                "  end)\n"
+                "  draw.triangles({ { 0, 0, color = Color.RED }, { 1, 0 }, { 0, 1, u = 1, v = 0.5 } }, { color = Color.BLACK })\n"
+                "end)");
+    const DrawList list = test.draw();
+    expectText(logged(), "", "no error");
+    expect(list.size() == 9, "all is there, in its order");
+    if (list.size() == 9) {
+        const auto& text = std::get<DrawnText>(list[0]);
+        expect(text.x == 70 && text.look.has_shadow && text.look.color.red == 1 && std::abs(text.look.color.alpha - 0.5f) < 0.01f &&
+                   text.look.font == DrawFont::ORIGINAL_SMALL, "text, to the right");
+        const auto& picture = std::get<DrawnPicture>(list[3]);
+        expect(picture.rect == DrawRect{5, 6, 20, 20} && picture.left == 1 && picture.right == 0.5f && std::abs(picture.turn - 1.5708f) < 0.001f, "a mirrored part of a picture");
+        expect(std::get<DrawnClip>(list[4]).rect == DrawRect{50, 50, 60, 60} && std::get<DrawnClip>(list[6]).rect == DrawRect{10, 10, 100, 100} &&
+                   !std::get<DrawnClip>(list[7]).rect, "a clip in a clip, and back");
+        const auto& triangles = std::get<DrawnTriangles>(list[8]);
+        expect(triangles.corners.size() == 3 && triangles.corners[0].color.red > 0.8f && triangles.corners[1].color.red == 0 && triangles.corners[2].v == 0.5f, "triangles");
+    }
+    expectInHud("local w, h = draw.pictureSize('base:sprite_test') assert(w == 40 and h == 20 and draw.hasPictures() and draw.fontSize(Font.ORIGINAL_LARGE) == 11)", "");
+    expectInHud("assert(draw.textWidth('abcd', { size = 5 }) == 20)", "");
+    expectInHud("draw.picture('base:sprite_tset', 0, 0)", "there is no picture 'base:sprite_tset'");
+    expectInHud("draw.text('a', 0)", "draw.text takes 3 to 4 values, got 2");
+    expectInHud("draw.text(nil, 0, 0)", "draw.text needs a text, got nil");
+    expectInHud("draw.text('a', 0, 0, { colour = Color.RED })", "draw.text has no option 'colour'");
+    expectInHud("draw.text('a', 0, 0, { color = 5 })", "needs a colour such as color(1, 0.5, 0), got number 5");
+    expectInHud("draw.text('a', 0, 0, { align = Font.SHARP })", "needs a Align, got 'Font.SHARP'");
+    expectInHud("draw.box(0, 0, 0/0, 1, Color.RED)", "draw.box needs a width");
+    expectInHud("draw.triangles({ { 0, 0 } })", "three corners");
+    expectInHud("for i = 1, 200000 do draw.box(0, 0, 1, 1, Color.RED) end", "more than 100000 things");
+
+    TestUi launcher("hud.add('test_mod:piece', function(view) assert(not draw.hasPictures()) draw.picture('base:sprite_test', 0, 0) end)");
+    launcher.knowledge.has_pictures = false;
+    launcher.draw();
+    expectText(logged(), "the pictures come from the ROM, and only a race has them ready", "no pictures on the launcher, and it says so");
+}
+
+void testPieces() {
+    std::puts("Pieces of the HUD:");
+    const auto piece = [](const std::string& id, const std::string& more = "") {
+        return "hud.add('" + id + "', function() draw.text('" + id + "', 0, 0) end" + more + ")\n";
+    };
+    const std::string base = piece("base:one") + piece("base:two") + piece("base:three") + piece("base:whole", ", { whole_window = true }");
+    TestUi test({makeUiMod("base", base),
+                 makeUiMod("test_mod", piece("test_mod:first", ", { order = -1 }") +
+                                           "hud.remove('base:one')\n"
+                                           "hud.replace('base:two', function() draw.text('new', 1, 1) end)\n"
+                                           "hud.move('base:three', 10, -5)\n"
+                                           "assert(table.concat(hud.names(), ' ') == 'test_mod:first base:two base:three base:whole')")});
+    expect(test.problems.empty(), "a mod changes the base's");
+    expectText(test.text(), "test_mod:first\nnew\nbase:three\n", "in their order");
+    const DrawList list = test.draw();
+    expect(std::get<DrawnText>(list.back()).x == 10 && std::get<DrawnText>(list.back()).y == -5, "one is moved");
+    expect(test.draw(true).size() == 1, "one is for the whole window");
+    expectWhenLoaded("hud.remove('base:spedometer')", "there is no 'base:spedometer'");
+    expectWhenLoaded("hud.add('other_mod:piece', function() end)", "the ID must begin with this mod's own, 'test_mod:'");
+    expectWhenLoaded("hud.add('test_mod:a', function() end) hud.add('test_mod:a', function() end)", "is there already");
+    expectWhenLoaded("hud.add('test_mod:a', 5)", "needs a function, got number 5");
+}
+
+void testBroken() {
+    std::puts("What goes wrong stays in its mod:");
+    const std::string good = "hud.add('good_mod:piece', function() draw.text('good', 0, 0) end)";
+    TestUi loading({makeUiMod("base", "hud.add('base:piece', function() draw.text('base', 0, 0) end)"),
+                    makeUiMod("bad_mod", "hud.remove('base:piece') hud.add('bad_mod:piece', function() end)\nerror('oh no')"), makeUiMod("good_mod", good)});
+    expect(loading.problems.size() == 1 && contains(loading.problems[0], "bad_mod/ui.lua:2: oh no"), "a broken ui.lua is left out");
+    expectText(loading.text(), "base\ngood\n", "with all that it had changed");
+
+    TestUi test({makeUiMod("bad_mod", "hud.add('bad_mod:piece', function() draw.text('half', 0, 0)\nlocal x = nil + 1 end)"), makeUiMod("good_mod", good)});
+    expectText(test.text(), "good\n", "a failing piece isn't drawn, not even half");
+    expect(countLogged("bad_mod/ui.lua:2: attempt to perform arithmetic") == 1 || contains(logged(), "ui.lua:2:"), "the log has its file and line");
+    for (int i = 0; i < 9; i++) {
+        test.draw();
+    }
+    expect(countLogged("ui.lua:2:") == 4, "the 1st, 2nd, 4th and 8th time");
+
+    TestUi slow({makeUiMod("slow_mod", "hud.add('slow_mod:slow', function() while true do end end)\nhud.add('slow_mod:fine', function() draw.text('fine', 0, 0) end)")});
+    for (int i = 0; i < 5; i++) {
+        expect(slow.text() == "fine\n", "the other piece goes on");
+    }
+    expect(countLogged("slow_mod:slow used too much time or memory 3 times: it is off") == 1, "a slow piece is switched off");
+}
+
+void testEvents() {
+    std::puts("Events:");
+    TestUi test("local count, last, starts = 0, '', 0\n"
+                "events.onRaceStart(function() starts = starts + 1 end)\n"
+                "events.onRide(function(event)\n"
+                "  count = count + 1\n"
+                "  last = ('%s %s %s %g'):format(event.kind == RideEvent.CRASH, event.rider.name(), event.other and event.other.name(), event.strength)\n"
+                "end)\n"
+                "hud.add('test_mod:piece', function() draw.text(starts .. ' ' .. count .. ' ' .. last, 0, 0) end)");
+    test.ui->raceStarted();
+    RideEvent event;
+    event.kind = RideEventKind::CRASH;
+    event.rider = test.race.axle;
+    event.other = test.race.crank;
+    event.strength = 12;
+    test.ui->sendRideEvents({&event, 1});
+    expectText(test.text(), "1 1 true Axle Crank 12\n", "a crash");
+    event.other = {};
+    event.kind = RideEventKind::LAND;
+    test.ui->sendRideEvents({&event, 1});
+    expectText(test.text(), "1 2 false Axle nil 12\n", "and one without another rider");
+    expectText(logged(), "", "no error");
+}
+
+// Every function of ui_api.cpp is in the guide's tables, and everything in them is there.
+void testGuide() {
+    const auto read = [](const char* path) {
+        std::ifstream file(path);
+        return std::string(std::istreambuf_iterator<char>(file), {});
+    };
+    const std::string guide = read(OR64_MODDING_GUIDE);
+    const std::string code = read(OR64_MODS_DIR "/../src/mods/ui_api.cpp");
+    int count = 0;
+    const std::size_t end = code.find("\n};", code.find("UI_FUNCTIONS[] = {"));
+    for (std::size_t at = code.find("{\"", code.find("UI_FUNCTIONS[] = {")); at < end; at = code.find("{\"", at + 1)) {
+        const std::string module = code.substr(at + 2, code.find('"', at + 2) - at - 2);
+        const std::size_t second = code.find('"', at + module.size() + 3) + 1;
+        const std::string name = (module.empty() ? "" : module + ".") + code.substr(second, code.find('"', second) - second);
+        count++;
+        if (!contains(guide, "\n| `" + name + "(")) {
+            expect(false, ("missing in the guide: " + name).c_str());
+        }
+    }
+    expect(count > 20, "docs/modding.md lists every function of ui.lua");
+    const std::size_t start = guide.find("    hud.add(\"my_mod:gap\"");
+    const std::string script = guide.substr(start, guide.find("### The view") - start);
+    TestUi shown({makeUiMod("base", "hud.add('base:place', function() end)"), makeUiMod("my_mod", script)});
+    shown.axle().info.nearest = shown.race.crank;
+    shown.axle().info.nearest_gap = 12;
+    expectText(shown.problems.empty() ? "" : shown.problems[0], "", "the guide's ui.lua loads");
+    expectText(shown.text(), "Crank 12 m\n", "and does what it says");
+}
+
+// --- The base game's own HUD ---
+
+// Axle races behind Crank, in one of the parts that the window has.
+struct BaseHud : TestUi {
+    BaseHud() : TestUi(readBase()) {
+        race.world.race.phase = RacePhase::RACING;
+        race.world.race.clock = 10;
+        RacerInfo& info = axle().info;
+        info.racing = race.world.riders.find(race.crank)->info.racing = true;
+        info.nearest = race.crank;
+        info.nearest_gap = 40;
+        axle().place = 2;
+        Bike& bike = axle().machine;
+        bike.speedometer = 30;
+        bike.avg_rpm = 5000;
+        bike.params.max_rpm = 8000;
+        axle().body.health = axle().body.max_health = 1100;
+        usePart(1, 0, 320);
+    }
+
+    static std::vector<Mod> readBase() {
+        std::vector<std::string> problems;
+        std::vector<Mod> mods = readMods(OR64_MODS_DIR, problems);
+        std::erase_if(mods, [](const Mod& mod) { return mod.info.id != "base"; });
+        return mods;
+    }
+
+    void usePart(int players, int number, float width) {
+        view.players = players;
+        view.column = players > 2 ? number % 2 : 0;
+        view.row = players > 2 ? number / 2 : number;
+        view.pixel = players > 1 ? 2.0f : 1.0f;
+        view.width = width;
+    }
+    bool shows(const std::string& wanted) { return contains("\n" + text(), "\n" + wanted + "\n"); }
+    std::optional<DrawnText> find(const std::string& wanted) {
+        for (const auto& drawn : draw()) {
+            if (const auto* const text = std::get_if<DrawnText>(&drawn); text != nullptr && text->text == wanted) {
+                return *text;
+            }
+        }
+        return std::nullopt;
+    }
+    std::vector<std::string> pictures() {
+        std::vector<std::string> all;
+        for (const auto& drawn : draw()) {
+            if (const auto* const picture = std::get_if<DrawnPicture>(&drawn)) {
+                all.push_back(picture->picture.text());
+            }
+        }
+        return all;
+    }
+    void happen(RideEventKind kind, RiderId other = {}, float strength = 0) {
+        const RideEvent event = {.kind = kind, .rider = race.axle, .other = other, .strength = strength};
+        ui->sendRideEvents({&event, 1});
+    }
+};
+
+void testBaseHud() {
+    std::puts("The base game's HUD:");
+    BaseHud hud;
+    expect(hud.problems.empty(), "it loads");
+    expect(hud.shows("2/2") && hud.shows("067") && hud.shows("40.0") && hud.shows("Crank"), "place, speed and the nearest rider");
+    expect(hud.pictures() == std::vector<std::string>{"base:sprite_hud_bar_frame", "base:sprite_weapon_hands"}, "the condition's frame and the weapon");
+
+    // The N64's places: from both edges in a wide picture.
+    const std::optional<DrawnText> speed = hud.find("067"), place = hud.find("2/2");
+    hud.usePart(1, 0, 560);
+    const std::optional<DrawnText> speed_wide = hud.find("067"), place_wide = hud.find("2/2");
+    expect(speed && speed->x == 262 && speed_wide && speed_wide->x == 502 && place && place->x == 84 && place_wide && place_wide->x == 84, "wide pictures keep the distance to their edges");
+
+    hud.style = HudStyle::PLAIN;
+    expect(hud.shows("race.hud.mph") && hud.shows("67") && !hud.shows("067"), "the other style is there at once");
+    hud.style = HudStyle::N64;
+    expect(hud.shows("067"), "and back");
+
+    // Every part of every split screen, wide and narrow, before, in and after the race.
+    for (const HudStyle style : {HudStyle::N64, HudStyle::PLAIN}) {
+        hud.style = style;
+        for (const RacePhase phase : {RacePhase::COUNTDOWN, RacePhase::RACING, RacePhase::OVER}) {
+            hud.race.world.race.phase = phase;
+            for (const int players : {1, 2, 3, 4}) {
+                for (int part = 0; part < players; part++) {
+                    for (const float shape : {4 / 3.0f, 16 / 9.0f, 21 / 9.0f, 32 / 9.0f}) {
+                        hud.usePart(players, part, VIEW_HEIGHT * shape * (players == 2 ? 2 : 1));
+                        hud.draw();
+                        hud.draw(true);
+                    }
+                }
+            }
+        }
+    }
+    expectText(logged(), "", "without an error in any part of any window");
+    hud.style = HudStyle::N64;
+    hud.race.world.race.phase = RacePhase::OVER;
+    expect(hud.draw().empty(), "once the race is over the results have the screen");
+}
+
+void testBaseMessages() {
+    std::puts("Its messages:");
+    BaseHud hud;
+    float& clock = hud.race.world.race.clock;
+    hud.happen(RideEventKind::CRASH, hud.race.crank);
+    expect(hud.shows("race.message.crashed_by"), "who made him crash");
+    const std::optional<DrawnText> fresh = hud.find("race.message.crashed_by");
+    clock += 1;
+    const std::optional<DrawnText> older = hud.find("race.message.crashed_by");
+    expect(fresh && older && fresh->look.color.alpha == 1 && std::abs(older->look.color.alpha - 0.75f) < 0.001f, "it fades");
+    clock += 1.6f;
+    expect(hud.shows("race.message.crashed_by"), "still there after 2.6 seconds");
+    clock += 0.1f;
+    expect(!hud.shows("race.message.crashed_by"), "and gone after 2.7");
+    hud.happen(RideEventKind::CRASH);
+    expect(hud.shows("race.message.fell"), "a fall without anybody else");
+    hud.happen(RideEventKind::SLIDE_START);
+    expect(hud.shows("race.message.slide") && !hud.shows("race.message.fell"), "the next message takes the place of the last");
+    for (const RideEventKind kind : {RideEventKind::KNOCKED_OUT, RideEventKind::SLIDE_SAVED, RideEventKind::ROTATION, RideEventKind::ENDO, RideEventKind::BARREL_ROLL}) {
+        hud.happen(kind, hud.race.crank, 372);
+    }
+    expect(hud.shows("race.message.barrel_roll"), "stunts");
+    hud.happen(RideEventKind::SHORTCUT, {}, 0.012f);
+    expect(hud.shows("race.message.shortcut_small"), "a small shortcut");
+    hud.happen(RideEventKind::SHORTCUT, {}, 0.051f);
+    expect(hud.shows("race.message.shortcut_large"), "a large one");
+    hud.usePart(4, 3, 320);
+    expect(!hud.shows("race.message.shortcut_large"), "a quarter of the window has no room for them");
+    hud.usePart(1, 0, 320);
+    hud.ui->raceStarted();
+    expect(!hud.shows("race.message.shortcut_large"), "a new race begins without them");
+    expectText(logged(), "", "no error");
+}
+
+void testBaseStates() {
+    std::puts("Its warnings:");
+    BaseHud hud;
+    hud.axle().machine.water_depth = 0.2f;
+    expect(hud.shows("race.hud.in_water"), "a bike in the water");
+    hud.axle().machine.water_depth = 0;
+    hud.axle().info.wrecked = true;
+    hud.axle().info.racing = false;
+    const std::optional<DrawnText> place = hud.find("2/2");
+    expect(hud.shows("race.hud.wrecked") && !hud.shows("067") && place && place->x == 25, "a rider who is out only sees that, and his place at the edge");
+
+    BaseHud fast;
+    fast.draw();
+    fast.axle().machine.speedometer = 40;
+    fast.view.seconds += 0.04;
+    expect(fast.shows("069"), "the speed follows a tenth of the way in 1/25 second");
+    fast.view.seconds += 10;
+    expect(fast.shows("089"), "and gets there");
+    expectText(logged(), "", "no error");
+}
+
+// The whole HUD of the base mod for 1 and 4 players. Only shown, as a busy PC takes longer.
+void measure() {
+    for (const HudStyle style : {HudStyle::N64, HudStyle::PLAIN}) {
+        BaseHud hud;
+        hud.style = style;
+        hud.happen(RideEventKind::CRASH, hud.race.crank);
+        for (const int players : {1, 2, 4}) {
+            constexpr int PICTURES = 2000;
+            const auto start = std::chrono::steady_clock::now();
+            for (int i = 0; i < PICTURES * players; i++) {
+                hud.usePart(players, i % players, 427);
+                hud.draw();
+            }
+            const std::chrono::duration<double, std::milli> time = std::chrono::steady_clock::now() - start;
+            std::printf("      %s: the scripts take %.3f ms a picture with %d players\n", scriptText(style).c_str(), time.count() / PICTURES, players);
+        }
+    }
+}
+
+}  // namespace
+
+int main() {
+    startTest();
+    std::vector<std::string> problems;
+    addModLanguages({}, problems);  // langText() works in this thread
+    testReading();
+    testNotChanging();
+    testDrawing();
+    testPieces();
+    testBroken();
+    testEvents();
+    testGuide();
+    testBaseHud();
+    testBaseMessages();
+    testBaseStates();
+    measure();
+    return finishTest("ui_test");
+}

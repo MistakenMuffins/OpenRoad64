@@ -24,17 +24,23 @@ enum class HostMessage : std::uint8_t {
     WELCOME,    // rejoin key u64, one player u32 for each at that PC, number of mods var
     MOD_ENTRY,  // ID, version u32, size u32, hash
     MOD_DATA,   // mod var, the next piece of it
-    PLAYERS,    // everybody who is there: player u32 and name for each
+    PLAYERS,    // everybody who is there. For each PC: PcFlags u8, ping in ms var, number of players u8, then for each of those
+                // player u32, is ready u8, wish
+    PINGS,      // for each PC: its first player u32, ping in ms var
+    CHAT,       // a line: number u32, player u32, name, text
     WHOLE,      // forget the World; here is all of it, as it was after step u32: number of parts var, then the input that each
                 // slot had in that step (see writeInputChanges). The parts follow as CHANGEs of nothing
     CHANGE,     // a part of the World (see world_parts.hpp) that changed before step u32: PartKind u8, slot var or name, change
 };
 enum class ClientMessage : std::uint8_t {
     MOD_REQUEST,  // mod var
-    READY,        // has every mod: checksum of the content u32, then the wishes
+    ENTER,        // has every mod: checksum of the content u32, then the wishes
     WISHES,       // other ones, for the next race
     ASK_WHOLE,    // something went wrong here: send a WHOLE
+    READY,        // for the next race: which of the players at that PC u8, yes or no u8
+    SAY,          // a line for the chat: which of the players at that PC u8, text
 };
+enum PcFlags : std::uint8_t { PC_IS_HOST = 1, PC_IS_AWAY = 2 };
 
 // What a player wants to ride.
 struct RiderWish {
@@ -48,10 +54,11 @@ using MakeScripts = std::function<std::unique_ptr<RaceScripts>()>;
 ByteWriter beginMessage(HostMessage kind);
 ByteWriter beginMessage(ClientMessage kind);
 
-// Whatever isn't a letter in proper UTF-8 is taken out, and what is too long is cut. For every name
-// from another PC and from a script, before it is shown, logged or sent on.
-std::string cleanName(std::string_view name);
-std::string cutName(std::string_view name, std::size_t most_bytes);  // between two letters
+// Whatever isn't a letter in proper UTF-8 is taken out, also letters that nobody sees or that turn the others round, and
+// spaces at both ends. What is too long is cut between two letters. For every text from another PC and every name from a
+// script, before it is shown, logged or sent on.
+std::string cleanText(std::string_view text, std::size_t most_bytes);
+std::string cleanName(std::string_view name);  // never empty
 
 void writeWishes(ByteWriter& writer, std::span<const RiderWish> wishes);
 // Always as many as `count`. The caller checks the reader.

@@ -14,14 +14,8 @@
 #include "game/physics/ride.hpp"
 #include "net/end_reason.hpp"
 #include "net/link.hpp"
+#include "net/lobby.hpp"
 #include "net/messages.hpp"
-
-// What the host decides about a race. All of it is sent.
-struct RaceSetup {
-    TextId track;
-    RaceRules rules;  // has_own_randoms is always on
-    OriginalBugs bugs = OriginalBugs::defaults(BugScope::IN_RACE);
-};
 
 struct HostSettings {
     const WorldMap* map = nullptr;  // has to stay
@@ -31,6 +25,8 @@ struct HostSettings {
     RaceSetup race;                          // without a track: no race yet
     std::vector<RiderWish> computer_riders;  // in every race
     std::size_t max_players = 256;
+    // From where the players at the host's own PC connect. Nobody can remove them. Those in this program always count as such.
+    Address own_client;
     // For sending mods, to all clients together. More than the host's line can take would slow the race.
     double mod_bytes_per_second = 500000;
     std::uint32_t seed = 1;                  // of the race's random numbers
@@ -46,7 +42,7 @@ struct ConnectedPlayer {
     RiderId rider;
     double round_trip = 0;   // seconds
     bool is_silent = false;  // the computer rides until the player is heard again
-    bool is_ready = false;   // has all mods
+    bool is_in_game = false;  // has all mods
 };
 
 class Host {
@@ -65,6 +61,10 @@ public:
     bool startRace(const RaceSetup& setup);
     // Without a race, what the next one would be: for the players who wait.
     void showNextRace(const RaceSetup& setup);
+
+    // Takes this player out, with all others at his PC, and lets nobody in from that address any more, except those who are
+    // here already. Only this program can do it: there is no message for it.
+    void removePlayer(std::uint32_t number);
 
     // Anything may be changed between updates, such as by the console; the players are told. Set
     // world().request to change or leave the race.
@@ -93,6 +93,7 @@ private:
         RiderId rider;
         RiderInput input;             // of the last step
         RideButtons late_buttons;  // pressed in a step whose input came too late
+        bool is_ready = false;     // for the next race
     };
     struct SentStep {
         std::uint32_t step = 0;
@@ -104,7 +105,7 @@ private:
         Link link;
         std::uint64_t rejoin_key = 0;
         double last_heard = 0;
-        bool is_ready = false;     // has the mods and takes part
+        bool is_in_game = false;   // has the mods and takes part
         bool is_silent = false;    // nothing heard for a while: gets nothing, and the computer rides
         bool needs_whole = false;  // the World has to be sent before the next step
         std::vector<Player> players;
@@ -117,6 +118,13 @@ private:
         std::deque<std::uint32_t> mods_to_send;
         std::size_t mod_bytes_sent = 0;  // of the first of those
         std::uint64_t resent_bytes_charged = 0;
+        ChatLimit chat_limit{HOST_LINES_AT_ONCE};
+        std::uint32_t chat_told = 0;  // the last line that it was sent
+    };
+
+    struct Removed {  // by removePlayer()
+        Address address;
+        std::uint64_t session = 0;
     };
 
     Host(std::unique_ptr<Transport> transport, HostSettings settings);
@@ -128,6 +136,8 @@ private:
     void receiveHello(Address from, ByteReader& reader, double now);
     void receiveMessage(Client& client, const Bytes& message);
     void receiveInput(Client& client, ByteReader& reader);
+    bool isOwn(Address address) const { return address.ip == 0 || address == m_settings.own_client; }
+    bool isRemoved(Address address) const;
     void sendToAll(const ByteWriter& message);
     void sendModPieces(double now);
     void watchSilence(double now);
@@ -135,13 +145,20 @@ private:
     void dropClient(Client& client);
 
     // Players
-    void readyClient(Client& client, ByteReader& reader);
+    void admitClient(Client& client, ByteReader& reader);
     bool isNameTaken(const Player& player) const;
     void takeWishes(Client& client, ByteReader& reader);
     void placeRider(Player& player, RiderControl control);
     void removeRiders(Client& client);
     void returnRiders(Client& client);
+
+    // The lobby
+    void takeReady(Client& client, ByteReader& reader);
+    void takeChat(Client& client, ByteReader& reader);
+    void tellLobby(double now);
     void tellPlayers();
+    void tellPings();
+    void tellChat(Client& client);
 
     // The race
     void beginRace();
@@ -170,6 +187,13 @@ private:
     std::vector<RideEvent> m_events;
     bool m_is_new_race = false;       // the scripts haven't heard of it yet
     std::uint32_t m_next_player = 1;
+
+    std::deque<ChatLine> m_chat;
+    std::uint32_t m_next_line = 1;
+    std::vector<Removed> m_removed;
+    bool m_is_list_stale = false;    // something in the list of players has changed since it was sent
+    double m_players_told_at = -1;
+    double m_pings_told_at = -1;
     HostStats m_stats;
 
     std::uint64_t m_secret[2] = {};

@@ -1,4 +1,4 @@
-// The port's program: first the launcher, then the race in windows of its own.
+// The port's program: the launcher and the race, both in the same window.
 //
 // In builds with developer tools, --viewer goes straight to the viewer.
 
@@ -30,25 +30,41 @@ constexpr int WINDOW_HEIGHT = 720;
 constexpr const char* VERSION = "Open Road 64 " OR64_VERSION;
 constexpr double FROZEN_SECONDS = 5.0;
 
-// What the launcher says after its own window was hidden for others.
+// What the launcher says after others have drawn.
 std::string problemText(bool has_no_window, bool is_lost) {
     return has_no_window ? langText("startup.no_window") : is_lost ? langText("render.failed", {{"reason", "VK_ERROR_DEVICE_LOST"}}) : "";
 }
 
-void showLauncher(Launcher& launcher, SDL_Window* window) {
-    launcher.settingsChanged();
-    SDL_ShowWindow(window);
-    SDL_RaiseWindow(window);
-    // What was meant for the other windows isn't for the launcher.
-    SDL_FlushEvents(SDL_EVENT_KEY_DOWN, SDL_EVENT_MOUSE_WHEEL);
+// The race draws in the launcher's window with Vulkan. Windows shows no picture of one graphics system after that of another
+// reliably, so the launcher uses Vulkan too. On a PC without it the launcher still opens, and says so when a race is to start.
+SDL_Renderer* makeRenderer(SDL_Window* window) {
+    if ((SDL_GetWindowFlags(window) & SDL_WINDOW_VULKAN) != 0) {
+        if (SDL_Renderer* const renderer = SDL_CreateRenderer(window, "vulkan")) {
+            return renderer;
+        }
+        LOG_WARNING("screen", "the launcher can't draw with Vulkan: {}", SDL_GetError());
+    }
+    return SDL_CreateRenderer(window, nullptr);
 }
 
-// The race has windows of its own, drawn with Vulkan; the launcher's is hidden meanwhile. Returns false if the whole
-// program is to end.
-// `drawing` may be there already; what remains of it is for the next race.
-bool runRaceWindows(Launcher& launcher, SDL_Window* window, const std::string& settings_path, std::unique_ptr<Drawing>& drawing) {
+SDL_Window* makeWindow() {
+    constexpr SDL_WindowFlags FLAGS = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN;
+    SDL_Window* const window = SDL_CreateWindow("Open Road 64", WINDOW_WIDTH, WINDOW_HEIGHT, FLAGS | SDL_WINDOW_VULKAN);
+    return window != nullptr ? window : SDL_CreateWindow("Open Road 64", WINDOW_WIDTH, WINDOW_HEIGHT, FLAGS);
+}
+
+// What was meant for others isn't for the launcher.
+void forgetInput() { SDL_FlushEvents(SDL_EVENT_KEY_DOWN, SDL_EVENT_MOUSE_WHEEL); }
+
+// The race takes over the launcher's window, and gives it back at the end. Returns false if the whole program is to end.
+// `drawing` may be there already; what remains of it is for the next race. `renderer` is another one afterwards.
+bool runRaceInWindow(Launcher& launcher, SDL_Window* window, SDL_Renderer*& renderer, const std::string& settings_path, std::unique_ptr<Drawing>& drawing) {
     std::string problem;
     if (!drawing) {
+        // That takes a second or two.
+        launcher.showMessage(langText("race.loading"));
+        launcher.draw(SDL_GetTicks() / 1000.0f);
+        SDL_RenderPresent(renderer);
         drawing = startDrawing(launcher.settings(), problem);
     }
     RaceEnd end = RaceEnd::LEFT;
@@ -62,8 +78,10 @@ bool runRaceWindows(Launcher& launcher, SDL_Window* window, const std::string& s
         if (race->ownRiders().empty()) {
             problem = langText("race.cant_start");
         } else {
-            SDL_HideWindow(window);
-            end = runRace(*drawing, *race, launcher.settings(), settings_path, launcher.raceChoices(), window);
+            launcher.dropRenderer();
+            SDL_DestroyRenderer(renderer);
+            renderer = nullptr;
+            end = runRace(*drawing, *race, launcher.ui(), launcher.settings(), settings_path, launcher.raceChoices(), window);
             problem = problemText(end == RaceEnd::NO_WINDOW, end == RaceEnd::LOST);
         }
         launcher.racePage().raceLeft();
@@ -71,11 +89,20 @@ bool runRaceWindows(Launcher& launcher, SDL_Window* window, const std::string& s
             drawing.reset();
         }
     }
-    launcher.showMessage(problem);
-    if (end != RaceEnd::QUIT) {
-        showLauncher(launcher, window);
+    if (end == RaceEnd::QUIT) {
+        return false;
     }
-    return end != RaceEnd::QUIT;
+    if (renderer == nullptr) {
+        renderer = makeRenderer(window);
+        if (renderer == nullptr) {
+            LOG_ERROR("screen", "the launcher can't draw any more: {}", SDL_GetError());
+            return false;
+        }
+        launcher.useRenderer(renderer);
+    }
+    launcher.showMessage(problem);
+    forgetInput();
+    return true;
 }
 
 #if OR64_DEV_TOOLS
@@ -95,7 +122,9 @@ bool runViewerWindows(Launcher& launcher, SDL_Window* window, const std::filesys
     }
     launcher.showMessage(problem);
     if (end != ViewerEnd::QUIT) {
-        showLauncher(launcher, window);
+        SDL_ShowWindow(window);
+        SDL_RaiseWindow(window);
+        forgetInput();
     }
     return end != ViewerEnd::QUIT;
 }
@@ -151,11 +180,9 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv) {
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
         return fail(langText("startup.failed"));
     }
-    SDL_Window* window = nullptr;
-    SDL_Renderer* renderer = nullptr;
-    if (!SDL_CreateWindowAndRenderer("Open Road 64", WINDOW_WIDTH, WINDOW_HEIGHT,
-                                     SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN,
-                                     &window, &renderer)) {
+    SDL_Window* const window = makeWindow();
+    SDL_Renderer* renderer = window != nullptr ? makeRenderer(window) : nullptr;
+    if (renderer == nullptr) {
         return fail(langText("startup.no_window"));
     }
     SDL_SetWindowMinimumSize(window, 640, 480);
@@ -197,7 +224,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv) {
             }
             if (launcher.result() == LauncherResult::START_GAME) {
                 launcher.reopen();
-                if (!runRaceWindows(launcher, window, settings_path, drawing)) {
+                if (!runRaceInWindow(launcher, window, renderer, settings_path, drawing)) {
                     break;
                 }
             }

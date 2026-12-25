@@ -120,7 +120,7 @@ void testLocalPlayers() {
     session.race(40);
     printPlay(session);
     check(session.host().players().size() == 5 && session.host().traffic().size() == 2, "five players, two connections");
-    const auto knowsDee = [&](const Client& client) { return client.players().size() == 5 && std::ranges::count(client.players(), "Dee", &Client::Name::name) == 1; };
+    const auto knowsDee = [&](const Client& client) { return client.players().size() == 5 && std::ranges::count(client.players(), "Dee", &LobbyPlayer::name) == 1; };
     check(knowsDee(session.client(0)) && knowsDee(session.client(1)), "everyone knows who is there");
     session.checkAgreement();
 }

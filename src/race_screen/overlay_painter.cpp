@@ -6,18 +6,52 @@
 
 namespace {
 Rgba toRgba(SDL_FColor color) { return {color.r, color.g, color.b, color.a}; }
+Rgba toRgba(const DrawColor& color) { return {color.red, color.green, color.blue, color.alpha}; }
 }  // namespace
 
 void OverlayPainter::box(const SDL_FRect& rect, SDL_FColor color) { m_overlay.addRectangle(rect.x, rect.y, rect.w, rect.h, toRgba(color)); }
 
-void OverlayPainter::picture(TextureId texture, const SDL_FRect& rect) {
+void OverlayPainter::picture(const DrawnPicture& drawn) {
     OverlayPicture picture;
-    picture.texture = texture;
-    picture.x = rect.x;
-    picture.y = rect.y;
-    picture.width = rect.w;
-    picture.height = rect.h;
+    picture.texture = m_pictures.texture(drawn.picture);
+    if (!picture.texture) {
+        return;  // without one it would be a box
+    }
+    picture.x = drawn.rect.x;
+    picture.y = drawn.rect.y;
+    picture.width = drawn.rect.width;
+    picture.height = drawn.rect.height;
+    picture.turn = drawn.turn;
+    picture.left = drawn.left;
+    picture.top = drawn.top;
+    picture.right = drawn.right;
+    picture.bottom = drawn.bottom;
+    picture.color = toRgba(drawn.color);
     m_overlay.add(picture);
+}
+
+void OverlayPainter::triangles(const DrawnTriangles& triangles) {
+    const TextureId texture = triangles.picture ? m_pictures.texture(*triangles.picture) : TextureId();
+    if (triangles.picture && !texture) {
+        return;
+    }
+    std::vector<OverlayVertex> corners;
+    for (const DrawnCorner& corner : triangles.corners) {
+        corners.push_back({corner.x, corner.y, corner.u, corner.v, toRgba(corner.color)});
+    }
+    m_overlay.addTriangles(texture, corners);
+}
+
+void OverlayPainter::originalText(const DrawnText& drawn) {
+    constexpr float SHADOW = SCREEN_HEIGHT / Overlay::ORIGINAL_ROWS;  // one of the original's pixels, whatever the text's size
+    const RacePictures::OriginalFont& font = m_pictures.font(drawn.look);
+    const float scale = drawn.look.size / font.capital_height;
+    const float top = drawn.y - font.capital_top * scale;
+    tellTextWatcher(drawn.text, drawn.x, drawn.y, sharpStyle(drawn.look));
+    if (drawn.look.has_shadow) {
+        m_overlay.addText(font.letters, drawn.text, drawn.x + SHADOW, top + SHADOW, scale, {0, 0, 0, drawn.look.color.alpha});
+    }
+    m_overlay.addText(font.letters, drawn.text, drawn.x, top, scale, toRgba(drawn.look.color));
 }
 
 void OverlayPainter::text(const std::string& text, float x, float y, const TextStyle& style) {

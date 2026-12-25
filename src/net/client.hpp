@@ -11,6 +11,7 @@
 #include "net/client_race.hpp"
 #include "net/end_reason.hpp"
 #include "net/link.hpp"
+#include "net/lobby.hpp"
 
 struct ClientSettings {
     const WorldMap* map = nullptr;   // has to stay
@@ -57,18 +58,24 @@ public:
 
     // In ASKING_FOR_MODS: what the player would have to fetch, and the answer. No ends it.
     std::vector<ModInfo> missingMods() const;
+    std::vector<Mod> mods() const;  // the host's, as far as they are here
     void answerMods(bool get_them);
     ModProgress modProgress() const;
 
     // In PLAYING. is_running is false while the host has no race on; then track and rules are those of the next one.
     const World& world() const { return m_race.world(); }
+    // The bikes, tracks and so on with those of the mods; world() has them only once the host has sent its state.
+    const Content& content() const { return m_race.content(); }
     std::vector<RiderId> localRiders() const { return m_race.localRiders(); }
-    // Everybody who is there, by the host's numbers: Rider::player.
-    struct Name {
-        std::uint32_t player = 0;
-        std::string name;
-    };
-    const std::vector<Name>& players() const { return m_names; }
+
+    // --- The lobby. All of it also works during a race ---
+    // As the last receive() left it. Empty before PLAYING.
+    const LobbyState& lobby() const { return m_lobby; }
+    const std::vector<LobbyPlayer>& players() const { return m_lobby.players; }
+    // `player` counts those at this PC, from 0. The lobby shows it once the host has heard of it.
+    void setReady(std::size_t player, bool is_ready);
+    // False if it wasn't sent: nothing readable in it, too many lines in a short time, or not in PLAYING.
+    bool say(std::size_t player, std::string_view text);
 
     std::uint64_t rejoinKey() const { return m_rejoin_key; }
     const ClientRace& race() const { return m_race; }
@@ -90,6 +97,8 @@ private:
     bool receiveModEntry(ByteReader& reader);
     bool receiveModData(ByteReader& reader);
     bool receivePlayers(ByteReader& reader);
+    bool receivePings(ByteReader& reader);
+    bool receiveChat(ByteReader& reader);
     void checkMods();
     void startPlaying();
 
@@ -110,7 +119,10 @@ private:
     std::unique_ptr<RaceScripts> m_scripts;
 
     ClientRace m_race;
-    std::vector<Name> m_names;
+    std::vector<std::uint32_t> m_own_players;  // the host's numbers for those at this PC
+    LobbyState m_lobby;
+    ChatLimit m_chat_limit{CLIENT_LINES_AT_ONCE};
+    double m_now = 0;  // of the last receive()
     std::vector<RideEvent> m_events;
     std::vector<RideButtons> m_pressed;  // since the last step, by player
     double m_last_input = -1;            // when it was sent

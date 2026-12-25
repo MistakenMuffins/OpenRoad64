@@ -1,5 +1,6 @@
 // The game's functions in Lua: race, riders, sky, content, shared, events, random, log, langText.
-// Mods and the console get the same ones. docs/modding.md lists them all.
+// Mods and the console get the same ones, and so does ui.lua, which can only look at the race with them; what else that has
+// is in ui_api.hpp. docs/modding.md lists them all.
 // Only for the .cpp files in this folder, as sol2 compiles slowly.
 #pragma once
 
@@ -8,11 +9,14 @@
 #include <cstdint>
 #include <deque>
 #include <map>
+#include <optional>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
 #include "game/world.hpp"
+#include "mods/lua_args.hpp"
 #include "mods/lua_sandbox.hpp"
 #include "mods/mod.hpp"
 
@@ -20,8 +24,8 @@ constexpr std::size_t MAX_SCRIPT_LOG = 4096;    // of one line
 constexpr const char* CONSOLE_NAME = "console";
 
 // What scripts can react to. The names for Lua are in lua_api.cpp.
-enum class RaceEvent { RACE_START, STEP, HIT, FINISH };
-constexpr std::size_t RACE_EVENT_COUNT = 4;
+enum class RaceEvent { RACE_START, STEP, HIT, FINISH, RIDE };
+constexpr std::size_t RACE_EVENT_COUNT = 5;
 
 // One mod's part of the Lua state, or the console's.
 struct ScriptMod {
@@ -36,8 +40,15 @@ struct ScriptMod {
     bool is_off = false;
 };
 
-// Adding content works only while loading, changing the race only during it.
-enum class Moment { NOTHING, LOADING, RACE };
+// Which functions work now. Adding content works only while loading, changing the race only in its events.
+enum class Moment {
+    NOTHING,
+    LOADING,
+    RACE,
+    // Only for ui.lua, with or without a race:
+    SHOWING,  // it makes a part of the picture
+    INPUT,    // the player did something in a menu
+};
 
 struct EventHandler {
     ScriptMod* mod;
@@ -50,17 +61,37 @@ struct ScriptState {
     std::deque<ScriptMod> mods;  // a deque, because handlers point into it
     std::array<std::vector<EventHandler>, RACE_EVENT_COUNT> handlers;
     std::unordered_map<std::uint64_t, sol::table> riders;  // each rider's table, so it is the same one every time
+    std::map<std::string, unsigned> failures;              // at each file and line
+    bool is_ui = false;                                    // these are the mods' ui.lua
+    std::vector<RiderId> own_riders;                       // of this PC's players; only ui.lua knows them
     // Set for the time of each call:
-    World* world = nullptr;
+    const World* world = nullptr;  // ui.lua has none while there is no race
+    World* changeable = nullptr;   // the same one; null for ui.lua
     ScriptMod* mod = nullptr;
     Moment moment = Moment::NOTHING;
 };
 
-// Gives a mod its globals.
-void addGameFunctions(ScriptState& state, ScriptMod& mod);
+struct GameFunction {
+    const char* module;  // the table it is in; empty for none
+    const char* name;
+    int (*run)(ScriptState&, const Args&);
+};
+// Adds these to a mod's globals; every module becomes a table that scripts can't change. The list has to stay.
+void addModules(ScriptState& state, ScriptMod& mod, std::span<const GameFunction> functions);
+
+// --- The mods in a state ---
+
+// With its own memory and globals.
+ScriptMod& addScriptMod(ScriptState& state, const std::string& id, ModKind kind);
+// Takes over its scripts and runs one of them, if it has that. Set the state's `world` before.
+std::optional<ScriptError> loadScripts(ScriptState& state, ScriptMod& mod, const Mod& source, const std::string& main_file);
+// In the log at once, with Lua's call stack. A script that fails in every step or picture would fill it, so of each place
+// only the 1st, 2nd, 4th, 8th... time.
+void logScriptError(ScriptState& state, const ScriptMod& mod, const ScriptError& error);
 
 // The rider as scripts see it, or nil for nobody.
 sol::object riderForLua(ScriptState& state, RiderId id);
+sol::table ridersForLua(ScriptState& state, std::span<const RiderId> ids);
 
 // Drops the tables of riders that have left.
 void forgetOldRiders(ScriptState& state);

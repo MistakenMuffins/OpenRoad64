@@ -1,7 +1,8 @@
-// One window of a race, which shows one player or a split screen.
+// One window of a race, which shows one player or a split screen. It is either a new one, or the program's own.
 #pragma once
 #include <SDL3/SDL.h>
 
+#include <optional>
 #include <string>
 
 #include "menu_painter.hpp"
@@ -10,7 +11,13 @@
 
 class RaceWindow : public MenuPlace {
 public:
-    RaceWindow(Renderer& renderer, LetterPictures& letters, const std::string& title, const SDL_Rect& place, bool vsync);
+    struct Options {
+        std::string title;
+        std::optional<SDL_Rect> place;  // without one the program's window stays where it is
+        bool vsync = true;
+    };
+    // With `existing` it draws in that window, and afterwards gives it back as it was. Nothing else may draw in it.
+    RaceWindow(Renderer& renderer, LetterPictures& letters, const RacePictures& pictures, const Options& options, SDL_Window* existing = nullptr);
     ~RaceWindow() override;
     RaceWindow(const RaceWindow&) = delete;
     RaceWindow& operator=(const RaceWindow&) = delete;
@@ -29,9 +36,22 @@ public:
     bool setVsync(bool vsync) override;
 
 private:
+    void moveExisting(const SDL_Rect& place);
+
+    // How the program's window was before it was moved.
+    struct Before {
+        std::string title;
+        SDL_Rect place;
+        bool is_fullscreen;
+        bool is_maximized;
+    };
+
     Renderer& m_renderer;
     LetterPictures& m_letters;
+    const RacePictures& m_pictures;
     SDL_Window* m_window = nullptr;
+    bool m_is_new = true;
+    std::optional<Before> m_before;
     WindowId m_id;
     Overlay m_overlay;
     float m_width = 1440;  // of the last picture, in layout units

@@ -6,7 +6,7 @@
 // time was over, so the race goes exactly as if each step had been done once.
 //
 //     LocalRace race(drawing->assets, choices, settings.bugs);
-//     RaceEnd end = runRace(*drawing, race, settings, settings_path, choices, launcher_window);
+//     RaceEnd end = runRace(*drawing, race, ui, settings, settings_path, choices, window);
 #pragma once
 
 #include <SDL3/SDL.h>
@@ -18,18 +18,21 @@
 #include <vector>
 
 #include "drawing.hpp"
+#include "game_ui.hpp"
 #include "letter_pictures.hpp"
 #include "race_choices.hpp"
 #include "race_driver.hpp"
 #include "race_input.hpp"
 #include "race_menu.hpp"
+#include "race_pictures.hpp"
 #include "race_view/race_view.hpp"
 #include "race_window.hpp"
 
 class RaceScreen {
 public:
-    // The new windows open where `near` is. All of these have to stay.
-    RaceScreen(Drawing& drawing, RaceDriver& driver, Settings& settings, std::string settings_path, const RaceChoices& choices, SDL_Window* near);
+    // The first player rides in `window`, in which nothing else may draw meanwhile. If each has a window, the others get new
+    // ones on the same screen. Without `window` all are new. All of these have to stay.
+    RaceScreen(Drawing& drawing, RaceDriver& driver, GameUi& ui, Settings& settings, std::string settings_path, const RaceChoices& choices, SDL_Window* window);
     ~RaceScreen();
     RaceScreen(const RaceScreen&) = delete;
     RaceScreen& operator=(const RaceScreen&) = delete;
@@ -46,43 +49,56 @@ public:
     void moveOn(Uint64 now_ns);
     Frame frame(std::size_t window, int width = 0, int height = 0);  // stays right until the next one
     std::span<const std::unique_ptr<RaceWindow>> windows() const { return m_windows; }
-    RaceMenu* menu() { return m_menu ? &*m_menu : nullptr; }
+    RaceMenu* menu() { return m_menu.get(); }  // not the results
     const RaceDriver& driver() const { return m_driver; }
     bool showsResults() const;
     static SDL_FRect pauseButtonRect(float width);
 
 private:
-    void openWindows(SDL_Window* near);
+    void openWindows(SDL_Window* existing);
     void begin();  // the pictures of a race that has just started
     void placeAround();  // for its track
     void step();
     void redoIfChanged();  // the last step, if a player does something else by now
     std::vector<RiderInput> inputs() const;
     float raceSeconds() const;
+    void tellEvents();  // those of the last step, once that is certain
     void feel(const std::vector<RideEvent>& events);  // shakes the gamepads
-    void openMenu(int player);
+    enum class Wish { NONE, GO_ON, RESTART, LEAVE, QUIT, SETTINGS };
+    void setActions();  // what the menus' scripts can do here
+    std::unique_ptr<RaceMenu> makeMenu(RaceWindow& window);
+    void openMenu(int player, const char* id = "base:pause");
+    bool isTyping() const;  // to the others: then the player rides on, but without the keyboard
     void closeMenu();
-    void takeMenuWish();
+    void openResults();
+    void handleMenuEvent(RaceMenu& menu, const SDL_Event& event);
     void applySettings();
-    void handleResultEvent(const SDL_Event& event);
     void openMenuIfItStops(int player);
+    void moveCamera(void (*move)(RaceCamera& camera, int direction), int direction);
     RaceWindow* windowOf(const SDL_Event& event);
     bool isStopped() const { return m_menu && m_driver.canStop(); }
     void drawOver(RaceWindow& window, std::size_t number, OverlayPainter& painter);
+    void drawHud(std::size_t window, float width, OverlayPainter& painter);
 
     Drawing& m_drawing;
     RaceDriver& m_driver;
+    GameUi& m_ui;
     Settings& m_settings;
     const std::string m_settings_path;
     const RaceChoices m_choices;
     LetterPictures m_letters;
+    RacePictures m_pictures;
     std::vector<std::unique_ptr<RaceWindow>> m_windows;
     RaceInput m_input;
     std::optional<RaceShow> m_show;
     std::vector<RaceView> m_views;  // by player
     Scene m_around;                 // the world that stands around the race
-    std::optional<RaceMenu> m_menu;
+    RaceActions m_actions;
+    Wish m_wish = Wish::NONE;  // what a script wants; done when it has ended
+    std::unique_ptr<RaceMenu> m_menu;
     int m_menu_player = 0;
+    bool m_moves_camera = false;                       // the player does, in the menu
+    std::vector<std::unique_ptr<RaceMenu>> m_results;  // the same in every window, once the race is over
     std::vector<RideEvent> m_events;     // of the last step
     std::vector<RiderInput> m_inputs;    // that it was done with
     bool m_can_change = false;           // its time isn't over
@@ -93,11 +109,11 @@ private:
     Uint64 m_last_ns = 0;      // the last picture
     Uint64 m_next_step_ns = 0;
     float m_part_of_step = 1;  // how far the picture is between the last two steps
-    Uint64 m_results_ns = 0;   // since when they are shown; 0: not yet
     Uint64 m_mouse_ns = 0;     // when it was last moved
     bool m_lost_focus = false;
     bool m_vsync = true;
     bool m_has_windows = false;
+    bool m_is_in_program_window = false;  // and in no other
     bool m_is_done = false;
     bool m_wants_quit = false;
     Uint64 m_frames_since = 0;
@@ -112,4 +128,4 @@ enum class RaceEnd {
 };
 
 // Shows it until the player leaves.
-RaceEnd runRace(Drawing& drawing, RaceDriver& driver, Settings& settings, const std::string& settings_path, const RaceChoices& choices, SDL_Window* near);
+RaceEnd runRace(Drawing& drawing, RaceDriver& driver, GameUi& ui, Settings& settings, const std::string& settings_path, const RaceChoices& choices, SDL_Window* window);

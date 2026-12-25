@@ -29,8 +29,10 @@ art, and the lettering is drawn by our own code. Players bring their own ROM; it
 | `src/languages.cpp` | Reads the language files, changes the language |
 | `src/crash_message.cpp` | What the player sees after a crash, in their language |
 | `src/menu_input.cpp` | Turns keys, gamepad and right click into menu actions |
-| `src/race_page.cpp` | The page before a race: track, players, bikes, riders, controls |
+| `src/race_page.cpp` | What the page before a race does. The page itself is Lua: `mods/base/menus/race.lua` |
 | `src/online_game.cpp` | Hosts a game or joins one, for the race page and the race screen |
+| `src/online_ui.cpp` | What Lua sees and does in an online game: the players, the chat, being ready |
+| `src/game_ui.cpp`, `src/script_menu.cpp` | The HUD and the menus that mods make with Lua; the base game's are in `mods/base/` |
 | `src/menu_painter.cpp`, `src/menu_list.cpp` | Text, boxes and rows for every menu, in the launcher and over a race |
 | `src/picture_scene.cpp` | The moving scene behind it, made from the pictures in `art/` |
 | `src/road_scene.cpp` | A road drawn by code, used when there is no background picture |

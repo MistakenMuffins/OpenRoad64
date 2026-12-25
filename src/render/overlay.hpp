@@ -87,4 +87,10 @@ private:
     Batch m_clip;  // the clip rectangle for new batches
 };
 
+// The letters stand side by side in the original's pictures. Made larger, each would show the edge of its neighbour, so
+// this leaves half a pixel off all around; there is nothing in it.
+BitmapFont withoutEdges(BitmapFont font);
+// `font` with the signs that only `other` has, made as small as its own.
+BitmapFont withLettersOf(BitmapFont font, const BitmapFont& other);
+
 float textWidth(const BitmapFont& font, std::string_view text, float scale);

@@ -1,48 +1,35 @@
-// The menu of a race: go on, begin again, move the camera, change the settings, leave.
+// A menu over a race, in one of its windows: the script's that is open (mods/base/menus/pause.lua and results.lua), or the
+// settings over that.
 #pragma once
 
-#include <optional>
+#include <map>
 #include <string>
 #include <vector>
 
-#include "menu_input.hpp"
-#include "menu_list.hpp"
-#include "race_view/race_camera.hpp"
+#include "game_ui.hpp"
+#include "script_menu.hpp"
 #include "settings_menu.hpp"
-
-enum class RaceWish { NONE, GO_ON, RESTART, LEAVE, QUIT };
 
 class RaceMenu {
 public:
-    // It is shown in `place`, and moves `camera`. `can_stop`: whether the race stands still meanwhile.
-    RaceMenu(MenuPlace& place, RaceCamera& camera, Settings& settings, std::string settings_path, bool can_stop, bool can_restart);
+    // All but the last two have to stay.
+    RaceMenu(MenuPlace& place, GameUi& ui, Settings& settings, std::string settings_path, std::map<std::string, std::vector<MenuRow>> fallback);
 
+    bool isOpen() const { return m_settings_menu.isOpen() || m_menu.isOpen(); }
+    void listenForText() { m_menu.listenForText(); }
+    void setTime(Uint64 now_ns) { m_menu.setTime(now_ns); }
     void handleEvent(const SDL_Event& event);
-    RaceWish takeWish() { return std::exchange(m_wish, RaceWish::NONE); }
     void draw(MenuPainter& painter);
 
-    bool isMovingCamera() const { return m_page == Page::CAMERA; }
-    MenuPlace& place() { return m_place; }
-
-    // For the test. Rectangles are in layout units.
-    std::vector<MenuRow> rows();
-    SDL_FRect rowRect(int row) { placeList(); return m_list.rowRect(row); }
-    SDL_FRect valueRect(int row) { placeList(); return m_list.valueRect(row); }
+    MenuPlace& place() { return m_menu.place(); }
     SettingsMenu& settingsMenu() { return m_settings_menu; }
 
-private:
-    enum class Page { FIRST, CAMERA };
-    void openPage(Page page, int row);
-    void placeList();
+    // For the test. Rectangles are in layout units.
+    std::vector<MenuRow> rows() { return m_menu.rows(); }
+    SDL_FRect rowRect(int row) { return m_menu.rowRect(row); }
+    SDL_FRect valueRect(int row) { return m_menu.valueRect(row); }
 
-    MenuPlace& m_place;
-    RaceCamera& m_camera;
-    Settings& m_settings;
+private:
+    ScriptMenu m_menu;
     SettingsMenu m_settings_menu;
-    bool m_can_stop;
-    bool m_can_restart;
-    Page m_page = Page::FIRST;
-    MenuList m_list;
-    MenuInput m_input;
-    RaceWish m_wish = RaceWish::NONE;
 };

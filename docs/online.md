@@ -25,8 +25,8 @@ starts, starts again and ends. All this goes to the clients with the race (`Race
 Bikes and tracks come from each player's own ROM and mods; a checksum shows whether they are the same, and
 who has others is refused.
 
-A client only decides what its own riders do, and their names, bikes and looks. The host checks every
-packet: a client can send nonsense, but it can't change the race.
+A client only decides what its own riders do, their names, bikes and looks, whether they are ready, and what
+they write. The host checks every packet: a client can send nonsense, but it can't change the race.
 
 ## The host
 
@@ -66,6 +66,45 @@ is confirmed. So is what can't be taken back: the finish, and a wrecked bike. No
 **Random numbers.** Online each rider has his own row (`RaceRules::has_own_randoms`). With one row for
 all, as in the original, one wrong guess would change everybody's numbers. Races on one PC keep the
 original's order.
+
+## The lobby
+
+`net/lobby.hpp` has what the players see of each other besides the race: who is there with which bike and rider, who is
+ready, who hosts, each one's ping, the chat, and the race that the host has chosen. The host keeps it and tells everybody;
+`Client::lobby()` is a client's copy, and `OnlineGame::lobby()` the same for the program. It works in the same way before,
+during and after a race. Players' marks, pings and chat aren't in the `World`, so a race with chat is the same as one
+without, bit for bit. The next race is: while none is on, the host changes the `World`'s track and rules, as before.
+
+What the players look at is Lua: `mods/base/menus/online.lua` has the lobby's page and what replaces it during a race, and
+`mods/base/hud/chat.lua` shows new lines while one rides. They use `online.*`, which `src/online_ui.cpp` makes from
+`OnlineGame`; docs/modding.md has its list. During a race T opens the line to type in, unless somebody at this PC rides with
+that key. Whoever types rides on, with a gamepad or the mouse; the keys only write until then.
+
+**Who is there.** The whole list goes out again when something in it has changed, but at most ten times a second. The pings
+follow every 2 seconds. The host measures them, and the time that a program needs to answer, about one picture, is in them.
+
+**Ready** is only a mark for the others: the host starts when he likes. Every start of a race takes all marks away.
+
+**Chat.** The host gives each line a number and keeps the last 50. A client gets all those that it hasn't got yet, so who
+comes late or was away for a moment needs nothing special. Texts are cleaned like names: only proper UTF-8, no control
+characters, nothing invisible, at most 240 bytes. The host drops what is too much: a connection may send 8 lines at once and
+then one each second. An honest client stops a little earlier and says so (`say()` gives false). Who has written a line
+follows from the connection. Lines aren't written to the log. Who leaves and joins again may send 8 lines at once again;
+against somebody who does that on purpose there is only removing him.
+
+**Removing a player.** There is no message for it: only the program that hosts can do it (`Host::removePlayer`), so no client
+can even try. Players at one PC share a connection, so all of them go (`LobbyPlayer::pc` shows who belongs together). The
+host then lets nobody in from that IP address until he stops hosting. The address is the only thing about a stranger that
+he can't simply make up, as the host's answers have to reach him. Still, this is what it can't do:
+
+- Who gets another address, by a VPN, a phone or a restart of his router, can come back.
+- Several PCs behind one router have one address, seen from outside. If one of them is removed, the others may stay, but
+  nobody new gets in from there. Who loses the connection can come back with his key (`ClientSettings::rejoin_key`); the
+  program doesn't keep that yet, so for now he can't.
+- On the host's own PC all windows have the same address. After one of them is removed, no other can join from there.
+- After the host has stopped and hosts again, everybody can join.
+
+A name says nothing about who somebody is. The host only sees to it that no two are the same.
 
 ## One PC without a network
 

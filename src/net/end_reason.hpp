@@ -13,6 +13,7 @@ constexpr const char* END_LEFT = "net.end.left";
 constexpr const char* END_NO_ANSWER = "net.end.no_answer";
 constexpr const char* END_HOST_LEFT = "net.end.host_left";
 constexpr const char* END_DROPPED = "net.end.dropped";
+constexpr const char* END_REMOVED = "net.end.removed";
 constexpr const char* END_FULL = "net.end.full";
 constexpr const char* END_OTHER_VERSION = "net.end.other_version";
 constexpr const char* END_MODS_REFUSED = "net.end.mods_refused";
