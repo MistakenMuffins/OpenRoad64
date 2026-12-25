@@ -11,7 +11,7 @@ local STYLES = { [HudStyle.N64] = require("hud/n64"), [HudStyle.PLAIN] = require
 -- In the order in which they are drawn. Not every style has all of them. The style is asked for in every picture, so the
 -- player can change it in the middle of a race.
 local PIECES = {
-    "speedometer", "health", "weapon", "sign", "time", "place", "lap", "score", "status", "finish_distance", "gap", "messages",
+    "speedometer", "health", "weapon", "sign", "time", "place", "lap", "score", "status", "it", "finish_distance", "gap", "messages",
 }
 
 for _, name in ipairs(PIECES) do

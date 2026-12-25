@@ -213,8 +213,8 @@ along as well.
 The base game does it the same way: `mods/base/ui.lua` has its HUD. You can replace, move or remove each piece.
 There are two kinds, `mods/base/hud/n64.lua` and `plain.lua`; the player chooses one in the settings, also during a race. The same
 piece has the same name in both: `base:speedometer`, `health`, `weapon`, `sign` (the way to go), `time`, `place`, `lap`, `score`, `status`
-(out of the race, in the water ...), `finish_distance`, `gap` (to the nearest rider), `messages` and `countdown`. The N64 has no `time`, and
-the plain kind has only `speedometer`, `health`, `time`, `place`, `lap`, `status` and `countdown`.
+(out of the race, in the water ...), `it` (in Tag), `finish_distance`, `gap` (to the nearest rider), `messages` and `countdown`. The N64 has no `time`, and
+the plain kind has only `speedometer`, `health`, `weapon`, `time`, `place`, `lap`, `status`, `it` and `countdown`.
 
     -- ui.lua of the mod my_mod
     hud.add("my_mod:gap", function(view)

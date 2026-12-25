@@ -43,14 +43,60 @@ function pieces.speedometer(view)
               { size = 16 * scale, color = Color.CREAM, align = Align.RIGHT })
 end
 
-function pieces.health(view)
+-- At the lower left, `up` above the edge.
+local function drawHealth(view, up, name, health)
     local scale = scaleOf(view)
-    local left, top = MARGIN * scale, view.height - (MARGIN + 5) * scale
+    local left, top = MARGIN * scale, view.height - (MARGIN + 5 + up) * scale
     local width, height = 58 * scale, 5 * scale
-    local health = view.rider.health() / view.rider.maxHealth()
-    draw.text(langText("race.hud.bike"), left, top - 9 * scale, { size = 5.3 * scale, color = Color.CREAM })
+    draw.text(name, left, top - 9 * scale, { size = 5.3 * scale, color = Color.CREAM })
     draw.box(left - 1, top - 1, width + 2, height + 2, Color.EDGE)
-    draw.box(left, top, width * health, height, health > 0.3 and Color.CREAM or Color.RED)
+    draw.box(left, top, width * math.max(health, 0), height, health > 0.3 and Color.CREAM or Color.RED)
+end
+
+function pieces.health(view)
+    local rider = view.rider
+    drawHealth(view, 0, langText("race.hud.bike"), rider.health() / rider.maxHealth())
+    drawHealth(view, 17, langText("race.hud.rider"), rider.bodyHealth() / rider.maxBodyHealth())
+end
+
+local WEAPON_NAMES = {
+    [Weapon.SPIKED_CLUB] = "race.weapon.spiked_club",
+    [Weapon.LEAD_PIPE] = "race.weapon.lead_pipe",
+    [Weapon.BASEBALL_BAT] = "race.weapon.baseball_bat",
+    [Weapon.BATON] = "race.weapon.baton",
+    [Weapon.HAMMER] = "race.weapon.hammer",
+    [Weapon.POOL_CUE] = "race.weapon.pool_cue",
+    [Weapon.PIPE_WRENCH] = "race.weapon.pipe_wrench",
+    [Weapon.BANANA] = "race.weapon.banana",
+    [Weapon.CATTLE_PROD] = "race.weapon.cattle_prod",
+    [Weapon.TAZER] = "race.weapon.tazer",
+    [Weapon.MACE_SPRAY] = "race.weapon.mace_spray",
+    [Weapon.NUNCHAKU] = "race.weapon.nunchaku",
+    [Weapon.CHAIN] = "race.weapon.chain",
+}
+local POWER_UP_TIMES = { [PowerUp.DOUBLE_DAMAGE] = 2, [PowerUp.QUAD_DAMAGE] = 4 }
+
+-- What he has in his hand, and above it what makes his blows harder. Nothing for his fists.
+function pieces.weapon(view)
+    local rider, scale = view.rider, scaleOf(view)
+    local left, top, look = MARGIN * scale, view.height - (MARGIN + 43) * scale, { size = 6.7 * scale, color = Color.CREAM }
+    local weapon = rider.weapon()
+    local name = WEAPON_NAMES[weapon] and langText(WEAPON_NAMES[weapon])
+    if name then
+        local count = rider.weapons()[weapon] or 1
+        draw.text(count > 1 and langText("race.hud.weapon_count", { weapon = name, n = count }) or name, left, top, look)
+    end
+    local power_up, seconds = rider.powerUp()
+    if POWER_UP_TIMES[power_up] then
+        draw.text(langText("race.hud.power_up", { times = POWER_UP_TIMES[power_up], seconds = math.ceil(seconds) }), left, top - 10 * scale, look)
+    end
+end
+
+-- In the mode TAG.
+function pieces.it(view)
+    if view.rider.isIt() and racers.isInRace(view.rider) then
+        draw.text(langText("race.hud.you_are_it"), view.width / 2, view.height * 0.2, { size = 10 * scaleOf(view), color = Color.RED, align = Align.CENTER })
+    end
 end
 
 -- Once he can't ride any more, while others still do.
