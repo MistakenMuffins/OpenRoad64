@@ -20,8 +20,6 @@
 
 namespace {
 
-bool hasTraffic(Call& call) { return call.memory().console().cpu.read32(call.memory().global("g_traffic_count")) != 0; }
-
 CpuRider riderOf(Call& call) {
     ::Rider& rider = call.racer(0);
     if (rider.control != RiderControl::COMPUTER) {
@@ -244,10 +242,7 @@ CallCheck without(OriginalBug bug, CallCheck check, std::vector<std::string> may
 }
 
 CallCheck driveCheck(int variations, int only_every) {
-    return check("RR_cpuDrive", [](Call& call, CpuRider& self) {
-        if (hasTraffic(call)) {
-            call.skip("with traffic");
-        }
+    return check("RR_cpuDrive", [](Call&, CpuRider& self) {
         RR_cpuDrive(self);
     }, variations, only_every);
 }
@@ -264,10 +259,7 @@ CallCheck throttleCheck(int variations, int only_every) {
 }
 
 CallCheck offsetCheck(int variations, int only_every) {
-    return check("RR_cpuPickOffset", [](Call& call, CpuRider& self) {
-        if (hasTraffic(call)) {
-            call.skip("with traffic");
-        }
+    return check("RR_cpuPickOffset", [](Call&, CpuRider& self) {
         RR_cpuPickOffset(self);
     }, variations, only_every);
 }
@@ -493,7 +485,7 @@ int main() {
     std::vector<RaceSetup> races(standardRaces().begin(), standardRaces().end());
     races.push_back({.name = "three laps", .track = 38, .level = RaceLevel::LEVEL_2, .mode = GameMode::THREE_LAPS, .bike = 4, .driver = Driver::WILD, .seed = 9});
     for (RaceSetup& race : races) {
-        race.left_out = {"RR_trafficSpawn", "RR_copSpawn", "RR_propSpawn", "RR_cpuAttack"};
+        race.left_out = {"RR_copSpawn", "RR_propSpawn", "RR_cpuAttack"};
     }
     const auto speed_limit = [](const char* name, float (*ours)(const CpuRider&)) {
         return check(name, [ours](Call& call, CpuRider& self) { call.result(ours(self)); }, 12, 97);

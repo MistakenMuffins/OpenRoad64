@@ -104,7 +104,7 @@ std::vector<RiderWish> readWishes(ByteReader& reader, std::size_t count) {
 
 void writePartKey(ByteWriter& writer, const PartKey& key) {
     writer.writeU8(static_cast<std::uint8_t>(key.kind));
-    if (key.kind == PartKind::RIDER) {
+    if (key.kind == PartKind::RIDER || key.kind == PartKind::VEHICLE) {
         writer.writeVar(key.slot);
     } else if (key.kind == PartKind::VALUE) {
         writer.writeText(key.name.text());
@@ -115,7 +115,7 @@ std::optional<PartKey> readPartKey(ByteReader& reader) {
     PartKey key;
     const std::uint8_t kind = reader.readU8();
     key.kind = static_cast<PartKind>(kind);
-    if (key.kind == PartKind::RIDER) {
+    if (key.kind == PartKind::RIDER || key.kind == PartKind::VEHICLE) {
         key.slot = reader.readVar();
     } else if (key.kind == PartKind::VALUE) {
         const std::optional<TextId> name = TextId::parse(reader.readText(2 * MAX_NAME_LENGTH + 1));
@@ -124,7 +124,7 @@ std::optional<PartKey> readPartKey(ByteReader& reader) {
         }
         key.name = *name;
     }
-    const bool is_right = reader.isOk() && kind <= static_cast<std::uint8_t>(PartKind::VALUE) && key.slot < MAX_RIDER_SLOT;
+    const bool is_right = reader.isOk() && kind <= static_cast<std::uint8_t>(PartKind::VEHICLE) && key.slot < MAX_RIDER_SLOT;
     return is_right ? std::optional(key) : std::nullopt;
 }
 

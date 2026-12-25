@@ -9,8 +9,7 @@
 // Riders may come and go between any two steps: just add them to World::riders or remove them. Whoever is new is
 // put on the grid, or later beside the last one in the race.
 //
-// Not here yet: the police, traffic and people. RR_raceStart and RR_raceTick say where they
-// join in.
+// Not here yet: the police and the people on the road. They are only planned.
 #pragma once
 
 #include "game/physics/ride.hpp"

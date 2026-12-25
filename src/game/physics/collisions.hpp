@@ -4,8 +4,7 @@
 // The order of all tests matters: each one adds to the impulses that the next one finds. It is the
 // original's, for any number of riders.
 //
-// Not here yet, as they come with the traffic and the people on the road: props and vehicles. What a hit does is in
-// hits.hpp.
+// Not here yet, as they come with the people on the road: props. What a hit does is in hits.hpp.
 #pragma once
 
 #include "game/physics/ride.hpp"
@@ -25,6 +24,9 @@ void RR_collideMovingAll(Ride& ride);
 void RR_collideBikeBike(Ride& ride, Rider& a, Rider& b);
 void RR_collideBikeRider(Ride& ride, Rider& biker, Rider& rider);  // the bike of one, the body and the blow of the other
 void RR_collideRiderRider(Ride& ride, Rider& a, Rider& b);
+// Nothing moves a vehicle.
+void RR_collideBikeTraffic(Ride& ride, Bike& bike, VehicleId id);
+void RR_collideRiderTraffic(Ride& ride, Rider& rider, VehicleId id);  // on the bike or not, and their blow
 
 // --- Before the tests ---
 

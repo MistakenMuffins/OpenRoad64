@@ -241,6 +241,8 @@ RaceShow::RaceShow(const Assets& assets, const UploadedAssets& uploaded) : m_ass
 void RaceShow::step(const World& world, std::span<const RiderCorrection> corrections) {
     m_riders_before = riders;
     updateShownRiders(riders, world, corrections);
+    m_vehicles_before = vehicles;
+    updateShownVehicles(vehicles, world);
     stepMarks();
     noteWorld(world);
 }
@@ -248,6 +250,7 @@ void RaceShow::step(const World& world, std::span<const RiderCorrection> correct
 void RaceShow::redo(const World& world, float part_of_step, std::span<const RiderCorrection> corrections) {
     m_marks.takeBack();
     redoShownRiders(riders, m_riders_before, world, part_of_step, corrections);
+    redoShownVehicles(vehicles, m_vehicles_before, world, part_of_step);
     stepMarks();
     noteWorld(world);
 }
@@ -355,6 +358,19 @@ void RaceShow::addRider(RaceView& view, const ShownRider& rider, const RiderSigh
             const bool is_turned = !look.bugs.has(OriginalBug::RIDER_SHADOW_NOT_TURNED);
             addShadow(MODEL_SHADOW_RIDER, state.body_place, state.rider_ground, is_turned ? state.rider_shadow_rotation : Quat{});
         }
+    }
+}
+
+// As in the original: one model each, whose wheels don't turn and which has no shadow.
+void RaceShow::addVehicles(RaceView& view, float part_of_step, const RaceLook& look) const {
+    for (const ShownVehicle& vehicle : vehicles) {
+        const VehiclePlace shown = placeBetween(vehicle, part_of_step);
+        Instance& instance = view.m_scene.instances.emplace_back();
+        instance.model = m_uploaded.model(m_assets.world.object_kinds[static_cast<std::size_t>(vehicle.object_kind)].model);
+        instance.position = preciseOf(shown.place);
+        instance.rotation = shown.rotation;
+        instance.light = lightOf(vehicle.color);
+        instance.textures_stand_still = look.bugs.has(OriginalBug::POLICE_LIGHTS_FROZEN);
     }
 }
 
@@ -478,6 +494,7 @@ void RaceShow::draw(float part_of_step, float seconds, const RaceLook& look, std
         for (std::size_t i = 0; i < riders.size(); i++) {
             addRider(view, riders[i], m_states[i], m_figures[riders[i].id.index], look);
         }
+        addVehicles(view, part_of_step, look);
         addMarks(view, part_of_step, look);
         addSprites(view, from_weapons);
     }

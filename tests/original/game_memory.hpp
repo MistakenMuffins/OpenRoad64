@@ -80,6 +80,11 @@ public:
     RiderId riderAt(u32 racer_address) const;
     RiderId riderOfBike(u32 bike_address);
     RiderId riderOfBody(u32 rider_address);  // of a Rider
+    // The original keeps vehicles by their address, ours is the one with the same number. Nobody for 0 and for one that has
+    // left the race.
+    VehicleId vehicleAt(const World& world, u32 traffic_address) const;
+    u32 vehicleAddress(const World& world, VehicleId id) const;  // 0 if the original has none like that
+    std::vector<u32> vehicleAddresses() const;                   // all in the race, the oldest first
     u32 racerAddress(int racer) const { return m_racers + static_cast<u32>(racer) * at::Racer::SIZE; }
     bool isRacing(int racer);
     // The member of a rider in the race that is at that address in the original, or null.
@@ -118,6 +123,8 @@ private:
     T* findMember(World& world, u32 address);
     void exchangeRace(Exchange& exchange, RaceCopy& copy);
     void exchangePickups(Exchange& exchange, RaceState& race);
+    void exchangePlans(Exchange& exchange, World& world);
+    void exchangeTraffic(Exchange& exchange, World& world);
     void exchangeStanding(Exchange& exchange, RaceCopy& copy);
     void exchangeCharacter(Exchange& exchange, World& world, ::Rider& rider, u32 racer);
     void exchangeCpu(Exchange& exchange, const World& world, ::Rider& rider, u32 number);
@@ -135,7 +142,7 @@ private:
     int m_map_version = 0;          // counts the changes of m_cell_data
     u32 m_racers;
     u32 m_scenery_cells, m_object_insts;
-    u32 m_grid_cells, m_rand_seed, m_speed_class, m_game_mode, m_attack_moves, m_damage_x2_all, m_damage_x4_all, m_most_pickups, m_pickup_spawns, m_frame_dt, m_frame_dt_sq, m_frame_rate, m_state_time, m_state_frames;
+    u32 m_grid_cells, m_rand_seed, m_speed_class, m_game_mode, m_attack_moves, m_damage_x2_all, m_damage_x4_all, m_most_pickups, m_frame_dt, m_frame_dt_sq, m_frame_rate, m_state_time, m_state_frames;
     struct StandingAddresses {
         u32 way_angle, race_order, race, score_order, clock, last_finish_time, can_put_back;
         u32 track_index, racer_count, player_count, state, state_next;
@@ -144,5 +151,9 @@ private:
         u32 frame_count, stuck_checks, smooth_speed, smooth_accel, next_obstacle, obstacles;
         u32 profiles, drive_styles, fight_styles, pace_styles;
     } m_riders;
+    struct TrafficAddresses {
+        u32 insts, order, count, spawned, police_share, race_setup;
+        u32 pickup_plan, police_plan, people_plan, vehicle_plan;
+    } m_traffic;
     std::vector<u32> m_obstacles;  // the address of each of TrackPath::obstacles
 };

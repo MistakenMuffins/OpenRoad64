@@ -10,10 +10,7 @@ int main() {
         // (1) too: its search starts at the triangle that the rear end found, and if that one was looked for
         // and found nothing, the wheel isn't looked for. The rest of the bike stays the same.
         {.function = "RR_bikeFindGround",
-         .ours = [](Call& call) {
-             skipOnVehicle(call);
-             RR_bikeFindGround(call.ride(), call.bike(0));
-         },
+         .ours = [](Call& call) { RR_bikeFindGround(call.ride(), call.bike(0)); },
          .without = OriginalBug::REAR_GROUND_TEST,
          .may_differ = {"bike obj[4].", "bike depth[4]", "bike obj[1].", "bike depth[1]", "bike wheel[1].normal_axis"}},
         {.function = "RR_bikeReset",

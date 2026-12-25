@@ -119,12 +119,12 @@ bool findWheelGround(const Ride& ride, Bike& bike, WheelPlace place, BikePoint p
     return true;
 }
 
-// On a wall, its top is the ground.
-void standWheelOnTop(Bike& bike, WheelPlace place, BikePoint point) {
-    if (bike.on_top[point]) {
+// On a vehicle or a wall, its top is the ground.
+void standWheelOnTop(const Ride& ride, Bike& bike, WheelPlace place, BikePoint point) {
+    if (const std::optional<float> top = topBelow(ride, bike, point, StepEnd::NEXT)) {
         BikeWheel& wheel = bike.wheel[place];
         wheel.normal_axis = STRAIGHT_UP;
-        bike.depth[point] = depthBelow(bike.top[point], wheel.pos_next, wheel.hit_radius);
+        bike.depth[point] = depthBelow(*top, wheel.pos_next, wheel.hit_radius);
     }
 }
 
@@ -243,6 +243,13 @@ void RR_bikeUpdateAxes(Bike& bike) {
 
 // From the front to the rear, each point starts its search with what the one before has found. Once one of
 // them has no ground, the others behind it have none either.
+std::optional<float> topBelow(const Ride& ride, const Bike& bike, BikePoint point, StepEnd when) {
+    if (const Vehicle* const vehicle = ride.world.vehicles.find(bike.vehicle_under[point])) {
+        return (when == StepEnd::NOW ? vehicle->body.pos.z : vehicle->body.pos_next.z) + vehicle->height;
+    }
+    return bike.on_top[point] ? std::optional(bike.top[point]) : std::nullopt;
+}
+
 void RR_bikeFindGround(const Ride& ride, Bike& bike) {
     const Body& body = bike.body;
     BikeWheel& front = bike.wheel[WheelPlace::FRONT];
@@ -261,7 +268,7 @@ void RR_bikeFindGround(const Ride& ride, Bike& bike) {
         RR_objReset(obj[BikePoint::FRONT_END]);
         RR_objReset(obj[BikePoint::BODY]);
     }
-    standWheelOnTop(bike, WheelPlace::FRONT, BikePoint::FRONT_WHEEL);
+    standWheelOnTop(ride, bike, WheelPlace::FRONT, BikePoint::FRONT_WHEEL);
 
     const auto find_end = [&](BikePoint end, BikePoint next, const Vec3f& pos, float radius, bool points_down) {
         if (!points_down) {
@@ -274,8 +281,8 @@ void RR_bikeFindGround(const Ride& ride, Bike& bike) {
             depth[end] = depthBelow(0, pos, radius);
             obj[end].now.normal = STRAIGHT_UP;
         }
-        if (bike.on_top[end]) {
-            depth[end] = depthBelow(bike.top[end], pos, radius);
+        if (const std::optional<float> top = topBelow(ride, bike, end, StepEnd::NEXT)) {
+            depth[end] = depthBelow(*top, pos, radius);
         }
     };
     const bool front_points_down = pointsDown(front.normal_axis, bike.front_arm, bike.front_reach);
@@ -296,9 +303,9 @@ void RR_bikeFindGround(const Ride& ride, Bike& bike) {
         RR_objReset(obj[BikePoint::REAR_END]);
         RR_objReset(obj[BikePoint::REAR_WHEEL]);
     }
-    if (bike.on_top[BikePoint::BODY]) {
+    if (const std::optional<float> top = topBelow(ride, bike, BikePoint::BODY, StepEnd::NEXT)) {
         bike.normal_axis = STRAIGHT_UP;
-        depth[BikePoint::BODY] = depthBelow(bike.top[BikePoint::BODY], body.pos_next, body.params.radius);
+        depth[BikePoint::BODY] = depthBelow(*top, body.pos_next, body.params.radius);
     }
 
     startSearch(bike, BikePoint::REAR_END, bike.rear_pos);
@@ -316,7 +323,7 @@ void RR_bikeFindGround(const Ride& ride, Bike& bike) {
         putWheelOnNothing(bike, WheelPlace::REAR, BikePoint::REAR_WHEEL);
         putWheelOnNothing(bike, WheelPlace::FRONT, BikePoint::FRONT_WHEEL);
     }
-    standWheelOnTop(bike, WheelPlace::REAR, BikePoint::REAR_WHEEL);
+    standWheelOnTop(ride, bike, WheelPlace::REAR, BikePoint::REAR_WHEEL);
 
     for (const BikePoint point : {BikePoint::FRONT_WHEEL, BikePoint::REAR_WHEEL, BikePoint::BODY, BikePoint::FRONT_END, BikePoint::REAR_END}) {
         if (DEPTH_WRONG < depth[point]) {

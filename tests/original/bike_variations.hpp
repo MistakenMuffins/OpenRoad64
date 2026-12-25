@@ -13,15 +13,6 @@ T pick(Random& random, std::initializer_list<T> list) {
 inline bool chance(Random& random, int percent) { return RR_randI(random, 100) < percent; }
 inline float between(Random& random, float low, float high) { return low + RR_randF(random, high - low); }
 
-// Vehicles come later, with the traffic.
-inline void skipOnVehicle(Call& call) {
-    for (u32 i = 0; i < BIKE_POINT_COUNT; i++) {
-        if (call.memory().console().cpu.read32(call.raw(0) + at::Bike::vehicle_under.offset + 4 * i) != 0) {
-            call.skip("on a vehicle");
-        }
-    }
-}
-
 // Its states, timers and speeds, in any combination.
 inline void varyRiding(Random& random, Bike& bike) {
     Body& body = bike.body;

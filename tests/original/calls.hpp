@@ -34,6 +34,8 @@ public:
     ::Rider& racer(int argument);
     Bike& bike(int argument);
     RiderBody& rider(int argument);
+    VehicleId vehicleId(int argument);  // for Traffic*
+    Vehicle& vehicle(int argument) { return *m_world.vehicles.find(vehicleId(argument)); }
     // The kind of a bike in the race.
     const BikeKind& kind(const Bike& bike);
     ::Rider& owner(const Bike& bike);

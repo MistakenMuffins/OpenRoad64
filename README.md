@@ -12,7 +12,7 @@ itself, and out of my own desire to delve deep into its code and understand how 
 ## About
 
 The launcher is done as a first version, and a race can be ridden: alone, or with up to four players on
-one PC, or online with others. Computer riders with a mind of their own, traffic, sound and the game's own menus are not in here yet. The
+one PC, or online with others. Computer riders who fight, people beside the road, the police, sound and the game's own menus are not in here yet. The
 game comes from the matching decomp.
 
 The launcher is the first screen, drawn with SDL. What comes after it draws with Vulkan in windows

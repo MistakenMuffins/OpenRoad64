@@ -11,6 +11,7 @@
 #include "game/core/vec.hpp"
 #include "game/physics/weapon.hpp"
 #include "game/rider_id.hpp"
+#include "game/vehicle_id.hpp"
 
 constexpr float NO_GAP = std::numeric_limits<float>::max();
 
@@ -75,6 +76,13 @@ struct TrackPos {
     float dist = 0;  // how far he got, laps included
 };
 
+// Something that comes again and again along the track, by how far the leading player is.
+struct SpawnPlan {
+    float step = 0;       // metres between two
+    float next = NO_GAP;  // how far they ride until the next one comes; NO_GAP: none comes any more
+    bool operator==(const SpawnPlan&) const = default;
+};
+
 // How long the phase runs already is in World: phase_seconds and phase_steps.
 struct RaceState {
     RacePhase phase = RacePhase::COUNTDOWN;
@@ -93,8 +101,13 @@ struct RaceState {
     int best_score = 0;             // at the beginning of this step
     PowerUp everybodys_power = PowerUp::NONE;  // RaceRules::everybodys_power, or more by the mode
     std::vector<PickupPlace> pickups;  // on the road now, the oldest first
-    int most_pickups = 0;           // at a time; those that are taken come back only if spawns_pickups
-    bool spawns_pickups = false;
-    float next_pickup_dist = 0;     // how far the leading player rides until the next one comes
+    int most_pickups = 0;           // at a time; those that are taken come back only by pickup_plan
+    SpawnPlan pickup_plan;
+    SpawnPlan police_plan;
+    SpawnPlan people_plan;
+    SpawnPlan vehicle_plan;
+    std::vector<VehicleId> traffic;  // all vehicles, the furthest along the track first
+    int vehicles_spawned = 0;       // so far; the next one's number
+    float police_car_share = 0;     // of the vehicles that come
     bool can_put_back = false;      // one rider a step: whoever moves the riders sets it before each step
 };

@@ -23,6 +23,7 @@ bool startRace(World& world, const TextId& track) {
         return false;
     }
     world.riders.clear();
+    world.vehicles.clear();
     world.race = {};
     world.request.reset();
     world.track = track;

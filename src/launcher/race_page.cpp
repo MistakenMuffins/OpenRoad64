@@ -47,6 +47,19 @@ std::size_t choiceArg(const UiArgs& args, std::size_t number, const std::vector<
     return static_cast<std::size_t>(found - choices.begin());
 }
 
+// How many for each kilometre, or nil for as many as the original has.
+std::optional<float> perKmArg(const UiArgs& args) {
+    constexpr double MOST = 1000;
+    if (args.isNil()) {
+        return std::nullopt;
+    }
+    const double number = args.number();
+    if (!(number >= 0 && number <= MOST)) {
+        args.fail("needs a number from 0 to 1000");
+    }
+    return static_cast<float>(number);
+}
+
 std::optional<Assets> readAssets(const std::string& rom_path) {
     std::size_t size = 0;
     auto* const bytes = static_cast<std::uint8_t*>(SDL_LoadFile(rom_path.c_str(), &size));
@@ -157,6 +170,7 @@ void RacePage::addSetupFunctions() {
     ask("race", [this](const UiArgs&) {
         UiValue::Fields fields = raceFields(m_choices.track, rulesOf(m_choices));
         fields["is_level_automatic"] = !m_choices.level;
+        fields["is_traffic_automatic"] = !m_choices.vehicles_per_km;
         return UiValue(std::move(fields));
     });
 
@@ -186,6 +200,7 @@ void RacePage::addSetupFunctions() {
     command("setHandling", [this](const UiArgs& args) { m_choices.handling = enumArg<Handling>(args, "Handling"); });
     command("setComputerRiders", [this](const UiArgs& args) { m_choices.computer_riders.count = args.whole(0, 0, MOST_COMPUTER_RIDERS); });
     command("setComputerSkill", [this](const UiArgs& args) { m_choices.computer_riders.skill = static_cast<float>(args.whole(0, 0, 100)) / 100; });
+    command("setVehicles", [this](const UiArgs& args) { m_choices.vehicles_per_km = perKmArg(args); });
     command("start", [this](const UiArgs& args) {
         if (!m_online) {
             m_wants_start = true;

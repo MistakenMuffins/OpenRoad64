@@ -8,12 +8,12 @@ namespace {
 constexpr float GROUND_TO_METRES = 0.25f;
 constexpr float SKID_SPEED = 10;  // below it, wheels leave no marks
 
-WheelTrack wheelTrackOf(const Rider& rider, WheelPlace place, BikePoint point) {
+WheelTrack wheelTrackOf(const World& world, const Rider& rider, WheelPlace place, BikePoint point) {
     const Bike& bike = rider.machine;
     const BikeWheel& wheel = bike.wheel[place];
-    // Later, with the traffic: none on a vehicle either.
+    const bool is_on_top = bike.on_top[point] || world.vehicles.find(bike.vehicle_under[point]) != nullptr;
     const bool can_mark = bike.body.speed >= SKID_SPEED && bike.hop_step == 0 && !(bike.airborne_timer > 0) &&
-                          bike.obj[point].now.surface != Surface::WATER && !bike.on_top[point];
+                          bike.obj[point].now.surface != Surface::WATER && !is_on_top;
     const bool skids = wheel.state == WheelState::SLIDING ||
                        (rider.control == RiderControl::PLAYER && wheel.state == WheelState::ROLLING && wheel.sliding_fract > 0);
     return {wheel.pos, wheel.normal_axis, can_mark && skids, bike.obj[point].color};
@@ -181,8 +181,8 @@ RiderSight riderSightOf(const World& world, const Rider& rider) {
     state.bike_shadow_rotation = RR_eulerToQuat({bike.bank_angle, bike.terrain_pitch, bike.body.euler.z});
     state.rider_shadow_rotation = body.on_bike ? state.bike_shadow_rotation : RR_eulerToQuat({0, 0, body.body.euler.z});
 
-    state.rear = wheelTrackOf(rider, WheelPlace::REAR, BikePoint::REAR_WHEEL);
-    state.front = wheelTrackOf(rider, WheelPlace::FRONT, BikePoint::FRONT_WHEEL);
+    state.rear = wheelTrackOf(world, rider, WheelPlace::REAR, BikePoint::REAR_WHEEL);
+    state.front = wheelTrackOf(world, rider, WheelPlace::FRONT, BikePoint::FRONT_WHEEL);
 
     state.is_on_bike = body.on_bike;
     state.is_finished = rider.finish_step != 0;

@@ -36,6 +36,7 @@
 #include "game/race/race_step.hpp"
 #include "game/race/rules.hpp"
 #include "game/race/track_path.hpp"
+#include "game/traffic/spawn.hpp"
 #include "program/languages.hpp"
 #include "race_screen/net_race.hpp"
 #include "race_screen/race_screen.hpp"
@@ -60,6 +61,7 @@ RaceChoices choose(const char* track, int players = 1, GameMode mode = GameMode:
     choices.player_count = players;
     choices.has_own_windows = own_windows;
     choices.computer_riders.count = 0;
+    choices.vehicles_per_km = 0;
     for (int i = 0; i < MAX_SCREEN_PLAYERS; i++) {
         choices.players[i] = {idOf(BIKES[i]), i * 6, DEVICE_AUTOMATIC, ""};
     }
@@ -845,6 +847,66 @@ void testFightPictures(Drawing& drawing, const std::string& folder) {
             ride.settings.hud = static_cast<int>(HudStyle::N64);
         }
     }
+}
+
+// Lots of vehicles that come and go along, seen by one and by four, and a crash into one of them.
+void testTraffic(Drawing& drawing, const std::string& folder) {
+    for (const int players : {1, 4}) {
+        RaceChoices choices = choose("base:track_milk_run", players);
+        choices.vehicles_per_km = 9;
+        Hands ride(drawing, choices, folder);
+        ride.race.hands = [&](const Rider& rider, std::size_t player) { return roadInput(ride.world(), rider, static_cast<float>(player) * 2.5f - 3); };
+        ride.waitForStart();
+        std::set<int> with_us;
+        std::set<int> against_us;
+        int crashes = 0;
+        for (int i = 0; i < 24; i++) {
+            ride.go(2);
+            savePicture(ride.look(1280, 720), std::format("{}/traffic_{}_{}.ppm", folder, players, i));
+            for (const auto [id, vehicle] : ride.world().vehicles) {
+                (vehicle.dir > 0 ? with_us : against_us).insert(vehicle.number);
+            }
+            crashes += ride.rider().machine.tumbling ? 1 : 0;
+        }
+        std::printf("      %d players: %zu vehicles along with them, %zu against them, crashed in %d of 24 pictures\n", players, with_us.size(), against_us.size(), crashes);
+        expect(with_us.size() > 3 && against_us.size() > 3, "vehicles in both directions");
+    }
+
+    // One stands across the road's right half, a little way ahead.
+    Hands ride(drawing, choose("base:track_milk_run"), folder);
+    bool is_placed = false;
+    ride.race.stage = [&](World& world) {
+        const Rider& rider = *world.riders.find(ride.race.ownRiders()[0]);
+        const TrackPath& path = *world.content.tracks.find(world.track)->path;
+        if (world.race.phase == RacePhase::RACING && !is_placed && rider.machine.body.speed > 25) {
+            is_placed = true;
+            for (int i = 0; i < 6; i++) {
+                addVehicle(world, path, i * 7, trackPosOf(world, rider).dist + 60 + static_cast<float>(i) * 14, i % 2 == 0 ? 1.0f : -1.0f);
+            }
+        }
+        for (auto [id, vehicle] : world.vehicles) {
+            vehicle.body.vel = RR_vec3Scale(vehicle.body.vel, 0.5f);
+        }
+    };
+    ride.race.hands = [&](const Rider& rider, std::size_t) {
+        float offset = 4;
+        for (const VehicleId id : ride.world().race.traffic) {
+            const Vehicle& vehicle = *ride.world().vehicles.find(id);
+            offset = vehicle.dir > 0 && vehicle.dist > trackPosOf(ride.world(), rider).dist ? vehicle.offset : offset;
+        }
+        return roadInput(ride.world(), rider, offset);
+    };
+    ride.waitForStart();
+    int touched = 0;
+    for (int i = 0; i < 1200 && !is_placed; i++) {
+        ride.go(0);
+    }
+    for (int i = 0; i < 40; i++) {
+        ride.go(0.15);
+        touched += ride.rider().machine.tumbling || ride.rider().machine.body.speed < 15 ? 1 : 0;
+        savePicture(ride.look(1280, 720), std::format("{}/car_crash_{}.ppm", folder, i));
+    }
+    expect(is_placed && touched > 0, "a bike that runs into a vehicle is stopped by it");
 }
 
 // All splits in windows of all shapes, in both styles, changed in the middle of the race.
@@ -2370,6 +2432,12 @@ int main(int argc, char** argv) {
             expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
             return finishTest("ride_test");
         }
+        if (argc > 3 && std::string(argv[3]) == "traffic") {
+            testTraffic(*drawing, folder);
+            stopWatchdog();
+            expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
+            return finishTest("ride_test");
+        }
         if (argc > 3 && std::string(argv[3]) == "window") {
             testProgramWindow(*drawing, folder);
             stopWatchdog();
@@ -2409,6 +2477,7 @@ int main(int argc, char** argv) {
         testFourLayouts(*drawing, folder);
         testPoliceLights(*drawing, folder);
         testComputerRiders(*drawing, folder);
+        testTraffic(*drawing, folder);
         testTracks(*drawing, folder);
         testMemory(*drawing, folder, argc > 3 && !is_part ? std::atoi(argv[3]) : 16);
         std::printf("      %d messages of the validation layer\n", drawing->renderer->stats().validation_messages);

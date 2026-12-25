@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <format>
 #include <mutex>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -23,7 +24,10 @@
 #include "game/race/race_content.hpp"
 #include "game/race/race_step.hpp"
 #include "game/race/rules.hpp"
+#include "game/riders/cpu_rider.hpp"
 #include "game/riders/pick.hpp"
+#include "game/traffic/spawn.hpp"
+#include "game/traffic/traffic.hpp"
 #include "net/world_parts.hpp"
 
 namespace {
@@ -37,6 +41,7 @@ struct Setting {
     int steps_per_second = 25;
     int riders = RIDERS;
     std::uint32_t seed = 1;
+    float vehicles_per_km = 0;
 };
 
 World beginRace(const Content& content, const Setting& setting) {
@@ -46,6 +51,7 @@ World beginRace(const Content& content, const Setting& setting) {
     world.rules.level = setting.level;
     world.rules.steps_per_second = setting.steps_per_second;
     world.rules.computer_riders.count = setting.riders;
+    world.rules.vehicles_per_km = setting.vehicles_per_km;
     const TrackPath& path = *content.tracks.find(setting.track)->path;
     world.rules.mode = path.start != 0 ? GameMode::ONE_LAP : GameMode::THRASH;
     startRace(world, setting.track, {});
@@ -61,6 +67,68 @@ struct Result {
     float last_time = 0;       // of the finish
     float mean_time = 0;
     int put_back = 0;
+    int vehicles = 0;
+    int off_world = 0;         // of them
+    int most_at_once = 0;
+    float longest_jam = 0;     // seconds that a vehicle stood still
+    int hits = 0;              // times that a rider ran into one
+    int hits_ignored = 0;      // that they don't avoid: see DriveStyle::ignored_traffic
+    int met = 0;               // vehicles and riders that came within 100 metres
+    int met_ignored = 0;
+
+    void add(const Result& other) {
+        vehicles += other.vehicles;
+        off_world += other.off_world;
+        hits += other.hits;
+        hits_ignored += other.hits_ignored;
+        met += other.met;
+        met_ignored += other.met_ignored;
+        most_at_once = std::max(most_at_once, other.most_at_once);
+        longest_jam = std::max(longest_jam, other.longest_jam);
+    }
+};
+
+bool isIgnored(const World& world, const Vehicle& vehicle, const Rider& rider) {
+    const int one_in = driveStyleOf(world, rider).ignored_traffic;
+    return one_in > 0 && vehicle.number % one_in == static_cast<int>(rider.machine.racer.index) + 8;
+}
+
+// What becomes of the vehicles.
+class TrafficWatch {
+public:
+    void look(const World& world, const std::vector<RideEvent>& events, Result& result) {
+        const float seconds = world.rules.stepSeconds();
+        result.most_at_once = std::max(result.most_at_once, static_cast<int>(world.vehicles.size()));
+        for (const auto [id, vehicle] : world.vehicles) {
+            m_off_world.resize(std::max(m_off_world.size(), static_cast<std::size_t>(vehicle.number) + 1));
+            m_stood.resize(m_off_world.size());
+            m_off_world[static_cast<std::size_t>(vehicle.number)] |= vehicle.off_world ? 1 : 0;
+            float& stood = m_stood[static_cast<std::size_t>(vehicle.number)];
+            stood = vehicle.body.speed < 0.1f ? stood + seconds : 0;
+            result.longest_jam = std::max(result.longest_jam, stood);
+            for (const auto [rider_id, rider] : world.riders) {
+                if (rider.info.racing && std::abs(vehicle.dist - trackPosOf(world, rider).dist) < 100 && m_met.insert({rider_id.index, vehicle.number}).second) {
+                    result.met++;
+                    result.met_ignored += isIgnored(world, vehicle, rider) ? 1 : 0;
+                }
+            }
+        }
+        for (const RideEvent& event : events) {
+            const Vehicle* const vehicle = world.vehicles.find(event.vehicle);
+            const Rider* const rider = world.riders.find(event.rider);
+            if (event.kind == RideEventKind::HIT_VEHICLE && vehicle != nullptr && rider != nullptr && m_hit.insert({event.rider.index, vehicle->number}).second) {
+                result.hits++;
+                result.hits_ignored += isIgnored(world, *vehicle, *rider) ? 1 : 0;
+            }
+        }
+        result.vehicles = world.race.vehicles_spawned;
+        result.off_world = static_cast<int>(std::ranges::count(m_off_world, 1));
+    }
+
+private:
+    std::vector<int> m_off_world;
+    std::vector<float> m_stood;
+    std::set<std::pair<std::uint32_t, int>> m_met, m_hit;
 };
 
 // Until nobody rides any more, or half an hour.
@@ -75,10 +143,12 @@ Result rideToFinish(const WorldMap& map, World& world) {
     std::vector<RideEvent> events;
     const std::vector<RiderInput> inputs(world.riders.slotCount());
     Result result;
+    TrafficWatch traffic;
     bool is_racing = true;
     for (float seconds = 0; is_racing && seconds < MOST_SECONDS; seconds += world.rules.stepSeconds()) {
         events.clear();
         stepRace(world, map, inputs, events);
+        traffic.look(world, events, result);
         result.put_back += static_cast<int>(std::ranges::count(events, RideEventKind::PUT_BACK, &RideEvent::kind));
         is_racing = world.race.phase == RacePhase::COUNTDOWN;
         for (const TrackPos& place : world.race.order) {
@@ -181,9 +251,38 @@ void testRates(const Assets& assets, const Content& content) {
     expect(is_right, "nobody is stuck at any rate, and the races take about as long");
 }
 
+// Every road with the most traffic that one can choose in the original. The vehicles keep to it, nobody is stuck behind them,
+// and the riders hit one now and then.
+void testTraffic(const Assets& assets, const Content& content) {
+    constexpr float STUCK = 90;  // seconds
+    constexpr float LOTS = 9;
+    std::vector<Setting> settings;
+    for (const auto& [id, track] : content.tracks) {
+        if (track.path && track.path->start == 0) {
+            settings.push_back({.track = id, .level = static_cast<RaceLevel>(settings.size() % 5), .seed = 11, .vehicles_per_km = LOTS});
+        }
+    }
+    const std::vector<Result> results = rideAll(assets, content, settings);
+    Result all;
+    int stuck = 0;
+    for (std::size_t i = 0; i < results.size(); i++) {
+        const Result& result = results[i];
+        const bool is_stuck = result.riding > 0 || result.longest_stop > STUCK || result.finished + result.wrecked != RIDERS;
+        std::printf("  %-34s %s; %3d vehicles, at most %2d at once, %d off the world, one stood for %.0f s, hit %3d times%s\n", settings[i].track.text().c_str(), describe(result).c_str(), result.vehicles,
+                    result.most_at_once, result.off_world, result.longest_jam, result.hits, is_stuck ? "  <- STUCK" : "");
+        stuck += is_stuck ? 1 : 0;
+        all.add(result);
+    }
+    std::printf("  of %d vehicles that a rider met and avoided they hit %d (%.1f%%), of %d that they don't avoid %d (%.1f%%)\n", all.met - all.met_ignored, all.hits - all.hits_ignored,
+                100.0 * (all.hits - all.hits_ignored) / (all.met - all.met_ignored), all.met_ignored, all.hits_ignored, 100.0 * all.hits_ignored / std::max(all.met_ignored, 1));
+    expect(stuck == 0, std::format("{} roads with {} vehicles: nobody is stuck", results.size(), all.vehicles).c_str());
+    expect(all.off_world == 0, "and no vehicle leaves the world");
+    expect(all.hits_ignored * (all.met - all.met_ignored) > (all.hits - all.hits_ignored) * all.met_ignored, "riders hit those more often that they are meant not to avoid");
+}
+
 // In the middle of the race, everything that is sent to another PC is enough to go on with.
 void testSaved(const Assets& assets, const Content& content) {
-    World world = beginRace(content, {.track = content.tracks[5].id, .level = RaceLevel::LEVEL_5, .seed = 3});
+    World world = beginRace(content, {.track = content.tracks[5].id, .level = RaceLevel::LEVEL_5, .seed = 3, .vehicles_per_km = 9});
     const std::vector<RiderInput> inputs(world.riders.slotCount());
     std::vector<RideEvent> events;
     const auto ride = [&](World& which, int steps) {
@@ -206,7 +305,7 @@ void testSaved(const Assets& assets, const Content& content) {
         ride(loaded, 700);
         is_same = is_same && partsOf(copy) == partsOf(loaded);
     }
-    expect(is_same, "a race that was saved six times on the way goes on the same, to the last bit");
+    expect(is_same && world.race.vehicles_spawned > 0, "a race that was saved six times on the way goes on the same, to the last bit");
 }
 
 // --- Not a test ---
@@ -215,6 +314,7 @@ struct Costs {
     double collisions = 0;  // and all forces
     double driving = 0;
     double moving = 0;
+    double traffic = 0;
     double other = 0;       // standings, places, who is over the finish
 };
 
@@ -239,27 +339,42 @@ void timedStep(World& world, const WorldMap& map, std::vector<RideEvent>& events
     lap(costs.driving);
     moveRiders(ride);
     lap(costs.moving);
+    moveTraffic(ride);
+    leaveFarTraffic(ride);
+    lap(costs.traffic);
     endRaceStep(ride);
     lap(costs.other);
 }
 
 void speed(const Assets& assets, const Content& content) {
     constexpr int STEPS = 2000;
-    std::puts("us a step in the mean                   riders      all  collisions, forces   driving   moving   the rest");
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+    struct Crowd {
+        int riders;
+        float vehicles_per_km;
+        int more_vehicles;  // added by a script around the riders
+    };
+    std::puts("us a step in the mean                   riders vehicles      all  collisions, forces   driving   moving  traffic   the rest");
     for (const TrackNumber track : {TRACK_BAYSIDE, TRACK_DOUBLE_EIGHT}) {
-        for (const int riders : {1, 13, 50, 200}) {
-            World world = beginRace(content, {.track = baseId(track), .riders = riders, .seed = 3});
+        for (const auto& [riders, vehicles_per_km, more_vehicles] : {Crowd{1, 0, 0}, {13, 0, 0}, {13, 1.5f, 0}, {13, 9, 0}, {13, 9, 100}, {50, 0, 0}, {200, 0, 0}, {200, 9, 200}}) {
+            World world = beginRace(content, {.track = baseId(track), .riders = riders, .seed = 3, .vehicles_per_km = vehicles_per_km});
             if (world.rules.mode == GameMode::ONE_LAP) {
                 world.rules.mode = GameMode::SEVEN_LAPS;
             }
             std::vector<RideEvent> events;
             Costs costs;
+            const TrackPath& path = *content.tracks.find(world.track)->path;
+            for (int i = 0; i < more_vehicles; i++) {
+                addVehicle(world, path, i % 44, path.start + 100 + 1500 * static_cast<float>(i) / static_cast<float>(more_vehicles), i % 2 == 0 ? 1.0f : -1.0f);
+            }
+            std::size_t vehicles = 0;
             for (int step = 0; step < STEPS; step++) {
                 events.clear();
                 timedStep(world, assets.world, events, costs);
+                vehicles += world.vehicles.size();
             }
-            std::printf("  %-34s %8d %8.1f %19.1f %9.1f %8.1f %10.1f\n", baseId(track).text().c_str(), riders, (costs.collisions + costs.driving + costs.moving + costs.other) / STEPS,
-                        costs.collisions / STEPS, costs.driving / STEPS, costs.moving / STEPS, costs.other / STEPS);
+            std::printf("  %-34s %8d %8.1f %8.1f %19.1f %9.1f %8.1f %8.1f %10.1f\n", baseId(track).text().c_str(), riders, static_cast<double>(vehicles) / STEPS, (costs.collisions + costs.driving + costs.moving + costs.traffic + costs.other) / STEPS,
+                        costs.collisions / STEPS, costs.driving / STEPS, costs.moving / STEPS, costs.traffic / STEPS, costs.other / STEPS);
         }
     }
 }
@@ -285,5 +400,6 @@ int main(int argc, char** argv) {
     testSaved(*assets, content);
     testRates(*assets, content);
     testAllTracks(*assets, content);
+    testTraffic(*assets, content);
     return finishTest("computer_races_test");
 }

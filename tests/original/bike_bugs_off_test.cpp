@@ -74,10 +74,7 @@ int main() {
     // Without RR_bikeUpdate, which calls them: else they wouldn't be varied.
     const int parts = runCallTest("bike_bugs_off_test, parts", {
         {.function = "RR_bikeGroundContacts",
-         .ours = [](Call& call) {
-             skipOnVehicle(call);
-             RR_bikeGroundContacts(call.ride(), call.bike(0));
-         },
+         .ours = [](Call& call) { RR_bikeGroundContacts(call.ride(), call.bike(0)); },
          .variations = 2,
          .vary = varyBike,
          .without = OriginalBug::HITS_WITHOUT_FRICTION,
@@ -99,7 +96,6 @@ int main() {
         // Everything about the bike differs after such a push, and nothing after any other.
         {.function = "RR_bikeUpdate",
          .ours = [](Call& call) {
-             skipOnVehicle(call);
              if (isPushedRight(call.bike(0))) {
                  call.skip("pushed to the right");
              }

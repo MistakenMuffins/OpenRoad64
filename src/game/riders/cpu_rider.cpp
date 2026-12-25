@@ -21,10 +21,6 @@ const Style& styleOf(const ContentList<Style>& styles, const TextId& own, const 
     return NEUTRAL;
 }
 
-const DriveStyle& driveStyleOf(const World& world, const Rider& rider) {
-    return styleOf(world.content.riders.drive_styles, rider.character.drive, profileOf(world, rider).drive);
-}
-
 float lowerGrip(const Bike& bike) { return RR_minF(bike.wheel[WheelPlace::FRONT].grip_friction, bike.wheel[WheelPlace::REAR].grip_friction); }
 
 // The radius of the tightest bend that they can take at the level's top speed.
@@ -44,6 +40,10 @@ void gripWith(const Ride& ride, Bike& bike, float grip_bonus, float slide_bonus)
 }
 
 }  // namespace
+
+const DriveStyle& driveStyleOf(const World& world, const Rider& rider) {
+    return styleOf(world.content.riders.drive_styles, rider.character.drive, profileOf(world, rider).drive);
+}
 
 void chooseCruiseOffset(CpuRider& self) {
     self.cpu.cruise_offset = RR_cpuRandOffset(self);

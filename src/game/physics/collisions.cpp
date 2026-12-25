@@ -14,6 +14,7 @@
 #include "game/physics/weapons.hpp"
 #include "game/race/grudges.hpp"
 #include "game/race/score.hpp"
+#include "game/traffic/traffic.hpp"
 
 namespace {
 
@@ -40,10 +41,12 @@ constexpr float YOUNG_TREE_HARDNESS = 0.33f;
 
 // --- The grids ---
 
-// A bike, or a rider's body, which is there even while he is on the bike.
+// A bike, a rider's body, which is there even while they are on the bike, or a vehicle.
 struct Member {
-    Rider* rider;
-    bool is_bike;
+    enum class Kind : std::uint8_t { BIKE, BODY, VEHICLE };
+    Kind kind;
+    Rider* rider = nullptr;
+    VehicleId vehicle = {};
 };
 
 // Finds who is near whom. The squares are numbered in the order of their first use, and a square's
@@ -99,33 +102,46 @@ void sendHop(Ride& ride, const Bike& bike, RiderId other, const Touch& touch) {
 
 // --- What stands still ---
 
-// What the static tests need of a wall or an object. `object_kind` is -1 for a wall.
-void bikeHitsStatic(Ride& ride, Bike& bike, const Touch& touch, int object_kind) {
+// What a bike or a body hits that isn't moved by it: a wall, unless one of these says what else.
+struct Thing {
+    int object_kind = -1;
+    VehicleId vehicle = {};
+};
+
+RideEvent touchEvent(RideEventKind kind, const Body& body, RiderId rider, const Thing& thing, const Touch& touch) {
+    RideEvent event = touchEvent(kind, body, rider, RiderId(), touch);
+    event.object_kind = thing.object_kind;
+    event.vehicle = thing.vehicle;
+    return event;
+}
+
+void bikeHitsThing(Ride& ride, Bike& bike, const Touch& touch, const Thing& thing) {
+    const auto send = [&](RideEventKind kind) { ride.send(touchEvent(kind, bike.body, bike.racer, thing, touch)); };
     if (touch.impulse > HARD_HIT) {
         bike.hit_hard = true;
     }
-    sendHop(ride, bike, {}, touch);
+    if (touch.is_hop) {
+        send(RideEventKind::HOP);
+    }
     if (touch.is_scraping) {
-        RideEvent sparks = touchEvent(RideEventKind::WALL_SPARKS, bike.body, bike.racer, {}, touch);
+        RideEvent sparks = touchEvent(RideEventKind::WALL_SPARKS, bike.body, bike.racer, thing, touch);
         sparks.place = touch.scrape_place;
         sparks.normal = touch.scrape_normal;
-        sparks.object_kind = object_kind;
         ride.send(sparks);
     }
     if (touch.impulse > 0) {
-        RideEvent hit = touchEvent(object_kind < 0 ? RideEventKind::HIT_WALL : RideEventKind::HIT_OBJECT, bike.body, bike.racer, {}, touch);
-        hit.object_kind = object_kind;
-        ride.send(hit);
+        send(thing.vehicle ? RideEventKind::HIT_VEHICLE : thing.object_kind < 0 ? RideEventKind::HIT_WALL : RideEventKind::HIT_OBJECT);
     }
 }
 
 template <class BodyTest>
-void riderHitsStatic(Ride& ride, RiderBody& body, int object_kind, BodyTest test_body) {
+void riderHitsThing(Ride& ride, RiderBody& body, const Thing& thing, BodyTest test_body) {
     const Touch touch = test_body(body.body);
     if (touch.impulse > 0) {
-        RideEvent hit = touchEvent(object_kind < 0 ? RideEventKind::RIDER_HIT_WALL : RideEventKind::RIDER_HIT_OBJECT, body.body, body.racer, {}, touch);
-        hit.object_kind = object_kind;
-        ride.send(hit);
+        const RideEventKind kind = thing.vehicle           ? RideEventKind::RIDER_HIT_VEHICLE
+                                   : thing.object_kind < 0 ? RideEventKind::RIDER_HIT_WALL
+                                                           : RideEventKind::RIDER_HIT_OBJECT;
+        ride.send(touchEvent(kind, body.body, body.racer, thing, touch));
     }
     // A blow that touches something is used up.
     RiderAttack& attack = body.attack;
@@ -133,8 +149,7 @@ void riderHitsStatic(Ride& ride, RiderBody& body, int object_kind, BodyTest test
         const Touch stopped = test_body(attack.body);
         if (stopped.impulse != 0) {
             attack.has_hit = true;
-            RideEvent hit = touchEvent(RideEventKind::BLOW_ON_THING, attack.body, body.racer, {}, stopped);
-            hit.object_kind = object_kind;
+            RideEvent hit = touchEvent(RideEventKind::BLOW_ON_THING, attack.body, body.racer, thing, stopped);
             hit.weapon = attack.weapon;
             hit.move = attack.move;
             ride.send(hit);
@@ -146,10 +161,10 @@ void riderHitsStatic(Ride& ride, RiderBody& body, int object_kind, BodyTest test
 template <class BikeTest, class BodyTest>
 void collideSquare(Ride& ride, const SquareGrid::Square& square, int object_kind, BikeTest test_bike, BodyTest test_body) {
     forEachMember(square, [&](const Member& member) {
-        if (member.is_bike) {
-            bikeHitsStatic(ride, member.rider->machine, test_bike(member.rider->machine), object_kind);
+        if (member.kind == Member::Kind::BIKE) {
+            bikeHitsThing(ride, member.rider->machine, test_bike(member.rider->machine), {object_kind});
         } else {
-            riderHitsStatic(ride, member.rider->body, object_kind, test_body);
+            riderHitsThing(ride, member.rider->body, {object_kind}, test_body);
         }
     });
 }
@@ -274,7 +289,7 @@ void touchPickups(Ride& ride, const StaticSquares& grid) {
         for (const SquareGrid::Square& square : grid.squares()) {
             if (is_there && isNearSquare(grid, square, pickup.position)) {
                 forEachMember(square, [&](const Member& member) {
-                    is_taken = (!member.is_bike && RR_riderTouchPickup(ride, *member.rider, pickup)) || is_taken;
+                    is_taken = (member.kind == Member::Kind::BODY && RR_riderTouchPickup(ride, *member.rider, pickup)) || is_taken;
                 });
             }
         }
@@ -333,11 +348,19 @@ void RR_collideStaticRun(Ride& ride, const StaticSquares& grid) {
 // --- What moves ---
 
 void collidePair(Ride& ride, const Member& a, const Member& b) {
-    if (a.is_bike) {
-        b.is_bike ? RR_collideBikeBike(ride, *a.rider, *b.rider) : RR_collideBikeRider(ride, *a.rider, *b.rider);
-    } else {
-        b.is_bike ? RR_collideBikeRider(ride, *b.rider, *a.rider) : RR_collideRiderRider(ride, *a.rider, *b.rider);
+    using enum Member::Kind;
+    if (a.kind > b.kind) {
+        collidePair(ride, b, a);
+    } else if (a.kind == BIKE) {
+        switch (b.kind) {
+            case BIKE: RR_collideBikeBike(ride, *a.rider, *b.rider); break;
+            case BODY: RR_collideBikeRider(ride, *a.rider, *b.rider); break;
+            case VEHICLE: RR_collideBikeTraffic(ride, a.rider->machine, b.vehicle); break;
+        }
+    } else if (a.kind == BODY) {
+        b.kind == BODY ? RR_collideRiderRider(ride, *a.rider, *b.rider) : RR_collideRiderTraffic(ride, *a.rider, b.vehicle);
     }
+    // Vehicles don't collide: they keep out of each other's way (RR_trafficUpdate).
 }
 
 // Each square: the pairs in it, then its members against those of the squares to its left and the three below
@@ -490,6 +513,21 @@ void RR_collideRiderRider(Ride& ride, Rider& a, Rider& b) {
     blowsBetween(ride, a, b);
 }
 
+namespace {
+
+Thing thingOf(const World& world, VehicleId id) { return {world.vehicles.find(id)->object_kind, id}; }
+
+}  // namespace
+
+void RR_collideBikeTraffic(Ride& ride, Bike& bike, VehicleId id) {
+    bikeHitsThing(ride, bike, RR_bikeHitVehicle(ride, bike, id), thingOf(ride.world, id));
+}
+
+void RR_collideRiderTraffic(Ride& ride, Rider& rider, VehicleId id) {
+    const Vehicle& vehicle = *ride.world.vehicles.find(id);
+    riderHitsThing(ride, rider.body, thingOf(ride.world, id), [&](Body& body) { return RR_bodyHitVehicle(ride, body, vehicle); });
+}
+
 // --- A step ---
 
 void RR_nearestRacersReset(World& world) {
@@ -505,6 +543,7 @@ void RR_nearestRacersReset(World& world) {
 
 void RR_bikeClearTops(Bike& bike) {
     bike.on_top = {};
+    bike.vehicle_under = {};
 }
 
 void RR_collideStaticAll(Ride& ride) {
@@ -518,8 +557,8 @@ void RR_collideStaticAll(Ride& ride) {
         RR_bikeClearTops(bike);
         bike.hit_hard = false;
         bike.hop_step = 0 < bike.hop_step && bike.hop_step < LAST_HOP_STEP ? bike.hop_step + 1 : 0;
-        grid.add({&rider, true}, bike.body.pos_next);
-        grid.add({&rider, false}, rider.body.body.pos_next);
+        grid.add({Member::Kind::BIKE, &rider}, bike.body.pos_next);
+        grid.add({Member::Kind::BODY, &rider}, rider.body.body.pos_next);
     }
     RR_collideStaticRun(ride, grid);
 }
@@ -536,8 +575,14 @@ void RR_collideMovingAll(Ride& ride) {
         if (rider.is_active) {
             const Vec3f& bike = rider.machine.body.pos_next;
             const Vec3f& body = rider.body.body.pos_next;
-            grid.add(squareAt(bike.x), squareAt(bike.y), {&rider, true});
-            grid.add(squareAt(body.x), squareAt(body.y), {&rider, false});
+            grid.add(squareAt(bike.x), squareAt(bike.y), {Member::Kind::BIKE, &rider});
+            grid.add(squareAt(body.x), squareAt(body.y), {Member::Kind::BODY, &rider});
+        }
+    }
+    for (const VehicleId id : vehiclesByAge(ride.world)) {
+        const Vehicle& vehicle = *ride.world.vehicles.find(id);
+        if (vehicle.is_driving) {
+            grid.add(squareAt(vehicle.body.pos.x), squareAt(vehicle.body.pos.y), {.kind = Member::Kind::VEHICLE, .vehicle = id});
         }
     }
     RR_collideMovingRun(ride, grid);

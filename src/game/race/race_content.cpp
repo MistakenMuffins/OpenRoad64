@@ -115,11 +115,53 @@ std::string nameKey(const TextId& id) {
 
 }  // namespace
 
+// The numbers are those of WorldMap::object_kinds.
+std::vector<VehicleModel> vehicleModels(const WorldMap& map) {
+    constexpr int FIRST = 216;
+    constexpr int TRUCK_END = 258;
+    constexpr int LAST_TWO = 293;
+    constexpr int AMBULANCE = 247;
+    constexpr float CM = 0.01f;
+    const auto kind_of = [](int object) {
+        const auto is_from_to = [&](int first, int last) { return first <= object && object <= last; };
+        if (is_from_to(226, 227) || is_from_to(235, 237) || is_from_to(246, 246) || is_from_to(249, 250)) {
+            return VehicleKind::PICKUP_TRUCK;
+        }
+        if (object == 245) {
+            return VehicleKind::POLICE_CAR;
+        }
+        if (is_from_to(AMBULANCE, 248)) {
+            return VehicleKind::AMBULANCE;
+        }
+        return is_from_to(255, 257) ? VehicleKind::TRUCK : VehicleKind::CAR;
+    };
+    std::vector<VehicleModel> models;
+    const auto add = [&](int object) {
+        const VehicleKind kind = kind_of(object);
+        object = kind == VehicleKind::AMBULANCE ? AMBULANCE : object;
+        if (object < static_cast<int>(map.object_kinds.size())) {
+            const ObjectKind& size = map.object_kinds[static_cast<std::size_t>(object)];
+            models.push_back({.object_kind = object,
+                              .kind = kind,
+                              .height = static_cast<float>(size.height_cm) * CM,
+                              .width = static_cast<float>(size.depth_cm) * CM,
+                              .length = static_cast<float>(size.width_cm) * CM});
+        }
+    };
+    for (int object = FIRST; object < TRUCK_END; object++) {
+        add(object);
+    }
+    add(LAST_TWO);
+    add(LAST_TWO + 1);
+    return models;
+}
+
 Content raceContent(const Assets& assets) {
     const ConsoleFloats float_mode;
     Content content;
     content.ride_tuning = assets.ride_tuning;
     content.riders = assets.riders;
+    content.vehicles = vehicleModels(assets.world);
     for (const auto& [id, tuning] : assets.bike_tunings) {
         BikeKind kind;
         kind.name_key = nameKey(id);

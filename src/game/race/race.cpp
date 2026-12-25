@@ -9,7 +9,10 @@
 #include "game/race/pickups.hpp"
 #include "game/race/racer_info.hpp"
 #include "game/race/rules.hpp"
+#include "game/race/spawn_plan.hpp"
 #include "game/riders/cpu_rider.hpp"
+#include "game/traffic/spawn.hpp"
+#include "game/traffic/traffic.hpp"
 
 namespace {
 
@@ -117,7 +120,12 @@ GridPlace gridPlace(const TrackPath& path, int slot) { return gridPlaceAt(path, 
 void RR_raceGridSetup(Ride& ride) {
     constexpr int FROM_BACK = 5;  // so many begin at the back, the others in front of them
     World& world = ride.world;
+    // Vehicles that are already on the road stay there: see addVehicle.
+    std::vector<VehicleId> traffic = std::move(world.race.traffic);
+    const int vehicles_spawned = world.race.vehicles_spawned;
     world.race = {};
+    world.race.traffic = std::move(traffic);
+    world.race.vehicles_spawned = vehicles_spawned;
     world.race.is_set_up = true;
     for (auto [id, rider] : world.riders) {
         resetStanding(ride, rider);
@@ -273,15 +281,20 @@ void endRaceStep(Ride& ride) {
     ride.world.phase_steps++;
 }
 
-// Here the original also plans the traffic, the police and the people for the whole race; each takes a number from
-// World::random, the police and the people before the pickups, the traffic after them.
+// What comes along the track is planned for the whole race. In this order, as each kind takes a random number.
 void RR_raceStart(Ride& ride) {
     ride.world.race.time = 0;
     for (auto [id, rider] : ride.world.riders) {
         rider.controls_filter = ControlsFilter::NONE;
         rider.machine.engine_off = false;
     }
+    World& world = ride.world;
+    const float length = ride.path.path_length;
+    const auto count_of = [&](float per_km) { return static_cast<unsigned>(wholePart(length * 0.001f * per_km)); };
+    world.race.police_plan = spreadOver(length, count_of(world.rules.police_per_km), 333, 150, world.random);
+    world.race.people_plan = spreadOver(length, count_of(world.rules.people_per_km), 350, 150, world.random);
     planPickups(ride);
+    planTraffic(ride);
 }
 
 void RR_raceFinish(Ride& ride) {
@@ -302,6 +315,7 @@ public:
     explicit RaceTick(Ride& ride) : m_ride(ride), m_world(ride.world), m_race(ride.world.race), m_finish(finishDist(ride.path, ride.world.rules.mode)) {}
 
     void run() {
+        RR_trafficSort(m_world);
         if (hasScore(m_world.rules.mode) && !m_race.is_over) {
             m_race.best_score = 0;
             for (const TrackPos& place : m_race.order) {
@@ -313,9 +327,10 @@ public:
         }
         sortByDist();
         if (!m_race.order.empty()) {
-            spawnPickups(m_ride, m_race.order[static_cast<std::size_t>(m_race.leader)].dist);
+            const float leader_dist = m_race.order[static_cast<std::size_t>(m_race.leader)].dist;
+            spawnPickups(m_ride, leader_dist);
+            spawnTraffic(m_ride, leader_dist);
         }
-        // Here the original sends new people, traffic and police on the road, by how far the first are.
         updateArrows();
         updatePlaces();
         updateFront();

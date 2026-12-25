@@ -58,6 +58,10 @@ ORIGINAL_BUG(COMPUTER_MISTAKES_LEFT_GAPS, IN_RACE, RACE, true)
 ORIGINAL_BUG(COMPUTER_SHUNS_FAR_TARGETS, IN_RACE, RACE, true)
 // On circuits the computer's riders only ride round what stands on the road in the first round. Later they run into it.
 ORIGINAL_BUG(COMPUTER_FORGETS_OBSTACLES, IN_RACE, RACE, true)
+// Now and then a police car is among the ordinary traffic that only drives along and is after nobody.
+ORIGINAL_BUG(POLICE_CARS_JUST_DRIVE, IN_RACE, RACE, true)
+// A bike that stands on a vehicle with its front end doesn't feel how high the vehicle is there.
+ORIGINAL_BUG(FRONT_END_SINKS_IN_VEHICLES, IN_RACE, CRASHES, true)
 // Where the road leans to one side, a bike's weight is shared wrongly between its wheels: the front
 // wheel gets too much or too little of it, and so more or less grip.
 ORIGINAL_BUG(FRONT_LOAD_ON_SLOPES, IN_RACE, TIRES, true)

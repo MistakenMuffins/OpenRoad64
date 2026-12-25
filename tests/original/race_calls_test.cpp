@@ -33,8 +33,6 @@ Ride withWholeMap(Call& call, const Rider& rider, std::vector<RideEvent>& events
     return Ride(call.world(), loads ? call.memory().game().map : call.ride().ground.map, call.ride().length, events);
 }
 
-bool hasTraffic(Call& call) { return call.memory().console().cpu.read32(call.memory().global("g_traffic_count")) != 0; }
-
 // --- Variations ---
 
 void changeMode(Call& call) {
@@ -183,6 +181,22 @@ void changeForRespawn(Call& call, Rider& rider) {
     bike.off_world = oneIn(random, 12);
 }
 
+// Close to a vehicle, which may drive or stand.
+void changeForPutBackInTraffic(Call& call, Rider& rider) {
+    World& world = call.world();
+    Random& random = world.random;
+    changeForPutBack(call, rider);
+    for (auto [id, car] : world.vehicles) {
+        if (oneIn(random, 2)) {
+            RR_racerInfoMove(call.ride().path, rider.info, car.node, car.t + between(random, -0.2f, 0.2f));
+            sortRace(call);
+        }
+        if (oneIn(random, 2)) {
+            car.body.speed = RR_randF(random, 60);
+        }
+    }
+}
+
 // Somewhere beside the road, and lost now and then.
 void changeForPath(Call& call, Rider& rider) {
     World& world = call.world();
@@ -249,10 +263,15 @@ CallCheck raceCheck(const char* name, Function ours, void (*change)(Call&), int 
             .only_every = only_every};
 }
 
+// The original would have to wait until a new vehicle is loaded, so none come in these races.
+void tickWithoutTraffic(Call& call) {
+    std::vector<VehicleModel> models;
+    std::swap(models, call.world().content.vehicles);
+    RR_raceTick(call.ride());
+    std::swap(models, call.world().content.vehicles);
+}
+
 void putBack(Call& call, Rider& rider) {
-    if (hasTraffic(call)) {
-        call.skip("with traffic");
-    }
     std::vector<RideEvent> events;
     Ride ride = withWholeMap(call, rider, events);
     const World before = call.world();
@@ -272,10 +291,6 @@ void putBack(Call& call, Rider& rider) {
 }
 
 void checkRespawn(Call& call, Rider& rider) {
-    const bool is_crashed = rider.machine.crash_timer > 5 || rider.machine.water_depth > 0.75f;
-    if (is_crashed && hasTraffic(call)) {
-        call.skip("with traffic");
-    }
     std::vector<RideEvent> events;
     Ride ride = withWholeMap(call, rider, events);
     RR_racerCheckRespawn(ride, rider);
@@ -350,16 +365,9 @@ int main() {
         racerCheck("RR_racerPutBack", putBack, changeForPutBack, 40, 1),
         racerCheck("RR_racerCheckRespawn", checkRespawn, changeForRespawn, 4, 41),
         racerCheck("RR_racerRubberBand", rubberBand, changeForRubberBand, 4, 23),
-        raceCheck("RR_raceTick", [](Call& call) { RR_raceTick(call.ride()); }, changeRace, 12, 4),
+        raceCheck("RR_raceTick", tickWithoutTraffic, changeRace, 12, 4),
         raceCheck("RR_racePost", [](Call& call) { RR_racePost(call.ride()); }, changeAndSort, 8, 4),
-        // The original also takes a random number each for the police, the people and, after the pickups, the traffic,
-        // if there are any. In "chase", the only race here where pickups come back, those before are the people's.
-        {.function = "RR_raceStart",
-         .ours = [](Call& call) {
-             RR_randF(call.world().random, 1);
-             RR_raceStart(call.ride());
-         },
-         .may_differ = {"the random seed"}},
+        {.function = "RR_raceStart", .ours = [](Call& call) { RR_raceStart(call.ride()); }},
         raceCheck("RR_raceIsOver", [](Call& call) { call.result(RR_raceIsOver(call.ride())); }, changeAndSort, 8, 4),
     };
     std::vector<RaceSetup> races(standardRaces().begin(), standardRaces().end());
@@ -369,10 +377,19 @@ int main() {
     races.push_back({.name = "chase", .track = 12, .level = RaceLevel::LEVEL_2, .mode = GameMode::COP, .bike = 27, .driver = Driver::WILD, .seed = 12});
     races.push_back({.name = "alone", .track = 13, .level = RaceLevel::LEVEL_1, .bike = 2, .riders = 1, .police = 0, .driver = Driver::STEADY, .seed = 13});
     for (RaceSetup& race : races) {
-        // RR_raceTick would have to wait until new traffic, police and people are loaded.
+        // RR_raceTick would have to wait until they are loaded.
         race.left_out = {"RR_trafficSpawn", "RR_copSpawn", "RR_propSpawn"};
     }
     int failed = runCallTest("race_calls_test", checks, races);
+    std::vector<RaceSetup> with_traffic(standardRaces().begin(), standardRaces().end());
+    for (RaceSetup& race : with_traffic) {
+        race.traffic_per_km = 9;
+        race.left_out = {"RR_copSpawn", "RR_propSpawn"};
+    }
+    failed += runCallTest("race_calls_test, with traffic", {
+        racerCheck("RR_racerPutBack", putBack, changeForPutBackInTraffic, 100, 1),
+        racerCheck("RR_racerCheckRespawn", checkRespawn, changeForRespawn, 4, 41),
+    }, with_traffic);
     checkWithoutBugs(races, failed);
     return failed == 0 ? 0 : 1;
 }

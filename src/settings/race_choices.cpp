@@ -54,6 +54,14 @@ std::string levelLabel(RaceLevel level) {
     }
 }
 
+float originalVehicles(const RaceChoices& choices) {
+    if (choices.mode != GameMode::THRASH) {
+        return 0;
+    }
+    const int players = choices.is_count_fixed ? 2 : choices.player_count;
+    return players == 1 ? 1.5f : players == 2 ? 2.0f : 1.0f;
+}
+
 RaceRules rulesOf(const RaceChoices& choices) {
     RaceRules rules;
     rules.mode = choices.mode;
@@ -63,6 +71,7 @@ RaceRules rulesOf(const RaceChoices& choices) {
     rules.wheelie_steps = choices.wheelie_steps;
     rules.handling = choices.handling;
     rules.computer_riders = choices.computer_riders;
+    rules.vehicles_per_km = choices.vehicles_per_km.value_or(originalVehicles(choices));
     return rules;
 }
 

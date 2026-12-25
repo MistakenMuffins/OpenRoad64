@@ -4,6 +4,7 @@
 #include "ai/racer.h"
 #include "physics/bike.h"
 #include "gfx/model.h"
+#include "race/event.h"
 #include "race/race.h"
 #include "world/link.h"
 #include "world/obj.h"

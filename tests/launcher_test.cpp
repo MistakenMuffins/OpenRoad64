@@ -327,6 +327,13 @@ void testRacePage(Launcher& launcher, SDL_Window* window, SDL_Renderer* renderer
     }
     check(counts.size() == 14 && *counts.begin() == 0 && *counts.rbegin() == 200 && skills == std::set<float>{0, 0.25f, 0.5f, 0.75f, 1}, "from none to 200, and from easiest to toughest");
     check(choices.computer_riders == ComputerRiders{10, 0.5f}, "and round to where it was");
+    std::set<std::string> traffic;
+    check(!choices.vehicles_per_km && rulesOf(choices).vehicles_per_km == 1.5f, "few vehicles at first, as on the N64");
+    for (int i = 0; i < 5; i++) {
+        traffic.insert(page.rows()[rowOf("race.traffic")].value);
+        click("race.traffic", 0.5f);
+    }
+    check(traffic.size() == 5 && !choices.vehicles_per_km, "as on the N64 and four amounts of traffic to choose from");
     savePage("race_page_riders");
     check(choices.physics == PhysicsChoice{25}, "25 steps a second at first");
     bool are_in_order = true;

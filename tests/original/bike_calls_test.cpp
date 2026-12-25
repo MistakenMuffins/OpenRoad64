@@ -44,15 +44,6 @@ bool isCop(Call& call, u32 racer) {
     return cpu.read16(cpu.read32(call.memory().racerAddress(static_cast<int>(racer)) + at::Racer::info.offset) + at::RacerInfo::is_cop.offset) != 0;
 }
 
-// Later, with the traffic.
-void skipOnVehicle(Call& call) {
-    for (u32 i = 0; i < BIKE_POINT_COUNT; i++) {
-        if (call.memory().console().cpu.read32(call.raw(0) + at::Bike::vehicle_under.offset + 4 * i) != 0) {
-            call.skip("on a vehicle");
-        }
-    }
-}
-
 }  // namespace
 
 int main() {
@@ -62,10 +53,7 @@ int main() {
          .variations = 2,
          .vary = moveBike},
         {.function = "RR_bikeFindGround",
-         .ours = [](Call& call) {
-             skipOnVehicle(call);
-             RR_bikeFindGround(call.ride(), call.bike(0));
-         },
+         .ours = [](Call& call) { RR_bikeFindGround(call.ride(), call.bike(0)); },
          .variations = 3,
          .vary = moveBike},
         {.function = "RR_bikeReset",

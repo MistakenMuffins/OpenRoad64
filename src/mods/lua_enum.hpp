@@ -117,6 +117,8 @@ struct EnumNames<RideEventKind> {
         {"WALL_SPARKS", RideEventKind::WALL_SPARKS},
         {"RIDER_HIT_WALL", RideEventKind::RIDER_HIT_WALL},
         {"RIDER_HIT_OBJECT", RideEventKind::RIDER_HIT_OBJECT},
+        {"HIT_VEHICLE", RideEventKind::HIT_VEHICLE},
+        {"RIDER_HIT_VEHICLE", RideEventKind::RIDER_HIT_VEHICLE},
         {"RIDERS_TOUCH", RideEventKind::RIDERS_TOUCH},
         {"KNOCKED_OUT", RideEventKind::KNOCKED_OUT},
         {"CRASH", RideEventKind::CRASH},

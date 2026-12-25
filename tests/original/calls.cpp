@@ -52,6 +52,14 @@ void Call::skip(const char* why) { throw Skipped{why}; }
 Bike& Call::bike(int argument) { return riderOf(m_memory.riderOfBike(raw(argument))).machine; }
 RiderBody& Call::rider(int argument) { return riderOf(m_memory.riderOfBody(raw(argument))).body; }
 
+VehicleId Call::vehicleId(int argument) {
+    const VehicleId id = m_memory.vehicleAt(m_world, raw(argument));
+    if (!id) {
+        skip("a vehicle that isn't in the race yet");
+    }
+    return id;
+}
+
 ::Rider& Call::owner(const Bike& bike) {
     for (auto [id, rider] : m_world.riders) {
         if (&rider.machine == &bike) {
@@ -96,6 +104,9 @@ Body& Call::body(int argument) {
     }
     if (const RiderId id = m_memory.riderOfBody(address - at::Rider::attack.offset - at::RiderAttack::weapon.offset)) {
         return riderOf(id).body.attack.body;
+    }
+    if (Vehicle* const car = m_world.vehicles.find(m_memory.vehicleAt(m_world, address - at::Traffic::body.offset))) {
+        return car->body;
     }
     return looseAt(m_bodies, address, argument, [&](Body& body) { m_memory.readBody(address, body); });
 }

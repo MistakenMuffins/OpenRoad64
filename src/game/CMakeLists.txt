@@ -38,6 +38,8 @@ add_library(game STATIC
     riders/lane.cpp
     riders/pace.cpp
     riders/pick.cpp
+    traffic/spawn.cpp
+    traffic/traffic.cpp
     world.cpp)
 target_link_libraries(game PUBLIC core)
 if(MSVC)

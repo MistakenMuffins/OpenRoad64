@@ -393,7 +393,7 @@ These need a race. The following ones are what the page before it chooses. The p
 | `setup.tracks()` | Always | A list of `{ id, name_key, is_circuit, metres }`. `langText(name_key)` is its name |
 | `setup.bikes()` | Always | A list of `{ id, name_key, is_cruiser }`, without the police's |
 | `setup.physicsChoices()` | Always | A list of `{ steps_per_second, has_n64_jumps }` |
-| `setup.race()` | Always | `{ track, mode, level, is_level_automatic, steps_per_second, has_n64_jumps, handling, computer_riders, computer_skill }` of the next race |
+| `setup.race()` | Always | `{ track, mode, level, is_level_automatic, steps_per_second, has_n64_jumps, handling, computer_riders, computer_skill, vehicles_per_km, is_traffic_automatic }` of the next race |
 | `setup.setTrack(id)` | Menu | |
 | `setup.setMode(mode)` | Menu | A `GameMode`. Only circuits have laps |
 | `setup.setLevel(level)` | Menu | A `RaceLevel`, or `nil` for the one that fits the fastest bike |
@@ -401,6 +401,7 @@ These need a race. The following ones are what the page before it chooses. The p
 | `setup.setHandling(handling)` | Menu | `Handling.ORIGINAL` or `Handling.QUICK` |
 | `setup.setComputerRiders(count)` | Menu | How many riders the computer brings, 0 to 200 |
 | `setup.setComputerSkill(percent)` | Menu | How good most of them are: 0, the original's "easiest", to 100, its "toughest" |
+| `setup.setVehicles(per_km)` | Menu | 0 to 1000, or `nil` for as many as the original has in such a race |
 | `setup.playerCount()`, `setup.mostPlayers()` | Always | |
 | `setup.setPlayerCount(count)` | Menu | Not while online |
 | `setup.hasOwnWindows()` | Always | Instead of a split screen |
@@ -439,6 +440,7 @@ These need a race. The following ones are what the page before it chooses. The p
 `event.kind` is one of `RideEvent.CRASH`, `KNOCKED_OUT`, `RIDER_THROWN_OFF`, `WHEELIE`, `ROTATION`, `ENDO`, `BARREL_ROLL` (their
 `event.strength` is the angle in degrees), `SLIDE_START`, `SLIDE_SAVED`, `TAKE_OFF`, `LAND` (seconds in the air), `HIT_GROUND`,
 `HIT_WALL`, `HIT_OBJECT`, `HIT_RIDER`, `BIKES_TOUCH`, `RIDERS_TOUCH`, `RIDER_HIT_WALL`, `RIDER_HIT_OBJECT`, `RIDER_IMPACT` (how hard),
+`HIT_VEHICLE`, `RIDER_HIT_VEHICLE` (how hard),
 `HOP`, `SHORTCUT` (the part of the race that he has skipped), `PUT_BACK`, `FINISH`, `DRAMATIC_FINISH`, `WRECKED`, and for sparks and
 dust `HIT_DEBRIS`, `SCRAPE`, `WHEELS_LAND`, `TIRE_SMOKE`, `WHEEL_SPRAY`, `RIDER_SPRAY`, `WALL_SPARKS`. `event.rider` is who it happened to,
 `event.other` who else was in it, or `nil`. `event.x`, `y` and `z` are where.

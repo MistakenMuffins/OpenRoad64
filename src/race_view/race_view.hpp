@@ -29,6 +29,7 @@
 #include "render/asset_upload.hpp"
 #include "render/scene.hpp"
 #include "rider_sight.hpp"
+#include "shown_vehicles.hpp"
 #include "skid_marks.hpp"
 
 // A view's part of its window: 0 to 1 from the left and the top.
@@ -118,6 +119,7 @@ public:
     void draw(float part_of_step, float seconds, const RaceLook& look, std::span<RaceView> views);
 
     std::vector<ShownRider> riders;
+    std::vector<ShownVehicle> vehicles;
     const SkidMarks& marks() const { return m_marks; }
     const Particles& particles() const { return m_particles; }
 
@@ -140,6 +142,7 @@ private:
     Models find(const TextId& id) const;
     void pose(Figure& figure, const RiderSight& state, float seconds, const RaceLook& look, int view_count);
     void addRider(RaceView& view, const ShownRider& rider, const RiderSight& state, const Figure& figure, const RaceLook& look);
+    void addVehicles(RaceView& view, float part_of_step, const RaceLook& look) const;
     void addMarks(RaceView& view, float part_of_step, const RaceLook& look) const;
     void addSprites(RaceView& view, std::span<const Particle> from_weapons) const;
     // A picture that is SCREEN pixels large.
@@ -158,6 +161,7 @@ private:
     std::vector<RiderId> m_players;
     double m_seconds = 0;  // of all pictures, while the race goes on
     std::vector<ShownRider> m_riders_before;    // the last step
+    std::vector<ShownVehicle> m_vehicles_before;
     std::map<std::uint32_t, Figure> m_figures;  // by RiderId::index
     std::vector<RiderSight> m_states;           // of `riders`, for this picture
 };

@@ -143,8 +143,24 @@ bool isRoomBehind(const Ride& ride, const Rider& rider, float race_dist) {
     }
     const TrackPos& behind = order[static_cast<std::size_t>(rider.order) + 1];
     const Rider* const other = ride.world.riders.find(behind.rider);
-    // Later, with the traffic: nor just before or behind a vehicle.
     return other == nullptr || !(race_dist < behind.dist + other->machine.body.speed * 0.75f + 4.0f);
+}
+
+// Not just before or behind a vehicle, nor where a police car will be soon.
+bool isClearOfTraffic(const World& world, float race_dist, float speed) {
+    constexpr float GAP = 18;
+    const std::vector<VehicleId>& traffic = world.race.traffic;
+    for (std::size_t i = traffic.size(); i-- > 0;) {
+        const Vehicle& vehicle = *world.vehicles.find(traffic[i]);
+        if (vehicle.dist > race_dist + speed * 0.75f) {
+            break;
+        }
+        const float ahead = vehicle.mode == DriveMode::OVERTAKE ? vehicle.body.speed * 0.75f : GAP;
+        if (race_dist < vehicle.dist + ahead && race_dist > vehicle.dist - GAP) {
+            return false;
+        }
+    }
+    return true;
 }
 
 // How fast a bike holds the road in the curve's bend.
@@ -160,7 +176,7 @@ float bendSpeed(const Ride& ride, const Bezier2& curve) {
 
 }  // namespace
 
-// Left out: the traffic, and that the original loads the world there.
+// Left out: that the original loads the world there.
 bool RR_racerPutBack(Ride& ride, Rider& rider, float dist, float range, bool keep) {
     constexpr float LATE = 6;     // seconds since the crash
     constexpr float FORCE = 6.5f;  // from then on it doesn't matter what is there
@@ -196,7 +212,7 @@ bool RR_racerPutBack(Ride& ride, Rider& rider, float dist, float range, bool kee
         dist = min_dist;
     }
 
-    if (is_checked && !is_forced && !isRoomBehind(ride, rider, node_start + dist)) {
+    if (is_checked && !is_forced && !(isRoomBehind(ride, rider, node_start + dist) && isClearOfTraffic(world, node_start + dist, put_back_speed))) {
         return false;
     }
     int node = 0;

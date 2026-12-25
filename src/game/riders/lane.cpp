@@ -277,6 +277,58 @@ public:
         }
     }
 
+    // Up to 4 vehicles that they reach within 2.25 seconds, the next one first.
+    // Left as it is: a vehicle's whole width counts to each side of it, so they keep further away than it seems to be meant.
+    void avoidVehicles(float offset) {
+        constexpr int MOST = 4;
+        constexpr float PASSED = 10;      // metres
+        constexpr float AHEAD = 2.25f;    // seconds, all of these
+        constexpr float BEHIND = -0.25f;
+        constexpr float NOW = 0.25f;
+        constexpr float SHOWS_OFF = 0.75f;
+        constexpr float KEEP_CLEAR = 1.8f;
+        const World& world = m_self.ride.world;
+        const std::vector<VehicleId>& traffic = world.race.traffic;
+        const float own_dist = m_self.dist();
+        const float speed = m_self.rider.machine.body.speed;
+        const auto vehicle_at = [&](std::size_t i) -> const Vehicle& { return *world.vehicles.find(traffic[i]); };
+        const auto is_ahead = [&](const Vehicle& vehicle) { return vehicle.is_driving && own_dist < vehicle.dist + vehicle.length + PASSED; };
+        std::size_t left = traffic.size();
+        while (left > 0 && !is_ahead(vehicle_at(left - 1))) {
+            left--;
+        }
+        for (; left > 0 && m_in_way < MOST; left--) {
+            const Vehicle& vehicle = vehicle_at(left - 1);
+            const float closing_speed = 0 < vehicle.dir ? speed - vehicle.body.speed : speed + vehicle.body.speed;
+            if (closing_speed <= 0) {
+                continue;
+            }
+            const float dist_ahead = vehicle.dist - own_dist;
+            float time = (0 < dist_ahead ? dist_ahead - vehicle.length : dist_ahead + vehicle.length) / closing_speed;
+            if (AHEAD < time || time < BEHIND) {
+                continue;
+            }
+            if (time < NOW) {
+                time = 0;
+            }
+            int node = 0;
+            float t = 0;
+            placeAt(time * speed + m_self.dist(), node, t);
+            const float middle = offsetOf(RR_bezier2Point(m_path.nodeCurve(node), t), node, t) + vehicle.offset;
+            const float width_scale = 1.0f - RR_clampF((time - 1.0f) / 1.25f, 0, 1);
+            const float room = width_scale * (vehicle.width + BIKE_ROOM);
+            const Vec2f strip = {middle - room, middle + room};
+            if (isIgnored(vehicle)) {
+                if (time < SHOWS_OFF && strip.x <= offset && offset <= strip.y) {
+                    m_self.cpu.flip_buttons.set(RideButton::WHEELIE, true);
+                }
+                continue;
+            }
+            cut(strip, width_scale * KEEP_CLEAR, width_scale * KEEP_CLEAR);
+            m_in_way++;
+        }
+    }
+
     // Up to 10 things that they reach within a second and a half. The later that is, the less room they leave.
     void avoidObstacles() {
         constexpr int MOST = 10;
@@ -336,6 +388,14 @@ public:
     }
 
 private:
+    // Computer riders are meant to crash now and then: one vehicle in DriveStyle::ignored_traffic isn't avoided, for each
+    // rider another one. They only press the wheelie button when they are about to hit it. It goes by the vehicles' numbers, so
+    // those are given out exactly as in the original.
+    bool isIgnored(const Vehicle& vehicle) const {
+        const int one_in = m_self.drive.ignored_traffic;
+        return one_in > 0 && vehicle.number % one_in == static_cast<int>(m_self.rider.machine.racer.index) + 8;
+    }
+
     // The strip out of the gaps, and a wider one out of the clear ones.
     void cut(Vec2f strip, float more_left, float more_right) {
         RR_gapListCut(m_gaps, strip);
@@ -359,8 +419,7 @@ float RR_cpuAvoidTraffic(CpuRider& self, float offset, float wanted) {
     self.cpu.flip_buttons.set(RideButton::WHEELIE, false);
     WayThrough way(self);
     way.findRoad();
-    // Later, with the traffic: up to 4 vehicles that they reach within 2.25 seconds, before the obstacles. One vehicle in
-    // DriveStyle::ignored_traffic isn't avoided: just before it they flip the wheelie button.
+    way.avoidVehicles(offset);
     way.avoidObstacles();
     return way.choose(offset, wanted);
 }

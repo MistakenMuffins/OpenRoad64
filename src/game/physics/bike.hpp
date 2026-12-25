@@ -6,6 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 #include "game/core/enum_array.hpp"
 #include "game/core/vec.hpp"
@@ -13,6 +14,7 @@
 #include "game/physics/body.hpp"
 #include "game/physics/ground.hpp"
 #include "game/physics/tuning.hpp"
+#include "game/vehicle_id.hpp"
 
 struct BikeKind;
 struct Ride;
@@ -139,7 +141,7 @@ struct Bike {
     BikePointArray<Surface> prev_surface;  // what they were on in the last step
     BikePointArray<bool> on_top;           // on a wall or something else that stands around ...
     BikePointArray<float> top;             // ... which is this high
-    // Later, with the traffic: vehicle_under, the vehicle that a point is on.
+    BikePointArray<VehicleId> vehicle_under;  // the vehicle that a point is on, before anything in on_top
     bool off_world = false;  // no ground found
     float water_depth = 0;   // grows with the time spent in water
 
@@ -200,3 +202,6 @@ void RR_bikePlace(const Ride& ride, Bike& bike, const Vec2f& pos, float yaw, flo
 void RR_bikeUpdateAxes(Bike& bike);
 // Finds the ground under where it will be, for the forces of the next step.
 void RR_bikeFindGround(const Ride& ride, Bike& bike);
+// How high that is what one of its points stands on instead of the ground: a vehicle, a wall or another thing.
+enum class StepEnd : std::uint8_t { NOW, NEXT };  // vehicles move
+std::optional<float> topBelow(const Ride& ride, const Bike& bike, BikePoint point, StepEnd when);

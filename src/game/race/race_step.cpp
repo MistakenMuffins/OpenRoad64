@@ -12,6 +12,8 @@
 #include "game/race/racer_info.hpp"
 #include "game/race/rules.hpp"
 #include "game/riders/cpu_drive.hpp"
+#include "game/traffic/spawn.hpp"
+#include "game/traffic/traffic.hpp"
 
 bool startRace(World& world, const TextId& track, std::span<const NewRider> riders) {
     const auto has_bike = [&](const NewRider& rider) { return world.content.bikes.find(rider.bike) != nullptr; };
@@ -28,8 +30,7 @@ bool startRace(World& world, const TextId& track, std::span<const NewRider> ride
     return true;
 }
 
-// From RR_raceUpdate in the decomp's src/race/race_frame.c. Props, vehicles and pickups move at the end of it, once
-// they are here.
+// From RR_raceUpdate in the decomp's src/race/race_frame.c. Props, once they are here, move before the vehicles.
 void stepRace(World& world, const WorldMap& map, std::span<const RiderInput> inputs, std::vector<RideEvent>& events) {
     const ConsoleFloats float_mode;
     Ride ride(world, map, makeStepLength(world.rules.stepSeconds()), events);
@@ -42,6 +43,8 @@ void stepRace(World& world, const WorldMap& map, std::span<const RiderInput> inp
         }
     }
     moveRiders(ride);
+    moveTraffic(ride);
+    leaveFarTraffic(ride);
     endRaceStep(ride);
 }
 

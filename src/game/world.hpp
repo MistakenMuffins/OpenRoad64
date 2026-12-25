@@ -34,6 +34,7 @@
 #include "game/riders/cpu_state.hpp"
 #include "game/riders/figure.hpp"
 #include "game/riders/styles.hpp"
+#include "game/traffic/vehicle.hpp"
 
 // Both are sent to every player.
 constexpr std::size_t MAX_RIDER_NAME = 64;          // bytes
@@ -59,6 +60,7 @@ struct Content {
     ContentList<TrackKind> tracks;
     RideTuning ride_tuning;
     RiderTables riders;
+    std::vector<VehicleModel> vehicles;  // in the original's order, from which it picks by chance
 };
 
 // --- The race ---
@@ -168,6 +170,11 @@ struct RaceRules {
     // rolls the same dice for its own riders as the host. In the original all share World::random.
     bool has_own_randoms = false;
     ComputerRiders computer_riders;  // for addComputerRiders()
+    // How many come in a race, for each kilometre of the track. The original's choices are in settings/race_choices.hpp.
+    // With police also come police cars: one for four of them.
+    float vehicles_per_km = 0;
+    float people_per_km = 0;
+    float police_per_km = 0;
 
     float stepSeconds() const { return 1.0f / static_cast<float>(steps_per_second); }
 };
@@ -183,6 +190,7 @@ struct World {
     float phase_seconds = 0;
     std::uint32_t phase_steps = 0;
     SlotList<Rider> riders;
+    SlotList<Vehicle> vehicles;
     RaceState race;
     std::vector<PlacedObject> placed_objects;
     Sky sky;

@@ -9,6 +9,7 @@
 #include "assets/asset_names.hpp"
 #include "assets/rider_tables.hpp"
 #include "game/core/float_mode.hpp"
+#include "game/race/race_content.hpp"
 #include "game/race/rules.hpp"
 #include "original_buttons.hpp"
 #include "original_constants.hpp"
@@ -206,6 +207,21 @@ public:
                 break;
             }
             case Way::FIND: break;
+        }
+    }
+    // Number `index` of an array of pointers.
+    void vehicle(Member<Part> member, int index, const World& world, VehicleId& ours) {
+        const u32 address = m_address + member.offset + 4 * static_cast<u32>(index);
+        if (m_way == Way::READ) {
+            ours = m_memory.vehicleAt(world, m_cpu.read32(address));
+        } else if (m_way == Way::WRITE) {
+            m_cpu.write32(address, m_memory.vehicleAddress(world, ours));
+        } else if (m_way == Way::COMPARE) {
+            const VehicleId original = m_memory.vehicleAt(world, m_cpu.read32(address));
+            const VehicleId still_there = world.vehicles.find(ours) != nullptr ? ours : VehicleId();
+            if (!(original == still_there)) {
+                report(member.name, index, std::to_string(original.index), std::to_string(ours.index));
+            }
         }
     }
     void triangle(Member<Part> member, GroundTriangle& ours) {
@@ -460,7 +476,42 @@ void exchangePoint(Exchange& x, GroundPoint& point) {
     }
 }
 
-void exchangeBike(Exchange& x, Bike& bike) {
+void exchangeVehicle(Exchange& x, Vehicle& vehicle) {
+    using namespace at::Traffic;
+    x(kind, vehicle.kind);
+    x(number, vehicle.number);
+    x(at::Traffic::offset, vehicle.offset);
+    x(dir, vehicle.dir);
+    x(lane_side, vehicle.lane_side);
+    x(node, vehicle.node);
+    x(t, vehicle.t);
+    x(node_length, vehicle.node_length);
+    x(node_dist, vehicle.node_dist);
+    x(dist, vehicle.dist);
+    if (x.way() != Exchange::Way::COMPARE) {
+        x(index, vehicle.order);  // compared by exchangeTraffic, with the whole order
+    }
+    x(wheelbase, vehicle.wheelbase);
+    x(height, vehicle.height);
+    x(width, vehicle.width);
+    x(length, vehicle.length);
+    x(drive_mode, vehicle.mode);
+    x(new_drive_mode, vehicle.new_mode);
+    x.part(body, [&] { exchangeBody(x, vehicle.body); });
+    for (int i = 0; i < 2; i++) {
+        x.part(obj, [&] { exchangePoint(x, vehicle.obj[static_cast<std::size_t>(i)]); }, i, at::Obj::SIZE);
+    }
+    x(ground_normal, vehicle.ground_normal);
+    x(level_side, vehicle.level_side);
+    x(target_speed, vehicle.target_speed);
+    x(accel, vehicle.accel);
+    x(chase_time, vehicle.chase_time);
+    x(is_driving, vehicle.is_driving);
+    x(off_world, vehicle.off_world);
+    x(pass_dist_sq, vehicle.pass_dist_sq);
+}
+
+void exchangeBike(Exchange& x, const World& world, Bike& bike) {
     x.rider(at::Bike::racer, bike.racer);
     x.part(at::Bike::params, [&] { exchangeBikeParams(x, bike.params); });
     x(at::Bike::speed_scale, bike.speed_scale);
@@ -505,6 +556,7 @@ void exchangeBike(Exchange& x, Bike& bike) {
         x.item<f32>(at::Bike::depth, i, bike.depth.values[i]);
         x.item<f32>(at::Bike::prev_surface, i, bike.prev_surface.values[i]);
         x.item<u16>(at::Bike::on_top, i, bike.on_top.values[i]);
+        x.vehicle(at::Bike::vehicle_under, i, world, bike.vehicle_under.values[i]);
     }
     x(at::Bike::front_wheel_top, bike.top[BikePoint::FRONT_WHEEL]);
     x(at::Bike::rear_wheel_top, bike.top[BikePoint::REAR_WHEEL]);
@@ -632,6 +684,7 @@ std::shared_ptr<const OriginalGame> loadOriginalGame(const std::string& elf_path
     }
     game->content.ride_tuning = assets->ride_tuning;
     game->content.riders = std::move(assets->riders);
+    game->content.vehicles = vehicleModels(game->map);
     for (const auto& [id, tuning] : assets->bike_tunings) {
         BikeKind kind;
         kind.name_key = id.text();
@@ -667,7 +720,6 @@ GameMemory::GameMemory(Console& console, const OriginalGame& game)
       m_damage_x2_all(global("g_damage_x2_all")),
       m_damage_x4_all(global("g_damage_x4_all")),
       m_most_pickups(global("g_pickup_max")),
-      m_pickup_spawns(global("s_pickup_spawns")),
       m_frame_dt(global("g_frame_dt")),
       m_frame_dt_sq(global("g_frame_dt_sq")),
       m_frame_rate(global("g_frame_rate")),
@@ -694,7 +746,17 @@ GameMemory::GameMemory(Console& console, const OriginalGame& game)
                .profiles = global("g_racer_profiles"),
                .drive_styles = global("g_drive_styles"),
                .fight_styles = global("g_fight_styles"),
-               .pace_styles = global("g_pace_styles")} {
+               .pace_styles = global("g_pace_styles")},
+      m_traffic{.insts = global("g_traffic_insts"),
+                .order = global("g_traffic_order"),
+                .count = global("g_traffic_count"),
+                .spawned = global("s_traffic_spawned"),
+                .police_share = global("s_police_car_share"),
+                .race_setup = global("g_race_setup"),
+                .pickup_plan = global("s_pickup_spawns"),
+                .police_plan = global("s_cop_spawns"),
+                .people_plan = global("s_pedestrian_spawns"),
+                .vehicle_plan = global("s_traffic_spawns")} {
     for (WorldCell& cell : m_map.cells) {
         cell.exists = false;
         for (CellSquare& square : cell.squares) {
@@ -775,11 +837,24 @@ T* GameMemory::findMember(World& world, u32 address) {
         }
         Exchange exchange(*this, Exchange::Way::FIND, is_in_bike ? bike : body);
         exchange.wanted_address = address;
-        is_in_bike ? exchangeBike(exchange, rider.machine) : exchangeRiderBody(exchange, rider.body, m_attack_moves);
+        is_in_bike ? exchangeBike(exchange, world, rider.machine) : exchangeRiderBody(exchange, rider.body, m_attack_moves);
         if constexpr (std::is_same_v<T, Vec3f>) {
             return exchange.found_vec3;
         } else {
             return exchange.found_number;
+        }
+    }
+    for (const u32 vehicle : vehicleAddresses()) {
+        Vehicle* const ours = address - vehicle < at::Traffic::SIZE ? world.vehicles.find(vehicleAt(world, vehicle)) : nullptr;
+        if (ours != nullptr) {
+            Exchange exchange(*this, Exchange::Way::FIND, vehicle);
+            exchange.wanted_address = address;
+            exchangeVehicle(exchange, *ours);
+            if constexpr (std::is_same_v<T, Vec3f>) {
+                return exchange.found_vec3;
+            } else {
+                return exchange.found_number;
+            }
         }
     }
     return nullptr;
@@ -1190,12 +1265,7 @@ void GameMemory::exchangeStanding(Exchange& x, RaceCopy& copy) {
 
 // Written only when a variation moved them: one can't be added that way.
 void GameMemory::exchangePickups(Exchange& x, RaceState& race) {
-    // RepeatEvent: when it's due next (a distance here), and how far from one to the next. Without any the step is 0.
-    constexpr u32 NEXT = 0;
-    constexpr u32 STEP = 0x14;
     Cpu& cpu = m_console.cpu;
-    const bool spawns = load<float>(cpu, m_pickup_spawns + STEP) != 0;
-    const float next = load<float>(cpu, m_pickup_spawns + NEXT);
     std::vector<PickupPlace> original;
     std::vector<u32> places;
     for (u32 inst = cpu.read32(m_object_insts); inst != 0; inst = cpu.read32(inst + at::Inst::next.offset)) {
@@ -1207,12 +1277,7 @@ void GameMemory::exchangePickups(Exchange& x, RaceState& race) {
     if (x.way() == Exchange::Way::READ) {
         race.pickups = original;
         race.most_pickups = static_cast<int>(cpu.read32(m_most_pickups));
-        race.spawns_pickups = spawns;
-        race.next_pickup_dist = spawns ? next : 0;
         return;
-    }
-    if (x.way() == Exchange::Way::COMPARE && race.spawns_pickups && !isSame(race.next_pickup_dist, next)) {
-        x.report("where the next pickup is due", -1, text(next), text(race.next_pickup_dist));
     }
     if (original.size() != race.pickups.size()) {
         if (x.way() == Exchange::Way::COMPARE) {
@@ -1227,6 +1292,159 @@ void GameMemory::exchangePickups(Exchange& x, RaceState& race) {
         } else if (ours.kind != original[i].kind || !isSame(ours.position, original[i].position)) {
             x.report("pickup", static_cast<int>(i), std::format("kind {} at {}", static_cast<int>(original[i].kind), text(original[i].position)),
                      std::format("kind {} at {}", static_cast<int>(ours.kind), text(ours.position)));
+        }
+    }
+}
+
+// Ours has no number of times: the original's is 1000, more than any race needs.
+void GameMemory::exchangePlans(Exchange& x, World& world) {
+    const auto exchange_plan = [&](u32 address, const char* name, SpawnPlan& plan) {
+        if (load<f32>(m_console.cpu, address + at::RepeatEvent::step.offset) == 0 && x.way() != Exchange::Way::WRITE) {
+            if (x.way() == Exchange::Way::READ) {
+                plan = {};  // none, or not planned yet
+            }
+            if (plan.step == 0) {
+                return;
+            }
+        }
+        Exchange part(*this, x.way(), address, name);
+        part(at::RepeatEvent::step, plan.step);
+        part(Member<f32>{at::RepeatEvent::event.offset, "next"}, plan.next);
+        x.differences.insert(x.differences.end(), part.differences.begin(), part.differences.end());
+    };
+    RaceState& race = world.race;
+    exchange_plan(m_traffic.pickup_plan, "the plan for pickups ", race.pickup_plan);
+    exchange_plan(m_traffic.police_plan, "the plan for the police ", race.police_plan);
+    exchange_plan(m_traffic.people_plan, "the plan for people ", race.people_plan);
+    exchange_plan(m_traffic.vehicle_plan, "the plan for vehicles ", race.vehicle_plan);
+    if (race.vehicle_plan.step == 0 && x.way() == Exchange::Way::COMPARE) {
+        return;  // then the original doesn't set the share
+    }
+    Exchange share(*this, x.way(), m_traffic.police_share, "the share of police cars");
+    share(Member<f32>{0, ""}, race.police_car_share);
+    x.differences.insert(x.differences.end(), share.differences.begin(), share.differences.end());
+}
+
+// --- The traffic ---
+
+std::vector<u32> GameMemory::vehicleAddresses() const {
+    Cpu& cpu = m_console.cpu;
+    std::vector<u32> all;
+    for (u32 inst = cpu.read32(m_traffic.insts); inst != 0; inst = cpu.read32(inst + at::Inst::next.offset)) {
+        all.push_back(cpu.read32(inst + at::Inst::owner.offset));
+    }
+    return all;
+}
+
+VehicleId GameMemory::vehicleAt(const World& world, u32 address) const {
+    if (const std::vector<u32> all = vehicleAddresses(); std::ranges::find(all, address) != all.end()) {
+        const auto number = static_cast<int>(m_console.cpu.read32(address + at::Traffic::number.offset));
+        for (const auto [id, vehicle] : world.vehicles) {
+            if (vehicle.number == number) {
+                return id;
+            }
+        }
+    }
+    return {};
+}
+
+u32 GameMemory::vehicleAddress(const World& world, VehicleId id) const {
+    const Vehicle* const vehicle = world.vehicles.find(id);
+    for (const u32 address : vehicle != nullptr ? vehicleAddresses() : std::vector<u32>()) {
+        if (static_cast<int>(m_console.cpu.read32(address + at::Traffic::number.offset)) == vehicle->number) {
+            return address;
+        }
+    }
+    return 0;
+}
+
+// Written only where both have the same vehicles: a variation can't add one that way. The original keeps a vehicle that has
+// stopped driving until its model is out of sight, ours is gone at once; so only those that drive are compared.
+void GameMemory::exchangeTraffic(Exchange& x, World& world) {
+    using Way = Exchange::Way;
+    Cpu& cpu = m_console.cpu;
+    RaceState& race = world.race;
+    const auto exchange_number = [&](u32 address, const char* name, int& ours) {
+        Exchange part(*this, x.way(), address, name);
+        part(Member<s32>{0, ""}, ours);
+        x.differences.insert(x.differences.end(), part.differences.begin(), part.differences.end());
+    };
+    exchange_number(m_traffic.spawned, "the vehicles spawned", race.vehicles_spawned);
+    // Which of our models it is shows only in the Inst.
+    const auto model_at = [&](u32 inst) { return baseId(AssetKind::MODEL, static_cast<int>(cpu.read32(inst + at::Inst::index.offset))); };
+    const auto model_of = [&](int object_kind) -> const TextId& { return m_game.map.object_kinds[static_cast<std::size_t>(object_kind)].model; };
+    if (x.way() == Way::READ) {
+        world.vehicles = {};
+    }
+    std::size_t count = 0;
+    for (u32 inst = cpu.read32(m_traffic.insts); inst != 0; inst = cpu.read32(inst + at::Inst::next.offset)) {
+        count++;
+        const u32 address = cpu.read32(inst + at::Inst::owner.offset);
+        const std::uint32_t number = cpu.read32(address + at::Traffic::number.offset);
+        if (x.way() == Way::READ) {
+            Vehicle vehicle;
+            for (const VehicleModel& model : world.content.vehicles) {
+                if (model_of(model.object_kind) == model_at(inst)) {
+                    vehicle.object_kind = model.object_kind;
+                    break;
+                }
+            }
+            world.vehicles.put({static_cast<std::uint32_t>(count) - 1, number + 1}, vehicle);
+            Exchange part(*this, x.way(), address);
+            exchangeVehicle(part, *world.vehicles.find({static_cast<std::uint32_t>(count) - 1, number + 1}));
+            continue;
+        }
+        Vehicle* const ours = world.vehicles.find(vehicleAt(world, address));
+        const bool is_driving = cpu.read16(address + at::Traffic::is_driving.offset) != 0;
+        if (x.way() == Way::COMPARE && !is_driving && (ours == nullptr || !ours->is_driving)) {
+            count--;
+            continue;
+        }
+        if (ours == nullptr) {
+            if (x.way() == Way::COMPARE) {
+                x.report("vehicle", static_cast<int>(number), "there", "gone");
+            }
+            continue;
+        }
+        Exchange part(*this, x.way(), address, x.way() == Way::COMPARE ? std::format("vehicle {} ", number) : "");
+        exchangeVehicle(part, *ours);
+        if (x.way() == Way::COMPARE && !(model_of(ours->object_kind) == model_at(inst))) {
+            part.report("model", -1, model_at(inst).text(), model_of(ours->object_kind).text());
+        }
+        x.differences.insert(x.differences.end(), part.differences.begin(), part.differences.end());
+    }
+    const u32 in_order = cpu.read32(m_traffic.count);
+    const auto original_at = [&](std::size_t i) { return cpu.read32(m_traffic.order + 4 * static_cast<u32>(i)); };
+    if (x.way() == Way::READ) {
+        race.traffic.clear();
+        for (u32 i = 0; i < in_order; i++) {
+            race.traffic.push_back(vehicleAt(world, original_at(i)));
+        }
+    } else if (x.way() == Way::WRITE) {
+        for (std::size_t i = 0; i < race.traffic.size() && i < in_order; i++) {
+            cpu.write32(m_traffic.order + 4 * static_cast<u32>(i), vehicleAddress(world, race.traffic[i]));
+        }
+    } else {
+        std::string original, ours;
+        for (u32 i = 0; i < in_order; i++) {
+            const u32 address = original_at(i);
+            if (address != 0 && cpu.read16(address + at::Traffic::is_driving.offset) != 0) {
+                original += std::format("{} ", cpu.read32(address + at::Traffic::number.offset));
+            }
+            if (address != 0 && cpu.read32(address + at::Traffic::index.offset) != i) {
+                original += "(wrongly numbered) ";
+            }
+        }
+        for (std::size_t i = 0; i < race.traffic.size(); i++) {
+            const Vehicle& vehicle = *world.vehicles.find(race.traffic[i]);
+            ours += vehicle.is_driving ? std::format("{} ", vehicle.number) : "";
+            ours += vehicle.order != static_cast<int>(i) ? "(wrongly numbered) " : "";
+        }
+        if (original != ours) {
+            x.report("the order of the vehicles", -1, original, ours);
+        }
+        if (count != static_cast<std::size_t>(std::ranges::count_if(race.traffic, [&](VehicleId id) { return world.vehicles.find(id)->is_driving; }))) {
+            x.report("the number of vehicles", -1, std::to_string(count), std::to_string(world.vehicles.size()));
         }
     }
 }
@@ -1249,7 +1467,14 @@ void GameMemory::exchangeRace(Exchange& x, RaceCopy& copy) {
     bool is_quad = world.race.everybodys_power == PowerUp::QUAD_DAMAGE;
     exchange_at(m_damage_x2_all, "double damage for all", [&](Exchange& part) { part(Member<u16>{0, ""}, is_double); });
     exchange_at(m_damage_x4_all, "quad damage for all", [&](Exchange& part) { part(Member<u16>{0, ""}, is_quad); });
+    if (x.way() == Exchange::Way::READ) {
+        world.rules.police_per_km = load<f32>(cpu, m_traffic.race_setup + at::RaceSetup::cops_per_km.offset);
+        world.rules.vehicles_per_km = load<f32>(cpu, m_traffic.race_setup + at::RaceSetup::traffic_per_km.offset);
+        world.rules.people_per_km = load<f32>(cpu, m_traffic.race_setup + at::RaceSetup::peds_per_km.offset);
+    }
     exchangePickups(x, world.race);
+    exchangePlans(x, world);
+    exchangeTraffic(x, world);  // before the bikes, which may stand on a vehicle
     if (x.way() == Exchange::Way::READ) {
         world.race.everybodys_power = is_double ? PowerUp::DOUBLE_DAMAGE : is_quad ? PowerUp::QUAD_DAMAGE : PowerUp::NONE;
     }
@@ -1273,7 +1498,7 @@ void GameMemory::exchangeRace(Exchange& x, RaceCopy& copy) {
         if (x.way() == Exchange::Way::READ) {
             rider.bike = bikeId(static_cast<int>(cpu.read32(bike + at::Bike::kind.offset)));
         }
-        exchange_at(bike, x.way() == Exchange::Way::COMPARE ? std::format("racer {} bike ", id.index) : "", [&](Exchange& part) { exchangeBike(part, rider.machine); });
+        exchange_at(bike, x.way() == Exchange::Way::COMPARE ? std::format("racer {} bike ", id.index) : "", [&](Exchange& part) { exchangeBike(part, world, rider.machine); });
         exchange_at(body, x.way() == Exchange::Way::COMPARE ? std::format("racer {} rider ", id.index) : "", [&](Exchange& part) { exchangeRiderBody(part, rider.body, m_attack_moves); });
         if (x.differences.size() == differences) {
             setKnownSame(copy, racer_number, bike, body);

@@ -91,10 +91,7 @@ int main() {
     });
     const int whole = runCallTest("bike_step_calls_test", {
         {.function = "RR_bikeUpdate",
-         .ours = [](Call& call) {
-             skipOnVehicle(call);
-             RR_bikeUpdate(call.ride(), call.bike(0));
-         },
+         .ours = [](Call& call) { RR_bikeUpdate(call.ride(), call.bike(0)); },
          .variations = 6,
          .vary = varyStep},
     });

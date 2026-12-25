@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <span>
 
 #include "game/core/quadratic.hpp"
 #include "game/physics/wheel_forces.hpp"
@@ -22,6 +23,7 @@ constexpr float HOP_SPEED_FACTOR = 0.125f;  // of the speed against the thing hi
 constexpr float HOP_MIN_SPEED = 2;
 constexpr float HOP_REACH = 1.6f;        // how far the top may be above the bike's middle
 constexpr float HOP_MAX_FACING = -0.5f;  // the bike must ride at the wall: forward_axis dot normal
+constexpr float HOP_VEHICLE_HEIGHT = 2.05f;  // a lower vehicle can always be hopped over
 
 // The wheels see the walls this much lower.
 constexpr float WHEEL_BELOW_SHEET = 0.25f;
@@ -266,6 +268,73 @@ void hopOverOrPushOff(Bike& bike, const Wall& box, float height, const Hit& hit,
 void standOn(Bike& bike, BikePoint point, float top) {
     bike.on_top[point] = true;
     bike.top[point] = top;
+}
+
+// The points of a bike that go with a sphere.
+std::span<const BikePoint> pointsOf(int sphere) {
+    static constexpr BikePoint BODY[] = {BikePoint::BODY};
+    static constexpr BikePoint FRONT[] = {BikePoint::FRONT_WHEEL, BikePoint::FRONT_END};
+    static constexpr BikePoint REAR[] = {BikePoint::REAR_WHEEL, BikePoint::REAR_END};
+    switch (static_cast<BikeSphere>(sphere)) {
+        case BikeSphere::BODY: return BODY;
+        case BikeSphere::FRONT_WHEEL: return FRONT;
+        case BikeSphere::REAR_WHEEL: return REAR;
+        default: return {};
+    }
+}
+
+// Seen from the vehicle as long as this lives: its movement is taken off the body's, so its box stands still.
+class FromVehicle {
+public:
+    FromVehicle(Body& body, const Vehicle& vehicle) : m_body(body), m_vehicle(vehicle.body) {
+        body.step = RR_vec3Sub(body.step, m_vehicle.step);
+        body.pos_next = RR_vec3Sub(body.pos_next, m_vehicle.step);
+        body.vel = RR_vec3Sub(body.vel, m_vehicle.vel);
+        body.vel_next = RR_vec3Sub(body.vel_next, m_vehicle.vel);
+    }
+    ~FromVehicle() {
+        m_body.step = RR_vec3Add(m_body.step, m_vehicle.step);
+        m_body.pos_next = RR_vec3Add(m_body.pos_next, m_vehicle.step);
+        m_body.vel = RR_vec3Add(m_body.vel, m_vehicle.vel);
+        m_body.vel_next = RR_vec3Add(m_body.vel_next, m_vehicle.vel);
+        for (int i = 0; m_has_spheres && i < m_body.params.sphere_count; i++) {
+            m_body.spheres_next[i] = RR_vec3Add(m_body.spheres_next[i], m_vehicle.step);
+        }
+    }
+    FromVehicle(const FromVehicle&) = delete;
+    FromVehicle& operator=(const FromVehicle&) = delete;
+
+    // Only once they are needed.
+    void moveSpheres() {
+        m_has_spheres = true;
+        if (!m_body.spheres_ready) {
+            RR_bodySpheresUpdate(m_body);
+            return;
+        }
+        for (int i = 0; i < m_body.params.sphere_count; i++) {
+            m_body.spheres_next[i] = RR_vec3Sub(m_body.spheres_next[i], m_vehicle.step);
+        }
+    }
+
+private:
+    Body& m_body;
+    const Body& m_vehicle;
+    bool m_has_spheres = false;
+};
+
+// a to b is the lower edge of its right side.
+Wall boxOf(const Vehicle& vehicle) {
+    const Body& body = vehicle.body;
+    const float half_width = vehicle.width * 0.5f;
+    const float half_length = vehicle.length * 0.5f;
+    const Vec3f right = {body.pos.x - half_width * body.axes.y.x, body.pos.y - half_width * body.axes.y.y, body.pos.z};
+    Wall box;
+    box.kind = WallKind::BOX;
+    box.a = {right.x - half_length * body.axes.x.x, right.y - half_length * body.axes.x.y, right.z};
+    box.b = {right.x + half_length * body.axes.x.x, right.y + half_length * body.axes.x.y, right.z};
+    box.height = vehicle.height;
+    box.thickness = vehicle.width;
+    return box;
 }
 
 // The farthest that a bike reaches towards something in the direction `way`: its radius sideways,
@@ -673,6 +742,26 @@ Touch RR_bodyHitBox(const Ride& ride, Body& body, const Wall& box) {
     return touch;
 }
 
+Touch RR_bodyHitVehicle(const Ride& ride, Body& body, const Vehicle& vehicle) {
+    Touch touch;
+    const Wall box = boxOf(vehicle);
+    FromVehicle seen(body, vehicle);
+    const BoxSweep whole = RR_sphereBoxSweepTime(ride, body.pos, body.pos_next, body.params.max_radius, box);
+    if (whole.time < 0 || 1 < whole.time) {
+        return touch;
+    }
+    seen.moveSpheres();
+    for (int i = 0; i < body.params.sphere_count; i++) {
+        if (std::optional<Hit> hit = findBoxHit(body, i, box, box.height, sweepSphere(ride, body, i, box))) {
+            // Not the sphere's own, as against other boxes: near a vehicle's corner the push may go to another side than
+            // the one that was touched. Perhaps not meant, but nobody can tell.
+            hit->normal = whole.normal;
+            touch.add(RR_bodyImpulse(body, *hit, WALL_STOP_FACTOR), *hit);
+        }
+    }
+    return touch;
+}
+
 // --- A bike against something ---
 
 // The other may lie under the bike: a rider or a fallen bike. A bike whose middle is higher and that can
@@ -827,22 +916,61 @@ Touch RR_bikeHitBox(const Ride& ride, Bike& bike, const Wall& box) {
         BoxSweep sweep = sweepSphere(ride, body, i, box);
         if (sweep.time == SWEEP_INSIDE_BOX) {
             sweep.time = 0;
-            const float top = box.a.z + box.height;
-            switch (static_cast<BikeSphere>(i)) {
-                case BikeSphere::BODY: standOn(bike, BikePoint::BODY, top); break;
-                case BikeSphere::FRONT_WHEEL:
-                    standOn(bike, BikePoint::FRONT_WHEEL, top);
-                    standOn(bike, BikePoint::FRONT_END, top);
-                    break;
-                case BikeSphere::REAR_WHEEL:
-                    standOn(bike, BikePoint::REAR_WHEEL, top);
-                    standOn(bike, BikePoint::REAR_END, top);
-                    break;
-                default: break;
+            for (const BikePoint point : pointsOf(i)) {
+                standOn(bike, point, box.a.z + box.height);
             }
         }
         if (const std::optional<Hit> hit = findBoxHit(body, i, box, box.height, sweep)) {
             hopOverOrPushOff(bike, box, box.height, *hit, touch);
+        }
+    }
+    return touch;
+}
+
+namespace {
+
+// A vehicle that is low, or whose top is near, throws a bike up that can hop or is in it already: once.
+bool hopsOverVehicle(const Bike& bike, const Vehicle& vehicle, const Vec3f& normal, bool is_inside) {
+    const Body& body = bike.body;
+    const bool is_low = vehicle.height < HOP_VEHICLE_HEIGHT || vehicle.body.pos.z + vehicle.height < body.pos.z + HOP_REACH;
+    return (RR_vec3Dot(normal, body.axes.x) <= 0 || bike.hop_step != 0) && is_low && (RR_bikeCanHopOver(bike) || is_inside);
+}
+
+}  // namespace
+
+// As RR_bikeHitBox, but it notes the vehicle, as that moves on while the bike stands on it.
+Touch RR_bikeHitVehicle(const Ride& ride, Bike& bike, VehicleId id) {
+    Touch touch;
+    const Vehicle& vehicle = *ride.world.vehicles.find(id);
+    Body& body = bike.body;
+    const Wall box = boxOf(vehicle);
+    FromVehicle seen(body, vehicle);
+    const float time = sweepWholeBody(ride, body, box);
+    if ((time < 0 || 1 < time) && time != SWEEP_INSIDE_BOX) {
+        return touch;
+    }
+    seen.moveSpheres();
+    for (int i = 0; i < body.params.sphere_count; i++) {
+        BoxSweep sweep = sweepSphere(ride, body, i, box);
+        const bool is_inside = sweep.time == SWEEP_INSIDE_BOX;
+        if (is_inside) {
+            sweep.time = 0;
+            for (const BikePoint point : pointsOf(i)) {
+                bike.vehicle_under[point] = id;
+            }
+        }
+        const std::optional<Hit> hit = findBoxHit(body, i, box, box.height, sweep);
+        if (!hit) {
+            continue;
+        }
+        if (!hopsOverVehicle(bike, vehicle, hit->normal, is_inside)) {
+            pushOff(bike, *hit, WALL_STOP_FACTOR, touch);
+        } else if (bike.hop_step == 0) {
+            const float impulse = hopImpulse(bike, hit->normal);
+            body.impulse = RR_vec3AddMaxLength(body.impulse, RR_vec3Scale(steepUp(hit->normal), impulse));
+            bike.hop_step = 1;
+            touch.is_hop = true;
+            touch.add(impulse, *hit);
         }
     }
     return touch;

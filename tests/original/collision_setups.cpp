@@ -165,9 +165,4 @@ void skipLaterThings(Call& call) {
             call.skip("a person on the road");
         }
     });
-    forEach("g_traffic_insts", [&](u32, u32 vehicle) {
-        if (cpu.read16(vehicle + at::Traffic::is_driving.offset) != 0 && isNearSomebody(read(vehicle + at::Traffic::body.offset + at::Body::pos.offset), MOVING_REACH)) {
-            call.skip("a vehicle");
-        }
-    });
 }

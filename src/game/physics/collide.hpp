@@ -4,8 +4,7 @@
 // A body is up to three spheres. Each is swept from where it is (Body::spheres_now) to where it will be
 // after this step (spheres_next). Every touch gives an impulse; the body itself only moves later.
 //
-// Not here yet, as they come with the traffic and the people on the road: the functions for props,
-// vehicles and pickups.
+// Not here yet, as they come with the people on the road: the functions for props.
 #pragma once
 
 #include "assets/world_map.hpp"  // for Wall
@@ -106,6 +105,8 @@ Touch RR_bodyHitPost(Body& body, const Post& post);
 Touch RR_bodyHitWall(Body& body, const Wall& sheet);
 Touch RR_bodyHitTri(const Ride& ride, Body& body, const Wall& triangle);
 Touch RR_bodyHitBox(const Ride& ride, Body& body, const Wall& box);
+// The vehicle feels nothing of it.
+Touch RR_bodyHitVehicle(const Ride& ride, Body& body, const Vehicle& vehicle);
 
 // The same for a bike, which may be thrown over it, once (Bike::hop_step).
 Touch RR_bikeHitBody(Bike& bike, Body& other);
@@ -113,3 +114,4 @@ Touch RR_bikeHitPost(Bike& bike, const Post& post);
 Touch RR_bikeHitWall(Bike& bike, const Wall& sheet);
 Touch RR_bikeHitWallBox(const Ride& ride, Bike& bike, const Wall& box);  // a wall with thickness
 Touch RR_bikeHitBox(const Ride& ride, Bike& bike, const Wall& box);      // scenery
+Touch RR_bikeHitVehicle(const Ride& ride, Bike& bike, VehicleId id);

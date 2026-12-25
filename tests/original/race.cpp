@@ -17,7 +17,7 @@ namespace {
 // horse's among them, and those of blows. The spray and the sparks of a weapon that stuns are particles, which take numbers, too.
 constexpr const char* LEFT_OUT[] = {"RR_worldDraw",    "RR_shadowsDraw",  "RR_raceHudRender",  "RR_emitterDraw",
                                     "RR_instNearView", "RR_hitDebrisAdd", "RR_racerSoundReady", "RR_sfxCowHit", "RR_sfxHorseHit",
-                                    "RR_sfxAttackSwing", "RR_sfxRiderStruck", "RR_sfxBikeStruck", "RR_sfxWheelJam", "RR_sfxPlayerCopShout",
+                                    "RR_sfxAttackSwing", "RR_sfxRiderStruck", "RR_sfxBikeStruck", "RR_sfxWheelJam", "RR_sfxPlayerCopShout", "RR_sfxTraffic",
                                     "RR_spraycanEffectNew", "RR_tazerEffectNew"};
 
 constexpr int MAX_LOADING_FRAMES = 3000;

@@ -28,7 +28,7 @@ struct DriveStyle {
     float edge_margin = 1;         // metres that they stay away from the road's edges
     float dodge_stiffness = 4;     // times steer_stiffness when something is in the way
     float gap_stiffness = 3;       // and when they are in a gap between things
-    int ignored_traffic = 30;      // one vehicle in this many isn't avoided. Later, with the traffic
+    int ignored_traffic = 30;      // one vehicle in this many isn't avoided
 };
 
 // How somebody keeps to the first player's pace: "base:pace_level_1_1" and so on, and "base:pace_police". Distances are

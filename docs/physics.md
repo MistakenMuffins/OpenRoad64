@@ -19,7 +19,7 @@ ideas. What a player could notice as a bug has a switch instead (see below).
 | `physics/bike.c`: hitting the ground, crashes; `RR_racerCrashCount` | `physics/bike_contacts` |
 | `physics/bike.c`: turning, the wheels' spin, states, `RR_bikeUpdate` | `physics/bike_step` |
 | `physics/bike.c`: controls, `RR_bikeAutoShift` | `physics/bike_controls` |
-| `physics/collide.c` without vehicles and props | `physics/collide` |
+| `physics/collide.c` without people and other props | `physics/collide` |
 | `physics/collide_game.c` without those: who meets whom, and what a blow or a ram does | `physics/collisions`, `physics/hits` |
 | `physics/attack.c`: the moves of an attack | `physics/attack` |
 | `physics/rider.c`: carrying, choosing, losing and taking weapons, what a pickup does | `physics/weapons` |
@@ -34,15 +34,16 @@ ideas. What a player could notice as a bug has a switch instead (see below).
 | `ai/track_roads.c`; from `ai/route.c` the way through the junctions, the turns and the signs | `race/roads`, `race/track_turns` |
 | `ai/route.c`: `RR_racerInfo...`, the way back; `ai/cpu.c`: `RR_racerFollowPath`, `RR_racerTrackUpdate` | `race/racer_info` |
 | `ai/route.c`: `RR_racerPutBack...`; the end of `physics/bike.c`; `RR_racerRubberBand` for players | `race/put_back` |
-| `race/race_frame.c`: `RR_raceUpdate` without traffic and people | `race/race_step` |
-| `race/race_setup.c`, `race/race_over.c` without traffic, police and people | `race/race` |
+| `race/race_frame.c`: `RR_raceUpdate` without people | `race/race_step` |
+| `race/race_setup.c`, `race/race_over.c` without police and people | `race/race` |
+| `world/traffic.c`, the vehicles in `world/spawn.c`, `world/road_object.c` and `physics/collide_game.c` | `traffic/traffic`, `traffic/spawn`, `physics/collisions` |
 | `g_race`, `RacerInfo`, `PathPos`, `g_race_order` | `World::race`, `Rider::info`, `Rider::path` in `race/standing.hpp` |
 | `Bike`, `BikeWheel`, `Body`, `Rider` | `Bike`, `BikeWheel`, `Body`, `RiderBody` in `physics/` |
 | `g_bike_param_table` and the tables by speed class | `RideTuning`, `BikeTuning` in `physics/tuning.hpp`, filled from the ROM by `assets/ride_tuning` |
 | `g_frame_dt`, `g_frame_dt_sq`, `g_frame_rate` | `StepLength` |
 | `g_speed_class`, `g_race_setup.mode` | `World::rules` |
 
-Not here yet: traffic, props, the police and what computer riders do.
+Not here yet: people, animals and other props, and the police.
 
 ## The rules
 
@@ -75,7 +76,7 @@ what the input does for a player: `planRide` finds where on the road and how fas
 chooses whom they are after, and `carryOut` leans the bike and works the buttons. Whoever is `RiderControl::COMPUTER` is
 ridden like that, from any step on: `takeOver` and `giveBack` do what the original only does on the grid.
 
-- `RR_cpuAttack` (`cpu_attack.cpp`) and the vehicles in `RR_cpuAvoidTraffic` (`lane.cpp`) are still empty, each in one place.
+- `RR_cpuAttack` (`cpu_attack.cpp`) is still empty, in one place.
 - Some of it counts steps, as in the original: a rider looks every 64 steps whether they are stuck, every 28 for the way
   when they have lost it, and every 16 for the road's edges. With more steps a second they notice that sooner.
 - Everything beside the road counts as an obstacle. The original has room for 191 and forgets some at random on five tracks
@@ -85,6 +86,20 @@ ridden like that, from any step on: `takeOver` and `giveBack` do what the origin
 
 Riders may be added to `World::riders` or removed between any two steps: `beginRaceStep` puts the new ones
 on the grid, or beside the last one if the race is on. Nobody has to be told.
+
+## Vehicles
+
+A vehicle follows the road by itself and never minds a bike; nothing that hits it moves it. Where and how many:
+
+- The race spreads them evenly over the track. Each comes when the leading player gets 350 metres near, drives along with the race
+  or, half of them, against it, and leaves with the part of the map around the players. The original took one out a step later if
+  it could still be seen; ours are gone at once, as each PC sees something else.
+- `RaceRules::vehicles_per_km`: one player had 0, 1.5, 5 or 9 to choose from. Two on a split screen had 2 or none, three and four
+  1 or none, and circuits never had any: the console couldn't draw more. We take the same numbers unless one chooses another.
+- At most 20 at once, as in the original, but for each player.
+- `Vehicle::number` counts up and is never given again. Computer riders are meant to crash: each doesn't avoid one vehicle in 22 to
+  40, by that number (`DriveStyle::ignored_traffic`). So it must be given out as in the original.
+- How fast a vehicle changes its lane and turns goes by steps, as in the original.
 
 ## A blow
 

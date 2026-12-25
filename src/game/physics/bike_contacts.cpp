@@ -65,12 +65,11 @@ bool searchBelow(const Ride& ride, Bike& bike, BikePoint point, const Vec3f& pla
     return wanted && RR_objUpdateGround(ride.ground, bike.obj[point]);
 }
 
-// The bike stands on the top of a wall or something else there.
-void standWheelOnTop(Bike& bike, BikePoint point, Standing& standing, float& ground_z) {
-    // Later, with the traffic: or on a vehicle.
-    if (bike.on_top[point]) {
+// The bike stands on the top of a vehicle, a wall or something else there.
+void standWheelOnTop(const Ride& ride, Bike& bike, BikePoint point, Standing& standing, float& ground_z) {
+    if (const std::optional<float> top = topBelow(ride, bike, point, StepEnd::NOW)) {
         BikeWheel& wheel = bike.wheel[wheelAt(point)];
-        ground_z = bike.top[point];
+        ground_z = *top;
         wheel.normal_axis = STRAIGHT_UP;
         standing.depth[point] = depthBelow(ground_z, wheel.pos, wheel.hit_radius);
     }
@@ -93,7 +92,7 @@ void findBelowFrontWheel(const Ride& ride, Bike& bike, Standing& standing) {
         RR_objReset(bike.obj[BikePoint::FRONT_END]);
         RR_objReset(bike.obj[BikePoint::BODY]);
     }
-    standWheelOnTop(bike, POINT, standing, standing.front_ground_z);
+    standWheelOnTop(ride, bike, POINT, standing, standing.front_ground_z);
 }
 
 void findBelowFrontEnd(const Ride& ride, Bike& bike, Standing& standing) {
@@ -115,10 +114,13 @@ void findBelowFrontEnd(const Ride& ride, Bike& bike, Standing& standing) {
         depth = 0;
         RR_objReset(bike.obj[BikePoint::BODY]);
     }
-    // Later, with the traffic: on a vehicle. ORIGINAL BUG there: it forgets the vehicle's height, so the front end
-    // sinks into it.
-    if (bike.on_top[POINT]) {
-        depth = depthBelow(bike.top[POINT], pos, bike.params.nose_radius);
+    std::optional<float> top = topBelow(ride, bike, POINT, StepEnd::NOW);
+    const Vehicle* const vehicle = ride.world.vehicles.find(bike.vehicle_under[POINT]);
+    if (vehicle != nullptr && ride.has(OriginalBug::FRONT_END_SINKS_IN_VEHICLES)) {
+        top = vehicle->body.pos.z;  // ORIGINAL BUG: without the vehicle's height, so the front end sinks into it
+    }
+    if (top) {
+        depth = depthBelow(*top, pos, bike.params.nose_radius);
     }
 }
 
@@ -150,8 +152,8 @@ void findBelowBody(const Ride& ride, Bike& bike, Standing& standing) {
         RR_objReset(bike.obj[BikePoint::REAR_END]);
         RR_objReset(bike.obj[BikePoint::REAR_WHEEL]);
     }
-    if (bike.on_top[POINT]) {
-        depth = depthBelow(bike.top[POINT], body.pos, body.params.radius);
+    if (const std::optional<float> top = topBelow(ride, bike, POINT, StepEnd::NOW)) {
+        depth = depthBelow(*top, body.pos, body.params.radius);
     }
 }
 
@@ -173,8 +175,8 @@ void findBelowRearEnd(const Ride& ride, Bike& bike, Standing& standing) {
         depth = bike.off_world ? depthBelow(0, pos, bike.params.tail_radius) : 0;
     }
     RR_objCopy(obj, bike.obj[BikePoint::REAR_WHEEL]);
-    if (bike.on_top[POINT]) {
-        depth = depthBelow(bike.top[POINT], pos, bike.params.tail_radius);
+    if (const std::optional<float> top = topBelow(ride, bike, POINT, StepEnd::NOW)) {
+        depth = depthBelow(*top, pos, bike.params.tail_radius);
     }
 }
 
@@ -198,7 +200,7 @@ void findBelowRearWheel(const Ride& ride, Bike& bike, Standing& standing) {
         standing.depth[POINT] = 0;
     }
     bike.rear_ground_z = standing.rear_ground_z;
-    standWheelOnTop(bike, POINT, standing, standing.rear_ground_z);
+    standWheelOnTop(ride, bike, POINT, standing, standing.rear_ground_z);
 }
 
 void findGroundPitch(Bike& bike, Standing& standing) {
@@ -368,9 +370,9 @@ void setBothInAir(Bike& bike) {
     }
 }
 
-bool standsOnWheel(const Bike& bike) {
+bool standsOnWheel(const Ride& ride, const Bike& bike) {
     return bike.wheel[WheelPlace::FRONT].state == WheelState::ROLLING || bike.wheel[WheelPlace::REAR].state == WheelState::ROLLING ||
-           bike.on_top[BikePoint::FRONT_WHEEL] || bike.on_top[BikePoint::REAR_WHEEL];
+           topBelow(ride, bike, BikePoint::FRONT_WHEEL, StepEnd::NOW) || topBelow(ride, bike, BikePoint::REAR_WHEEL, StepEnd::NOW);
 }
 
 // Its body touches the ground although it stands on a wheel.
@@ -633,7 +635,7 @@ void RR_bikeGroundContacts(Ride& ride, Bike& bike) {
         bike.rear_sus_travel = GROUND_DEPTH_AIR;
         bike.new_state = BikeState::AIRBORNE;
         return;
-    } else if (deepest == BikePoint::BODY && standsOnWheel(bike)) {
+    } else if (deepest == BikePoint::BODY && standsOnWheel(ride, bike)) {
         straightenUp(ride, bike);
     } else {
         lieDown(ride, bike, deepest, standing);

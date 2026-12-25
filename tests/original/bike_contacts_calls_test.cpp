@@ -134,10 +134,7 @@ int main() {
          .variations = 50,
          .vary = varyBike},
         {.function = "RR_bikeGroundContacts",
-         .ours = [](Call& call) {
-             skipOnVehicle(call);
-             RR_bikeGroundContacts(call.ride(), call.bike(0));
-         },
+         .ours = [](Call& call) { RR_bikeGroundContacts(call.ride(), call.bike(0)); },
          .variations = 6,
          .vary = varyBike},
         {.function = "RR_bikeClampRoll",

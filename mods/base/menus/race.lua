@@ -20,6 +20,9 @@ local HANDLINGS = { [Handling.ORIGINAL] = "race.handling.original", [Handling.QU
 
 -- The original's few, some and lots are 4, 7 and 10. More was too much for it.
 local COMPUTER_RIDERS = { 0, 1, 2, 4, 7, 10, 13, 20, 30, 50, 75, 100, 150, 200 }
+-- Vehicles for each kilometre. False is as many as the original has in such a race.
+local VEHICLES = { false, 0, 1.5, 5, 9 }
+local VEHICLE_KEYS = { [0] = "race.amount.none", [1.5] = "race.amount.few", [5] = "race.amount.some", [9] = "race.amount.lots" }
 local SKILLS = { 0, 25, 50, 75, 100 }
 local SKILL_KEYS = { [0] = "race.skill.easiest", [25] = "race.skill.easy", [50] = "race.skill.average", [75] = "race.skill.tougher", [100] = "race.skill.toughest" }
 local MEN = 10  -- the first riders; as many women follow
@@ -68,6 +71,12 @@ local function skillText(race)
     return key and langText(key) or race.computer_skill .. " %"
 end
 
+-- How many of something there are for each kilometre: "Few", or a number if it has no name.
+local function amountText(per_km, keys, is_original)
+    local text = keys[per_km] and langText(keys[per_km]) or langText("race.amount.per_km", { n = string.format("%g", per_km) })
+    return is_original and langText("race.amount.original", { amount = text }) or text
+end
+
 local function whereWePlay()
     if online.isOnline() then
         play = online.isHost() and HOST or JOIN
@@ -96,6 +105,7 @@ local function addHostsRace(rows)
     if race.computer_riders > 0 then
         show("skill", "race.skill", skillText(race))
     end
+    show("traffic", "race.traffic", amountText(race.vehicles_per_km, VEHICLE_KEYS))
 end
 
 local function addRace(rows)
@@ -139,6 +149,11 @@ local function addRace(rows)
     table.insert(rows, {
         kind = Row.CHOICE, key = "skill", label_key = "race.skill", value = skillText(race), is_enabled = race.computer_riders > 0, help_key = "race.skill.help",
         on_change = function(direction) setup.setComputerSkill(nextOf(SKILLS, race.computer_skill, direction)) end,
+    })
+    table.insert(rows, {
+        kind = Row.CHOICE, key = "traffic", label_key = "race.traffic", help_key = "race.traffic.help",
+        value = amountText(race.vehicles_per_km, VEHICLE_KEYS, race.is_traffic_automatic),
+        on_change = function(direction) setup.setVehicles(nextOf(VEHICLES, not race.is_traffic_automatic and race.vehicles_per_km, direction) or nil) end,
     })
 end
 

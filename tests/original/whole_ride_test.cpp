@@ -8,7 +8,7 @@
 //   - Hunts: the same rides, but the computer's riders are after others and ride up to them. Whom they want to hit, and
 //     when, isn't ours yet, so what RR_cpuAttack leaves behind is taken from the original.
 //
-// What isn't ours yet is switched off in the original: traffic, people and police. As in all these races, sparks, splashes
+// What isn't ours yet is switched off in the original: people and police. As in all these races, sparks, splashes
 // and sounds take no random numbers (race.cpp). Not compared: OF_THE_DRAWING. In the rides both forget the triangles of
 // cells that the original has thrown out of its memory (forgetLostTriangles).
 //
@@ -22,6 +22,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <thread>
 
 #include "../road_input.hpp"
@@ -36,11 +37,13 @@
 #include "game/race/race_step.hpp"
 #include "game/race/racer_info.hpp"
 #include "game/riders/cpu_drive.hpp"
+#include "game/traffic/traffic.hpp"
 #include "original_buttons.hpp"
+#include "original_constants.hpp"
 
 namespace {
 
-const std::vector<std::string> NOT_OURS = {"RR_trafficSpawn", "RR_copSpawn", "RR_propSpawn"};
+const std::vector<std::string> NOT_OURS = {"RR_copSpawn", "RR_propSpawn"};
 
 // RR_ridersAnimate and RR_wheelsAnimate, which draw, change these for bikes in sight; no physics looks at them.
 constexpr const char* OF_THE_DRAWING[] = {" anim_lean", " crash_anim_timer", "].theta"};
@@ -67,16 +70,31 @@ public:
                 noteIntent(racer, held);
             });
         }
-        wrap("RR_raceStart", [this](u32 address) {
+    }
+
+    // A vehicle that has stopped driving stays where it is until its model is out of sight, and others that touch it still
+    // give and take speed. Ours doesn't know what is in sight: there it is gone at once, so here too.
+    void takeStoppedVehicles() {
+        wrap("RR_trafficUpdate", [this](u32 address) {
+            const u32 vehicle = m_cpu.arg(0);
             m_race.console().runWrapped(address);
-            m_start_seed = seed();  // what it drew was for the traffic and all that
-            m_next_pickup_dist = m_cpu.readFloat(m_memory.global("s_pickup_spawns"));
+            if (m_cpu.read16(vehicle + at::Traffic::is_driving.offset) != 0) {
+                return;
+            }
+            for (u32 inst = m_cpu.read32(m_memory.global("g_traffic_insts")); inst != 0; inst = m_cpu.read32(inst + at::Inst::next.offset)) {
+                if (m_cpu.read32(inst + at::Inst::owner.offset) == vehicle) {
+                    const u32 flags = m_cpu.read32(inst + at::Inst::model.offset) + at::Node::flags.offset;
+                    if ((m_cpu.read16(flags) & NODE_FLAG_HIDDEN) == 0) {
+                        m_cpu.write16(flags, static_cast<u16>(m_cpu.read16(flags) | NODE_FLAG_HIDDEN));
+                        vehicles_in_sight++;
+                    }
+                }
+            }
         });
     }
 
     void beginFrame() {
         m_intents = {};
-        m_start_seed.reset();
         for (u32 view = 0; view < m_can_load.size(); view++) {
             m_can_load[view] = m_cpu.read16(m_memory.global("g_cells_load_ran") + 2 * view) == 0;
         }
@@ -115,6 +133,11 @@ public:
             forget_all(m_cpu.read32(racer + at::Racer::bike.offset) + at::Bike::obj.offset, rider.machine.obj);
             forget_all(m_cpu.read32(racer + at::Racer::rider.offset) + at::Rider::obj.offset, rider.body.obj);
         }
+        for (auto [id, vehicle] : copy.world.vehicles) {
+            if (const u32 address = m_memory.vehicleAddress(copy.world, id)) {
+                forget_all(address + at::Traffic::obj.offset, vehicle.obj);
+            }
+        }
     }
 
     void readRace() {
@@ -147,6 +170,7 @@ public:
         collideAndPush(ride);
         driveAll(ride);
         moveRiders(ride);
+        moveTraffic(ride);
     }
 
     std::vector<Difference> compare() {
@@ -172,7 +196,8 @@ public:
     }
     void probe(const char* name, std::function<void()> function) { m_cpu.setProbe(m_memory.global(name), std::move(function)); }
 
-    int triangles_gone = 0;  // not compared
+    int vehicles_in_sight = 0;  // when they stopped driving
+    int triangles_gone = 0;     // not compared
     int triangles_lost = 0;
 
 private:
@@ -253,10 +278,6 @@ private:
         }
         Ride ride(copy.world, loaded_map ? *loaded_map : start_map, m_memory.stepLength(), events);
         beginRaceStep(ride);
-        if (m_start_seed) {
-            copy.world.random.seed = *m_start_seed;
-            copy.world.race.next_pickup_dist = m_next_pickup_dist;
-        }
         collideAndPush(ride);
         const std::size_t catch_up_events = events.size();
         driveAll(ride);
@@ -265,6 +286,8 @@ private:
         } else {
             moveRiders(ride);
         }
+        // Not leaveFarTraffic: the original's vehicles leave where it has no ground loaded, and there isn't any here either.
+        moveTraffic(ride);
         endRaceStep(ride);
         copy.world.step++;  // the original counts at the end of a frame
         return catch_up_events;
@@ -306,8 +329,6 @@ private:
     std::vector<bool> m_was_loaded;
     std::vector<bool> m_was_thrown_out;
     std::array<Intent, GameMemory::MAX_RACERS> m_intents;
-    std::optional<u32> m_start_seed;
-    float m_next_pickup_dist = 0;
 
 public:
     RaceCopy copy;
@@ -373,7 +394,14 @@ struct RideSetup {
 
 struct RideCount {
     int crashes = 0, put_back = 0, thrown_off = 0, finished = 0, hunting = 0, blows = 0, kicked = 0, jammed = 0, stolen = 0, dazed = 0, picked_up = 0;
+    std::set<std::pair<u32, int>> computer_hits, player_hits, not_avoided;  // who, and the vehicle's number
 };
+
+// Whether it is one of those that this computer rider is meant to run into: RR_cpuAvoidTraffic.
+bool isNotAvoided(const World& world, const Rider& rider, const Vehicle& vehicle) {
+    const DriveStyle* const drive = world.content.riders.drive_styles.find(rider.character.drive);
+    return rider.control == RiderControl::COMPUTER && drive != nullptr && vehicle.number % drive->ignored_traffic == static_cast<int>(rider.machine.racer.index) + 8;
+}
 
 // Full of ideas, but along the road most of the time. Looks at our race, which is the original's too.
 class LivelyDriver {
@@ -463,6 +491,7 @@ bool compareRide(const OriginalGame& game, RideSetup setup) {
     GameMemory& memory = race.memory();
     int frame = 0;
     Follower follower(race);
+    follower.takeStoppedVehicles();
     follower.probe("RR_raceGridSetup", [&] {
         constexpr u32 PORT = 0x4, VIEW = 0x8, UPDATE = 0x108;
         cpu.write32(memory.global("g_player_count"), static_cast<u32>(setup.players));
@@ -551,6 +580,15 @@ bool compareRide(const OriginalGame& game, RideSetup setup) {
             count.stolen += event.kind == RideEventKind::WEAPON_STOLEN ? 1 : 0;
             count.dazed += event.kind == RideEventKind::STUNNED || event.kind == RideEventKind::BLINDED ? 1 : 0;
             count.picked_up += event.kind == RideEventKind::PICKED_UP ? 1 : 0;
+            const Vehicle* const vehicle = world.vehicles.find(event.vehicle);
+            if (event.kind == RideEventKind::HIT_VEHICLE && vehicle != nullptr) {
+                const Rider& rider = *world.riders.find(event.rider);
+                const std::pair hit = {event.rider.index, vehicle->number};
+                (rider.control == RiderControl::COMPUTER ? count.computer_hits : count.player_hits).insert(hit);
+                if (isNotAvoided(world, rider, *vehicle)) {
+                    count.not_avoided.insert(hit);
+                }
+            }
         }
         for (const auto [id, rider] : world.riders) {
             frames_in_state[static_cast<std::size_t>(rider.machine.state)] += rider.is_active ? 1 : 0;
@@ -567,9 +605,9 @@ bool compareRide(const OriginalGame& game, RideSetup setup) {
         }
     }
     const std::scoped_lock lock(s_printing);
-    std::printf("  ride \"%s\", %d riders, %d of them players: %s for %.1f s (%d frames); %d thrown off, %d crashes that somebody is to blame for, %d put back, %d finished; %d times somebody wanted to hit another, %d blows, %d bikes kicked, %d wheels jammed, %d weapons stolen, %d dazed, %d things picked up; %d triangles lost, %d not compared; frames by state:",
+    std::printf("  ride \"%s\", %d riders, %d of them players: %s for %.1f s (%d frames); %d thrown off, %d crashes that somebody is to blame for, %d put back, %d finished; %d times somebody wanted to hit another, %d blows, %d bikes kicked, %d wheels jammed, %d weapons stolen, %d dazed, %d things picked up; %d vehicles came, players hit %zu, computer riders %zu, %zu of them not avoided, %d left in sight; %d triangles lost, %d not compared; frames by state:",
                 setup.race.name.c_str(), setup.race.riders, setup.players, is_same ? "the same to its end" : "the same only", static_cast<float>(frame) / static_cast<float>(frames_per_second),
-                frame, count.thrown_off, count.crashes, count.put_back, count.finished, count.hunting, count.blows, count.kicked, count.jammed, count.stolen, count.dazed, count.picked_up, follower.triangles_lost, follower.triangles_gone);
+                frame, count.thrown_off, count.crashes, count.put_back, count.finished, count.hunting, count.blows, count.kicked, count.jammed, count.stolen, count.dazed, count.picked_up, world.race.vehicles_spawned, count.player_hits.size(), count.computer_hits.size(), count.not_avoided.size(), follower.vehicles_in_sight, follower.triangles_lost, follower.triangles_gone);
     for (const int frames : frames_in_state) {
         std::printf(" %d", frames);
     }
@@ -606,20 +644,20 @@ bool runAll(const std::vector<Setup>& setups, Function function) {
 std::vector<RideSetup> rides() {
     constexpr float LONG = 400;  // seconds: to the finish
     return {
-        {{.name = "level 1", .track = 0, .level = RaceLevel::LEVEL_1, .bike = 0, .police = 0, .seed = 1, .seconds = LONG}},
-        {{.name = "level 2, 25 frames", .track = 5, .level = RaceLevel::LEVEL_2, .bike = 3, .police = 0, .seed = 2, .seconds = LONG, .frames_per_second = 25}},
-        {{.name = "level 3, cruiser, 20 frames", .track = 17, .level = RaceLevel::LEVEL_3, .bike = 17, .police = 0, .seed = 3, .seconds = LONG, .frames_per_second = 20}},
-        {{.name = "level 4, thrown", .track = 21, .level = RaceLevel::LEVEL_4, .bike = 14, .police = 0, .seed = 4, .seconds = LONG}, 1, 1.5f},
-        {{.name = "level 5, thrown", .track = 11, .level = RaceLevel::LEVEL_5, .bike = 9, .police = 0, .seed = 5, .seconds = LONG}, 1, 3},
-        {{.name = "scooters, 60 frames", .track = 30, .level = RaceLevel::SCOOTER, .bike = 23, .police = 0, .seed = 6, .seconds = LONG, .frames_per_second = 60}, 1, 4},
-        {{.name = "insanity, thrown", .track = 35, .level = RaceLevel::INSANITY, .bike = 25, .police = 0, .seed = 7, .seconds = LONG}, 1, 2},
+        {{.name = "level 1", .track = 0, .level = RaceLevel::LEVEL_1, .bike = 0, .police = 0, .traffic_per_km = 9, .seed = 1, .seconds = LONG}},
+        {{.name = "level 2, 25 frames", .track = 5, .level = RaceLevel::LEVEL_2, .bike = 3, .police = 0, .traffic_per_km = 1.5f, .seed = 2, .seconds = LONG, .frames_per_second = 25}},
+        {{.name = "level 3, cruiser, 20 frames", .track = 17, .level = RaceLevel::LEVEL_3, .bike = 17, .police = 0, .traffic_per_km = 5, .seed = 3, .seconds = LONG, .frames_per_second = 20}},
+        {{.name = "level 4, thrown", .track = 21, .level = RaceLevel::LEVEL_4, .bike = 14, .police = 0, .traffic_per_km = 9, .seed = 4, .seconds = LONG}, 1, 1.5f},
+        {{.name = "level 5, thrown", .track = 11, .level = RaceLevel::LEVEL_5, .bike = 9, .police = 0, .traffic_per_km = 1.5f, .seed = 5, .seconds = LONG}, 1, 3},
+        {{.name = "scooters, 60 frames", .track = 30, .level = RaceLevel::SCOOTER, .bike = 23, .police = 0, .traffic_per_km = 5, .seed = 6, .seconds = LONG, .frames_per_second = 60}, 1, 4},
+        {{.name = "insanity, thrown", .track = 35, .level = RaceLevel::INSANITY, .bike = 25, .police = 0, .traffic_per_km = 9, .seed = 7, .seconds = LONG}, 1, 2},
         {{.name = "three laps", .track = 38, .level = RaceLevel::LEVEL_2, .mode = GameMode::THREE_LAPS, .bike = 4, .police = 0, .seed = 8, .seconds = LONG}, 1, 5},
-        {{.name = "four players", .track = 14, .level = RaceLevel::LEVEL_3, .bike = 12, .police = 0, .seed = 9, .seconds = LONG}, 4, 4},
-        {{.name = "alone", .track = 13, .level = RaceLevel::LEVEL_1, .bike = 2, .riders = 1, .police = 0, .seed = 10, .seconds = LONG}, 1, 6},
-        {{.name = "brawl", .track = 9, .level = RaceLevel::LEVEL_2, .bike = 5, .police = 0, .seed = 11, .seconds = LONG}, 1, 0, true},
-        {{.name = "brawl of four", .track = 25, .level = RaceLevel::LEVEL_1, .bike = 16, .police = 0, .seed = 12, .seconds = LONG, .frames_per_second = 25}, 4, 0, true},
-        {{.name = "deathmatch", .track = 41, .level = RaceLevel::LEVEL_3, .mode = GameMode::DEATHMATCH, .bike = 8, .police = 0, .seed = 13, .seconds = 200}, 4, 0, true},
-        {{.name = "tag", .track = 40, .level = RaceLevel::LEVEL_4, .mode = GameMode::TAG, .bike = 18, .police = 0, .seed = 14, .seconds = 200}, 4, 0, true},
+        {{.name = "four players", .track = 14, .level = RaceLevel::LEVEL_3, .bike = 12, .police = 0, .traffic_per_km = 2, .seed = 9, .seconds = LONG}, 4, 4},
+        {{.name = "alone", .track = 13, .level = RaceLevel::LEVEL_1, .bike = 2, .riders = 1, .police = 0, .traffic_per_km = 9, .seed = 10, .seconds = LONG}, 1, 6},
+        {{.name = "brawl", .track = 9, .level = RaceLevel::LEVEL_2, .bike = 5, .police = 0, .traffic_per_km = 1.5f, .seed = 11, .seconds = LONG}, 1, 0, true},
+        {{.name = "brawl of four", .track = 25, .level = RaceLevel::LEVEL_1, .bike = 16, .police = 0, .traffic_per_km = 2, .seed = 12, .seconds = LONG, .frames_per_second = 25}, 4, 0, true},
+        {{.name = "deathmatch", .track = 41, .level = RaceLevel::LEVEL_3, .mode = GameMode::DEATHMATCH, .bike = 8, .police = 0, .traffic_per_km = 2, .seed = 13, .seconds = 200}, 4, 0, true},
+        {{.name = "tag", .track = 40, .level = RaceLevel::LEVEL_4, .mode = GameMode::TAG, .bike = 18, .police = 0, .traffic_per_km = 2, .seed = 14, .seconds = 200}, 4, 0, true},
     };
 }
 
@@ -635,6 +673,9 @@ int main(int argc, char** argv) {
     bool is_right = true;
     if (part != "rides") {
         std::vector<RaceSetup> races(standardRaces().begin(), standardRaces().end());
+        for (std::size_t i = 0; i < races.size(); i += 2) {
+            races[i].traffic_per_km = 9;
+        }
         races.push_back({.name = "circuit", .track = 38, .level = RaceLevel::LEVEL_2, .mode = GameMode::THREE_LAPS, .bike = 4, .driver = Driver::WILD, .seed = 9});
         is_right = runAll(races, [&](const RaceSetup& race) { return compareFrames(*game, race); }) && is_right;
     }

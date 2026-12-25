@@ -38,6 +38,8 @@ enum class RideEventKind : std::uint8_t {
     WALL_SPARKS,   // a bike's middle scrapes along a wall or an object
     RIDER_HIT_WALL,  // his body, also while he is on the bike
     RIDER_HIT_OBJECT,
+    HIT_VEHICLE,   // a bike, a car or another `vehicle`
+    RIDER_HIT_VEHICLE,  // their body. In the original it is roadkill from HARD_HIT on, if they are off the bike
     RIDERS_TOUCH,
     KNOCKED_OUT,   // he has no health left: `other` hit him, or rode the bike that landed on him
     CRASH,         // `other` is to blame, if anyone
@@ -59,7 +61,7 @@ enum class RideEventKind : std::uint8_t {
     BLINDED,
     BIKE_KICKED,   // it lands on the bike; `strength` as in BIKES_TOUCH
     WHEEL_JAMMED,  // the weapon is in the front wheel; `strength` is how fast the bike was
-    BLOW_ON_THING,  // `rider`'s own blow is stopped by a wall or an object
+    BLOW_ON_THING,  // `rider`'s own blow is stopped by a wall, an object or a vehicle
     WEAPON_STOLEN,  // out of his hand
     WEAPON_SELECTED,
     PICKED_UP,     // from the road: `pickup`
@@ -67,7 +69,7 @@ enum class RideEventKind : std::uint8_t {
     BUSTED,        // by `other`: he is out of the race
     TAGGED,        // he is it now
 };
-constexpr int RIDE_EVENT_KIND_COUNT = 46;
+constexpr int RIDE_EVENT_KIND_COUNT = 48;
 
 struct RideEvent {
     RideEventKind kind;
@@ -79,6 +81,7 @@ struct RideEvent {
     Surface surface = Surface::NONE;
     float strength = 0;
     int object_kind = -1;  // in WorldMap::object_kinds
+    VehicleId vehicle = {};
     Weapon weapon = Weapon::NONE;
     AttackMove move = AttackMove::NONE;
     bool knocks_out = false;

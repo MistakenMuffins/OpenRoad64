@@ -4,6 +4,7 @@
 
 #include "game/race/racer_info.hpp"
 #include "game/race/rules.hpp"
+#include "game/race/spawn_plan.hpp"
 
 namespace {
 
@@ -63,22 +64,14 @@ void RR_pickupsPlace(Ride& ride) {
 
 void planPickups(Ride& ride) {
     RaceState& race = ride.world.race;
-    race.spawns_pickups = playerCount(ride.world) >= 2 || ride.world.rules.mode == GameMode::COP;
-    if (race.spawns_pickups) {
-        race.next_pickup_dist = RR_randF(ride.world.random, 100) + SPAWN_AHEAD;
+    race.pickup_plan = {};
+    if (playerCount(ride.world) >= 2 || ride.world.rules.mode == GameMode::COP) {
+        race.pickup_plan = {.step = SPAWN_STEP, .next = RR_randF(ride.world.random, 100) + SPAWN_AHEAD};
     }
 }
 
 void spawnPickups(Ride& ride, float leader_dist) {
-    constexpr int MOST_AT_ONCE = 3;
-    RaceState& race = ride.world.race;
-    if (!race.spawns_pickups) {
-        return;
-    }
-    for (int i = 0; i < MOST_AT_ONCE && race.next_pickup_dist < leader_dist; i++) {
-        RR_pickupSpawn(ride, SPAWN_AHEAD + leader_dist);
-        race.next_pickup_dist = i + 1 == MOST_AT_ONCE ? leader_dist + SPAWN_STEP : race.next_pickup_dist + SPAWN_STEP;
-    }
+    RR_eventRepeat(ride.world.race.pickup_plan, leader_dist, [&] { RR_pickupSpawn(ride, SPAWN_AHEAD + leader_dist); });
 }
 
 Vec3f RR_pickupSpot(Ride& ride, float dist) {
