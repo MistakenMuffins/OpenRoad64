@@ -146,10 +146,10 @@ void testSplitScreen() {
     const auto headingOf = [&](int view) { return views[static_cast<std::size_t>(view)].toView(around).sky->heading; };
     RaceLook look;
     stage.show.draw(1, 0, look, views);
-    expect(headingOf(1) == headingOf(0) && headingOf(2) == headingOf(3) && headingOf(2) > headingOf(0) + 10, "each row shares a sky");
-    look.bugs = {};
+    expect(headingOf(1) > headingOf(0) + 10 && headingOf(3) > headingOf(2) + 10, "everybody has their own sky by default");
+    look.bugs.set(OriginalBug::SHARED_SKY_IN_SPLIT_SCREEN, true);
     stage.show.draw(1, 0, look, views);
-    expect(headingOf(1) > headingOf(0) + 10 && headingOf(3) > headingOf(2) + 10, "without the bug everybody has his own");
+    expect(headingOf(1) == headingOf(0) && headingOf(2) == headingOf(3) && headingOf(2) > headingOf(0) + 10, "each row shares a sky");
 }
 
 void testMarks() {

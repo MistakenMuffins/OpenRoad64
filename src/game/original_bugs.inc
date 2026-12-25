@@ -90,8 +90,9 @@ ORIGINAL_BUG(OLD_POSE_AFTER_FINISH, LOOK_ONLY, LOOKS, true)
 // In split screen everybody's wheels turn and riders move once more for each view: with two players
 // three times as fast.
 ORIGINAL_BUG(FAST_WHEELS_IN_SPLIT_SCREEN, LOOK_ONLY, LOOKS, true)
-// In split screen the sky is stretched, and with four views each row shares the sky of one of them.
-ORIGINAL_BUG(SHARED_SKY_IN_SPLIT_SCREEN, LOOK_ONLY, LOOKS, true)
+// In split screen the sky is stretched, and with four views each row shares the sky of one of them. Off by default: it looks
+// broken when somebody else's turn spins your sky.
+ORIGINAL_BUG(SHARED_SKY_IN_SPLIT_SCREEN, LOOK_ONLY, LOOKS, false)
 // The sky moves a little less than the world when the camera looks up or down.
 ORIGINAL_BUG(SLOW_SKY, LOOK_ONLY, LOOKS, true)
 // A rider's shadow always lies the same way, however he is turned.
