@@ -342,8 +342,14 @@ int main() {
         racerCheck("RR_racerRubberBand", rubberBand, changeForRubberBand, 4, 23),
         raceCheck("RR_raceTick", [](Call& call) { RR_raceTick(call.ride()); }, changeRace, 12, 4),
         raceCheck("RR_racePost", [](Call& call) { RR_racePost(call.ride()); }, changeAndSort, 8, 4),
-        // Its random numbers are for the traffic, the police and all that.
-        {.function = "RR_raceStart", .ours = [](Call& call) { RR_raceStart(call.ride()); }, .may_differ = {"the random seed"}},
+        // The original also takes a random number each for the police, the people and, after the pickups, the traffic,
+        // if there are any. In "chase", the only race here where pickups come back, those before are the people's.
+        {.function = "RR_raceStart",
+         .ours = [](Call& call) {
+             RR_randF(call.world().random, 1);
+             RR_raceStart(call.ride());
+         },
+         .may_differ = {"the random seed"}},
         raceCheck("RR_raceIsOver", [](Call& call) { call.result(RR_raceIsOver(call.ride())); }, changeAndSort, 8, 4),
     };
     std::vector<RaceSetup> races(standardRaces().begin(), standardRaces().end());
@@ -353,9 +359,9 @@ int main() {
     races.push_back({.name = "chase", .track = 12, .level = RaceLevel::LEVEL_2, .mode = GameMode::COP, .bike = 27, .driver = Driver::WILD, .seed = 12});
     races.push_back({.name = "alone", .track = 13, .level = RaceLevel::LEVEL_1, .bike = 2, .riders = 1, .police = 0, .driver = Driver::STEADY, .seed = 13});
     for (RaceSetup& race : races) {
-        // RR_raceTick would have to wait until new traffic, police, people and pickups are loaded. And what a computer
-        // rider thinks of after he is put back isn't ours yet, nor are the points for making others crash.
-        race.left_out = {"RR_trafficSpawn", "RR_copSpawn", "RR_propSpawn", "RR_pickupSpawn", "RR_cpuReset", "RR_scoreCrash"};
+        // RR_raceTick would have to wait until new traffic, police and people are loaded. And what a computer
+        // rider thinks of after he is put back isn't ours yet.
+        race.left_out = {"RR_trafficSpawn", "RR_copSpawn", "RR_propSpawn", "RR_cpuReset"};
     }
     int failed = runCallTest("race_calls_test", checks, races);
     checkWithoutBugs(races, failed);

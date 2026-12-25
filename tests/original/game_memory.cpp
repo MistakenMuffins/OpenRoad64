@@ -665,6 +665,7 @@ GameMemory::GameMemory(Console& console, const OriginalGame& game)
       m_damage_x2_all(global("g_damage_x2_all")),
       m_damage_x4_all(global("g_damage_x4_all")),
       m_most_pickups(global("g_pickup_max")),
+      m_pickup_spawns(global("s_pickup_spawns")),
       m_frame_count(global("g_frame_count")),
       m_frame_dt(global("g_frame_dt")),
       m_frame_dt_sq(global("g_frame_dt_sq")),
@@ -1028,7 +1029,12 @@ void GameMemory::exchangeStanding(Exchange& x, RaceCopy& copy) {
 
 // Written only when a variation moved them: one can't be added that way.
 void GameMemory::exchangePickups(Exchange& x, RaceState& race) {
+    // RepeatEvent: when it's due next (a distance here), and how far from one to the next. Without any the step is 0.
+    constexpr u32 NEXT = 0;
+    constexpr u32 STEP = 0x14;
     Cpu& cpu = m_console.cpu;
+    const bool spawns = load<float>(cpu, m_pickup_spawns + STEP) != 0;
+    const float next = load<float>(cpu, m_pickup_spawns + NEXT);
     std::vector<PickupPlace> original;
     std::vector<u32> places;
     for (u32 inst = cpu.read32(m_object_insts); inst != 0; inst = cpu.read32(inst + at::Inst::next.offset)) {
@@ -1040,7 +1046,12 @@ void GameMemory::exchangePickups(Exchange& x, RaceState& race) {
     if (x.way() == Exchange::Way::READ) {
         race.pickups = original;
         race.most_pickups = static_cast<int>(cpu.read32(m_most_pickups));
+        race.spawns_pickups = spawns;
+        race.next_pickup_dist = spawns ? next : 0;
         return;
+    }
+    if (x.way() == Exchange::Way::COMPARE && race.spawns_pickups && !isSame(race.next_pickup_dist, next)) {
+        x.report("where the next pickup is due", -1, text(next), text(race.next_pickup_dist));
     }
     if (original.size() != race.pickups.size()) {
         if (x.way() == Exchange::Way::COMPARE) {
