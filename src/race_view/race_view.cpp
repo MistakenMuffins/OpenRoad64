@@ -387,11 +387,16 @@ Sprite RaceShow::spriteAt(SpriteNumber number, const Vec3f& place, float scale) 
     return sprite;
 }
 
-void RaceShow::addSprites(RaceView& view, std::span<const Particle> from_weapons) const {
+void RaceShow::addSprites(RaceView& view, std::span<const Particle> from_weapons, const OriginalBugs& bugs) const {
     constexpr float SHRINK = 0.98f;
     std::vector<Sprite>& sprites = view.m_scene.sprites;
     for (const std::span<const Particle> particles : {std::span(m_particles.all()), from_weapons}) {
         for (const Particle& particle : particles) {
+            // ORIGINAL BUG: they are made only near a player, but shown to all, and distance doesn't make them smaller.
+            constexpr float SHOWN_TO = 60;  // metres: beyond where they are made, as they fly on
+            if (!bugs.has(OriginalBug::FAR_DUST_IS_HUGE) && RR_vec3DistanceSq(view.m_shown.eye, particle.place) > SHOWN_TO * SHOWN_TO) {
+                continue;
+            }
             sprites.push_back(spriteOf(particle, m_assets, m_uploaded));
         }
     }
@@ -477,6 +482,6 @@ void RaceShow::draw(float part_of_step, float seconds, const RaceLook& look, std
             addRider(view, riders[i], m_states[i], m_figures[riders[i].id.index], look);
         }
         addMarks(view, part_of_step, look);
-        addSprites(view, from_weapons);
+        addSprites(view, from_weapons, look.bugs);
     }
 }

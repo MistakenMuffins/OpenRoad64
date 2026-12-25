@@ -141,7 +141,7 @@ private:
     void pose(Figure& figure, const RiderSight& state, float seconds, const RaceLook& look, int view_count);
     void addRider(RaceView& view, const ShownRider& rider, const RiderSight& state, const Figure& figure, const RaceLook& look);
     void addMarks(RaceView& view, float part_of_step, const RaceLook& look) const;
-    void addSprites(RaceView& view, std::span<const Particle> from_weapons) const;
+    void addSprites(RaceView& view, std::span<const Particle> from_weapons, const OriginalBugs& bugs) const;
     // A picture that is SCREEN pixels large.
     Sprite spriteAt(SpriteNumber number, const Vec3f& place, float scale) const;
     void noteWorld(const World& world);
