@@ -527,7 +527,7 @@ void testOnlinePage(Launcher& launcher, SDL_Window* window, SDL_Renderer* render
     check(rowWith(page, "Bob") >= 0 && game.lobby().players.size() == 2, "No keeps him");
     clickBob();
     click("race.lobby.remove.yes", 0.1f);
-    check(wait([&] { return other.online() == nullptr; }) && other.isOpen() && page.online()->lobby().players.size() == 1, "the host removes the other");
+    check(wait([&] { return other.online() == nullptr && page.online()->lobby().players.size() == 1; }) && other.isOpen(), "the host removes the other");
     change(other, "race.join", 1);
     check(wait([&] { return other.online() == nullptr; }), "who can't come back");
     pressKey(launcher, SDLK_ESCAPE);
