@@ -480,7 +480,7 @@
     "bugs.slow_sky": "The sky lags behind",
     "bugs.slow_sky.help": "When the camera looks up or down, the sky moves a little less than the world.",
     "bugs.rider_shadow_not_turned": "Shadows don't turn",
-    "bugs.rider_shadow_not_turned.help": "A fallen rider's shadow always points the same way, however he lies.",
+    "bugs.rider_shadow_not_turned.help": "A fallen rider's shadow always points the same way, however they lie.",
     "bugs.sparks_to_one_side": "Sparks fly to one side",
     "bugs.sparks_to_one_side.help": "Sparks, dust and dirt all fly off to the same side instead of spreading out.",
     "bugs.far_dust_is_huge": "Huge dust far away",
