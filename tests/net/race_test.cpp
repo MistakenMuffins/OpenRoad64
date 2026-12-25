@@ -59,6 +59,28 @@ void testEvents() {
     }
 }
 
+// Whoever isn't heard of any more is ridden by the computer, the same way on all PCs, until they are back.
+void testSilentPlayer() {
+    std::printf("A player falls silent, 100 ms each way, 10%% lost\n");
+    Session session(raceSettings(10), WORSE_NETWORK);
+    session.joinAll({"Ann", "Bob", "Cy"});
+    session.race(15);
+    const RiderId bob = session.client(1).localRiders()[0];
+    const auto rider = [&] { return *session.host().world().riders.find(bob); };
+    session.clients()[1]->is_stalled = true;
+    session.race(7);
+    const Rider before = rider();
+    session.race(6);
+    const Rider after = rider();
+    check(before.control == RiderControl::COMPUTER && after.cpu.is_ready, "the computer rides for them");
+    const float metres = RR_vec3Distance(before.machine.body.pos, after.machine.body.pos);
+    check(metres > 60, std::format("and gets on: {:.0f} m in 6 s", metres));
+    session.clients()[1]->is_stalled = false;
+    session.race(8);
+    check(rider().control == RiderControl::PLAYER && !rider().cpu.is_ready, "then they ride again themselves");
+    session.checkAgreement();
+}
+
 void testFinish() {
     std::printf("To the finish, 100 ms\n");
     auto plan = std::make_shared<ScriptPlan>();
@@ -242,6 +264,7 @@ int main(int count, char** arguments) {
     testRace("Race, 50 ms each way +-10 ms, 5% lost", FAR_NETWORK, 0.03f);
     testRace("Race, 100 ms each way +-30 ms, 10% lost, 5% twice, 5% out of order", WORSE_NETWORK, 0.06f);
     testEvents();
+    testSilentPlayer();
     testFinish();
     testContact(25);
     testContact(50);
