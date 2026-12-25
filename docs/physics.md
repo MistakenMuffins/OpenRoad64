@@ -19,8 +19,14 @@ ideas. What a player could notice as a bug has a switch instead (see below).
 | `physics/bike.c`: hitting the ground, crashes; `RR_racerCrashCount` | `physics/bike_contacts` |
 | `physics/bike.c`: turning, the wheels' spin, states, `RR_bikeUpdate` | `physics/bike_step` |
 | `physics/bike.c`: controls, `RR_bikeAutoShift` | `physics/bike_controls` |
-| `physics/collide.c` without vehicles, props and pickups | `physics/collide` |
-| `physics/collide_game.c` without those and without blows | `physics/collisions` |
+| `physics/collide.c` without vehicles and props | `physics/collide` |
+| `physics/collide_game.c` without those: who meets whom, and what a blow or a ram does | `physics/collisions`, `physics/hits` |
+| `physics/attack.c`: the moves of an attack | `physics/attack` |
+| `physics/rider.c`: carrying, choosing, losing and taking weapons, what a pickup does | `physics/weapons` |
+| `ai/fight.c`: grudges (`RR_grudge...`), without what computer riders make of them | `race/grudges` |
+| Points for blows and knock-outs, by mode | `race/score` |
+| `world/spawn.c`, `race/race_setup.c`: what lies on the road | `race/pickups` |
+| `world/particle.c`, the sparks and spray of weapons | `src/race_view/particles` |
 | `ai/draft.c` without the rubber band | `physics/draft` |
 | `physics/rider.c` without the weapons and what he picks up | `physics/rider_step` |
 | `core/bezier2.c` | `race/bezier2` |
@@ -28,15 +34,15 @@ ideas. What a player could notice as a bug has a switch instead (see below).
 | `ai/track_roads.c`; from `ai/route.c` the way through the junctions, the turns and the signs | `race/roads`, `race/track_turns` |
 | `ai/route.c`: `RR_racerInfo...`, the way back; `ai/cpu.c`: `RR_racerFollowPath`, `RR_racerTrackUpdate` | `race/racer_info` |
 | `ai/route.c`: `RR_racerPutBack...`; the end of `physics/bike.c`; `RR_racerRubberBand` for players | `race/put_back` |
-| `race/race_frame.c`: `RR_raceUpdate` without traffic, people and pickups | `race/race_step` |
-| `race/race_setup.c`, `race/race_over.c` without traffic, police, people and pickups | `race/race` |
+| `race/race_frame.c`: `RR_raceUpdate` without traffic and people | `race/race_step` |
+| `race/race_setup.c`, `race/race_over.c` without traffic, police and people | `race/race` |
 | `g_race`, `RacerInfo`, `PathPos`, `g_race_order` | `World::race`, `Rider::info`, `Rider::path` in `race/standing.hpp` |
 | `Bike`, `BikeWheel`, `Body`, `Rider` | `Bike`, `BikeWheel`, `Body`, `RiderBody` in `physics/` |
 | `g_bike_param_table` and the tables by speed class | `RideTuning`, `BikeTuning` in `physics/tuning.hpp`, filled from the ROM by `assets/ride_tuning` |
 | `g_frame_dt`, `g_frame_dt_sq`, `g_frame_rate` | `StepLength` |
 | `g_speed_class`, `g_race_setup.mode` | `World::rules` |
 
-Not here yet: attacks, traffic and props.
+Not here yet: traffic, props, the police and what computer riders do.
 
 ## The rules
 
@@ -68,6 +74,19 @@ translated, `roadInput` rides along the road for them. It is ours, not the origi
 
 Riders may be added to `World::riders` or removed between any two steps: `beginRaceStep` puts the new ones
 on the grid, or beside the last one if the race is on. Nobody has to be told.
+
+## A blow
+
+`RiderAttack` in `rider_body.hpp` is all that a rider does with his fists, feet and weapons. A button starts a move
+(`attack.hpp`); the pose moves the fist or the weapon, which is a body of its own (`attack.body`); while the move can hit,
+`collisions` tests that body against the other riders and bikes, and `hits` does what follows.
+
+- Two who hit each other in the same step both do, even if the first blow knocks the other one out: the original tests one
+  blow after the other and the first doesn't end the second. `fight_test` holds that. The one exception is the original's
+  too: an empty hand that punches a weapon takes it, and that uses up both blows.
+- The `BLOW` event comes before what it leads to (`STUNNED`, `KNOCKED_OUT`, `TAGGED` ...).
+- Everything a player sees and hears of it is an event: `ATTACK_SWING` when he strikes, `BLOW`, `BIKE_KICKED` and
+  `WHEEL_JAMMED` where the original plays its sounds, with who, whom, the weapon, how hard and where.
 
 ## The original's bugs
 
@@ -126,8 +145,8 @@ is reported with its race, its time, the member and both numbers:
   the build checks it against the decomp's headers) and one in `game_memory.cpp`.
 - `race.hpp` runs a race by hand: `save()` and `load()` go back to a moment as often as you like, and
   `drive` holds the controller. `races_test.cpp` shows it, and prints how often each state of a bike occurs.
-- `whole_ride_test` compares whole races instead of calls: every frame's step, and ten races that ours rides
-  by itself from the grid to the finish. What a computer rider decides is taken from the original.
+- `whole_ride_test` compares whole races instead of calls: every frame's step, and fourteen races that ours
+  rides by itself from the grid to the finish, brawls among them. What a computer rider decides is taken from the original.
 - `maths_test all` compares the sine and cosine of every float there is; without `all` a sample.
 
 ## What differs on purpose

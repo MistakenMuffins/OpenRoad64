@@ -127,4 +127,4 @@ reports carry the program's number.
 ## Tests
 
 `tests/net` puts a host and clients into one program, with made-up delay, jitter and lost packets, and
-compares their Worlds bit by bit. `net_speed <ROM>` prints corrections, bytes and time for each delay.
+compares their Worlds bit by bit. `fight_test` does it with players who strike each other all the time. `net_speed <ROM>` prints corrections, bytes and time for each delay.
