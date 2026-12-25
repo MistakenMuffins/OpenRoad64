@@ -9,7 +9,7 @@
 // Riders may come and go between any two steps: just add them to World::riders or remove them. Whoever is new is
 // put on the grid, or later beside the last one in the race.
 //
-// Not here yet: computer riders, the police, traffic, people and pickups. RR_raceStart and RR_raceTick say where they
+// Not here yet: computer riders, the police, traffic and people. RR_raceStart and RR_raceTick say where they
 // join in.
 #pragma once
 

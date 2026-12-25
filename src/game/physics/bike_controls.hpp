@@ -3,7 +3,7 @@
 //     RideControls controls = RR_racerPlayerControls(rider, input);  // a computer rider makes his own
 //     filterControls(ride, rider, controls);
 //     if (rider.body.daze_timer != 0) {
-//         RR_racerControlsRelease(controls);
+//         RR_racerControlsRelease(rider, controls);
 //     }
 //     RR_bikeApplyControls(ride, rider, controls);
 #pragma once
@@ -36,7 +36,7 @@ void RR_racerControlsRollOut(RideControls& controls);
 void RR_racerControlsWaitForLeader(Rider& rider, RideControls& controls, bool has_leader_passed);
 
 // Not a filter: everything is let go but the throttle, while a rider is dazed.
-void RR_racerControlsRelease(RideControls& controls);
+void RR_racerControlsRelease(Rider& rider, RideControls& controls);
 
 // --- The bike ---
 

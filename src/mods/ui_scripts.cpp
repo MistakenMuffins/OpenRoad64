@@ -141,9 +141,7 @@ public:
     void sendRideEvents(std::span<const RideEvent> events) override {
         for (const RideEvent& event : events) {
             sendToAll(RaceEvent::RIDE, [this, &event] {
-                sol::state_view lua = m_state->sandbox.lua();
-                lua.create_table_with("kind", enumToText(event.kind), "rider", riderForLua(*m_state, event.rider), "other",
-                                      riderForLua(*m_state, event.other), "strength", event.strength).push();
+                rideEventForLua(*m_state, event).push();
                 return 1;
             });
         }

@@ -39,6 +39,13 @@ ORIGINAL_BUG(PUT_BACK_BEFORE_OTHERS, IN_RACE, RACE, true)
 // Alone against the computer's riders: those ahead of the player always wait for him or run away from him, also
 // while he rides at the usual speed.
 ORIGINAL_BUG(RUBBER_BAND_ALWAYS, IN_RACE, RACE, true)
+// Who jams the front wheel of another bike isn't noted: if its rider crashes by that, somebody else gets the point,
+// or nobody.
+ORIGINAL_BUG(WHEEL_JAMS_BLAME_NOBODY, IN_RACE, RACE, true)
+// Whoever is thrown at another rider and knocks him out gets the point for it, not the one who threw him.
+ORIGINAL_BUG(CHAIN_POINT_TO_LAST, IN_RACE, RACE, true)
+// Where everybody hits harder, as in tag, blows take more health, but don't push harder than usual.
+ORIGINAL_BUG(STRONG_RACES_PUSH_AS_USUAL, IN_RACE, RACE, true)
 // In deathmatch and tag the race only ends if somebody has exactly the winning score. Who gets two points at once
 // can jump over it, and then it never ends.
 ORIGINAL_BUG(EXACT_SCORE_ENDS_RACE, IN_RACE, RACE, true)
@@ -95,6 +102,10 @@ ORIGINAL_BUG(FAST_WHEELS_IN_SPLIT_SCREEN, LOOK_ONLY, LOOKS, true)
 ORIGINAL_BUG(SHARED_SKY_IN_SPLIT_SCREEN, LOOK_ONLY, LOOKS, false)
 // The sky moves a little less than the world when the camera looks up or down.
 ORIGINAL_BUG(SLOW_SKY, LOOK_ONLY, LOOKS, true)
+// Sparks, dust and clods of earth that fly off all swerve to the same side instead of spreading out.
+ORIGINAL_BUG(SPARKS_TO_ONE_SIDE, LOOK_ONLY, LOOKS, true)
+// Dust and sparks near one player are drawn just as large in the views of players far away, like clouds on the horizon.
+ORIGINAL_BUG(FAR_DUST_IS_HUGE, LOOK_ONLY, LOOKS, true)
 // A rider's shadow always lies the same way, however he is turned.
 ORIGINAL_BUG(RIDER_SHADOW_NOT_TURNED, LOOK_ONLY, LOOKS, true)
 // Where the camera is close to the bike because of a hill and has no room to go back, it jerks up.

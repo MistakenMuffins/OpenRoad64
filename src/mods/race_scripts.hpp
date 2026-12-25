@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "game/physics/ride.hpp"
 #include "game/world.hpp"
 #include "mods/mod.hpp"
 
@@ -21,6 +22,9 @@ public:
     virtual void onRaceStart(World& world) = 0;
     virtual void onStep(World& world) = 0;
     virtual void onHit(World& world, RiderId attacker, RiderId victim) = 0;
+    // A blow that lands: BLOW on a rider, BIKE_KICKED or WHEEL_JAMMED.
+    virtual void onBlow(World& world, const RideEvent& blow) = 0;
+    virtual void onPickup(World& world, const RideEvent& pickup) = 0;
     virtual void onFinish(World& world, RiderId rider) = 0;
 };
 

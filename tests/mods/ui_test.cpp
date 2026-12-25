@@ -19,8 +19,8 @@ public:
     float fontSize(DrawFont font) const override { return font == DrawFont::SHARP ? 0 : 11.0f; }
     bool hasPictures() const override { return has_pictures; }
     std::optional<Size> pictureSize(const TextId& picture) const override {
-        const bool is_there = picture.text() == "base:sprite_test" || picture.text().starts_with("base:sprite_hud") || picture.text().starts_with("base:sprite_weapon") ||
-                              picture.text().starts_with("base:sprite_countdown");
+        constexpr const char* THERE[] = {"base:sprite_test", "base:sprite_hud", "base:sprite_weapon", "base:sprite_pickup", "base:sprite_countdown"};
+        const bool is_there = std::ranges::any_of(THERE, [&](const char* start) { return picture.text().starts_with(start); });
         return is_there ? std::optional(Size{40, 20}) : std::nullopt;
     }
     bool has_pictures = true;
@@ -456,6 +456,64 @@ void testBaseMessages() {
     expectText(logged(), "", "no error");
 }
 
+void testBaseFights() {
+    std::puts("Its weapons and blows:");
+    BaseHud hud;
+    const auto has = [&](const char* wanted) {
+        const std::vector<std::string> pictures = hud.pictures();
+        return std::ranges::find(pictures, wanted) != pictures.end();
+    };
+    hud.axle().body.attack.selected = Weapon::CHAIN;
+    hud.axle().machine.weapon_count[Weapon::CHAIN] = 1;
+    expect(has("base:sprite_weapon_chain") && !has("base:sprite_weapon_hands") && !hud.shows("1"), "the weapon in his hand");
+    hud.axle().machine.weapon_count[Weapon::CHAIN] = 3;
+    expect(hud.shows("3"), "how many he has, from two on");
+    hud.axle().body.attack.power_up = PowerUp::QUAD_DAMAGE;
+    hud.axle().body.attack.power_up_time = 8;
+    expect(has("base:sprite_pickup_quad_damage"), "what makes his blows harder");
+    hud.axle().body.attack.power_up_time = 4;
+    float& clock = hud.race.world.race.clock;
+    int shown = 0;
+    for (int i = 0; i < 12; i++) {
+        clock += 1 / 12.0f;
+        shown += has("base:sprite_pickup_quad_damage") ? 1 : 0;
+    }
+    expect(shown == 6, "it blinks for the last 5 seconds");
+    hud.style = HudStyle::PLAIN;
+    expect(hud.shows("race.hud.weapon_count") && hud.shows("race.hud.power_up") && hud.shows("race.hud.rider"), "the plain style has them in words");
+    hud.style = HudStyle::N64;
+
+    const auto blow = [&](RideEventKind kind, Weapon weapon, bool by_axle) {
+        const RiderId axle = hud.race.axle, crank = hud.race.crank;
+        const RideEvent event = {.kind = kind, .rider = by_axle ? crank : axle, .other = by_axle ? axle : crank, .strength = 300, .weapon = weapon};
+        hud.ui->sendRideEvents({&event, 1});
+    };
+    blow(RideEventKind::BLOW, Weapon::BANANA, true);
+    expect(hud.shows("race.message.hit") && !hud.shows("race.message.hit_by.banana"), "a blow of his");
+    blow(RideEventKind::BLOW, Weapon::BANANA, false);
+    expect(hud.shows("race.message.hit_by.banana") && hud.shows("race.message.hit"), "and one that he gets");
+    blow(RideEventKind::WHEEL_JAMMED, Weapon::BATON, true);
+    blow(RideEventKind::STUNNED, Weapon::CATTLE_PROD, false);
+    expect(hud.shows("race.message.jammed") && hud.shows("race.message.stunned_by"), "a jammed wheel and a stun");
+    blow(RideEventKind::BLINDED, Weapon::MACE_SPRAY, false);
+    expect(hud.shows("race.message.blinded_by"), "mace");
+    blow(RideEventKind::WEAPON_STOLEN, Weapon::CHAIN, true);
+    expect(hud.shows("race.message.stole_weapon"), "he has taken a weapon");
+    blow(RideEventKind::WEAPON_STOLEN, Weapon::CHAIN, false);
+    expect(hud.shows("race.message.weapon_stolen_by"), "and lost one");
+
+    hud.axle().info.is_it = true;
+    hud.race.world.rules.mode = GameMode::TAG;
+    for (const HudStyle style : {HudStyle::N64, HudStyle::PLAIN}) {
+        hud.style = style;
+        for (const int players : {1, 2, 4}) {
+            hud.usePart(players, players - 1, 320);
+            expect(hud.shows("race.hud.you_are_it"), "in Tag he sees that he is it");
+        }
+    }
+    expectText(logged(), "", "no error");
+}
+
 void testBaseStates() {
     std::puts("Its warnings:");
     BaseHud hud;
@@ -511,6 +569,7 @@ int main() {
     testGuide();
     testBaseHud();
     testBaseMessages();
+    testBaseFights();
     testBaseStates();
     measure();
     return finishTest("ui_test");

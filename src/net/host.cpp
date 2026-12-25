@@ -734,6 +734,10 @@ void Host::runScripts(std::size_t first_event) {
             m_scripts->onFinish(m_world, event.rider);
         } else if (event.kind == RideEventKind::CRASH && !(event.other == event.rider) && m_world.riders.find(event.other) != nullptr) {
             m_scripts->onHit(m_world, event.other, event.rider);
+        } else if (event.kind == RideEventKind::BLOW || event.kind == RideEventKind::BIKE_KICKED || event.kind == RideEventKind::WHEEL_JAMMED) {
+            m_scripts->onBlow(m_world, event);
+        } else if (event.kind == RideEventKind::PICKED_UP) {
+            m_scripts->onPickup(m_world, event);
         }
     }
     m_scripts->onStep(m_world);

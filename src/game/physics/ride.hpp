@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 #include "game/physics/ground.hpp"
@@ -38,7 +39,7 @@ enum class RideEventKind : std::uint8_t {
     RIDER_HIT_WALL,  // his body, also while he is on the bike
     RIDER_HIT_OBJECT,
     RIDERS_TOUCH,
-    KNOCKED_OUT,   // he has no health left because a bike landed on him: `other` rode it
+    KNOCKED_OUT,   // he has no health left: `other` hit him, or rode the bike that landed on him
     CRASH,         // `other` is to blame, if anyone
     SLIDE_START,
     SLIDE_SAVED,
@@ -51,8 +52,22 @@ enum class RideEventKind : std::uint8_t {
     FINISH,
     DRAMATIC_FINISH,  // among the first three while his bike tumbles; FINISH comes before it
     WRECKED,       // his bike is beyond repair: he is out of the race
+    // The fights. `weapon` and `move` are what it was done with. `other` did it.
+    ATTACK_SWING,  // `rider` lets go: his arm comes down
+    BLOW,          // it lands on a rider; `strength` is the health it takes, `knocks_out` whether that was all of it
+    STUNNED,       // for `strength` seconds; the BLOW comes before it
+    BLINDED,
+    BIKE_KICKED,   // it lands on the bike; `strength` as in BIKES_TOUCH
+    WHEEL_JAMMED,  // the weapon is in the front wheel; `strength` is how fast the bike was
+    BLOW_ON_THING,  // `rider`'s own blow is stopped by a wall or an object
+    WEAPON_STOLEN,  // out of his hand
+    WEAPON_SELECTED,
+    PICKED_UP,     // from the road: `pickup`
+    COP_SHOUT,     // `rider` is one of the police
+    BUSTED,        // by `other`: he is out of the race
+    TAGGED,        // he is it now
 };
-constexpr int RIDE_EVENT_KIND_COUNT = 33;
+constexpr int RIDE_EVENT_KIND_COUNT = 46;
 
 struct RideEvent {
     RideEventKind kind;
@@ -64,6 +79,10 @@ struct RideEvent {
     Surface surface = Surface::NONE;
     float strength = 0;
     int object_kind = -1;  // in WorldMap::object_kinds
+    Weapon weapon = Weapon::NONE;
+    AttackMove move = AttackMove::NONE;
+    bool knocks_out = false;
+    std::optional<PickupKind> pickup = {};
 };
 
 struct Ride {

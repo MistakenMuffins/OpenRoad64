@@ -1,5 +1,6 @@
 #include <format>
 #include <initializer_list>
+#include <type_traits>
 #include <utility>
 
 #include "debug/log.hpp"
@@ -72,6 +73,8 @@ public:
     }
     void onStep(World& world) override { send(world, RaceEvent::STEP, {}); }
     void onHit(World& world, RiderId attacker, RiderId victim) override { send(world, RaceEvent::HIT, {attacker, victim}); }
+    void onBlow(World& world, const RideEvent& blow) override { sendRideEvent(world, RaceEvent::BLOW, blow); }
+    void onPickup(World& world, const RideEvent& pickup) override { sendRideEvent(world, RaceEvent::PICKUP, pickup); }
     void onFinish(World& world, RiderId rider) override { send(world, RaceEvent::FINISH, {rider}); }
 
 #if OR64_DEV_TOOLS
@@ -126,6 +129,26 @@ private:
     }
 
     void send(World& world, RaceEvent event, std::initializer_list<RiderId> riders) {
+        send(world, event, [&](lua_State* lua) {
+            for (const RiderId rider : riders) {
+                riderForLua(*m_state, rider).push(lua);
+            }
+            return static_cast<int>(riders.size());
+        });
+    }
+
+    // Each mod gets a table of its own, so that none sees what another did to it.
+    void sendRideEvent(World& world, RaceEvent event, const RideEvent& what) {
+        send(world, event, [&](lua_State* lua) {
+            rideEventForLua(*m_state, what).push(lua);
+            return 1;
+        });
+    }
+
+    // `pushArguments` puts them on Lua's stack and returns how many there are.
+    template <typename Push>
+        requires std::is_invocable_r_v<int, Push, lua_State*>
+    void send(World& world, RaceEvent event, const Push& pushArguments) {
         if (m_state == nullptr) {
             return;
         }
@@ -136,10 +159,8 @@ private:
             }
             enter(world, *handler.mod, Moment::RACE);
             handler.function.push(lua);
-            for (const RiderId rider : riders) {
-                riderForLua(*m_state, rider).push(lua);
-            }
-            if (const auto error = m_state->sandbox.call(*handler.mod->memory, static_cast<int>(riders.size()), 0, EVENT_LIMIT)) {
+            const int count = pushArguments(lua);
+            if (const auto error = m_state->sandbox.call(*handler.mod->memory, count, 0, EVENT_LIMIT)) {
                 report(*handler.mod, *error);
             }
         }

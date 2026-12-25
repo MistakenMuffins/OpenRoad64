@@ -99,6 +99,8 @@ void testScriptErrors() {
         void onRaceStart(World&) override {}
         void onStep(World&) override {}
         void onHit(World&, RiderId, RiderId) override {}
+        void onBlow(World&, const RideEvent&) override {}
+        void onPickup(World&, const RideEvent&) override {}
         void onFinish(World&, RiderId) override {}
     };
     Session session(raceSettings(), GOOD_NETWORK);

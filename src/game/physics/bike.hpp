@@ -175,6 +175,7 @@ struct Bike {
     float max_health = 0;
     float speed_factor = 1;
     float odometer = 0;
+    EnumArray<std::uint8_t, Weapon, WEAPON_COUNT> weapon_count;  // how many of each he carries
 
     // --- Only for looks ---
     float speedometer = 0;

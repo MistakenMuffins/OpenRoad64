@@ -8,6 +8,8 @@ if(MSVC)
 endif()
 
 add_port_test(race_test net_test_tools)
+add_port_test(fight_test net_test_tools)
+target_compile_definitions(fight_test PRIVATE TEST_ROM="${OR64_TEST_ROM}")
 add_port_test(join_test net_test_tools)
 add_port_test(lobby_test net_test_tools)
 add_port_test(hostile_test net_test_tools)

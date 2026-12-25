@@ -46,6 +46,8 @@ public:
             m_plan->on_hit(world, attacker, victim);
         }
     }
+    void onBlow(World&, const RideEvent&) override { m_plan->blows++; }
+    void onPickup(World&, const RideEvent&) override { m_plan->pickups++; }
     void onFinish(World&, RiderId) override { m_plan->finishes++; }
 
 private:

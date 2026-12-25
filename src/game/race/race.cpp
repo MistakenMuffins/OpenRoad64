@@ -5,6 +5,8 @@
 #include "game/core/angles.hpp"
 #include "game/core/numbers.hpp"
 #include "game/physics/rider_step.hpp"
+#include "game/physics/weapons.hpp"
+#include "game/race/pickups.hpp"
 #include "game/race/racer_info.hpp"
 #include "game/race/rules.hpp"
 
@@ -36,7 +38,11 @@ void setUpRider(Ride& ride, Rider& rider, RiderId id) {
     const float strength = !isPlayer(rider) ? 1.5f : playerCount(world) >= 2 ? 2.0f : 1.0f;
     bike.max_health *= strength;
     bike.health *= strength;
-    // His weapon comes with the attacks, a computer rider's plans (RR_cpuInit) with those.
+    if (rider.gang == Gang::UNKNOWN) {
+        rider.gang = rider.info.is_cop ? Gang::COPS : kind->tuning.gang;
+    }
+    // Later: a computer rider's own gang and first_weapon, by who it is, and their plans (RR_cpuInit).
+    giveFirstWeapon(ride, rider);
     RR_riderReset(rider.body);
 }
 
@@ -102,7 +108,7 @@ GridPlace gridPlaceAt(const TrackPath& path, const Vec2f& offset) {
 
 GridPlace gridPlace(const TrackPath& path, int slot) { return gridPlaceAt(path, gridOffset(path, slot)); }
 
-// Left out: the computer picks its riders here, and in the mode TAG somebody becomes "it" by chance.
+// Left out: the computer picks its riders here.
 void RR_raceGridSetup(Ride& ride) {
     constexpr int FROM_BACK = 5;  // so many begin at the back, the others in front of them
     World& world = ride.world;
@@ -114,6 +120,13 @@ void RR_raceGridSetup(Ride& ride) {
         rider.controls_filter = ControlsFilter::AT_START;
         world.race.order.push_back({id, gridDist(rider.order)});
     }
+    world.race.everybodys_power = world.rules.everybodys_power;
+    if (world.rules.mode == GameMode::TAG && !world.race.order.empty()) {
+        const int number = RR_randI(world.random, static_cast<int>(world.race.order.size()));
+        world.riders.find(world.race.order[static_cast<std::size_t>(number)].rider)->info.is_it = true;
+        world.race.everybodys_power = PowerUp::QUAD_DAMAGE;
+    }
+    RR_pickupsPlace(ride);
     Vec2f offset;
     int front_slot = 0;
     // The player who is the police in the mode COP isn't one of the racers, but he has a place too.
@@ -255,14 +268,15 @@ void endRaceStep(Ride& ride) {
     ride.world.phase_steps++;
 }
 
-// Here the original also plans the traffic, the police, the people and the pickups for the whole race; each takes a
-// number from World::random.
+// Here the original also plans the traffic, the police and the people for the whole race; each takes a number from
+// World::random, the police and the people before the pickups, the traffic after them.
 void RR_raceStart(Ride& ride) {
     ride.world.race.time = 0;
     for (auto [id, rider] : ride.world.riders) {
         rider.controls_filter = ControlsFilter::NONE;
         rider.machine.engine_off = false;
     }
+    planPickups(ride);
 }
 
 void RR_raceFinish(Ride& ride) {
@@ -293,7 +307,10 @@ public:
             place.dist = RR_racerInfoDist(m_ride, at(place));
         }
         sortByDist();
-        // Here the original sends new traffic, police, people and pickups on the road, by how far the first are.
+        if (!m_race.order.empty()) {
+            spawnPickups(m_ride, m_race.order[static_cast<std::size_t>(m_race.leader)].dist);
+        }
+        // Here the original sends new people, traffic and police on the road, by how far the first are.
         updateArrows();
         updatePlaces();
         updateFront();

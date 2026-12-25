@@ -9,6 +9,7 @@
 //     show.step(world);                                     // after each step of the race
 //     for (RaceView& view : views) { view.step(show, seconds, ground, look.bugs, step_seconds); }
 //
+//     show.tell(events, views, look.bugs);                  // what happened, once it is certain: sparks and the like
 //     show.draw(part_of_step, seconds_since_last, look, views);     // for each picture
 //     for (RaceView& view : views) { frame.views.push_back(view.toView(world_scene)); }
 //
@@ -23,6 +24,7 @@
 #include "animation/rider_animation.hpp"
 #include "assets/assets.hpp"
 #include "game/core/random.hpp"
+#include "particles.hpp"
 #include "race_camera.hpp"
 #include "render/asset_upload.hpp"
 #include "render/scene.hpp"
@@ -107,6 +109,8 @@ public:
     void step(const World& world, std::span<const RiderCorrection> corrections = {});
     // Instead of the last step(), which was done again. `part_of_step`: of the last picture; the next ones go on from there.
     void redo(const World& world, float part_of_step, std::span<const RiderCorrection> corrections = {});
+    // Sparks, dust and smoke for what has happened near a view.
+    void tell(std::span<const RideEvent> events, std::span<const RaceView> views, const OriginalBugs& bugs);
     void stepMarks() { m_marks.step(riders); }  // after `riders` was brought up to date some other way
 
     // Poses everybody and fills the views' scenes. `part_of_step`: 0 is the last step, 1 is this one.
@@ -115,6 +119,7 @@ public:
 
     std::vector<ShownRider> riders;
     const SkidMarks& marks() const { return m_marks; }
+    const Particles& particles() const { return m_particles; }
 
 private:
     static constexpr int LEVELS = 3;
@@ -136,12 +141,22 @@ private:
     void pose(Figure& figure, const RiderSight& state, float seconds, const RaceLook& look, int view_count);
     void addRider(RaceView& view, const ShownRider& rider, const RiderSight& state, const Figure& figure, const RaceLook& look);
     void addMarks(RaceView& view, float part_of_step, const RaceLook& look) const;
+    void addSprites(RaceView& view, std::span<const Particle> from_weapons, const OriginalBugs& bugs) const;
+    // A picture that is SCREEN pixels large.
+    Sprite spriteAt(SpriteNumber number, const Vec3f& place, float scale) const;
+    void noteWorld(const World& world);
     static void setSky(RaceView& view, std::span<const RaceView> views, const OriginalBugs& bugs);
 
     const Assets& m_assets;
     const UploadedAssets& m_uploaded;
     AnimationSet m_animations;
     SkidMarks m_marks;
+    Particles m_particles;
+    std::vector<PickupPlace> m_pickups;
+    SurfaceTunings m_surfaces;
+    float m_step_seconds = 0;
+    std::vector<RiderId> m_players;
+    double m_seconds = 0;  // of all pictures, while the race goes on
     std::vector<ShownRider> m_riders_before;    // the last step
     std::map<std::uint32_t, Figure> m_figures;  // by RiderId::index
     std::vector<RiderSight> m_states;           // of `riders`, for this picture

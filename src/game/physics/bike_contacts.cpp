@@ -8,6 +8,7 @@
 #include "game/physics/bike_parts.hpp"
 #include "game/physics/bike_step.hpp"
 #include "game/physics/wheel_forces.hpp"
+#include "game/race/score.hpp"
 
 namespace {
 
@@ -554,10 +555,15 @@ void RR_racerCrashCount(Ride& ride, Bike& bike) {
     const RiderId last_hitter = bike.blame.last_hitter;
     const RiderId starter = bike.blame.racer;
     const bool are_two = last_hitter && starter && starter != last_hitter;
-    // Later, with the attacks: the points and the statistics (RR_scoreCrash, RacerEvents).
+    const RiderId hitter = are_two && starter != self ? starter : last_hitter;
+    Rider* const scorer = ride.world.riders.find(hitter);
+    Rider* const victim = ride.world.riders.find(self);
+    if (scorer != nullptr && victim != nullptr) {
+        RR_scoreCrash(ride, *scorer, *victim);
+    }
     ride.send({.kind = RideEventKind::CRASH,
                .rider = self,
-               .other = are_two && starter != self ? starter : last_hitter,
+               .other = hitter,
                .place = bike.body.pos,
                .velocity = bike.body.vel,
                .strength = bike.body.speed});

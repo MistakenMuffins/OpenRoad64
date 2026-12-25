@@ -7,7 +7,9 @@
 #include <limits>
 #include <vector>
 
+#include "assets/world_map.hpp"  // for PickupPlace
 #include "game/core/vec.hpp"
+#include "game/physics/weapon.hpp"
 #include "game/rider_id.hpp"
 
 constexpr float NO_GAP = std::numeric_limits<float>::max();
@@ -42,6 +44,7 @@ struct RacerInfo {
     bool wrecked = false;  // out: his bike is beyond repair
     bool finished = false;
     bool cop_finished = false;
+    bool is_it = false;    // in a game of tag
     int race_time = 0;     // 1/100 s until he finished or was out
 };
 
@@ -86,5 +89,10 @@ struct RaceState {
     int leader = 0;                 // the first player who is; for races without a finish see RR_raceTick
     float mean_player = 0;          // the average number in order of the players who are
     int best_score = 0;             // at the beginning of this step
+    PowerUp everybodys_power = PowerUp::NONE;  // RaceRules::everybodys_power, or more by the mode
+    std::vector<PickupPlace> pickups;  // on the road now, the oldest first
+    int most_pickups = 0;           // at a time; those that are taken come back only if spawns_pickups
+    bool spawns_pickups = false;
+    float next_pickup_dist = 0;     // how far the leading player rides until the next one comes
     bool can_put_back = false;      // one rider a step: whoever moves the riders sets it before each step
 };

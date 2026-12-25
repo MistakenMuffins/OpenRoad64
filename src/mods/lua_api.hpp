@@ -15,6 +15,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "game/physics/ride.hpp"
 #include "game/world.hpp"
 #include "mods/lua_args.hpp"
 #include "mods/lua_sandbox.hpp"
@@ -24,8 +25,8 @@ constexpr std::size_t MAX_SCRIPT_LOG = 4096;    // of one line
 constexpr const char* CONSOLE_NAME = "console";
 
 // What scripts can react to. The names for Lua are in lua_api.cpp.
-enum class RaceEvent { RACE_START, STEP, HIT, FINISH, RIDE };
-constexpr std::size_t RACE_EVENT_COUNT = 5;
+enum class RaceEvent { RACE_START, STEP, HIT, BLOW, PICKUP, FINISH, RIDE };
+constexpr std::size_t RACE_EVENT_COUNT = 7;
 
 // One mod's part of the Lua state, or the console's.
 struct ScriptMod {
@@ -91,6 +92,8 @@ void logScriptError(ScriptState& state, const ScriptMod& mod, const ScriptError&
 
 // The rider as scripts see it, or nil for nobody.
 sol::object riderForLua(ScriptState& state, RiderId id);
+// `event` with what goes for every kind of it, and `weapon`, `move` and so on where it has one.
+sol::table rideEventForLua(ScriptState& state, const RideEvent& event);
 sol::table ridersForLua(ScriptState& state, std::span<const RiderId> ids);
 
 // Drops the tables of riders that have left.

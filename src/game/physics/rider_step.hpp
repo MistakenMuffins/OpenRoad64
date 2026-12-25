@@ -1,5 +1,5 @@
 // One step of a rider: on his bike, thrown off it, on the ground; and getting on and off. From the decomp's
-// src/physics/rider.c. His blows and what he picks up aren't here yet.
+// src/physics/rider.c. His blows are in attack.hpp, what he picks up in weapons.hpp.
 #pragma once
 
 #include "game/physics/ride.hpp"

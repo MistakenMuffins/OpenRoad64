@@ -5,20 +5,7 @@
 
 #include <cstdint>
 
-#include "game/physics/rider_body.hpp"  // SeatKind and FallPose
-
-enum class Weapon : std::uint8_t {
-    NONE, HANDS, SPIKED_CLUB, LEAD_PIPE, BASEBALL_BAT, BATON, HAMMER, POOL_CUE, PIPE_WRENCH, BANANA, CATTLE_PROD, TAZER, MACE_SPRAY,
-    NUNCHAKU, CHAIN
-};
-constexpr int WEAPON_COUNT = 15;
-
-// With _BACK for somebody on the side where the arm has to go across.
-enum class AttackMove : std::uint8_t {
-    NONE, PUNCH_TAP, BACKHAND_TAP, PUNCH, BACKHAND, KICK_TAP, KICK, WEAPON, WEAPON_BACK, WHEEL_JAM, NUNCHAKU, NUNCHAKU_BACK, CHAIN,
-    CHAIN_BACK, TAUNT_1, TAUNT_2, TAUNT_3, TAUNT_4, CATTLE_PROD, CATTLE_PROD_BACK, TAZER, TAZER_BACK, MACE_SPRAY, MACE_SPRAY_BACK
-};
-constexpr int ATTACK_MOVE_COUNT = 24;
+#include "game/physics/rider_body.hpp"  // SeatKind, FallPose, Weapon and AttackMove
 
 struct RiderLook {
     static constexpr int NO_FINISH_POSE = -1;

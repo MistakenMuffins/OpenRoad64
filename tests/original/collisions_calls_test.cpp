@@ -1,8 +1,10 @@
 // Who meets whom and what a hit does: ours against the original's collide_game.c and draft.c, pair by pair
 // and as whole steps of the race.
+#include "attack_variations.hpp"
 #include "collision_setups.hpp"
 #include "game/physics/collisions.hpp"
 #include "game/physics/draft.hpp"
+#include "game/physics/hits.hpp"
 
 namespace {
 
@@ -17,6 +19,17 @@ void meet(Call& call, Random& random, Rider& a, Rider& b) {
     b.machine.tumbling = RR_randI(random, 3) == 0;
     varyRider(call, random, a);
     varyRider(call, random, b);
+    strikeAt(call, random, a, b);
+    strikeAt(call, random, b, a);
+}
+
+// The one whose body it is strikes at the bike.
+void strikeBike(Call& call, Random& random) {
+    Rider& biker = riderOfBike(call, 0);
+    Rider& victim = riderOfBody(call, 1);
+    varyRider(call, random, victim);
+    throwBike(random, biker.machine, victim.body.body.pos, 1);
+    strikeAt(call, random, victim, biker);
 }
 
 // Some riders are thrown at each other, and others at walls and other things.
@@ -32,6 +45,9 @@ void crowd(Call& call, Random& random) {
         varyRider(call, random, rider);
         throwBike(random, rider.machine, place, most);
         throwBody(random, rider.body.body, rider.body.on_bike ? rider.machine.body.pos : place, rider.body.on_bike ? 0.3f : most);
+        if (RR_randI(random, 2) == 0) {
+            strikeAt(call, random, rider, rider);
+        }
     }
 }
 
@@ -46,13 +62,13 @@ void varyBoth(Call& call, Random& random) {
     }
 }
 
-void skipStrike(Call& call, Rider& a, Rider& b) {
-    Cpu& cpu = call.memory().console().cpu;
-    for (const Rider* rider : {&a, &b}) {
-        const u32 body = cpu.read32(call.memory().racerAddress(static_cast<int>(rider->body.racer.index)) + at::Racer::rider.offset);
-        if (cpu.read16(body + at::Rider::blow_live.offset) != 0 && cpu.read16(body + at::Rider::has_hit.offset) == 0) {
-            call.skip("somebody strikes");
-        }
+void varyBothBlows(Call& call, Random& random) {
+    varyBoth(call, random);
+    varyAttack(call, random, call.racer(0));
+    varyAttack(call, random, call.racer(1));
+    call.world().rules.mode = static_cast<GameMode>(RR_randI(random, 8));
+    if (call.world().rules.mode == GameMode::COP) {
+        call.world().riders.find({0, 1})->control = RiderControl::PLAYER;  // the original's cop is always the first one
     }
 }
 
@@ -69,6 +85,12 @@ int main() {
          .only_every = 41},
         {.function = "RR_racerRamRider", .ours = [](Call& call) { RR_racerRamRider(call.ride(), call.racer(0), call.racer(1), call.real(2)); }, .variations = 30,
          .vary = varyBoth},
+        {.function = "RR_attackHitRacer", .ours = [](Call& call) { RR_attackHitRacer(call.ride(), call.racer(0), call.racer(1), call.real(2)); }, .variations = 100,
+         .vary = varyBothBlows},
+        {.function = "RR_racerJamWheel", .ours = [](Call& call) { RR_racerJamWheel(call.ride(), call.racer(0), call.racer(1)); }, .variations = 100,
+         .vary = varyBothBlows, .least_calls = 0},
+        {.function = "RR_racerNoteBikeBlow", .ours = [](Call& call) { RR_racerNoteBikeBlow(call.racer(0), call.racer(1)); }, .variations = 100,
+         .vary = varyBothBlows, .least_calls = 0},
         {.function = "RR_racerNoteBump", .ours = [](Call& call) { RR_racerNoteBump(call.racer(0), call.racer(1)); }, .variations = 30,
          .vary = varyBoth},
     });
@@ -80,22 +102,15 @@ int main() {
          .ours = [](Call& call) {
              Rider& biker = riderOfBike(call, 0);
              Rider& victim = riderOfBody(call, 1);
-             skipStrike(call, victim, victim);
              RR_collideBikeRider(call.ride(), biker, victim);
          },
          .variations = 6,
-         .vary = [](Call& call, Random& random) {
-             Rider& biker = riderOfBike(call, 0);
-             Rider& victim = riderOfBody(call, 1);
-             varyRider(call, random, victim);
-             throwBike(random, biker.machine, victim.body.body.pos, 1);
-         },
+         .vary = strikeBike,
          .only_every = 97},
         {.function = "RR_collideRiderRider",
          .ours = [](Call& call) {
              Rider& a = riderOfBody(call, 0);
              Rider& b = riderOfBody(call, 1);
-             skipStrike(call, a, b);
              RR_collideRiderRider(call.ride(), a, b);
          },
          .variations = 10,
@@ -103,6 +118,29 @@ int main() {
          .only_every = 97},
         {.function = "RR_nearestRacersReset", .ours = [](Call& call) { RR_nearestRacersReset(call.world()); }},
         {.function = "RR_bikeClearTops", .ours = [](Call& call) { RR_bikeClearTops(call.bike(0)); }, .only_every = 97},
+    });
+    result |= runCallTest("collisions_calls_test: without the original's bugs", {
+        // Whoever began it gets the points, and what comes with them.
+        {.function = "RR_racerRamRider", .ours = [](Call& call) { RR_racerRamRider(call.ride(), call.racer(0), call.racer(1), call.real(2)); }, .variations = 100,
+         .vary = varyBothBlows, .without = OriginalBug::CHAIN_POINT_TO_LAST, .may_differ = {" score", " is_it", " busted", " racing", " race_time", "racers_left"}},
+        {.function = "RR_collideRiderRider",
+         .ours = [](Call& call) {
+             Rider& a = riderOfBody(call, 0);
+             Rider& b = riderOfBody(call, 1);
+             RR_collideRiderRider(call.ride(), a, b);
+         },
+         .variations = 30,
+         .vary = [](Call& call, Random& random) { meet(call, random, riderOfBody(call, 0), riderOfBody(call, 1)); },
+         .only_every = 97, .without = OriginalBug::STRONG_RACES_PUSH_AS_USUAL, .may_differ = {" rider body.impulse", " rider body.ang_impulse"}},
+        {.function = "RR_collideBikeRider",
+         .ours = [](Call& call) {
+             Rider& biker = riderOfBike(call, 0);
+             Rider& victim = riderOfBody(call, 1);
+             RR_collideBikeRider(call.ride(), biker, victim);
+         },
+         .variations = 6,
+         .vary = strikeBike,
+         .only_every = 97, .without = OriginalBug::WHEEL_JAMS_BLAME_NOBODY, .may_differ = {" blame.last_hitter"}},
     });
     result |= runCallTest("collisions_calls_test: a step's parts", {
         {.function = "RR_collideStaticAll",

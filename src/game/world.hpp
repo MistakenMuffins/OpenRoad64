@@ -27,6 +27,8 @@
 #include "game/physics/rider_body.hpp"
 #include "game/physics/tuning.hpp"
 #include "game/placed_object.hpp"
+#include "game/race/gang.hpp"
+#include "game/race/grudges.hpp"
 #include "game/race/standing.hpp"
 #include "game/rider_id.hpp"
 
@@ -69,10 +71,9 @@ enum class RideButton : std::uint8_t {
     BRAKE,
     WHEELIE,
     TAUNT,  // also: stay down longer after a crash
-    // Later, with the attacks.
     NEXT_WEAPON,
     PUNCH,
-    BACKHAND,
+    BACKHAND,  // with PUNCH: the weapon goes into the front wheel of the other bike
     KICK,
 };
 constexpr int RIDE_BUTTON_COUNT = 7;
@@ -151,6 +152,9 @@ struct Rider {
     ControlsFilter controls_filter = ControlsFilter::NONE;
     RacerInfo info;  // how he stands in the race
     PathPos path;    // and where he is beside the track's path
+    Gang gang = Gang::UNKNOWN;
+    Weapon first_weapon = Weapon::NONE;  // that he brings to the race; NONE: what the level and the mode give everybody
+    Deeds deeds;     // what he did to the others
     Random random;   // his own row, see RaceRules::has_own_randoms
 };
 
@@ -195,6 +199,8 @@ struct RaceRules {
     // Not the original's maths either: a wheelie that is held too long throws the rider off about as surely as with that
     // many steps a second, if the race has fewer. 0: as the race's own steps do it. See HandlingRates::wheelie_tip.
     int wheelie_steps = 0;
+    // Everybody hits as if they had picked that up. In the mode TAG it is QUAD_DAMAGE at least.
+    PowerUp everybodys_power = PowerUp::NONE;
     // Online: everybody has his own row of random numbers. A PC that rides ahead of the news from the others then still
     // rolls the same dice for its own riders as the host. In the original all share World::random.
     bool has_own_randoms = false;

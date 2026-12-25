@@ -94,6 +94,9 @@ Body& Call::body(int argument) {
     if (const RiderId id = m_memory.riderOfBody(address - at::Rider::body.offset)) {
         return riderOf(id).body.body;
     }
+    if (const RiderId id = m_memory.riderOfBody(address - at::Rider::attack.offset - at::RiderAttack::weapon.offset)) {
+        return riderOf(id).body.attack.body;
+    }
     return looseAt(m_bodies, address, argument, [&](Body& body) { m_memory.readBody(address, body); });
 }
 

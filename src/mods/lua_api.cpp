@@ -10,6 +10,7 @@
 
 #include "core/lang.hpp"
 #include "debug/log.hpp"
+#include "game/physics/weapons.hpp"
 #include "game/race/race.hpp"
 #include "game/race/racer_info.hpp"
 #include "game/race/rules.hpp"
@@ -122,6 +123,40 @@ int raceChange(ScriptState& state, const Args& args) {
         fail("{}: there is no track '{}'", args.call().text(), track.text());
     }
     world.request = RaceRequest{track};
+    return 0;
+}
+
+// Damage that everybody's blows do, whatever they have picked up.
+int raceEverybodysPower(ScriptState& state, const Args& args) {
+    args.expectCount(0);
+    return giveBack(args, enumToText(raceFor(state, args.call()).race.everybodys_power));
+}
+int raceSetEverybodysPower(ScriptState& state, const Args& args) {
+    raceToChange(state, args.call()).race.everybodys_power = toEnum<PowerUp>(args.call(), args.only());
+    return 0;
+}
+
+int racePickups(ScriptState& state, const Args& args) {
+    args.expectCount(0);
+    sol::table list = state.sandbox.lua().create_table();
+    for (const PickupPlace& pickup : raceFor(state, args.call()).race.pickups) {
+        const Vec3f& place = pickup.position;
+        list.add(state.sandbox.lua().create_table_with("kind", enumToText(pickup.kind), "x", place.x, "y", place.y, "z", place.z));
+    }
+    return giveBack(args, list);
+}
+int raceAddPickup(ScriptState& state, const Args& args) {
+    World& world = raceToChange(state, args.call());
+    args.expectCount(4);
+    const auto kind = toEnum<PickupKind>(args.call(), args[0]);
+    const auto number = [&](int which) { return toFloat(args.call(), "a kind and three numbers", args[which]); };
+    state.sandbox.useSteps(STEPS_PER_ADDED);
+    world.race.pickups.push_back({kind, {number(1), number(2), number(3)}});
+    return 0;
+}
+int raceClearPickups(ScriptState& state, const Args& args) {
+    args.expectCount(0);
+    raceToChange(state, args.call()).race.pickups.clear();
     return 0;
 }
 
@@ -436,6 +471,12 @@ int eventsOnStep(ScriptState& state, const Args& args) {
 int eventsOnHit(ScriptState& state, const Args& args) {
     return addHandler(state, args, RaceEvent::HIT);
 }
+int eventsOnBlow(ScriptState& state, const Args& args) {
+    return addHandler(state, args, RaceEvent::BLOW);
+}
+int eventsOnPickup(ScriptState& state, const Args& args) {
+    return addHandler(state, args, RaceEvent::PICKUP);
+}
 int eventsOnFinish(ScriptState& state, const Args& args) {
     return addHandler(state, args, RaceEvent::FINISH);
 }
@@ -570,6 +611,45 @@ int riderAddScore(Rider& rider, const Args& args) {
     return 0;
 }
 
+int riderSetBodyHealth(Rider& rider, const Args& args) {
+    rider.body.health = std::clamp(args.number("a number"), 0.0f, rider.body.max_health);
+    return 0;
+}
+
+// One that can be carried.
+Weapon toCarried(const Args& args) {
+    const auto weapon = toEnum<Weapon>(args.call(), args.only());
+    if (!isCarried(weapon)) {
+        fail("{} needs something to carry, not {}", args.call().text(), enumToText(weapon));
+    }
+    return weapon;
+}
+// Whether he could take it.
+int riderGiveWeapon(Rider& rider, const Args& args) { return giveBack(args, RR_riderAddWeapon(rider, toCarried(args))); }
+// Whether he had it.
+int riderTakeWeapon(Rider& rider, const Args& args) {
+    const Weapon weapon = toCarried(args);
+    const bool had_it = rider.machine.weapon_count[weapon] > 0;
+    removeWeapon(rider, weapon);
+    return giveBack(args, had_it);
+}
+int riderSelectWeapon(Rider& rider, const Args& args) {
+    const auto weapon = toEnum<Weapon>(args.call(), args.only());
+    const bool has_it = weapon == Weapon::HANDS || (isCarried(weapon) && rider.machine.weapon_count[weapon] > 0);
+    if (has_it) {
+        rider.body.attack.selected = weapon;
+    }
+    return giveBack(args, has_it);
+}
+int riderGivePowerUp(Rider& rider, const Args& args) {
+    args.expectCount(2);
+    const auto kind = toEnum<PowerUp>(args.call(), args[0]);
+    const float seconds = std::max(toFloat(args.call(), "a kind and a number of seconds", args[1]), 0.0f);
+    rider.body.attack.power_up = seconds > 0 ? kind : PowerUp::NONE;
+    rider.body.attack.power_up_time = rider.body.attack.power_up == PowerUp::NONE ? 0 : seconds;
+    return 0;
+}
+
 // Reading. How many values they were given is looked at before.
 int riderName(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.name); }
 int riderBike(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.bike.text()); }
@@ -578,6 +658,29 @@ int riderHealth(const World&, const Rider& rider, const Args& args) { return giv
 int riderMaxHealth(const World&, const Rider&, const Args& args) { return giveBack(args, 100); }
 int riderBodyHealth(const World&, const Rider& rider, const Args& args) { return giveBack(args, std::max(rider.body.health, 0.0f)); }
 int riderMaxBodyHealth(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.body.max_health); }
+// Before the race's first step he has none yet.
+int riderWeapon(const World&, const Rider& rider, const Args& args) {
+    const Weapon selected = rider.body.attack.selected;
+    return giveBack(args, enumToText(selected == Weapon::NONE ? Weapon::HANDS : selected));
+}
+int riderPowerUp(const World&, const Rider& rider, const Args& args) {
+    const RiderAttack& attack = rider.body.attack;
+    giveBack(args, enumToText(attack.power_up));
+    giveBack(args, attack.power_up == PowerUp::NONE ? 0 : std::max(attack.power_up_time, 0.0f));
+    return 2;
+}
+int riderIsAttacking(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.body.attack.attacking); }
+int riderIsStunned(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.body.stun_time > 0); }
+int riderIsBlinded(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.body.blind_time > 0); }
+int riderIsIt(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.info.is_it); }
+int riderGang(const World&, const Rider& rider, const Args& args) { return giveBack(args, enumToText(rider.gang)); }
+int riderPosition(const World&, const Rider& rider, const Args& args) {
+    const Vec3f& place = rider.body.body.pos;
+    giveBack(args, place.x);
+    giveBack(args, place.y);
+    giveBack(args, place.z);
+    return 3;
+}
 int riderScore(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.score); }
 // The race counts places from its first step on; before that, as they stand on the grid.
 int riderPlace(const World& world, const Rider& rider, const Args& args) {
@@ -661,17 +764,34 @@ int riderSign(const World& world, const Rider& rider, const Args& args) {
     return 2;
 }
 
+// All that he carries, as { [Weapon.CHAIN] = 2 }.
+int riderWeapons(ScriptState& state, const Rider& rider, const Args& args) {
+    sol::table list = state.sandbox.lua().create_table();
+    for (int i = static_cast<int>(Weapon::HANDS) + 1; i < WEAPON_COUNT; i++) {
+        const auto weapon = static_cast<Weapon>(i);
+        if (const int count = rider.machine.weapon_count[weapon]; count > 0) {
+            list.raw_set(enumToText(weapon), count);
+        }
+    }
+    return giveBack(args, list);
+}
+
 // Only one of them is there, and in isInRace none.
 struct RiderFunction {
     const char* name;
     int (*read)(const World&, const Rider&, const Args&);
     int (*change)(Rider&, const Args&) = nullptr;
-    int (*read_others)(ScriptState&, const Rider&, const Args&) = nullptr;  // that gives other riders
+    int (*read_others)(ScriptState&, const Rider&, const Args&) = nullptr;  // that gives other riders, or a list
 };
 constexpr RiderFunction RIDER_FUNCTIONS[] = {
     {"addDamage", nullptr, riderAddDamage},
     {"setHealth", nullptr, riderSetHealth},
     {"addScore", nullptr, riderAddScore},
+    {"setBodyHealth", nullptr, riderSetBodyHealth},
+    {"giveWeapon", nullptr, riderGiveWeapon},
+    {"takeWeapon", nullptr, riderTakeWeapon},
+    {"selectWeapon", nullptr, riderSelectWeapon},
+    {"givePowerUp", nullptr, riderGivePowerUp},
     {"name", riderName},
     {"bike", riderBike},
     {"control", riderControl},
@@ -679,6 +799,15 @@ constexpr RiderFunction RIDER_FUNCTIONS[] = {
     {"maxHealth", riderMaxHealth},
     {"bodyHealth", riderBodyHealth},
     {"maxBodyHealth", riderMaxBodyHealth},
+    {"weapon", riderWeapon},
+    {"weapons", nullptr, nullptr, riderWeapons},
+    {"powerUp", riderPowerUp},
+    {"isAttacking", riderIsAttacking},
+    {"isStunned", riderIsStunned},
+    {"isBlinded", riderIsBlinded},
+    {"isIt", riderIsIt},
+    {"gang", riderGang},
+    {"position", riderPosition},
     {"score", riderScore},
     {"place", riderPlace},
     {"lap", riderLap},
@@ -725,6 +854,11 @@ constexpr GameFunction GAME_FUNCTIONS[] = {
     {"race", "timeText", raceTimeTextForLua},
     {"race", "change", raceChange},
     {"race", "exit", raceExit},
+    {"race", "everybodysPower", raceEverybodysPower},
+    {"race", "setEverybodysPower", raceSetEverybodysPower},
+    {"race", "pickups", racePickups},
+    {"race", "addPickup", raceAddPickup},
+    {"race", "clearPickups", raceClearPickups},
     {"sky", "changeSun", skyChangeSun},
     {"sky", "sunHeight", skySunHeight},
     {"sky", "setWeather", skySetWeather},
@@ -740,6 +874,8 @@ constexpr GameFunction GAME_FUNCTIONS[] = {
     {"events", "onRaceStart", eventsOnRaceStart},
     {"events", "onStep", eventsOnStep},
     {"events", "onHit", eventsOnHit},
+    {"events", "onBlow", eventsOnBlow},
+    {"events", "onPickup", eventsOnPickup},
     {"events", "onFinish", eventsOnFinish},
     {"events", "onRide", eventsOnRide},
     {"random", "int", randomInt},
@@ -926,9 +1062,12 @@ ScriptMod& addScriptMod(ScriptState& state, const std::string& id, ModKind kind)
     addEnum<RacePhase>(lua, mod.globals);
     addEnum<Handling>(lua, mod.globals);
     addEnum<TurnKind>(lua, mod.globals);
-    if (state.is_ui) {
-        addEnum<RideEventKind>(lua, mod.globals);
-    }
+    addEnum<Weapon>(lua, mod.globals);
+    addEnum<AttackMove>(lua, mod.globals);
+    addEnum<PowerUp>(lua, mod.globals);
+    addEnum<PickupKind>(lua, mod.globals);
+    addEnum<Gang>(lua, mod.globals);
+    addEnum<RideEventKind>(lua, mod.globals);
     return mod;
 }
 
@@ -991,6 +1130,22 @@ sol::object riderForLua(ScriptState& state, RiderId id) {
     });
     state.riders.emplace(key, rider);
     return rider;
+}
+
+sol::table rideEventForLua(ScriptState& state, const RideEvent& event) {
+    sol::table table = state.sandbox.lua().create_table_with("kind", enumToText(event.kind), "rider", riderForLua(state, event.rider), "other",
+                                                             riderForLua(state, event.other), "strength", event.strength, "x", event.place.x, "y",
+                                                             event.place.y, "z", event.place.z);
+    if (event.weapon != Weapon::NONE) {
+        table.raw_set("weapon", enumToText(event.weapon));
+    }
+    if (event.move != AttackMove::NONE) {
+        table.raw_set("move", enumToText(event.move), "knocks_out", event.knocks_out);
+    }
+    if (event.pickup) {
+        table.raw_set("pickup", enumToText(*event.pickup));
+    }
+    return table;
 }
 
 sol::table ridersForLua(ScriptState& state, std::span<const RiderId> ids) {

@@ -9,6 +9,7 @@
 #include "assets/asset_names.hpp"
 #include "game/core/float_mode.hpp"
 #include "game/race/rules.hpp"
+#include "original_buttons.hpp"
 #include "original_constants.hpp"
 
 
@@ -176,6 +177,20 @@ public:
         exchange_it();
         m_path.resize(depth);
         m_address = address;
+    }
+    // A pointer into an array, for us the number of the element.
+    template <typename Ours>
+    void address(Member<Pointer> member, u32 array, u32 element_size, int count, Ours& ours) {
+        const u32 stored = m_cpu.read32(m_address + member.offset);
+        const u32 number = (stored - array) / element_size;
+        const bool is_set = number < static_cast<u32>(count);  // not yet, in a struct that was only just taken
+        if (m_way == Way::READ) {
+            ours = is_set ? static_cast<Ours>(number) : Ours();
+        } else if (m_way == Way::WRITE) {
+            m_cpu.write32(m_address + member.offset, array + static_cast<u32>(ours) * element_size);
+        } else if (m_way == Way::COMPARE && is_set && stored != array + static_cast<u32>(ours) * element_size) {
+            report(member.name, -1, std::format("number {}", number), std::format("number {}", static_cast<int>(ours)));
+        }
     }
     void rider(Member<Pointer> member, RiderId& ours) {
         const u32 address = m_address + member.offset;
@@ -525,6 +540,9 @@ void exchangeBike(Exchange& x, Bike& bike) {
     x(at::Bike::max_health, bike.max_health);
     x(at::Bike::speed_factor, bike.speed_factor);
     x(at::Bike::odometer, bike.odometer);
+    for (int i = 0; i < WEAPON_COUNT; i++) {
+        x.item<s16>(at::Bike::weapon_count, i, bike.weapon_count.values[i]);
+    }
     x(at::Bike::speedometer, bike.speedometer);
     x(at::Bike::anim_lean, bike.anim_lean);
     x(at::Bike::slide_anim, bike.slide_anim);
@@ -533,7 +551,42 @@ void exchangeBike(Exchange& x, Bike& bike) {
     x(at::Bike::draw_rear_pos, bike.draw_rear_pos);
 }
 
-void exchangeRiderBody(Exchange& x, RiderBody& rider) {
+// `moves` is where g_attack_moves is. The original keeps the address of the move, we keep its number.
+void exchangeAttack(Exchange& x, RiderAttack& attack, SeatKind seat, u32 moves) {
+    x.part(at::Rider::attack, [&] {
+        x(at::RiderAttack::move, attack.move);
+        x.part(at::RiderAttack::weapon, [&] { exchangeBody(x, attack.body); });
+        x(at::RiderAttack::damage, attack.damage);
+        x(at::RiderAttack::push, attack.push);
+    });
+    const u32 moves_of_seat = moves + static_cast<u32>(seat) * ATTACK_MOVE_COUNT * at::AttackMove::SIZE;
+    x.address(at::Rider::move, moves_of_seat, at::AttackMove::SIZE, ATTACK_MOVE_COUNT, attack.timing);
+    x(at::Rider::weapon_placed, attack.is_placed);
+    x(at::Rider::blow_dir, attack.direction);
+    x(at::Rider::blow_speed, attack.blow_speed);
+    x(at::Rider::attack_side, attack.side);
+    x(at::Rider::hold_from, attack.hold_from);
+    x(at::Rider::attack_timer, attack.timer);
+    x(at::Rider::attack_time, attack.time);
+    x(at::Rider::attack_anim_time, attack.anim_time);
+    u16 button = toOriginal(RideButtons::fromBits(attack.button));
+    x(at::Rider::attack_button, button);
+    attack.button = fromOriginal(button).bits();
+    x(at::Rider::weapon, attack.weapon);
+    x(at::Rider::combo_window, attack.combo_window);
+    x(at::Rider::attacking, attack.attacking);
+    x(at::Rider::can_attack, attack.can_attack);
+    x(at::Rider::blow_released, attack.blow_released);
+    x(at::Rider::blow_live, attack.blow_live);
+    x(at::Rider::blow_done, attack.blow_done);
+    x(at::Rider::has_hit, attack.has_hit);
+    x(at::Rider::weapon_selected, attack.selected);
+    x(at::Rider::show_weapon, attack.shows_weapon);
+    x(at::Rider::power_up, attack.power_up);
+    x(at::Rider::power_up_time, attack.power_up_time);
+}
+
+void exchangeRiderBody(Exchange& x, RiderBody& rider, u32 attack_moves) {
     x.rider(at::Rider::racer, rider.racer);
     x(at::Rider::kind, rider.seat);
     x.part(at::Rider::blame, [&] { exchangeBlame(x, rider.blame); });
@@ -559,6 +612,7 @@ void exchangeRiderBody(Exchange& x, RiderBody& rider) {
     x(at::Rider::daze_timer, rider.daze_timer);
     x(at::Rider::blind_time, rider.blind_time);
     x(at::Rider::stun_time, rider.stun_time);
+    exchangeAttack(x, rider.attack, rider.seat, attack_moves);
     x(at::Rider::draw_pos, rider.draw_pos);
 }
 
@@ -607,6 +661,12 @@ GameMemory::GameMemory(Console& console, const OriginalGame& game)
       m_rand_seed(global("s_rand_seed")),
       m_speed_class(global("g_speed_class")),
       m_game_mode(global("g_race_setup") + at::RaceSetup::mode.offset),
+      m_attack_moves(global("g_attack_moves")),
+      m_damage_x2_all(global("g_damage_x2_all")),
+      m_damage_x4_all(global("g_damage_x4_all")),
+      m_most_pickups(global("g_pickup_max")),
+      m_pickup_spawns(global("s_pickup_spawns")),
+      m_frame_count(global("g_frame_count")),
       m_frame_dt(global("g_frame_dt")),
       m_frame_dt_sq(global("g_frame_dt_sq")),
       m_frame_rate(global("g_frame_rate")),
@@ -704,7 +764,7 @@ T* GameMemory::findMember(World& world, u32 address) {
         }
         Exchange exchange(*this, Exchange::Way::FIND, is_in_bike ? bike : body);
         exchange.wanted_address = address;
-        is_in_bike ? exchangeBike(exchange, rider.machine) : exchangeRiderBody(exchange, rider.body);
+        is_in_bike ? exchangeBike(exchange, rider.machine) : exchangeRiderBody(exchange, rider.body, m_attack_moves);
         if constexpr (std::is_same_v<T, Vec3f>) {
             return exchange.found_vec3;
         } else {
@@ -756,11 +816,9 @@ void exchangeInfo(Exchange& x, Rider& rider) {
     x(wrecked, info.wrecked);
     x(finished, info.finished);
     x(cop_finished, info.cop_finished);
+    x(is_it, info.is_it);
     x(score, rider.score);
-    // Nobody looks at it before the finish, and a blow, which we don't have yet, takes it away.
-    if (x.way() != Exchange::Way::COMPARE || info.finished) {
-        x(pose, rider.finish_pose);
-    }
+    x(pose, rider.finish_pose);
     if (x.way() == Exchange::Way::READ) {
         rider.place = static_cast<std::uint32_t>(from_0 + 1);
         rider.is_out = info.busted || info.wrecked;
@@ -776,6 +834,53 @@ void exchangePathPos(Exchange& x, PathPos& path) {
     x(t, path.t);
     x.item<f32>(normal, 0, path.normal.x);
     x.item<f32>(normal, 1, path.normal.y);
+}
+
+// The original has a bit for each racer or gang to whom he did it.
+void exchangeDeeds(Exchange& x, Deeds& deeds) {
+    using namespace at::RacerStatus;
+    std::array<Deed, GameMemory::MAX_RACERS> all;
+    for (u32 i = 0; i < all.size(); i++) {
+        const Deed* const known = findDeed(deeds, {i, 1});
+        all[i] = known != nullptr ? *known : Deed{.victim = {i, 1}};
+    }
+    const auto exchange_bits = [&](auto member, auto& list, auto flag) {
+        int bits = 0;
+        for (std::size_t i = 0; i < std::size(list); i++) {
+            bits |= (list[i].*flag ? 1 : 0) << i;
+        }
+        x(member, bits);
+        for (std::size_t i = 0; i < std::size(list); i++) {
+            list[i].*flag = ((bits >> i) & 1) != 0;
+        }
+    };
+    exchange_bits(bumped, all, &Deed::bumped);
+    exchange_bits(attacked, all, &Deed::attacked);
+    exchange_bits(hit, all, &Deed::hit);
+    exchange_bits(knocked_out, all, &Deed::knocked_out);
+    exchange_bits(ever_bumped, all, &Deed::ever_bumped);
+    exchange_bits(ever_attacked, all, &Deed::ever_attacked);
+    exchange_bits(ever_hit, all, &Deed::ever_hit);
+    for (int i = 0; i < static_cast<int>(all.size()); i++) {
+        x.item<u8>(knockouts, i, all[i].knockouts);
+    }
+    auto& gangs = deeds.gangs.values;
+    exchange_bits(gang_attacked, gangs, &GangDeed::attacked);
+    exchange_bits(gang_hit, gangs, &GangDeed::hit);
+    exchange_bits(gang_knocked_out, gangs, &GangDeed::knocked_out);
+    exchange_bits(gang_ever_attacked, gangs, &GangDeed::ever_attacked);
+    exchange_bits(gang_ever_hit, gangs, &GangDeed::ever_hit);
+    for (int i = 0; i < GANG_COUNT; i++) {
+        x.item<u8>(gang_knockouts, i, gangs[i].knockouts);
+    }
+    if (x.way() == Exchange::Way::READ) {
+        deeds.riders.clear();
+        for (const Deed& deed : all) {
+            if (deed.ever_bumped || deed.ever_attacked || deed.ever_hit || deed.knockouts > 0) {
+                deeds.riders.push_back(deed);
+            }
+        }
+    }
 }
 
 constexpr struct {
@@ -841,9 +946,11 @@ void GameMemory::exchangeStanding(Exchange& x, RaceCopy& copy) {
         exchange_at(cpu.read32(racer + at::Racer::status.offset), name("status "), [&](Exchange& part) {
             part(at::RacerStatus::node, rider.path.node);
             part(at::RacerStatus::offset, rider.path.road_offset);
+            exchangeDeeds(part, rider.deeds);
         });
         exchange_at(racer, name(""), [&](Exchange& part) {
             part(at::Racer::race_time, rider.info.race_time);
+            part(at::Racer::gang, rider.gang);
             const ControlsFilter original_filter = filterAt(cpu.read32(racer + at::Racer::filter_controls.offset));
             if (part.way() == Way::READ) {
                 rider.controls_filter = original_filter;
@@ -920,6 +1027,49 @@ void GameMemory::exchangeStanding(Exchange& x, RaceCopy& copy) {
     }
 }
 
+// Written only when a variation moved them: one can't be added that way.
+void GameMemory::exchangePickups(Exchange& x, RaceState& race) {
+    // RepeatEvent: when it's due next (a distance here), and how far from one to the next. Without any the step is 0.
+    constexpr u32 NEXT = 0;
+    constexpr u32 STEP = 0x14;
+    Cpu& cpu = m_console.cpu;
+    const bool spawns = load<float>(cpu, m_pickup_spawns + STEP) != 0;
+    const float next = load<float>(cpu, m_pickup_spawns + NEXT);
+    std::vector<PickupPlace> original;
+    std::vector<u32> places;
+    for (u32 inst = cpu.read32(m_object_insts); inst != 0; inst = cpu.read32(inst + at::Inst::next.offset)) {
+        if (cpu.read32(inst + at::Inst::type.offset) == original::INST_TYPE_PICKUP) {
+            places.push_back(cpu.read32(inst + at::Inst::owner.offset) + at::Link::pos.offset);
+            original.push_back({static_cast<PickupKind>(cpu.read32(inst + at::Inst::index.offset)), load<Vec3f>(cpu, places.back())});
+        }
+    }
+    if (x.way() == Exchange::Way::READ) {
+        race.pickups = original;
+        race.most_pickups = static_cast<int>(cpu.read32(m_most_pickups));
+        race.spawns_pickups = spawns;
+        race.next_pickup_dist = spawns ? next : 0;
+        return;
+    }
+    if (x.way() == Exchange::Way::COMPARE && race.spawns_pickups && !isSame(race.next_pickup_dist, next)) {
+        x.report("where the next pickup is due", -1, text(next), text(race.next_pickup_dist));
+    }
+    if (original.size() != race.pickups.size()) {
+        if (x.way() == Exchange::Way::COMPARE) {
+            x.report("the number of pickups", -1, std::to_string(original.size()), std::to_string(race.pickups.size()));
+        }
+        return;
+    }
+    for (std::size_t i = 0; i < original.size(); i++) {
+        const PickupPlace& ours = race.pickups[i];
+        if (x.way() == Exchange::Way::WRITE) {
+            store(cpu, places[i], ours.position);
+        } else if (ours.kind != original[i].kind || !isSame(ours.position, original[i].position)) {
+            x.report("pickup", static_cast<int>(i), std::format("kind {} at {}", static_cast<int>(original[i].kind), text(original[i].position)),
+                     std::format("kind {} at {}", static_cast<int>(ours.kind), text(ours.position)));
+        }
+    }
+}
+
 void GameMemory::exchangeRace(Exchange& x, RaceCopy& copy) {
     Cpu& cpu = m_console.cpu;
     World& world = copy.world;
@@ -933,6 +1083,15 @@ void GameMemory::exchangeRace(Exchange& x, RaceCopy& copy) {
     exchange_at(m_game_mode, "the mode", [&](Exchange& part) { part(Member<u32>{0, ""}, world.rules.mode); });
     exchange_at(m_state_time, "the time", [&](Exchange& part) { part(Member<f32>{0, ""}, world.phase_seconds); });
     exchange_at(m_state_frames, "the steps", [&](Exchange& part) { part(Member<u32>{0, ""}, world.phase_steps); });
+    bool is_double = world.race.everybodys_power == PowerUp::DOUBLE_DAMAGE;
+    bool is_quad = world.race.everybodys_power == PowerUp::QUAD_DAMAGE;
+    exchange_at(m_damage_x2_all, "double damage for all", [&](Exchange& part) { part(Member<u16>{0, ""}, is_double); });
+    exchange_at(m_damage_x4_all, "quad damage for all", [&](Exchange& part) { part(Member<u16>{0, ""}, is_quad); });
+    exchangePickups(x, world.race);
+    if (x.way() == Exchange::Way::READ) {
+        world.race.everybodys_power = is_double ? PowerUp::DOUBLE_DAMAGE : is_quad ? PowerUp::QUAD_DAMAGE : PowerUp::NONE;
+        world.step = cpu.read32(m_frame_count);
+    }
     for (auto [id, rider] : world.riders) {
         const u32 racer = racerAddress(static_cast<int>(id.index));
         const u32 bike = cpu.read32(racer + at::Racer::bike.offset);
@@ -954,7 +1113,7 @@ void GameMemory::exchangeRace(Exchange& x, RaceCopy& copy) {
             rider.bike = bikeId(static_cast<int>(cpu.read32(bike + at::Bike::kind.offset)));
         }
         exchange_at(bike, x.way() == Exchange::Way::COMPARE ? std::format("racer {} bike ", id.index) : "", [&](Exchange& part) { exchangeBike(part, rider.machine); });
-        exchange_at(body, x.way() == Exchange::Way::COMPARE ? std::format("racer {} rider ", id.index) : "", [&](Exchange& part) { exchangeRiderBody(part, rider.body); });
+        exchange_at(body, x.way() == Exchange::Way::COMPARE ? std::format("racer {} rider ", id.index) : "", [&](Exchange& part) { exchangeRiderBody(part, rider.body, m_attack_moves); });
         if (x.differences.size() == differences) {
             setKnownSame(copy, racer_number, bike, body);
         }

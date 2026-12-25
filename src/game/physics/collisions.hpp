@@ -4,8 +4,8 @@
 // The order of all tests matters: each one adds to the impulses that the next one finds. It is the
 // original's, for any number of riders.
 //
-// Not here yet, as they come with the attacks, the traffic and the people on the road: blows and weapons
-// (RR_racerJamWheel among them), props, vehicles and pickups.
+// Not here yet, as they come with the traffic and the people on the road: props and vehicles. What a hit does is in
+// hits.hpp.
 #pragma once
 
 #include "game/physics/ride.hpp"
@@ -23,16 +23,8 @@ void RR_collideMovingAll(Ride& ride);
 // --- One pair. Both have to be in the World ---
 
 void RR_collideBikeBike(Ride& ride, Rider& a, Rider& b);
-void RR_collideBikeRider(Ride& ride, Rider& biker, Rider& victim);  // the bike of one, the body of the other
+void RR_collideBikeRider(Ride& ride, Rider& biker, Rider& rider);  // the bike of one, the body and the blow of the other
 void RR_collideRiderRider(Ride& ride, Rider& a, Rider& b);
-
-// --- What a hit does ---
-
-// The attacker's bike lands on the victim, who loses health by it and may be knocked out. With an impulse of
-// 0 it only notes who is to blame if he crashes soon.
-void RR_racerRamRider(Ride& ride, Rider& attacker, Rider& victim, float impulse);
-// Notes who is to blame if the victim crashes soon, unless somebody is already.
-void RR_racerNoteBump(const Rider& attacker, Rider& victim);
 
 // --- Before the tests ---
 
