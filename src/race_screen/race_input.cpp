@@ -36,6 +36,22 @@ void RaceInput::handleEvent(const SDL_Event& event) {
 }
 
 void RaceInput::advanceTo(Uint64 time_ns) {
+    if (!m_has_looked) {
+        beginStep();
+    }
+    m_has_looked = false;
+    applyUntil(time_ns);
+}
+
+void RaceInput::lookAt(Uint64 time_ns) {
+    if (!m_has_looked) {
+        beginStep();
+    }
+    m_has_looked = true;
+    applyUntil(time_ns);
+}
+
+void RaceInput::beginStep() {
     for (Button& key : m_keys) {
         key.was_pressed = false;
     }
@@ -50,6 +66,9 @@ void RaceInput::advanceTo(Uint64 time_ns) {
             axis.has_moved = false;
         }
     }
+}
+
+void RaceInput::applyUntil(Uint64 time_ns) {
     while (!m_events.empty() && m_events.front().common.timestamp <= time_ns) {
         apply(m_events.front());
         m_events.pop_front();

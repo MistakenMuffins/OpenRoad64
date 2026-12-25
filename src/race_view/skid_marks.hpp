@@ -25,6 +25,7 @@ public:
     static constexpr std::size_t MOST = 50'000;  // 36 km; then the oldest go
 
     void step(std::span<const ShownRider> riders);
+    void takeBack();  // the last step, once
     const std::deque<SkidMark>& all() const { return m_marks; }
     // Pictures come between two steps: a mark doesn't show before the wheel gets there.
     bool isThere(const SkidMark& mark, float part_of_step) const { return mark.step != m_step || mark.part <= part_of_step; }
@@ -41,4 +42,5 @@ private:
     std::uint32_t m_step = 0;
     std::deque<SkidMark> m_marks;
     std::map<std::uint32_t, Trails> m_trails;  // by RiderId::index
+    std::map<std::uint32_t, Trails> m_trails_before;  // the last step
 };

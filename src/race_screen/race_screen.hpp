@@ -1,5 +1,10 @@
 // A race in its windows: moves it on in fixed steps, draws it as often as the screen can, and has the menus around it.
 //
+// The physics needs its long steps, 25 a second, but nobody should feel them. So a step is done as soon as its time begins,
+// with what the players hold then, and the pictures glide to where it ends. When a player does something else on the way,
+// the same step is done again and the pictures glide to the new end. What counts in the end is what he did until the step's
+// time was over, so the race goes exactly as if each step had been done once.
+//
 //     LocalRace race(drawing->assets, choices, settings.bugs);
 //     RaceEnd end = runRace(*drawing, race, settings, settings_path, choices, launcher_window);
 #pragma once
@@ -51,6 +56,9 @@ private:
     void begin();  // the pictures of a race that has just started
     void placeAround();  // for its track
     void step();
+    void redoIfChanged();  // the last step, if a player does something else by now
+    std::vector<RiderInput> inputs() const;
+    float raceSeconds() const;
     void feel(const std::vector<RideEvent>& events);  // shakes the gamepads
     void openMenu(int player);
     void closeMenu();
@@ -75,7 +83,9 @@ private:
     Scene m_around;                 // the world that stands around the race
     std::optional<RaceMenu> m_menu;
     int m_menu_player = 0;
-    std::vector<RideEvent> m_events;
+    std::vector<RideEvent> m_events;     // of the last step
+    std::vector<RiderInput> m_inputs;    // that it was done with
+    bool m_can_change = false;           // its time isn't over
 
     std::uint32_t m_race_number = 0;  // as the driver counts
     TextId m_track;                   // for which m_around is

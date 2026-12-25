@@ -213,8 +213,8 @@ void listMembers(Data& data, T& race) {
 }
 template <typename Data, Is<RaceRules> T>
 void listMembers(Data& data, T& rules) {
-    auto& [mode, level, catches_up, steps_per_second, handling, has_n64_jumps, has_own_randoms] = rules;
-    data(mode, level, catches_up, steps_per_second, handling, has_n64_jumps, has_own_randoms);
+    auto& [mode, level, catches_up, steps_per_second, handling, has_n64_jumps, wheelie_steps, has_own_randoms] = rules;
+    data(mode, level, catches_up, steps_per_second, handling, has_n64_jumps, wheelie_steps, has_own_randoms);
 }
 template <typename Data, Is<PlacedObject> T>
 void listMembers(Data& data, T& object) {
@@ -540,7 +540,7 @@ bool setPart(World& world, const PartKey& key, const Bytes& part) {
 
 bool isWhole(const World& world, const WorldMap& map) {
     constexpr int SLOWEST_RATE = 17, FASTEST_RATE = 60;
-    if (!isWithin(world.rules.steps_per_second, SLOWEST_RATE, FASTEST_RATE)) {
+    if (!isWithin(world.rules.steps_per_second, SLOWEST_RATE, FASTEST_RATE) || !isWithin(world.rules.wheelie_steps, 0, FASTEST_RATE)) {
         return false;
     }
     if (!world.is_running) {

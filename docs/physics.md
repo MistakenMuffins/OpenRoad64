@@ -148,6 +148,13 @@ is reported with its race, its time, the member and both numbers:
   is per step and not per second, so the rate decides how it rides: with 60 a second bikes hardly leave the
   ground, in the original's own code too. `RaceRules::steps_per_second` is the host's choice for the whole
   race, 25 unless he changes it. `ride_rates` (in `tests/race_view`) measures what differs.
+- **Drawn and steered at the screen's rate, all the same.** Each step is done as soon as its time begins, and again
+  from the same start whenever a player does something else before it is over (`RaceScreen`, `RaceDriver::redo`). The
+  last time counts, so every step ends bit for bit as if it had been done once: `ride_test ... feel` compares them,
+  crashes included. The pictures go over to a new end within one step (`CatchUp` in `race_view/rider_sight.hpp`).
+- **Held wheelies throw the rider off, as on the N64**, though a race has only 25 steps: `RaceRules::wheelie_steps`. In
+  the original that depends on the steps a second (`ride_rates ROM wheelies`). The launcher's races have it on, a
+  `World` of its own doesn't, so the comparisons with the original aren't touched.
 - **Two choices that aren't the original's maths**, both off at first: `RaceRules::handling`
   (`physics/handling.hpp`: throttle, steering and heading follow as fast as with 60 steps) and
   `RaceRules::has_n64_jumps` (`physics/n64_jumps.hpp`: 60 steps, but bikes leave the ground as with 25).

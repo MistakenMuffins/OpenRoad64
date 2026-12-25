@@ -57,6 +57,9 @@ public:
     // `race_seconds`: since the race began. `step_seconds`: how long this step was.
     void step(const RaceShow& show, float race_seconds, const Ground& ground, const OriginalBugs& bugs, float step_seconds);
 
+    // Instead of the last step(), after RaceShow::redo. `part_of_step`: of the last picture.
+    void redo(const RaceShow& show, float race_seconds, const Ground& ground, const OriginalBugs& bugs, float step_seconds, float part_of_step);
+
     // For the renderer, after RaceShow::draw. The scene is the world that stands around the race. Both have to
     // stay where they are until the picture is drawn.
     View toView(const Scene& world) const;
@@ -75,10 +78,22 @@ private:
     void chooseMode(const ShownRider& shown);
     CameraSight look(const RaceShow& show, const ShownRider& shown) const;
 
-    bool m_has_begun = false;
-    bool m_was_out = false, m_was_finished = false, m_was_over = false;
-    CameraPlace m_now, m_before;
-    Random m_random;  // which way to look at a fall. Never the race's numbers
+    // What goes on from step to step, besides the camera.
+    struct Progress {
+        bool has_begun = false;
+        bool was_out = false, was_finished = false, was_over = false;
+        CameraPlace now;
+        Random random;  // which way to look at a fall. Never the race's numbers
+    };
+    Progress m_progress;
+    Progress m_progress_before;  // the last step
+    RaceCamera m_camera_before;
+    CameraPlace pathPlace(float part_of_step) const;
+
+    CameraPlace m_before;
+    CatchUp m_catch_up;  // as ShownRider's
+    CameraPlace m_gap;
+    bool m_has_cut = false;  // in this step: nothing between the two
     CameraPlace m_shown;
     SkyPart m_sky;
     Scene m_scene;
@@ -90,6 +105,8 @@ public:
 
     // `corrections`: online, see game/correction.hpp.
     void step(const World& world, std::span<const RiderCorrection> corrections = {});
+    // Instead of the last step(), which was done again. `part_of_step`: of the last picture; the next ones go on from there.
+    void redo(const World& world, float part_of_step, std::span<const RiderCorrection> corrections = {});
     void stepMarks() { m_marks.step(riders); }  // after `riders` was brought up to date some other way
 
     // Poses everybody and fills the views' scenes. `part_of_step`: 0 is the last step, 1 is this one.
@@ -125,6 +142,7 @@ private:
     const UploadedAssets& m_uploaded;
     AnimationSet m_animations;
     SkidMarks m_marks;
+    std::vector<ShownRider> m_riders_before;    // the last step
     std::map<std::uint32_t, Figure> m_figures;  // by RiderId::index
     std::vector<RiderSight> m_states;           // of `riders`, for this picture
 };

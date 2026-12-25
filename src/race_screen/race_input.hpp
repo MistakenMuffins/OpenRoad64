@@ -24,6 +24,9 @@ public:
     void handleEvent(const SDL_Event& event);
     // Until `time_ns`, as SDL_GetTicksNS() counts. Then inputOf() is what the step that ends there needs.
     void advanceTo(Uint64 time_ns);
+    // The same for a step that hasn't ended yet: inputOf() is what it would need if nothing changed any more. The step's
+    // own advanceTo() still comes, with the same result as if nobody had looked.
+    void lookAt(Uint64 time_ns);
     RiderInput inputOf(int player) const;
     // As if everything had been let go: the window lost the keyboard.
     void releaseAll();
@@ -55,6 +58,8 @@ private:
         std::array<Axis, SDL_GAMEPAD_AXIS_COUNT> axes;
     };
 
+    void beginStep();
+    void applyUntil(Uint64 time_ns);
     void apply(const SDL_Event& event);
     float strengthOf(const PlayerDevices& devices, int input) const;  // of an N64Input: 0 to 1
 
@@ -65,4 +70,5 @@ private:
     std::map<SDL_JoystickID, Gamepad> m_gamepads;
     std::array<Button, 8> m_mouse_buttons;
     float m_mouse_steer = 0;  // -1 to 1
+    bool m_has_looked = false;  // the step has begun with lookAt()
 };

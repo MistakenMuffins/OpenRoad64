@@ -11,6 +11,8 @@
 
 namespace {
 
+constexpr float WHEELIE_SAFE_SECONDS = 1.25f;  // held longer, it tips over
+
 // --- Turning ---
 
 bool isAlmostStill(const Body& body, float spin) { return body.speed < BIKE_REST_SPEED && spin < BIKE_REST_SPIN && !body.no_rest; }
@@ -300,7 +302,13 @@ void slowSpin(Body& body, float part) {
     body.ang_mom = RR_vec3Scale(body.ang_mom, part);
 }
 
-void turn(Bike& bike, const StepLength& length) {
+// A wheelie that was held too long, with the bike upright or already past it.
+bool isTippingOver(const Bike& bike) {
+    constexpr float NEARLY_UPRIGHT = 0.1f;  // how far its own up still points up
+    return bike.wheelie_timer > WHEELIE_SAFE_SECONDS && bike.body.axes.z.z < NEARLY_UPRIGHT;
+}
+
+void turn(Bike& bike, const StepLength& length, const HandlingRates& handling) {
     Body& body = bike.body;
     switch (bike.state) {
         case BikeState::RIDING:
@@ -316,7 +324,12 @@ void turn(Bike& bike, const StepLength& length) {
                 RR_bikeIntegrateAngularSkid(bike, length);
             }
             break;
-        case BikeState::WHEELIE: RR_bikeIntegrateAngularGrip(bike, length); break;
+        case BikeState::WHEELIE:
+            if (isTippingOver(bike)) {
+                body.torque = RR_vec3Scale(body.torque, handling.wheelie_kick);
+            }
+            RR_bikeIntegrateAngularGrip(bike, length);
+            break;
         case BikeState::REAR_SLIDE:
         case BikeState::FRONT_SLIDE:
         case BikeState::SLIDING:
@@ -643,15 +656,14 @@ void RR_bikeAlignToTravel(Bike& bike, const HandlingRates& handling) {
 
 // After a while in a wheelie the front goes up further, so one that is held too long tips over.
 void RR_bikeWheelieAlign(Bike& bike, const HandlingRates& handling) {
-    constexpr float SAFE_SECONDS = 1.25f;
     constexpr float RAMP_SECONDS = 1;
     constexpr float MOST_TIP = 0.05f;  // radians a step
     Vec3f& euler = bike.body.euler;
     const Vec3f& vel = bike.body.vel;
     float wanted_pitch = bike.terrain_pitch * 0.5f - bike.params.wheelie_angle;
-    if (SAFE_SECONDS < bike.wheelie_timer) {
-        const float ramp = SAFE_SECONDS + RAMP_SECONDS < bike.wheelie_timer ? 1 : bike.wheelie_timer - SAFE_SECONDS;
-        wanted_pitch = RR_minF(euler.y - ramp * MOST_TIP, wanted_pitch);
+    if (WHEELIE_SAFE_SECONDS < bike.wheelie_timer) {
+        const float ramp = WHEELIE_SAFE_SECONDS + RAMP_SECONDS < bike.wheelie_timer ? 1 : bike.wheelie_timer - WHEELIE_SAFE_SECONDS;
+        wanted_pitch = RR_minF(euler.y - ramp * MOST_TIP * handling.wheelie_tip, wanted_pitch);
     }
     euler.y = 0.5f * wanted_pitch + 0.5f * euler.y;
     euler.z = RR_angleWrap(euler.z + RR_angleDiff(RR_angleWrap(RR_atan2Fast(vel.y, vel.x)), euler.z) * handling.heading_level);
@@ -690,7 +702,7 @@ void RR_bikeUpdate(Ride& ride, Bike& bike) {
             body.at_rest = false;
         }
     }
-    turn(bike, length);
+    turn(bike, length, ride.handling);
 
     // Put it on the ground.
     RR_bodyClearImpulses(body);

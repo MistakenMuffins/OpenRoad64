@@ -4,6 +4,7 @@
 //     ride_rates ROM handling  how fast and how evenly a bike follows its controls
 //     ride_rates ROM hills     which hills give air, compared with 25 steps a second
 //     ride_rates ROM races     whole races on real tracks with the same riders and the same wishes
+//     ride_rates ROM wheelies  how soon a wheelie that is held throws the rider off
 //     ride_rates ROM speed     how long a step takes for so many riders
 //
 // The original makes as many steps as it can draw.
@@ -912,6 +913,79 @@ void hills(const Lab& lab, u32 seeds) {
     }
 }
 
+// --- Wheelies ---
+
+// Rides along real roads and then holds the button until he is thrown off, or for 10 seconds.
+void wheelies(const Lab& lab) {
+    struct Kind {
+        const char* bike;
+        RaceLevel level;
+    };
+    constexpr Kind KINDS[] = {{"base:bike_dumoto_500", RaceLevel::LEVEL_1}, {"base:bike_dumoto_750", RaceLevel::LEVEL_3}, {"base:bike_rattler_1100", RaceLevel::LEVEL_4},
+                              {"base:bike_hammerhead", RaceLevel::INSANITY}};
+    struct Try {
+        int steps, wheelie_steps;
+    };
+    constexpr Try TRIES[] = {{25, 0}, {25, 40}, {25, 50}, {25, 60}, {25, 80}, {50, 0}, {60, 0}};
+    constexpr int RIDES = 160;
+    for (const Kind& kind : KINDS) {
+        for (const Try& one : TRIES) {
+            std::vector<float> held(RIDES, 1e6f);
+            std::atomic<int> next = 0;
+            std::vector<std::thread> threads;
+            for (int thread = 0; thread < 10; thread++) {
+                threads.emplace_back([&] {
+                    for (int ride = next++; ride < RIDES; ride = next++) {
+                        World world;
+                        world.content = lab.content;
+                        world.rules.steps_per_second = one.steps;
+                        world.rules.wheelie_steps = one.wheelie_steps;
+                        world.rules.level = kind.level;
+                        world.random.seed = static_cast<u32>(ride + 1);
+                        const NewRider rider = {"", *TextId::parse(kind.bike), RiderControl::PLAYER};
+                        startRace(world, baseId(ride % 2 == 0 ? TRACK_MILK_RUN : TRACK_BUMPS_N_JUMPS), {&rider, 1});
+                        std::vector<RideEvent> events;
+                        const auto step = [&](bool holds) {
+                            RiderInput input = roadInput(world, *world.riders.find({0, 1}), 0);
+                            if (holds) {
+                                input.throttle = 255;
+                                input.buttons = {RideButton::WHEELIE};
+                            }
+                            events.clear();
+                            stepRace(world, lab.assets.world, {&input, 1}, events);
+                        };
+                        const Bike& bike = world.riders.find({0, 1})->machine;
+                        while (world.race.phase == RacePhase::COUNTDOWN) {
+                            step(false);
+                        }
+                        const float wait = 5 + static_cast<float>(ride) * 0.13f;
+                        for (float seconds = 0; seconds < wait || bike.state != BikeState::RIDING || bike.body.speed < 15; seconds += world.rules.stepSeconds()) {
+                            step(false);
+                            if (seconds > 60) {
+                                break;
+                            }
+                        }
+                        for (float seconds = 0; seconds < 10; seconds += world.rules.stepSeconds()) {
+                            step(true);
+                            if (std::ranges::count(events, RideEventKind::CRASH, &RideEvent::kind) > 0) {
+                                held[static_cast<std::size_t>(ride)] = seconds;
+                                break;
+                            }
+                        }
+                    }
+                });
+            }
+            for (std::thread& thread : threads) {
+                thread.join();
+            }
+            std::ranges::sort(held);
+            const auto within = [&](float seconds) { return static_cast<int>(100 * std::ranges::count_if(held, [&](float time) { return time <= seconds; }) / RIDES); };
+            std::printf("%-26s %d steps, wheelies as with %2d: thrown off within 2 s %3d%%, 3 s %3d%%, 5 s %3d%%, 10 s %3d%%; half of them by %.1f s\n", kind.bike + 5, one.steps,
+                        std::max(one.wheelie_steps, one.steps), within(2), within(3), within(5), within(10), held[RIDES / 2]);
+        }
+    }
+}
+
 // --- How long a step takes ---
 
 void speed(const Lab& lab) {
@@ -962,7 +1036,7 @@ void speed(const Lab& lab) {
 
 int main(int argc, char** argv) {
     if (argc < 3) {
-        std::puts("ride_rates ROM lab|handling|hills|races|speed [SEEDS]");
+        std::puts("ride_rates ROM lab|handling|hills|races|wheelies|speed [SEEDS]");
         return 1;
     }
     const std::string part = argv[2];
@@ -990,6 +1064,8 @@ int main(int argc, char** argv) {
         hills(lab, 12);
     } else if (part == "races") {
         races(lab, argc > 3 ? std::atoi(argv[3]) : 3);
+    } else if (part == "wheelies") {
+        wheelies(lab);
     } else {
         speed(lab);
     }

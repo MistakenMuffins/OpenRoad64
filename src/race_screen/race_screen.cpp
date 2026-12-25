@@ -116,20 +116,16 @@ void RaceScreen::begin() {
     m_results_ns = 0;
     m_step_ns = SDL_NS_PER_SECOND / static_cast<Uint64>(m_driver.world().rules.steps_per_second);
     m_next_step_ns = 0;
+    m_can_change = false;
     step();  // puts everybody on the grid
 }
 
 // --- Moving on ---
 
 void RaceScreen::step() {
-    std::vector<RiderInput> inputs(m_views.size());
-    for (std::size_t i = 0; i < inputs.size(); i++) {
-        const bool is_in_menu = m_menu && m_menu_player == static_cast<int>(i);
-        inputs[i] = is_in_menu ? RiderInput{} : m_input.inputOf(static_cast<int>(i));
-    }
+    m_inputs = inputs();
     m_events.clear();
-    m_driver.step(inputs, m_events);
-    feel(m_events);
+    m_driver.step(m_inputs, m_events);
 
     const World& world = m_driver.world();
     const Ground ground = {m_drawing.assets.world, world.content.ride_tuning.surfaces};
@@ -139,9 +135,38 @@ void RaceScreen::step() {
         RaceView& view = m_views[i];
         view.rider = i < riders.size() ? riders[i] : RiderId();  // online somebody can get another during the race
         view.is_race_over = world.race.phase == RacePhase::OVER;
-        view.step(*m_show, static_cast<float>(world.step) * world.rules.stepSeconds(), ground, m_settings.bugs, world.rules.stepSeconds());
+        view.step(*m_show, raceSeconds(), ground, m_settings.bugs, world.rules.stepSeconds());
     }
 }
+
+void RaceScreen::redoIfChanged() {
+    std::vector<RiderInput> wanted = inputs();
+    if (wanted == m_inputs) {
+        return;
+    }
+    m_inputs = std::move(wanted);
+    m_events.clear();
+    m_driver.redo(m_inputs, m_events);
+
+    const World& world = m_driver.world();
+    const Ground ground = {m_drawing.assets.world, world.content.ride_tuning.surfaces};
+    m_show->redo(world, m_part_of_step, m_driver.corrections());
+    for (RaceView& view : m_views) {
+        view.is_race_over = world.race.phase == RacePhase::OVER;
+        view.redo(*m_show, raceSeconds(), ground, m_settings.bugs, world.rules.stepSeconds(), m_part_of_step);
+    }
+}
+
+std::vector<RiderInput> RaceScreen::inputs() const {
+    std::vector<RiderInput> result(m_views.size());
+    for (std::size_t i = 0; i < result.size(); i++) {
+        const bool is_in_menu = m_menu && m_menu_player == static_cast<int>(i);
+        result[i] = is_in_menu ? RiderInput{} : m_input.inputOf(static_cast<int>(i));
+    }
+    return result;
+}
+
+float RaceScreen::raceSeconds() const { return static_cast<float>(m_driver.world().step) * m_driver.world().rules.stepSeconds(); }
 
 // The original shakes the controller for every hard hit.
 void RaceScreen::feel(const std::vector<RideEvent>& events) {
@@ -168,6 +193,11 @@ void RaceScreen::moveOn(Uint64 now_ns) {
         m_next_step_ns = now_ns + m_step_ns;
         m_last_ns = now_ns;
         m_part_of_step = 0;
+        if (m_driver.canRedo()) {
+            m_input.lookAt(now_ns);
+            step();
+            m_can_change = true;
+        }
     }
     if (m_lost_focus) {
         m_lost_focus = false;
@@ -182,6 +212,7 @@ void RaceScreen::moveOn(Uint64 now_ns) {
     }
     float seconds = std::min(static_cast<float>(now_ns - m_last_ns) / 1e9f, 0.1f);
     if (isStopped()) {
+        m_can_change = false;  // the pictures stop where this step ends
         m_input.advanceTo(now_ns);
         if (m_part_of_step < 1) {
             // The pictures get to the last step first.
@@ -191,7 +222,7 @@ void RaceScreen::moveOn(Uint64 now_ns) {
                 // The camera glides to where the player wants it, while the race stands still.
                 const World& world = m_driver.world();
                 const Ground ground = {m_drawing.assets.world, world.content.ride_tuning.surfaces};
-                m_views[static_cast<std::size_t>(m_menu_player)].step(*m_show, static_cast<float>(world.step) * world.rules.stepSeconds(), ground, m_settings.bugs, seconds);
+                m_views[static_cast<std::size_t>(m_menu_player)].step(*m_show, raceSeconds(), ground, m_settings.bugs, seconds);
             }
             seconds = 0;
         }
@@ -208,8 +239,25 @@ void RaceScreen::moveOn(Uint64 now_ns) {
         }
         while (m_next_step_ns <= now_ns) {
             m_input.advanceTo(m_next_step_ns);
-            step();
+            if (m_driver.canRedo()) {
+                // This step's time is over: now it is certain. The next one begins.
+                if (m_can_change) {
+                    redoIfChanged();
+                }
+                feel(m_events);
+                m_input.lookAt(std::min(now_ns, m_next_step_ns + m_step_ns));
+                step();
+                m_can_change = true;
+                m_part_of_step = 0;
+            } else {
+                step();
+                feel(m_events);
+            }
             m_next_step_ns = m_driver.nextStep(m_next_step_ns + m_step_ns, now_ns);
+        }
+        if (m_can_change) {
+            m_input.lookAt(now_ns);
+            redoIfChanged();
         }
         m_part_of_step = std::clamp(1 - static_cast<float>(m_next_step_ns - now_ns) / static_cast<float>(m_step_ns), 0.0f, 1.0f);
         if (m_results_ns == 0 && showsResults()) {

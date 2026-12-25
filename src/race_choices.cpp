@@ -59,6 +59,7 @@ RaceRules rulesOf(const RaceChoices& choices) {
     rules.level = raceLevel(choices);
     rules.steps_per_second = choices.physics.steps_per_second;
     rules.has_n64_jumps = choices.physics.has_n64_jumps;
+    rules.wheelie_steps = choices.wheelie_steps;
     rules.handling = choices.handling;
     return rules;
 }

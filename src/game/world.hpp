@@ -190,6 +190,9 @@ struct RaceRules {
     // Not the original's maths: bikes leave the ground, and tires catch, about as they do with 25 steps a second. For races
     // with 60, where they hardly would.
     bool has_n64_jumps = false;
+    // Not the original's maths either: a wheelie that is held too long throws the rider off about as surely as with that
+    // many steps a second, if the race has fewer. 0: as the race's own steps do it. See HandlingRates::wheelie_tip.
+    int wheelie_steps = 0;
     // Online: everybody has his own row of random numbers. A PC that rides ahead of the news from the others then still
     // rolls the same dice for its own riders as the host. In the original all share World::random.
     bool has_own_randoms = false;

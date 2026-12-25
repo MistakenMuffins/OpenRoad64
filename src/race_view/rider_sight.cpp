@@ -1,6 +1,7 @@
 #include "rider_sight.hpp"
 
 #include <algorithm>
+#include <utility>
 
 namespace {
 
@@ -33,6 +34,70 @@ std::array<std::uint8_t, 3> colorBetween(const std::array<std::uint8_t, 3>& befo
 // Nobody rides that fast, and nobody gets up from a fall but by being put back.
 bool hasJumped(const RiderSight& before, const RiderSight& now, float step_seconds) {
     return (before.rider.is_tumbling && !now.rider.is_tumbling) || RR_vec3Distance(before.bike_place, now.bike_place) > FASTEST_SHOWN * step_seconds;
+}
+
+// All that moves evenly from one step to the next.
+template <typename Sight>
+auto placesOf(Sight& sight) { return std::array{&sight.bike_place, &sight.rider_place, &sight.body_place, &sight.rear.place}; }
+template <typename Sight>
+auto rotationsOf(Sight& sight) { return std::array{&sight.bike_rotation, &sight.rider_rotation, &sight.bike_shadow_rotation, &sight.rider_shadow_rotation}; }
+template <typename Sight>
+auto numbersOf(Sight& sight) {
+    return std::array{&sight.bike_ground, &sight.rider_ground, &sight.bike.rear.suspension_travel, &sight.bike.front.suspension_travel};
+}
+
+// Straight from `before` to `now`.
+RiderSight pathBetween(const ShownRider& rider, float part) {
+    const RiderSight& before = rider.before;
+    const RiderSight& now = rider.now;
+    RiderSight state = now;
+    const auto places = placesOf(state);
+    for (std::size_t i = 0; i < places.size(); i++) {
+        *places[i] = RR_vec3Lerp(*placesOf(before)[i], *placesOf(now)[i], part);
+    }
+    const auto rotations = rotationsOf(state);
+    for (std::size_t i = 0; i < rotations.size(); i++) {
+        *rotations[i] = RR_quatSlerp(part, *rotationsOf(before)[i], *rotationsOf(now)[i]);
+    }
+    const auto numbers = numbersOf(state);
+    for (std::size_t i = 0; i < numbers.size(); i++) {
+        *numbers[i] = numberBetween(*numbersOf(before)[i], *numbersOf(now)[i], part);
+    }
+    state.bike_color = colorBetween(before.bike_color, now.bike_color, part);
+    state.rider_color = colorBetween(before.rider_color, now.rider_color, part);
+    for (float RiderLook::* const time : {&RiderLook::brake_time, &RiderLook::wheelie_time, &RiderLook::airborne_time, &RiderLook::slide_time,
+                                          &RiderLook::start_time, &RiderLook::dazed_for, &RiderLook::attack_place, &RiderLook::finish_time,
+                                          &RiderLook::crash_time}) {
+        state.rider.*time = timeBetween(before.rider.*time, now.rider.*time, part);
+    }
+    return state;
+}
+
+SightGap gapBetween(const RiderSight& from, const RiderSight& to) {
+    SightGap gap;
+    for (std::size_t i = 0; i < gap.places.size(); i++) {
+        gap.places[i] = RR_vec3Sub(*placesOf(to)[i], *placesOf(from)[i]);
+    }
+    for (std::size_t i = 0; i < gap.rotations.size(); i++) {
+        const Quat& start = *rotationsOf(from)[i];
+        gap.rotations[i] = RR_quatMul(*rotationsOf(to)[i], {-start.x, -start.y, -start.z, start.w});
+    }
+    for (std::size_t i = 0; i < gap.numbers.size(); i++) {
+        gap.numbers[i] = *numbersOf(to)[i] - *numbersOf(from)[i];
+    }
+    return gap;
+}
+
+void addGap(RiderSight& sight, const SightGap& gap, float part) {
+    for (std::size_t i = 0; i < gap.places.size(); i++) {
+        *placesOf(sight)[i] = RR_vec3Add(*placesOf(sight)[i], RR_vec3Scale(gap.places[i], part));
+    }
+    for (std::size_t i = 0; i < gap.rotations.size(); i++) {
+        *rotationsOf(sight)[i] = RR_quatMul(RR_quatSlerp(part, Quat{}, gap.rotations[i]), *rotationsOf(sight)[i]);
+    }
+    for (std::size_t i = 0; i < gap.numbers.size(); i++) {
+        *numbersOf(sight)[i] += gap.numbers[i] * part;
+    }
 }
 
 }  // namespace
@@ -118,7 +183,7 @@ void correct(RiderSight& sight, const RiderCorrection& by) {
 void updateShownRider(std::vector<ShownRider>& riders, RiderId id, const TextId& bike, const RiderFigure& figure, const RiderSight& now, float step_seconds) {
     const auto found = std::ranges::find(riders, id, &ShownRider::id);
     if (found == riders.end()) {
-        riders.push_back({id, bike, figure, now, now, true});
+        riders.push_back({id, bike, figure, now, now, true, {}, {}});
         return;
     }
     found->bike = bike;
@@ -126,6 +191,10 @@ void updateShownRider(std::vector<ShownRider>& riders, RiderId id, const TextId&
     found->before = found->now;
     found->now = now;
     found->jumped = hasJumped(found->before, now, step_seconds);
+    found->catch_up.nextStep();
+    if (found->jumped) {
+        found->catch_up = {};
+    }
 }
 
 void updateShownRiders(std::vector<ShownRider>& riders, const World& world, std::span<const RiderCorrection> corrections) {
@@ -146,6 +215,19 @@ void updateShownRiders(std::vector<ShownRider>& riders, const World& world, std:
     }
 }
 
+void redoShownRiders(std::vector<ShownRider>& riders, std::span<const ShownRider> riders_before, const World& world, float part,
+                     std::span<const RiderCorrection> corrections) {
+    const std::vector<ShownRider> replaced = std::exchange(riders, {riders_before.begin(), riders_before.end()});
+    updateShownRiders(riders, world, corrections);
+    for (ShownRider& rider : riders) {
+        const ShownRider* const last = findRider(replaced, rider.id);
+        if (last != nullptr && !last->jumped && !rider.jumped) {
+            rider.gap = gapBetween(pathBetween(rider, part), sightBetween(*last, part));
+            rider.catch_up.begin = part;
+        }
+    }
+}
+
 const ShownRider* findRider(std::span<const ShownRider> riders, RiderId id) {
     const auto found = std::ranges::find(riders, id, &ShownRider::id);
     return found == riders.end() ? nullptr : &*found;
@@ -155,28 +237,9 @@ RiderSight sightBetween(const ShownRider& rider, float part) {
     if (rider.jumped) {
         return rider.now;
     }
-    const RiderSight& before = rider.before;
-    const RiderSight& now = rider.now;
-    RiderSight state = now;
-    state.bike_place = RR_vec3Lerp(before.bike_place, now.bike_place, part);
-    state.bike_rotation = RR_quatSlerp(part, before.bike_rotation, now.bike_rotation);
-    state.rider_place = RR_vec3Lerp(before.rider_place, now.rider_place, part);
-    state.rider_rotation = RR_quatSlerp(part, before.rider_rotation, now.rider_rotation);
-    state.body_place = RR_vec3Lerp(before.body_place, now.body_place, part);
-    state.rear.place = RR_vec3Lerp(before.rear.place, now.rear.place, part);
-    state.bike_color = colorBetween(before.bike_color, now.bike_color, part);
-    state.rider_color = colorBetween(before.rider_color, now.rider_color, part);
-    state.bike_ground = numberBetween(before.bike_ground, now.bike_ground, part);
-    state.rider_ground = numberBetween(before.rider_ground, now.rider_ground, part);
-    state.bike_shadow_rotation = RR_quatSlerp(part, before.bike_shadow_rotation, now.bike_shadow_rotation);
-    state.rider_shadow_rotation = RR_quatSlerp(part, before.rider_shadow_rotation, now.rider_shadow_rotation);
-
-    state.bike.rear.suspension_travel = numberBetween(before.bike.rear.suspension_travel, now.bike.rear.suspension_travel, part);
-    state.bike.front.suspension_travel = numberBetween(before.bike.front.suspension_travel, now.bike.front.suspension_travel, part);
-    for (float RiderLook::* const time : {&RiderLook::brake_time, &RiderLook::wheelie_time, &RiderLook::airborne_time, &RiderLook::slide_time,
-                                          &RiderLook::start_time, &RiderLook::dazed_for, &RiderLook::attack_place, &RiderLook::finish_time,
-                                          &RiderLook::crash_time}) {
-        state.rider.*time = timeBetween(before.rider.*time, now.rider.*time, part);
+    RiderSight state = pathBetween(rider, part);
+    if (const float left = rider.catch_up.left(part); left > 0) {
+        addGap(state, rider.gap, left);
     }
     return state;
 }

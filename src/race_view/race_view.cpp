@@ -76,28 +76,28 @@ std::vector<ScreenPart> splitScreen(int players, int window) {
 RaceView::RaceView(RiderId whose, const ScreenPart& screen_part) : rider(whose), part(screen_part) {
     camera.distance_normal = part.count >= 2 ? DISTANCE_SPLIT_SCREEN : DISTANCE_ONE_VIEW;
     camera.distance = camera.distance_normal;
-    m_random.seed = whose.index + 1;
+    m_progress.random.seed = whose.index + 1;
 }
 
 // In the original, whatever happens to the rider sets the mode.
 void RaceView::chooseMode(const ShownRider& shown) {
     const RiderSight& now = shown.now;
     if (now.rider.is_tumbling && !shown.before.rider.is_tumbling) {
-        const float chance = RR_rand01(m_random) * 3.5f;
+        const float chance = RR_rand01(m_progress.random) * 3.5f;
         camera.mode = chance < 1 ? CameraMode::RIDER_TO_BIKE : chance < 2 ? CameraMode::ORBIT_SLOW : CameraMode::BIKE_TO_RIDER;
     }
-    if (now.is_finished && !m_was_finished) {
+    if (now.is_finished && !m_progress.was_finished) {
         camera.mode = CameraMode::POINT;
     }
-    if (is_race_over && !m_was_over) {
+    if (is_race_over && !m_progress.was_over) {
         camera.mode = CameraMode::ORBIT;
     }
-    if (now.is_out && !m_was_out) {
+    if (now.is_out && !m_progress.was_out) {
         camera.mode = CameraMode::ORBIT_FAST;
     }
-    m_was_finished = now.is_finished;
-    m_was_over = is_race_over;
-    m_was_out = now.is_out;
+    m_progress.was_finished = now.is_finished;
+    m_progress.was_over = is_race_over;
+    m_progress.was_out = now.is_out;
 }
 
 CameraSight RaceView::look(const RaceShow& show, const ShownRider& shown) const {
@@ -135,16 +135,18 @@ void RaceView::step(const RaceShow& show, float race_seconds, const Ground& grou
     if (shown == nullptr) {
         return;  // gone: the picture stays where it was
     }
+    m_progress_before = m_progress;
+    m_camera_before = camera;
     const CameraMode mode_before = camera.mode;
-    bool cuts = shown->jumped || !m_has_begun;
-    if (!m_has_begun && shown->now.speed < 1) {
+    bool cuts = shown->jumped || !m_progress.has_begun;
+    if (!m_progress.has_begun && shown->now.speed < 1) {
         putCameraAtStart(camera, shown->now);
         camera.mode = normal_mode;
     } else if (cuts) {
         putCameraBehind(camera, shown->now, shown->now.bike_euler.z);
         camera.mode = normal_mode;
     }
-    m_has_begun = true;
+    m_progress.has_begun = true;
     chooseMode(*shown);
     cuts = cuts || camera.mode != mode_before;
 
@@ -152,18 +154,45 @@ void RaceView::step(const RaceShow& show, float race_seconds, const Ground& grou
     sight.seconds = race_seconds;
     sight.frames = step_seconds * ORIGINAL_FRAMES_PER_SECOND;
     RR_cameraUpdateDirs(camera, sight);
-    m_before = m_now;
-    m_now = RR_cameraUpdate(camera, sight, ground, bugs);
+    m_before = m_progress.now;
+    m_catch_up.nextStep();
+    m_has_cut = false;
+    m_progress.now = RR_cameraUpdate(camera, sight, ground, bugs);
     // Somebody else to look at, for example.
     const float farthest_step = FASTEST_SHOWN * step_seconds;
-    if (cuts || RR_vec3Distance(m_now.eye, m_before.eye) > farthest_step || RR_vec3Distance(m_now.target, m_before.target) > farthest_step) {
-        m_before = m_now;
+    if (cuts || RR_vec3Distance(m_progress.now.eye, m_before.eye) > farthest_step || RR_vec3Distance(m_progress.now.target, m_before.target) > farthest_step) {
+        m_before = m_progress.now;
+        m_catch_up = {};
+        m_has_cut = true;
     }
 }
 
+void RaceView::redo(const RaceShow& show, float race_seconds, const Ground& ground, const OriginalBugs& bugs, float step_seconds, float part_of_step) {
+    const CameraPlace last = place(part_of_step);
+    const bool had_cut = m_has_cut;
+    m_progress = m_progress_before;
+    camera = m_camera_before;
+    step(show, race_seconds, ground, bugs, step_seconds);
+    if (!m_has_cut && !had_cut) {
+        const CameraPlace path = pathPlace(part_of_step);
+        m_gap = {RR_vec3Sub(last.eye, path.eye), RR_vec3Sub(last.target, path.target), RR_vec3Sub(last.up, path.up)};
+        m_catch_up.begin = part_of_step;
+    }
+}
+
+CameraPlace RaceView::pathPlace(float part_of_step) const {
+    const CameraPlace& now = m_progress.now;
+    return {RR_vec3Lerp(m_before.eye, now.eye, part_of_step), RR_vec3Lerp(m_before.target, now.target, part_of_step), RR_vec3Lerp(m_before.up, now.up, part_of_step)};
+}
+
 CameraPlace RaceView::place(float part_of_step) const {
-    return {RR_vec3Lerp(m_before.eye, m_now.eye, part_of_step), RR_vec3Lerp(m_before.target, m_now.target, part_of_step),
-            RR_vec3Lerp(m_before.up, m_now.up, part_of_step)};
+    CameraPlace shown = pathPlace(part_of_step);
+    if (const float left = m_catch_up.left(part_of_step); left > 0) {
+        shown.eye = RR_vec3Add(shown.eye, RR_vec3Scale(m_gap.eye, left));
+        shown.target = RR_vec3Add(shown.target, RR_vec3Scale(m_gap.target, left));
+        shown.up = RR_vec3Add(shown.up, RR_vec3Scale(m_gap.up, left));
+    }
+    return shown;
 }
 
 View RaceView::toView(const Scene& world) const {
@@ -187,7 +216,14 @@ View RaceView::toView(const Scene& world) const {
 RaceShow::RaceShow(const Assets& assets, const UploadedAssets& uploaded) : m_assets(assets), m_uploaded(uploaded), m_animations(assets.animations) {}
 
 void RaceShow::step(const World& world, std::span<const RiderCorrection> corrections) {
+    m_riders_before = riders;
     updateShownRiders(riders, world, corrections);
+    stepMarks();
+}
+
+void RaceShow::redo(const World& world, float part_of_step, std::span<const RiderCorrection> corrections) {
+    m_marks.takeBack();
+    redoShownRiders(riders, m_riders_before, world, part_of_step, corrections);
     stepMarks();
 }
 

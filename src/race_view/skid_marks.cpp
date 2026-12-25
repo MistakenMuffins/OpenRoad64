@@ -4,6 +4,7 @@
 
 void SkidMarks::step(std::span<const ShownRider> riders) {
     m_step++;
+    m_trails_before = m_trails;
     for (const ShownRider& rider : riders) {
         Trails& trails = m_trails[rider.id.index];
         if (rider.jumped) {
@@ -13,6 +14,14 @@ void SkidMarks::step(std::span<const ShownRider> riders) {
         step(trails[0], rider.before.rear, rider.now.rear, true);
         step(trails[1], rider.before.front, rider.now.front, false);
     }
+}
+
+void SkidMarks::takeBack() {
+    while (!m_marks.empty() && m_marks.back().step == m_step) {
+        m_marks.pop_back();
+    }
+    m_trails = m_trails_before;
+    m_step--;
 }
 
 void SkidMarks::step(Trail& trail, const WheelTrack& before, const WheelTrack& wheel, bool is_rear) {
@@ -56,4 +65,5 @@ void SkidMarks::step(Trail& trail, const WheelTrack& before, const WheelTrack& w
 void SkidMarks::clear() {
     m_marks.clear();
     m_trails.clear();
+    m_trails_before.clear();
 }

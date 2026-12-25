@@ -19,10 +19,11 @@ exact: every contact, jump and crash is worked out with the full physics.
 
 ## What the host decides
 
-The track, the mode and laps, the level, steps a second (17 to 60), handling, N64 jumps, the original's
-bugs, catching up, the random numbers' seed, the mods, and when the race starts, starts again and ends.
-All this goes to the clients with the race (`RaceSetup`, `RaceRules`). Bikes and tracks come from each
-player's own ROM and mods; a checksum shows whether they are the same, and who has others is refused.
+The track, the mode and laps, the level, steps a second (17 to 60), handling, N64 jumps, how held
+wheelies end, the original's bugs, catching up, the random numbers' seed, the mods, and when the race
+starts, starts again and ends. All this goes to the clients with the race (`RaceSetup`, `RaceRules`).
+Bikes and tracks come from each player's own ROM and mods; a checksum shows whether they are the same, and
+who has others is refused.
 
 A client only decides what its own riders do, and their names, bikes and looks. The host checks every
 packet: a client can send nonsense, but it can't change the race.

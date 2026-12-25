@@ -29,6 +29,13 @@ public:
     // the like; they change nothing.
     virtual void step(std::span<const RiderInput> inputs, std::vector<RideEvent>& events) = 0;
 
+    // Whether the last step can be done again with other input. Then the screen does each step as soon as its time begins,
+    // and again whenever a player does something else before it ends: what he does shows at once, and the race still
+    // goes exactly as if each step had been done once, at its end.
+    virtual bool canRedo() const { return false; }
+    // Instead of the last step. Its events come again.
+    virtual void redo(std::span<const RiderInput>, std::vector<RideEvent>&) {}
+
     // Whether the race stands still while somebody has the menu open, and may begin again. Online it doesn't.
     virtual bool canStop() const = 0;
     // From the countdown on, with the same riders; their IDs may be others. Only the host can.
@@ -57,6 +64,8 @@ public:
     const World& world() const override { return m_world; }
     std::span<const RiderId> ownRiders() const override { return m_riders; }
     void step(std::span<const RiderInput> inputs, std::vector<RideEvent>& events) override;
+    bool canRedo() const override { return true; }
+    void redo(std::span<const RiderInput> inputs, std::vector<RideEvent>& events) override;
     bool canStop() const override { return true; }
     bool canRestart() const override { return true; }
     void restart() override;
@@ -64,10 +73,14 @@ public:
     void setBugs(const OriginalBugs& bugs) override;
 
 private:
+    // Copies a race without what it has to ride, which is large and stays the same.
+    static void copyRace(World& from, World& to);
+
     const Assets& m_assets;
     const RaceChoices m_choices;
     const std::optional<std::uint32_t> m_seed;
     World m_world;
+    World m_before;  // the last step; without its content
     std::uint32_t m_race_number = 0;
     std::vector<RiderId> m_riders;
     std::vector<RiderInput> m_inputs;  // by slot

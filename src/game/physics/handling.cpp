@@ -31,5 +31,9 @@ HandlingRates handlingRates(const RaceRules& rules) {
             rates.*rate = partInSteps(rates.*rate, steps);
         }
     }
+    if (rules.wheelie_steps > rules.steps_per_second) {
+        rates.wheelie_tip = static_cast<float>(rules.wheelie_steps) / static_cast<float>(rules.steps_per_second);
+        rates.wheelie_kick = static_cast<float>(rules.steps_per_second) / static_cast<float>(rules.wheelie_steps);
+    }
     return rates;
 }

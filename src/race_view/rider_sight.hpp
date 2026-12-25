@@ -60,9 +60,27 @@ struct RiderSight {
     Vec3f body_place;  // the rider's, before it is smoothed for drawing
 };
 
+// What is missing from one sight to another, of all that moves evenly.
+struct SightGap {
+    std::array<Vec3f, 4> places;
+    std::array<Quat, 4> rotations;
+    std::array<float, 4> numbers{};
+};
+
 constexpr float FASTEST_SHOWN = 300;  // metres a second. Whoever is faster was put there
 
 RiderSight riderSightOf(const World& world, const Rider& rider);
+
+// A step that is done again can end elsewhere, and the pictures mustn't jump there. So what they showed too much or too
+// little goes away bit by bit, also beyond the end of the step.
+struct CatchUp {
+    static constexpr float LENGTH = 1;  // steps. Shorter: the player's hands show sooner; longer: more evenly
+    float begin = -LENGTH;                 // counted from the beginning of this step; long over
+
+    // How much of it is left: 1 to 0.
+    float left(float part) const { return part >= begin + LENGTH ? 0 : 1 - (part - begin) / LENGTH; }
+    void nextStep() { begin = begin > -LENGTH ? begin - 1 : begin; }
+};
 
 struct ShownRider {
     RiderId id;
@@ -71,10 +89,16 @@ struct ShownRider {
     RiderSight now;
     RiderSight before;   // a step ago
     bool jumped = false;  // put back on the road in this step: nothing between the two
+    CatchUp catch_up;
+    SightGap gap;  // what was shown, against where he really was, when the catching up began
 };
 
 // Moves on by one step: what was now becomes before. Call it after each step of the race.
 void updateShownRiders(std::vector<ShownRider>& riders, const World& world, std::span<const RiderCorrection> corrections = {});
+// The last step was done again and ended elsewhere. The pictures go over to that from what the last one showed, at `part`.
+// `riders_before`: as they were before updateShownRiders() for that step.
+void redoShownRiders(std::vector<ShownRider>& riders, std::span<const ShownRider> riders_before, const World& world, float part,
+                     std::span<const RiderCorrection> corrections = {});
 // The same for one rider. `step_seconds`: since the last call for him.
 void updateShownRider(std::vector<ShownRider>& riders, RiderId id, const TextId& bike, const RiderFigure& figure, const RiderSight& now, float step_seconds);
 

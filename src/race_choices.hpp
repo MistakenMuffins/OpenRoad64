@@ -39,6 +39,7 @@ struct RaceChoices {
     GameMode mode = GameMode::THRASH;
     PhysicsChoice physics = {RaceRules{}.steps_per_second};
     Handling handling = Handling::ORIGINAL;
+    int wheelie_steps = 60;  // see RaceRules: the N64 throws off whoever holds a wheelie
     std::optional<RaceLevel> level;  // nothing: that of the fastest bike, see raceLevel()
     int player_count = 1;
     bool has_own_windows = false;  // one for each player instead of a split screen

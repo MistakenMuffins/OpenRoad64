@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <string>
+#include <utility>
 
 #include "core/lang.hpp"
 #include "debug/log.hpp"
@@ -38,7 +39,21 @@ void LocalRace::restart() {
              m_choices.physics.has_n64_jumps ? ", N64 jumps" : "", m_choices.handling == Handling::QUICK ? ", quick handling" : "");
 }
 
+void LocalRace::copyRace(World& from, World& to) {
+    Content from_content = std::exchange(from.content, {});
+    Content to_content = std::exchange(to.content, {});
+    to = from;
+    from.content = std::move(from_content);
+    to.content = std::move(to_content);
+}
+
+void LocalRace::redo(std::span<const RiderInput> inputs, std::vector<RideEvent>& events) {
+    copyRace(m_before, m_world);
+    LocalRace::step(inputs, events);
+}
+
 void LocalRace::step(std::span<const RiderInput> inputs, std::vector<RideEvent>& events) {
+    copyRace(m_world, m_before);
     m_inputs.assign(m_world.riders.size(), {});
     for (std::size_t i = 0; i < std::min(inputs.size(), m_riders.size()); i++) {
         m_inputs[m_riders[i].index] = inputs[i];
@@ -46,4 +61,4 @@ void LocalRace::step(std::span<const RiderInput> inputs, std::vector<RideEvent>&
     stepRace(m_world, m_assets.world, m_inputs, events);
 }
 
-void LocalRace::setBugs(const OriginalBugs& bugs) { m_world.bugs = bugs.only(BugScope::IN_RACE); }
+void LocalRace::setBugs(const OriginalBugs& bugs) { m_world.bugs = m_before.bugs = bugs.only(BugScope::IN_RACE); }

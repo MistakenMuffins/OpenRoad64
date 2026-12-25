@@ -2,8 +2,10 @@
 // is the same however fast the PC is. Start it only on a desktop that nobody looks at. The pictures show the original's
 // art, so they stay on your own PC.
 //
-//     ride_test ROM FOLDER [RACES|smooth]     FOLDER gets the output and pictures; RACES: how many to start for the memory test;
+//     ride_test ROM FOLDER [RACES|smooth|feel|rides]     FOLDER gets the output and pictures; RACES: how many to start for the memory test;
 //                                             smooth: only whether the pictures move evenly
+//                                             feel: only how the race follows the players' hands
+//                                             rides: all but these two, so that the three can run side by side
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 #define NOMINMAX
@@ -277,6 +279,17 @@ void testInput() {
     expect(input.inputOf(0).buttons == RideButtons{RideButton::WHEELIE}, "a short press between two steps counts, a later one waits");
     input.advanceTo(300);
     expect(input.inputOf(0).buttons == RideButtons{RideButton::TAUNT}, "and only for one step");
+    input.handleEvent(keyEvent(SDL_SCANCODE_Q, false, 301));
+    input.handleEvent(keyEvent(SDL_SCANCODE_SPACE, true, 302));
+    input.handleEvent(keyEvent(SDL_SCANCODE_SPACE, false, 303));
+    input.lookAt(303);
+    expect(input.inputOf(0).buttons == RideButtons{RideButton::WHEELIE}, "a step that isn't over shows what is pressed already");
+    input.lookAt(305);
+    expect(input.inputOf(0).buttons == RideButtons{RideButton::WHEELIE}, "for as long as it lasts");
+    input.advanceTo(306);
+    expect(input.inputOf(0).buttons == RideButtons{RideButton::WHEELIE}, "and at its end");
+    input.lookAt(307);
+    expect(input.inputOf(0).buttons == RideButtons{}, "but not in the next one");
     input.handleEvent(keyEvent(SDL_SCANCODE_UP, true, 310));
     input.handleEvent(axisEvent(PAD_2, SDL_GAMEPAD_AXIS_LEFTX, -32768, 320));
     input.advanceTo(400);
@@ -330,11 +343,20 @@ public:
     static constexpr std::uint32_t WATCHED_STEP = 290;  // 11.6 seconds
     void step(std::span<const RiderInput> inputs, std::vector<RideEvent>& events) override {
         LocalRace::step(inputs, events);
+        look();
+    }
+    void redo(std::span<const RiderInput> inputs, std::vector<RideEvent>& events) override {
+        LocalRace::redo(inputs, events);
+        look();
+    }
+    Vec3f place;
+
+private:
+    void look() {
         if (world().step == WATCHED_STEP) {
             place = world().riders.find(ownRiders()[0])->machine.body.pos;
         }
     }
-    Vec3f place;
 };
 
 // The same keys at the same moments, seen at different picture rates.
@@ -354,7 +376,7 @@ void testPictureRates(Drawing& drawing, const std::string& folder) {
         RaceScreen screen(drawing, race, settings, folder + "/settings.txt", choices, nullptr);
         constexpr Uint64 START = SDL_NS_PER_SECOND;
         std::size_t next = 0;
-        for (int picture = 0; race.world().step < WatchedRace::WATCHED_STEP; picture++) {
+        for (int picture = 0; race.world().step <= WatchedRace::WATCHED_STEP;  /* until that one is over */ picture++) {
             const Uint64 now = START + static_cast<Uint64>(picture * 1e9 / rate);
             for (; next < std::size(PRESSES) && START + static_cast<Uint64>(PRESSES[next].seconds * 1e9) <= now; next++) {
                 screen.handleEvent(keyEvent(PRESSES[next].key, PRESSES[next].down, START + static_cast<Uint64>(PRESSES[next].seconds * 1e9)));
@@ -367,6 +389,102 @@ void testPictureRates(Drawing& drawing, const std::string& folder) {
     }
     const auto is_same = [&](const Vec3f& end) { return end.x == ends[0].x && end.y == ends[0].y && end.z == ends[0].z; };
     expect(std::ranges::all_of(ends, is_same), "a race goes exactly the same way at every picture rate");
+}
+
+// Each step done once, at its end, as the physics alone would do it.
+class OnceRace : public LocalRace {
+public:
+    using LocalRace::LocalRace;
+    bool canRedo() const override { return false; }
+};
+
+// Remembers how each step ended the last time that it was done.
+template <typename Base>
+class RecordedRace : public Base {
+public:
+    using Base::Base;
+    void step(std::span<const RiderInput> inputs, std::vector<RideEvent>& events) override {
+        Base::step(inputs, events);
+        record(events);
+    }
+    void redo(std::span<const RiderInput> inputs, std::vector<RideEvent>& events) override {
+        Base::redo(inputs, events);
+        redone++;
+        record(events);
+    }
+    std::map<std::uint32_t, std::vector<float>> steps;
+    std::map<std::uint32_t, int> crashes, hits;
+    int redone = 0;
+
+private:
+    void record(const std::vector<RideEvent>& events) {
+        const World& world = this->world();
+        std::vector<float> state = {static_cast<float>(world.random.seed >> 16), static_cast<float>(world.random.seed & 0xFFFF), static_cast<float>(events.size())};
+        for (const auto [id, rider] : world.riders) {
+            for (const Body* const body : {&rider.machine.body, &rider.body.body}) {
+                state.insert(state.end(), {body->pos.x, body->pos.y, body->pos.z, body->vel.x, body->vel.y, body->vel.z, body->quat.x, body->quat.y, body->quat.z, body->quat.w});
+            }
+            state.insert(state.end(), {rider.machine.health, rider.body.health, rider.machine.desired_roll, rider.machine.crash_timer, rider.machine.wheelie_timer, rider.machine.airborne_timer});
+        }
+        for (const RideEvent& event : events) {
+            state.push_back(static_cast<float>(event.kind));
+            state.push_back(event.strength);
+        }
+        steps[world.step] = std::move(state);
+        crashes[world.step] = static_cast<int>(std::ranges::count(events, RideEventKind::CRASH, &RideEvent::kind));
+        hits[world.step] = static_cast<int>(std::ranges::count_if(events, [](const RideEvent& event) {
+            return event.kind == RideEventKind::HIT_WALL || event.kind == RideEventKind::HIT_OBJECT || event.kind == RideEventKind::BIKES_TOUCH;
+        }));
+    }
+};
+
+// Wild hands for two players, at any moment: every step has to end bit for bit as if it had been done once.
+void testRedoneSteps(Drawing& drawing, const std::string& folder) {
+    int crashes = 0, hits = 0;
+    for (const char* track : {"base:track_bumps_n_jumps", "base:track_milk_run", "base:track_bayside", "base:track_the_wall"}) {
+        for (const double rate : {60.0, 37.0, 144.0, 11.0}) {
+            const RaceChoices choices = choose(track, 2);
+            Settings settings = Hands::startSettings();
+            RecordedRace<LocalRace> redone(drawing.assets, choices, settings.bugs, 1);
+            RecordedRace<OnceRace> once(drawing.assets, choices, settings.bugs, 1);
+            RaceScreen redone_screen(drawing, redone, settings, folder + "/settings.txt", choices, nullptr);
+            RaceScreen once_screen(drawing, once, settings, folder + "/settings.txt", choices, nullptr);
+            constexpr SDL_Scancode KEYS[] = {SDL_SCANCODE_A, SDL_SCANCODE_D, SDL_SCANCODE_SPACE, SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RSHIFT};
+            bool is_down[std::size(KEYS)] = {};
+            Random random;
+            random.seed = 7;
+            constexpr Uint64 START = SDL_NS_PER_SECOND;
+            Uint64 next_event = START;
+            for (RaceScreen* const screen : {&redone_screen, &once_screen}) {
+                screen->handleEvent(keyEvent(SDL_SCANCODE_W, true, START));
+                screen->handleEvent(keyEvent(SDL_SCANCODE_UP, true, START));
+            }
+            constexpr double SECONDS = 40;
+            for (int picture = 0; picture < SECONDS * rate; picture++) {
+                const Uint64 now = START + static_cast<Uint64>(picture * 1e9 / rate);
+                for (; next_event <= now; next_event += 1'000'000 + static_cast<Uint64>(RR_rand01(random) * 120e6f)) {
+                    const auto key = static_cast<std::size_t>(RR_rand01(random) * 5.99f);
+                    is_down[key] = !is_down[key];
+                    redone_screen.handleEvent(keyEvent(KEYS[key], is_down[key], next_event));
+                    once_screen.handleEvent(keyEvent(KEYS[key], is_down[key], next_event));
+                }
+                reportAlive();
+                redone_screen.moveOn(now);
+                once_screen.moveOn(now);
+            }
+            std::uint32_t first_wrong = 0;
+            const std::uint32_t last = once.world().step;  // the other one's last step isn't over yet
+            for (std::uint32_t step = 1; step <= last && first_wrong == 0; step++) {
+                first_wrong = redone.steps[step] == once.steps[step] ? 0 : step;
+                crashes += once.crashes[step];
+                hits += once.hits[step];
+            }
+            std::printf("      %s, %.0f pictures: %u steps, %d done again, first different one %u\n", track, rate, last, redone.redone, first_wrong);
+            expect(last > 900 && redone.redone > 100 && first_wrong == 0, "steps that are done again end exactly like steps done once");
+        }
+    }
+    std::printf("      with %d crashes and %d hits\n", crashes, hits);
+    expect(crashes > 10 && hits > 10, "crashes and hits among them");
 }
 
 // Rides by the road all by itself, so that a test can look at the pictures only.
@@ -506,6 +624,120 @@ void testSmoothPictures(Drawing& drawing, const std::string& folder) {
     }
 }
 
+// Steering that never rests, by mouse, with 60 pictures a second: how evenly the bike leans, how long it takes to lean, and
+// how long the PC works for a picture.
+template <typename Race>
+Smoothness rideByMouse(Drawing& drawing, const std::string& folder, double& lean_ms, double& work_ms) {
+    RaceChoices choices = choose("base:track_milk_run");
+    choices.players[0].device = DEVICE_MOUSE;
+    Settings settings = Hands::startSettings();
+    Smoothness lean;
+    const auto steer = [](RaceScreen& screen, double way, Uint64 time) {
+        SDL_Window* const window = screen.windows()[0]->window();
+        int width = 0;
+        SDL_GetWindowSize(window, &width, nullptr);
+        SDL_Event event = {};
+        event.type = SDL_EVENT_MOUSE_MOTION;
+        event.motion.windowID = SDL_GetWindowID(window);
+        event.motion.x = static_cast<float>(width * (0.5 + 0.35 * way));
+        event.common.timestamp = time;
+        screen.handleEvent(event);
+    };
+    const auto at = [](double seconds) { return SDL_NS_PER_SECOND + static_cast<Uint64>(seconds * 1e9); };
+    const auto leanOf = [](RaceScreen& screen) {
+        return RR_quatRotate(screen.frame(0).views[0].only_here->instances[0].rotation, Vec3f{0, 0, 1});
+    };
+    {
+        Race race(drawing.assets, choices, settings.bugs, 1);
+        RaceScreen screen(drawing, race, settings, folder + "/settings.txt", choices, nullptr);
+        screen.handleEvent(keyEvent(SDL_SCANCODE_W, true, at(0)));
+        Uint64 most = 0;
+        for (int picture = 0; picture < 60 * 14; picture++) {
+            const double seconds = picture / 60.0;
+            reportAlive();
+            if (seconds > 7) {
+                steer(screen, std::sin((seconds - 7) * 5) * 0.6, at(seconds) - 1'000'000);
+            }
+            const Uint64 before = SDL_GetTicksNS();
+            screen.moveOn(at(seconds));
+            most = std::max(most, SDL_GetTicksNS() - before);
+            if (seconds > 7 && !race.world().riders.find(race.ownRiders()[0])->machine.tumbling) {
+                lean.add(leanOf(screen));
+            }
+        }
+        work_ms = static_cast<double>(most) / 1e6;
+    }
+    // Until the bike leans by 3 degrees after the mouse is pushed over, on the average of all moments within a step.
+    double sum = 0;
+    constexpr int TRIES = 12;
+    for (int i = 0; i < TRIES; i++) {
+        std::vector<Vec3f> seen[2];
+        const double push = 8 + i * 0.04 / TRIES;
+        for (int pushes = 0; pushes < 2; pushes++) {
+            Race race(drawing.assets, choices, settings.bugs, 1);
+            RaceScreen screen(drawing, race, settings, folder + "/settings.txt", choices, nullptr);
+            screen.handleEvent(keyEvent(SDL_SCANCODE_W, true, at(0)));
+            if (pushes == 1) {
+                steer(screen, 1, at(push));
+            }
+            for (int picture = 0; picture < 60 * 9; picture++) {
+                reportAlive();
+                screen.moveOn(at(picture / 60.0));
+                seen[pushes].push_back(picture < 60 * 8 ? Vec3f{} : leanOf(screen));
+            }
+        }
+        std::size_t picture = 0;
+        while (picture + 1 < seen[0].size() && RR_vec3Distance(seen[0][picture], seen[1][picture]) < 0.052f) {
+            picture++;
+        }
+        sum += static_cast<double>(picture) / 60 - push;
+    }
+    lean_ms = sum / TRIES * 1000;
+    return lean;
+}
+
+// Whoever holds a wheelie is thrown off, as on the N64.
+void testWheelies(Drawing& drawing) {
+    int thrown = 0;
+    constexpr int RIDES = 60;
+    for (int ride = 0; ride < RIDES; ride++) {
+        const RaceChoices choices = choose(ride % 2 == 0 ? "base:track_milk_run" : "base:track_bumps_n_jumps");
+        LocalRace race(drawing.assets, choices, Settings{}.bugs, static_cast<std::uint32_t>(ride + 1));
+        const Rider& rider = *race.world().riders.find(race.ownRiders()[0]);
+        const auto steps = static_cast<std::uint32_t>(race.world().rules.steps_per_second);
+        std::uint32_t held = 0;
+        for (std::uint32_t step = 0; step < 60 * steps && held < 10 * steps; step++) {
+            const bool can_start = race.world().race.phase == RacePhase::RACING && race.world().phase_steps > 5 * steps + static_cast<std::uint32_t>(ride) * 3 &&
+                                   rider.machine.state == BikeState::RIDING && rider.machine.body.speed > 15;
+            RiderInput input = roadInput(race.world(), rider, 0);
+            if (held > 0 || can_start) {
+                held++;
+                input.throttle = 255;
+                input.buttons = {RideButton::WHEELIE};
+            }
+            std::vector<RideEvent> events;
+            race.step({&input, 1}, events);
+            if (held > 0 && std::ranges::count(events, RideEventKind::CRASH, &RideEvent::kind) > 0) {
+                thrown++;
+                break;
+            }
+        }
+        reportAlive();
+    }
+    std::printf("      %d of %d held wheelies end in a fall within 10 seconds\n", thrown, RIDES);
+    expect(thrown >= RIDES * 95 / 100, "whoever holds a wheelie is thrown off");
+}
+
+void testLeaning(Drawing& drawing, const std::string& folder) {
+    double lean_once = 0, lean_now = 0, work_once = 0, work_now = 0;
+    const Smoothness once = rideByMouse<OnceRace>(drawing, folder, lean_once, work_once);
+    const Smoothness now = rideByMouse<LocalRace>(drawing, folder, lean_now, work_now);
+    std::printf("      steps done once:  leaning takes %.0f ms; a picture's lean changes by %.4f (most %.4f) of %.4f; at most %.2f ms of work\n", lean_once, once.usualChange(), once.most_change, once.usualWay(), work_once);
+    std::printf("      steps done again: leaning takes %.0f ms; a picture's lean changes by %.4f (most %.4f) of %.4f; at most %.2f ms of work\n", lean_now, now.usualChange(), now.most_change, now.usualWay(), work_now);
+    expect(lean_now < lean_once - 20, "the bike leans at least half a step sooner");
+    expect(now.usualChange() < once.usualChange() * 1.2f && now.most_change < once.most_change * 1.2f, "and as evenly");
+}
+
 // From a key to the first picture that shows it.
 void testDelay(Drawing& drawing, const std::string& folder) {
     for (const PhysicsChoice& physics : PHYSICS_CHOICES) {
@@ -541,7 +773,7 @@ void testDelay(Drawing& drawing, const std::string& folder) {
             reportAlive();
         }
         std::printf("      %d steps a second: a key shows after %.0f ms, at most %.0f, with 144 pictures\n", steps, sum / TRIES * 1000, most * 1000);
-        expect(most > 0 && most < 1.0 / steps + 2.1 / PICTURES, "a key shows at the latest in the picture after the next step");
+        expect(most > 0 && most < 2.1 / PICTURES, "a key shows in the next picture, however long a step is");
     }
 }
 
@@ -948,22 +1180,36 @@ int main(int argc, char** argv) {
             stopWatchdog();
             return finishTest("ride_test");
         }
+        if (argc > 3 && std::string(argv[3]) == "feel") {
+            testRedoneSteps(*drawing, folder);
+            testLeaning(*drawing, folder);
+            testWheelies(*drawing);
+            testDelay(*drawing, folder);
+            stopWatchdog();
+            return finishTest("ride_test");
+        }
         if (argc > 3 && std::string(argv[3]) == "smooth") {
             testSmoothPictures(*drawing, folder);
             stopWatchdog();
             return finishTest("ride_test");
         }
+        const bool is_part = argc > 3 && std::string(argv[3]) == "rides";
         testRace(*drawing, folder);
         testPictureRates(*drawing, folder);
-        testSmoothPictures(*drawing, folder);
-        testDelay(*drawing, folder);
+        if (!is_part) {
+            testSmoothPictures(*drawing, folder);
+            testRedoneSteps(*drawing, folder);
+            testLeaning(*drawing, folder);
+            testWheelies(*drawing);
+            testDelay(*drawing, folder);
+        }
         testFinish(*drawing, folder);
         testPlayers(*drawing, folder);
         testOnline(*drawing, folder);
         testMouseRide(*drawing, folder);
         testPoliceLights(*drawing, folder);
         testTracks(*drawing, folder);
-        testMemory(*drawing, folder, argc > 3 ? std::atoi(argv[3]) : 16);
+        testMemory(*drawing, folder, argc > 3 && !is_part ? std::atoi(argv[3]) : 16);
         std::printf("      %d messages of the validation layer\n", drawing->renderer->stats().validation_messages);
         expect(drawing->renderer->stats().validation_messages == 0, "the validation layer has nothing to say");
     }
