@@ -5,7 +5,7 @@
 #include <optional>
 #include <string>
 
-#include "menu_painter.hpp"
+#include "menu/menu_painter.hpp"
 #include "overlay_painter.hpp"
 #include "render/renderer.hpp"
 

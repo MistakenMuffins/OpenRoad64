@@ -13,9 +13,9 @@
 #include <span>
 #include <vector>
 
-#include "controls.hpp"
 #include "game/world.hpp"
-#include "race_choices.hpp"
+#include "settings/controls.hpp"
+#include "settings/race_choices.hpp"
 
 class RaceInput {
 public:

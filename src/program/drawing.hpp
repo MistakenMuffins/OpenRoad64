@@ -9,7 +9,7 @@
 #include "assets/assets.hpp"
 #include "render/asset_upload.hpp"
 #include "render/renderer.hpp"
-#include "settings.hpp"
+#include "settings/settings.hpp"
 
 struct Drawing {
     Assets assets;

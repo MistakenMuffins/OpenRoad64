@@ -13,7 +13,7 @@
 #include "game/correction.hpp"
 #include "game/physics/ride.hpp"
 #include "game/world.hpp"
-#include "race_choices.hpp"
+#include "settings/race_choices.hpp"
 
 class RaceDriver {
 public:

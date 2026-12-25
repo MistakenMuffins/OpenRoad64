@@ -17,7 +17,7 @@
 #include "core/lang.hpp"
 #include "debug/crash.hpp"
 #include "debug/watchdog.hpp"
-#include "languages.hpp"
+#include "program/languages.hpp"
 #include "viewer/viewer.hpp"
 
 namespace fs = std::filesystem;

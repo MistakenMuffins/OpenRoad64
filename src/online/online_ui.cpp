@@ -4,7 +4,7 @@
 #include <limits>
 #include <utility>
 
-#include "race_choices.hpp"
+#include "settings/race_choices.hpp"
 
 namespace {
 

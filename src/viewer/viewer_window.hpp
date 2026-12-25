@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-#include "menu_input.hpp"
+#include "menu/menu_input.hpp"
 #include "model_page.hpp"
 #include "world_page.hpp"
 

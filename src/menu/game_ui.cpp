@@ -8,7 +8,7 @@
 #include "debug/log.hpp"
 #include "menu_style.hpp"
 #include "mods/mod_lang.hpp"
-#include "online_ui.hpp"
+#include "online/online_ui.hpp"
 
 namespace {
 

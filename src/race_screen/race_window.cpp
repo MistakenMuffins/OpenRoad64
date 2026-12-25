@@ -3,7 +3,7 @@
 #include <algorithm>
 
 #include "debug/log.hpp"
-#include "menu_style.hpp"
+#include "menu/menu_style.hpp"
 
 RaceWindow::RaceWindow(Renderer& renderer, LetterPictures& letters, const RacePictures& pictures, const Options& options, SDL_Window* existing)
     : m_renderer(renderer), m_letters(letters), m_pictures(pictures), m_window(existing), m_is_new(existing == nullptr) {

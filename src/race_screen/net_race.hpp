@@ -2,7 +2,7 @@
 // this PC's client, which rides ahead of the host's news. See docs/online.md.
 #pragma once
 
-#include "online_game.hpp"
+#include "online/online_game.hpp"
 #include "race_driver.hpp"
 
 class NetRace : public RaceDriver {

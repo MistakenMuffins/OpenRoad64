@@ -24,24 +24,32 @@ art, and the lettering is drawn by our own code. Players bring their own ROM; it
 | File | What |
 |---|---|
 | `src/main.cpp` | Opens the window, runs the launcher, starts the game |
-| `src/launcher.cpp` | The first screen: start, ROM choice, settings, exit |
-| `src/settings_menu.cpp` | The settings with their sections, in the launcher and over a race |
-| `src/player_boxes.cpp` | The players on its Controls page, where they are added and removed |
-| `src/languages.cpp` | Reads the language files, changes the language |
-| `src/crash_message.cpp` | What the player sees after a crash, in their language |
-| `src/menu_input.cpp` | Turns keys, gamepad and right click into menu actions |
-| `src/race_page.cpp` | What the page before a race does. The page itself is Lua: `mods/base/menus/race.lua` |
-| `src/online_game.cpp` | Hosts a game or joins one, for the race page and the race screen |
-| `src/online_ui.cpp` | What Lua sees and does in an online game: the players, the chat, being ready |
-| `src/game_ui.cpp`, `src/script_menu.cpp` | The HUD and the menus that mods make with Lua; the base game's are in `mods/base/` |
-| `src/menu_painter.cpp`, `src/menu_list.cpp` | Text, boxes, buttons and rows for every menu, in the launcher and over a race |
-| `src/picture_scene.cpp` | The moving scene behind it, made from the pictures in `art/` |
-| `src/road_scene.cpp` | A road drawn by code, used when there is no background picture |
-| `src/vector_font.cpp` | Our lettering |
-| `src/rom.cpp` | Checks the ROM is USA v1.0, in any of the three byte orders |
-| `src/controls.cpp` | Which key and gamepad button stands for each N64 button, and how strong the rumble is, for each player |
-| `src/drawing.cpp` | Loads the ROM and starts Vulkan with the player's settings; chooses which part of the world is drawn |
-| `src/settings.cpp` | `settings.txt`, kept beside the program |
+| **`src/launcher/`** | **The first screen** |
+| `launcher.cpp` | Start, ROM choice, settings, exit |
+| `race_page.cpp` | What the page before a race does. The page itself is Lua: `mods/base/menus/race.lua` |
+| `picture_scene.cpp` | The moving scene behind it, made from the pictures in `art/` |
+| `road_scene.cpp` | A road drawn by code, used when there is no background picture |
+| `rom.cpp` | Checks the ROM is USA v1.0, in any of the three byte orders |
+| **`src/menu/`** | **Every menu, in the launcher and over a race** |
+| `menu_painter.cpp`, `menu_list.cpp` | Text, boxes, buttons and rows for all of them |
+| `menu_input.cpp` | Turns keys, gamepad and right click into menu actions |
+| `input_labels.cpp` | What keys and buttons are called |
+| `settings_menu.cpp` | The settings with their sections |
+| `player_boxes.cpp` | The players on its Controls page, where they are added and removed |
+| `game_ui.cpp`, `script_menu.cpp` | The HUD and the menus that mods make with Lua; the base game's are in `mods/base/` |
+| `vector_font.cpp` | Our lettering |
+| **`src/online/`** | **The online game that the player hosts or has joined** |
+| `online_game.cpp` | Hosts a game or joins one, for the race page and the race screen |
+| `online_ui.cpp` | What Lua sees and does in it: the players, the chat, being ready |
+| **`src/program/`** | **What the launcher, the race and the viewer all need** |
+| `languages.cpp` | Reads the language files, changes the language |
+| `crash_message.cpp` | What the player sees after a crash, in their language |
+| `drawing.cpp` | Loads the ROM and starts Vulkan with the player's settings; chooses which part of the world is drawn |
+| **`src/settings/`** | **What the program remembers** |
+| `settings.cpp` | `settings.txt`, kept beside the program |
+| `controls.cpp` | Which key and gamepad button stands for each N64 button, and how strong the rumble is, for each player |
+| `race_choices.cpp` | The next race and who rides in it |
+| **Other folders** | |
 | `src/core/`, `src/debug/` | Parts for the whole game: lists, JSON, texts; log, crash handler, watchdog |
 | `src/assets/` | Models, textures, animations, tracks and the world from the ROM. `asset_names.inc` names them all |
 | `src/animation/` | Which pose riders, weapons and wheels have |

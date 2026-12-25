@@ -16,7 +16,7 @@
 
 #include "net/client.hpp"
 #include "net/host_thread.hpp"
-#include "race_choices.hpp"
+#include "settings/race_choices.hpp"
 
 constexpr int DEFAULT_PORT = 7764;
 

@@ -3,9 +3,9 @@
 #pragma once
 #include <SDL3/SDL.h>
 
-#include "controls.hpp"
 #include "menu_painter.hpp"
-#include "race_choices.hpp"
+#include "settings/controls.hpp"
+#include "settings/race_choices.hpp"
 
 class PlayerBoxes {
 public:

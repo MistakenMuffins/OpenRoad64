@@ -7,8 +7,8 @@
 #include <memory>
 #include <tuple>
 
+#include "menu/vector_font.hpp"
 #include "render/renderer.hpp"
-#include "vector_font.hpp"
 
 class LetterPictures {
 public:

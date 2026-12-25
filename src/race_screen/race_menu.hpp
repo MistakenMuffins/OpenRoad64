@@ -6,9 +6,9 @@
 #include <string>
 #include <vector>
 
-#include "game_ui.hpp"
-#include "script_menu.hpp"
-#include "settings_menu.hpp"
+#include "menu/game_ui.hpp"
+#include "menu/script_menu.hpp"
+#include "menu/settings_menu.hpp"
 
 class RaceMenu {
 public:

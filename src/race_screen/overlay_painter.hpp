@@ -3,7 +3,7 @@
 #pragma once
 
 #include "letter_pictures.hpp"
-#include "menu_painter.hpp"
+#include "menu/menu_painter.hpp"
 #include "race_pictures.hpp"
 #include "render/overlay.hpp"
 

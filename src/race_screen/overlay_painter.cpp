@@ -2,7 +2,7 @@
 
 #include <cmath>
 
-#include "menu_style.hpp"
+#include "menu/menu_style.hpp"
 
 namespace {
 Rgba toRgba(SDL_FColor color) { return {color.r, color.g, color.b, color.a}; }

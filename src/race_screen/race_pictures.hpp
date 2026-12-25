@@ -3,8 +3,8 @@
 
 #include <array>
 
-#include "drawing.hpp"
-#include "menu_painter.hpp"
+#include "menu/menu_painter.hpp"
+#include "program/drawing.hpp"
 
 class RacePictures : public ScreenKnowledge {
 public:

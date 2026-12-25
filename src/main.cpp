@@ -9,12 +9,12 @@
 #include <string>
 
 #include "core/lang.hpp"
-#include "crash_message.hpp"
 #include "debug/log.hpp"
 #include "debug/watchdog.hpp"
-#include "languages.hpp"
-#include "drawing.hpp"
-#include "launcher.hpp"
+#include "launcher/launcher.hpp"
+#include "program/crash_message.hpp"
+#include "program/drawing.hpp"
+#include "program/languages.hpp"
 #include "race_screen/net_race.hpp"
 #include "race_screen/race_screen.hpp"
 #if OR64_DEV_TOOLS

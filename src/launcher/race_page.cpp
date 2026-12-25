@@ -9,7 +9,7 @@
 #include "debug/log.hpp"
 #include "game/race/race_content.hpp"
 #include "game/race/track_path.hpp"
-#include "online_ui.hpp"
+#include "online/online_ui.hpp"
 
 namespace {
 

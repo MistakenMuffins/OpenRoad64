@@ -9,7 +9,7 @@
 #include <string_view>
 #include <vector>
 
-#include "drawing.hpp"
+#include "program/drawing.hpp"
 #include "render/overlay.hpp"
 
 constexpr float PAGE_HEIGHT = 360;

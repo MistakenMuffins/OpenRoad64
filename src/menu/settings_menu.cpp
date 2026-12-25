@@ -6,8 +6,9 @@
 #include <utility>
 
 #include "core/lang.hpp"
-#include "languages.hpp"
+#include "input_labels.hpp"
 #include "menu_style.hpp"
+#include "program/languages.hpp"
 
 namespace {
 

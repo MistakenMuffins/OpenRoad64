@@ -4,14 +4,14 @@
 #include <string>
 
 #include "debug/log.hpp"
-#include "game_ui.hpp"
-#include "menu_input.hpp"
-#include "menu_painter.hpp"
+#include "menu/game_ui.hpp"
+#include "menu/menu_input.hpp"
+#include "menu/menu_painter.hpp"
+#include "menu/settings_menu.hpp"
 #include "picture_scene.hpp"
 #include "race_page.hpp"
 #include "rom.hpp"
-#include "settings.hpp"
-#include "settings_menu.hpp"
+#include "settings/settings.hpp"
 
 enum class LauncherResult {
     OPEN,  // still showing

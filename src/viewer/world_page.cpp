@@ -5,7 +5,7 @@
 #include <format>
 
 #include "core/lang.hpp"
-#include "menu_style.hpp"
+#include "menu/menu_style.hpp"
 
 namespace {
 

@@ -87,9 +87,3 @@ std::string writeControls(const Controls& controls);
 void readControl(Controls& controls, const std::string& name, const std::string& value);
 // From before each player had his own: "pad_a=a" and "rumble=1" were for all.
 void readOldControl(Controls& controls, const std::string& name, const std::string& value);
-
-// For the screen, in the chosen language.
-std::string inputLabel(int input);  // with what it does in a race
-std::string keyLabel(SDL_Scancode key);
-std::string padLabel(PadInput pad);
-std::string shoulderLabel(bool right);  // short, as it is printed on the gamepad

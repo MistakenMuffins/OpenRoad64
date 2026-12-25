@@ -10,12 +10,12 @@
 #include <vector>
 
 #include "game/world.hpp"
-#include "game_ui.hpp"
-#include "menu_painter.hpp"
-#include "online_game.hpp"
-#include "race_choices.hpp"
-#include "script_menu.hpp"
-#include "settings.hpp"
+#include "menu/game_ui.hpp"
+#include "menu/menu_painter.hpp"
+#include "menu/script_menu.hpp"
+#include "online/online_game.hpp"
+#include "settings/race_choices.hpp"
+#include "settings/settings.hpp"
 
 class RacePage {
 public:

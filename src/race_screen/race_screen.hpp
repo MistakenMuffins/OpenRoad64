@@ -17,16 +17,16 @@
 #include <string>
 #include <vector>
 
-#include "drawing.hpp"
-#include "game_ui.hpp"
 #include "letter_pictures.hpp"
-#include "race_choices.hpp"
+#include "menu/game_ui.hpp"
+#include "program/drawing.hpp"
 #include "race_driver.hpp"
 #include "race_input.hpp"
 #include "race_menu.hpp"
 #include "race_pictures.hpp"
 #include "race_view/race_view.hpp"
 #include "race_window.hpp"
+#include "settings/race_choices.hpp"
 
 class RaceScreen {
 public:

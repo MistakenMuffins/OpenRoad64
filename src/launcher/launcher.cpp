@@ -7,9 +7,9 @@
 
 #include "core/lang.hpp"
 #include "debug/log.hpp"
-#include "languages.hpp"
-#include "menu_style.hpp"
+#include "menu/menu_style.hpp"
 #include "picture_scene.hpp"
+#include "program/languages.hpp"
 #include "road_scene.hpp"
 
 namespace {

@@ -1,7 +1,7 @@
 #pragma once
 #include <SDL3/SDL.h>
 
-#include "controls.hpp"
+#include "settings/controls.hpp"
 
 enum class MenuAction { NONE, UP, DOWN, LEFT, RIGHT, CONFIRM, BACK, PREVIOUS_TAB, NEXT_TAB };
 

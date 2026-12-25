@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "asset_list.hpp"
-#include "drawing.hpp"
+#include "program/drawing.hpp"
 #include "viewer_camera.hpp"
 #include "viewer_ui.hpp"
 

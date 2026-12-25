@@ -4,7 +4,7 @@
 #include <vector>
 
 #include "animation/rider_animation.hpp"
-#include "drawing.hpp"
+#include "program/drawing.hpp"
 
 class RiderPreview {
 public:

@@ -21,11 +21,12 @@
 
 #include "core/json.hpp"
 #include "core/lang.hpp"
-#include "crash_message.hpp"
 #include "debug/log.hpp"
 #include "highlights.hpp"
-#include "languages.hpp"
-#include "launcher.hpp"
+#include "launcher/launcher.hpp"
+#include "menu/input_labels.hpp"
+#include "program/crash_message.hpp"
+#include "program/languages.hpp"
 
 namespace {
 

@@ -13,42 +13,21 @@ add_subdirectory(src/core)
 add_subdirectory(src/assets)
 add_subdirectory(src/render)
 
-add_library(launcher STATIC
-    src/controls.cpp
-    src/crash_message.cpp
-    src/drawing.cpp
-    src/game_ui.cpp
-    src/languages.cpp
-    src/launcher.cpp
-    src/menu_input.cpp
-    src/menu_list.cpp
-    src/menu_painter.cpp
-    src/online_game.cpp
-    src/online_ui.cpp
-    src/picture_scene.cpp
-    src/player_boxes.cpp
-    src/race_choices.cpp
-    src/race_page.cpp
-    src/road_scene.cpp
-    src/rom.cpp
-    src/script_menu.cpp
-    src/settings.cpp
-    src/settings_menu.cpp
-    src/vector_font.cpp)
-target_include_directories(launcher PUBLIC src)
-target_compile_definitions(launcher PUBLIC OR64_VERSION="${PROJECT_VERSION}")
-target_link_libraries(launcher PUBLIC assets core debug_tools game mods net race_view render SDL3::SDL3)
-
-add_executable(OpenRoad64 src/main.cpp)
-target_link_libraries(OpenRoad64 PRIVATE launcher)
-set_target_properties(OpenRoad64 PROPERTIES WIN32_EXECUTABLE ON)
 add_subdirectory(src/game)
 add_subdirectory(src/mods)
 add_subdirectory(src/net)
 add_subdirectory(src/animation)
 add_subdirectory(src/race_view)
+add_subdirectory(src/settings)
+add_subdirectory(src/program)
+add_subdirectory(src/online)
+add_subdirectory(src/menu)
+add_subdirectory(src/launcher)
 add_subdirectory(src/race_screen)
-target_link_libraries(OpenRoad64 PRIVATE race_screen)
+
+add_executable(OpenRoad64 src/main.cpp)
+target_link_libraries(OpenRoad64 PRIVATE launcher race_screen)
+set_target_properties(OpenRoad64 PROPERTIES WIN32_EXECUTABLE ON)
 if(OR64_DEV_TOOLS)
     add_subdirectory(src/viewer)
     target_link_libraries(OpenRoad64 PRIVATE viewer)
@@ -83,7 +62,7 @@ if(OR64_DEV_TOOLS)
 endif()
 
 if(MSVC)
-    foreach(target launcher OpenRoad64 launcher_test ride_test)
+    foreach(target OpenRoad64 launcher_test ride_test)
         target_compile_options(${target} PRIVATE /W4 /utf-8)
     endforeach()
 endif()

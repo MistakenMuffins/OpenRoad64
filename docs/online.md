@@ -1,6 +1,6 @@
 # Online
 
-`src/net` lets any number of riders share a race. `src/online_game` opens and joins games for the
+`src/net` lets any number of riders share a race. `src/online/online_game` opens and joins games for the
 program, `src/race_screen/net_race` rides in them. Nothing listens or connects before the player
 chooses Host or Join on the race page.
 
@@ -76,7 +76,7 @@ during and after a race. Players' marks, pings and chat aren't in the `World`, s
 without, bit for bit. The next race is: while none is on, the host changes the `World`'s track and rules, as before.
 
 What the players look at is Lua: `mods/base/menus/online.lua` has the lobby's page and what replaces it during a race, and
-`mods/base/hud/chat.lua` shows new lines while one rides. They use `online.*`, which `src/online_ui.cpp` makes from
+`mods/base/hud/chat.lua` shows new lines while one rides. They use `online.*`, which `src/online/online_ui.cpp` makes from
 `OnlineGame`; docs/modding.md has its list. During a race T opens the line to type in, unless somebody at this PC rides with
 that key. Whoever types rides on, with a gamepad or the mouse; the keys only write until then.
 

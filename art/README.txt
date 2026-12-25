@@ -11,7 +11,7 @@ Save over a picture, build (which copies this folder beside the program) and
 restart the launcher. To try one without building, put it in build/art.
 
 The yellow dashes are drawn by the launcher. Where everything stands is at the
-top of src/picture_scene.cpp, in the pixels of the 3840x2160 Photoshop file: if
+top of src/launcher/picture_scene.cpp, in the pixels of the 3840x2160 Photoshop file: if
 the road, the horizon or a picture's size changes, change the numbers there too.
 
 Without launcher_background.png the launcher draws its own road.

@@ -10,7 +10,7 @@
 
 #include "menu_painter.hpp"
 #include "mods/ui_scripts.hpp"
-#include "settings.hpp"
+#include "settings/settings.hpp"
 
 class OnlineGame;
 

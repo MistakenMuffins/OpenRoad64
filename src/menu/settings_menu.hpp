@@ -8,8 +8,8 @@
 #include "menu_list.hpp"
 #include "menu_painter.hpp"
 #include "player_boxes.hpp"
-#include "race_choices.hpp"
-#include "settings.hpp"
+#include "settings/race_choices.hpp"
+#include "settings/settings.hpp"
 
 enum SettingsTab : int { TAB_GAMEPLAY, TAB_GRAPHICS, TAB_CONTROLS, TAB_BUGS, TAB_AUDIO, TAB_MODS, TAB_ABOUT, TAB_COUNT };
 

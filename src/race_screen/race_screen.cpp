@@ -9,7 +9,7 @@
 #include "debug/watchdog.hpp"
 #include "game/physics/collisions.hpp"
 #include "game/race/track_path.hpp"
-#include "menu_style.hpp"
+#include "menu/menu_style.hpp"
 
 namespace {
 

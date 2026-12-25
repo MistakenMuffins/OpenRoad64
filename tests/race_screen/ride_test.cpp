@@ -34,7 +34,7 @@
 #include "game/race/race_step.hpp"
 #include "game/race/rules.hpp"
 #include "game/race/track_path.hpp"
-#include "languages.hpp"
+#include "program/languages.hpp"
 #include "race_screen/net_race.hpp"
 #include "race_screen/race_screen.hpp"
 

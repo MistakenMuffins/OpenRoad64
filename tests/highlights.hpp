@@ -5,9 +5,9 @@
 #include <string>
 #include <vector>
 
-#include "menu_style.hpp"
-#include "race_page.hpp"
-#include "settings_menu.hpp"
+#include "launcher/race_page.hpp"
+#include "menu/menu_style.hpp"
+#include "menu/settings_menu.hpp"
 
 class BoxRecorder : public MenuPainter {
 public:
