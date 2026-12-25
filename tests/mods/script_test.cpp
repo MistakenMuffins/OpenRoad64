@@ -67,6 +67,30 @@ void testRider() {
     expect(sharedValue(race, "test_mod:place") == SharedValue(2.0), "place, and onFinish");
 
     const std::string rider = "local r = race.riders()[1] ";
+    expectInRace(rider + "assert(r.weapon() == Weapon.HANDS and next(r.weapons()) == nil) assert(r.giveWeapon(Weapon.CHAIN) and r.giveWeapon(Weapon.CHAIN))"
+                         "assert(r.weapon() == Weapon.CHAIN and r.weapons()[Weapon.CHAIN] == 2 and r.takeWeapon(Weapon.CHAIN) and r.takeWeapon(Weapon.CHAIN))"
+                         "assert(r.weapon() == Weapon.HANDS and not r.takeWeapon(Weapon.CHAIN) and not r.selectWeapon(Weapon.CHAIN) and r.selectWeapon(Weapon.HANDS))", "");
+    expectInRace(rider + "for i = 1, 4 do assert(r.giveWeapon(Weapon.BANANA)) end assert(not r.giveWeapon(Weapon.BANANA))", "");
+    expectInRace(rider + "r.giveWeapon(Weapon.HANDS)", "rider.giveWeapon needs something to carry, not Weapon.HANDS");
+    expectInRace(rider + "r.takeWeapon('chain')", "rider.takeWeapon needs a Weapon, got 'chain'");
+    expectInRace(rider + "r.givePowerUp(PowerUp.QUAD_DAMAGE, 5) local kind, left = r.powerUp() assert(kind == PowerUp.QUAD_DAMAGE and left == 5)"
+                         "r.givePowerUp(PowerUp.NONE, 5) kind, left = r.powerUp() assert(kind == PowerUp.NONE and left == 0)", "");
+    expectInRace(rider + "r.setBodyHealth(1e9) assert(r.bodyHealth() == r.maxBodyHealth()) assert(not r.isAttacking() and not r.isStunned() and not r.isBlinded() and not r.isIt())"
+                         "local x, y, z = r.position() assert(x and y and z and r.gang() == Gang.UNKNOWN)", "");
+    expectInRace("race.addPickup(Pickup.REPAIR, 1, 2, 3) local p = race.pickups()[1] assert(p.kind == Pickup.REPAIR and p.x == 1 and p.y == 2 and p.z == 3)"
+                 "race.clearPickups() assert(#race.pickups() == 0) race.setEverybodysPower(PowerUp.DOUBLE_DAMAGE) assert(race.everybodysPower() == PowerUp.DOUBLE_DAMAGE)", "");
+    expectInRace("race.addPickup(Pickup.REPAIR, 1, 2)", "race.addPickup takes 4 values, got 3");
+    expectInRace("race.addPickup(Weapon.CHAIN, 1, 2, 3)", "race.addPickup needs a Pickup, got 'Weapon.CHAIN'");
+    TestRace fight("events.onBlow(function(blow)\n"
+                   "  assert(blow.kind == RideEvent.BLOW and blow.rider.name() == 'Crank' and blow.other.name() == 'Axle' and blow.weapon == Weapon.CHAIN)\n"
+                   "  shared.blow = blow.move .. ' ' .. blow.strength .. ' ' .. blow.x .. tostring(blow.knocks_out)\n"
+                   "end)\n"
+                   "events.onPickup(function(event) shared.found = event.rider.name() .. ' ' .. event.pickup end)");
+    fight.scripts->onBlow(fight.world, {.kind = RideEventKind::BLOW, .rider = fight.crank, .other = fight.axle, .place = {7, 0, 0}, .strength = 25,
+                                        .weapon = Weapon::CHAIN, .move = AttackMove::CHAIN_BACK, .knocks_out = true});
+    fight.scripts->onPickup(fight.world, {.kind = RideEventKind::PICKED_UP, .rider = fight.axle, .pickup = PickupKind::TAZER});
+    expect(sharedValue(fight, "test_mod:blow") == SharedValue(std::string("AttackMove.CHAIN_BACK 25.0 7.0true")), "onBlow");
+    expect(sharedValue(fight, "test_mod:found") == SharedValue(std::string("Axle Pickup.TAZER")), "onPickup");
     expectInRace(rider + "r.setHealth(30) assert(r.health() == 30) r.setHealth(1000) assert(r.health() == 100)", "");
     expectInRace(rider + "r.addDamage(1e300)", "rider.addDamage needs a number, got number 1e+300");
     expectInRace(rider + "r.addDamage(0/0)", "rider.addDamage needs a number");

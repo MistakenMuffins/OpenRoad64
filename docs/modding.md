@@ -80,6 +80,11 @@ draws random numbers, only works in `main.lua`. A dot and a colon both work:
 | `race.stepsPerSecond()` | Race | How many steps a second has: 17, 20, 25, 30 or 60, the same for the whole race. The host chooses it |
 | `race.change(track)` | Race | Goes to another track, after this step |
 | `race.exit()` | Race | Ends the race, after this step |
+| `race.pickups()` | Race | What lies on the road to be picked up: a list of `{ kind, x, y, z }`, `kind` a `Pickup` such as `Pickup.REPAIR`, `DOUBLE_DAMAGE`, `QUAD_DAMAGE` or a weapon like `Pickup.CHAIN` |
+| `race.addPickup(kind, x, y, z)` | Race | One more, in metres. The original has them a metre above the ground |
+| `race.clearPickups()` | Race | Takes all of them away |
+| `race.setEverybodysPower(kind)` | Race | A `PowerUp` for all riders, until it is changed |
+| `race.everybodysPower()` | Race | `PowerUp.QUAD_DAMAGE` in `GameMode.TAG` |
 | `rider.name()` | Race | |
 | `rider.bike()` | Race | The bike's ID |
 | `rider.control()` | Race | `RiderControl.PLAYER` or another: who rides for him |
@@ -89,6 +94,20 @@ draws random numbers, only works in `main.lua`. A dot and a colon both work:
 | `rider.maxBodyHealth()` | Race | |
 | `rider.setHealth(health)` | Race | From 0 to 100; more or less is cut off. A rider you have just added has his bike, and health, from the next step on |
 | `rider.addDamage(amount)` | Race | Takes health away |
+| `rider.setBodyHealth(health)` | Race | From 0 to `maxBodyHealth()`. At 0 he falls off |
+| `rider.giveWeapon(weapon)` | Race | One more of `Weapon.SPIKED_CLUB`, `LEAD_PIPE`, `BASEBALL_BAT`, `BATON`, `HAMMER`, `POOL_CUE`, `PIPE_WRENCH`, `BANANA`, `CATTLE_PROD`, `TAZER`, `MACE_SPRAY`, `NUNCHAKU` or `CHAIN`, and he has it in his hand. `false` if he has four of them already. Bikes lose their weapons at the start of a race, so give them in `events.onRaceStart` or later |
+| `rider.takeWeapon(weapon)` | Race | One less. `false` if he had none |
+| `rider.selectWeapon(weapon)` | Race | Which one he strikes with; `Weapon.HANDS` for his fists. `false` if he doesn't have it |
+| `rider.weapon()` | Race | The one that he strikes with |
+| `rider.weapons()` | Race | How many he carries of each: `rider.weapons()[Weapon.CHAIN]`, `nil` for none |
+| `rider.givePowerUp(kind, seconds)` | Race | `PowerUp.DOUBLE_DAMAGE`, `QUAD_DAMAGE` or `NONE` |
+| `rider.powerUp()` | Race | Two values: its kind, and how many seconds are left |
+| `rider.isAttacking()` | Race | Also while he only holds his arm up |
+| `rider.isStunned()` | Race | By a tazer or a cattle prod: he can't steer |
+| `rider.isBlinded()` | Race | By mace |
+| `rider.isIt()` | Race | In `GameMode.TAG`: he has to catch the others |
+| `rider.gang()` | Race | `Gang.THRASHERS`, `RUMBLERS`, `COPS` and so on, `Gang.UNKNOWN` before the race |
+| `rider.position()` | Race | Three values: x, y and z in metres; z is up |
 | `rider.score()` | Race | |
 | `rider.addScore(amount)` | Race | Less than 0 takes score away; it stops at 0 |
 | `rider.place()` | Race | From 1, or `nil` as long as there is none |
@@ -128,6 +147,8 @@ draws random numbers, only works in `main.lua`. A dot and a colon both work:
 | `events.onRaceStart(function() end)` | Loading | When a race begins. Also in `ui.lua` |
 | `events.onStep(function() end)` | Loading | In every step of the race, so keep it short |
 | `events.onHit(function(attacker, victim) end)` | Loading | When `attacker` makes `victim` crash. `attacker` can be `nil` |
+| `events.onBlow(function(blow) end)` | Loading | A punch, a kick or a weapon lands, see below |
+| `events.onPickup(function(event) end)` | Loading | `event.rider` has picked up `event.pickup` |
 | `events.onFinish(function(rider) end)` | Loading | |
 | `events.onRide(function(event) end)` | Loading, only `ui.lua` | Whatever happens to the bikes and riders, once each; see "HUD and menus" |
 | `shared.my_name = value` | Race | A value that every player's game knows, see below |
@@ -140,6 +161,20 @@ draws random numbers, only works in `main.lua`. A dot and a colon both work:
 
 Choices such as the weather are always written with their name, `Weather.RAIN`. A misspelt one is an
 error, and so is a misspelt function or option.
+
+## Blows
+
+    events.onBlow(function(blow)
+        if blow.weapon == Weapon.BANANA then
+            blow.other.addScore(100)
+        end
+    end)
+
+`blow.kind` is `RideEvent.BLOW` for one that hits the rider, `BIKE_KICKED` for a kick at the bike and `WHEEL_JAMMED` for a weapon
+that gets into the front wheel. `blow.rider` was hit and `blow.other` did it. `blow.weapon` is what with, `Weapon.HANDS` also for
+kicks, and `blow.move` how: `AttackMove.PUNCH`, `BACKHAND`, `KICK`, `WEAPON` and so on. The names that end in `_TAP` are for a button
+that was only tapped, those in `_BACK` for a blow across to the other side. `blow.strength` is the health that it took, or for a bike
+how hard the push was. `blow.knocks_out` says whether he has none left. `blow.x`, `y` and `z` are where it landed.
 
 ## Shared values
 
@@ -358,7 +393,11 @@ These need a race. The following ones are what the page before it chooses. The p
 `HIT_WALL`, `HIT_OBJECT`, `HIT_RIDER`, `BIKES_TOUCH`, `RIDERS_TOUCH`, `RIDER_HIT_WALL`, `RIDER_HIT_OBJECT`, `RIDER_IMPACT` (how hard),
 `HOP`, `SHORTCUT` (the part of the race that he has skipped), `PUT_BACK`, `FINISH`, `DRAMATIC_FINISH`, `WRECKED`, and for sparks and
 dust `HIT_DEBRIS`, `SCRAPE`, `WHEELS_LAND`, `TIRE_SMOKE`, `WHEEL_SPRAY`, `RIDER_SPRAY`, `WALL_SPARKS`. `event.rider` is who it happened to,
-`event.other` who else was in it, or `nil`.
+`event.other` who else was in it, or `nil`. `event.x`, `y` and `z` are where.
+
+The fights have `ATTACK_SWING` (`event.rider` strikes), `BLOW`, `BIKE_KICKED` and `WHEEL_JAMMED` (see "Blows"), `BLOW_ON_THING` (his own
+blow hits a wall or a tree), `STUNNED` and `BLINDED` (for `strength` seconds), `WEAPON_STOLEN` (by `event.other`), `WEAPON_SELECTED`,
+`PICKED_UP` (`event.pickup`), `BUSTED` and `TAGGED` (by `event.other`) and `COP_SHOUT`. Those with a weapon have it in `event.weapon`.
 
 ### When something is wrong
 

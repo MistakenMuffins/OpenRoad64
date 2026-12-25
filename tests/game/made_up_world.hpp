@@ -149,7 +149,19 @@ inline RideTuning makeRideTuning() {
     }
     tuning.surfaces[Surface::GRASS].roll_drag = 0.05f;
     for (LevelTuning& level : tuning.levels) {
-        level = {100, 1, 0.3f, 1, 10, FrictionKind::TIRE_3, 1, 60, 200};
+        level = {100, 1, 0.3f, 1, 10, FrictionKind::TIRE_3, 1, 60, 200, {}};
+        level.first_weapon[SeatKind::SPORT] = level.first_weapon[SeatKind::CRUISER] = Weapon::HANDS;
+    }
+    for (const SeatKind seat : {SeatKind::SPORT, SeatKind::CRUISER}) {
+        for (AttackMoveTuning& move : tuning.attack_moves[seat]) {
+            move = {.speed = 1.5f, .windup_end = 0.3f, .hold_time = 0.3f, .next_from = 0.8f, .hit_start = 0.5f, .hit_end = 0.6f, .can_hold = true,
+                    .reach = {0.2f, 0.4f, 0.3f}, .angle_start = 0.5f, .angle_end = -0.2f, .radius = 0.3f, .hits_rider = true};
+        }
+        tuning.attack_moves[seat][AttackMove::PUNCH].tap = AttackMove::PUNCH_TAP;
+        tuning.attack_moves[seat][AttackMove::PUNCH_TAP].can_hold = false;
+    }
+    for (WeaponTuning& weapon : tuning.weapons) {
+        weapon = {400, 30};
     }
     return tuning;
 }
