@@ -14,6 +14,8 @@
 #include "game/race/racer_info.hpp"
 #include "game/race/rules.hpp"
 #include "game/race/track_path.hpp"
+#include "game/riders/cpu_rider.hpp"
+#include "game/riders/pick.hpp"
 #include "mods/lua_enum.hpp"
 #include "mods/mod_files.hpp"
 #include "mods/mod_lang.hpp"
@@ -62,27 +64,58 @@ Content& contentToChange(const ScriptState& state, const CallName& call) {
     return state.changeable->content;
 }
 
+// --- Who somebody is ---
+
+const RiderProfile& toProfile(const World& world, const CallName& call, const sol::object& given) {
+    const TextId id = toId(call, "a rider's ID", given);
+    const RiderProfile* const profile = world.content.riders.profiles.find(id);
+    if (profile == nullptr) {
+        fail("{}: there is no rider '{}'", call.text(), id.text());
+    }
+    return *profile;
+}
+
+std::string readRiderName(const Options& options, const char* option) {
+    const std::string name = options.text(option);
+    if (name.empty() || name.size() > MAX_RIDER_NAME || !isPlainText(name) || name.find_first_of("\r\n\t") != std::string::npos) {
+        fail("{} must be 1 to {} bytes of text in one line", options.placeOf(option).text(), MAX_RIDER_NAME);
+    }
+    return name;
+}
+
+// The computer looks at the styles, and gives the tires their grip, when it begins to ride: so it begins once more.
+void setCharacter(Rider& rider, const RiderCharacter& character) {
+    rider.character = character;
+    rider.cpu.is_ready = false;
+}
+
 // --- race ---
 
 int raceAddRider(ScriptState& state, const Args& args) {
     World& world = raceToChange(state, args.call());
     args.expectCount(1);
-    const Options options(args, 0, {"name", "bike", "control"});
-    const std::string name = options.text("name");
-    if (name.empty() || name.size() > MAX_RIDER_NAME || !isPlainText(name) || name.find_first_of("\r\n\t") != std::string::npos) {
-        fail("{} must be 1 to {} bytes of text in one line", options.placeOf("name").text(), MAX_RIDER_NAME);
-    }
+    const Options options(args, 0, {"name", "bike", "control", "profile"});
+    const RiderProfile* const profile = options.has("profile") ? &toProfile(world, options.placeOf("profile"), options.get("profile")) : nullptr;
+    const std::string name = options.has("name") || profile == nullptr ? readRiderName(options, "name") : profile->names[0];
     if (!options.has("bike") && world.content.bikes.size() == 0) {
         fail("{}: no mod has added a bike", args.call().text());
     }
-    const TextId bike = options.has("bike") ? toId(options.placeOf("bike"), "a bike's ID", options.get("bike")) : world.content.bikes[0].id;
+    const TextId bike = options.has("bike")  ? toId(options.placeOf("bike"), "a bike's ID", options.get("bike"))
+                        : profile != nullptr ? profile->bike
+                                             : world.content.bikes[0].id;
     if (world.content.bikes.find(bike) == nullptr) {
         fail("{}: there is no bike '{}'", args.call().text(), bike.text());
     }
     const RiderControl control =
         options.has("control") ? toEnum<RiderControl>(options.placeOf("control"), options.get("control")) : RiderControl::COMPUTER;
     state.sandbox.useSteps(STEPS_PER_ADDED);
-    return giveBack(args, riderForLua(state, addRider(world, name, bike, control)));
+    const RiderId id = addRider(world, name, bike, control);
+    if (profile != nullptr) {
+        Rider& rider = *world.riders.find(id);
+        rider.figure = originalFigure(RR_skinPickUnused(world, profile->skin));
+        rider.character = characterOf(toId(options.placeOf("profile"), "a rider's ID", options.get("profile")), *profile);
+    }
+    return giveBack(args, riderForLua(state, id));
 }
 
 int raceRiders(ScriptState& state, const Args& args) {
@@ -312,8 +345,117 @@ void readTrack(const Options& options, const Content& content, TrackKind& track)
 }
 constexpr std::initializer_list<const char*> TRACK_OPTIONS = {"name_key", "like"};
 
+// A style is a list of numbers. Outside of these limits the driving would divide by nothing or steer the wrong way.
+template <typename Style>
+struct StyleNumber {
+    const char* name;
+    float Style::*member;
+    float least = 0;
+    float most = 1e6f;
+};
+constexpr StyleNumber<DriveStyle> DRIVE_NUMBERS[] = {
+    {"steer_stiffness", &DriveStyle::steer_stiffness, 1},
+    {"max_error", &DriveStyle::max_error},
+    {"grip_bonus", &DriveStyle::grip_bonus, -0.9f, 10},
+    {"slide_bonus", &DriveStyle::slide_bonus, -0.9f, 10},
+    {"corner_grip", &DriveStyle::corner_grip, 0.05f, 10},
+    {"brake_grip", &DriveStyle::brake_grip, 0.05f, 10},
+    {"front_slip_limit", &DriveStyle::front_slip_limit, 0, 10},
+    {"rear_slip_limit", &DriveStyle::rear_slip_limit, 0, 10},
+    {"edge_margin", &DriveStyle::edge_margin, 0, 100},
+    {"dodge_stiffness", &DriveStyle::dodge_stiffness, 0.01f, 1000},
+    {"gap_stiffness", &DriveStyle::gap_stiffness, 0.01f, 1000},
+};
+constexpr std::initializer_list<const char*> DRIVE_OPTIONS = {"like", "steer_stiffness", "max_error", "grip_bonus", "slide_bonus", "corner_grip", "brake_grip",
+                                                              "front_slip_limit", "rear_slip_limit", "edge_margin", "dodge_stiffness", "gap_stiffness"};
+constexpr StyleNumber<PaceStyle> PACE_NUMBERS[] = {
+    {"throttle", &PaceStyle::throttle, 0, 1},
+    {"ahead_throttle", &PaceStyle::ahead_throttle, 0, 1},
+    {"ahead_throttle_range", &PaceStyle::ahead_throttle_range, 0.01f},
+    {"ahead_throttle_gap", &PaceStyle::ahead_throttle_gap},
+    {"ahead_speed", &PaceStyle::ahead_speed, 0, 10},
+    {"ahead_speed_range", &PaceStyle::ahead_speed_range, 0.01f},
+    {"ahead_speed_gap", &PaceStyle::ahead_speed_gap},
+    {"rubber_band_scale", &PaceStyle::rubber_band_scale, 0.01f, 1000},
+    {"pack_length_min", &PaceStyle::pack_length_min, -1},
+    {"pack_length_max", &PaceStyle::pack_length_max, -1},
+};
+constexpr std::initializer_list<const char*> PACE_OPTIONS = {"like", "throttle", "ahead_throttle", "ahead_throttle_range", "ahead_throttle_gap", "ahead_speed",
+                                                             "ahead_speed_range", "ahead_speed_gap", "rubber_band_scale", "pack_length_min", "pack_length_max"};
+
+template <typename Style>
+void readNumbers(const Options& options, std::span<const StyleNumber<Style>> numbers, Style& style) {
+    for (const StyleNumber<Style>& number : numbers) {
+        if (!options.has(number.name)) {
+            continue;
+        }
+        const CallName place = options.placeOf(number.name);
+        const float value = toFloat(place, "a number", options.get(number.name));
+        if (value < number.least || value > number.most) {
+            fail("{} must be from {} to {}", place.text(), number.least, number.most);
+        }
+        style.*number.member = value;
+    }
+}
+
+template <typename Style>
+void readStyleLike(const Options& options, const ContentList<Style>& list, Style& style) {
+    if (options.has("like")) {
+        const TextId id = toId(options.placeOf("like"), "an ID", options.get("like"));
+        const Style* const like = list.find(id);
+        if (like == nullptr) {
+            fail("{}: there is no '{}'", options.placeOf("like").text(), id.text());
+        }
+        style = *like;
+    }
+}
+void readDriveStyle(const Options& options, const Content& content, DriveStyle& style) {
+    readStyleLike(options, content.riders.drive_styles, style);
+    readNumbers<DriveStyle>(options, DRIVE_NUMBERS, style);
+}
+void readPaceStyle(const Options& options, const Content& content, PaceStyle& style) {
+    readStyleLike(options, content.riders.pace_styles, style);
+    readNumbers<PaceStyle>(options, PACE_NUMBERS, style);
+    if (style.pack_length_max < style.pack_length_min) {
+        fail("{} is less than pack_length_min", options.placeOf("pack_length_max").text());
+    }
+}
+
+// An ID of something that is there.
 template <typename Kind>
-int addKind(ScriptState& state, const Args& args, ContentList<Kind> Content::*list, std::initializer_list<const char*> known,
+void readKnown(const Options& options, const char* name, const ContentList<Kind>& list, TextId& id) {
+    if (options.has(name)) {
+        const TextId given = toId(options.placeOf(name), "an ID", options.get(name));
+        if (list.find(given) == nullptr) {
+            fail("{}: there is no '{}'", options.placeOf(name).text(), given.text());
+        }
+        id = given;
+    }
+}
+
+void readProfile(const Options& options, const Content& content, RiderProfile& profile) {
+    readStyleLike(options, content.riders.profiles, profile);
+    if (options.has("name")) {
+        profile.names.fill(readRiderName(options, "name"));
+    }
+    if (options.has("second_name")) {
+        profile.names[1] = readRiderName(options, "second_name");
+    }
+    if (options.has("level")) {
+        profile.level = toEnum<RaceLevel>(options.placeOf("level"), options.get("level"));
+    }
+    if (options.has("gang")) {
+        profile.gang = toEnum<Gang>(options.placeOf("gang"), options.get("gang"));
+    }
+    readKnown(options, "bike", content.bikes, profile.bike);
+    readKnown(options, "drive_style", content.riders.drive_styles, profile.drive);
+    readKnown(options, "fight_style", content.riders.fight_styles, profile.fight);
+    readKnown(options, "pace_style", content.riders.pace_styles, profile.pace);
+}
+constexpr std::initializer_list<const char*> PROFILE_OPTIONS = {"like", "name", "second_name", "level", "gang", "bike", "drive_style", "fight_style", "pace_style"};
+
+template <typename Kind>
+int addKind(ScriptState& state, const Args& args, ContentList<Kind>& list, std::initializer_list<const char*> known,
             void (*read)(const Options&, const Content&, Kind&)) {
     Content& content = contentToChange(state, args.call());
     args.expectCount(2);
@@ -322,28 +464,33 @@ int addKind(ScriptState& state, const Args& args, ContentList<Kind> Content::*li
         fail("{}: the ID must begin with this mod's own, '{}:', got '{}'", args.call().text(), state.mod->id, id.text());
     }
     const Options options(args, 1, known);
-    options.text("name_key");  // an error if there is none
-    Kind kind = (content.*list).size() > 0 ? (content.*list)[0].value : Kind{};
+    if constexpr (requires { &Kind::name_key; }) {
+        options.text("name_key");  // an error if there is none
+    }
+    if constexpr (std::is_same_v<Kind, RiderProfile>) {
+        options.text("name");
+    }
+    Kind kind = list.size() > 0 ? list[0].value : Kind{};
     if constexpr (std::is_same_v<Kind, BikeKind>) {
-        if ((content.*list).size() > 0 && kind.looks_like.empty()) {
-            kind.looks_like = (content.*list)[0].id;
+        if (list.size() > 0 && kind.looks_like.empty()) {
+            kind.looks_like = list[0].id;
         }
     }
     read(options, content, kind);
     state.sandbox.useSteps(STEPS_PER_ADDED);
-    if (!(content.*list).add(id, std::move(kind))) {
+    if (!list.add(id, std::move(kind))) {
         fail("{}: '{}' is there already", args.call().text(), id.text());
     }
     return 0;
 }
 
 template <typename Kind>
-int changeKind(ScriptState& state, const Args& args, ContentList<Kind> Content::*list, std::initializer_list<const char*> known,
+int changeKind(ScriptState& state, const Args& args, ContentList<Kind>& list, std::initializer_list<const char*> known,
                void (*read)(const Options&, const Content&, Kind&)) {
     Content& content = contentToChange(state, args.call());
     args.expectCount(2);
     const TextId id = toId(args.call(), "an ID", args[0]);
-    Kind* const kind = (content.*list).find(id);
+    Kind* const kind = list.find(id);
     if (kind == nullptr) {
         fail("{}: there is no '{}'; if it is another mod's, name that mod in \"needs\"", args.call().text(), id.text());
     }
@@ -379,16 +526,16 @@ const Kind& findKind(const Args& args, const ContentList<Kind>& kinds) {
 }
 
 int contentAddBike(ScriptState& state, const Args& args) {
-    return addKind(state, args, &Content::bikes, BIKE_OPTIONS, readBike);
+    return addKind(state, args, contentToChange(state, args.call()).bikes, BIKE_OPTIONS, readBike);
 }
 int contentAddTrack(ScriptState& state, const Args& args) {
-    return addKind(state, args, &Content::tracks, TRACK_OPTIONS, readTrack);
+    return addKind(state, args, contentToChange(state, args.call()).tracks, TRACK_OPTIONS, readTrack);
 }
 int contentChangeBike(ScriptState& state, const Args& args) {
-    return changeKind(state, args, &Content::bikes, BIKE_OPTIONS, readBike);
+    return changeKind(state, args, contentToChange(state, args.call()).bikes, BIKE_OPTIONS, readBike);
 }
 int contentChangeTrack(ScriptState& state, const Args& args) {
-    return changeKind(state, args, &Content::tracks, TRACK_OPTIONS, readTrack);
+    return changeKind(state, args, contentToChange(state, args.call()).tracks, TRACK_OPTIONS, readTrack);
 }
 int contentBikes(ScriptState& state, const Args& args) {
     return listIds(state, args, contentToRead(state, args.call()).bikes);
@@ -405,6 +552,60 @@ int contentBike(ScriptState& state, const Args& args) {
 int contentTrack(ScriptState& state, const Args& args) {
     const TrackKind& track = findKind(args, contentToRead(state, args.call()).tracks);
     return giveBack(args, state.sandbox.lua().create_table_with("name_key", track.name_key, "length", track.path ? track.path->path_length : 0));
+}
+
+int contentAddRider(ScriptState& state, const Args& args) {
+    return addKind(state, args, contentToChange(state, args.call()).riders.profiles, PROFILE_OPTIONS, readProfile);
+}
+int contentChangeRider(ScriptState& state, const Args& args) {
+    return changeKind(state, args, contentToChange(state, args.call()).riders.profiles, PROFILE_OPTIONS, readProfile);
+}
+int contentRiders(ScriptState& state, const Args& args) {
+    return listIds(state, args, contentToRead(state, args.call()).riders.profiles);
+}
+int contentRider(ScriptState& state, const Args& args) {
+    const RiderProfile& profile = findKind(args, contentToRead(state, args.call()).riders.profiles);
+    sol::table values = state.sandbox.lua().create_table_with("name", profile.names[0], "second_name", profile.names[1], "gang", enumToText(profile.gang), "bike",
+                                                              profile.bike.text(), "drive_style", profile.drive.text(), "fight_style", profile.fight.text(),
+                                                              "pace_style", profile.pace.text());
+    if (profile.level) {
+        values.raw_set("level", enumToText(*profile.level));
+    }
+    return giveBack(args, values);
+}
+
+template <typename Style>
+int giveStyle(ScriptState& state, const Args& args, const ContentList<Style>& list, std::span<const StyleNumber<Style>> numbers) {
+    const Style& style = findKind(args, list);
+    sol::table values = state.sandbox.lua().create_table();
+    for (const StyleNumber<Style>& number : numbers) {
+        values.raw_set(number.name, style.*number.member);
+    }
+    return giveBack(args, values);
+}
+int contentAddDriveStyle(ScriptState& state, const Args& args) {
+    return addKind(state, args, contentToChange(state, args.call()).riders.drive_styles, DRIVE_OPTIONS, readDriveStyle);
+}
+int contentChangeDriveStyle(ScriptState& state, const Args& args) {
+    return changeKind(state, args, contentToChange(state, args.call()).riders.drive_styles, DRIVE_OPTIONS, readDriveStyle);
+}
+int contentDriveStyles(ScriptState& state, const Args& args) {
+    return listIds(state, args, contentToRead(state, args.call()).riders.drive_styles);
+}
+int contentDriveStyle(ScriptState& state, const Args& args) {
+    return giveStyle<DriveStyle>(state, args, contentToRead(state, args.call()).riders.drive_styles, DRIVE_NUMBERS);
+}
+int contentAddPaceStyle(ScriptState& state, const Args& args) {
+    return addKind(state, args, contentToChange(state, args.call()).riders.pace_styles, PACE_OPTIONS, readPaceStyle);
+}
+int contentChangePaceStyle(ScriptState& state, const Args& args) {
+    return changeKind(state, args, contentToChange(state, args.call()).riders.pace_styles, PACE_OPTIONS, readPaceStyle);
+}
+int contentPaceStyles(ScriptState& state, const Args& args) {
+    return listIds(state, args, contentToRead(state, args.call()).riders.pace_styles);
+}
+int contentPaceStyle(ScriptState& state, const Args& args) {
+    return giveStyle<PaceStyle>(state, args, contentToRead(state, args.call()).riders.pace_styles, PACE_NUMBERS);
 }
 
 // --- events ---
@@ -556,17 +757,39 @@ int requireFile(ScriptState& state, const Args& args) {
 
 // --- Riders ---
 
-int riderAddDamage(Rider& rider, const Args& args) {
+int riderAddDamage(World&, Rider& rider, const Args& args) {
     addDamage(rider, args.number("a number"));
     return 0;
 }
-int riderSetHealth(Rider& rider, const Args& args) {
+int riderSetHealth(World&, Rider& rider, const Args& args) {
     setHealth(rider, args.number("a number from 0 to 100"));
     return 0;
 }
-int riderAddScore(Rider& rider, const Args& args) {
+int riderAddScore(World&, Rider& rider, const Args& args) {
     const double score = static_cast<double>(rider.score) + std::trunc(args.number("a number"));
     rider.score = static_cast<std::uint32_t>(std::clamp(score, 0.0, static_cast<double>(UINT32_MAX)));
+    return 0;
+}
+
+// Who rides for them. A rider of the computer that is given to a player only rolls on, unless a player at some PC has them.
+int riderSetControl(World&, Rider& rider, const Args& args) {
+    rider.control = toEnum<RiderControl>(args.call(), args.only());
+    return 0;
+}
+// Their styles and gang. Name, bike and clothes stay.
+int riderSetProfile(World& world, Rider& rider, const Args& args) {
+    const RiderProfile& profile = toProfile(world, args.call(), args.only());
+    setCharacter(rider, characterOf(toId(args.call(), "a rider's ID", args.only()), profile));
+    return 0;
+}
+int riderSetStyles(World& world, Rider& rider, const Args& args) {
+    args.expectCount(1);
+    const Options options(args, 0, {"drive", "fight", "pace"});
+    RiderCharacter character = rider.character;
+    readKnown(options, "drive", world.content.riders.drive_styles, character.drive);
+    readKnown(options, "fight", world.content.riders.fight_styles, character.fight);
+    readKnown(options, "pace", world.content.riders.pace_styles, character.pace);
+    setCharacter(rider, character);
     return 0;
 }
 
@@ -574,6 +797,19 @@ int riderAddScore(Rider& rider, const Args& args) {
 int riderName(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.name); }
 int riderBike(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.bike.text()); }
 int riderControl(const World&, const Rider& rider, const Args& args) { return giveBack(args, enumToText(rider.control)); }
+int riderGang(const World&, const Rider& rider, const Args& args) { return giveBack(args, enumToText(rider.character.gang)); }
+// Nothing for players, whom nobody has given one.
+int riderProfile(const World&, const Rider& rider, const Args& args) {
+    const std::string& id = rider.character.profile.text();
+    return id.empty() ? giveBack(args, sol::lua_nil) : giveBack(args, id);
+}
+int riderStyles(const World& world, const Rider& rider, const Args& args) {
+    const RiderProfile& profile = profileOf(world, rider);
+    const auto either = [](const TextId& own, const TextId& usual) { return (own.text().empty() ? usual : own).text(); };
+    sol::table styles = sol::state_view(args.lua()).create_table_with("drive", either(rider.character.drive, profile.drive), "fight",
+                                                                     either(rider.character.fight, profile.fight), "pace", either(rider.character.pace, profile.pace));
+    return giveBack(args, styles);
+}
 int riderHealth(const World&, const Rider& rider, const Args& args) { return giveNumber(args, healthOf(rider)); }
 int riderMaxHealth(const World&, const Rider&, const Args& args) { return giveBack(args, 100); }
 int riderBodyHealth(const World&, const Rider& rider, const Args& args) { return giveBack(args, std::max(rider.body.health, 0.0f)); }
@@ -665,16 +901,22 @@ int riderSign(const World& world, const Rider& rider, const Args& args) {
 struct RiderFunction {
     const char* name;
     int (*read)(const World&, const Rider&, const Args&);
-    int (*change)(Rider&, const Args&) = nullptr;
+    int (*change)(World&, Rider&, const Args&) = nullptr;
     int (*read_others)(ScriptState&, const Rider&, const Args&) = nullptr;  // that gives other riders
 };
 constexpr RiderFunction RIDER_FUNCTIONS[] = {
     {"addDamage", nullptr, riderAddDamage},
     {"setHealth", nullptr, riderSetHealth},
     {"addScore", nullptr, riderAddScore},
+    {"setControl", nullptr, riderSetControl},
+    {"setProfile", nullptr, riderSetProfile},
+    {"setStyles", nullptr, riderSetStyles},
     {"name", riderName},
     {"bike", riderBike},
     {"control", riderControl},
+    {"gang", riderGang},
+    {"profile", riderProfile},
+    {"styles", riderStyles},
     {"health", riderHealth},
     {"maxHealth", riderMaxHealth},
     {"bodyHealth", riderBodyHealth},
@@ -737,6 +979,18 @@ constexpr GameFunction GAME_FUNCTIONS[] = {
     {"content", "changeTrack", contentChangeTrack},
     {"content", "track", contentTrack},
     {"content", "tracks", contentTracks},
+    {"content", "addRider", contentAddRider},
+    {"content", "changeRider", contentChangeRider},
+    {"content", "rider", contentRider},
+    {"content", "riders", contentRiders},
+    {"content", "addDriveStyle", contentAddDriveStyle},
+    {"content", "changeDriveStyle", contentChangeDriveStyle},
+    {"content", "driveStyle", contentDriveStyle},
+    {"content", "driveStyles", contentDriveStyles},
+    {"content", "addPaceStyle", contentAddPaceStyle},
+    {"content", "changePaceStyle", contentChangePaceStyle},
+    {"content", "paceStyle", contentPaceStyle},
+    {"content", "paceStyles", contentPaceStyles},
     {"events", "onRaceStart", eventsOnRaceStart},
     {"events", "onStep", eventsOnStep},
     {"events", "onHit", eventsOnHit},
@@ -784,7 +1038,7 @@ int callRiderFunction(lua_State* lua) {
         const auto& function = entryOf<RiderFunction>(lua);
         const Args args(lua, "rider", function.name);
         const RiderId id = fromKey(static_cast<std::uint64_t>(lua_tointeger(lua, lua_upvalueindex(3))));
-        Rider* const changeable = function.change != nullptr ? raceToChange(state, args.call()).riders.find(id) : nullptr;
+        World* const changeable = function.change != nullptr ? &raceToChange(state, args.call()) : nullptr;
         const World& world = raceFor(state, args.call());
         const Rider* const rider = world.riders.find(id);
         if (function.change == nullptr) {
@@ -796,7 +1050,7 @@ int callRiderFunction(lua_State* lua) {
         if (rider == nullptr) {
             fail("{}: this rider is no longer in the race", args.call().text());
         }
-        return function.change != nullptr        ? function.change(*changeable, args)
+        return function.change != nullptr        ? function.change(*changeable, *changeable->riders.find(id), args)
                : function.read_others != nullptr ? function.read_others(state, *rider, args)
                                                  : function.read(world, *rider, args);
     });
@@ -921,6 +1175,7 @@ ScriptMod& addScriptMod(ScriptState& state, const std::string& id, ModKind kind)
     sol::state_view lua = state.sandbox.lua();
     addEnum<Weather>(lua, mod.globals);
     addEnum<RiderControl>(lua, mod.globals);
+    addEnum<Gang>(lua, mod.globals);
     addEnum<GameMode>(lua, mod.globals);
     addEnum<RaceLevel>(lua, mod.globals);
     addEnum<RacePhase>(lua, mod.globals);

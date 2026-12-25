@@ -63,8 +63,19 @@ step are public too, for the tests.
 `raceContent` makes each track's path (`buildTrackPath`); it never changes, so all copies of `World` share it
 (`TrackKind::path`).
 
-The computer's riders have no mind yet: they do what the inputs say for them as well. Until `RR_cpuDrive` is
-translated, `roadInput` rides along the road for them. It is ours, not the original's.
+The computer's riders are in `riders/`. `addComputerRiders` picks them before the first step, by the race's rules and the
+players' gangs; who they are and how they ride is in `Content::riders`, from the ROM. In each step `RR_cpuDrive` does for them
+what the input does for a player: `planRide` finds where on the road and how fast (`lane.hpp`, `pace.hpp`), `RR_cpuAttack`
+chooses whom they are after, and `carryOut` leans the bike and works the buttons. Whoever is `RiderControl::COMPUTER` is
+ridden like that, from any step on: `takeOver` and `giveBack` do what the original only does on the grid.
+
+- `RR_cpuAttack` (`cpu_attack.cpp`) and the vehicles in `RR_cpuAvoidTraffic` (`lane.cpp`) are still empty, each in one place.
+- Some of it counts steps, as in the original: a rider looks every 64 steps whether they are stuck, every 28 for the way
+  when they have lost it, and every 16 for the road's edges. With more steps a second they notice that sooner.
+- Everything beside the road counts as an obstacle. The original has room for 191 and forgets some at random on five tracks
+  that have more; ours keeps them all.
+- Where something blocks the whole road, the original takes a gap from before its list, which is whatever lies in the
+  memory. Ours stays where they wanted to ride.
 
 Riders may be added to `World::riders` or removed between any two steps: `beginRaceStep` puts the new ones
 on the grid, or beside the last one if the race is on. Nobody has to be told.
@@ -127,7 +138,8 @@ is reported with its race, its time, the member and both numbers:
 - `race.hpp` runs a race by hand: `save()` and `load()` go back to a moment as often as you like, and
   `drive` holds the controller. `races_test.cpp` shows it, and prints how often each state of a bike occurs.
 - `whole_ride_test` compares whole races instead of calls: every frame's step, and ten races that ours rides
-  by itself from the grid to the finish. What a computer rider decides is taken from the original.
+  by itself from the grid to the finish, the computer's riders too. Once without their attacks, and once with
+  whom they attack taken from the original.
 - `maths_test all` compares the sine and cosine of every float there is; without `all` a sample.
 
 ## What differs on purpose

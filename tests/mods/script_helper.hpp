@@ -64,6 +64,10 @@ inline Content scriptContent() {
     BikeKind bike = madeUpContent().bikes[0].value;
     bike.name_key = "bike";
     content.bikes.add(*TextId::parse("base:starter"), bike);
+    content.riders = madeUpContent().riders;
+    for (const auto& [id, profile] : madeUpContent().riders.profiles) {
+        content.riders.profiles.find(id)->bike = *TextId::parse("base:starter");
+    }
     for (const char* track : {"base:track_1", "base:track_7"}) {
         content.tracks.add(*TextId::parse(track), {"track", madeUpContent().tracks[0].value.path});
     }

@@ -155,6 +155,10 @@ std::vector<PickedRider> RR_cpuPickRiders(const RiderTables& tables, const Rider
     return RiderPicker(tables, pick, random).run(tables, players);
 }
 
+RiderCharacter characterOf(const TextId& id, const RiderProfile& profile) {
+    return {id, profile.gang, profile.drive, profile.fight, profile.pace};
+}
+
 int RR_skinPickUnused(const World& world, int skin) {
     const RiderFigure wanted = originalFigure(skin);
     bool is_taken = false;
@@ -197,7 +201,7 @@ void addComputerRiders(World& world) {
         const RiderId id = addRider(world, profile.names[static_cast<std::size_t>(picked.name)], profile.bike, RiderControl::COMPUTER);
         if (Rider* const rider = world.riders.find(id)) {
             rider->figure = originalFigure(RR_skinPickUnused(world, profile.skin));
-            rider->character = {picked.profile, profile.gang, profile.drive, profile.fight, profile.pace};
+            rider->character = characterOf(picked.profile, profile);
         }
     }
 }

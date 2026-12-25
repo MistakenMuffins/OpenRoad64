@@ -136,6 +136,34 @@ void testContent() {
     expectWhileLoading("for i = 1, 5000 do content.addBike('test_mod:b' .. i, { name_key = 'x' }) end assert(#content.bikes() == 5001)", "");
 }
 
+void testRiderCharacters() {
+    std::puts("Who somebody is:");
+    TestRace race("content.addPaceStyle('test_mod:slow', { like = 'base:pace_0', throttle = 0.25 })\n"
+                  "content.addDriveStyle('test_mod:careful', { like = 'base:drive_1', edge_margin = 3 })\n"
+                  "content.changeDriveStyle('base:drive_0', { corner_grip = 0.5 })\n"
+                  "content.addRider('test_mod:bo', { like = 'base:rider_0', name = 'Bo', gang = Gang.RUMBLERS, level = RaceLevel.LEVEL_3, pace_style = 'test_mod:slow' })\n"
+                  "assert(content.paceStyle('test_mod:slow').throttle == 0.25 and content.driveStyle('base:drive_0').corner_grip == 0.5)\n"
+                  "local bo = content.rider('test_mod:bo')\n"
+                  "assert(bo.name == 'Bo' and bo.second_name == 'Bo' and bo.gang == Gang.RUMBLERS and bo.level == RaceLevel.LEVEL_3 and bo.drive_style == content.rider('base:rider_0').drive_style)\n"
+                  "assert(#content.riders() == 5 and #content.paceStyles() == 3 and #content.driveStyles() == 3)");
+    expectText(race.error, "", "riders and styles of a mod load");
+    const RiderTables& tables = race.world.content.riders;
+    expect(tables.drive_styles.find(*TextId::parse("test_mod:careful")) != nullptr && tables.drive_styles.find(*TextId::parse("test_mod:careful"))->edge_margin == 3, "addDriveStyle");
+    expectWhileLoading("content.addRider('test_mod:x', {})", "name needs a text");
+    expectWhileLoading("content.addRider('test_mod:x', { name = 'x', pace_style = 'base:x' })", "pace_style: there is no 'base:x'");
+    expectWhileLoading("content.addPaceStyle('test_mod:x', { ahead_speed_range = 0 })", "must be from 0.01 to");
+    expectWhileLoading("content.addPaceStyle('test_mod:x', { pack_length_min = 50, pack_length_max = 20 })", "less than pack_length_min");
+    expectWhileLoading("content.addDriveStyle('test_mod:x', { stiffness = 1 })", "has no option 'stiffness'");
+    expectInRace("local r = race.addRider({ profile = 'base:rider_1' }) assert(r.name() == content.rider('base:rider_1').name and r.profile() == 'base:rider_1' and "
+                 "r.gang() == content.rider('base:rider_1').gang and r.styles().pace == content.rider('base:rider_1').pace_style)", "");
+    expectInRace("race.addRider({ profile = 'base:x' })", "there is no rider 'base:x'");
+    expectInRace("local r = race.riders()[1] assert(r.profile() == nil) r.setProfile('base:rider_0') r.setStyles({ pace = 'base:pace_1' }) "
+                 "assert(r.profile() == 'base:rider_0' and r.styles().pace == 'base:pace_1' and r.styles().drive == content.rider('base:rider_0').drive_style)", "");
+    expectInRace("race.riders()[1].setStyles({ pace = 'base:x' })", "there is no 'base:x'");
+    expectInRace("local r = race.riders()[1] r.setControl(RiderControl.COMPUTER) assert(r.control() == RiderControl.COMPUTER) r.setControl(RiderControl.PLAYER)", "");
+    expectInRace("race.riders()[1].setControl(1)", "needs a RiderControl, got number 1");
+}
+
 void testMoments() {
     std::puts("Each at its time:");
     expectInRace("content.addBike('test_mod:x', { name_key = 'x' })", "only works while the mod loads");
@@ -441,6 +469,7 @@ int main() {
     testRider();
     testSky();
     testContent();
+    testRiderCharacters();
     testMoments();
     testShared();
     testRest();

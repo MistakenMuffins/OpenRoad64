@@ -6,8 +6,8 @@
 
 #include "game/world.hpp"
 
-// Adds World::rules.computer_riders behind the players, each with a name, a bike, clothes and a character for the race's level. Call it after
-// startRace() and before the first step. Takes random numbers from the World.
+// Adds World::rules.computer_riders behind the players, each with a name, a bike, clothes and a character for the
+// race's level. Call it after startRace() and before the first step. Takes random numbers from the World.
 void addComputerRiders(World& world);
 
 // --- As the original asks for them ---
@@ -28,6 +28,9 @@ struct PickedRider {
     int name = 0;
 };
 std::vector<PickedRider> RR_cpuPickRiders(const RiderTables& tables, const RiderPick& pick, const std::vector<Gang>& players, Random& random);
+
+// Who somebody with that profile is.
+RiderCharacter characterOf(const TextId& id, const RiderProfile& profile);
 
 // The clothes of somebody who would like to have these: others of the same kind if a player wears them already.
 int RR_skinPickUnused(const World& world, int skin);

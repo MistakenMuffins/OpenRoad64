@@ -60,7 +60,7 @@ draws random numbers, only works in `main.lua`. A dot and a colon both work:
 
 | Function | When | What |
 |---|---|---|
-| `race.addRider({ name =, bike =, control = })` | Race | Adds a rider at the back and returns it. Without `bike` it gets the first bike there is, without `control` it is `RiderControl.COMPUTER` |
+| `race.addRider({ name =, bike =, control =, profile = })` | Race | Adds a rider at the back and returns it. Without `bike` it gets the first bike there is, without `control` it is `RiderControl.COMPUTER`. `profile` is one of `content.riders()`: its name, bike, clothes and way of riding, but for what you name yourself |
 | `race.riders()` | Race | A list of all riders |
 | `race.track()` | Race | The track's ID |
 | `race.isRunning()` | Always | `false` while loading, and in `ui.lua` whenever there is no race |
@@ -82,7 +82,13 @@ draws random numbers, only works in `main.lua`. A dot and a colon both work:
 | `race.exit()` | Race | Ends the race, after this step |
 | `rider.name()` | Race | |
 | `rider.bike()` | Race | The bike's ID |
-| `rider.control()` | Race | `RiderControl.PLAYER` or another: who rides for him |
+| `rider.control()` | Race | `RiderControl.PLAYER` or `COMPUTER`: who rides for them |
+| `rider.setControl(control)` | Race | `RiderControl.COMPUTER`: the computer rides from now on, also for a player. `PLAYER` gives them back; a rider that has no player then only rolls on. Online, a player who comes back after a lost connection rides again by themselves |
+| `rider.gang()` | Race | A `Gang`: `NOBODY`, `THRASHERS`, `THRASHERS_2`, `RUMBLERS`, `RUMBLERS_2`, `SOLO_THRASHER_BIKE`, `SOLO_RUMBLER_BIKE`, `POLICE` or `NONE` |
+| `rider.profile()` | Race | The ID in `content.riders()`, or `nil` for whoever has none, such as players |
+| `rider.setProfile(id)` | Race | Gives them the styles and the gang of that rider. Name, bike and clothes stay |
+| `rider.styles()` | Race | `{ drive, fight, pace }`: the IDs of their styles |
+| `rider.setStyles({ drive =, fight =, pace = })` | Race | Changes those that you name. They only matter while the computer rides, see "The computer's riders" |
 | `rider.health()` | Race | What is left of the bike, from 0 to 100. At 0 the next crash is the end of the race |
 | `rider.maxHealth()` | Race | 100 |
 | `rider.bodyHealth()` | Race | The rider's own health, in points |
@@ -125,6 +131,18 @@ draws random numbers, only works in `main.lua`. A dot and a colon both work:
 | `content.changeTrack(id, { ... })` | Loading | |
 | `content.track(id)` | Always | `name_key`, and `length` in metres |
 | `content.tracks()` | Always | |
+| `content.addRider(id, { name =, second_name =, like =, level =, gang =, bike =, drive_style =, fight_style =, pace_style = })` | Loading | Somebody whom the computer can bring to a race; see "The computer's riders". `name` is needed |
+| `content.changeRider(id, { ... })` | Loading | |
+| `content.rider(id)` | Always | A copy of these values |
+| `content.riders()` | Always | A list of all IDs |
+| `content.addDriveStyle(id, { like =, ... })` | Loading | How somebody steers and brakes |
+| `content.changeDriveStyle(id, { ... })` | Loading | |
+| `content.driveStyle(id)` | Always | A copy of its values |
+| `content.driveStyles()` | Always | |
+| `content.addPaceStyle(id, { like =, ... })` | Loading | How fast somebody rides, and how they keep to the players |
+| `content.changePaceStyle(id, { ... })` | Loading | |
+| `content.paceStyle(id)` | Always | A copy of its values |
+| `content.paceStyles()` | Always | |
 | `events.onRaceStart(function() end)` | Loading | When a race begins. Also in `ui.lua` |
 | `events.onStep(function() end)` | Loading | In every step of the race, so keep it short |
 | `events.onHit(function(attacker, victim) end)` | Loading | When `attacker` makes `victim` crash. `attacker` can be `nil` |
@@ -140,6 +158,35 @@ draws random numbers, only works in `main.lua`. A dot and a colon both work:
 
 Choices such as the weather are always written with their name, `Weather.RAIN`. A misspelt one is an
 error, and so is a misspelt function or option.
+
+## The computer's riders
+
+    content.addPaceStyle("my_mod:relentless", { like = "base:pace_level_5_1", ahead_speed = 1.5, rubber_band_scale = 0.5 })
+    content.addRider("my_mod:bo", { name = "Bo", like = "base:rider_level_1_thrashers_1", pace_style = "my_mod:relentless" })
+
+Before a race the computer picks its riders among all of `content.riders()` that have the race's `level`: some of the players'
+gang, some of their rivals and some of a third. Within a gang the first in the list count as the best, so whom you add comes
+last. Each has a `drive_style`, a `fight_style` (only an ID as yet) and a `pace_style`. Distances are in metres, along the track.
+
+| Drive style | |
+|---|---|
+| `steer_stiffness` | How hard they steer to where they want to be on the road |
+| `max_error` | How far beside it they still steer for all of it |
+| `dodge_stiffness`, `gap_stiffness` | So many times harder when something is in the way, and between two things |
+| `edge_margin` | How far they stay away from the road's edges |
+| `grip_bonus`, `slide_bonus` | Their tires' grip above a player's, rolling and sliding: 0.05 is 5 % |
+| `corner_grip`, `brake_grip` | How much of the grip they count on in bends and for braking. More than there is ends beside the road |
+| `front_slip_limit`, `rear_slip_limit` | How much a tire may slip before they let go of the brake or the throttle |
+
+| Pace style | |
+|---|---|
+| `throttle` | 0 to 1: how much of the last quarter of the throttle they use |
+| `ahead_speed`, `ahead_speed_gap`, `ahead_speed_range` | From `gap` ahead of the first player on they wait: their top speed goes down, over `range`, to that part of the player's speed |
+| `ahead_throttle`, `ahead_throttle_gap`, `ahead_throttle_range` | The same with their throttle, in top gear |
+| `rubber_band_scale` | How far away the race helps or slows them the most. Smaller is stronger |
+| `pack_length_min`, `pack_length_max` | They spread out over that length behind the first of them. -1: they don't |
+
+A style or a rider that you add is a copy of the one in `like` (without it, of the first one) but for what you name.
 
 ## Shared values
 
@@ -312,12 +359,14 @@ These need a race. The following ones are what the page before it chooses. The p
 | `setup.tracks()` | Always | A list of `{ id, name_key, is_circuit, metres }`. `langText(name_key)` is its name |
 | `setup.bikes()` | Always | A list of `{ id, name_key, is_cruiser }`, without the police's |
 | `setup.physicsChoices()` | Always | A list of `{ steps_per_second, has_n64_jumps }` |
-| `setup.race()` | Always | `{ track, mode, level, is_level_automatic, steps_per_second, has_n64_jumps, handling }` of the next race |
+| `setup.race()` | Always | `{ track, mode, level, is_level_automatic, steps_per_second, has_n64_jumps, handling, computer_riders, computer_skill }` of the next race |
 | `setup.setTrack(id)` | Menu | |
 | `setup.setMode(mode)` | Menu | A `GameMode`. Only circuits have laps |
 | `setup.setLevel(level)` | Menu | A `RaceLevel`, or `nil` for the one that fits the fastest bike |
 | `setup.setPhysics(steps_per_second, has_n64_jumps)` | Menu | One of `setup.physicsChoices()` |
 | `setup.setHandling(handling)` | Menu | `Handling.ORIGINAL` or `Handling.QUICK` |
+| `setup.setComputerRiders(count)` | Menu | How many riders the computer brings, 0 to 200 |
+| `setup.setComputerSkill(percent)` | Menu | How good most of them are: 0, the original's "easiest", to 100, its "toughest" |
 | `setup.playerCount()`, `setup.mostPlayers()` | Always | |
 | `setup.setPlayerCount(count)` | Menu | Not while online |
 | `setup.hasOwnWindows()` | Always | Instead of a split screen |
