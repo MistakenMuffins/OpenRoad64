@@ -834,20 +834,12 @@ void SettingsMenu::takeDevice(int device) {
 
 // ---- Input ----
 
-void SettingsMenu::handleEvent(const SDL_Event& event) {
-    if (isListening() && listen(event)) {
-        return;
-    }
-    const MenuPress press = m_input.read(event);
-    if (goOnFromMouse(press)) {
-        return;
-    }
-    const bool is_on_tabs = m_row == ON_TABS;
+void SettingsMenu::act(const MenuPress& press) {
     switch (press.action) {
     case MenuAction::UP:
     case MenuAction::DOWN: {
         const int direction = press.action == MenuAction::UP ? -1 : 1;
-        if (!is_on_tabs) {
+        if (m_row != ON_TABS) {
             moveRow(direction);
         } else if (!press.repeat) {  // whoever holds the key to get to the first row wants no other section
             openTab(m_tab + direction);
@@ -880,7 +872,9 @@ void SettingsMenu::handleEvent(const SDL_Event& event) {
     case MenuAction::NONE:
         break;
     }
+}
 
+void SettingsMenu::handleMouse(const SDL_Event& event) {
     if (event.type == SDL_EVENT_MOUSE_MOTION) {
         const SDL_FPoint mouse = m_place.toLayout(event.motion.x, event.motion.y);
         m_dragging_volume = m_dragging_volume && (event.motion.state & SDL_BUTTON_LMASK) != 0;
@@ -898,14 +892,32 @@ void SettingsMenu::handleEvent(const SDL_Event& event) {
         constexpr int WHEEL_ROWS = 3;
         scroll(event.wheel.y > 0 ? -WHEEL_ROWS : WHEEL_ROWS);
         pointAt(m_place.toLayout(event.wheel.mouse_x, event.wheel.mouse_y));
-    } else if (showsBoxes() && !is_on_tabs) {
-        const bool is_removal = (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_DELETE && !event.key.repeat) ||
-                                (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && event.gbutton.button == SDL_GAMEPAD_BUTTON_WEST);
-        const PlayerBoxes::Spot spot = m_boxes.selected();
-        const bool is_lit = isSelectedLit() || m_pointed == Pointed::CROSS;  // pointing at a cross selects its box
-        if (is_removal && is_lit && spot.part == PlayerBoxes::Part::BOX && spot.player > 0) {
-            removePlayer(spot.player);
-        }
+    }
+}
+
+// Delete, or the gamepad's button for it, removes the highlighted player.
+bool SettingsMenu::isRemoval(const SDL_Event& event) const {
+    const bool is_pressed = (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_DELETE && !event.key.repeat) ||
+                            (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && event.gbutton.button == SDL_GAMEPAD_BUTTON_WEST);
+    const PlayerBoxes::Spot spot = m_boxes.selected();
+    const bool is_lit = isSelectedLit() || m_pointed == Pointed::CROSS;  // pointing at a cross selects its box
+    return is_pressed && showsBoxes() && m_row != ON_TABS && is_lit && spot.part == PlayerBoxes::Part::BOX && spot.player > 0;
+}
+
+void SettingsMenu::handleEvent(const SDL_Event& event) {
+    if (isListening() && listen(event)) {
+        return;
+    }
+    const MenuPress press = m_input.read(event);
+    if (goOnFromMouse(press)) {
+        return;
+    }
+    if (press.action != MenuAction::NONE) {
+        act(press);
+    } else if (isRemoval(event)) {
+        removePlayer(m_boxes.selected().player);
+    } else {
+        handleMouse(event);
     }
 }
 

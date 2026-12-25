@@ -160,6 +160,71 @@ void logScreen(SDL_Window* window, SDL_Renderer* renderer) {
     }
 }
 
+// Loading takes a second or two, and an online race doesn't wait. So whoever waits for one has it ready.
+void prepareOnlineRace(Launcher& launcher, std::unique_ptr<Drawing>& drawing) {
+    const OnlineGame* const online = launcher.racePage().online();
+    if (online == nullptr) {
+        drawing.reset();
+    } else if (!drawing && online->isConnected()) {
+        std::string problem;
+        drawing = startDrawing(launcher.settings(), problem);
+        if (!drawing) {
+            launcher.racePage().leaveOnline();
+            launcher.showMessage(problem);
+        }
+    }
+}
+
+// What the player has chosen to open instead of the launcher, if anything. Returns false if the whole program is to end.
+bool openChosen(Launcher& launcher, SDL_Window* window, SDL_Renderer*& renderer, const std::filesystem::path& folder, const std::string& settings_path,
+                std::unique_ptr<Drawing>& drawing) {
+    if (launcher.result() == LauncherResult::START_GAME) {
+        launcher.reopen();
+        if (!runRaceInWindow(launcher, window, renderer, settings_path, drawing)) {
+            return false;
+        }
+    }
+#if OR64_DEV_TOOLS
+    if (launcher.result() == LauncherResult::OPEN_VIEWER) {
+        launcher.reopen();
+        return runViewerWindows(launcher, window, folder);
+    }
+#else
+    (void)folder;
+#endif
+    return true;
+}
+
+void showLauncher(Launcher& launcher, SDL_Window* window, SDL_Renderer* renderer) {
+    launcher.draw(SDL_GetTicks() / 1000.0f);
+    if (!SDL_RenderPresent(renderer) || (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED) != 0) {
+        SDL_Delay(16);  // nothing to wait for, so don't spin
+    } else if (!launcher.settings().vsync) {
+        SDL_Delay(4);
+    }
+}
+
+// Until the player leaves the program. `renderer` may be another one afterwards.
+void runLauncher(Launcher& launcher, SDL_Window* window, SDL_Renderer*& renderer, const std::filesystem::path& folder, const std::string& settings_path) {
+    SDL_AddEventWatch(onAnyEvent, nullptr);
+    startWatchdog(FROZEN_SECONDS);
+    std::unique_ptr<Drawing> drawing;
+    while (launcher.result() != LauncherResult::EXIT) {
+        reportAlive();
+        prepareOnlineRace(launcher, drawing);
+        SDL_Event event;
+        while (SDL_PollEvent(&event)) {
+            launcher.handleEvent(event);
+        }
+        if (!openChosen(launcher, window, renderer, folder, settings_path, drawing)) {
+            break;
+        }
+        showLauncher(launcher, window, renderer);
+    }
+    stopWatchdog();
+    SDL_RemoveEventWatch(onAnyEvent, nullptr);
+}
+
 }  // namespace
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv) {
@@ -201,50 +266,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv) {
         }
 #endif
         logScreen(window, renderer);
-        SDL_AddEventWatch(onAnyEvent, nullptr);
-        startWatchdog(FROZEN_SECONDS);
-        std::unique_ptr<Drawing> drawing;
-        while (launcher.result() != LauncherResult::EXIT) {
-            reportAlive();
-            // Loading takes a second or two, and an online race doesn't wait. So whoever waits for one has it ready.
-            const OnlineGame* const online = launcher.racePage().online();
-            if (online == nullptr) {
-                drawing.reset();
-            } else if (!drawing && online->isConnected()) {
-                std::string problem;
-                drawing = startDrawing(launcher.settings(), problem);
-                if (!drawing) {
-                    launcher.racePage().leaveOnline();
-                    launcher.showMessage(problem);
-                }
-            }
-            SDL_Event event;
-            while (SDL_PollEvent(&event)) {
-                launcher.handleEvent(event);
-            }
-            if (launcher.result() == LauncherResult::START_GAME) {
-                launcher.reopen();
-                if (!runRaceInWindow(launcher, window, renderer, settings_path, drawing)) {
-                    break;
-                }
-            }
-#if OR64_DEV_TOOLS
-            if (launcher.result() == LauncherResult::OPEN_VIEWER) {
-                launcher.reopen();
-                if (!runViewerWindows(launcher, window, folder_path)) {
-                    break;
-                }
-            }
-#endif
-            launcher.draw(SDL_GetTicks() / 1000.0f);
-            if (!SDL_RenderPresent(renderer) || (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED) != 0) {
-                SDL_Delay(16);  // nothing to wait for, so don't spin
-            } else if (!launcher.settings().vsync) {
-                SDL_Delay(4);
-            }
-        }
-        stopWatchdog();
-        SDL_RemoveEventWatch(onAnyEvent, nullptr);
+        runLauncher(launcher, window, renderer, folder_path, settings_path);
     }
 
     SDL_DestroyRenderer(renderer);

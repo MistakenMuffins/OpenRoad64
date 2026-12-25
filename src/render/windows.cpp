@@ -174,22 +174,19 @@ void WindowTarget::destroy(const Old& old) {
 }
 
 // False while the window has no size.
-bool WindowTarget::makeSwapchain() {
-    VkSurfaceCapabilitiesKHR able{};
-    require(m_gpu.vk.GetPhysicalDeviceSurfaceCapabilitiesKHR(m_gpu.card, m_surface, &able), "GetPhysicalDeviceSurfaceCapabilities");
-    VkExtent2D size = able.currentExtent;
-    if (size.width == UINT32_MAX) {
-        // Some systems leave the size to us.
-        int width = 0;
-        int height = 0;
-        SDL_GetWindowSizeInPixels(m_window, &width, &height);
-        size = {std::clamp(static_cast<std::uint32_t>(width), able.minImageExtent.width, able.maxImageExtent.width),
-                std::clamp(static_cast<std::uint32_t>(height), able.minImageExtent.height, able.maxImageExtent.height)};
+VkExtent2D WindowTarget::pictureSize(const VkSurfaceCapabilitiesKHR& able) const {
+    if (able.currentExtent.width != UINT32_MAX) {
+        return able.currentExtent;
     }
-    if (size.width == 0 || size.height == 0) {
-        return false;
-    }
+    // Some systems leave the size to us.
+    int width = 0;
+    int height = 0;
+    SDL_GetWindowSizeInPixels(m_window, &width, &height);
+    return {std::clamp(static_cast<std::uint32_t>(width), able.minImageExtent.width, able.maxImageExtent.width),
+            std::clamp(static_cast<std::uint32_t>(height), able.minImageExtent.height, able.maxImageExtent.height)};
+}
 
+VkPresentModeKHR WindowTarget::presentMode() const {
     std::uint32_t count = 0;
     m_gpu.vk.GetPhysicalDeviceSurfacePresentModesKHR(m_gpu.card, m_surface, &count, nullptr);
     std::vector<VkPresentModeKHR> modes(count);
@@ -202,6 +199,38 @@ bool WindowTarget::makeSwapchain() {
             }
         }
     }
+    return mode;
+}
+
+// With all that belongs to it. What is made before something fails is in m_images already, so it is destroyed too.
+void WindowTarget::addImage(VkImage handle) {
+    Image& image = m_images.emplace_back();
+    image.handle = handle;
+    m_gpu.setName(VK_OBJECT_TYPE_IMAGE, handle, m_name);
+    const VkImageViewCreateInfo view_info = {
+        .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+        .image = handle,
+        .viewType = VK_IMAGE_VIEW_TYPE_2D,
+        .format = m_format,
+        .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1},
+    };
+    require(m_gpu.vk.CreateImageView(m_gpu.device, &view_info, nullptr, &image.view), "CreateImageView");
+    m_gpu.setName(VK_OBJECT_TYPE_IMAGE_VIEW, image.view, m_name);
+    image.finished = makeSemaphore(m_gpu, m_name + " finished");
+    if (m_gpu.has_present_fences) {
+        image.shown = makeFence(m_gpu, m_name + " shown");
+    }
+}
+
+bool WindowTarget::makeSwapchain() {
+    VkSurfaceCapabilitiesKHR able{};
+    require(m_gpu.vk.GetPhysicalDeviceSurfaceCapabilitiesKHR(m_gpu.card, m_surface, &able), "GetPhysicalDeviceSurfaceCapabilities");
+    const VkExtent2D size = pictureSize(able);
+    if (size.width == 0 || size.height == 0) {
+        return false;
+    }
+
+    const VkPresentModeKHR mode = presentMode();
     std::uint32_t image_count = std::max(WANTED_IMAGES, able.minImageCount);
     if (able.maxImageCount > 0) {
         image_count = std::min(image_count, able.maxImageCount);
@@ -237,26 +266,12 @@ bool WindowTarget::makeSwapchain() {
     m_height = size.height;
     m_gpu.setName(VK_OBJECT_TYPE_SWAPCHAIN_KHR, m_swapchain, m_name);
 
+    std::uint32_t count = 0;
     require(m_gpu.vk.GetSwapchainImagesKHR(m_gpu.device, m_swapchain, &count, nullptr), "GetSwapchainImages");
     std::vector<VkImage> handles(count);
     require(m_gpu.vk.GetSwapchainImagesKHR(m_gpu.device, m_swapchain, &count, handles.data()), "GetSwapchainImages");
     for (const VkImage handle : handles) {
-        Image& image = m_images.emplace_back();
-        image.handle = handle;
-        m_gpu.setName(VK_OBJECT_TYPE_IMAGE, handle, m_name);
-        const VkImageViewCreateInfo view_info = {
-            .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
-            .image = handle,
-            .viewType = VK_IMAGE_VIEW_TYPE_2D,
-            .format = m_format,
-            .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1},
-        };
-        require(m_gpu.vk.CreateImageView(m_gpu.device, &view_info, nullptr, &image.view), "CreateImageView");
-        m_gpu.setName(VK_OBJECT_TYPE_IMAGE_VIEW, image.view, m_name);
-        image.finished = makeSemaphore(m_gpu, m_name + " finished");
-        if (m_gpu.has_present_fences) {
-            image.shown = makeFence(m_gpu, m_name + " shown");
-        }
+        addImage(handle);
     }
     LOG_DEBUG("render", "{}: {}x{}, {} pictures, mode {}", m_name, m_width, m_height, count, static_cast<int>(mode));
     return true;

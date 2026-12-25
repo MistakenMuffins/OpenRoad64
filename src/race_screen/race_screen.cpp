@@ -245,81 +245,107 @@ void RaceScreen::feel(const std::vector<RideEvent>& events) {
     }
 }
 
+// The first step begins with the first picture.
+void RaceScreen::startClock(Uint64 now_ns) {
+    m_next_step_ns = now_ns + m_step_ns;
+    m_last_ns = now_ns;
+    m_part_of_step = 0;
+    if (m_driver.canRedo()) {
+        m_input.lookAt(now_ns);
+        step();
+        m_can_change = true;
+    }
+}
+
+void RaceScreen::openMenuIfFocusLost() {
+    if (!m_lost_focus) {
+        return;
+    }
+    m_lost_focus = false;
+    // Not if it only went from one of our windows to the next.
+    if (SDL_GetKeyboardFocus() == nullptr && !m_settings.background_input) {
+        openMenuIfItStops(0);
+    }
+}
+
+// While the menu stops the race. Returns how many of the `seconds` go by in the pictures.
+float RaceScreen::standStill(Uint64 now_ns, float seconds) {
+    m_can_change = false;  // the pictures stop where this step ends
+    m_input.advanceTo(now_ns);
+    if (m_part_of_step < 1) {
+        // The pictures get to the last step first.
+        m_part_of_step = std::min(m_part_of_step + static_cast<float>(now_ns - m_last_ns) / static_cast<float>(m_step_ns), 1.0f);
+    } else {
+        if (m_moves_camera && seconds > 0) {
+            // The camera glides to where the player wants it, while the race stands still.
+            const World& world = m_driver.world();
+            const Ground ground = {m_drawing.assets.world, world.content.ride_tuning.surfaces};
+            m_views[static_cast<std::size_t>(m_menu_player)].step(*m_show, raceSeconds(), ground, m_settings.bugs, seconds);
+        }
+        seconds = 0;
+    }
+    // Go on from the same moment between two steps.
+    m_next_step_ns = now_ns + static_cast<Uint64>((1 - m_part_of_step) * static_cast<float>(m_step_ns)) + 1;
+    return seconds;
+}
+
+// All steps that are due, and how far the picture is in the last one.
+void RaceScreen::rideOn(Uint64 now_ns) {
+    if (now_ns > m_next_step_ns + LONGEST_WAIT_NS) {
+        m_next_step_ns = now_ns;
+    }
+    m_next_step_ns = m_driver.nextStep(m_next_step_ns, now_ns);
+    if (m_driver.raceNumber() != m_race_number) {
+        begin();
+        m_next_step_ns = m_driver.nextStep(now_ns + m_step_ns, now_ns);
+    }
+    while (m_next_step_ns <= now_ns) {
+        takeStep(now_ns);
+        m_next_step_ns = m_driver.nextStep(m_next_step_ns + m_step_ns, now_ns);
+    }
+    if (m_can_change) {
+        m_input.lookAt(now_ns);
+        redoIfChanged();
+    }
+    m_part_of_step = std::clamp(1 - static_cast<float>(m_next_step_ns - now_ns) / static_cast<float>(m_step_ns), 0.0f, 1.0f);
+    if (showsResults() && m_results.empty()) {
+        openResults();
+    }
+}
+
+// The one that is due at m_next_step_ns. Its events count only once nothing can change it any more.
+void RaceScreen::takeStep(Uint64 now_ns) {
+    m_input.advanceTo(m_next_step_ns);
+    if (!m_driver.canRedo()) {
+        step();
+        tellEvents();
+        return;
+    }
+    // The time of the step before is over: now it is certain. The next one begins.
+    if (m_can_change) {
+        redoIfChanged();
+    }
+    tellEvents();
+    m_input.lookAt(std::min(now_ns, m_next_step_ns + m_step_ns));
+    step();
+    m_can_change = true;
+    m_part_of_step = 0;
+}
+
 void RaceScreen::moveOn(Uint64 now_ns) {
     if (m_next_step_ns == 0) {
-        m_next_step_ns = now_ns + m_step_ns;
-        m_last_ns = now_ns;
-        m_part_of_step = 0;
-        if (m_driver.canRedo()) {
-            m_input.lookAt(now_ns);
-            step();
-            m_can_change = true;
-        }
+        startClock(now_ns);
     }
-    if (m_lost_focus) {
-        m_lost_focus = false;
-        // Not if it only went from one of our windows to the next.
-        if (SDL_GetKeyboardFocus() == nullptr && !m_settings.background_input) {
-            openMenuIfItStops(0);
-        }
-    }
+    openMenuIfFocusLost();
     if (m_driver.isOver()) {
         m_is_done = true;
         return;
     }
     float seconds = std::min(static_cast<float>(now_ns - m_last_ns) / 1e9f, 0.1f);
     if (isStopped()) {
-        m_can_change = false;  // the pictures stop where this step ends
-        m_input.advanceTo(now_ns);
-        if (m_part_of_step < 1) {
-            // The pictures get to the last step first.
-            m_part_of_step = std::min(m_part_of_step + static_cast<float>(now_ns - m_last_ns) / static_cast<float>(m_step_ns), 1.0f);
-        } else {
-            if (m_moves_camera && seconds > 0) {
-                // The camera glides to where the player wants it, while the race stands still.
-                const World& world = m_driver.world();
-                const Ground ground = {m_drawing.assets.world, world.content.ride_tuning.surfaces};
-                m_views[static_cast<std::size_t>(m_menu_player)].step(*m_show, raceSeconds(), ground, m_settings.bugs, seconds);
-            }
-            seconds = 0;
-        }
-        // Go on from the same moment between two steps.
-        m_next_step_ns = now_ns + static_cast<Uint64>((1 - m_part_of_step) * static_cast<float>(m_step_ns)) + 1;
+        seconds = standStill(now_ns, seconds);
     } else {
-        if (now_ns > m_next_step_ns + LONGEST_WAIT_NS) {
-            m_next_step_ns = now_ns;
-        }
-        m_next_step_ns = m_driver.nextStep(m_next_step_ns, now_ns);
-        if (m_driver.raceNumber() != m_race_number) {
-            begin();
-            m_next_step_ns = m_driver.nextStep(now_ns + m_step_ns, now_ns);
-        }
-        while (m_next_step_ns <= now_ns) {
-            m_input.advanceTo(m_next_step_ns);
-            if (m_driver.canRedo()) {
-                // This step's time is over: now it is certain. The next one begins.
-                if (m_can_change) {
-                    redoIfChanged();
-                }
-                tellEvents();
-                m_input.lookAt(std::min(now_ns, m_next_step_ns + m_step_ns));
-                step();
-                m_can_change = true;
-                m_part_of_step = 0;
-            } else {
-                step();
-                tellEvents();
-            }
-            m_next_step_ns = m_driver.nextStep(m_next_step_ns + m_step_ns, now_ns);
-        }
-        if (m_can_change) {
-            m_input.lookAt(now_ns);
-            redoIfChanged();
-        }
-        m_part_of_step = std::clamp(1 - static_cast<float>(m_next_step_ns - now_ns) / static_cast<float>(m_step_ns), 0.0f, 1.0f);
-        if (showsResults() && m_results.empty()) {
-            openResults();
-        }
+        rideOn(now_ns);
     }
     stopRumble(!mayRumble());
     if (m_menu) {
@@ -510,69 +536,91 @@ void RaceScreen::applyControls() {
 
 void RaceScreen::handleEvent(const SDL_Event& event) {
     m_input.handleEvent(event, isTyping());
+    if (handleSystemEvent(event)) {
+        return;
+    }
+    if (event.type == SDL_EVENT_MOUSE_MOTION) {
+        m_mouse_ns = m_last_ns;
+    }
+    RaceWindow* const window = windowOf(event);
+    if (m_menu) {
+        handleOpenMenuEvent(event, window);
+    } else if (!m_results.empty()) {
+        const auto shown = std::ranges::find_if(m_results, [window](const auto& results) { return &results->place() == window; });
+        handleMenuEvent(shown != m_results.end() ? **shown : *m_results[0], event);
+    } else {
+        handleRideEvent(event, window);
+    }
+}
+
+// Windows and gamepads that come and go, whatever is on the screen. Returns whether the event was one of these.
+bool RaceScreen::handleSystemEvent(const SDL_Event& event) {
     switch (event.type) {
-        case SDL_EVENT_QUIT: m_wants_quit = true; return;
+        case SDL_EVENT_QUIT: m_wants_quit = true; return true;
         case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
             // That is the whole program, if there is no other window.
             (m_is_in_program_window ? m_wants_quit : m_is_done) = true;
-            return;
+            return true;
         case SDL_EVENT_GAMEPAD_ADDED:
             SDL_OpenGamepad(event.gdevice.which);
             m_input.setDevices(assignDevices(m_choices, m_controls, connectedGamepads()));
-            return;
-        case SDL_EVENT_GAMEPAD_REMOVED: {
-            // Whoever rode with it needs a moment.
-            const int player = m_input.whoHas(event.gdevice.which);
-            const bool rode_with_it = player >= 0 && m_input.deviceInUse(player) == event.gdevice.which;
-            SDL_CloseGamepad(SDL_GetGamepadFromID(event.gdevice.which));
-            m_input.setDevices(assignDevices(m_choices, m_controls, connectedGamepads()));
-            if (rode_with_it) {
-                openMenuIfItStops(player);
-            }
-            return;
-        }
+            return true;
+        case SDL_EVENT_GAMEPAD_REMOVED: closeGamepad(event.gdevice.which); return true;
         case SDL_EVENT_WINDOW_FOCUS_LOST:
             // Nobody tells us any more when keys are let go.
             m_input.releaseAll();
             m_lost_focus = true;
-            return;
+            return true;
         case SDL_EVENT_KEY_DOWN:
-            if (event.key.key == SDLK_F11) {
-                if (RaceWindow* const window = windowOf(event); window != nullptr && !event.key.repeat) {
-                    SettingsMenu(*window, m_settings, m_settings_path, m_next_choices).toggleFullscreen();
-                }
-                return;
+            if (event.key.key != SDLK_F11) {
+                return false;
             }
-            break;
-        case SDL_EVENT_MOUSE_MOTION: m_mouse_ns = m_last_ns; break;
-        default: break;
+            if (RaceWindow* const window = windowOf(event); window != nullptr && !event.key.repeat) {
+                SettingsMenu(*window, m_settings, m_settings_path, m_next_choices).toggleFullscreen();
+            }
+            return true;
+        default: return false;
     }
+}
 
-    RaceWindow* const window = windowOf(event);
-    if (m_menu) {
-        const bool is_gamepad = event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || event.type == SDL_EVENT_GAMEPAD_AXIS_MOTION;
-        const SDL_JoystickID gamepad = event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ? event.gbutton.which : event.gaxis.which;
-        const int owner = is_gamepad ? m_input.whoHas(gamepad) : -1;
-        const bool is_mouse = event.type >= SDL_EVENT_MOUSE_MOTION && event.type <= SDL_EVENT_MOUSE_WHEEL;
-        // As in the original, only the player who opened it moves through it with his controller. But if it asks for a
-        // key or button, that can be another player's.
-        const bool is_others = (owner >= 0 && owner != m_menu_player && !m_menu->settingsMenu().isListening()) || (is_mouse && window != nullptr && window != &m_menu->place());
-        if (is_others) {
-            return;
-        }
-        // His pause button closes it again, but not while he gives that button something else to do.
-        if (!m_menu->settingsMenu().isOpen() && event.type != SDL_EVENT_KEY_DOWN && m_input.whoPauses(event) == m_menu_player) {
-            closeMenu();
-            return;
-        }
-        handleMenuEvent(*m_menu, event);
+// It was unplugged. Whoever rode with it needs a moment.
+void RaceScreen::closeGamepad(SDL_JoystickID gamepad) {
+    const int player = m_input.whoHas(gamepad);
+    const bool rode_with_it = player >= 0 && m_input.deviceInUse(player) == gamepad;
+    SDL_CloseGamepad(SDL_GetGamepadFromID(gamepad));
+    m_input.setDevices(assignDevices(m_choices, m_controls, connectedGamepads()));
+    if (rode_with_it) {
+        openMenuIfItStops(player);
+    }
+}
+
+// As in the original, only the player who opened the menu moves through it with his controller. But if it asks for a key or
+// button, that can be another player's.
+bool RaceScreen::isForOpenMenu(const SDL_Event& event, const RaceWindow* window) const {
+    if (event.type >= SDL_EVENT_MOUSE_MOTION && event.type <= SDL_EVENT_MOUSE_WHEEL) {
+        return window == nullptr || window == &m_menu->place();
+    }
+    if (event.type != SDL_EVENT_GAMEPAD_BUTTON_DOWN && event.type != SDL_EVENT_GAMEPAD_AXIS_MOTION) {
+        return true;
+    }
+    const int owner = m_input.whoHas(event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ? event.gbutton.which : event.gaxis.which);
+    return owner < 0 || owner == m_menu_player || m_menu->settingsMenu().isListening();
+}
+
+void RaceScreen::handleOpenMenuEvent(const SDL_Event& event, const RaceWindow* window) {
+    if (!isForOpenMenu(event, window)) {
         return;
     }
-    if (!m_results.empty()) {
-        const auto shown = std::ranges::find_if(m_results, [window](const auto& results) { return &results->place() == window; });
-        handleMenuEvent(shown != m_results.end() ? **shown : *m_results[0], event);
+    // The player's pause button closes it again, but not while he gives that button something else to do.
+    if (!m_menu->settingsMenu().isOpen() && event.type != SDL_EVENT_KEY_DOWN && m_input.whoPauses(event) == m_menu_player) {
+        closeMenu();
         return;
     }
+    handleMenuEvent(*m_menu, event);
+}
+
+// Without a menu. The controls themselves are RaceInput's.
+void RaceScreen::handleRideEvent(const SDL_Event& event, RaceWindow* window) {
     if (const int player = m_input.whoPauses(event); player >= 0) {
         openMenu(player);
         return;
@@ -584,14 +632,19 @@ void RaceScreen::handleEvent(const SDL_Event& event) {
     if (event.type == SDL_EVENT_MOUSE_MOTION) {
         SDL_ShowCursor();
     } else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && window != nullptr) {
-        const SDL_FPoint mouse = window->toLayout(event.button.x, event.button.y);
-        const SDL_FRect button = pauseButtonRect(window->width());
-        const bool is_button = event.button.button == SDL_BUTTON_LEFT && SDL_PointInRectFloat(&mouse, &button);
-        const bool rides_with_mouse = std::ranges::any_of(m_input.devices(), &PlayerDevices::mouse);
-        if (is_button || (event.button.button == SDL_BUTTON_RIGHT && !rides_with_mouse)) {
-            const auto number = std::ranges::find(m_windows, window, &std::unique_ptr<RaceWindow>::get) - m_windows.begin();
-            openMenu(m_choices.has_own_windows ? static_cast<int>(number) : 0);
-        }
+        clickRide(event.button, *window);
+    }
+}
+
+// The pause button, or a right click anywhere if nobody rides with the mouse.
+void RaceScreen::clickRide(const SDL_MouseButtonEvent& click, RaceWindow& window) {
+    const SDL_FPoint mouse = window.toLayout(click.x, click.y);
+    const SDL_FRect button = pauseButtonRect(window.width());
+    const bool is_button = click.button == SDL_BUTTON_LEFT && SDL_PointInRectFloat(&mouse, &button);
+    const bool rides_with_mouse = std::ranges::any_of(m_input.devices(), &PlayerDevices::mouse);
+    if (is_button || (click.button == SDL_BUTTON_RIGHT && !rides_with_mouse)) {
+        const auto number = std::ranges::find(m_windows, &window, &std::unique_ptr<RaceWindow>::get) - m_windows.begin();
+        openMenu(m_choices.has_own_windows ? static_cast<int>(number) : 0);
     }
 }
 

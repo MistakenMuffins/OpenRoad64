@@ -105,6 +105,9 @@ private:
     void takeDevice(int device);
 
     bool pointAt(SDL_FPoint mouse);
+    void act(const MenuPress& press);
+    void handleMouse(const SDL_Event& event);
+    bool isRemoval(const SDL_Event& event) const;
     void click(SDL_FPoint mouse);
     Pointed pointedAt(SDL_FPoint mouse);
     void clickRow(SDL_FPoint mouse);

@@ -203,6 +203,14 @@ void Host::receivePacket(Address from, std::span<const std::uint8_t> packet, dou
     }
 }
 
+void Host::refuse(Address from, std::uint64_t salt, RefusedReason reason) {
+    ByteWriter packet = beginPacket(PacketKind::REFUSED);
+    packet.writeU64(salt);
+    packet.writeU8(static_cast<std::uint8_t>(reason));
+    m_transport->send(from, packet.bytes());
+}
+
+// Nothing is kept of a stranger until an answered challenge has shown that the address is theirs.
 void Host::receiveHello(Address from, ByteReader& reader, double now) {
     const std::uint16_t version = reader.readU16();
     const std::uint64_t salt = reader.readU64();
@@ -211,16 +219,10 @@ void Host::receiveHello(Address from, ByteReader& reader, double now) {
     if (!reader.isOk()) {
         return;
     }
-    const auto refuse = [&](RefusedReason reason) {
-        ByteWriter packet = beginPacket(PacketKind::REFUSED);
-        packet.writeU64(salt);
-        packet.writeU8(static_cast<std::uint8_t>(reason));
-        m_transport->send(from, packet.bytes());
-    };
     if (version != PROTOCOL_VERSION) {
         // Only for developers: a stranger could fill the player's log with these.
         LOG_DEBUG("net", "refused {}: it has version {}", addressText(from), version);
-        refuse(RefusedReason::OTHER_VERSION);  // what follows may look different there
+        refuse(from, salt, RefusedReason::OTHER_VERSION);  // what follows may look different there
         return;
     }
     const std::size_t player_count = reader.readU8();
@@ -245,7 +247,7 @@ void Host::receiveHello(Address from, ByteReader& reader, double now) {
     });
     // Who has a key is one of those who are still here, perhaps behind the same router.
     if (old == m_clients.end() && isRemoved(from)) {
-        refuse(RefusedReason::REMOVED);
+        refuse(from, salt, RefusedReason::REMOVED);
         return;
     }
     std::size_t others = 0;
@@ -254,18 +256,11 @@ void Host::receiveHello(Address from, ByteReader& reader, double now) {
     }
     if (others + player_count > m_settings.max_players) {
         LOG_INFO("net", "refused {}: full", addressText(from));
-        refuse(RefusedReason::FULL);
+        refuse(from, salt, RefusedReason::FULL);
         return;
     }
     if (old != m_clients.end()) {
-        // The same players again, perhaps before we noticed that the old connection was dead.
-        goSilent(**old);
-        client->players = std::move((*old)->players);
-        m_clients.erase(old);
-        m_is_list_stale = true;
-        for (std::size_t i = player_count; i < client->players.size(); i++) {
-            m_world.riders.remove(client->players[i].rider);
-        }
+        takeOver(*client, player_count, old);
     }
     client->players.resize(player_count);
     for (Player& player : client->players) {
@@ -275,24 +270,39 @@ void Host::receiveHello(Address from, ByteReader& reader, double now) {
     client->last_heard = now;
     client->rejoin_key = randomU64() | 1;  // 0 means "never been here"
     client->mods_requested.resize(m_mods.size());
+    sendWelcome(*client);
+    m_clients.push_back(std::move(client));
+    LOG_INFO("net", "{} connected with {} players", addressText(from), player_count);
+}
 
+// The same players again, perhaps before we noticed that the old connection was dead.
+void Host::takeOver(Client& client, std::size_t player_count, std::vector<std::unique_ptr<Client>>::iterator old) {
+    goSilent(**old);
+    client.players = std::move((*old)->players);
+    m_clients.erase(old);
+    m_is_list_stale = true;
+    for (std::size_t i = player_count; i < client.players.size(); i++) {
+        m_world.riders.remove(client.players[i].rider);
+    }
+}
+
+// Who they are here, and which mods they need.
+void Host::sendWelcome(Client& client) {
     ByteWriter welcome = beginMessage(HostMessage::WELCOME);
-    welcome.writeU64(client->rejoin_key);
-    for (const Player& player : client->players) {
+    welcome.writeU64(client.rejoin_key);
+    for (const Player& player : client.players) {
         welcome.writeU32(player.number);
     }
     welcome.writeVar(static_cast<std::uint32_t>(m_mods.size()));
-    client->link.sendReliable(welcome);
+    client.link.sendReliable(welcome);
     for (const ModInfo& info : m_mods) {
         ByteWriter entry = beginMessage(HostMessage::MOD_ENTRY);
         entry.writeText(info.id);
         entry.writeU32(info.version);
         entry.writeU32(info.size);
         entry.writeBytes(info.hash);
-        client->link.sendReliable(entry);
+        client.link.sendReliable(entry);
     }
-    m_clients.push_back(std::move(client));
-    LOG_INFO("net", "{} connected with {} players", addressText(from), player_count);
 }
 
 void Host::receiveMessage(Client& client, const Bytes& message) {

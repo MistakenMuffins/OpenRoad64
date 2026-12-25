@@ -45,6 +45,24 @@ bool contains(const std::vector<VkExtensionProperties>& extensions, const char* 
     return std::ranges::any_of(extensions, [&](const VkExtensionProperties& e) { return std::strcmp(e.extensionName, name) == 0; });
 }
 
+#if OR64_DEV_TOOLS
+constexpr const char* VALIDATION_LAYER = "VK_LAYER_KHRONOS_validation";
+
+bool hasValidationLayer(const VulkanFunctions& vk) {
+    std::uint32_t count = 0;
+    vk.EnumerateInstanceLayerProperties(&count, nullptr);
+    std::vector<VkLayerProperties> layers(count);
+    vk.EnumerateInstanceLayerProperties(&count, layers.data());
+    return std::ranges::any_of(layers, [](const VkLayerProperties& l) { return std::strcmp(l.layerName, VALIDATION_LAYER) == 0; });
+}
+#endif
+
+// Fills in one of Vulkan's structs of features with what the card has.
+void askForFeatures(const VulkanFunctions& vk, VkPhysicalDevice card, void* features) {
+    VkPhysicalDeviceFeatures2 question = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = features};
+    vk.GetPhysicalDeviceFeatures2(card, &question);
+}
+
 // What the renderer needs from a card besides Vulkan 1.3 itself.
 struct Features {
     VkPhysicalDeviceFeatures2 all = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
@@ -112,7 +130,8 @@ Gpu::Gpu(const RendererOptions& options) {
 
 Gpu::~Gpu() { finish(); }
 
-void Gpu::createInstance([[maybe_unused]] const RendererOptions& options) {
+// Returns what finds Vulkan's other functions.
+PFN_vkGetInstanceProcAddr Gpu::loadVulkan() {
     if (!SDL_Vulkan_LoadLibrary(nullptr)) {
         throw NoRenderer("render.no_vulkan", SDL_GetError());
     }
@@ -128,12 +147,10 @@ void Gpu::createInstance([[maybe_unused]] const RendererOptions& options) {
     if (version < NEEDED_VERSION) {
         throw NoRenderer("render.too_old", "Vulkan 1.3");
     }
+    return get;
+}
 
-    std::uint32_t count = 0;
-    vk.EnumerateInstanceExtensionProperties(nullptr, &count, nullptr);
-    std::vector<VkExtensionProperties> available(count);
-    vk.EnumerateInstanceExtensionProperties(nullptr, &count, available.data());
-
+std::vector<const char*> Gpu::instanceExtensions(const std::vector<VkExtensionProperties>& available) {
     Uint32 sdl_count = 0;
     const char* const* const sdl_extensions = SDL_Vulkan_GetInstanceExtensions(&sdl_count);
     std::vector<const char*> extensions(sdl_extensions, sdl_extensions + sdl_count);
@@ -149,6 +166,29 @@ void Gpu::createInstance([[maybe_unused]] const RendererOptions& options) {
         extensions.push_back(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME);
         m_has_present_fence_instance = true;
     }
+    return extensions;
+}
+
+#if OR64_DEV_TOOLS
+VkDebugUtilsMessengerCreateInfoEXT Gpu::messengerInfo() {
+    return {
+        .sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT,
+        .messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT,
+        .messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT |
+                       VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT,
+        .pfnUserCallback = onMessage,
+        .pUserData = this,
+    };
+}
+#endif
+
+void Gpu::createInstance([[maybe_unused]] const RendererOptions& options) {
+    const PFN_vkGetInstanceProcAddr get = loadVulkan();
+    std::uint32_t count = 0;
+    vk.EnumerateInstanceExtensionProperties(nullptr, &count, nullptr);
+    std::vector<VkExtensionProperties> available(count);
+    vk.EnumerateInstanceExtensionProperties(nullptr, &count, available.data());
+    std::vector<const char*> extensions = instanceExtensions(available);
 
     const VkApplicationInfo application = {
         .sType = VK_STRUCTURE_TYPE_APPLICATION_INFO,
@@ -158,17 +198,10 @@ void Gpu::createInstance([[maybe_unused]] const RendererOptions& options) {
     VkInstanceCreateInfo info = {.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, .pApplicationInfo = &application};
 
 #if OR64_DEV_TOOLS
-    constexpr const char* LAYER = "VK_LAYER_KHRONOS_validation";
-    const VkDebugUtilsMessengerCreateInfoEXT messenger = {
-        .sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT,
-        .messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT,
-        .messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT |
-                       VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT,
-        .pfnUserCallback = onMessage,
-        .pUserData = this,
-    };
+    // These point to each other, so they have to stay until the instance is made.
+    const VkDebugUtilsMessengerCreateInfoEXT messenger = messengerInfo();
     const VkBool32 check_synchronization = options.check_synchronization;
-    const VkLayerSettingEXT layer_setting = {LAYER, "validate_sync", VK_LAYER_SETTING_TYPE_BOOL32_EXT, 1, &check_synchronization};
+    const VkLayerSettingEXT layer_setting = {VALIDATION_LAYER, "validate_sync", VK_LAYER_SETTING_TYPE_BOOL32_EXT, 1, &check_synchronization};
     const VkLayerSettingsCreateInfoEXT layer_settings = {
         .sType = VK_STRUCTURE_TYPE_LAYER_SETTINGS_CREATE_INFO_EXT,
         .pNext = &messenger,
@@ -181,13 +214,9 @@ void Gpu::createInstance([[maybe_unused]] const RendererOptions& options) {
         info.pNext = &messenger;
     }
     if (options.validation) {
-        std::uint32_t layer_count = 0;
-        vk.EnumerateInstanceLayerProperties(&layer_count, nullptr);
-        std::vector<VkLayerProperties> layers(layer_count);
-        vk.EnumerateInstanceLayerProperties(&layer_count, layers.data());
-        if (std::ranges::any_of(layers, [&](const VkLayerProperties& l) { return std::strcmp(l.layerName, LAYER) == 0; })) {
+        if (hasValidationLayer(vk)) {
             info.enabledLayerCount = 1;
-            info.ppEnabledLayerNames = &LAYER;
+            info.ppEnabledLayerNames = &VALIDATION_LAYER;
             info.pNext = &layer_settings;
             LOG_INFO("vulkan", "the validation layer is on");
         } else {
@@ -303,6 +332,7 @@ void Gpu::createDevice() {
     vk.EnumerateDeviceExtensionProperties(card, nullptr, &count, available.data());
     std::vector<const char*> extensions = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
 
+    // Each of these structs points to the next, so they have to stay until the device is made.
     Features features;
     for (const Features::Needed& feature : features.needed()) {
         *feature.value = VK_TRUE;
@@ -311,8 +341,7 @@ void Gpu::createDevice() {
     VkPhysicalDeviceSwapchainMaintenance1FeaturesEXT present_fences = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_EXT};
     if (m_has_present_fence_instance && contains(available, VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME)) {
-        VkPhysicalDeviceFeatures2 question = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &present_fences};
-        vk.GetPhysicalDeviceFeatures2(card, &question);
+        askForFeatures(vk, card, &present_fences);
         has_present_fences = present_fences.swapchainMaintenance1;
     }
     if (has_present_fences) {
@@ -323,8 +352,7 @@ void Gpu::createDevice() {
 #if OR64_DEV_TOOLS
     VkPhysicalDeviceFaultFeaturesEXT fault_info = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT};
     if (contains(available, VK_EXT_DEVICE_FAULT_EXTENSION_NAME)) {
-        VkPhysicalDeviceFeatures2 question = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &fault_info};
-        vk.GetPhysicalDeviceFeatures2(card, &question);
+        askForFeatures(vk, card, &fault_info);
         m_has_fault_info = fault_info.deviceFault;
         fault_info.deviceFaultVendorBinary = VK_FALSE;
     }
@@ -366,14 +394,27 @@ void Gpu::createDevice() {
 #define OPTIONAL_DEVICE(name) DEVICE(name)
 #include "vulkan_functions.inc"
 
+    takeQueues(queue_count);
+    m_memory = std::make_unique<GpuMemory>(vk, card, device);
+    createTimeline();
+    readTextureLimit();
+    LOG_INFO("vulkan", "{}, driver {:#x}, Vulkan {}.{}.{}", properties.deviceName, properties.driverVersion,
+             VK_API_VERSION_MAJOR(properties.apiVersion), VK_API_VERSION_MINOR(properties.apiVersion),
+             VK_API_VERSION_PATCH(properties.apiVersion));
+}
+
+// See gpu.hpp. `count`: how many the device was made with.
+void Gpu::takeQueues(std::uint32_t count) {
     vk.GetDeviceQueue(device, queue_family, 0, &queue);
-    vk.GetDeviceQueue(device, queue_family, queue_count - 1, &present_queue);
-    vk.GetDeviceQueue(device, queue_family, queue_count > 2 ? 1 : 0, &present_queue_vsync);
+    vk.GetDeviceQueue(device, queue_family, count - 1, &present_queue);
+    vk.GetDeviceQueue(device, queue_family, count > 2 ? 1 : 0, &present_queue_vsync);
     setName(VK_OBJECT_TYPE_QUEUE, present_queue, "presenting");
     setName(VK_OBJECT_TYPE_QUEUE, present_queue_vsync, "presenting with vsync");
     setName(VK_OBJECT_TYPE_QUEUE, queue, "drawing");
-    m_memory = std::make_unique<GpuMemory>(vk, card, device);
+}
 
+// Counts the submissions that the card has finished.
+void Gpu::createTimeline() {
     const VkSemaphoreTypeCreateInfo timeline_info = {
         .sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO,
         .semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE,
@@ -381,16 +422,14 @@ void Gpu::createDevice() {
     const VkSemaphoreCreateInfo semaphore_info = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, .pNext = &timeline_info};
     require(vk.CreateSemaphore(device, &semaphore_info, nullptr, &m_timeline), "CreateSemaphore");
     setName(VK_OBJECT_TYPE_SEMAPHORE, m_timeline, "submissions");
+}
 
+void Gpu::readTextureLimit() {
     VkPhysicalDeviceVulkan12Properties v12 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES};
     VkPhysicalDeviceProperties2 all_properties = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &v12};
     vk.GetPhysicalDeviceProperties2(card, &all_properties);
     // At least 500,000 on every card with this feature. A few are for samplers.
     max_textures = std::min(v12.maxDescriptorSetUpdateAfterBindSampledImages, v12.maxPerStageDescriptorUpdateAfterBindSampledImages) - 64;
-
-    LOG_INFO("vulkan", "{}, driver {:#x}, Vulkan {}.{}.{}", properties.deviceName, properties.driverVersion,
-             VK_API_VERSION_MAJOR(properties.apiVersion), VK_API_VERSION_MINOR(properties.apiVersion),
-             VK_API_VERSION_PATCH(properties.apiVersion));
 }
 
 void Gpu::finish() {

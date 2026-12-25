@@ -59,6 +59,11 @@ private:
     void openWindows(SDL_Window* existing);
     void begin();  // the pictures of a race that has just started
     void placeAround();  // for its track
+    void startClock(Uint64 now_ns);
+    void openMenuIfFocusLost();
+    float standStill(Uint64 now_ns, float seconds);
+    void rideOn(Uint64 now_ns);
+    void takeStep(Uint64 now_ns);
     void step();
     void redoIfChanged();  // the last step, if a player does something else by now
     std::vector<RiderInput> inputs() const;
@@ -74,6 +79,12 @@ private:
     bool isTyping() const;  // to the others: then the player rides on, but without the keyboard
     void closeMenu();
     void openResults();
+    bool handleSystemEvent(const SDL_Event& event);
+    void closeGamepad(SDL_JoystickID gamepad);
+    bool isForOpenMenu(const SDL_Event& event, const RaceWindow* window) const;
+    void handleOpenMenuEvent(const SDL_Event& event, const RaceWindow* window);
+    void handleRideEvent(const SDL_Event& event, RaceWindow* window);
+    void clickRide(const SDL_MouseButtonEvent& click, RaceWindow& window);
     void handleMenuEvent(RaceMenu& menu, const SDL_Event& event);
     void applySettings();
     void applyControls();

@@ -175,10 +175,16 @@ public:
     int validationMessages() const { return m_validation_messages; }
 
 private:
+    PFN_vkGetInstanceProcAddr loadVulkan();
     void createInstance(const RendererOptions& options);
+    std::vector<const char*> instanceExtensions(const std::vector<VkExtensionProperties>& available);
+    VkDebugUtilsMessengerCreateInfoEXT messengerInfo();
     void chooseCard();
     std::string missingOn(VkPhysicalDevice candidate, std::uint32_t& family) const;
     void createDevice();
+    void takeQueues(std::uint32_t count);
+    void createTimeline();
+    void readTextureLimit();
     void finish();
     void setObjectName(VkObjectType type, std::uint64_t handle, const std::string& name);
     static VKAPI_ATTR VkBool32 VKAPI_CALL onMessage(VkDebugUtilsMessageSeverityFlagBitsEXT severity,

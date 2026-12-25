@@ -87,6 +87,51 @@ Shape shapeOf(PipelineKind kind, bool is_smooth) {
     return {"overlay", OVERLAY_VERT, OVERLAY_FRAG, ALPHA_SOLID, false, false, false, true};
 }
 
+VkShaderModule makeShader(Gpu& gpu, std::span<const std::uint32_t> code) {
+    const VkShaderModuleCreateInfo info = {
+        .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+        .codeSize = code.size_bytes(),
+        .pCode = code.data(),
+    };
+    VkShaderModule shader = VK_NULL_HANDLE;
+    require(gpu.vk.CreateShaderModule(gpu.device, &info, nullptr, &shader), "CreateShaderModule");
+    return shader;
+}
+
+VkPipelineRasterizationStateCreateInfo rasterizationOf(const Shape& shape) {
+    return {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
+        .cullMode = static_cast<VkCullModeFlags>(shape.only_fronts ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE),
+        .frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE,
+        .depthBiasEnable = shape.is_decal,
+        .depthBiasSlopeFactor = shape.is_decal ? DECAL_SLOPE : 0,
+        .lineWidth = 1,
+    };
+}
+
+// Nearer is a larger depth. The same depth wins too: later things cover earlier ones, as on the N64.
+VkPipelineDepthStencilStateCreateInfo depthOf(const Shape& shape) {
+    return {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
+        .depthTestEnable = shape.tests_depth,
+        .depthWriteEnable = shape.writes_depth,
+        .depthCompareOp = VK_COMPARE_OP_GREATER_OR_EQUAL,
+    };
+}
+
+VkPipelineColorBlendAttachmentState mixingOf(const Shape& shape) {
+    return {
+        .blendEnable = shape.is_mixed,
+        .srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA,
+        .dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
+        .colorBlendOp = VK_BLEND_OP_ADD,
+        .srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO,
+        .dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE,
+        .alphaBlendOp = VK_BLEND_OP_ADD,
+        .colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT,
+    };
+}
+
 }  // namespace
 
 Pipelines::Pipelines(Gpu& gpu, VkDescriptorSetLayout textures) : m_gpu(gpu) {
@@ -119,6 +164,7 @@ VkPipeline Pipelines::get(PipelineKind kind, VkFormat format, VkSampleCountFlagB
     return made;
 }
 
+// Vulkan wants everything about it at once. All that `info` at the end points to lives in here until then.
 VkPipeline Pipelines::make(const Key& key) {
     const bool is_smooth = key.samples != VK_SAMPLE_COUNT_1_BIT;
     const Shape shape = shapeOf(key.kind, is_smooth);
@@ -135,13 +181,7 @@ VkPipeline Pipelines::make(const Key& key) {
     std::array<VkPipelineShaderStageCreateInfo, 2> stages{};
     std::array<VkShaderModule, 2> modules{};
     for (int i = 0; i < 2; i++) {
-        const std::span<const std::uint32_t> code = i == 0 ? shape.vertex : shape.fragment;
-        const VkShaderModuleCreateInfo info = {
-            .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
-            .codeSize = code.size_bytes(),
-            .pCode = code.data(),
-        };
-        require(m_gpu.vk.CreateShaderModule(m_gpu.device, &info, nullptr, &modules[i]), "CreateShaderModule");
+        modules[i] = makeShader(m_gpu, i == 0 ? shape.vertex : shape.fragment);
         stages[i] = {
             .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
             .stage = i == 0 ? VK_SHADER_STAGE_VERTEX_BIT : VK_SHADER_STAGE_FRAGMENT_BIT,
@@ -162,36 +202,14 @@ VkPipeline Pipelines::make(const Key& key) {
         .viewportCount = 1,
         .scissorCount = 1,
     };
-    const VkPipelineRasterizationStateCreateInfo rasterization = {
-        .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
-        .cullMode = static_cast<VkCullModeFlags>(shape.only_fronts ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE),
-        .frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE,
-        .depthBiasEnable = shape.is_decal,
-        .depthBiasSlopeFactor = shape.is_decal ? DECAL_SLOPE : 0,
-        .lineWidth = 1,
-    };
+    const VkPipelineRasterizationStateCreateInfo rasterization = rasterizationOf(shape);
     const VkPipelineMultisampleStateCreateInfo multisample = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
         .rasterizationSamples = key.samples,
         .alphaToCoverageEnable = shape.alpha_use == ALPHA_CUT_OUT_SMOOTH,
     };
-    // Nearer is a larger depth. The same depth wins too: later things cover earlier ones, as on the N64.
-    const VkPipelineDepthStencilStateCreateInfo depth = {
-        .sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
-        .depthTestEnable = shape.tests_depth,
-        .depthWriteEnable = shape.writes_depth,
-        .depthCompareOp = VK_COMPARE_OP_GREATER_OR_EQUAL,
-    };
-    const VkPipelineColorBlendAttachmentState mixing = {
-        .blendEnable = shape.is_mixed,
-        .srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA,
-        .dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
-        .colorBlendOp = VK_BLEND_OP_ADD,
-        .srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO,
-        .dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE,
-        .alphaBlendOp = VK_BLEND_OP_ADD,
-        .colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT,
-    };
+    const VkPipelineDepthStencilStateCreateInfo depth = depthOf(shape);
+    const VkPipelineColorBlendAttachmentState mixing = mixingOf(shape);
     const VkPipelineColorBlendStateCreateInfo blend = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
         .attachmentCount = 1,

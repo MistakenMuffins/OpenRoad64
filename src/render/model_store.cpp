@@ -74,27 +74,22 @@ ModelStore::ModelStore(Gpu& gpu, Uploader& uploader, const TextureStore& texture
       m_parts(gpu, uploader, "parts", sizeof(GpuPart), FIRST_PARTS, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT),
       m_bones(gpu, uploader, "bones at rest", sizeof(GpuBone), FIRST_PARTS, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT) {}
 
-void ModelStore::addLevel(const Source& source, RenderModel& model, std::vector<GpuBone>& rest_bones) {
-    ModelLevel level;
-    level.first_bone = static_cast<std::uint32_t>(rest_bones.size());
-    level.vertex_count = static_cast<std::uint32_t>(source.vertices.size());
-    level.part_count = static_cast<std::uint32_t>(source.parts.size());
-    level.bones = source.bones;
-    if (!source.colors.empty() && source.colors.size() != source.vertices.size() * 4) {
-        throw BadModel("not one colour for each vertex");
-    }
-
+// Where each bone is as long as nothing moves.
+std::vector<GpuBone> ModelStore::bonesAtRest(const std::vector<Bone>& bones) {
     std::vector<GpuBone> at_rest;
-    for (std::size_t i = 0; i < source.bones.size(); i++) {
-        const Bone& bone = source.bones[i];
+    for (std::size_t i = 0; i < bones.size(); i++) {
+        const Bone& bone = bones[i];
         if (bone.parent >= static_cast<int>(i) || (bone.parent < 0 && bone.parent != Bone::NONE)) {
             throw BadModel("a bone hangs on one that isn't before it");
         }
         const GpuBone matrix = boneMatrix(bone.position, bone.rotation);
         at_rest.push_back(bone.parent == Bone::NONE ? matrix : multiply(at_rest[bone.parent], matrix));
     }
+    return at_rest;
+}
 
-    // Each vertex names its part, so that parts with different textures and bones are drawn at once.
+// None belongs to a part yet: UINT32_MAX.
+std::vector<GpuVertex> ModelStore::packVertices(const Source& source) {
     std::vector<GpuVertex> vertices(source.vertices.size());
     for (std::size_t i = 0; i < vertices.size(); i++) {
         const Vertex& from = source.vertices[i];
@@ -107,54 +102,52 @@ void ModelStore::addLevel(const Source& source, RenderModel& model, std::vector<
             color == nullptr ? 0xFFFFFFFFu : color[0] | color[1] << 8 | color[2] << 16 | std::uint32_t(color[3]) << 24, UINT32_MAX,
         };
     }
+    return vertices;
+}
 
-    std::vector<std::uint32_t> indices;
-    indices.reserve(source.indices.size());
-    std::vector<GpuPart> parts(source.parts.size());
-    std::vector<Box> bone_boxes(source.bones.size());
-    Box box;
-    for (int kind = 0; kind < DRAW_KIND_COUNT; kind++) {
-        level.kind_start[kind] = static_cast<std::uint32_t>(indices.size());
-        for (std::uint32_t p = 0; p < parts.size(); p++) {
-            const Part& part = source.parts[p];
-            const bool has_slot = part.picture.slot != PartPicture::OWN;
-            if (part.bone >= source.bones.size() || part.picture.slot < PartPicture::OWN || part.index_count % 3 != 0 ||
-                part.first_index > source.indices.size() || part.index_count > source.indices.size() - part.first_index) {
-                throw BadModel("a part with a wrong bone, slot or triangles");
-            }
-            // What an instance brings isn't known here. Drawn as cut out, solid ones look right too.
-            const DrawMode mode = has_slot ? DrawMode::CUT_OUT : m_textures.drawModeOf(part.picture.texture);
-            if (kind != (mode == DrawMode::SOLID ? DRAW_SOLID : mode == DrawMode::CUT_OUT ? DRAW_CUT_OUT : DRAW_SEE_THROUGH)) {
-                continue;
-            }
-            parts[p].bone = level.first_bone + part.bone;
-            parts[p].texture = has_slot ? FROM_INSTANCE | static_cast<std::uint32_t>(part.picture.slot) : m_textures.numberOf(part.picture.texture);
-            if (has_slot) {
-                model.slot_count = std::max(model.slot_count, static_cast<std::uint32_t>(part.picture.slot) + 1);
-            }
+DrawKind ModelStore::drawKindOf(const Source& source, const Part& part) const {
+    if (part.bone >= source.bones.size() || part.picture.slot < PartPicture::OWN || part.index_count % 3 != 0 ||
+        part.first_index > source.indices.size() || part.index_count > source.indices.size() - part.first_index) {
+        throw BadModel("a part with a wrong bone, slot or triangles");
+    }
+    // What an instance brings isn't known here. Drawn as cut out, solid ones look right too.
+    const DrawMode mode = part.picture.slot != PartPicture::OWN ? DrawMode::CUT_OUT : m_textures.drawModeOf(part.picture.texture);
+    return mode == DrawMode::SOLID ? DRAW_SOLID : mode == DrawMode::CUT_OUT ? DRAW_CUT_OUT : DRAW_SEE_THROUGH;
+}
+
+// Each vertex names its part, so that parts with different textures and bones are drawn at once.
+void ModelStore::addTriangles(const Source& source, std::uint32_t part, std::vector<GpuVertex>& vertices, std::vector<std::uint32_t>& indices) {
+    const Part& from = source.parts[part];
+    for (std::uint32_t i = from.first_index; i < from.first_index + from.index_count; i++) {
+        std::uint32_t index = source.indices[i];
+        if (index >= source.vertices.size()) {
+            throw BadModel("a triangle has a corner that doesn't exist");
+        }
+        if (vertices[index].part != UINT32_MAX && vertices[index].part != part) {
+            // Two parts share it: each needs its own.
+            vertices.push_back(vertices[index]);
+            index = static_cast<std::uint32_t>(vertices.size() - 1);
+        }
+        vertices[index].part = part;
+        indices.push_back(index);
+    }
+}
+
+// Around each bone's triangles, and around the first level of the whole model: for finding out what is in view.
+void ModelStore::findSpheres(const Source& source, const std::vector<GpuBone>& at_rest, ModelLevel& level, RenderModel& model) {
+    const auto forEachCorner = [&source](auto use) {
+        for (const Part& part : source.parts) {
             for (std::uint32_t i = part.first_index; i < part.first_index + part.index_count; i++) {
-                std::uint32_t index = source.indices[i];
-                if (index >= source.vertices.size()) {
-                    throw BadModel("a triangle has a corner that doesn't exist");
-                }
-                if (vertices[index].part != UINT32_MAX && vertices[index].part != p) {
-                    // Two parts share it: each needs its own.
-                    vertices.push_back(vertices[index]);
-                    index = static_cast<std::uint32_t>(vertices.size() - 1);
-                }
-                vertices[index].part = p;
-                indices.push_back(index);
-                const Vec3f& position = source.vertices[source.indices[i]].position;
-                bone_boxes[part.bone].add(position);
-                box.add(transform(at_rest[part.bone], position));
+                use(part.bone, source.vertices[source.indices[i]].position);
             }
         }
-    }
-    level.kind_start[DRAW_KIND_COUNT] = static_cast<std::uint32_t>(indices.size());
-    level.index_count = static_cast<std::uint32_t>(indices.size());
-    level.vertex_count = static_cast<std::uint32_t>(vertices.size());
-
-    // Spheres, for finding out what is in view.
+    };
+    std::vector<Box> bone_boxes(source.bones.size());
+    Box box;
+    forEachCorner([&](std::uint32_t bone, const Vec3f& position) {
+        bone_boxes[bone].add(position);
+        box.add(transform(at_rest[bone], position));
+    });
     level.bone_spheres.assign(source.bones.size(), {{}, -1});
     for (std::size_t i = 0; i < bone_boxes.size(); i++) {
         if (!bone_boxes[i].isEmpty()) {
@@ -164,14 +157,49 @@ void ModelStore::addLevel(const Source& source, RenderModel& model, std::vector<
     if (model.levels.empty()) {
         model.sphere = {box.isEmpty() ? Vec3f{} : box.middle(), 0};
     }
-    for (const Part& part : source.parts) {
-        Sphere& sphere = level.bone_spheres[part.bone];
-        for (std::uint32_t i = part.first_index; i < part.first_index + part.index_count; i++) {
-            const Vec3f& position = source.vertices[source.indices[i]].position;
-            sphere.radius = std::max(sphere.radius, distance(sphere.middle, position));
-            model.sphere.radius = std::max(model.sphere.radius, distance(model.sphere.middle, transform(at_rest[part.bone], position)));
+    forEachCorner([&](std::uint32_t bone, const Vec3f& position) {
+        Sphere& sphere = level.bone_spheres[bone];
+        sphere.radius = std::max(sphere.radius, distance(sphere.middle, position));
+        model.sphere.radius = std::max(model.sphere.radius, distance(model.sphere.middle, transform(at_rest[bone], position)));
+    });
+}
+
+void ModelStore::addLevel(const Source& source, RenderModel& model, std::vector<GpuBone>& rest_bones) {
+    if (!source.colors.empty() && source.colors.size() != source.vertices.size() * 4) {
+        throw BadModel("not one colour for each vertex");
+    }
+    ModelLevel level;
+    level.first_bone = static_cast<std::uint32_t>(rest_bones.size());
+    level.part_count = static_cast<std::uint32_t>(source.parts.size());
+    level.bones = source.bones;
+    const std::vector<GpuBone> at_rest = bonesAtRest(source.bones);
+    std::vector<GpuVertex> vertices = packVertices(source);
+
+    std::vector<std::uint32_t> indices;
+    indices.reserve(source.indices.size());
+    std::vector<GpuPart> parts(source.parts.size());
+    for (int kind = 0; kind < DRAW_KIND_COUNT; kind++) {
+        level.kind_start[kind] = static_cast<std::uint32_t>(indices.size());
+        for (std::uint32_t p = 0; p < parts.size(); p++) {
+            const Part& part = source.parts[p];
+            if (kind != drawKindOf(source, part)) {
+                continue;
+            }
+            parts[p].bone = level.first_bone + part.bone;
+            if (part.picture.slot != PartPicture::OWN) {
+                const std::uint32_t slot = static_cast<std::uint32_t>(part.picture.slot);
+                parts[p].texture = FROM_INSTANCE | slot;
+                model.slot_count = std::max(model.slot_count, slot + 1);
+            } else {
+                parts[p].texture = m_textures.numberOf(part.picture.texture);
+            }
+            addTriangles(source, p, vertices, indices);
         }
     }
+    level.kind_start[DRAW_KIND_COUNT] = static_cast<std::uint32_t>(indices.size());
+    level.index_count = static_cast<std::uint32_t>(indices.size());
+    level.vertex_count = static_cast<std::uint32_t>(vertices.size());
+    findSpheres(source, at_rest, level, model);
 
     level.first_part = m_parts.add(std::span<const GpuPart>(parts));
     for (GpuVertex& vertex : vertices) {

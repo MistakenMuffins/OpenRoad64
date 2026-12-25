@@ -62,6 +62,9 @@ private:
     };
 
     bool makeSwapchain();
+    VkExtent2D pictureSize(const VkSurfaceCapabilitiesKHR& able) const;
+    VkPresentModeKHR presentMode() const;
+    void addImage(VkImage handle);
     void giveUpImage();
     void retireSwapchain();
     bool isDone(const Old& old);

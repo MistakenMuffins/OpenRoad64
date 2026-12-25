@@ -134,6 +134,9 @@ private:
     Client* findClient(Address from, std::uint64_t session);
     void receivePacket(Address from, std::span<const std::uint8_t> packet, double now);
     void receiveHello(Address from, ByteReader& reader, double now);
+    void refuse(Address from, std::uint64_t salt, RefusedReason reason);
+    void takeOver(Client& client, std::size_t player_count, std::vector<std::unique_ptr<Client>>::iterator old);
+    void sendWelcome(Client& client);
     void receiveMessage(Client& client, const Bytes& message);
     void receiveInput(Client& client, ByteReader& reader);
     bool isOwn(Address address) const { return address.ip == 0 || address == m_settings.own_client; }

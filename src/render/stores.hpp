@@ -146,6 +146,11 @@ private:
         std::vector<Part> parts;
         std::vector<Bone> bones;
     };
+    static std::vector<GpuBone> bonesAtRest(const std::vector<Bone>& bones);
+    static std::vector<GpuVertex> packVertices(const Source& source);
+    DrawKind drawKindOf(const Source& source, const Part& part) const;
+    static void addTriangles(const Source& source, std::uint32_t part, std::vector<GpuVertex>& vertices, std::vector<std::uint32_t>& indices);
+    static void findSpheres(const Source& source, const std::vector<GpuBone>& at_rest, ModelLevel& level, RenderModel& model);
     // Adds it to the model. The bones at rest of all levels are collected in `rest_bones`.
     void addLevel(const Source& source, RenderModel& model, std::vector<GpuBone>& rest_bones);
     void removeLevel(const ModelLevel& level);
