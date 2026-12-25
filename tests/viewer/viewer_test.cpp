@@ -1,7 +1,7 @@
 // Runs the whole viewer in real windows and drives it like a user, with SDL's events. Start it only on
 // a desktop that nobody looks at. The pictures show the original's art, so they stay on your own PC.
 //
-//     viewer_test ROM FOLDER       FOLDER gets the output, pictures, and a copy of the sources to change names in
+//     viewer_test ROM FOLDER [TIMES]      FOLDER gets the output, pictures, and a copy of the sources to change names in
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 #define NOMINMAX
@@ -15,6 +15,7 @@
 
 #include "../render/render_test_tools.hpp"
 #include "core/lang.hpp"
+#include "debug/crash.hpp"
 #include "debug/watchdog.hpp"
 #include "languages.hpp"
 #include "viewer/viewer.hpp"
@@ -163,7 +164,7 @@ void testModels(Hands& hands) {
     expect(window.page() == PAGE_MODELS && nameOf(page) == "MODEL_COW_BROWN", "it opens with the first model");
 
     // Every single one. The arrow keys start on the row with the kind.
-    for (const AssetKind kind : {AssetKind::MODEL, AssetKind::TEXTURE, AssetKind::SPRITE}) {
+    for (const AssetKind kind : {AssetKind::MODEL, AssetKind::TEXTURE, AssetKind::SPRITE, AssetKind::ANIM}) {
         while (window.findRow(langText("viewer.models.kind")) != 0 || page.shown()->kind != kind) {
             hands.clickRow("viewer.models.kind");
         }
@@ -229,7 +230,7 @@ void testModels(Hands& hands) {
     expect(window.typing() != nullptr && window.typing()->text() == "DOG" && page.shownCount() == 5, "the letters on the screen");
     hands.button(SDL_GAMEPAD_BUTTON_START);
     expect(window.typing() == nullptr && page.shownCount() >= 2, "Start takes it");
-    hands.click(ModelPage::listRect(1, ViewerWindow::rowRect(10).y));
+    hands.click(ModelPage::listRect(1, ViewerWindow::rowRect(16).y));
     expect(nameOf(page) == "MODEL_DOG_2", "clicking a name in the list shows it");
     hands.key(SDLK_F3);
     for (int i = 0; i < 12; i++) hands.key(SDLK_BACKSPACE);
@@ -245,6 +246,52 @@ void testModels(Hands& hands) {
     hands.key(SDLK_PAGEDOWN);
     hands.picture("sprite");
     hands.clickRow("viewer.models.kind");
+    hands.clickRow("viewer.models.kind");
+}
+
+void testAnimations(Hands& hands) {
+    ModelPage& page = hands.window().models();
+    const RiderPreview& preview = page.preview();
+    page.show(AssetKind::MODEL, MODEL_RIDER_CRUISER_MAN);
+    expect(preview.animationOf(MODEL_RIDER_CRUISER_MAN) == RiderPreview::NO_ANIMATION, "a rider stands still at first");
+    hands.clickRow("viewer.models.animation");
+    expect(preview.animationOf(MODEL_RIDER_CRUISER_MAN) == ANIM_RIDER_CRUISER_LEAN, "the first animation for this body");
+    expect(preview.animationOf(MODEL_RIDER_SPORT_MAN) == RiderPreview::NO_ANIMATION, "which isn't one for the other");
+    SDL_Delay(60);
+    hands.turn();
+    hands.turn();
+    expect(preview.seconds(ANIM_RIDER_CRUISER_LEAN) > 0, "it plays");
+    hands.key(SDLK_SPACE);
+    const float stopped = preview.seconds(ANIM_RIDER_CRUISER_LEAN);
+    SDL_Delay(60);
+    hands.turn();
+    hands.turn();
+    expect(!preview.plays && preview.seconds(ANIM_RIDER_CRUISER_LEAN) == stopped, "Space stops it");
+    hands.key(SDLK_PERIOD);
+    expect(preview.seconds(ANIM_RIDER_CRUISER_LEAN) != stopped, "the full stop goes on by one frame");
+    hands.key(SDLK_COMMA);
+    expect(std::abs(preview.seconds(ANIM_RIDER_CRUISER_LEAN) - stopped) < 1e-4f, "and the comma back");
+    hands.clickRow("viewer.models.bike");
+    expect(preview.bikeUnder(MODEL_RIDER_CRUISER_MAN) != nullptr && preview.bikeUnder(MODEL_PEDESTRIAN) == nullptr, "he sits on a bike");
+    while (preview.bike() != MODEL_BIKE_RATTLER_600) hands.clickRow("viewer.models.bike");
+    hands.picture("rider_on_bike");
+    hands.clickRow("viewer.models.detail");
+    hands.clickRow("viewer.models.detail");
+    hands.picture("rider_on_bike_level_2");
+
+    page.show(AssetKind::ANIM, ANIM_WEAPON_SPORT_CHAIN);
+    for (int i = 0; i < 12; i++) hands.key(SDLK_PERIOD);
+    hands.clickRow("viewer.models.animation.mirrored");
+    hands.clickRow("viewer.models.animation.speed");
+    while (preview.bike() != MODEL_BIKE_DUMOTO_500) hands.clickRow("viewer.models.bike");
+    hands.picture("chain");
+    hands.clickRow("viewer.models.animation.mirrored");
+    while (preview.bike() != RiderPreview::NO_BIKE) hands.clickRow("viewer.models.bike", 0.45f);
+    page.show(AssetKind::ANIM, ANIM_WEAPON_UNUSED_4);
+    hands.picture("weapon_alone");
+    page.show(AssetKind::ANIM, ANIM_PEDESTRIAN_WALK);
+    hands.picture("pedestrian");
+    page.show(AssetKind::MODEL, 0);
 }
 
 std::string readText(const fs::path& path) {
@@ -513,6 +560,35 @@ std::size_t memoryUsed() {
     return used;
 }
 
+// Opens and closes all of it again and again. The first times fill caches. Returns how much the validation said.
+int testInAndOut(Settings settings, const ViewerFolders& folders, const std::string& folder, int times) {
+    settings.vsync = true;
+    std::string problem;
+    int validation = 0;
+    std::vector<std::size_t> memory;
+    for (int i = 0; i < times; i++) {
+        {
+            const std::unique_ptr<Drawing> drawing = startDrawing(settings, problem);
+            Viewer viewer(*drawing, settings, folders);
+            Hands hands(viewer, *drawing, folder);
+            hands.turn();
+            hands.key(SDLK_TAB);
+            hands.key(SDLK_4);
+            hands.key(SDLK_N, SDL_KMOD_LCTRL);
+            for (int turn = 0; turn < 5; turn++) hands.turn();
+            validation += drawing->renderer->stats().validation_messages;
+        }
+        memory.push_back(memoryUsed());
+        std::printf("      %2d times: %.1f MB\n", i + 1, static_cast<double>(memory.back()) / 1048576);
+    }
+    // It jumps by some 80 MB from one time to the next, so the least of five early ones is compared with that of the last five.
+    if (times >= 15) {
+        const auto least = [&](int first) { return *std::min_element(memory.begin() + first, memory.begin() + first + 5); };
+        expect(least(times - 5) < least(5) + 8 * 1048576, "the memory doesn't grow");
+    }
+    return validation;
+}
+
 void run(const std::string& rom, const std::string& folder) {
     const fs::path sources = fs::path(folder) / "sources";
     fs::remove_all(sources);
@@ -543,41 +619,25 @@ void run(const std::string& rom, const std::string& folder) {
         Hands hands(viewer, *drawing, folder);
         hands.turn();
         testModels(hands);
+    testAnimations(hands);
         testNames(hands, sources);
         testAreas(hands, *drawing);
         testWorld(hands, viewer, *drawing);
         validation += drawing->renderer->stats().validation_messages;
     }
 
-    // In and out. The first times fill caches.
-    settings.vsync = true;
-    std::vector<std::size_t> memory;
-    for (int i = 0; i < 20; i++) {
-        {
-            const std::unique_ptr<Drawing> drawing = startDrawing(settings, problem);
-            Viewer viewer(*drawing, settings, folders);
-            Hands hands(viewer, *drawing, folder);
-            hands.turn();
-            hands.key(SDLK_TAB);
-            hands.key(SDLK_4);
-            hands.key(SDLK_N, SDL_KMOD_LCTRL);
-            for (int turn = 0; turn < 5; turn++) hands.turn();
-            validation += drawing->renderer->stats().validation_messages;
-        }
-        memory.push_back(memoryUsed());
-        std::printf("      %2d times: %.1f MB\n", i + 1, static_cast<double>(memory.back()) / 1048576);
-    }
-    expect(memory.back() < memory[4] + 1048576, "the memory doesn't grow");
+    validation += testInAndOut(settings, folders, folder, 20);
     expect(validation == 0, "Vulkan's validation has nothing to say");
 }
 
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 3) {
+    if (argc != 3 && argc != 4) {
         return 2;
     }
     const std::string folder = argv[2];
+    installCrashHandler({fs::path(folder) / "crashes", "viewer_test", "", ""});
     std::FILE* ignored = nullptr;
     if (freopen_s(&ignored, (folder + "/output.txt").c_str(), "w", stdout) != 0) {
         return 1;
@@ -589,12 +649,19 @@ int main(int argc, char** argv) {
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
         return 1;
     }
-    startWatchdog(5);
-    run(argv[1], folder);
+    // On a busy PC the graphics driver alone can take 25 seconds to close. This is for real standstills.
+    startWatchdog(60);
+    if (argc == 4) {
+        Settings settings;
+        settings.rom_path = argv[1];
+        expect(testInAndOut(settings, {"", fs::path(folder) / "asset_names.txt"}, folder, std::atoi(argv[3])) == 0, "nothing from Vulkan's validation");
+    } else {
+        run(argv[1], folder);
+    }
     stopWatchdog();
     SDL_Quit();
     const int problems = log.problems();
     std::printf("      %d warnings and errors\n", problems);
-    expect(problems <= 1, "nothing else in the log than the file that isn't the ROM");
+    expect(problems <= (argc == 4 ? 0 : 1), "nothing else in the log than the file that isn't the ROM");
     return finishTest("viewer_test");
 }

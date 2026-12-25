@@ -1,6 +1,7 @@
 // The page with one model, texture or sprite at a time, and its name.
 #pragma once
 
+#include "rider_preview.hpp"
 #include "viewer_page.hpp"
 
 class ModelPage : public ViewerPage {
@@ -24,6 +25,7 @@ public:
     void show(AssetKind kind, int number);  // or the nearest one that the filter shows
     // Null if the filter leaves nothing.
     const ListedAsset* shown() const;
+    const RiderPreview& preview() const { return m_preview; }
     int shownCount() const { return static_cast<int>(m_found.size()); }
 
     static SDL_FRect listRect(int line, float rows_end);
@@ -38,6 +40,9 @@ private:
     void tellChange(const NameChange& change, const char* done_key);
     const Model* shownModel() const;
     bool isPerson(const Model& model) const;
+    AnimNumber shownAnimation() const;
+    ModelNumber shownModelNumber() const;
+    void addPreviewRows(std::vector<ViewerRow>& rows);
     int listStart(int lines) const;
     void drawModel(PageCanvas& canvas, const Model& model, const SDL_FRect& place);
     void drawTexture(PageCanvas& canvas, const Texture* texture, TextureId id, const SDL_FRect& place);
@@ -53,4 +58,5 @@ private:
     int m_skin = 0;
     OrbitCamera m_camera;
     Scene m_scene;
+    RiderPreview m_preview;
 };

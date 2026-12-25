@@ -1,0 +1,212 @@
+#include "game/physics/ground.hpp"
+
+#include <optional>
+
+#include "game/core/numbers.hpp"
+
+namespace {
+
+constexpr float HEIGHT_TO_GROUND_UNITS = GROUND_UNITS_PER_METRE;  // for SurfaceTuning::height
+constexpr float CORNER_HEIGHT = 0.5f;                             // a corner's z counts half
+constexpr float SEEN_FROM_BELOW = -0.14f;                         // a normal that points down more than this
+
+struct Sample {
+    float height = 0;  // in ground units, without that of the surface
+    std::array<std::uint8_t, 3> color{};
+};
+
+// The original blends in whole numbers, and makes 64 to 255 of 0 to 255.
+std::uint8_t blendColor(int p, int o, int q, float u, float v) {
+    const auto mean = static_cast<std::uint8_t>(RR_barycentric(static_cast<float>(p), static_cast<float>(o), static_cast<float>(q), u, v));
+    return static_cast<std::uint8_t>((mean * 3 >> 2) + 64);
+}
+
+// Height and light of a triangle at (x, y) from its cell's middle. Nothing if that is outside of it, or
+// if its corners go round the wrong way.
+std::optional<Sample> RR_vtxTriangleSample(const GroundCorner& p, const GroundCorner& o, const GroundCorner& q, float x, float y) {
+    const auto px = static_cast<float>(p.x - o.x);
+    const auto qx = static_cast<float>(q.x - o.x);
+    const auto py = static_cast<float>(p.y - o.y);
+    const auto qy = static_cast<float>(q.y - o.y);
+    const float area = qy * px - py * qx;
+    if (area == 0) {
+        return std::nullopt;
+    }
+    const float dx = static_cast<float>(o.x) - x;
+    const float dy = static_cast<float>(o.y) - y;
+    float u = dy * qx - dx * qy;
+    float v = py * dx - px * dy;
+    if (!(u >= 0 && v >= 0 && u + v <= area)) {
+        return std::nullopt;
+    }
+    const float inverse = 1 / area;
+    u *= inverse;
+    v *= inverse;
+    Sample sample;
+    sample.height = RR_barycentric(p.z, o.z, q.z, u, v) * CORNER_HEIGHT;
+    for (std::size_t i = 0; i < sample.color.size(); i++) {
+        sample.color[i] = blendColor(p.color[i], o.color[i], q.color[i], u, v);
+    }
+    return sample;
+}
+
+std::optional<Sample> sampleTriangle(const WorldCell& cell, const std::array<std::uint32_t, 3>& corners, const GroundPoint& point) {
+    return RR_vtxTriangleSample(cell.ground_corners[corners[0]], cell.ground_corners[corners[1]], cell.ground_corners[corners[2]],
+                                point.x - cell.middle.x * GROUND_UNITS_PER_METRE, point.y - cell.middle.y * GROUND_UNITS_PER_METRE);
+}
+
+float cornerHeight(const GroundCorner& from, const GroundCorner& to) {
+    return static_cast<float>(to.z - from.z) * CORNER_HEIGHT;
+}
+
+Vec3f triangleNormal(const GroundCorner& a, const GroundCorner& b, const GroundCorner& c) {
+    const Vec3f to_a = {static_cast<float>(a.x - b.x), static_cast<float>(a.y - b.y), cornerHeight(b, a)};
+    const Vec3f to_c = {static_cast<float>(c.x - b.x), static_cast<float>(c.y - b.y), cornerHeight(b, c)};
+    Vec3f normal = RR_vec3Cross(to_a, to_c);
+    RR_vec3Normalize(normal);
+    return normal;
+}
+
+// The number of the cell under the point, or NO_CELL if nothing is there.
+int RR_objFindCell(const WorldMap& map, const GroundPoint& point) {
+    const int half = map.width * map.cell_size >> 1;
+    const auto column = [&](float place) {
+        // Cut down to a byte, as in the original.
+        return static_cast<std::uint8_t>(wholePart((place + static_cast<float>(half)) / static_cast<float>(map.cell_size)));
+    };
+    const int x = column(point.x);
+    const int y = column(point.y);
+    if (x >= map.width || y >= map.width || !map.cell(x, y).exists) {
+        return GroundTriangle::NO_CELL;
+    }
+    return x * map.width + y;
+}
+
+// The triangles of the point's square of its cell.
+ListPart RR_objFindItem(const WorldMap& map, const WorldCell& cell, const GroundPoint& point) {
+    const int half = map.width * map.cell_size >> 1;
+    const int square_size = map.cell_size / WorldCell::SQUARES;
+    const auto square = [&](float place) {
+        return static_cast<std::uint8_t>(wholePart(place + static_cast<float>(half)) % map.cell_size / square_size);
+    };
+    const int x = square(point.x);
+    const int y = square(point.y);
+    // Just outside of the world the numbers are too large, and the original takes the last list.
+    constexpr int LAST = WorldCell::SQUARES - 1;
+    return x <= LAST && y <= LAST ? cell.square(x, y).ground : cell.square(LAST, LAST).ground;
+}
+
+// Looks at all triangles of the square that (x, y) is in. In a group, the first one lower than the point
+// ends the search there; of those from several groups the highest wins. If none is lower, it takes the
+// lowest one above. Triangles seen from below don't count.
+bool RR_objFindGround(const Ground& ground, int cell_number, GroundPoint& point) {
+    const WorldCell& cell = ground.map.cells[cell_number];
+    const ListPart list = RR_objFindItem(ground.map, cell, point);
+    const float start_z = point.z;
+    bool is_above = false;  // found one at the point's height or above
+    bool is_below = false;  // found one below it
+    float highest = -12000;
+    float lowest = 12000;
+
+    for (std::uint32_t i = 0; i < list.count; i++) {
+        const GroundGroup& group = cell.ground_groups[list.first + i];
+        for (std::uint32_t j = 0; j < group.triangle_count; j++) {
+            const std::array<std::uint32_t, 3>& corners = cell.ground_triangles[group.first_triangle + j];
+            const std::optional<Sample> sample = sampleTriangle(cell, corners, point);
+            if (!sample) {
+                continue;
+            }
+            float ground_z = sample->height;
+            if (is_below) {
+                if (ground_z > start_z) {
+                    continue;
+                }
+                if (ground_z < highest) {
+                    break;
+                }
+            } else if (is_above && ground_z > lowest) {
+                continue;
+            }
+            const Vec3f normal =
+                triangleNormal(cell.ground_corners[corners[0]], cell.ground_corners[corners[1]], cell.ground_corners[corners[2]]);
+            if (normal.z < SEEN_FROM_BELOW) {
+                continue;
+            }
+            highest = ground_z > highest ? ground_z : highest;
+            lowest = ground_z < lowest ? ground_z : lowest;
+            ground_z += ground.surfaces[group.surface].height * HEIGHT_TO_GROUND_UNITS;
+            point.now = {{cell_number, corners}, normal, group.surface};
+            point.color = sample->color;
+            point.z = ground_z;
+            if (ground_z >= start_z) {
+                is_above = true;
+            } else {
+                is_below = true;
+                highest = ground_z;
+            }
+            if (is_below) {
+                break;
+            }
+        }
+    }
+    return is_above || is_below;
+}
+
+}  // namespace
+
+void RR_objReset(GroundPoint& point) {
+    point.before = {};
+}
+
+void RR_objInit(GroundPoint& point) {
+    const GroundPoint fresh;
+    point.searched_cell = fresh.searched_cell;
+    point.now = fresh.now;
+    point.color = fresh.color;
+    RR_objReset(point);
+}
+
+void RR_objCopy(const GroundPoint& from, GroundPoint& to) {
+    to.before = from.now;
+}
+
+// It is called all the time, so it tries the cheap things first: the triangle it was on, if it still is in
+// the same cell, then the one from before. Only then does it search.
+bool RR_objUpdateGround(const Ground& ground, GroundPoint& point) {
+    const int cell_number = RR_objFindCell(ground.map, point);
+    if (cell_number != GroundTriangle::NO_CELL) {
+        const bool is_same_cell = cell_number == point.searched_cell && cell_number == point.now.triangle.cell;
+        point.searched_cell = cell_number;
+        std::optional<Sample> sample;
+        if (is_same_cell) {
+            sample = sampleTriangle(ground.map.cells[cell_number], point.now.triangle.corners, point);
+        }
+        if (!sample && point.before.triangle) {
+            sample = sampleTriangle(ground.map.cells[point.before.triangle.cell], point.before.triangle.corners, point);
+            if (sample) {
+                point.now = point.before;
+            }
+        }
+        if (sample) {
+            point.color = sample->color;
+            point.z = sample->height + ground.surfaces[point.now.surface].height * HEIGHT_TO_GROUND_UNITS;
+            return true;
+        }
+    }
+    point.now.triangle = {};
+    point.before.triangle = {};
+    if (cell_number != GroundTriangle::NO_CELL && RR_objFindGround(ground, cell_number, point)) {
+        return true;
+    }
+    point.z = 0;
+    point.now.normal = {0, 0, 1};
+    return false;
+}
+
+bool RR_objUpdateGroundReset(const Ground& ground, GroundPoint& point, bool reset) {
+    if (reset) {
+        point.now.triangle = {};
+        point.before.triangle = {};
+    }
+    return RR_objUpdateGround(ground, point);
+}

@@ -1,0 +1,81 @@
+#include "menu_painter.hpp"
+
+#include <algorithm>
+#include <sstream>
+
+#include "menu_style.hpp"
+
+void MenuPainter::textCentered(const std::string& label, const SDL_FRect& place, const TextStyle& style) {
+    text(label, place.x + (place.w - textWidth(label, style)) / 2, place.y + (place.h - style.height) / 2, style);
+}
+
+void MenuPainter::textRight(const std::string& label, float right, float y, const TextStyle& style) {
+    text(label, right - textWidth(label, style), y, style);
+}
+
+float MenuPainter::lines(const std::string& long_text, float x, float y, float width, float line_height, const TextStyle& style) {
+    float height = 0;
+    for (const std::string& line : linesOf(long_text, style, width)) {
+        text(line, x, y + height, style);
+        height += line_height;
+    }
+    return height;
+}
+
+void MenuPainter::highlight(const SDL_FRect& rect) {
+    box(rect, {RED.r, RED.g, RED.b, 0.24f});
+    box({rect.x, rect.y, 8.0f, rect.h}, RED);
+}
+
+std::vector<std::string> linesOf(const std::string& text, const TextStyle& style, float width) {
+    std::vector<std::string> lines;
+    std::istringstream words(text);
+    for (std::string word; words >> word;) {
+        if (!lines.empty() && textWidth(lines.back() + " " + word, style) <= width) {
+            lines.back() += " " + word;
+        } else {
+            lines.push_back(word);
+        }
+    }
+    return lines;
+}
+
+std::string fitText(std::string text, float width, const TextStyle& style) {
+    if (textWidth(text, style) <= width) {
+        return text;
+    }
+    while (!text.empty() && textWidth(text + "...", style) > width) {
+        const char* end = text.c_str() + text.size();
+        SDL_StepBackUTF8(text.c_str(), &end);  // a letter can be several bytes
+        text.resize(end - text.c_str());
+    }
+    return text + "...";
+}
+
+void ScreenPainter::box(const SDL_FRect& rect, SDL_FColor color) {
+    const SDL_FRect pixels = {rect.x * m_scale, rect.y * m_scale, rect.w * m_scale, rect.h * m_scale};
+    SDL_SetRenderDrawColorFloat(m_renderer, color.r, color.g, color.b, color.a);
+    SDL_RenderFillRect(m_renderer, &pixels);
+}
+
+void ScreenPainter::text(const std::string& text, float x, float y, const TextStyle& style) {
+    TextStyle outline = style;
+    outline.thickness += OUTLINE_WIDTH;
+    outline.color = OUTLINE;
+    drawText(m_renderer, text, x, y, outline, m_scale);
+    drawText(m_renderer, text, x, y, style, m_scale);
+}
+
+float WindowPlace::width() const {
+    int width = 0;
+    int height = 0;
+    SDL_GetWindowSize(m_window, &width, &height);
+    return height > 0 ? static_cast<float>(width) * SCREEN_HEIGHT / static_cast<float>(height) : 0;
+}
+
+SDL_FPoint WindowPlace::toLayout(float mouse_x, float mouse_y) const {
+    int height = 0;
+    SDL_GetWindowSize(m_window, nullptr, &height);
+    const float scale = height > 0 ? SCREEN_HEIGHT / static_cast<float>(height) : 0.0f;
+    return {mouse_x * scale, mouse_y * scale};
+}

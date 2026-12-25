@@ -1,0 +1,11 @@
+# How a race is seen: the cameras, and the riders in the renderer's scene. Uses only plain data of the
+# renderer and one of its functions, so whoever links this needs the renderer too.
+if(NOT TARGET render)
+    return()
+endif()
+add_library(race_view STATIC figures.cpp race_camera.cpp race_view.cpp rider_sight.cpp skid_marks.cpp)
+target_include_directories(race_view PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
+target_link_libraries(race_view PUBLIC animation assets core game render)
+if(MSVC)
+    target_compile_options(race_view PRIVATE /W4 /utf-8)
+endif()

@@ -76,6 +76,7 @@ std::unique_ptr<Host> Host::start(std::unique_ptr<Transport> transport, HostSett
     if (host->m_world.content.bikes.size() == 0) {
         return fail(END_MODS_DONT_FIT, "no bikes");
     }
+    host->m_world.rules.steps_per_second = STEPS_PER_SECOND;  // the stand-in's
     if (!host->m_settings.track.empty() && !startRace(host->m_world, host->m_settings.track)) {
         return fail(END_NO_TRACK, host->m_settings.track.text());
     }
@@ -442,14 +443,7 @@ void Host::receiveInput(Client& client, ByteReader& reader) {
         given.step = newest - i;
         given.players.resize(players);
         for (SeenInput& seen : given.players) {
-            seen.input.steer = static_cast<std::int8_t>(reader.readU8());
-            seen.input.drive = static_cast<std::int8_t>(reader.readU8());
-            seen.input.attack = (reader.readU8() & 1) != 0;
-            if (seen.input.attack) {
-                seen.looked_back = std::min(static_cast<float>(reader.readU16()) / VIEW_UNITS,
-                                            static_cast<float>(MAX_REWIND));
-                seen.input.target = readRiderId(reader);
-            }
+            seen = readInput(reader);
         }
         if (!reader.isOk() || given.step + STEP_HISTORY / 2 < m_step) {
             return;

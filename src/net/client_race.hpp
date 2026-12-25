@@ -7,6 +7,7 @@
 #include <optional>
 #include <vector>
 
+#include "game/stand_in_ride.hpp"
 #include "net/messages.hpp"
 
 // Learns how one clock runs against another from packets that take unevenly long. It keeps the
@@ -48,7 +49,7 @@ struct ClientStats {
 
 class ClientRace {
 public:
-    explicit ClientRace(std::size_t local_players) : m_locals(local_players) {}
+    explicit ClientRace(std::size_t local_players) : m_locals(local_players) { m_world.rules.steps_per_second = STEPS_PER_SECOND; }
 
     World& world() { return m_world; }
     const World& world() const { return m_world; }

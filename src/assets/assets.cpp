@@ -14,6 +14,7 @@ namespace {
 // --- Where things are in the ROM ---
 
 // The large files, by their start in the ROM.
+constexpr std::int64_t RIDER_ANIMS_FILE = 0x162A00;
 constexpr std::int64_t DECALS_FILE = 0x18B280;
 constexpr std::int64_t ROADS_FILE = 0xAA4C0;
 constexpr std::int64_t TRACKS_FILE = 0xB67C0;
@@ -22,6 +23,7 @@ constexpr std::int64_t SKINS_FILE = 0xF6C440;
 constexpr std::int64_t SPEEDOMETER_FILE = 0x101C300;
 constexpr std::int64_t MODELS_FILE = 0x101D440;
 constexpr std::int64_t SCENERY_FILE = 0x1265C40;
+constexpr std::int64_t WEAPON_ANIMS_FILE = 0x12F77C0;
 constexpr std::int64_t WEAPONS_FILE = 0x12FA240;
 constexpr std::int64_t OBJECT_KINDS_FILE = 0x1303200;
 constexpr std::int64_t PICKUPS_FILE = 0x1304DC0;
@@ -55,6 +57,8 @@ constexpr int SKIN_TEXTURES = 1000;
 constexpr int FONT_TEXTURES = 1300;
 constexpr int MODEL_TEXTURES = 2000;  // in the order that the models bring them along
 
+constexpr int WEAPON_ANIMS = 1000;
+
 constexpr int MENU_RIDER_FIRST = 364;  // in MODELS_FILE
 constexpr int MENU_RIDER_LAST = 369;
 constexpr int PICTURES_PER_SKIN = 4;  // the last one is never used
@@ -83,6 +87,11 @@ std::int32_t s32At(RomBytes rom, std::int64_t offset) { return RomReader(rom, of
 struct ObjectList {
     static constexpr std::int64_t COUNT = 0xC;
     static constexpr std::int64_t ENTRIES = 0x40;
+};
+// Files with animations.
+struct AnimList {
+    static constexpr std::int64_t COUNT = 0xC;
+    static constexpr std::int64_t ENTRIES = 0x10;
 };
 // A bike's file: the distances up to which each level is shown, their count, then the list.
 struct LevelList {
@@ -133,6 +142,9 @@ public:
         convertFontGlyphs();
         convertWorld();
         convertTracks();
+        convertAnimations(RIDER_ANIMS_FILE, 0, RIDER_BONE_COUNT);
+        convertAnimations(WEAPON_ANIMS_FILE, WEAPON_ANIMS, WEAPON_BONE_COUNT);
+        convertTunings();
         return std::move(m_assets);
     }
 
@@ -348,6 +360,29 @@ private:
         });
     }
 
+    void convertAnimations(std::int64_t file, int first_number, int max_bones) {
+        attempt("a list of animations", [&] {
+            const int count = checkCount(s32At(m_rom, file + AnimList::COUNT));
+            for (int i = 0; i < count; i++) {
+                const TextId id = baseId(AssetKind::ANIM, first_number + i);
+                attempt(id.text(), [&] {
+                    const FileEntry entry(m_rom, file + AnimList::ENTRIES, i);
+                    m_assets.animations.add(id, convertAnimation(romPart(m_rom, entry.start, entry.size), max_bones));
+                });
+            }
+        });
+    }
+
+    void convertTunings() {
+        attempt("the tuning of all bikes", [&] { m_assets.ride_tuning = convertRideTuning(m_rom); });
+        for (int kind = 0; kind < BIKE_KIND_COUNT; kind++) {
+            const TextId id = bikeId(kind);
+            if (!id.empty()) {
+                attempt(id.text(), [&] { m_assets.bike_tunings.add(id, convertBikeTuning(m_rom, kind)); });
+            }
+        }
+    }
+
     RomBytes m_rom;
     Assets m_assets;
     std::unordered_multimap<std::size_t, TextId> m_shared;  // the models' textures by their pixels
@@ -373,8 +408,8 @@ std::optional<Assets> loadAssets(std::vector<std::uint8_t> rom_file) {
     }
     const Clock::time_point checked = Clock::now();
     Assets assets = convertAssets(rom->bytes());
-    LOG_INFO("assets", "{} models, {} textures, {} sprites and {} tracks from the ROM: {} ms to check it, {} ms to convert",
-             assets.models.size(), assets.textures.size(), assets.sprites.size(), assets.tracks.size(), milliseconds(checked - start),
+    LOG_INFO("assets", "{} models, {} textures, {} sprites, {} tracks and {} animations from the ROM: {} ms to check it, {} ms to convert",
+             assets.models.size(), assets.textures.size(), assets.sprites.size(), assets.tracks.size(), assets.animations.size(), milliseconds(checked - start),
              milliseconds(Clock::now() - checked));
     return assets;
 }

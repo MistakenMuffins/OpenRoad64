@@ -12,7 +12,7 @@ namespace {
 
 // One on the screen, one waiting for it, one being drawn.
 constexpr std::uint32_t WANTED_IMAGES = 3;
-constexpr std::uint64_t LONGEST_WAIT = 2'000'000'000;  // ns
+constexpr std::uint64_t USUAL_WAIT = 2'000'000'000;  // ns: longer is worth a line in the log
 
 VkFence makeFence(Gpu& gpu, const std::string& name) {
     const VkFenceCreateInfo info = {.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
@@ -28,6 +28,17 @@ VkSemaphore makeSemaphore(Gpu& gpu, const std::string& name) {
     require(gpu.vk.CreateSemaphore(gpu.device, &info, nullptr, &semaphore), "CreateSemaphore");
     gpu.setName(VK_OBJECT_TYPE_SEMAPHORE, semaphore, name);
     return semaphore;
+}
+
+// Returns only when the card or the screen is done. On a busy PC that can take seconds, and going on
+// sooner would destroy or reset what they still use.
+void waitForFence(Gpu& gpu, VkFence fence, const std::string& window_name) {
+    VkResult result = gpu.vk.WaitForFences(gpu.device, 1, &fence, VK_TRUE, USUAL_WAIT);
+    if (result == VK_TIMEOUT) {
+        LOG_INFO("render", "{}: the screen takes long", window_name);
+        result = gpu.vk.WaitForFences(gpu.device, 1, &fence, VK_TRUE, UINT64_MAX);
+    }
+    require(result, "WaitForFences");
 }
 
 }  // namespace
@@ -83,7 +94,7 @@ void WindowTarget::destroyAll() {
     for (const Old& old : m_old) {
         for (const Image& image : old.images) {
             if (image.shown != VK_NULL_HANDLE && image.was_presented) {
-                m_gpu.vk.WaitForFences(m_gpu.device, 1, &image.shown, VK_TRUE, LONGEST_WAIT);
+                waitForFence(m_gpu, image.shown, m_name);
             }
         }
         destroy(old);
@@ -121,7 +132,7 @@ void WindowTarget::giveUpImage() {
         return;
     }
     if (m_is_acquiring) {
-        m_gpu.vk.WaitForFences(m_gpu.device, 1, &m_acquired_fence, VK_TRUE, LONGEST_WAIT);
+        waitForFence(m_gpu, m_acquired_fence, m_name);
         m_gpu.vk.ResetFences(m_gpu.device, 1, &m_acquired_fence);
     }
     m_is_acquiring = false;
@@ -331,7 +342,7 @@ void WindowTarget::presentOn(Gpu& gpu, VkQueue queue, const std::vector<WindowTa
         if (gpu.has_present_fences) {
             if (image.was_presented) {
                 // We got the image back, so the screen is done with it: this doesn't wait long.
-                require(gpu.vk.WaitForFences(gpu.device, 1, &image.shown, VK_TRUE, LONGEST_WAIT), "WaitForFences");
+                waitForFence(gpu, image.shown, window->m_name);
                 require(gpu.vk.ResetFences(gpu.device, 1, &image.shown), "ResetFences");
             }
             fences.push_back(image.shown);

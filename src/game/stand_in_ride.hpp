@@ -9,6 +9,10 @@
 
 #include "game/world.hpp"
 
+// Its own pace, whatever RaceRules::steps_per_second says.
+constexpr int STEPS_PER_SECOND = 60;
+constexpr float STEP_SECONDS = 1.0f / STEPS_PER_SECOND;
+
 constexpr float ROAD_HALF_WIDTH = 8.0f;
 constexpr float BIKE_LENGTH = 2.2f;
 constexpr float BIKE_WIDTH = 0.8f;

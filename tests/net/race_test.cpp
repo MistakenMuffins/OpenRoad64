@@ -163,6 +163,36 @@ void testMemoryNetwork() {
           "after a minute without the main loop they ride on");
 }
 
+// Whatever a player holds arrives as it was, and whatever a stranger sends is a possible input.
+void testInputs() {
+    std::printf("Inputs\n");
+    Random random{.seed = 11};
+    const auto any = [&] { return static_cast<std::uint8_t>(RR_randI(random, 256)); };
+    int different = 0;
+    int wrong_size = 0;
+    for (int i = 0; i < 20000; i++) {
+        SeenInput seen;
+        seen.input.steer = static_cast<std::int8_t>(any());
+        seen.input.pitch = static_cast<std::int8_t>(any());
+        seen.input.drive = static_cast<std::int8_t>(any());
+        seen.input.throttle = any();
+        seen.input.buttons = RideButtons::fromBits(any());
+        seen.input.attack = RR_randI(random, 2) == 1;
+        if (seen.input.attack) {
+            seen.input.target = {static_cast<std::uint32_t>(RR_randI(random, 8)), 1};
+            seen.looked_back = static_cast<float>(RR_randI(random, static_cast<int>(MAX_REWIND * VIEW_UNITS))) / VIEW_UNITS;
+        }
+        ByteWriter writer;
+        writeInput(writer, seen);
+        wrong_size += !seen.input.attack && writer.size() != 5;
+        ByteReader reader(writer.bytes());
+        const SeenInput read = readInput(reader);
+        different += !reader.isOk() || !(read.input == seen.input) || read.looked_back != seen.looked_back;
+    }
+    check(different == 0, "20000 inputs arrive as they were");
+    check(wrong_size == 0, "one without an attack takes 5 bytes");
+}
+
 void testSizes() {
     std::printf("Sizes\n");
     for (const auto& [riders, most] : {std::pair{10, 12000.0}, {196, 90000.0}}) {
@@ -193,6 +223,7 @@ int main(int count, char** arguments) {
     testContact();
     testLocalPlayers();
     testMemoryNetwork();
+    testInputs();
     testSizes();
     return finishTest("race_test");
 }

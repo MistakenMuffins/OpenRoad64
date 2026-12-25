@@ -1,0 +1,152 @@
+#include "pose.hpp"
+
+#include <cmath>
+
+#include "game/core/quat.hpp"
+#include "game/core/vec.hpp"
+
+namespace {
+
+// The bone on the other side of the body.
+constexpr int MIRROR_BONES[RIDER_BONE_COUNT] = {0, 3, 4, 1, 2, 5, 6, 9, 10, 7, 8};
+
+enum class Body { RIDER, WEAPON };
+
+struct Place {
+    float part;
+    bool is_mirrored;
+};
+
+Place placeIn(float place, AnimEnd end) {
+    const bool is_mirrored = place < 0;
+    float part = is_mirrored ? -place : place;
+    if (part > 1) {
+        part = end == AnimEnd::STARTS_AGAIN ? part - std::trunc(part) : 1;
+    }
+    return {part, is_mirrored};
+}
+
+// The key before `time`, which is never the last one. The original's blending functions start to look
+// where the last call for anyone's bone ended. That makes no difference but one: exactly at a key's
+// time they may take the key as the end of one step or as the start of the next, which is the same
+// place but for rounding.
+template <typename Key>
+std::size_t keyBefore(const std::vector<Key>& keys, float time) {
+    std::size_t key = 0;
+    while (key + 2 < keys.size() && time > keys[key + 1].time) {
+        key++;
+    }
+    return key;
+}
+
+Quat rotationAt(const std::vector<RotationKey>& keys, float part) {
+    if (keys.empty()) {
+        return {};
+    }
+    const float time = keys.back().time * part;
+    const std::size_t before = keyBefore(keys, time);
+    const RotationKey& a = keys[before];
+    const RotationKey& b = keys[before + 1];
+    return RR_quatSlerp((time - a.time) / (b.time - a.time), a.rotation, b.rotation);
+}
+
+// In centimetres.
+Vec3f positionAt(const std::vector<PositionKey>& keys, float part) {
+    if (keys.empty()) {
+        return {};
+    }
+    const float time = keys.back().time * part;
+    const std::size_t before = keyBefore(keys, time);
+    const PositionKey& a = keys[before];
+    const PositionKey& b = keys[before + 1];
+    if (a.original_span == 0) {
+        return {a.position.x * KEY_UNIT, a.position.y * KEY_UNIT, a.position.z * KEY_UNIT};
+    }
+    // ORIGINAL BUG: not the time between a and b. Among the animations in use only a pedestrian who
+    // stands is moved by it, by 3 mm, so nobody can see it.
+    const float t = (time - a.time) / a.original_span;
+    const float a_weight = (1 - t) * KEY_UNIT;
+    const float b_weight = t * KEY_UNIT;
+    return {a_weight * a.position.x + b_weight * b.position.x, a_weight * a.position.y + b_weight * b.position.y,
+            a_weight * a.position.z + b_weight * b.position.z};
+}
+
+// Calls use(bone, pose) for each bone with its pose in the animation.
+template <typename Use>
+void poseBones(const Animation& animation, float place, AnimEnd end, Body body, std::span<BonePose> bones, Use use) {
+    const auto [part, is_mirrored] = placeIn(place, end);
+    for (std::size_t i = 0; i < bones.size(); i++) {
+        const bool changes_side = is_mirrored && body == Body::RIDER && i < std::size(MIRROR_BONES);
+        const std::size_t number = changes_side ? static_cast<std::size_t>(MIRROR_BONES[i]) : i;
+        if (number >= animation.tracks.size()) {
+            continue;
+        }
+        const BoneTrack& track = animation.tracks[number];
+        BonePose pose = {positionAt(track.positions, part), rotationAt(track.rotations, part)};
+        if (is_mirrored) {
+            pose.rotation.x = -pose.rotation.x;
+            pose.rotation.z = -pose.rotation.z;
+            pose.position.y = -pose.position.y;
+        }
+        use(bones[i], pose);
+    }
+}
+
+void setPose(BonePose& bone, const BonePose& pose) { bone = pose; }
+
+}  // namespace
+
+void RR_animPose(const Animation& animation, float place, std::span<BonePose> bones, AnimEnd end) {
+    poseBones(animation, place, end, Body::RIDER, bones, setPose);
+}
+
+void RR_animPoseBlend(const Animation& animation, float place, float weight, std::span<BonePose> bones) {
+    weight = weight < 0 ? 0 : weight > 1 ? 1 : weight;
+    poseBones(animation, place, AnimEnd::STAYS, Body::RIDER, bones, [weight](BonePose& bone, const BonePose& pose) {
+        bone.rotation = RR_quatSlerp(weight, bone.rotation, pose.rotation);
+        bone.position = RR_vec3Lerp(bone.position, pose.position, weight);
+    });
+}
+
+void RR_animPoseAdd(const Animation& animation, float place, std::span<BonePose> bones) {
+    poseBones(animation, place, AnimEnd::STAYS, Body::RIDER, bones, [](BonePose& bone, const BonePose& pose) {
+        bone.rotation = RR_quatMul(bone.rotation, pose.rotation);
+        bone.position = RR_vec3Add(bone.position, pose.position);
+    });
+}
+
+void RR_weaponAnimPose(const Animation& animation, float place, std::span<BonePose> bones) {
+    poseBones(animation, place, AnimEnd::STAYS, Body::WEAPON, bones, setPose);
+}
+
+AnimationSet::AnimationSet(const ContentList<Animation>& animations) {
+    for (const AssetName& asset : assetNames()) {
+        if (asset.kind == AssetKind::ANIM) {
+            if (const Animation* const animation = animations.find(baseId(asset.kind, asset.number))) {
+                m_animations.emplace(asset.number, animation);
+            }
+        }
+    }
+}
+
+const Animation& AnimationSet::operator[](AnimNumber number) const {
+    static const Animation NOTHING;
+    const auto found = m_animations.find(number);
+    return found != m_animations.end() ? *found->second : NOTHING;
+}
+
+std::uint32_t addPoses(Scene& scene, const Model& model, std::span<const BonePose> bones) {
+    constexpr float CENTIMETRES = 100;
+    const auto first = static_cast<std::uint32_t>(scene.poses.size());
+    for (const DetailLevel& level : model.levels) {
+        for (std::size_t i = 0; i < level.bones.size(); i++) {
+            if (i == 0 || i > bones.size()) {
+                scene.poses.push_back({level.bones[i].position, level.bones[i].rotation});
+            } else {
+                const Vec3f& position = bones[i - 1].position;
+                scene.poses.push_back({{position.x / CENTIMETRES, position.y / CENTIMETRES, position.z / CENTIMETRES}, bones[i - 1].rotation});
+            }
+        }
+    }
+    return first;
+}

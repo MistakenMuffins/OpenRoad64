@@ -78,6 +78,8 @@ void ClientRace::putRider(RiderId id, Rider rider) {
     } else {
         m_others[id.index] = {};
     }
+    rider.machine.racer = id;
+    rider.body.racer = id;
     m_world.riders.put(id, std::move(rider));
 }
 

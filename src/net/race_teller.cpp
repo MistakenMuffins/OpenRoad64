@@ -2,6 +2,8 @@
 
 #include <cmath>
 
+#include "game/stand_in_ride.hpp"
+
 namespace {
 
 constexpr std::uint32_t MAX_VALUE_NAMES = MAX_SENT_NAMES / 2;  // the rest is for bikes and tracks

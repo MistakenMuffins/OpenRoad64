@@ -1,0 +1,68 @@
+// Turns keys, mouse and gamepads into what each player does in each step of the race. Events keep their time and count
+// for the step in which they happened, so it doesn't matter how often pictures are drawn. Whatever was pressed and let
+// go again between two steps still counts for one.
+#pragma once
+#include <SDL3/SDL.h>
+
+#include <array>
+#include <deque>
+#include <map>
+#include <span>
+#include <vector>
+
+#include "controls.hpp"
+#include "game/world.hpp"
+#include "race_choices.hpp"
+
+class RaceInput {
+public:
+    explicit RaceInput(const Controls& controls) : m_controls(controls) {}
+
+    void setDevices(std::vector<PlayerDevices> devices) { m_devices = std::move(devices); }
+    const std::vector<PlayerDevices>& devices() const { return m_devices; }
+
+    void handleEvent(const SDL_Event& event);
+    // Until `time_ns`, as SDL_GetTicksNS() counts. Then inputOf() is what the step that ends there needs.
+    void advanceTo(Uint64 time_ns);
+    RiderInput inputOf(int player) const;
+    // As if everything had been let go: the window lost the keyboard.
+    void releaseAll();
+
+    // Who pressed his pause button with this event, or -1.
+    int whoPauses(const SDL_Event& event) const;
+    // Whose gamepad it is, or -1.
+    int whoHas(SDL_JoystickID gamepad) const;
+
+private:
+    // Something that is held or not, and whether it was held at any time since the last step.
+    struct Button {
+        bool is_held = false;
+        bool was_pressed = false;
+        void set(bool down) {
+            is_held = down;
+            was_pressed |= down;
+        }
+        bool counts() const { return is_held || was_pressed; }
+    };
+    struct Axis {
+        float now = 0;   // -1 to 1
+        float most = 0;  // farthest from the middle since the last step
+        bool has_moved = false;
+        float value() const { return has_moved ? most : now; }
+    };
+    struct Gamepad {
+        std::array<Button, SDL_GAMEPAD_BUTTON_COUNT> buttons;
+        std::array<Axis, SDL_GAMEPAD_AXIS_COUNT> axes;
+    };
+
+    void apply(const SDL_Event& event);
+    float strengthOf(const PlayerDevices& devices, int input) const;  // of an N64Input: 0 to 1
+
+    const Controls& m_controls;
+    std::vector<PlayerDevices> m_devices;  // by player
+    std::deque<SDL_Event> m_events;        // that no step has seen yet
+    std::array<Button, SDL_SCANCODE_COUNT> m_keys;
+    std::map<SDL_JoystickID, Gamepad> m_gamepads;
+    std::array<Button, 8> m_mouse_buttons;
+    float m_mouse_steer = 0;  // -1 to 1
+};

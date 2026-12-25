@@ -1,0 +1,92 @@
+// What the functions of the physics are given besides the thing they move.
+#pragma once
+
+#include <cstdint>
+#include <vector>
+
+#include "game/physics/ground.hpp"
+#include "game/physics/handling.hpp"
+#include "game/physics/n64_jumps.hpp"
+#include "game/physics/step_length.hpp"
+#include "game/race/track_path.hpp"
+#include "game/world.hpp"
+
+// Something that happened, for sounds, sparks, messages and the rumble. It never changes the race: whoever
+// shows it uses its own random numbers, not the World's. In the original, sparks take numbers from the same
+// row as the race, but only near a camera; so there the race depends on who is looking.
+enum class RideEventKind : std::uint8_t {
+    HIT_GROUND,    // a bike's body or frame hits the ground: once a step, `strength` is the hardest impulse
+    HIT_DEBRIS,    // where that was: sparks, or what the surface is made of; also a wheel that lands in water
+    SCRAPE,        // the bike lies or slides there on its body or frame: the same, and a sound
+    WHEELS_LAND,   // hard enough to be heard; `strength` as in HIT_GROUND
+    TIRE_SMOKE,
+    WHEEL_SPRAY,   // what a wheel throws up; `strength` is how likely that was in each of the original's frames
+    TAKE_OFF,      // no part of the bike is near the ground any more
+    LAND,          // it is again; `strength` is how many seconds it was in the air
+    RIDER_IMPACT,  // a rider hits the ground: once a step, `strength` is the hardest impulse; heard from 50 on
+    RIDER_SPRAY,   // what he throws up there, at his feet or his head
+    RIDER_THROWN_OFF,  // he comes off his bike; `other` started it, or he himself
+    // The collisions: one in every step in which the two touch, and for each wall. `strength` is the hardest
+    // impulse. From HARD_HIT on (100, see collisions.hpp) the original's controller shakes. It makes no sound
+    // below 200 for two bikes and 300 for walls and objects.
+    BIKES_TOUCH,
+    HIT_WALL,      // a bike; above HARD_HIT it crashes, below it slides along
+    HIT_OBJECT,    // a bike, something that stands around: `object_kind`
+    HIT_RIDER,     // a bike, `other`'s body
+    HOP,           // a bike was thrown over what it hit
+    WALL_SPARKS,   // a bike's middle scrapes along a wall or an object
+    RIDER_HIT_WALL,  // his body, also while he is on the bike
+    RIDER_HIT_OBJECT,
+    RIDERS_TOUCH,
+    KNOCKED_OUT,   // he has no health left because a bike landed on him: `other` rode it
+    CRASH,         // `other` is to blame, if anyone
+    SLIDE_START,
+    SLIDE_SAVED,
+    WHEELIE,
+    ROTATION,      // stunts; `strength` is the angle in degrees
+    ENDO,
+    BARREL_ROLL,
+    PUT_BACK,      // on the road, somewhere else
+    SHORTCUT,      // `strength` is the part of the race that he has skipped by now: 0.01, 0.025 or 0.05
+    FINISH,
+    DRAMATIC_FINISH,  // among the first three while his bike tumbles; FINISH comes before it
+    WRECKED,       // his bike is beyond repair: he is out of the race
+};
+
+struct RideEvent {
+    RideEventKind kind;
+    RiderId rider = {};
+    RiderId other = {};
+    Vec3f place = {};
+    Vec3f velocity = {};
+    Vec3f normal = {};  // of the ground there, or of what was hit: towards `rider`
+    Surface surface = Surface::NONE;
+    float strength = 0;
+    int object_kind = -1;  // in WorldMap::object_kinds
+};
+
+struct Ride {
+    World& world;
+    const TrackPath& path;  // the track's; empty if it has none
+    Ground ground;
+    StepLength length;
+    HandlingRates handling;
+    JumpRates jumps;
+    std::vector<RideEvent>& events;
+
+    Ride(World& race, const WorldMap& map, const StepLength& step_length, std::vector<RideEvent>& new_events)
+        : world(race), path(pathOf(race)), ground{map, race.content.ride_tuning.surfaces}, length(step_length),
+          handling(handlingRates(race.rules)), jumps(jumpRates(race.rules)), events(new_events) {}
+
+    const RideTuning& tuning() const { return world.content.ride_tuning; }
+    const LevelTuning& level() const { return tuning().levels[world.rules.level]; }
+    bool has(OriginalBug bug) const { return world.bugs.has(bug); }
+    void send(const RideEvent& event) { events.push_back(event); }
+
+private:
+    static const TrackPath& pathOf(const World& world) {
+        static const TrackPath NO_PATH;
+        const TrackKind* const track = world.content.tracks.find(world.track);
+        return track != nullptr && track->path ? *track->path : NO_PATH;
+    }
+};

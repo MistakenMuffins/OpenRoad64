@@ -1,0 +1,456 @@
+#include "race_screen.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+#include "core/lang.hpp"
+#include "debug/log.hpp"
+#include "debug/watchdog.hpp"
+#include "game/physics/collisions.hpp"
+#include "game/race/track_path.hpp"
+#include "menu_style.hpp"
+#include "race_hud.hpp"
+
+namespace {
+
+constexpr Uint64 LONGEST_WAIT_NS = SDL_NS_PER_SECOND / 4;  // after a longer one the race goes on where it was
+constexpr Uint64 CURSOR_NS = 2 * SDL_NS_PER_SECOND;        // it and the pause button go away that long after the last move
+constexpr Uint64 RESULTS_WAIT_NS = SDL_NS_PER_SECOND;      // so long whoever still rides can't close the results by accident
+
+// Side by side, and two rows from three on.
+SDL_Rect placeOf(int number, int count, const Settings& settings, SDL_Window* near) {
+    SDL_Rect screen = {0, 0, settings.window_width, settings.window_height};
+    SDL_GetDisplayUsableBounds(near != nullptr ? SDL_GetDisplayForWindow(near) : SDL_GetPrimaryDisplay(), &screen);
+    if (count == 1) {
+        const int width = std::min(settings.window_width, screen.w);
+        const int height = std::min(settings.window_height, screen.h);
+        return {screen.x + (screen.w - width) / 2, screen.y + (screen.h - height) / 2, width, height};
+    }
+    constexpr int TITLE_BAR = 32;
+    const int rows = count > 2 ? 2 : 1;
+    const int width = screen.w / 2;
+    const int height = screen.h / rows;
+    return {screen.x + number % 2 * width, screen.y + number / 2 * height + TITLE_BAR, width, std::min(height - TITLE_BAR, width)};
+}
+
+}  // namespace
+
+RaceScreen::RaceScreen(Drawing& drawing, RaceDriver& driver, Settings& settings, std::string settings_path, const RaceChoices& choices, SDL_Window* near)
+    : m_drawing(drawing),
+      m_driver(driver),
+      m_settings(settings),
+      m_settings_path(std::move(settings_path)),
+      m_choices(choices),
+      m_letters(*drawing.renderer),
+      m_input(settings.controls),
+      m_vsync(settings.vsync) {
+    m_input.setDevices(assignDevices(m_choices, connectedGamepads()));
+    drawing.renderer->setSettings(renderSettings(settings));
+    openWindows(near);
+
+    const World& world = driver.world();
+    const TrackKind* const track = world.content.tracks.find(world.track);
+    ShownArea area;
+    if (track != nullptr && track->path) {
+        area = drawing.assets.world.areaAt(track->path->start_place.x, track->path->start_place.y);
+    }
+    m_around.instances = worldInstances(drawing, area);
+    for (const PlacedObject& object : world.placed_objects) {
+        Instance sign;
+        sign.model = drawing.uploaded.model(drawing.assets.world.object_kinds[static_cast<std::size_t>(object.kind)].model);
+        sign.position = {object.position.x, object.position.y, object.position.z};
+        sign.rotation = object.rotation;
+        m_around.instances.push_back(sign);
+    }
+    m_around.background.panorama.strips = drawing.uploaded.sky;
+    begin();
+}
+
+RaceScreen::~RaceScreen() { closeMenu(); }
+
+void RaceScreen::openWindows(SDL_Window* near) {
+    const int count = m_choices.has_own_windows ? m_choices.player_count : 1;
+    for (int i = 0; i < count; i++) {
+        const std::string title = count == 1 ? "Open Road 64" : langText("race.player", {{"n", std::to_string(i + 1)}});
+        m_windows.push_back(std::make_unique<RaceWindow>(*m_drawing.renderer, m_letters, title, placeOf(i, count, m_settings, near), m_settings.vsync));
+    }
+    m_has_windows = std::ranges::all_of(m_windows, [](const auto& window) { return window->isOpen(); });
+    if (!m_has_windows) {
+        return;
+    }
+    if (count == 1 && m_settings.fullscreen) {
+        SDL_SetWindowFullscreen(m_windows[0]->window(), true);
+    }
+    for (const auto& window : m_windows) {
+        SDL_ShowWindow(window->window());
+    }
+    SDL_RaiseWindow(m_windows[0]->window());
+}
+
+void RaceScreen::begin() {
+    m_show.emplace(m_drawing.assets, m_drawing.uploaded);
+    const std::vector<RaceView> before = std::exchange(m_views, {});
+    const std::span<const RiderId> riders = m_driver.ownRiders();
+    const std::vector<ScreenPart> parts = splitScreen(static_cast<int>(riders.size()));
+    for (std::size_t i = 0; i < riders.size(); i++) {
+        ScreenPart part = parts[i];
+        if (m_choices.has_own_windows) {
+            part = {};
+            part.window = static_cast<int>(i);
+        }
+        RaceView& view = m_views.emplace_back(riders[i], part);
+        if (i < before.size()) {  // the player's camera stays as he set it
+            view.camera.pitch = before[i].camera.pitch;
+            view.camera.pitch_change = before[i].camera.pitch_change;
+            view.camera.zoom = before[i].camera.zoom;
+        }
+    }
+    m_results_ns = 0;
+    m_step_ns = SDL_NS_PER_SECOND / static_cast<Uint64>(m_driver.world().rules.steps_per_second);
+    m_next_step_ns = 0;
+    step();  // puts everybody on the grid
+}
+
+// --- Moving on ---
+
+void RaceScreen::step() {
+    std::vector<RiderInput> inputs(m_views.size());
+    for (std::size_t i = 0; i < inputs.size(); i++) {
+        const bool is_in_menu = m_menu && m_menu_player == static_cast<int>(i);
+        inputs[i] = is_in_menu ? RiderInput{} : m_input.inputOf(static_cast<int>(i));
+    }
+    m_events.clear();
+    m_driver.step(inputs, m_events);
+    feel(m_events);
+
+    const World& world = m_driver.world();
+    const Ground ground = {m_drawing.assets.world, world.content.ride_tuning.surfaces};
+    m_show->step(world);
+    for (RaceView& view : m_views) {
+        view.is_race_over = world.race.phase == RacePhase::OVER;
+        view.step(*m_show, static_cast<float>(world.step) * world.rules.stepSeconds(), ground, m_settings.bugs, world.rules.stepSeconds());
+    }
+}
+
+// The original shakes the controller for every hard hit.
+void RaceScreen::feel(const std::vector<RideEvent>& events) {
+    if (!m_settings.rumble) {
+        return;
+    }
+    for (const RideEvent& event : events) {
+        const bool is_hit = event.kind == RideEventKind::BIKES_TOUCH || event.kind == RideEventKind::HIT_WALL ||
+                            event.kind == RideEventKind::HIT_OBJECT || event.kind == RideEventKind::HIT_GROUND;
+        const auto view = std::ranges::find(m_views, event.rider, &RaceView::rider);
+        if ((is_hit && event.strength >= HARD_HIT) || event.kind == RideEventKind::CRASH) {
+            if (view == m_views.end()) {
+                continue;
+            }
+            for (const SDL_JoystickID gamepad : m_input.devices()[static_cast<std::size_t>(view - m_views.begin())].gamepads) {
+                SDL_RumbleGamepad(SDL_GetGamepadFromID(gamepad), 0xC000, 0xC000, 250);
+            }
+        }
+    }
+}
+
+void RaceScreen::moveOn(Uint64 now_ns) {
+    if (m_next_step_ns == 0) {
+        m_next_step_ns = now_ns + m_step_ns;
+        m_last_ns = now_ns;
+        m_part_of_step = 0;
+    }
+    if (m_lost_focus) {
+        m_lost_focus = false;
+        // Not if it only went from one of our windows to the next.
+        if (SDL_GetKeyboardFocus() == nullptr && !m_settings.background_input && !m_menu && !showsResults()) {
+            openMenu(0);
+        }
+    }
+    float seconds = std::min(static_cast<float>(now_ns - m_last_ns) / 1e9f, 0.1f);
+    if (isStopped()) {
+        m_input.advanceTo(now_ns);
+        if (m_part_of_step < 1) {
+            // The pictures get to the last step first.
+            m_part_of_step = std::min(m_part_of_step + static_cast<float>(now_ns - m_last_ns) / static_cast<float>(m_step_ns), 1.0f);
+        } else {
+            if (m_menu->isMovingCamera() && seconds > 0) {
+                // The camera glides to where the player wants it, while the race stands still.
+                const World& world = m_driver.world();
+                const Ground ground = {m_drawing.assets.world, world.content.ride_tuning.surfaces};
+                m_views[static_cast<std::size_t>(m_menu_player)].step(*m_show, static_cast<float>(world.step) * world.rules.stepSeconds(), ground, m_settings.bugs, seconds);
+            }
+            seconds = 0;
+        }
+        // Go on from the same moment between two steps.
+        m_next_step_ns = now_ns + static_cast<Uint64>((1 - m_part_of_step) * static_cast<float>(m_step_ns)) + 1;
+    } else {
+        if (now_ns > m_next_step_ns + LONGEST_WAIT_NS) {
+            m_next_step_ns = now_ns;
+        }
+        for (; m_next_step_ns <= now_ns; m_next_step_ns += m_step_ns) {
+            m_input.advanceTo(m_next_step_ns);
+            step();
+        }
+        m_part_of_step = std::clamp(1 - static_cast<float>(m_next_step_ns - now_ns) / static_cast<float>(m_step_ns), 0.0f, 1.0f);
+        if (m_results_ns == 0 && showsResults()) {
+            m_results_ns = now_ns;
+        }
+    }
+
+    m_last_ns = now_ns;
+    m_around.seconds += seconds;
+    RaceLook look;
+    look.bugs = m_settings.bugs.only(BugScope::LOOK_ONLY);
+    look.detail_distance = m_drawing.renderer->settings().detail_distance;
+    m_show->draw(m_part_of_step, seconds, look, m_views);
+    if (!m_menu && !showsResults() && now_ns > m_mouse_ns + CURSOR_NS && SDL_CursorVisible()) {
+        SDL_HideCursor();
+    }
+}
+
+// --- Input and menus ---
+
+RaceWindow* RaceScreen::windowOf(const SDL_Event& event) {
+    SDL_Window* const named = SDL_GetWindowFromEvent(&event);
+    const auto found = std::ranges::find_if(m_windows, [&](const auto& window) { return window->window() == named; });
+    return found == m_windows.end() ? nullptr : found->get();
+}
+
+bool RaceScreen::showsResults() const { return m_driver.world().race.phase == RacePhase::OVER; }
+
+SDL_FRect RaceScreen::pauseButtonRect(float width) {
+    constexpr float WIDTH = 220, HEIGHT = 60;
+    return {(width - WIDTH) / 2, 16, WIDTH, HEIGHT};
+}
+
+void RaceScreen::openMenu(int player) {
+    m_menu_player = std::clamp(player, 0, static_cast<int>(m_views.size()) - 1);
+    RaceView& view = m_views[static_cast<std::size_t>(m_menu_player)];
+    m_menu.emplace(*m_windows[static_cast<std::size_t>(view.part.window)], view.camera, m_settings, m_settings_path, m_driver.canStop());
+}
+
+void RaceScreen::closeMenu() {
+    if (m_menu) {
+        m_menu->settingsMenu().close();
+        m_menu.reset();
+    }
+}
+
+void RaceScreen::takeMenuWish() {
+    applySettings();
+    switch (m_menu->takeWish()) {
+        case RaceWish::NONE: break;
+        case RaceWish::GO_ON: closeMenu(); break;
+        case RaceWish::RESTART:
+            closeMenu();
+            m_driver.restart();
+            begin();
+            break;
+        case RaceWish::LEAVE: m_is_done = true; break;
+        case RaceWish::QUIT: m_wants_quit = true; break;
+    }
+}
+
+// What the settings menu may have changed.
+void RaceScreen::applySettings() {
+    const RenderSettings wanted = renderSettings(m_settings);
+    if (!(wanted == m_drawing.renderer->settings())) {
+        m_drawing.renderer->setSettings(wanted);
+    }
+    if (m_settings.vsync != m_vsync) {
+        m_vsync = m_settings.vsync;
+        for (const auto& window : m_windows) {
+            window->setVsync(m_vsync);
+        }
+    }
+    m_driver.setBugs(m_settings.bugs);
+}
+
+void RaceScreen::handleResultEvent(const SDL_Event& event) {
+    MenuInput input;
+    const MenuAction action = input.read(event).action;
+    const bool is_click = event.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+    const bool is_repeat = event.type == SDL_EVENT_KEY_DOWN && event.key.repeat;
+    if ((action == MenuAction::CONFIRM || action == MenuAction::BACK || is_click) && !is_repeat && m_last_ns > m_results_ns + RESULTS_WAIT_NS) {
+        m_is_done = true;
+    }
+}
+
+void RaceScreen::handleEvent(const SDL_Event& event) {
+    m_input.handleEvent(event);
+    switch (event.type) {
+        case SDL_EVENT_QUIT: m_wants_quit = true; return;
+        case SDL_EVENT_WINDOW_CLOSE_REQUESTED: m_is_done = true; return;
+        case SDL_EVENT_GAMEPAD_ADDED:
+            SDL_OpenGamepad(event.gdevice.which);
+            m_input.setDevices(assignDevices(m_choices, connectedGamepads()));
+            return;
+        case SDL_EVENT_GAMEPAD_REMOVED: {
+            // Whoever rode with it needs a moment.
+            const int player = m_input.whoHas(event.gdevice.which);
+            SDL_CloseGamepad(SDL_GetGamepadFromID(event.gdevice.which));
+            m_input.setDevices(assignDevices(m_choices, connectedGamepads()));
+            if (player >= 0 && !m_menu && !showsResults()) {
+                openMenu(player);
+            }
+            return;
+        }
+        case SDL_EVENT_WINDOW_FOCUS_LOST:
+            // Nobody tells us any more when keys are let go.
+            m_input.releaseAll();
+            m_lost_focus = true;
+            return;
+        case SDL_EVENT_KEY_DOWN:
+            if (event.key.key == SDLK_F11) {
+                if (RaceWindow* const window = windowOf(event); window != nullptr && !event.key.repeat) {
+                    SettingsMenu(*window, m_settings, m_settings_path).toggleFullscreen();
+                }
+                return;
+            }
+            break;
+        case SDL_EVENT_MOUSE_MOTION: m_mouse_ns = m_last_ns; break;
+        default: break;
+    }
+
+    RaceWindow* const window = windowOf(event);
+    if (m_menu) {
+        const bool is_gamepad = event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || event.type == SDL_EVENT_GAMEPAD_AXIS_MOTION;
+        const SDL_JoystickID gamepad = event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ? event.gbutton.which : event.gaxis.which;
+        const int owner = is_gamepad ? m_input.whoHas(gamepad) : -1;
+        const bool is_mouse = event.type >= SDL_EVENT_MOUSE_MOTION && event.type <= SDL_EVENT_MOUSE_WHEEL;
+        // As in the original, only the player who opened it moves through it with his controller.
+        const bool is_others = (owner >= 0 && owner != m_menu_player) || (is_mouse && window != nullptr && window != &m_menu->place());
+        if (is_others) {
+            return;
+        }
+        // His pause button closes it again, but not while he gives that button something else to do.
+        if (!m_menu->settingsMenu().isOpen() && event.type != SDL_EVENT_KEY_DOWN && m_input.whoPauses(event) == m_menu_player) {
+            closeMenu();
+            return;
+        }
+        m_menu->handleEvent(event);
+        takeMenuWish();
+        return;
+    }
+    if (showsResults()) {
+        handleResultEvent(event);
+        return;
+    }
+    if (const int player = m_input.whoPauses(event); player >= 0) {
+        openMenu(player);
+        return;
+    }
+    if (event.type == SDL_EVENT_MOUSE_MOTION) {
+        SDL_ShowCursor();
+    } else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && window != nullptr) {
+        const SDL_FPoint mouse = window->toLayout(event.button.x, event.button.y);
+        const SDL_FRect button = pauseButtonRect(window->width());
+        const bool is_button = event.button.button == SDL_BUTTON_LEFT && SDL_PointInRectFloat(&mouse, &button);
+        const bool rides_with_mouse = std::ranges::any_of(m_input.devices(), &PlayerDevices::mouse);
+        if (is_button || (event.button.button == SDL_BUTTON_RIGHT && !rides_with_mouse)) {
+            const auto number = std::ranges::find(m_windows, window, &std::unique_ptr<RaceWindow>::get) - m_windows.begin();
+            openMenu(m_choices.has_own_windows ? static_cast<int>(number) : 0);
+        }
+    }
+}
+
+// --- Drawing ---
+
+void RaceScreen::drawOver(RaceWindow& window, std::size_t number, OverlayPainter& painter) {
+    const World& world = m_driver.world();
+    const float width = window.width();
+    const bool has_menu = m_menu && &m_menu->place() == &window;
+    if (!has_menu) {
+        for (const RaceView& view : m_views) {
+            const Rider* const rider = world.riders.find(view.rider);
+            if (view.part.window == static_cast<int>(number) && rider != nullptr) {
+                const ScreenPart& part = view.part;
+                drawRaceHud(painter, world, *rider,
+                            {part.left * width, part.top * SCREEN_HEIGHT, (part.right - part.left) * width, (part.bottom - part.top) * SCREEN_HEIGHT});
+            }
+        }
+    }
+    if (showsResults()) {
+        drawResults(painter, world, m_driver.ownRiders(), width);
+    } else if (!m_menu) {
+        drawCountdown(painter, world, m_drawing, width);
+        if (m_last_ns <= m_mouse_ns + CURSOR_NS && m_mouse_ns != 0) {
+            const SDL_FRect button = pauseButtonRect(width);
+            painter.box(button, {0.03f, 0.015f, 0.015f, 0.80f});
+            painter.textCentered(langText("race.pause.button"), button, {23, 4, 0, CREAM});
+        }
+    }
+    if (has_menu) {
+        m_menu->draw(painter);
+    } else if (m_menu) {
+        painter.textCentered(langText("race.pause.title"), {0, 0, width, SCREEN_HEIGHT}, {44, 7.5f, 0, CREAM});
+    }
+    if (m_settings.show_frame_rate) {
+        painter.textRight(std::to_string(m_frame_rate), width - 12, 8, {19, 3.1f, 0, CREAM});
+    }
+}
+
+Frame RaceScreen::frame(std::size_t number, int width, int height) {
+    RaceWindow& window = *m_windows[number];
+    OverlayPainter painter = window.begin(width, height);
+    drawOver(window, number, painter);
+    Frame frame;
+    frame.window = window.id();
+    frame.overlay = &window.overlay();
+    for (const RaceView& view : m_views) {
+        if (view.part.window == static_cast<int>(number)) {
+            frame.views.push_back(view.toView(m_around));
+        }
+    }
+    return frame;
+}
+
+DrawResult RaceScreen::draw(Uint64 now_ns) {
+    m_frames++;
+    if (now_ns >= m_frames_since + SDL_NS_PER_SECOND / 2) {
+        m_frame_rate = static_cast<int>(std::lround(m_frames * 1e9 / static_cast<double>(now_ns - m_frames_since)));
+        m_frames = 0;
+        m_frames_since = now_ns;
+    }
+    m_letters.nextFrame();
+    moveOn(now_ns);
+    std::vector<Frame> frames;
+    for (std::size_t i = 0; i < m_windows.size(); i++) {
+        frames.push_back(frame(i));
+    }
+    return m_drawing.renderer->draw(frames);
+}
+
+RaceEnd runRace(Drawing& drawing, RaceDriver& driver, Settings& settings, const std::string& settings_path, const RaceChoices& choices, SDL_Window* near) {
+    // Closing the last window goes back to the launcher, whose own window is only hidden.
+    SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0");
+    RaceEnd end = RaceEnd::LEFT;
+    {
+        RaceScreen screen(drawing, driver, settings, settings_path, choices, near);
+        if (!screen.hasWindows()) {
+            end = RaceEnd::NO_WINDOW;
+        }
+        while (end == RaceEnd::LEFT && !screen.isDone()) {
+            reportAlive();
+            SDL_Event event;
+            while (SDL_PollEvent(&event)) {
+                screen.handleEvent(event);
+            }
+            if (screen.wantsQuit()) {
+                end = RaceEnd::QUIT;
+                break;
+            }
+            const DrawResult result = screen.draw(SDL_GetTicksNS());
+            if (result == DrawResult::LOST) {
+                end = RaceEnd::LOST;
+            } else if (result == DrawResult::NOTHING_TO_SHOW) {
+                SDL_Delay(16);
+            } else if (!settings.vsync) {
+                SDL_Delay(1);  // leaves the rest of the PC some room
+            }
+        }
+    }
+    LOG_INFO("race", "left");
+    SDL_ResetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE);
+    SDL_ShowCursor();
+    return end;
+}

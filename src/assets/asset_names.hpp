@@ -7,8 +7,8 @@
 //     as a TextId     base:model_blimp      see baseId()
 //     file in a mod   models/model_blimp.*  see mod_assets.hpp
 //
-// To rename something, change its line and where the constant is used. Later kinds (SOUND_, SONG_,
-// ANIMATION_) get a macro in the list and an enum here, and work the same.
+// To rename something, change its line and where the constant is used. Later kinds (SOUND_, SONG_)
+// get a macro in the list and an enum here, and work the same.
 #pragma once
 
 #include <span>
@@ -22,6 +22,7 @@
 #define SPRITE(number, name, original_name)
 #define FONT(number, name, original_name)
 #define TRACK(number, name, original_name)
+#define ANIM(number, name, original_name)
 enum ModelNumber : int {
 #include "asset_names.inc"
 };
@@ -30,12 +31,14 @@ enum ModelNumber : int {
 #undef SPRITE
 #undef FONT
 #undef TRACK
+#undef ANIM
 
 #define MODEL(number, name, original_name)
 #define TEXTURE(number, name, original_name) name = number,
 #define SPRITE(number, name, original_name)
 #define FONT(number, name, original_name)
 #define TRACK(number, name, original_name)
+#define ANIM(number, name, original_name)
 enum TextureNumber : int {
 #include "asset_names.inc"
 };
@@ -44,12 +47,14 @@ enum TextureNumber : int {
 #undef SPRITE
 #undef FONT
 #undef TRACK
+#undef ANIM
 
 #define MODEL(number, name, original_name)
 #define TEXTURE(number, name, original_name)
 #define SPRITE(number, name, original_name) name = number,
 #define FONT(number, name, original_name)
 #define TRACK(number, name, original_name)
+#define ANIM(number, name, original_name)
 enum SpriteNumber : int {
 #include "asset_names.inc"
 };
@@ -58,12 +63,14 @@ enum SpriteNumber : int {
 #undef SPRITE
 #undef FONT
 #undef TRACK
+#undef ANIM
 
 #define MODEL(number, name, original_name)
 #define TEXTURE(number, name, original_name)
 #define SPRITE(number, name, original_name)
 #define FONT(number, name, original_name) name = number,
 #define TRACK(number, name, original_name)
+#define ANIM(number, name, original_name)
 enum FontNumber : int {
 #include "asset_names.inc"
 };
@@ -72,12 +79,14 @@ enum FontNumber : int {
 #undef SPRITE
 #undef FONT
 #undef TRACK
+#undef ANIM
 
 #define MODEL(number, name, original_name)
 #define TEXTURE(number, name, original_name)
 #define SPRITE(number, name, original_name)
 #define FONT(number, name, original_name)
 #define TRACK(number, name, original_name) name = number,
+#define ANIM(number, name, original_name)
 enum TrackNumber : int {
 #include "asset_names.inc"
 };
@@ -86,8 +95,25 @@ enum TrackNumber : int {
 #undef SPRITE
 #undef FONT
 #undef TRACK
+#undef ANIM
 
-enum class AssetKind { MODEL, TEXTURE, SPRITE, FONT, TRACK };
+#define MODEL(number, name, original_name)
+#define TEXTURE(number, name, original_name)
+#define SPRITE(number, name, original_name)
+#define FONT(number, name, original_name)
+#define TRACK(number, name, original_name)
+#define ANIM(number, name, original_name) name = number,
+enum AnimNumber : int {
+#include "asset_names.inc"
+};
+#undef MODEL
+#undef TEXTURE
+#undef SPRITE
+#undef FONT
+#undef TRACK
+#undef ANIM
+
+enum class AssetKind { MODEL, TEXTURE, SPRITE, FONT, TRACK, ANIM };
 
 // One line of the list.
 struct AssetName {
@@ -105,6 +131,7 @@ inline TextId baseId(TextureNumber number) { return baseId(AssetKind::TEXTURE, n
 inline TextId baseId(SpriteNumber number) { return baseId(AssetKind::SPRITE, number); }
 inline TextId baseId(FontNumber number) { return baseId(AssetKind::FONT, number); }
 inline TextId baseId(TrackNumber number) { return baseId(AssetKind::TRACK, number); }
+inline TextId baseId(AnimNumber number) { return baseId(AssetKind::ANIM, number); }
 
 // What an asset's file is called in a mod, without the ending: "models/model_blimp". The folder is
 // the name's first word with an s.

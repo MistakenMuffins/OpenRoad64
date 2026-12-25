@@ -180,37 +180,7 @@ struct Mesh {
     }
 };
 
-}  // namespace
-
-float textWidth(std::string_view text, const TextStyle& style) {
-    float width = 0.0f;
-    const bool empty = text.empty();
-    Uint32 letter = 0;
-    while (nextLetter(text, letter)) {
-        const Glyph* glyph = glyphToDraw(letter);
-        width += (glyph != nullptr ? glyph->width : SPACE_WIDTH) + LETTER_GAP;
-    }
-    return empty ? 0.0f : (width - LETTER_GAP) * style.height / GRID_HEIGHT;
-}
-
-bool canDrawText(std::string_view text) {
-    Uint32 letter = 0;
-    while (nextLetter(text, letter)) {
-        if (letter != ' ' && findGlyph(letter) == nullptr) {
-            return false;
-        }
-    }
-    return true;
-}
-
-void watchDrawnText(TextWatcher watcher) {
-    s_watcher = watcher;
-}
-
-void drawText(SDL_Renderer* renderer, std::string_view text, float x, float y, const TextStyle& style, float scale) {
-    if (s_watcher != nullptr) {
-        s_watcher(text, {x, y, textWidth(text, style), style.height});
-    }
+void drawLetters(SDL_Renderer* renderer, std::string_view text, float x, float y, const TextStyle& style, float scale) {
     const float unit = style.height / GRID_HEIGHT;
     const float half = style.thickness * 0.5f * scale;
     Mesh mesh;
@@ -241,4 +211,74 @@ void drawText(SDL_Renderer* renderer, std::string_view text, float x, float y, c
         SDL_RenderGeometry(renderer, nullptr, mesh.vertices.data(), static_cast<int>(mesh.vertices.size()),
                            mesh.indices.data(), static_cast<int>(mesh.indices.size()));
     }
+}
+
+}  // namespace
+
+float textWidth(std::string_view text, const TextStyle& style) {
+    float width = 0.0f;
+    const bool empty = text.empty();
+    Uint32 letter = 0;
+    while (nextLetter(text, letter)) {
+        const Glyph* glyph = glyphToDraw(letter);
+        width += (glyph != nullptr ? glyph->width : SPACE_WIDTH) + LETTER_GAP;
+    }
+    return empty ? 0.0f : (width - LETTER_GAP) * style.height / GRID_HEIGHT;
+}
+
+bool canDrawText(std::string_view text) {
+    Uint32 letter = 0;
+    while (nextLetter(text, letter)) {
+        if (letter != ' ' && findGlyph(letter) == nullptr) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void watchDrawnText(TextWatcher watcher) {
+    s_watcher = watcher;
+}
+
+void tellTextWatcher(std::string_view text, float x, float y, const TextStyle& style) {
+    if (s_watcher != nullptr) {
+        s_watcher(text, {x, y, textWidth(text, style), style.height});
+    }
+}
+
+std::string_view allLetters() {
+    static const std::string s_letters = [] {
+        std::string letters(1, UNKNOWN_LETTER);
+        for (const auto& [character, shape] : GLYPH_SHAPES) {
+            letters += static_cast<char>(character);
+        }
+        return letters;
+    }();
+    return s_letters;
+}
+
+float letterAdvance(char letter, const TextStyle& style) {
+    const Glyph* const glyph = glyphToDraw(static_cast<unsigned char>(letter));
+    return ((glyph != nullptr ? glyph->width : SPACE_WIDTH) + LETTER_GAP) * style.height / GRID_HEIGHT;
+}
+
+std::vector<char> lettersOf(std::string_view text) {
+    std::vector<char> letters;
+    Uint32 letter = 0;
+    while (nextLetter(text, letter)) {
+        const bool is_small = letter >= 'a' && letter <= 'z';
+        letters.push_back(isSpace(letter)                  ? ' '
+                          : findGlyph(letter) == nullptr ? UNKNOWN_LETTER
+                                                         : static_cast<char>(is_small ? letter - 'a' + 'A' : letter));
+    }
+    return letters;
+}
+
+void drawText(SDL_Renderer* renderer, std::string_view text, float x, float y, const TextStyle& style, float scale) {
+    tellTextWatcher(text, x, y, style);
+    drawLetters(renderer, text, x, y, style, scale);
+}
+
+void drawLetter(SDL_Renderer* renderer, char letter, float x, float y, const TextStyle& style, float scale) {
+    drawLetters(renderer, std::string_view(&letter, 1), x, y, style, scale);
 }

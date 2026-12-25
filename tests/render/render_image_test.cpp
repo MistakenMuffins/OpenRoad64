@@ -568,6 +568,12 @@ void testPanorama(Renderer& renderer) {
     expect(strip(5) == 15 && strip(53) == 0 && strip(133) == 1 && strip(213) == 2 && strip(293) == 3, "the sky's strips are where the original has them");
     expect(isPixel(picture, 100, 80, {pixelOf(picture, 100, 40)[0], 255, 0}) && isPixel(picture, 100, 90, pixelOf(GREY)), "and at its height");
 
+    // The right half of a sky twice as wide, of a camera that looks one strip further to the left.
+    const Picture part = canvas.draw({View{.scene = &scene, .camera = camera, .sky = SkyPart{162 + 22.5f, 0, 2, 0.5f, 1}}});
+    const auto partStrip = [&](int x) { return pixelOf(part, x, 100)[0] / 16; };
+    // Its middle, where this view begins, is what the first camera has one strip to the left of its own middle.
+    expect(partStrip(5) == strip(85) && partStrip(100) == strip(180) && partStrip(200) == strip(280), "a view can show a part of another camera's sky");
+
     // However far away something is, it hides the sky.
     const ModelId wall = renderer.addMesh(wallMesh(), "wall");
     Camera level = camera;
@@ -627,6 +633,9 @@ void testAnimation(Renderer& renderer) {
         is_right &= isPixel(canvas.draw(scene, squareCamera()), 4, 4, pixelOf(wanted[i]));
     }
     expect(is_right, "an animated texture shows its pictures in turn");
+    scene.instances[0].textures_stand_still = true;
+    scene.seconds = 0.15;
+    expect(isPixel(canvas.draw(scene, squareCamera()), 4, 4, pixelOf(RED)), "or only the first one, if it shall stand still");
     renderer.remove(wall);
     renderer.remove(id);
 }

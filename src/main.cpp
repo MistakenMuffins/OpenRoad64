@@ -1,4 +1,4 @@
-// The port's program: one window, first the launcher, then the game.
+// The port's program: first the launcher, then the race in windows of its own.
 //
 // In builds with developer tools, --viewer goes straight to the viewer.
 
@@ -13,11 +13,12 @@
 #include "debug/log.hpp"
 #include "debug/watchdog.hpp"
 #include "languages.hpp"
+#include "drawing.hpp"
 #include "launcher.hpp"
+#include "race_screen/race_screen.hpp"
 #if OR64_DEV_TOOLS
 #include <string_view>
 
-#include "drawing.hpp"
 #include "viewer/viewer.hpp"
 #endif
 
@@ -28,10 +29,40 @@ constexpr int WINDOW_HEIGHT = 720;
 constexpr const char* VERSION = "Open Road 64 " OR64_VERSION;
 constexpr double FROZEN_SECONDS = 5.0;
 
-// The game goes here once the decomp's code runs on PC: it gets the launcher's
-// window, and returns when the player leaves the game.
-void runGame(Launcher& launcher) {
-    launcher.showMessage(langText("launcher.start.no_game_yet"));
+// What the launcher says after its own window was hidden for others.
+std::string problemText(bool has_no_window, bool is_lost) {
+    return has_no_window ? langText("startup.no_window") : is_lost ? langText("render.failed", {{"reason", "VK_ERROR_DEVICE_LOST"}}) : "";
+}
+
+void showLauncher(Launcher& launcher, SDL_Window* window) {
+    launcher.settingsChanged();
+    SDL_ShowWindow(window);
+    SDL_RaiseWindow(window);
+    // What was meant for the other windows isn't for the launcher.
+    SDL_FlushEvents(SDL_EVENT_KEY_DOWN, SDL_EVENT_MOUSE_WHEEL);
+}
+
+// The race has windows of its own, drawn with Vulkan; the launcher's is hidden meanwhile. Returns false if the whole
+// program is to end.
+bool runRaceWindows(Launcher& launcher, SDL_Window* window, const std::string& settings_path) {
+    std::string problem;
+    const std::unique_ptr<Drawing> drawing = startDrawing(launcher.settings(), problem);
+    RaceEnd end = RaceEnd::LEFT;
+    if (drawing) {
+        LocalRace race(drawing->assets, launcher.raceChoices(), launcher.settings().bugs);
+        if (race.ownRiders().empty()) {
+            problem = langText("race.cant_start");
+        } else {
+            SDL_HideWindow(window);
+            end = runRace(*drawing, race, launcher.settings(), settings_path, launcher.raceChoices(), window);
+            problem = problemText(end == RaceEnd::NO_WINDOW, end == RaceEnd::LOST);
+        }
+    }
+    launcher.showMessage(problem);
+    if (end != RaceEnd::QUIT) {
+        showLauncher(launcher, window);
+    }
+    return end != RaceEnd::QUIT;
 }
 
 #if OR64_DEV_TOOLS
@@ -46,17 +77,12 @@ bool runViewerWindows(Launcher& launcher, SDL_Window* window, const std::filesys
         end = runViewer(*drawing, launcher.settings(), {OR64_SOURCE_FOLDER, folder / "asset_names.txt"});
         drawing.reset();
     }
-    if (end == ViewerEnd::NO_WINDOW) {
-        problem = langText("startup.no_window");
-    } else if (end == ViewerEnd::LOST) {
-        problem = langText("render.failed", {{"reason", "VK_ERROR_DEVICE_LOST"}});
+    if (problem.empty()) {
+        problem = problemText(end == ViewerEnd::NO_WINDOW, end == ViewerEnd::LOST);
     }
     launcher.showMessage(problem);
     if (end != ViewerEnd::QUIT) {
-        SDL_ShowWindow(window);
-        SDL_RaiseWindow(window);
-        // What was meant for the viewer isn't for the launcher.
-        SDL_FlushEvents(SDL_EVENT_KEY_DOWN, SDL_EVENT_MOUSE_WHEEL);
+        showLauncher(launcher, window);
     }
     return end != ViewerEnd::QUIT;
 }
@@ -145,7 +171,9 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv) {
             }
             if (launcher.result() == LauncherResult::START_GAME) {
                 launcher.reopen();
-                runGame(launcher);
+                if (!runRaceWindows(launcher, window, settings_path)) {
+                    break;
+                }
             }
 #if OR64_DEV_TOOLS
             if (launcher.result() == LauncherResult::OPEN_VIEWER) {

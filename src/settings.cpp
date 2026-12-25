@@ -25,7 +25,6 @@ struct SwitchSetting {
 constexpr SwitchSetting SWITCHES[] = {
     {"open_launcher", &Settings::open_launcher},
     {"background_input", &Settings::background_input},
-    {"keep_bugs", &Settings::keep_bugs},
     {"skip_intro", &Settings::skip_intro},
     {"fullscreen", &Settings::fullscreen},
     {"vsync", &Settings::vsync},
@@ -55,6 +54,8 @@ constexpr NumberSetting NUMBERS[] = {
     {"volume", &Settings::volume, 0, VOLUME_MAX},
 };
 
+constexpr std::string_view BUG_PREFIX = "bug_";  // "bug_rear_ground_test=1"
+
 void readSetting(Settings& settings, const std::string& name, const std::string& value) {
     for (const TextSetting& text : TEXTS) {
         if (name == text.name) {
@@ -69,6 +70,11 @@ void readSetting(Settings& settings, const std::string& name, const std::string&
     for (const NumberSetting& number : NUMBERS) {
         if (name == number.name) {
             settings.*number.value = SDL_clamp(SDL_atoi(value.c_str()), number.lowest, number.highest);
+        }
+    }
+    if (name.starts_with(BUG_PREFIX)) {
+        if (const std::optional<OriginalBug> bug = findBug(std::string_view(name).substr(BUG_PREFIX.size()))) {
+            settings.bugs.set(*bug, value == "1");
         }
     }
     readControl(settings.controls, name, value);
@@ -109,6 +115,9 @@ bool saveSettings(const std::string& file_path, const Settings& settings) {
     }
     for (const NumberSetting& number : NUMBERS) {
         lines << number.name << '=' << settings.*number.value << '\n';
+    }
+    for (const OriginalBugInfo& info : ORIGINAL_BUGS) {
+        lines << BUG_PREFIX << settingName(info.bug) << '=' << (settings.bugs.has(info.bug) ? 1 : 0) << '\n';
     }
     lines << writeControls(settings.controls);
     const std::string text = lines.str();

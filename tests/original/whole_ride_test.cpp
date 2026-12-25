@@ -1,0 +1,613 @@
+// Whole races, not single calls: ours against the original's, all bikes and riders, every bit after every frame.
+//
+//   - Frames: before each RR_raceUpdate of the standard races ours gets the original's race, and both do that step.
+//   - Rides: ours gets the original's race once, on the grid, and then both ride on by themselves to the finish. The
+//     player has a lively driver, and in most races somebody is thrown up every few seconds, the same way in both.
+//     Every ten seconds all bikes are as good as new again in both, or most riders would be out before the finish.
+//
+// What isn't ours yet is switched off in the original: traffic, people, police, pickups and blows; and what a computer
+// rider thinks up is taken from it: its controls, the random numbers it drew meanwhile, and that it crashes on purpose
+// when it is stuck. Its style can't make the help for those behind stronger or weaker. As in all these races, sparks,
+// splashes and sounds take no random numbers (race.cpp). Not compared: OF_THE_DRAWING. In the rides both forget the
+// triangles of cells that the original has thrown out of its memory (forgetLostTriangles).
+//
+//     whole_ride_test [frames|rides] [RIDE]
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cmath>
+#include <cstdio>
+#include <format>
+#include <map>
+#include <mutex>
+#include <optional>
+#include <thread>
+
+#include "calls.hpp"
+#include "game/core/float_mode.hpp"
+#include "game/physics/bike_contacts.hpp"
+#include "game/physics/bike_step.hpp"
+#include "game/physics/rider_step.hpp"
+#include "game/race/put_back.hpp"
+#include "game/race/race.hpp"
+#include "game/race/race_step.hpp"
+#include "game/race/racer_info.hpp"
+#include "original_buttons.hpp"
+
+namespace {
+
+const std::vector<std::string> NOT_OURS = {"RR_trafficSpawn", "RR_copSpawn", "RR_propSpawn", "RR_pickupSpawn", "RR_cpuReset", "RR_scoreCrash", "RR_riderAttackControls", "RR_riderTouchPickup"};
+
+// RR_ridersAnimate and RR_wheelsAnimate, which draw, change these for bikes in sight; no physics looks at them.
+constexpr const char* OF_THE_DRAWING[] = {" anim_lean", " crash_anim_timer", "].theta"};
+
+// What a computer rider did in this frame.
+struct Decision {
+    bool has_thought = false;  // RR_cpuDrive
+    bool has_crashed = false;  // because it was stuck
+    bool has_left_path = false;
+    bool has_controls = false;
+    RideControls controls;
+    u32 seed_before = 0;
+    u32 seed_after = 0;
+};
+
+// Looks on while the original runs a frame, and does the same with ours.
+class Follower {
+public:
+    explicit Follower(OriginalRace& race) : m_race(race), m_memory(race.memory()), m_cpu(race.console().cpu), copy(race.memory().makeCopy()) {
+        wrap("RR_cpuDrive", [this](u32 address) { watchDecision(address, true); });
+        wrap("RR_racerRunControls", [this](u32 address) { watchDecision(address, false); });
+        wrap("RR_raceStart", [this](u32 address) {
+            m_race.console().runWrapped(address);
+            m_start_seed = seed();  // what it drew was for the traffic and all that
+        });
+        probe("RR_racerCrashCount", [this] { note(&Decision::has_crashed); });
+        probe("RR_racerLeavePath", [this] { note(&Decision::has_left_path); });
+        probe("RR_bikeApplyControls", [this] {
+            if (m_thinking) {
+                m_thinking->has_controls = true;
+                m_thinking->controls = appliedControls();
+            }
+        });
+        probe("RR_racerRubberBand", [this] {
+            constexpr u32 PACE_STYLE = 0x100, RUBBER_BAND_SCALE = 0x1C;
+            const u32 style = m_cpu.read32(m_cpu.arg(0) + PACE_STYLE);
+            if (style != 0) {
+                m_cpu.writeFloat(style + RUBBER_BAND_SCALE, 1);
+            }
+        });
+    }
+
+    void beginFrame() {
+        m_decisions = {};
+        m_start_seed.reset();
+        for (u32 view = 0; view < m_can_load.size(); view++) {
+            m_can_load[view] = m_cpu.read16(m_memory.global("g_cells_load_ran") + 2 * view) == 0;
+        }
+    }
+    // The cells that the original has now; those that it loads for somebody who is put back come later.
+    void noteMap() {
+        m_map = &m_memory.map();
+        m_was_loaded.resize(m_map->cells.size());
+        m_was_thrown_out.resize(m_map->cells.size());
+        for (std::size_t i = 0; i < m_map->cells.size(); i++) {
+            m_was_thrown_out[i] = m_was_thrown_out[i] || (m_was_loaded[i] && !m_map->cells[i].exists);
+            m_was_loaded[i] = m_map->cells[i].exists;
+        }
+    }
+
+    // The original keeps the addresses of the triangles under everybody, also when it has thrown out that cell; then it
+    // stands on whatever is there now. It only happens to those out of sight. Both forget such triangles.
+    void forgetLostTriangles() {
+        const auto forget = [&](u32 address, GroundTriangle& ours) {
+            const GroundTriangle original = m_memory.triangleAt(address);
+            if (original.cell != ours.cell || original.corners != ours.corners) {
+                m_cpu.write32(address, 0);
+                ours = {};
+                triangles_lost++;
+            }
+        };
+        const auto forget_all = [&](u32 address, auto& points) {
+            for (GroundPoint& point : points) {
+                forget(address + at::Obj::tri.offset, point.now.triangle);
+                forget(address + at::Obj::prev_tri.offset, point.before.triangle);
+                address += at::Obj::SIZE;
+            }
+        };
+        for (auto [id, rider] : copy.world.riders) {
+            const u32 racer = m_memory.racerAddress(static_cast<int>(id.index));
+            forget_all(m_cpu.read32(racer + at::Racer::bike.offset) + at::Bike::obj.offset, rider.machine.obj);
+            forget_all(m_cpu.read32(racer + at::Racer::rider.offset) + at::Rider::obj.offset, rider.body.obj);
+        }
+    }
+
+    void readRace() {
+        m_memory.read(copy);
+        // The original keeps room for more.
+        for (std::size_t i = copy.world.race.order.size(); i < GameMemory::MAX_RACERS; i++) {
+            copy.world.riders.remove({static_cast<u32>(i), 1});
+        }
+    }
+
+    // The whole frame.
+    void step(std::vector<RideEvent>& events) {
+        const World before = copy.world;
+        const std::size_t catch_up_events = stepOn(*m_map, events, {});
+        for (std::size_t i = 0; i < events.size(); i++) {
+            const RideEvent event = events[i];
+            const bool is_player = copy.world.riders.find(event.rider)->control == RiderControl::PLAYER;
+            if (event.kind == RideEventKind::PUT_BACK && is_player && m_can_load[event.rider.index] && !isLoadedAt(event.place)) {
+                copy.world = before;
+                events.clear();
+                m_wrong_seeds.clear();
+                stepOn(*m_map, events, Loading{.rider = event.rider, .place = event.place, .is_catch_up = i < catch_up_events});
+                break;
+            }
+        }
+    }
+    // Only what RR_raceUpdate does.
+    void updateOnly(std::vector<RideEvent>& events) {
+        const ConsoleFloats float_mode;
+        Ride ride(copy.world, *m_map, m_memory.stepLength(), events);
+        collideAndPush(ride);
+        driveAll(ride);
+        moveRiders(ride);
+    }
+
+    std::vector<Difference> compare() {
+        noteMap();
+        std::vector<Difference> differences = m_memory.compare(copy);
+        differences.insert(differences.end(), m_wrong_seeds.begin(), m_wrong_seeds.end());
+        m_wrong_seeds.clear();
+        std::erase_if(differences, [&](const Difference& difference) {
+            if (std::ranges::any_of(OF_THE_DRAWING, [&](const char* member) { return difference.member.ends_with(member); })) {
+                return true;
+            }
+            // The original has thrown that cell out of its memory since: its address there means nothing any more, or
+            // something in another cell.
+            const bool is_gone = difference.member.ends_with("tri") && difference.ours.starts_with("cell ") &&
+                                 m_was_thrown_out[std::stoul(difference.ours.substr(5))];
+            triangles_gone += is_gone ? 1 : 0;
+            return is_gone;
+        });
+        return differences;
+    }
+
+    void wrap(const char* name, std::function<void(u32)> function) {
+        const u32 address = m_memory.global(name);
+        m_cpu.setWrapper(address, [address, function = std::move(function)] { function(address); });
+    }
+    void probe(const char* name, std::function<void()> function) { m_cpu.setProbe(m_memory.global(name), std::move(function)); }
+
+    int triangles_gone = 0;  // not compared
+    int triangles_lost = 0;
+
+private:
+    // For a player who is put back the original waits until the ground there is loaded, unless it has loaded some for
+    // his view in this frame already. That is in the middle of the step.
+    struct Loading {
+        RiderId rider;
+        Vec3f place;
+        bool is_catch_up = false;  // RR_racerCatchUp, before the bikes move
+    };
+
+    int cellColumn(float metres) const {
+        return static_cast<int>(std::floor(metres * GROUND_UNITS_PER_METRE / static_cast<float>(m_map->cell_size) + static_cast<float>(m_map->width) / 2));
+    }
+    bool isLoadedAt(const Vec3f& place) const { return m_map->cell(cellColumn(place.x), cellColumn(place.y)).exists; }
+
+    // The cell there and those around it, as RR_worldLoadAround does.
+    void load(WorldMap& map, const Vec3f& place) const {
+        for (int x = cellColumn(place.x) - 1; x <= cellColumn(place.x) + 1; x++) {
+            for (int y = cellColumn(place.y) - 1; y <= cellColumn(place.y) + 1; y++) {
+                const std::size_t number = static_cast<std::size_t>(x * map.width + y);
+                map.cells.at(number).exists = m_memory.game().map.cells.at(number).exists;
+            }
+        }
+    }
+
+    // The computer riders do what they did in the original.
+    void driveAll(Ride& ride) {
+        for (auto [id, rider] : ride.world.riders) {
+            if (!rider.is_active) {
+                continue;
+            }
+            if (rider.control == RiderControl::PLAYER) {
+                driveRider(ride, rider, playerInput(rider));
+            } else {
+                decide(ride, rider, m_decisions[id.index]);
+            }
+        }
+    }
+
+    // As moveRiders, but with ground that comes when he is put back.
+    void moveAndLoad(Ride& ride, WorldMap& map, const Loading& loading) {
+        ride.world.race.can_put_back = true;
+        for (auto [id, rider] : ride.world.riders) {
+            if (!rider.is_active) {
+                continue;
+            }
+            RR_bikeUpdate(ride, rider.machine);
+            if (id == loading.rider) {
+                load(map, loading.place);
+                RR_racerPutBack(ride, rider, RR_racerPutBackDist(ride, rider), 0, false);
+            } else {
+                RR_racerCheckRespawn(ride, rider);
+            }
+            RR_riderUpdate(ride, rider);
+        }
+    }
+
+    // Gives how many events there were before the bikes moved.
+    std::size_t stepOn(const WorldMap& start_map, std::vector<RideEvent>& events, const std::optional<Loading>& loading) {
+        const ConsoleFloats float_mode;
+        std::optional<WorldMap> loaded_map;
+        if (loading) {
+            loaded_map = start_map;
+            if (loading->is_catch_up) {
+                load(*loaded_map, loading->place);
+            }
+        }
+        Ride ride(copy.world, loaded_map ? *loaded_map : start_map, m_memory.stepLength(), events);
+        if (m_start_seed) {
+            copy.world.random.seed = *m_start_seed;
+        }
+        copy.world.step++;
+        beginRaceStep(ride);
+        collideAndPush(ride);
+        const std::size_t catch_up_events = events.size();
+        driveAll(ride);
+        if (loading && !loading->is_catch_up) {
+            moveAndLoad(ride, *loaded_map, *loading);
+        } else {
+            moveRiders(ride);
+        }
+        endRaceStep(ride);
+        return catch_up_events;
+    }
+
+    u32 seed() { return m_cpu.read32(m_memory.global("s_rand_seed")); }
+
+    void note(bool Decision::* what) {
+        if (m_thinking) {
+            m_thinking->*what = true;
+        }
+    }
+
+    void watchDecision(u32 address, bool has_thought) {
+        const RiderId id = m_memory.riderAt(m_cpu.arg(0));
+        Decision& decision = m_decisions[id.index];
+        decision.has_thought = has_thought;
+        decision.seed_before = seed();
+        m_thinking = &decision;
+        m_race.console().runWrapped(address);
+        m_thinking = nullptr;
+        decision.seed_after = seed();
+    }
+
+    // (racer, changed, held, throttle, turn, *steer)
+    RideControls appliedControls() {
+        const u32 steer = m_cpu.arg(5);
+        return {fromOriginal(static_cast<u16>(m_cpu.arg(2))), fromOriginal(static_cast<u16>(m_cpu.arg(1))), std::bit_cast<float>(m_cpu.arg(3)),
+                std::bit_cast<float>(m_cpu.arg(4)), {m_cpu.readFloat(steer), m_cpu.readFloat(steer + 4), m_cpu.readFloat(steer + 8)}};
+    }
+
+    RiderInput playerInput(Rider& rider) {
+        const u16 held = m_cpu.read16(m_memory.global("g_controller_buttons"));
+        rider.buttons_before = fromOriginal(held ^ m_cpu.read16(m_memory.global("g_controller_changed")));
+        RiderInput input;
+        input.steer = static_cast<s8>(m_cpu.read8(m_memory.global("g_stick_x")));
+        input.pitch = static_cast<s8>(m_cpu.read8(m_memory.global("g_stick_y")));
+        input.throttle = (held & RACE_BUTTON_THROTTLE) != 0 ? 255 : 0;
+        input.buttons = fromOriginal(held);
+        return input;
+    }
+
+    // RR_cpuDrive finds the rider's place as RR_racerFollowPath does, but keeps the last one when he leaves the path, also
+    // when it can't see far enough ahead.
+    void decide(Ride& ride, Rider& rider, const Decision& decision) {
+        if (ride.world.random.seed != decision.seed_before) {
+            m_wrong_seeds.push_back({std::format("racer {}: the random seed before its turn", rider.machine.racer.index), std::to_string(decision.seed_before),
+                                     std::to_string(ride.world.random.seed)});
+        }
+        if (decision.has_thought) {
+            if (decision.has_crashed) {
+                RR_racerCrashCount(ride, rider.machine);
+                RR_bikeCrash(ride, rider.machine);
+            }
+            const PathPos before = rider.path;
+            RR_racerFollowPath(ride, rider);
+            if (before.off_since < 0 && rider.path.off_since >= 0) {
+                rider.path.offset = before.offset;
+                rider.path.t = before.t;
+            }
+            if (decision.has_left_path) {
+                RR_racerLeavePath(ride.world, rider);
+            }
+        }
+        ride.world.random.seed = decision.seed_after;
+        if (decision.has_controls) {
+            RR_bikeApplyControls(ride, rider, decision.controls);
+        }
+    }
+
+    OriginalRace& m_race;
+    GameMemory& m_memory;
+    Cpu& m_cpu;
+    const WorldMap* m_map = nullptr;
+    std::array<bool, MAX_PLAYERS> m_can_load{};
+    std::vector<bool> m_was_loaded;
+    std::vector<bool> m_was_thrown_out;
+    std::array<Decision, GameMemory::MAX_RACERS> m_decisions;
+    Decision* m_thinking = nullptr;
+    std::optional<u32> m_start_seed;
+    std::vector<Difference> m_wrong_seeds;
+
+public:
+    RaceCopy copy;
+};
+
+void print(const std::vector<Difference>& differences) {
+    constexpr std::size_t MOST_SHOWN = 14;
+    for (std::size_t i = 0; i < std::min(differences.size(), MOST_SHOWN); i++) {
+        std::printf("      %s: original %s, ours %s\n", differences[i].member.c_str(), differences[i].original.c_str(), differences[i].ours.c_str());
+    }
+}
+
+std::mutex s_printing;
+
+// --- Frames ---
+
+bool compareFrames(const OriginalGame& game, RaceSetup setup) {
+    constexpr int MOST_SHOWN = 2;
+    setup.left_out = NOT_OURS;
+    OriginalRace race(game, setup);
+    Follower follower(race);
+    int frames = 0, different = 0;
+    bool is_in_update = false;
+    // Not a wrapper: it can wait until something is loaded.
+    follower.probe("RR_raceUpdate", [&] {
+        follower.beginFrame();
+        follower.noteMap();
+        follower.readRace();
+        is_in_update = true;
+    });
+    follower.probe("RR_racePost", [&] {
+        if (!is_in_update) {
+            return;
+        }
+        is_in_update = false;
+        std::vector<RideEvent> events;
+        follower.updateOnly(events);
+        const std::vector<Difference> differences = follower.compare();
+        frames++;
+        if (!differences.empty() && different++ < MOST_SHOWN) {
+            const std::scoped_lock lock(s_printing);
+            std::printf("    \"%s\" after %.2f s: %zu members differ\n", setup.name.c_str(), race.raceSeconds(), differences.size());
+            print(differences);
+        }
+    });
+    race.start();
+    while (race.step()) {
+    }
+    const std::scoped_lock lock(s_printing);
+    std::printf("  frames of \"%s\": %d, %d with differences\n", setup.name.c_str(), frames, different);
+    return different == 0 && frames > 0;
+}
+
+// --- Rides ---
+
+struct RideSetup {
+    RaceSetup race;
+    int players = 1;           // all with the same controller
+    float push_seconds = 0;    // so often somebody is thrown; 0: never
+};
+
+struct RideCount {
+    int crashes = 0, put_back = 0, thrown_off = 0, finished = 0;
+};
+
+// Full of ideas, but along the road most of the time. Looks at our race, which is the original's too.
+class LivelyDriver {
+public:
+    explicit LivelyDriver(u32 seed) { m_random.seed = seed; }
+
+    Controller drive(const World& world, int frame, int frames_per_second) {
+        if (frame >= m_next_change) {
+            const auto chance = [&](int percent) { return RR_randI(m_random, 100) < percent; };
+            m_next_change = frame + frames_per_second * (1 + RR_randI(m_random, 4));
+            m_offset = chance(70) ? RR_randF(m_random, 10) - 5 : RR_randF(m_random, 60) - 30;
+            m_stunt = chance(15) ? Controller::A : chance(12) ? Controller::B : 0;
+            m_stick_y = static_cast<s8>(chance(30) ? RR_randI(m_random, 160) - 80 : 0);
+        }
+        const RiderInput input = roadInput(world, *world.riders.find({0, 1}), m_offset);
+        Controller controller;
+        controller.stick_x = input.steer;
+        controller.stick_y = m_stick_y;
+        controller.buttons = static_cast<u16>(m_stunt | (input.throttle != 0 ? Controller::Z : 0) | (input.buttons.has(RideButton::BRAKE) ? Controller::R : 0));
+        return controller;
+    }
+
+private:
+    Random m_random;
+    int m_next_change = 0;
+    float m_offset = 0;
+    u16 m_stunt = 0;
+    s8 m_stick_y = 0;
+};
+
+// The same push for a bike in both races.
+void push(OriginalRace& race, World& world, Random& random, int riders) {
+    const u32 number = static_cast<u32>(RR_randI(random, riders));
+    Rider& rider = *world.riders.find({number, 1});
+    Cpu& cpu = race.console().cpu;
+    const u32 body = cpu.read32(race.memory().racerAddress(static_cast<int>(number)) + at::Racer::bike.offset) + at::Bike::body.offset;
+    rider.machine.body.vel.z = 3 + RR_randF(random, 7);
+    cpu.writeFloat(body + at::Body::vel.offset + 8, rider.machine.body.vel.z);
+    float* const spin[] = {&rider.machine.body.ang_mom.x, &rider.machine.body.ang_mom.y, &rider.machine.body.ang_mom.z};
+    for (u32 i = 0; i < 3; i++) {
+        *spin[i] += RR_randF(random, 120) - 60;
+        cpu.writeFloat(body + at::Body::ang_mom.offset + 4 * i, *spin[i]);
+    }
+}
+
+bool compareRide(const OriginalGame& game, RideSetup setup) {
+    setup.race.left_out = NOT_OURS;
+    const int frames_per_second = setup.race.frames_per_second;
+    OriginalRace race(game, setup.race);
+    Cpu& cpu = race.console().cpu;
+    GameMemory& memory = race.memory();
+    int frame = 0;
+    Follower follower(race);
+    follower.probe("RR_raceGridSetup", [&] {
+        constexpr u32 PORT = 0x4, VIEW = 0x8, UPDATE = 0x108;
+        cpu.write32(memory.global("g_player_count"), static_cast<u32>(setup.players));
+        for (int i = 1; i < setup.players; i++) {
+            cpu.write16(memory.racerAddress(i) + at::Racer::is_cpu.offset, 0);
+            cpu.write32(memory.racerAddress(i) + PORT, 0);
+            cpu.write32(memory.racerAddress(i) + VIEW, static_cast<u32>(i));  // his fall draws a camera
+            cpu.write32(memory.racerAddress(i) + UPDATE, memory.global("RR_racerFollowPath"));
+        }
+    });
+    follower.probe("RR_raceTick", [&] { follower.beginFrame(); });
+    bool is_riding = false;
+    follower.probe("RR_raceUpdate", [&] {
+        follower.noteMap();
+        if (is_riding) {
+            follower.forgetLostTriangles();
+        }
+    });
+    follower.wrap("RR_cameraSetupSingle", [&](u32 address) {
+        race.console().runWrapped(address);
+        if (setup.players > 1) {
+            cpu.write32(memory.global("g_split_screen"), 2);  // four views: ground is loaded around each player
+        }
+    });
+    race.start();
+    World& world = follower.copy.world;
+    LivelyDriver driver(setup.race.seed);
+    Random random{setup.race.seed * 31};
+    RideCount count;
+    std::array<int, 14> frames_in_state{};
+    bool is_same = true;
+    follower.beginFrame();
+    race.step();  // the first RR_raceTick of all: until then the original's order isn't set up
+    follower.readRace();
+    is_riding = true;
+    world.bugs = OriginalBugs::defaults(BugScope::IN_RACE);
+    race.drive = [&] { return driver.drive(world, frame, frames_per_second); };
+    for (;; frame++) {
+        const int push_frames = static_cast<int>(setup.push_seconds * static_cast<float>(frames_per_second));
+        if (push_frames != 0 && frame > 5 * frames_per_second && frame % push_frames == 0) {
+            push(race, world, random, setup.race.riders);
+        }
+        // Nobody is out of the race for good: with full health again every ten seconds he can ride to the finish.
+        if (frame % (10 * frames_per_second) == 0) {
+            for (const auto [id, rider] : world.riders) {
+                rider.machine.health = rider.machine.max_health;
+                cpu.writeFloat(cpu.read32(memory.racerAddress(static_cast<int>(id.index)) + at::Racer::bike.offset) + at::Bike::health.offset, rider.machine.health);
+            }
+        }
+        if (!race.step()) {
+            break;
+        }
+        std::vector<RideEvent> events;
+        follower.step(events);
+        for (const RideEvent& event : events) {
+            count.crashes += event.kind == RideEventKind::CRASH ? 1 : 0;
+            count.put_back += event.kind == RideEventKind::PUT_BACK ? 1 : 0;
+            count.thrown_off += event.kind == RideEventKind::RIDER_THROWN_OFF ? 1 : 0;
+            count.finished += event.kind == RideEventKind::FINISH ? 1 : 0;
+        }
+        for (const auto [id, rider] : world.riders) {
+            frames_in_state[static_cast<std::size_t>(rider.machine.state)] += rider.is_active ? 1 : 0;
+        }
+        const std::vector<Difference> differences = follower.compare();
+        if (!differences.empty()) {
+            const std::scoped_lock lock(s_printing);
+            std::printf("    \"%s\" parts after %.2f s: %zu members differ\n", setup.race.name.c_str(), static_cast<float>(frame) / static_cast<float>(frames_per_second),
+                        differences.size());
+            print(differences);
+            is_same = false;
+            break;
+        }
+    }
+    const std::scoped_lock lock(s_printing);
+    std::printf("  ride \"%s\", %d riders, %d of them players: %s for %.1f s (%d frames); %d thrown off, %d crashes that somebody is to blame for, %d put back, %d finished; %d triangles lost, %d not compared; frames by state:",
+                setup.race.name.c_str(), setup.race.riders, setup.players, is_same ? "the same to its end" : "the same only", static_cast<float>(frame) / static_cast<float>(frames_per_second),
+                frame, count.thrown_off, count.crashes, count.put_back, count.finished, follower.triangles_lost, follower.triangles_gone);
+    for (const int frames : frames_in_state) {
+        std::printf(" %d", frames);
+    }
+    std::printf("\n");
+    return is_same && frame > 20 * frames_per_second;
+}
+
+// Several at once.
+template <typename Setup, typename Function>
+bool runAll(const std::vector<Setup>& setups, Function function) {
+    constexpr unsigned AT_ONCE = 5;
+    std::atomic<std::size_t> next = 0;
+    std::atomic<bool> are_right = true;
+    std::vector<std::jthread> threads;
+    for (unsigned i = 0; i < AT_ONCE; i++) {
+        threads.emplace_back([&] {
+            for (std::size_t number = next++; number < setups.size(); number = next++) {
+                try {
+                    if (!function(setups[number])) {
+                        are_right = false;
+                    }
+                } catch (const std::exception& stopped) {
+                    const std::scoped_lock lock(s_printing);
+                    std::printf("  number %zu stopped: %s\n", number, stopped.what());
+                    are_right = false;
+                }
+            }
+        });
+    }
+    threads.clear();
+    return are_right;
+}
+
+std::vector<RideSetup> rides() {
+    constexpr float LONG = 400;  // seconds: to the finish
+    return {
+        {{.name = "level 1", .track = 0, .level = RaceLevel::LEVEL_1, .bike = 0, .police = 0, .seed = 1, .seconds = LONG}},
+        {{.name = "level 2, 25 frames", .track = 5, .level = RaceLevel::LEVEL_2, .bike = 3, .police = 0, .seed = 2, .seconds = LONG, .frames_per_second = 25}},
+        {{.name = "level 3, cruiser, 20 frames", .track = 17, .level = RaceLevel::LEVEL_3, .bike = 17, .police = 0, .seed = 3, .seconds = LONG, .frames_per_second = 20}},
+        {{.name = "level 4, thrown", .track = 21, .level = RaceLevel::LEVEL_4, .bike = 14, .police = 0, .seed = 4, .seconds = LONG}, 1, 1.5f},
+        {{.name = "level 5, thrown", .track = 11, .level = RaceLevel::LEVEL_5, .bike = 9, .police = 0, .seed = 5, .seconds = LONG}, 1, 3},
+        {{.name = "scooters, 60 frames", .track = 30, .level = RaceLevel::SCOOTER, .bike = 23, .police = 0, .seed = 6, .seconds = LONG, .frames_per_second = 60}, 1, 4},
+        {{.name = "insanity, thrown", .track = 35, .level = RaceLevel::INSANITY, .bike = 25, .police = 0, .seed = 7, .seconds = LONG}, 1, 2},
+        {{.name = "three laps", .track = 38, .level = RaceLevel::LEVEL_2, .mode = GameMode::THREE_LAPS, .bike = 4, .police = 0, .seed = 8, .seconds = LONG}, 1, 5},
+        {{.name = "four players", .track = 14, .level = RaceLevel::LEVEL_3, .bike = 12, .police = 0, .seed = 9, .seconds = LONG}, 4, 4},
+        {{.name = "alone", .track = 13, .level = RaceLevel::LEVEL_1, .bike = 2, .riders = 1, .police = 0, .seed = 10, .seconds = LONG}, 1, 6},
+    };
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    const std::shared_ptr<const OriginalGame> game = originalGameForTests();
+    if (!game) {
+        std::puts("whole_ride_test skipped: no ROM");
+        return 0;
+    }
+    const std::string part = argc > 1 ? argv[1] : "";
+    bool is_right = true;
+    if (part != "rides") {
+        std::vector<RaceSetup> races(standardRaces().begin(), standardRaces().end());
+        races.push_back({.name = "circuit", .track = 38, .level = RaceLevel::LEVEL_2, .mode = GameMode::THREE_LAPS, .bike = 4, .driver = Driver::WILD, .seed = 9});
+        is_right = runAll(races, [&](const RaceSetup& race) { return compareFrames(*game, race); }) && is_right;
+    }
+    if (part != "frames") {
+        std::vector<RideSetup> all = rides();
+        if (argc > 2) {
+            all = {all.at(static_cast<std::size_t>(std::atoi(argv[2])))};
+        }
+        is_right = runAll(all, [&](const RideSetup& ride) { return compareRide(*game, ride); }) && is_right;
+    }
+    std::printf("whole_ride_test %s\n", is_right ? "passed" : "FAILED");
+    return is_right ? 0 : 1;
+}

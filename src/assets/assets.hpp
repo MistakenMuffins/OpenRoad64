@@ -10,10 +10,12 @@
 #include <optional>
 #include <vector>
 
+#include "animation.hpp"
 #include "asset_names.hpp"
 #include "core/text_id.hpp"
 #include "font.hpp"
 #include "model.hpp"
+#include "ride_tuning.hpp"
 #include "rom_data.hpp"
 #include "texture.hpp"
 #include "track.hpp"
@@ -26,7 +28,10 @@ struct Assets {
     ContentList<Font> fonts;
     WorldMap world;  // the original has only this one; all its tracks are in it
     ContentList<Track> tracks;
-    // Later: animations, sounds and songs. Each gets a list here, its own pair of files like
+    ContentList<Animation> animations;  // of riders, pedestrians and weapons
+    ContentList<BikeTuning> bike_tunings;  // by bike: "base:bike_dumoto_500"
+    RideTuning ride_tuning;                // for all of them
+    // Later: sounds and songs. Each gets a list here, its own pair of files like
     // model.cpp, and a function in assets.cpp.
 
     int left_out = 0;  // damaged ones; the log says which

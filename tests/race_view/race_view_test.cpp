@@ -1,0 +1,284 @@
+// The parts of the view that need no ROM: pictures between two steps, cuts, any frame rate, split screen,
+// skid marks and the original's bugs.
+#include "race_view/race_view.hpp"
+
+#include <cmath>
+
+#include "../check_test.hpp"
+#include "assets/asset_names.hpp"
+#include "game/core/angles.hpp"
+
+namespace {
+
+constexpr RiderId RIDER = {0, 1};
+constexpr RiderId OTHER = {1, 1};
+constexpr float STEP_SECONDS = 1.0f / 25;
+
+bool isNear(float a, float b, float tolerance = 1e-3f) { return std::fabs(a - b) <= tolerance; }
+
+// Rides along x.
+RiderSight riding(float x, float speed = 30) {
+    RiderSight sight;
+    sight.bike_place = {x, 0, 0.1f};
+    sight.bike_middle = {x + 0.7f, 0, 0.6f};
+    sight.rider_place = sight.body_place = {x + 0.6f, 0, 1};
+    sight.velocity = {speed, 0, 0};
+    sight.speed = sight.bike.speed = sight.rider.speed = speed;
+    sight.rear.place = {x, 0, 0};
+    sight.front.place = {x + 1.4f, 0, 0};
+    return sight;
+}
+
+struct Stage {
+    Assets assets;
+    UploadedAssets uploaded;
+    WorldMap map;
+    SurfaceTunings surfaces;
+    RaceShow show{assets, uploaded};
+    OriginalBugs bugs = OriginalBugs::defaults(BugScope::LOOK_ONLY);
+    float seconds = 0;
+
+    void step(const RiderSight& now, RaceView& view, float step_seconds = STEP_SECONDS) {
+        seconds += step_seconds;
+        updateShownRider(show.riders, RIDER, {}, {}, now, step_seconds);
+        show.stepMarks();
+        view.step(show, seconds, {map, surfaces}, bugs, step_seconds);
+    }
+};
+
+void testBetweenSteps() {
+    Stage stage;
+    RaceView view(RIDER);
+    for (int i = 0; i < 120; i++) {
+        stage.step(riding(static_cast<float>(i) * 0.5f), view);
+    }
+    const CameraPlace first = view.place(0), middle = view.place(0.5f), last = view.place(1);
+    expect(isNear(last.eye.x - first.eye.x, 0.5f, 0.01f) && isNear(middle.eye.x - first.eye.x, 0.25f, 0.01f), "the camera moves evenly between two steps");
+    const RiderSight between = sightBetween(stage.show.riders[0], 0.5f);
+    expect(isNear(between.bike_place.x, 59.25f), "and so does the bike");
+    expect(last.eye.x < 59.5f && last.target.x > 60, "it is behind him and looks ahead");
+
+    stage.step(riding(500), view);
+    expect(view.place(0).eye.x > 400 && sightBetween(stage.show.riders[0], 0).bike_place.x == 500, "whoever is put elsewhere is there at once, with his camera");
+    expect(isNear(view.place(1).eye.y, 0, 0.01f) && view.place(1).eye.x < 500, "which is behind him");
+}
+
+void testFrameRate() {
+    // Turns the corner at the same speed, whether there are 30, 60 or 144 steps in a second.
+    float headings[3];
+    int i = 0;
+    for (const int rate : {30, 60, 144}) {
+        Stage stage;
+        RaceView view(RIDER);
+        stage.step(riding(0), view, 1.0f / static_cast<float>(rate));
+        RiderSight turned = riding(0);
+        turned.velocity = {0, 30, 0};
+        for (int frame = 0; frame < rate / 3 - rate / 3 % 2; frame++) {
+            stage.step(turned, view, 1.0f / static_cast<float>(rate));
+        }
+        const Vec3f ahead = view.camera.look_direction;
+        headings[i++] = std::atan2(ahead.y, ahead.x);
+    }
+    std::printf("      after 1/3 second: %.3f %.3f %.3f radians\n", headings[0], headings[1], headings[2]);
+    expect(headings[0] > 0.8f && headings[0] < 1.3f && isNear(headings[0], headings[1], 0.01f) && isNear(headings[0], headings[2], 0.02f),
+           "the camera follows as fast at any frame rate");
+}
+
+void testModes() {
+    Stage stage;
+    RaceView view(RIDER);
+    updateShownRider(stage.show.riders, OTHER, {}, {}, riding(100), STEP_SECONDS);
+    stage.step(riding(0), view);
+    RiderSight fallen = riding(0.5f);
+    fallen.rider.is_tumbling = true;
+    fallen.body_place = {0, 5, 1};
+    stage.step(fallen, view);
+    const CameraMode mode = view.camera.mode;
+    expect(mode == CameraMode::RIDER_TO_BIKE || mode == CameraMode::BIKE_TO_RIDER || mode == CameraMode::ORBIT_SLOW, "a fall has a camera of its own");
+    stage.step(riding(0.6f), view);
+    expect(view.camera.mode == CameraMode::FOLLOW, "back on the bike it follows again");
+    RiderSight finished = riding(1);
+    finished.is_finished = true;
+    stage.step(finished, view);
+    expect(view.camera.mode == CameraMode::POINT, "after the finish it looks at the others");
+    view.is_race_over = true;
+    stage.step(finished, view);
+    expect(view.camera.mode == CameraMode::ORBIT, "then it goes round him");
+    finished.is_out = true;
+    stage.step(finished, view);
+    expect(view.camera.mode == CameraMode::ORBIT_FAST && view.place(0).eye.x > 80, "who is out watches somebody else");
+}
+
+void testButtons() {
+    RaceCamera camera;
+    for (int i = 0; i < 20; i++) {
+        tiltCamera(camera, 1);
+        zoomCamera(camera, -1);
+    }
+    expect(isNear(camera.pitch, 0.64f) && isNear(camera.zoom, 0.5f), "the player's buttons stop at the original's limits");
+    OriginalBugs bugs = OriginalBugs::defaults(BugScope::LOOK_ONLY);
+    RaceCamera with = camera, without = camera;
+    RR_cameraResetZoom(with, bugs);
+    bugs.set(OriginalBug::CAMERA_RESET_KEEPS_TILT, false);
+    RR_cameraResetZoom(without, bugs);
+    expect(with.pitch_change > 0.3f && without.pitch_change == 0 && with.zoom == 1, "a reset leaves it tilted, or not without the bug");
+}
+
+void testSplitScreen() {
+    const std::vector<ScreenPart> two = splitScreen(2), three = splitScreen(3);
+    expect(splitScreen(1).size() == 1 && two.size() == 2 && three.size() == 4 && splitScreen(4).size() == 4, "1, 2 or 4 views");
+    expect(two[1].top == 0.5f && two[1].left == 0 && two[1].right == 1 && three[3].left == 0.5f && three[3].top == 0.5f, "one above the other, or in the corners");
+
+    Stage stage;
+    std::vector<RaceView> views;
+    for (const ScreenPart& part : splitScreen(4)) {
+        views.emplace_back(RiderId{static_cast<std::uint32_t>(part.number), 1}, part);
+        RiderSight sight = riding(static_cast<float>(part.number) * 50);
+        const float heading = static_cast<float>(part.number) * 0.5f;
+        sight.velocity = {30 * std::cos(heading), 30 * std::sin(heading), 0};
+        sight.bike_euler.z = heading;
+        updateShownRider(stage.show.riders, views.back().rider, {}, {}, sight, STEP_SECONDS);
+    }
+    for (RaceView& view : views) {
+        view.step(stage.show, 1, {stage.map, stage.surfaces}, stage.bugs, STEP_SECONDS);
+    }
+    const Scene around;
+    const auto headingOf = [&](int view) { return views[static_cast<std::size_t>(view)].toView(around).sky->heading; };
+    RaceLook look;
+    stage.show.draw(1, 0, look, views);
+    expect(headingOf(1) == headingOf(0) && headingOf(2) == headingOf(3) && headingOf(2) > headingOf(0) + 10, "each row shares a sky");
+    look.bugs = {};
+    stage.show.draw(1, 0, look, views);
+    expect(headingOf(1) > headingOf(0) + 10 && headingOf(3) > headingOf(2) + 10, "without the bug everybody has his own");
+}
+
+void testMarks() {
+    // 20 m at any frame rate.
+    std::size_t counts[3];
+    bool are_even = true;
+    int i = 0;
+    for (const int rate : {30, 60, 144}) {
+        Stage stage;
+        RaceView view(RIDER);
+        for (int frame = 0; frame <= rate; frame++) {
+            RiderSight sight = riding(20.0f * static_cast<float>(frame) / static_cast<float>(rate), 20);
+            sight.rear.leaves_mark = frame > 0;
+            stage.step(sight, view, 1.0f / static_cast<float>(rate));
+        }
+        const std::deque<SkidMark>& marks = stage.show.marks().all();
+        for (std::size_t mark = 1; mark < marks.size(); mark++) {
+            are_even = are_even && isNear(marks[mark].place.x - marks[mark - 1].place.x, 0.72f);
+        }
+        counts[i++] = marks.size();
+    }
+    std::printf("      %zu %zu %zu marks\n", counts[0], counts[1], counts[2]);
+    expect(counts[0] == 28 && counts[1] == 28 && counts[2] == 28 && are_even, "skid marks have the same distance at any frame rate");
+}
+
+// --- What needs models: a rider whose first bone turns with his lean, and a bike with two wheels ---
+
+struct ModelStage : Stage {
+    TextId bike = *TextId::parse("base:bike_test");
+
+    ModelStage() {
+        const auto addModel = [&](const TextId& id, int bones, bool has_wheels) {
+            Model model;
+            for (int level = 0; level < 3; level++) {
+                DetailLevel& detail = model.levels.emplace_back();
+                for (int bone = 0; bone < bones; bone++) {
+                    detail.bones.push_back({bone == 0 ? Bone::NONE : 0, {static_cast<float>(bone), 0, 0}, {}, has_wheels && bone > 0});
+                }
+            }
+            assets.models.add(id, model);
+            uploaded.models.emplace(id, ModelId{static_cast<std::uint32_t>(uploaded.models.size()), 1});
+        };
+        addModel(baseId(MODEL_RIDER_SPORT_MAN), 2, false);
+        addModel(*TextId::parse("base:model_bike_test"), 3, true);
+        uploaded.skins.resize(1);
+        Animation lean;
+        lean.length = 1;
+        lean.tracks.push_back({{{{0, 0, 0, 1}, 0}, {RR_eulerToQuat({1, 0, 0}), 1}}, {}});
+        assets.animations.add(baseId(AssetKind::ANIM, ANIM_RIDER_SPORT_LEAN), lean);
+    }
+};
+
+// The pose of the second bone of a rider's or a bike's model, as the scene shows it.
+float bonePose(const RaceView& view, const TextId& model, const UploadedAssets& uploaded) {
+    const Scene around;
+    const Scene& scene = *view.toView(around).only_here;
+    for (const Instance& instance : scene.instances) {
+        if (instance.model == uploaded.model(model)) {
+            const Quat& turn = scene.poses[instance.first_pose + 1].rotation;
+            return 2 * std::atan2(model == baseId(MODEL_RIDER_SPORT_MAN) ? turn.x : turn.y, turn.w);
+        }
+    }
+    return NAN;
+}
+
+// Rides near the camera leaning one way, far away the other way, then rolls on near the camera after the finish.
+float poseAfterFinish(bool has_bug) {
+    ModelStage stage;
+    RaceShow show(stage.assets, stage.uploaded);
+    RaceView view(RIDER);
+    RaceLook look;
+    look.bugs.set(OriginalBug::OLD_POSE_AFTER_FINISH, has_bug);
+    const auto ride = [&](float x, float lean, bool is_finished) {
+        RiderSight other = riding(x);
+        other.rider.wanted_lean = lean;
+        other.is_finished = is_finished;
+        other.rider.finish_time = is_finished ? 1.0f : 0.0f;
+        updateShownRider(show.riders, OTHER, {}, {}, other, STEP_SECONDS);
+        updateShownRider(show.riders, RIDER, {}, {}, riding(0), STEP_SECONDS);
+        view.step(show, 0, {stage.map, stage.surfaces}, look.bugs, STEP_SECONDS);
+        show.draw(1, 0.5f, look, {&view, 1});
+    };
+    for (int i = 0; i < 20; i++) {
+        ride(3, 0.4f, false);
+    }
+    for (int i = 0; i < 20; i++) {
+        ride(100, -0.4f, false);
+    }
+    ride(100, 0, true);
+    ride(3, 0, true);
+    return bonePose(view, baseId(MODEL_RIDER_SPORT_MAN), stage.uploaded);
+}
+
+void testOldPose() {
+    const float with = poseAfterFinish(true), without = poseAfterFinish(false);
+    std::printf("      leans %.2f with the bug, %.2f without\n", with, without);
+    expect(std::fabs(with) > 0.2f && isNear(with, -without, 0.01f), "after the finish he has the pose from when he was last as near, or his last one");
+}
+
+void testFastWheels() {
+    float turned[2];
+    for (const bool has_bug : {false, true}) {
+        ModelStage stage;
+        RaceShow show(stage.assets, stage.uploaded);
+        RiderSight sight = riding(0);
+        sight.bike.rear.turn_speed = sight.bike.front.turn_speed = 1;
+        updateShownRider(show.riders, RIDER, stage.bike, {}, sight, STEP_SECONDS);
+        std::vector<RaceView> views;
+        for (const ScreenPart& part : splitScreen(2)) {
+            views.emplace_back(RIDER, part);
+        }
+        RaceLook look;
+        look.bugs.set(OriginalBug::FAST_WHEELS_IN_SPLIT_SCREEN, has_bug);
+        show.draw(1, 0.1f, look, views);
+        turned[has_bug ? 1 : 0] = bonePose(views[1], *TextId::parse("base:model_bike_test"), stage.uploaded);
+    }
+    expect(isNear(turned[0], 0.1f) && isNear(turned[1], 0.3f), "wheels turn three times as fast with two views, or not without the bug");
+}
+
+}  // namespace
+
+int main() {
+    testOldPose();
+    testFastWheels();
+    testBetweenSteps();
+    testFrameRate();
+    testModes();
+    testButtons();
+    testSplitScreen();
+    testMarks();
+    return finishTest("race_view_test");
+}

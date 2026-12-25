@@ -53,6 +53,12 @@ struct RenderSettings {
     bool operator==(const RenderSettings&) const = default;
 };
 
+// The part of a window that shows something, in the same units as its size: all of it, or as much as is 4:3.
+struct PictureArea {
+    int left = 0, top = 0, width = 0, height = 0;
+};
+PictureArea pictureAreaIn(int width, int height, bool fill_window);
+
 struct RendererOptions {
     // Developer builds only: let the Vulkan validation layer check everything, if there is one.
     bool validation = true;

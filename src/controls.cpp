@@ -1,5 +1,6 @@
 #include "controls.hpp"
 
+#include <algorithm>
 #include <utility>
 
 #include "core/lang.hpp"
@@ -18,42 +19,35 @@ constexpr PadInput padAxis(SDL_GamepadAxis axis, int direction) {
 struct InputInfo {
     const char* file_name;
     const char* label_key;
-    SDL_Scancode default_key;
+    SDL_Scancode default_keys[KEY_SET_COUNT];
     PadInput default_pad;
 };
 
 // In N64Input's order.
 constexpr InputInfo INPUTS[] = {
-    {"stick_up", "n64.stick_up", SDL_SCANCODE_UP, padAxis(SDL_GAMEPAD_AXIS_LEFTY, -1)},
-    {"stick_down", "n64.stick_down", SDL_SCANCODE_DOWN, padAxis(SDL_GAMEPAD_AXIS_LEFTY, 1)},
-    {"stick_left", "n64.stick_left", SDL_SCANCODE_LEFT, padAxis(SDL_GAMEPAD_AXIS_LEFTX, -1)},
-    {"stick_right", "n64.stick_right", SDL_SCANCODE_RIGHT, padAxis(SDL_GAMEPAD_AXIS_LEFTX, 1)},
-    {"a", "n64.a", SDL_SCANCODE_X, padButton(SDL_GAMEPAD_BUTTON_SOUTH)},
-    {"b", "n64.b", SDL_SCANCODE_C, padButton(SDL_GAMEPAD_BUTTON_WEST)},
-    {"z", "n64.z", SDL_SCANCODE_Z, padAxis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER, 1)},
-    {"start", "n64.start", SDL_SCANCODE_RETURN, padButton(SDL_GAMEPAD_BUTTON_START)},
-    {"l", "n64.l", SDL_SCANCODE_Q, padButton(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)},
-    {"r", "n64.r", SDL_SCANCODE_E, padButton(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)},
-    {"c_up", "n64.c_up", SDL_SCANCODE_I, padAxis(SDL_GAMEPAD_AXIS_RIGHTY, -1)},
-    {"c_down", "n64.c_down", SDL_SCANCODE_K, padAxis(SDL_GAMEPAD_AXIS_RIGHTY, 1)},
-    {"c_left", "n64.c_left", SDL_SCANCODE_J, padAxis(SDL_GAMEPAD_AXIS_RIGHTX, -1)},
-    {"c_right", "n64.c_right", SDL_SCANCODE_L, padAxis(SDL_GAMEPAD_AXIS_RIGHTX, 1)},
-    {"dpad_up", "n64.dpad_up", SDL_SCANCODE_T, padButton(SDL_GAMEPAD_BUTTON_DPAD_UP)},
-    {"dpad_down", "n64.dpad_down", SDL_SCANCODE_G, padButton(SDL_GAMEPAD_BUTTON_DPAD_DOWN)},
-    {"dpad_left", "n64.dpad_left", SDL_SCANCODE_F, padButton(SDL_GAMEPAD_BUTTON_DPAD_LEFT)},
-    {"dpad_right", "n64.dpad_right", SDL_SCANCODE_H, padButton(SDL_GAMEPAD_BUTTON_DPAD_RIGHT)},
+    {"stick_up", "n64.stick_up", {SDL_SCANCODE_R, SDL_SCANCODE_PAGEUP}, padAxis(SDL_GAMEPAD_AXIS_LEFTY, -1)},
+    {"stick_down", "n64.stick_down", {SDL_SCANCODE_F, SDL_SCANCODE_PAGEDOWN}, padAxis(SDL_GAMEPAD_AXIS_LEFTY, 1)},
+    {"stick_left", "n64.stick_left", {SDL_SCANCODE_A, SDL_SCANCODE_LEFT}, padAxis(SDL_GAMEPAD_AXIS_LEFTX, -1)},
+    {"stick_right", "n64.stick_right", {SDL_SCANCODE_D, SDL_SCANCODE_RIGHT}, padAxis(SDL_GAMEPAD_AXIS_LEFTX, 1)},
+    {"a", "n64.a", {SDL_SCANCODE_SPACE, SDL_SCANCODE_RCTRL}, padButton(SDL_GAMEPAD_BUTTON_SOUTH)},
+    {"b", "n64.b", {SDL_SCANCODE_B, SDL_SCANCODE_RSHIFT}, padButton(SDL_GAMEPAD_BUTTON_EAST)},
+    {"z", "n64.z", {SDL_SCANCODE_W, SDL_SCANCODE_UP}, padAxis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 1)},
+    {"start", "n64.start", {SDL_SCANCODE_P, SDL_SCANCODE_RETURN}, padButton(SDL_GAMEPAD_BUTTON_START)},
+    {"l", "n64.l", {SDL_SCANCODE_Q, SDL_SCANCODE_I}, padButton(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)},
+    {"r", "n64.r", {SDL_SCANCODE_S, SDL_SCANCODE_DOWN}, padAxis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER, 1)},
+    {"c_up", "n64.c_up", {SDL_SCANCODE_E, SDL_SCANCODE_O}, padAxis(SDL_GAMEPAD_AXIS_RIGHTY, -1)},
+    {"c_down", "n64.c_down", {SDL_SCANCODE_C, SDL_SCANCODE_K}, padAxis(SDL_GAMEPAD_AXIS_RIGHTY, 1)},
+    {"c_left", "n64.c_left", {SDL_SCANCODE_X, SDL_SCANCODE_J}, padAxis(SDL_GAMEPAD_AXIS_RIGHTX, -1)},
+    {"c_right", "n64.c_right", {SDL_SCANCODE_V, SDL_SCANCODE_L}, padAxis(SDL_GAMEPAD_AXIS_RIGHTX, 1)},
+    {"dpad_up", "n64.dpad_up", {SDL_SCANCODE_1, SDL_SCANCODE_KP_8}, padButton(SDL_GAMEPAD_BUTTON_DPAD_UP)},
+    {"dpad_down", "n64.dpad_down", {SDL_SCANCODE_2, SDL_SCANCODE_KP_2}, padButton(SDL_GAMEPAD_BUTTON_DPAD_DOWN)},
+    {"dpad_left", "n64.dpad_left", {SDL_SCANCODE_3, SDL_SCANCODE_KP_4}, padButton(SDL_GAMEPAD_BUTTON_DPAD_LEFT)},
+    {"dpad_right", "n64.dpad_right", {SDL_SCANCODE_4, SDL_SCANCODE_KP_6}, padButton(SDL_GAMEPAD_BUTTON_DPAD_RIGHT)},
 };
 static_assert(SDL_arraysize(INPUTS) == N64_INPUT_COUNT);
 
-template <typename Binding>
-void bind(std::array<Binding, N64_INPUT_COUNT>& bindings, int input, Binding wanted) {
-    for (Binding& other : bindings) {
-        if (other == wanted) {
-            other = bindings[input];
-            break;
-        }
-    }
-    bindings[input] = wanted;
+std::string keySetName(int key_set) {
+    return "key" + std::to_string(key_set + 1) + "_";
 }
 
 // "a", "leftshoulder"; a stick or trigger ends in its direction: "leftx-".
@@ -159,24 +153,33 @@ std::string faceButtonLabel(SDL_GamepadButton button) {
 
 Controls::Controls() {
     for (int input = 0; input < N64_INPUT_COUNT; input++) {
-        keys[input] = INPUTS[input].default_key;
+        for (int key_set = 0; key_set < KEY_SET_COUNT; key_set++) {
+            keys[key_set][input] = INPUTS[input].default_keys[key_set];
+        }
         pad[input] = INPUTS[input].default_pad;
     }
 }
 
-void bindKey(Controls& controls, int input, SDL_Scancode key) {
-    bind(controls.keys, input, key);
+void bindKey(Controls& controls, int key_set, int input, SDL_Scancode key) {
+    const SDL_Scancode before = controls.keys[key_set][input];
+    for (KeySet& keys : controls.keys) {
+        std::ranges::replace(keys, key, before);
+    }
+    controls.keys[key_set][input] = key;
 }
 
 void bindPad(Controls& controls, int input, PadInput pad) {
-    bind(controls.pad, input, pad);
+    std::ranges::replace(controls.pad, pad, PadInput(controls.pad[input]));
+    controls.pad[input] = pad;
 }
 
 std::string writeControls(const Controls& controls) {
     std::string text;
     for (int input = 0; input < N64_INPUT_COUNT; input++) {
         const std::string name = INPUTS[input].file_name;
-        text += "key_" + name + "=" + SDL_GetScancodeName(controls.keys[input]) + "\n";
+        for (int key_set = 0; key_set < KEY_SET_COUNT; key_set++) {
+            text += keySetName(key_set) + name + "=" + SDL_GetScancodeName(controls.keys[key_set][input]) + "\n";
+        }
         text += "pad_" + name + "=" + padToText(controls.pad[input]) + "\n";
     }
     return text;
@@ -185,12 +188,13 @@ std::string writeControls(const Controls& controls) {
 void readControl(Controls& controls, const std::string& name, const std::string& value) {
     for (int input = 0; input < N64_INPUT_COUNT; input++) {
         const std::string file_name = INPUTS[input].file_name;
-        if (name == "key_" + file_name) {
-            const SDL_Scancode key = SDL_GetScancodeFromName(value.c_str());
+        for (int key_set = 0; key_set < KEY_SET_COUNT; key_set++) {
+            const SDL_Scancode key = name == keySetName(key_set) + file_name ? SDL_GetScancodeFromName(value.c_str()) : SDL_SCANCODE_UNKNOWN;
             if (key != SDL_SCANCODE_UNKNOWN) {
-                controls.keys[input] = key;
+                controls.keys[key_set][input] = key;
             }
-        } else if (name == "pad_" + file_name) {
+        }
+        if (name == "pad_" + file_name) {
             PadInput pad;
             if (padFromText(value, pad)) {
                 controls.pad[input] = pad;

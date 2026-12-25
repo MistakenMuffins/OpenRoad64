@@ -1,0 +1,44 @@
+// The marks that sliding wheels leave on the ground. From RR_wheelsAnimate and RR_skidMarksAdd in the
+// decomp's src/race/race_anim.c.
+//
+// The original only has 32 in all, so they soon vanish behind a bike. Here they stay.
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <deque>
+#include <map>
+#include <span>
+
+#include "rider_sight.hpp"
+
+struct SkidMark {
+    Vec3f place;
+    Quat rotation;
+    bool is_rear = false;  // the marks of rear wheels are wider
+    std::uint32_t step = 0;  // when the wheel was there: this step of SkidMarks
+    float part = 0;          // and how far through it, 0 to 1
+};
+
+class SkidMarks {
+public:
+    static constexpr std::size_t MOST = 50'000;  // 36 km; then the oldest go
+
+    void step(std::span<const ShownRider> riders);
+    const std::deque<SkidMark>& all() const { return m_marks; }
+    // Pictures come between two steps: a mark doesn't show before the wheel gets there.
+    bool isThere(const SkidMark& mark, float part_of_step) const { return mark.step != m_step || mark.part <= part_of_step; }
+    void clear();
+
+private:
+    struct Trail {
+        bool goes_on = false;
+        Vec3f last;  // its last mark
+    };
+    using Trails = std::array<Trail, 2>;  // rear, front
+    void step(Trail& trail, const WheelTrack& before, const WheelTrack& wheel, bool is_rear);
+
+    std::uint32_t m_step = 0;
+    std::deque<SkidMark> m_marks;
+    std::map<std::uint32_t, Trails> m_trails;  // by RiderId::index
+};

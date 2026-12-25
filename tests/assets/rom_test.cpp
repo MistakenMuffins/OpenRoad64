@@ -84,6 +84,18 @@ bool isUsable(const Assets&, const Track& track) {
     return !track.title.empty() && is_place(track.start) && is_place(track.finish);
 }
 
+bool isUsable(const Assets&, const Animation& animation) {
+    // None, or two and more, with rising times from 0.
+    const auto in_order = [](const auto& keys) {
+        return keys.empty() || (keys.size() >= 2 && keys.front().time == 0 &&
+                                std::ranges::adjacent_find(keys, [](const auto& a, const auto& b) { return a.time >= b.time; }) == keys.end());
+    };
+    return !animation.tracks.empty() && std::ranges::all_of(animation.tracks, [&](const BoneTrack& track) {
+        return in_order(track.rotations) && in_order(track.positions) &&
+               std::ranges::all_of(track.positions, [](const PositionKey& key) { return isNumber(key.position) && std::isfinite(key.original_span); });
+    });
+}
+
 // All numbers in `list` are below `size`.
 template <typename List>
 bool areBelow(const List& list, std::size_t size) {
@@ -137,6 +149,7 @@ bool areUsable(const Assets& assets) {
         return std::all_of(list.begin(), list.end(), [&](const auto& entry) { return isUsable(assets, entry.value); });
     };
     return check(assets.models) && check(assets.textures) && check(assets.sprites) && check(assets.fonts) && check(assets.tracks) &&
+           check(assets.animations) &&
            isUsable(assets, assets.world);
 }
 
@@ -200,7 +213,19 @@ void testContents(const Assets& assets) {
         });
     };
     expect(from(0, 999) == 926 && from(1000, 1299) == SKIN_COUNT * 4 && from(1300, 1304) == 5, "926 textures for the ground, 272 of skins, 5 of letters");
+    expect(assets.bike_tunings.size() == 29, "29 bikes to ride");
+    const BikeTuning* const first_bike = assets.bike_tunings.find(*TextId::parse("base:bike_dumoto_500"));
+    expect(first_bike != nullptr && first_bike->bike.max_rpm == 8250 && first_bike->bike.max_gear == 5 && first_bike->bike.max_slide_time == 1.1f &&
+               first_bike->body.mass == 175 && first_bike->body.friction_kind == FrictionKind::MACHINE && first_bike->body.sphere_count == 3,
+           "the DuMoto 500's numbers are at their places");
     expect(assets.sprites.size() == 212, "212 sprites (216 numbers, 4 of them empty)");
+    const auto bones = [&](AnimNumber number) {
+        const Animation* const animation = assets.animations.find(baseId(number));
+        return animation == nullptr ? 0 : static_cast<int>(animation->tracks.size());
+    };
+    expect(assets.animations.size() == 85 + 24 && bones(ANIM_RIDER_SPORT_LEAN) == RIDER_BONE_COUNT && bones(ANIM_RIDER_SPORT_SLOW) == RIDER_BONE_COUNT &&
+               bones(ANIM_WEAPON_SPORT_WEAPON) == 1 && bones(ANIM_WEAPON_SPORT_CHAIN) == WEAPON_BONE_COUNT,
+           "85 animations of people and 24 of weapons");
     expect(areUsable(assets), "no index is out of range, no number endless");
 
     int missing = 0;
@@ -218,13 +243,15 @@ void testContents(const Assets& assets) {
             const Track* const track = assets.tracks.find(id);
             missing += track == nullptr;
             other_name += track != nullptr && track->title != asset.original_name;
+        } else if (asset.kind == AssetKind::ANIM) {
+            missing += assets.animations.find(id) == nullptr;
         } else {
             const Texture* const texture = (asset.kind == AssetKind::TEXTURE ? assets.textures : assets.sprites).find(id);
             missing += texture == nullptr;
             other_name += texture != nullptr && texture->original_name != asset.original_name;
         }
     }
-    expect(missing == 0 && assetNames().size() == assets.models.size() + assets.textures.size() + assets.sprites.size() + assets.fonts.size() + assets.tracks.size(),
+    expect(missing == 0 && assetNames().size() == assets.models.size() + assets.textures.size() + assets.sprites.size() + assets.fonts.size() + assets.tracks.size() + assets.animations.size(),
            "every asset has its line in the list of names, and every line its asset");
     expect(other_name == 0, "the original's names are those in the list");
 
@@ -319,12 +346,14 @@ std::vector<std::size_t> findHeaders(const Bytes& rom) {
     const auto search = [&](std::size_t start, std::size_t end) {
         for (std::size_t i = start; i < end; i += 4) {
             const int type = rom[i + 3];
-            if (rom[i] == 0 && rom[i + 1] == 0 && rom[i + 2] == 0 && ((type >= 0x10 && type <= 0x17) || (type >= 0x40 && type <= 0x47))) {
+            if (rom[i] == 0 && rom[i + 1] == 0 && rom[i + 2] == 0 && ((type >= 0x10 && type <= 0x1A) || (type >= 0x40 && type <= 0x47))) {
                 headers.push_back(i);
             }
         }
     };
     search(0xB7900, 0x162A00);     // bikes
+    search(0x162A00, 0x18B280);    // animations of people
+    search(0x12F77C0, 0x12FA240);  // and of weapons
     search(0x18B280, 0x190000);    // decals, the start of the track file
     search(0xF6C440, 0x1265C40);   // skins, letters, models
     search(0x12FA240, 0x1303200);  // weapons

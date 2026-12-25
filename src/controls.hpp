@@ -36,24 +36,28 @@ struct PadInput {
     bool operator==(const PadInput&) const = default;
 };
 
-// Which key and which gamepad input stand for each N64 input. Starts as the defaults.
+// Two players can share a keyboard, each with keys of his own. Alone, a player can use both.
+constexpr int KEY_SET_COUNT = 2;
+using KeySet = std::array<SDL_Scancode, N64_INPUT_COUNT>;
+
+// Which keys and which gamepad input stand for each N64 input. Starts as the defaults.
 struct Controls {
-    std::array<SDL_Scancode, N64_INPUT_COUNT> keys;
-    std::array<PadInput, N64_INPUT_COUNT> pad;
+    std::array<KeySet, KEY_SET_COUNT> keys;  // on the left and on the right of the keyboard
+    std::array<PadInput, N64_INPUT_COUNT> pad;  // of every gamepad
 
     Controls();
     bool operator==(const Controls&) const = default;
 };
 
 // If something else already uses it, the two trade places, so nothing is left without one.
-void bindKey(Controls& controls, int input, SDL_Scancode key);
+void bindKey(Controls& controls, int key_set, int input, SDL_Scancode key);
 void bindPad(Controls& controls, int input, PadInput pad);
 
-// For the settings file: "key_a=X", "pad_a=a". readControl() ignores what it doesn't know.
+// For the settings file: "key1_a=X", "key2_a=Right Ctrl", "pad_a=a". readControl() ignores what it doesn't know.
 std::string writeControls(const Controls& controls);
 void readControl(Controls& controls, const std::string& name, const std::string& value);
 
 // For the screen, in the chosen language.
-std::string inputLabel(int input);
+std::string inputLabel(int input);  // with what it does in a race
 std::string keyLabel(SDL_Scancode key);
 std::string padLabel(PadInput pad);

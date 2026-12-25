@@ -12,12 +12,14 @@ constexpr AssetName ASSET_NAMES[] = {
 #define SPRITE(number, name, original_name) {AssetKind::SPRITE, number, #name, original_name},
 #define FONT(number, name, original_name) {AssetKind::FONT, number, #name, original_name},
 #define TRACK(number, name, original_name) {AssetKind::TRACK, number, #name, original_name},
+#define ANIM(number, name, original_name) {AssetKind::ANIM, number, #name, original_name},
 #include "asset_names.inc"
 #undef MODEL
 #undef TEXTURE
 #undef SPRITE
 #undef FONT
 #undef TRACK
+#undef ANIM
 };
 
 // "base:model_blimp" from "MODEL_BLIMP".
@@ -36,6 +38,7 @@ std::string_view firstWord(AssetKind kind) {
         case AssetKind::SPRITE: return "SPRITE";
         case AssetKind::FONT: return "FONT";
         case AssetKind::TRACK: return "TRACK";
+        case AssetKind::ANIM: return "ANIM";
     }
     return "";
 }

@@ -1,4 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
+# The version is shown in the launcher and written in logs and crash reports.
 project(OpenRoad64 VERSION 0.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
@@ -19,20 +20,28 @@ add_library(launcher STATIC
     src/languages.cpp
     src/launcher.cpp
     src/menu_input.cpp
-    src/menu_style.cpp
+    src/menu_list.cpp
+    src/menu_painter.cpp
     src/picture_scene.cpp
+    src/race_choices.cpp
+    src/race_page.cpp
     src/road_scene.cpp
     src/rom.cpp
     src/settings.cpp
     src/settings_menu.cpp
     src/vector_font.cpp)
 target_include_directories(launcher PUBLIC src)
-target_link_libraries(launcher PUBLIC assets core debug_tools render SDL3::SDL3)
+target_compile_definitions(launcher PUBLIC OR64_VERSION="${PROJECT_VERSION}")
+target_link_libraries(launcher PUBLIC assets core debug_tools game render SDL3::SDL3)
 
 add_executable(OpenRoad64 src/main.cpp)
 target_link_libraries(OpenRoad64 PRIVATE launcher)
-target_compile_definitions(OpenRoad64 PRIVATE OR64_VERSION="${PROJECT_VERSION}")
 set_target_properties(OpenRoad64 PROPERTIES WIN32_EXECUTABLE ON)
+add_subdirectory(src/game)
+add_subdirectory(src/animation)
+add_subdirectory(src/race_view)
+add_subdirectory(src/race_screen)
+target_link_libraries(OpenRoad64 PRIVATE race_screen)
 if(OR64_DEV_TOOLS)
     add_subdirectory(src/viewer)
     target_link_libraries(OpenRoad64 PRIVATE viewer)
@@ -50,6 +59,11 @@ add_executable(launcher_test tests/launcher_test.cpp)
 target_link_libraries(launcher_test PRIVATE launcher)
 target_compile_definitions(launcher_test PRIVATE LANG_FOLDER="${CMAKE_CURRENT_SOURCE_DIR}/lang")
 
+# Rides whole races. Only on a desktop that nobody looks at: it opens windows.
+add_executable(ride_test tests/race_screen/ride_test.cpp)
+target_link_libraries(ride_test PRIVATE race_screen)
+target_compile_definitions(ride_test PRIVATE PORT_FOLDER="${CMAKE_CURRENT_SOURCE_DIR}")
+
 if(OR64_DEV_TOOLS)
     # Runs the whole viewer. Only on a desktop that nobody looks at: it opens windows.
     add_executable(viewer_test tests/viewer/viewer_test.cpp)
@@ -61,7 +75,7 @@ if(OR64_DEV_TOOLS)
 endif()
 
 if(MSVC)
-    foreach(target launcher OpenRoad64 launcher_test)
+    foreach(target launcher OpenRoad64 launcher_test ride_test)
         target_compile_options(${target} PRIVATE /W4 /utf-8)
     endforeach()
 endif()

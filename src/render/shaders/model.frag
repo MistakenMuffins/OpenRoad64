@@ -18,12 +18,13 @@ layout(location = 2) flat in vec4 in_glow;
 layout(location = 3) flat in uint in_texture;
 layout(location = 4) in vec3 in_normal;
 layout(location = 5) flat in vec2 in_fog;
+layout(location = 6) flat in uint in_time_ms;
 
 layout(location = 0) out vec4 out_color;
 
 void main() {
     GpuView view = draw.view.view;
-    const vec4 texel = readTexture(view.textures, in_texture, in_uv, view.time_ms, view.texture_filter, view.smooth_distance != 0u);
+    const vec4 texel = readTexture(view.textures, in_texture, in_uv, in_time_ms, view.texture_filter, view.smooth_distance != 0u);
 
     // The original's formula. It has no lamps: the light is the colour of the ground, or for the
     // ground itself that of its corners. Lighting with in_normal would go here.

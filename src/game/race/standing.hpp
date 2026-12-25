@@ -1,0 +1,89 @@
+// How a race stands: where each rider is on the track, and the race itself. Plain data in World. From
+// RacerInfo, RacerStatus, PathPos and RaceState in the decomp's src/race/race.h, ai/racer.h and
+// physics/bike.h; the functions are in racer_info.hpp, put_back.hpp and race.hpp.
+#pragma once
+
+#include <cstdint>
+#include <limits>
+#include <vector>
+
+#include "game/core/vec.hpp"
+#include "game/rider_id.hpp"
+
+constexpr float NO_GAP = std::numeric_limits<float>::max();
+
+// A rider's standing. More of it is in Rider itself: order, place, score, finish_step, finish_pose, is_out.
+struct RacerInfo {
+    // His place on the path: the node before him, and how far he is on the curve from there.
+    int node = 0;
+    float t = 0;
+    float node_length = 0;  // of that curve
+    float node_dist = 0;    // from the start of the path to the node
+    int lap = 0;            // 0 is the first
+
+    // Off the track is more than 8 m beside its shoulders. What he gains there counts as skipped.
+    bool off_track = false;
+    float off_track_ridden = -1;  // the bike's odometer when he left it; -1: he is on it
+    float off_track_gain = 0;     // how far he got along the track meanwhile
+    float skipped = 0;
+    bool is_cheater = false;      // skipped 5 % of the race: his place doesn't count for the others
+
+    // The ones before and behind him, and the gaps to them along the path.
+    RiderId nearest;
+    RiderId ahead;
+    RiderId behind;
+    float nearest_gap = NO_GAP;
+    float ahead_gap = NO_GAP;
+    float behind_gap = NO_GAP;  // below 0
+
+    bool racing = false;   // still in the race; never the police
+    bool is_cop = false;
+    bool busted = false;   // out: caught by the police
+    bool wrecked = false;  // out: his bike is beyond repair
+    bool finished = false;
+    bool cop_finished = false;
+    int race_time = 0;     // 1/100 s until he finished or was out
+};
+
+// Where he is beside the path. While he is off it nobody knows, and he is looked for now and then.
+struct PathPos {
+    float off_since = -1;   // race time when he lost the path; below 0: he is on it
+    float off_ridden = 0;   // the bike's odometer then
+    int seg = 0;
+    float t = 0;            // on that segment
+    float offset = 0;       // how far he is to the right of the riders' line
+    Vec2f normal;           // of that line, to the left
+    int node = 0;           // as RacerInfo::node, but he may have been found further on
+    float road_offset = 0;  // to the right of the middle of the road
+    float way_angle = 0;    // off the track: which way it goes on, from where he looks; for the arrow
+};
+
+enum class RacePhase : std::uint8_t {
+    COUNTDOWN,
+    RACING,
+    OVER,  // the results are shown while the bikes roll out
+};
+
+struct TrackPos {
+    RiderId rider;
+    float dist = 0;  // how far he got, laps included
+};
+
+// How long the phase runs already is in World: phase_seconds and phase_steps.
+struct RaceState {
+    RacePhase phase = RacePhase::COUNTDOWN;
+    bool is_set_up = false;         // the riders stand on the grid
+    bool ends_phase = false;        // the next step begins the next phase
+    float clock = 0;                // seconds, runs from the countdown on
+    float time = 0;                 // seconds since the start
+    bool is_over = false;           // nobody can win any more; the phase ends a little later
+    float over_time = 0;            // seconds since then
+    float last_finish_time = -1;    // on the clock; -1: nobody has finished yet
+
+    std::vector<TrackPos> order;    // all riders of the race, the first in front
+    int front = 0;                  // the first who is still in the race (a number in order)
+    int leader = 0;                 // the first player who is; for races without a finish see RR_raceTick
+    float mean_player = 0;          // the average number in order of the players who are
+    int best_score = 0;             // at the beginning of this step
+    bool can_put_back = false;      // one rider a step: whoever moves the riders sets it before each step
+};

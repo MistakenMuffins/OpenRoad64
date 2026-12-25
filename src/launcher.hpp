@@ -5,7 +5,9 @@
 
 #include "debug/log.hpp"
 #include "menu_input.hpp"
+#include "menu_painter.hpp"
 #include "picture_scene.hpp"
+#include "race_page.hpp"
 #include "rom.hpp"
 #include "settings.hpp"
 #include "settings_menu.hpp"
@@ -33,12 +35,15 @@ public:
     void handleEvent(const SDL_Event& event);
     void draw(float seconds);
 
-    // START_GAME from the beginning if the player turned the launcher off.
     LauncherResult result() const { return m_result; }
     const Settings& settings() const { return m_settings; }
+    // With START_GAME: what to ride. A race may change the settings; call settingsChanged() after it.
+    const RaceChoices& raceChoices() const { return m_race_page.choices(); }
+    Settings& settings() { return m_settings; }
+    void settingsChanged() { m_settings_menu.applyAll(); }
 
     // Shows a line of text under the menu, e.g. after coming back from the game.
-    void showMessage(const std::string& message) { m_message = message; }
+    void showMessage(const std::string& message);
 #if OR64_DEV_TOOLS
     // OPEN_VIEWER from now on, or a message if there is no ROM.
     void openViewer();
@@ -51,11 +56,13 @@ public:
     RomStatus romStatus() const { return m_rom_status; }
     const std::string& message() const { return m_message; }
     SettingsMenu& settingsMenu() { return m_settings_menu; }
+    RacePage& racePage() { return m_race_page; }
     static SDL_FRect rowRect(int row);  // in layout units
 
 private:
     void select(int row);
     void activate(int row);
+    void openRacePage();
     void useRom(const std::string& path);
     void openRomDialog();
     int rowAt(float mouse_x, float mouse_y) const;
@@ -71,12 +78,14 @@ private:
 
     SDL_Window* m_window;
     SDL_Renderer* m_renderer;
+    WindowPlace m_place;
     SDL_Texture* m_canvas = nullptr;
     ScenePictures m_scene;
     SDL_Texture* m_title = nullptr;  // instead of our lettering, or null
     std::string m_settings_path;
     Settings m_settings;
     SettingsMenu m_settings_menu;
+    RacePage m_race_page;
     MenuInput m_input;
     RomStatus m_rom_status = RomStatus::MISSING;
     LauncherResult m_result = LauncherResult::OPEN;

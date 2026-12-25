@@ -146,6 +146,43 @@ void testTextures() {
     expect(all_refused, "a texture that ends too early is refused, wherever it ends");
 }
 
+// One bone with two rotations and three positions, then the end.
+void testAnimations() {
+    constexpr std::size_t FIRST_KEY = 0x10 + 0x20;
+    Writer writer;
+    writer.u32(0x1A).zeros(12);
+    writer.u32(0x19).zeros(10).u8(2).u8(3).zeros(16);
+    writer.u8(0).u8(0).u8(0).u8(127).u16(0).u16(0xCDCD);
+    writer.u8(127).u8(0).u8(0).u8(0).u16(10).u16(0xCDCD);
+    writer.u16(127).u16(0).u16(7).u16(0);
+    writer.u16(254).u16(0).u16(9).u16(20);
+    writer.u16(-127).u16(0).u16(9).u16(30);
+    const Bytes good = writer.bytes;
+    const Animation animation = convertAnimation(good, 4);
+    expect(animation.tracks.size() == 1 && animation.length == 30, "an animation with one bone");
+    const BoneTrack& track = animation.tracks[0];
+    expect(track.rotations.size() == 2 && track.rotations[1].time == 10 && std::abs(track.rotations[1].rotation.x - 1) < 1e-5f, "its rotations");
+    expect(track.positions.size() == 3 && track.positions[2].position.x == -127 && track.positions[2].time == 30, "and positions");
+    // 10 - 0 from the rotations, then what follows them is taken for more: a position's z, 7 - 10.
+    expect(track.positions[0].original_span == 10 && track.positions[1].original_span == -3, "the original's spans of time");
+    expect(isRefused([&] { convertAnimation(good, 0); }), "one without bones is refused");
+
+    const auto refuses = [&](std::size_t offset, int value) {
+        Bytes bad = good;
+        change16(bad, offset, value);
+        return isRefused([&] { convertAnimation(bad, 4); });
+    };
+    expect(refuses(2, 0x19) && refuses(0x12, 0x1A), "wrong types are refused");
+    expect(refuses(0x1E, 0x0103) && refuses(0x1E, 0xFF03) && refuses(0x1E, 0x7F7F), "one key alone, fewer than none and too many are refused");
+    expect(refuses(FIRST_KEY + 8 + 4, 0) && refuses(FIRST_KEY + 4, 1) && refuses(FIRST_KEY + 16 + 14, 40), "keys out of order are refused");
+    expect(refuses(FIRST_KEY + 2, 0), "a rotation of nothing is refused");
+    bool all_refused = true;
+    for (std::size_t size = 0; size < good.size(); size++) {
+        all_refused &= isRefused([&] { convertAnimation(RomBytes(good).first(size), 4); });
+    }
+    expect(all_refused, "an animation that ends too early is refused, wherever it ends");
+}
+
 // One tiled sprite of 65 x 33 pixels in 8 bits, so four tiles; rows are padded to 72.
 void testSprites() {
     Writer bank;
@@ -439,6 +476,7 @@ int main() {
     testNames();
     testMods();
     testTextures();
+    testAnimations();
     testSprites();
     testModels();
     testAreas();

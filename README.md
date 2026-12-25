@@ -2,13 +2,21 @@
 
 ![Progress](docs/progress.svg)
 
-The launcher is done as a first version, and what reads and draws the game's models, textures and
-world; the game itself is not in here yet. It is
-meant to come from the matching decomp.
+## Mission
+
+My mission is to rebuild Road Rash 64 for PC and give Road Rash fans a clean, usable project to work from.
+
+I do not want money, and I won't be posting donation links or any socials. I am doing this simply for the love of the game
+itself, and out of my own desire to delve deep into its code and understand how it works.
+
+## About
+
+The launcher is done as a first version, and a race can be ridden: alone, or with up to four players on
+one PC. Computer riders, fighting, traffic, sound and the game's own menus are not in here yet. The
+game comes from the matching decomp.
 
 The launcher is the first screen, drawn with SDL. What comes after it draws with Vulkan in windows
-of its own, and the launcher comes back when they are closed. So far that is only the viewer; the
-game will start from `runGame` in `src/main.cpp`.
+of its own, and the launcher comes back when they are closed: a race, or the viewer.
 
 No code or art from the recomp or the original game. The background is our own
 art, and the lettering is drawn by our own code. Players bring their own ROM; it is checked, never copied.
@@ -21,7 +29,8 @@ art, and the lettering is drawn by our own code. Players bring their own ROM; it
 | `src/languages.cpp` | Reads the language files, changes the language |
 | `src/crash_message.cpp` | What the player sees after a crash, in their language |
 | `src/menu_input.cpp` | Turns keys, gamepad and right click into menu actions |
-| `src/menu_style.cpp` | Colours and text the two menus share |
+| `src/race_page.cpp` | The page before a race: track, players, bikes, riders, controls |
+| `src/menu_painter.cpp`, `src/menu_list.cpp` | Text, boxes and rows for every menu, in the launcher and over a race |
 | `src/picture_scene.cpp` | The moving scene behind it, made from the pictures in `art/` |
 | `src/road_scene.cpp` | A road drawn by code, used when there is no background picture |
 | `src/vector_font.cpp` | Our lettering |
@@ -30,19 +39,23 @@ art, and the lettering is drawn by our own code. Players bring their own ROM; it
 | `src/drawing.cpp` | Loads the ROM and starts Vulkan with the player's settings; chooses which part of the world is drawn |
 | `src/settings.cpp` | `settings.txt`, kept beside the program |
 | `src/core/`, `src/debug/` | Parts for the whole game: lists, JSON, texts; log, crash handler, watchdog |
-| `src/assets/` | Models, textures, tracks and the world from the ROM. `asset_names.inc` names them all |
+| `src/assets/` | Models, textures, animations, tracks and the world from the ROM. `asset_names.inc` names them all |
+| `src/animation/` | Which pose riders, weapons and wheels have |
+| `src/race_screen/` | A race in its windows: the players' controls, the steps, what is written over the picture, the pause menu |
 | `src/render/` | Draws them with Vulkan, in as many windows and views as wanted |
 | `src/viewer/` | The viewer, only in builds with developer tools |
 | `lang/` | Every word the player sees, one file per language |
 | `art/` | The launcher's own pictures (see `art/README.txt`) |
 | `icon/` | The program's icon. After changing `icon.png`, run `python icon/make_icon.py` |
 | `tests/launcher_test.cpp` | Sends it input without a window, saves pictures |
+| `tests/race_screen/ride_test.cpp` | Rides races with made-up input, alone and with up to four players |
 | `tests/viewer/viewer_test.cpp` | Uses the whole viewer like a player; opens real windows |
 
 ## The viewer
 
 Builds with developer tools have a row Viewer in the launcher; `OpenRoad64 --viewer` goes straight
-there. MODELS shows every model, texture and sprite, and changes or confirms its name. WORLD flies
+there. MODELS shows every model, texture, sprite and animation, and changes or confirms its name.
+People can play their animations there, and sit on any bike. WORLD flies
 through the island and the arenas. The keys are at the bottom of the window, for whatever was used
 last: mouse, keyboard or gamepad.
 

@@ -1,5 +1,33 @@
 # The game's own code. It knows nothing about windows, sound or networks.
-add_library(game STATIC stand_in_ride.cpp world.cpp)
+add_library(game STATIC
+    core/angles.cpp
+    core/quat.cpp
+    core/vec.cpp
+    original_bugs.cpp
+    physics/bike.cpp
+    physics/bike_step.cpp
+    physics/bike_controls.cpp
+    physics/bike_contacts.cpp
+    physics/body.cpp
+    physics/collide.cpp
+    physics/collisions.cpp
+    physics/draft.cpp
+    physics/forces.cpp
+    physics/ground.cpp
+    physics/handling.cpp
+    physics/rider_step.cpp
+    physics/wheel_forces.cpp
+    race/bezier2.cpp
+    race/put_back.cpp
+    race/race.cpp
+    race/race_content.cpp
+    race/race_step.cpp
+    race/racer_info.cpp
+    race/roads.cpp
+    race/track_path.cpp
+    race/track_turns.cpp
+    stand_in_ride.cpp
+    world.cpp)
 target_link_libraries(game PUBLIC core)
 if(MSVC)
     target_compile_options(game PRIVATE /W4 /utf-8)

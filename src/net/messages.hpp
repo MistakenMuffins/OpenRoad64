@@ -76,8 +76,13 @@ RiderId readRiderId(ByteReader& reader);
 // from another PC and from a script, before it is shown, logged or sent on.
 std::string cleanName(std::string_view name);
 
+// Steer, pitch, drive, throttle, buttons with the attack as the highest bit; for an attack also how far back
+// and the target. Whatever comes in is a possible input, except that the target may be nobody.
+void writeInput(ByteWriter& writer, const SeenInput& seen);
+SeenInput readInput(ByteReader& reader);
+
 // The body of an input packet: newest step u32, steps u8, players u8, then for each step, newest
-// first, and each player: steer, drive, attacks u8, and for an attack how far back and the target.
+// first, and each player: what writeInput writes.
 // `steps[i]` belongs to `newest_step - i`. The oldest are left out if the packet gets full.
 ByteWriter writeInputs(std::uint32_t newest_step, std::span<const std::vector<SeenInput>* const> steps);
 

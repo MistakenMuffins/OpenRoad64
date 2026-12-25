@@ -9,8 +9,10 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "core/json.hpp"
@@ -145,10 +147,159 @@ void testOwnArt(SDL_Window* window, SDL_Renderer* renderer, const std::string& s
     SDL_RemovePath(art.c_str());
 }
 
+void turnWheel(Launcher& launcher, float up) {
+    SDL_Event event = {};
+    event.type = SDL_EVENT_MOUSE_WHEEL;
+    event.wheel.y = up;
+    launcher.handleEvent(event);
+}
+
+// The tab with a switch for each of the original's bugs.
+void testBugs(Launcher& launcher, SDL_Window* window, const std::function<void(const std::string&)>& savePage) {
+    SettingsMenu& menu = launcher.settingsMenu();
+    const OriginalBugs& bugs = launcher.settings().bugs;
+    const auto click = [&](const std::string& label) {
+        menu.scrollTo(menu.findRow(label));
+        mouseTo(launcher, window, menu.valueRect(menu.findRow(label)), 0.3f, SDL_BUTTON_LEFT);
+    };
+    const auto count = [&] { return std::ranges::count_if(ORIGINAL_BUGS, [&](const auto& info) { return bugs.has(info.bug); }); };
+    mouseTo(launcher, window, menu.tabRect(TAB_BUGS), 0.5f, SDL_BUTTON_LEFT);
+    check(menu.tab() == TAB_BUGS && bugs == OriginalBugs::defaults(), "the bugs start as they are by default");
+    check(!bugs.has(OriginalBug::POLICE_LIGHTS_FROZEN), "police lights blink unless somebody freezes them");
+    savePage("tab_bugs");
+
+    bool each_alone = true;
+    for (const OriginalBugInfo& info : ORIGINAL_BUGS) {
+        const OriginalBugs before = bugs;
+        click(langText("bugs." + settingName(info.bug)));
+        each_alone = each_alone && (bugs.bits() ^ before.bits()) == std::uint64_t(1) << static_cast<int>(info.bug);
+        click(langText("bugs." + settingName(info.bug)));
+        each_alone = each_alone && bugs == before;
+    }
+    check(each_alone, "each bug has a switch that changes it alone");
+    savePage("tab_bugs_end");
+
+    click("All fixed");
+    check(count() == 0, "All fixed turns every bug off");
+    click("All like the original");
+    check(count() == static_cast<long>(std::size(ORIGINAL_BUGS)), "All like the original turns every bug on");
+
+    for (int i = 0; i < 30; i++) {
+        turnWheel(launcher, -1);
+    }
+    const SDL_FRect last = menu.rowRect(menu.findRow(langText("bugs.rider_shadow_not_turned")));
+    check(last.y > 100 && last.y + last.h < 960, "the wheel scrolls to the end");
+    mouseTo(launcher, window, menu.scrollBarRect(), 0.5f, SDL_BUTTON_LEFT);
+    SDL_Event drag = {};
+    drag.type = SDL_EVENT_MOUSE_MOTION;
+    drag.motion.state = SDL_BUTTON_LMASK;
+    launcher.handleEvent(drag);
+    check(menu.rowRect(0).y > 100, "the scroll bar can be dragged back to the start");
+    pressKey(launcher, SDLK_UP);
+    for (int i = 0; i < 60 && menu.selectedRow() != menu.findRow("Frozen police lights"); i++) {
+        pressKey(launcher, SDLK_DOWN);
+    }
+    const SDL_FRect selected = menu.rowRect(menu.selectedRow());
+    check(selected.y > 100 && selected.y + selected.h < 960, "the selected bug is always in sight");
+    pressKey(launcher, SDLK_LEFT);
+    check(!bugs.has(OriginalBug::POLICE_LIGHTS_FROZEN), "keys change a bug");
+}
+
+// Its rows by mouse, keys and gamepad.
+void testRacePage(Launcher& launcher, SDL_Window* window, SDL_Renderer* renderer, const std::string& folder) {
+    RacePage& page = launcher.racePage();
+    const RaceChoices& choices = launcher.raceChoices();
+    const auto rowOf = [&](const char* key) { return findRow(page.rows(), langText(key)); };
+    const auto click = [&](const char* key, float across) { mouseTo(launcher, window, page.valueRect(rowOf(key)), across, SDL_BUTTON_LEFT); };
+    const auto savePage = [&](const std::string& name) {
+        for (const SDL_Point size : {SDL_Point{1280, 720}, SDL_Point{1024, 768}, SDL_Point{1920, 1080}, SDL_Point{3840, 2160}}) {
+            savePicture(launcher, window, renderer, size.x, size.y, folder + "/" + name + "_" + std::to_string(size.x) + ".png");
+        }
+        SDL_SetWindowSize(window, 1280, 720);
+        SDL_SyncWindow(window);
+    };
+    check(choices.track.text() == "base:track_milk_run" && choices.player_count == 1, "it begins with the first track, alone");
+    check(page.rows()[rowOf("race.mode")].kind == RowKind::UNUSABLE, "a road has no laps");
+    savePage("race_page");
+
+    std::set<std::string> tracks;
+    std::set<std::string> untranslated;
+    int circuits = 0;
+    do {
+        tracks.insert(choices.track.text());
+        const MenuRow row = page.rows()[rowOf("race.track")];
+        if (row.value.starts_with("track.")) {
+            untranslated.insert(row.value);
+        }
+        if (page.rows()[rowOf("race.mode")].kind == RowKind::CHOICE) {
+            circuits++;
+            check(choices.mode != GameMode::THRASH, "a circuit has laps");
+        } else if (choices.mode != GameMode::THRASH) {
+            check(false, "a road goes to the finish");
+        }
+        click("race.track", 0.5f);
+    } while (choices.track.text() != "base:track_milk_run" && tracks.size() < 100);
+    check(tracks.size() == 58 && circuits == 5 && untranslated.empty(), "all 58 tracks, 5 of them circuits, all with a name");
+    click("race.track", 0.01f);
+    check(choices.track.text() == "base:track_terminal_ride", "the left arrow goes back, round to the last");
+
+    mouseTo(launcher, window, page.rowRect(rowOf("race.bike")), 0.2f, 0);
+    std::set<std::string> bikes;
+    for (int i = 0; i < 40; i++) {
+        bikes.insert(choices.players[0].bike.text());
+        pressKey(launcher, SDLK_RIGHT);
+    }
+    check(bikes.size() == 24, "24 bikes, none of the police's");
+
+    check(choices.physics == PhysicsChoice{25}, "25 steps a second at first");
+    bool are_in_order = true;
+    for (const PhysicsChoice next : {PhysicsChoice{30}, {60}, {60, true}, {17}, {20}, {25}}) {
+        click("race.physics", 0.5f);
+        are_in_order &= choices.physics == next;
+        if (next.has_n64_jumps) {
+            savePage("race_page_n64_jumps");
+        }
+    }
+    check(are_in_order, "30, 60, 60 with N64 jumps, 17, 20 and 25 again to choose from");
+    savePage("race_page_physics");
+    check(choices.handling == Handling::ORIGINAL, "it handles like the N64 at first");
+    click("race.handling", 0.5f);
+    check(choices.handling == Handling::QUICK, "or quickly");
+    savePage("race_page_handling");
+    click("race.handling", 0.5f);
+    mouseTo(launcher, window, page.rowRect(rowOf("race.bike")), 0.2f, 0);
+
+    pressGamepad(launcher, SDL_GAMEPAD_BUTTON_DPAD_UP);
+    check(page.selectedRow() == rowOf("race.players"), "the gamepad moves too");
+    pressGamepad(launcher, SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+    pressGamepad(launcher, SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+    check(choices.player_count == 3 && page.selectedRow() == rowOf("race.players"), "three players, and the row stays selected");
+    click("race.screen", 0.3f);
+    check(choices.has_own_windows, "a window for each");
+    click("race.player_shown", 0.3f);
+    click("race.device", 0.01f);
+    click("race.rider", 0.3f);
+    check(choices.players[1].device == DEVICE_COUNT - 1 && choices.players[1].rider == 2 && choices.players[0].rider == 0, "each player has choices of his own");
+    savePage("race_page_players");
+    click("race.device", 0.3f);
+    mouseTo(launcher, window, page.closeRect(), 0.5f, SDL_BUTTON_LEFT);
+    check(!page.isOpen(), "the cross closes the page");
+    mouseToRow(launcher, window, 0, SDL_BUTTON_LEFT);
+    mouseTo(launcher, window, page.rowRect(2), 0.5f, SDL_BUTTON_RIGHT);
+    check(!page.isOpen(), "and right click");
+    mouseToRow(launcher, window, 0, SDL_BUTTON_LEFT);
+    check(choices.player_count == 3, "the choices are still there");
+    mouseTo(launcher, window, page.rowRect(rowOf("race.start")), 0.2f, SDL_BUTTON_LEFT);
+    check(launcher.result() == LauncherResult::START_GAME, "Ride starts the race");
+    launcher.reopen();
+    pressKey(launcher, SDLK_ESCAPE);
+    check(!page.isOpen() && launcher.result() == LauncherResult::OPEN, "Escape goes back to the first screen");
+}
+
 void testSettings(SDL_Window* window, SDL_Renderer* renderer, const std::string& settings,
                   const std::string& folder, const std::string& art) {
     constexpr int MAIN_SETTINGS = 2;
-    enum { KEYBOARD, GAMEPAD };
+    enum { KEYS_LEFT, KEYS_RIGHT, GAMEPAD };
     Settings expected;
     {
         Launcher launcher(window, renderer, settings, art);
@@ -176,8 +327,16 @@ void testSettings(SDL_Window* window, SDL_Renderer* renderer, const std::string&
         check(menu.tab() == TAB_GRAPHICS, "E is the next tab");
         pressGamepad(launcher, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
         pressGamepad(launcher, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
-        check(menu.tab() == TAB_MODS, "the left shoulder button goes back a tab, round the end");
+        check(menu.tab() == TAB_ABOUT, "the left shoulder button goes back a tab, round the end");
+        savePage("tab_about");
+        pressKey(launcher, SDLK_DOWN);
+        pressKey(launcher, SDLK_RETURN);
+        mouseTo(launcher, window, menu.rowRect(0), 0.5f, SDL_BUTTON_LEFT);
+        check(menu.tab() == TAB_ABOUT && menu.selectedRow() == -1, "About has nothing to select");
+        pressGamepad(launcher, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
+        check(menu.tab() == TAB_MODS && menu.selectedRow() == 0, "Mods is before it");
         savePage("tab_mods");
+        pressGamepad(launcher, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
         pressKey(launcher, SDLK_UP);
         pressKey(launcher, SDLK_RIGHT);
         check(menu.tab() == TAB_GAMEPLAY && menu.selectedRow() == -1, "left and right on the tab bar change the tab");
@@ -233,6 +392,8 @@ void testSettings(SDL_Window* window, SDL_Renderer* renderer, const std::string&
         clickValue("Window size", 0.5f);
         check(width == now.window_width && height == now.window_height, "smaller, then larger, is the same size again");
 
+        testBugs(launcher, window, savePage);
+
         mouseTo(launcher, window, menu.tabRect(TAB_AUDIO), 0.5f, SDL_BUTTON_LEFT);
         const SDL_FRect value = menu.valueRect(0);
         const auto volumeAt = [&](int bars) { return (50.0f + bars * 40.0f - 20.0f) / value.w; };
@@ -254,7 +415,7 @@ void testSettings(SDL_Window* window, SDL_Renderer* renderer, const std::string&
         mouseTo(launcher, window, menu.tabRect(TAB_CONTROLS), 0.5f, SDL_BUTTON_LEFT);
         clickValue("Rumble", 0.5f);
         check(!now.rumble, "clicking Rumble turns it off");
-        mouseTo(launcher, window, menu.controlRect(N64_A, KEYBOARD), 0.5f, SDL_BUTTON_LEFT);
+        mouseTo(launcher, window, menu.controlRect(N64_A, KEYS_LEFT), 0.5f, SDL_BUTTON_LEFT);
         check(menu.listening() && menu.selectedRow() == N64_A, "clicking a key waits for a new one");
         savePage("tab_controls");
         pressKey(launcher, SDLK_ESCAPE);
@@ -264,11 +425,16 @@ void testSettings(SDL_Window* window, SDL_Renderer* renderer, const std::string&
         check(menu.listening(), "still holding Enter isn't the new key");
         pressKey(launcher, SDLK_C);
         const Controls& controls = now.controls;
-        check(!menu.listening() && controls.keys[N64_A] == SDL_SCANCODE_C && controls.keys[N64_B] == SDL_SCANCODE_X,
+        check(!menu.listening() && controls.keys[KEYS_LEFT][N64_A] == SDL_SCANCODE_C &&
+                  controls.keys[KEYS_LEFT][N64_C_DOWN] == SDL_SCANCODE_SPACE,
               "a key in use trades places");
         pressKey(launcher, SDLK_RETURN);
         pressKey(launcher, SDLK_LEFTBRACKET);
-        check(controls.keys[N64_A] == SDL_SCANCODE_LEFTBRACKET, "a free key is taken");
+        check(controls.keys[KEYS_LEFT][N64_A] == SDL_SCANCODE_LEFTBRACKET, "a free key is taken");
+        mouseTo(launcher, window, menu.controlRect(N64_Z, KEYS_RIGHT), 0.5f, SDL_BUTTON_LEFT);
+        pressKey(launcher, SDLK_W);
+        check(controls.keys[KEYS_RIGHT][N64_Z] == SDL_SCANCODE_W && controls.keys[KEYS_LEFT][N64_Z] == SDL_SCANCODE_UP,
+              "a key of the other player trades places too");
         pressKey(launcher, SDLK_RETURN);
         pressGamepad(launcher, SDL_GAMEPAD_BUTTON_EAST);
         check(!menu.listening() && menu.isOpen(), "a gamepad can leave the key wait");
@@ -303,7 +469,7 @@ void testSettings(SDL_Window* window, SDL_Renderer* renderer, const std::string&
     }
     {
         Launcher launcher(window, renderer, settings, art);
-        check(launcher.result() == LauncherResult::START_GAME, "with the launcher off, the game starts right away");
+        check(launcher.racePage().isOpen(), "with the launcher off, the race's page is there right away");
     }
     SDL_RemovePath(settings.c_str());
 }
@@ -377,7 +543,7 @@ std::string readText(const std::string& path) {
 
 // Names, numbers and signs, which are the same in every language.
 bool isLanguageFree(const std::string& text, const std::string& speakers) {
-    static const std::set<std::string> SAME = {"Open", "Road", "64", "N64", ""};
+    static const std::set<std::string> SAME = {"Open", "Road", "64", "N64", "Open Road 64", ""};
     if (text.ends_with("...") && speakers.starts_with(text.substr(0, text.size() - 3))) {
         return true;  // the system's own name for them, cut to fit
     }
@@ -391,13 +557,23 @@ void lookAtTexts(Launcher& launcher, std::set<std::string>& english, std::set<st
     constexpr float SCREEN_WIDTH = 1440.0f;  // on a 4:3 screen, the narrowest
     s_drawn.clear();
     launcher.draw(1.0f);
+    bool goes_on = false;  // the next text is another line of the same long one
+    const DrawnText* before = nullptr;
     for (const DrawnText& drawn : s_drawn) {
         const SDL_FRect& place = drawn.place;
-        if (!drawn.text.starts_with('[') && !isLanguageFree(drawn.text, launcher.settings().speakers)) {
+        const DrawnText* const last = std::exchange(before, &drawn);
+        if (last != nullptr && last->text == drawn.text && last->place.x == place.x && last->place.y == place.y) {
+            continue;  // first the outline, then the text itself
+        }
+        if (!goes_on && !drawn.text.starts_with('[') && !isLanguageFree(drawn.text, launcher.settings().speakers)) {
             english.insert(drawn.text);
         }
-        if (drawn.text.starts_with('[') && !drawn.text.ends_with(']')) {
+        if (drawn.text.starts_with('[') || goes_on) {
+            goes_on = !drawn.text.ends_with(']');
+        }
+        if (drawn.text.starts_with('[') && drawn.text.ends_with("...")) {
             too_long.insert("cut off: " + drawn.text);
+            goes_on = false;
         }
         if (place.x < 0.0f || place.x + place.w > SCREEN_WIDTH) {
             too_long.insert("off a 4:3 screen: " + drawn.text);
@@ -422,9 +598,10 @@ void lookAtSettings(Launcher& launcher, SDL_Window* window, std::set<std::string
         pressKey(launcher, SDLK_DOWN);
         while (menu.selectedRow() >= 0) {
             lookAtTexts(launcher, english, too_long);
-            const SettingsRow row = menu.row(menu.selectedRow());
+            const MenuRow row = menu.row(menu.selectedRow());
             if (row.kind == RowKind::CHOICE && row.label != langText("settings.gameplay.language")) {
-                for (int i = 0; i < 12; i++) {
+                const int choices = tab == TAB_BUGS ? 1 : 12;  // on and off, or up to so many
+                for (int i = 0; i < choices; i++) {
                     pressKey(launcher, SDLK_RIGHT);
                     lookAtTexts(launcher, english, too_long);
                 }
@@ -436,6 +613,9 @@ void lookAtSettings(Launcher& launcher, SDL_Window* window, std::set<std::string
                 pressKey(launcher, SDLK_RETURN);
                 lookAtTexts(launcher, english, too_long);
                 pressKey(launcher, SDLK_ESCAPE);
+                pressKey(launcher, SDLK_RIGHT);
+                lookAtTexts(launcher, english, too_long);
+                pressKey(launcher, SDLK_LEFT);
                 pressKey(launcher, SDLK_LEFT);
             } else if (row.label == langText("settings.controls.reset")) {
                 pressKey(launcher, SDLK_RETURN);
@@ -444,6 +624,89 @@ void lookAtSettings(Launcher& launcher, SDL_Window* window, std::set<std::string
             pressKey(launcher, SDLK_DOWN);
         }
     }
+}
+
+// The names of the tabs, which are longer in some languages, keep clear of each other.
+void checkTabNames(Launcher& launcher) {
+    std::vector<SDL_FRect> names;
+    s_drawn.clear();
+    launcher.draw(1.0f);
+    for (const char* const key : {"gameplay", "graphics", "controls", "bugs", "audio", "mods", "about"}) {
+        const auto found = std::ranges::find(s_drawn, langText(std::string("settings.tabs.") + key), &DrawnText::text);
+        names.push_back(found != s_drawn.end() ? found->place : SDL_FRect{});
+    }
+    names.push_back(launcher.settingsMenu().closeRect());
+    bool apart = names[0].w > 0.0f;
+    for (size_t i = 1; i < names.size(); i++) {
+        apart = apart && names[i].x - (names[i - 1].x + names[i - 1].w) >= 12.0f;
+    }
+    check(apart, "the names of the tabs are well apart");
+}
+
+// In the corner of the first screen, clear of everything else, and on About.
+void testVersion(SDL_Window* window, SDL_Renderer* renderer, const std::string& settings, const std::string& folder) {
+    const std::string version = langText("launcher.version", {{"version", OR64_VERSION}});
+    SDL_SetWindowSize(window, 1024, 768);
+    SDL_SyncWindow(window);
+    SDL_PumpEvents();
+    Launcher launcher(window, renderer, settings, folder + "/no_art");
+    const auto placeOfVersion = [&] {
+        s_drawn.clear();
+        launcher.draw(1.0f);
+        const auto found = std::ranges::find(s_drawn, version, &DrawnText::text);
+        return found != s_drawn.end() ? found->place : SDL_FRect{};
+    };
+    watchDrawnText(onDrawnText);
+    const SDL_FRect corner = placeOfVersion();
+    check(corner.x > 1000 && corner.x + corner.w < 1440 && corner.y > 1000 && corner.y + corner.h < 1080,
+          "the version is in the bottom right corner");
+    launcher.showMessage(langText("render.no_vulkan", {{"reason", "VK_ERROR_INCOMPATIBLE_DRIVER"}}));
+    placeOfVersion();
+    check(std::ranges::none_of(s_drawn, [&](const DrawnText& other) {
+              return other.text != version && SDL_HasRectIntersectionFloat(&corner, &other.place);
+          }), "a long message doesn't reach it");
+    mouseToRow(launcher, window, 2, SDL_BUTTON_LEFT);
+    mouseTo(launcher, window, launcher.settingsMenu().tabRect(TAB_ABOUT), 0.5f, SDL_BUTTON_LEFT);
+    check(placeOfVersion().w > 0, "About has the version too");
+    checkTabNames(launcher);
+    watchDrawnText(nullptr);
+}
+
+// No text lies on another one, whichever row is chosen and however long its help is.
+void testOverlaps(SDL_Window* window, SDL_Renderer* renderer, const std::string& settings, const std::string& folder) {
+    std::set<std::string> on_others;
+    SDL_SetWindowSize(window, 1024, 768);
+    SDL_SyncWindow(window);
+    SDL_PumpEvents();
+    Launcher launcher(window, renderer, settings, folder + "/no_art");
+    const auto look = [&] {
+        s_drawn.clear();
+        launcher.draw(1.0f);
+        for (const DrawnText& a : s_drawn) {
+            for (const DrawnText& b : s_drawn) {
+                if (a.text != b.text && SDL_HasRectIntersectionFloat(&a.place, &b.place)) {
+                    on_others.insert(a.text + " / " + b.text);
+                }
+            }
+        }
+    };
+    watchDrawnText(onDrawnText);
+    SettingsMenu& menu = launcher.settingsMenu();
+    mouseToRow(launcher, window, 2, SDL_BUTTON_LEFT);
+    check(menu.isOpen(), "the settings open to look for overlapping texts");
+    for (int tab = 0; tab < TAB_COUNT; tab++) {
+        mouseTo(launcher, window, menu.tabRect(tab), 0.5f, SDL_BUTTON_LEFT);
+        pressKey(launcher, SDLK_UP);
+        look();
+        for (pressKey(launcher, SDLK_DOWN); menu.selectedRow() >= 0; pressKey(launcher, SDLK_DOWN)) {
+            look();
+        }
+    }
+    watchDrawnText(nullptr);
+    for (const std::string& pair : on_others) {
+        std::printf("      on each other: %s\n", pair.c_str());
+    }
+    check(on_others.empty(), "no text in the settings lies on another");
 }
 
 void testLanguages(SDL_Window* window, SDL_Renderer* renderer, const std::string& settings, const std::string& folder) {
@@ -483,13 +746,14 @@ void testLanguages(SDL_Window* window, SDL_Renderer* renderer, const std::string
             pressKey(launcher, SDLK_DOWN);
         }
         mouseToRow(launcher, window, 0, SDL_BUTTON_LEFT);
-        lookAtTexts(launcher, untranslated, too_long);
+        lookAtTexts(launcher, untranslated, too_long);  // no ROM here, so it says so
         dropFile(launcher, settings + ".missing");
         lookAtTexts(launcher, untranslated, too_long);
         dropFile(launcher, settings);
         lookAtTexts(launcher, untranslated, too_long);
         savePicture(launcher, window, renderer, 1024, 768, folder + "/language_menu.png");
         mouseToRow(launcher, window, 2, SDL_BUTTON_LEFT);
+        checkTabNames(launcher);
         lookAtSettings(launcher, window, untranslated, too_long);
         for (int tab = 0; tab < TAB_COUNT; tab++) {
             mouseTo(launcher, window, launcher.settingsMenu().tabRect(tab), 0.5f, SDL_BUTTON_LEFT);
@@ -654,8 +918,8 @@ void run(SDL_Window* window, SDL_Renderer* renderer, const std::string& rom, con
         mouseToRow(launcher, window, SETTINGS, 0);
         check(launcher.selectedRow() == SETTINGS, "pointing at a row selects it");
         mouseToRow(launcher, window, START, SDL_BUTTON_LEFT);
-        check(launcher.result() == LauncherResult::START_GAME, "clicking Start game starts it");
-        launcher.reopen();
+        check(launcher.racePage().isOpen(), "clicking Start game opens the race's page");
+        testRacePage(launcher, window, renderer, folder);
 #if OR64_DEV_TOOLS
         mouseToRow(launcher, window, VIEWER, SDL_BUTTON_LEFT);
         check(launcher.result() == LauncherResult::OPEN_VIEWER, "clicking Viewer opens it");
@@ -671,6 +935,8 @@ void run(SDL_Window* window, SDL_Renderer* renderer, const std::string& rom, con
     testOwnArt(window, renderer, settings, folder);
     testLettering();
     testUnsavedSettings(window, renderer, folder);
+    testVersion(window, renderer, settings, folder);
+    testOverlaps(window, renderer, settings, folder);
     testLanguages(window, renderer, settings, folder);
     if (art != nullptr) {
         testScene(window, renderer, settings, folder, art);

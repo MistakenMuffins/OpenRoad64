@@ -12,6 +12,7 @@ layout(location = 2) flat out vec4 out_glow;
 layout(location = 3) flat out uint out_texture;
 layout(location = 4) out vec3 out_normal;  // for lighting later; nothing uses it yet
 layout(location = 5) flat out vec2 out_fog;
+layout(location = 6) flat out uint out_time_ms;  // for animated textures
 out float gl_ClipDistance[1];
 
 vec3 turn(vec4 quat, vec3 v) { return v + 2.0 * cross(quat.xyz, cross(quat.xyz, v) + quat.w * v); }
@@ -50,6 +51,7 @@ void main() {
     out_normal = turnAboutZ(facing, turn(quat, normal_in_model / scale));
     out_fog = (instance.flags & INSTANCE_NEAR_FOG) != 0u ? vec2(view.near_fog_full, view.near_fog_near) : vec2(view.fog_full, view.fog_near);
 
+    out_time_ms = (instance.flags & INSTANCE_STILL_TEXTURES) != 0u ? 0u : view.time_ms;
     out_uv = vec2(vertex.u, vertex.v);
     out_light = unpackUnorm4x8(vertex.color) * unpackUnorm4x8(instance.light);
     out_glow = vec4(unpackUnorm4x8(instance.glow).rgb, 0.0);

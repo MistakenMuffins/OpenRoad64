@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 #include "assets/model.hpp"
@@ -53,6 +54,7 @@ struct Instance {
     int decal_layer = 0;
     bool faces_eye = false;     // turns about z in each view until its x axis points to the camera: flat trees
     bool has_near_fog = false;  // see Fog::near_far_limit
+    bool textures_stand_still = false;  // animated ones show their first picture
 };
 
 // A flat picture on a surface, such as a skid mark: x of its rotation is across, y up in the
@@ -151,10 +153,19 @@ struct Camera {
 // Lets the camera look at a point.
 void lookAt(Camera& camera, const Vec3d& target);
 
+// Which part of the panorama a view shows, if it isn't simply the one that its camera looks at.
+struct SkyPart {
+    float heading = 0;  // of the camera whose sky it is, in degrees from x to y
+    float rise = 0;     // the sine of its pitch
+    float width = 1;    // of the sky that this camera sees, times what fits the view's shape
+    float left = 0, right = 1;  // the part of that which the view shows
+};
+
 // One camera's picture: a whole window, or a player's part of a split screen.
 struct View {
     const Scene* scene = nullptr;
     const Scene* only_here = nullptr;  // more things that only this view shows; its fog and so on don't count
     Camera camera;
     float left = 0, top = 0, right = 1, bottom = 1;  // its part of the picture
+    std::optional<SkyPart> sky = std::nullopt;
 };

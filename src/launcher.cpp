@@ -34,6 +34,7 @@ constexpr float ROW_WIDTH = 560.0f;
 constexpr float ROW_TEXT_INSET = 34.0f;
 constexpr float HELP_TOP = ROWS_TOP + int(ROW_COUNT) * ROW_HEIGHT + 40.0f;
 constexpr float HELP_LINE_HEIGHT = 32.0f;
+constexpr float VERSION_MARGIN = 24.0f;
 
 // Above this height the canvas is drawn at window size; below it at twice the
 // size and shrunk, which smooths the edges.
@@ -76,29 +77,17 @@ RomStatus checkAndLogRom(const std::string& path) {
     return status;
 }
 
-// Cuts a long message into lines, between words.
-std::vector<std::string> linesOf(const std::string& text, const TextStyle& style, float width) {
-    std::vector<std::string> lines;
-    std::istringstream words(text);
-    for (std::string word; words >> word;) {
-        if (!lines.empty() && textWidth(lines.back() + " " + word, style) <= width) {
-            lines.back() += " " + word;
-        } else {
-            lines.push_back(word);
-        }
-    }
-    return lines;
-}
-
 }  // namespace
 
 Launcher::Launcher(SDL_Window* window, SDL_Renderer* renderer, std::string settings_path,
                    const std::string& art_folder)
     : m_window(window),
       m_renderer(renderer),
+      m_place(window, renderer),
       m_settings_path(std::move(settings_path)),
       m_settings(loadSettings(m_settings_path)),
-      m_settings_menu(window, renderer, m_settings, m_settings_path) {
+      m_settings_menu(m_place, m_settings, m_settings_path),
+      m_race_page(m_place) {
     if (m_settings.language != currentLanguage()) {
         useLanguage(m_settings.language);
     }
@@ -111,7 +100,7 @@ Launcher::Launcher(SDL_Window* window, SDL_Renderer* renderer, std::string setti
     m_title = loadPicture(art_folder, "title.png");
     m_settings_menu.applyAll();
     if (!m_settings.open_launcher && m_rom_status == RomStatus::READY) {
-        m_result = LauncherResult::START_GAME;
+        openRacePage();
     }
 }
 
@@ -161,6 +150,7 @@ void Launcher::select(int row) {
 
 void Launcher::useRom(const std::string& path) {
     m_settings_menu.close();  // the answer shows on the first screen
+    m_race_page.close();
     const RomStatus status = checkAndLogRom(path);
     if (status != RomStatus::READY) {
         // Keep the ROM we had, if any.
@@ -185,11 +175,7 @@ void Launcher::activate(int row) {
     m_message.clear();
     switch (row) {
     case ROW_START:
-        if (m_rom_status == RomStatus::READY) {
-            m_result = LauncherResult::START_GAME;
-        } else {
-            m_message = langText("launcher.start.refused");
-        }
+        openRacePage();
         break;
     case ROW_ROM:
         openRomDialog();
@@ -208,6 +194,19 @@ void Launcher::activate(int row) {
     }
 }
 
+void Launcher::openRacePage() {
+    if (m_rom_status != RomStatus::READY) {
+        m_message = langText("launcher.start.refused");
+    } else if (!m_race_page.open(m_settings.rom_path)) {
+        m_message = langText("rom.cant_open");
+    }
+}
+
+void Launcher::showMessage(const std::string& message) {
+    m_message = message;
+    m_race_page.showMessage(message);
+}
+
 #if OR64_DEV_TOOLS
 void Launcher::openViewer() {
     if (m_rom_status == RomStatus::READY) {
@@ -219,7 +218,7 @@ void Launcher::openViewer() {
 #endif
 
 int Launcher::rowAt(float mouse_x, float mouse_y) const {
-    const SDL_FPoint mouse = mouseToLayout(m_window, mouse_x, mouse_y);
+    const SDL_FPoint mouse = m_place.toLayout(mouse_x, mouse_y);
     for (int row = 0; row < ROW_COUNT; row++) {
         const SDL_FRect rect = rowRect(row);
         if (SDL_PointInRectFloat(&mouse, &rect)) {
@@ -269,6 +268,11 @@ void Launcher::handleEvent(const SDL_Event& event) {
         m_settings_menu.handleEvent(event);
         if (m_settings_menu.wantsQuit()) {
             m_result = LauncherResult::EXIT;
+        }
+    } else if (m_race_page.isOpen()) {
+        m_race_page.handleEvent(event);
+        if (m_race_page.takeStart()) {
+            m_result = LauncherResult::START_GAME;
         }
     } else {
         handleMenuEvent(event);
@@ -357,6 +361,7 @@ void Launcher::drawTitle(float scale) {
 }
 
 void Launcher::drawMenu(float width, float scale) {
+    ScreenPainter painter(m_renderer, scale);
     drawTitle(scale);
     for (int row = 0; row < ROW_COUNT; row++) {
         const SDL_FRect rect = rowRect(row);
@@ -364,20 +369,18 @@ void Launcher::drawMenu(float width, float scale) {
         const bool needs_rom = row != ROW_ROM && row != ROW_SETTINGS && row != ROW_EXIT;
         const bool usable = !needs_rom || m_rom_status == RomStatus::READY;
         if (selected) {
-            drawHighlight(m_renderer, rect, scale);
+            painter.highlight(rect);
         }
         const TextStyle style = {34.0f, 5.5f, 0.0f, !usable ? UNUSABLE : selected ? CREAM : DIM};
-        drawMenuText(m_renderer, rowLabel(row), rect.x + ROW_TEXT_INSET, rect.y + (rect.h - style.height) / 2.0f,
-                     style, scale);
+        painter.text(rowLabel(row), rect.x + ROW_TEXT_INSET, rect.y + (rect.h - style.height) / 2.0f, style);
     }
     const bool has_message = !m_message.empty();
     const TextStyle help = {19.0f, 2.8f, 0.0f, has_message ? CREAM : DIM};
     const float left = MARGIN + ROW_TEXT_INSET;
-    float top = HELP_TOP;
-    for (const std::string& line : linesOf(has_message ? m_message : rowHelp(m_selected), help, width - left - MARGIN)) {
-        drawMenuText(m_renderer, line, left, top, help, scale);
-        top += HELP_LINE_HEIGHT;
-    }
+    painter.lines(has_message ? m_message : rowHelp(m_selected), left, HELP_TOP, width - left - MARGIN, HELP_LINE_HEIGHT, help);
+    const TextStyle version = {17.0f, 2.6f, 0.0f, DIM};
+    painter.textRight(langText("launcher.version", {{"version", OR64_VERSION}}), width - VERSION_MARGIN,
+                      SCREEN_HEIGHT - VERSION_MARGIN - version.height, version);
 }
 
 // Twice a second is often enough to read.
@@ -398,15 +401,18 @@ void Launcher::drawContents(float width, float scale, float seconds) {
     SDL_RenderClear(m_renderer);
     SDL_SetRenderDrawBlendMode(m_renderer, SDL_BLENDMODE_BLEND);
     drawBackground(width, scale, seconds);
+    ScreenPainter painter(m_renderer, scale);
     if (m_settings_menu.isOpen()) {
-        m_settings_menu.draw(width, scale);
+        m_settings_menu.draw(painter);
+    } else if (m_race_page.isOpen()) {
+        m_race_page.draw(painter);
     } else {
         drawMenu(width, scale);
     }
     if (m_settings.show_frame_rate) {
         const std::string text = std::to_string(m_frame_rate);
         const TextStyle style = {19.0f, 3.1f, 0.0f, CREAM};
-        drawMenuText(m_renderer, text, width - 16.0f - textWidth(text, style), 14.0f, style, scale);
+        painter.textRight(text, width - 16.0f, 14.0f, style);
     }
 }
 

@@ -177,7 +177,8 @@ void SceneDrawer::placeInstance(const Instance& instance, const Scene& scene, Pl
     out.scale_x = instance.scale.x;
     out.scale_y = instance.scale.y;
     out.scale_z = instance.scale.z;
-    out.flags = (instance.has_near_fog ? INSTANCE_NEAR_FOG : 0) | (instance.faces_eye ? INSTANCE_FACES_EYE : 0);
+    out.flags = (instance.has_near_fog ? INSTANCE_NEAR_FOG : 0) | (instance.faces_eye ? INSTANCE_FACES_EYE : 0) |
+                (instance.textures_stand_still ? INSTANCE_STILL_TEXTURES : 0);
     out.bones = model->first_bone;
     out.textures = ONE_TEXTURE | NO_TEXTURE;
     if (model->slot_count > 0 && instance.textures) {
@@ -463,11 +464,14 @@ SceneDrawer::ViewDraws SceneDrawer::prepareView(const View& view, const PixelRec
         out.sky_count = strips->count;
         out.strip_width = panorama.strip_width;
         out.strip_height = panorama.strip_height;
-        out.sky_top = panorama.top + ahead.z * panorama.rows_by_pitch;
-        out.sky_columns = panorama.columns > 0 ? panorama.columns : N64_ROWS * static_cast<float>(rect.width()) / static_cast<float>(rect.height());
+        const SkyPart sky = view.sky.value_or(SkyPart{std::atan2(ahead.y, ahead.x) / TO_RADIANS, ahead.z});
+        CHECK(sky.width > 0 && sky.right > sky.left, "a view without a part of the sky", sky.left, sky.right);
+        const float fitting = N64_ROWS * static_cast<float>(rect.width()) / static_cast<float>(rect.height());
+        const float columns = (panorama.columns > 0 ? panorama.columns : fitting) * sky.width;
+        out.sky_top = panorama.top + sky.rise * panorama.rows_by_pitch;
+        out.sky_columns = columns * (sky.right - sky.left);
         const float ring = panorama.strip_width * static_cast<float>(strips->count);
-        const float heading = std::atan2(ahead.y, ahead.x) / TO_RADIANS;
-        const float left = (panorama.first_heading - heading) / 360 * ring - out.sky_columns / 2;
+        const float left = (panorama.first_heading - sky.heading) / 360 * ring + columns * (sky.left - 0.5f);
         // Never below 0, as the shader counts the strips from there.
         out.sky_left = left - std::floor(left / ring) * ring;
     }

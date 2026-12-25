@@ -9,6 +9,7 @@ namespace {
 
 constexpr float PLACE_UNITS = 256;  // per metre
 constexpr float SPEED_UNITS = 128;  // per metre a second
+constexpr std::uint8_t ATTACK_BIT = 0x80;  // beside the RideButtons
 
 std::int32_t toUnits(float value, float units, float most) {
     return static_cast<std::int32_t>(std::lround(std::clamp(value * units, -most, most)));
@@ -83,6 +84,36 @@ std::string cleanName(std::string_view name) {
     return clean.empty() ? "?" : clean;
 }
 
+void writeInput(ByteWriter& writer, const SeenInput& seen) {
+    const RiderInput& input = seen.input;
+    writer.writeU8(static_cast<std::uint8_t>(input.steer));
+    writer.writeU8(static_cast<std::uint8_t>(input.pitch));
+    writer.writeU8(static_cast<std::uint8_t>(input.drive));
+    writer.writeU8(input.throttle);
+    writer.writeU8(input.buttons.bits() | (input.attack ? ATTACK_BIT : 0));
+    if (input.attack) {
+        writer.writeU16(static_cast<std::uint16_t>(seen.looked_back * VIEW_UNITS));
+        writeRiderId(writer, input.target);
+    }
+}
+
+SeenInput readInput(ByteReader& reader) {
+    SeenInput seen;
+    RiderInput& input = seen.input;
+    input.steer = static_cast<std::int8_t>(reader.readU8());
+    input.pitch = static_cast<std::int8_t>(reader.readU8());
+    input.drive = static_cast<std::int8_t>(reader.readU8());
+    input.throttle = reader.readU8();
+    const std::uint8_t bits = reader.readU8();
+    input.buttons = RideButtons::fromBits(bits);
+    input.attack = (bits & ATTACK_BIT) != 0;
+    if (input.attack) {
+        seen.looked_back = std::min(static_cast<float>(reader.readU16()) / VIEW_UNITS, static_cast<float>(MAX_REWIND));
+        input.target = readRiderId(reader);
+    }
+    return seen;
+}
+
 ByteWriter writeInputs(std::uint32_t newest_step, std::span<const std::vector<SeenInput>* const> steps) {
     constexpr std::size_t ROOM = MAX_PACKET - 40;  // after the packet's own start
     ByteWriter all;
@@ -90,13 +121,7 @@ ByteWriter writeInputs(std::uint32_t newest_step, std::span<const std::vector<Se
     for (const std::vector<SeenInput>* step : steps) {
         ByteWriter inputs;
         for (const SeenInput& seen : *step) {
-            inputs.writeU8(static_cast<std::uint8_t>(seen.input.steer));
-            inputs.writeU8(static_cast<std::uint8_t>(seen.input.drive));
-            inputs.writeU8(seen.input.attack);
-            if (seen.input.attack) {
-                inputs.writeU16(static_cast<std::uint16_t>(seen.looked_back * VIEW_UNITS));
-                writeRiderId(inputs, seen.input.target);
-            }
+            writeInput(inputs, seen);
         }
         if (all.size() + inputs.size() > ROOM) {
             break;

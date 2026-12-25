@@ -1,0 +1,349 @@
+#include "race_view.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+#include "assets/asset_names.hpp"
+#include "figures.hpp"
+#include "game/core/angles.hpp"
+
+namespace {
+
+constexpr float ORIGINAL_FRAMES_PER_SECOND = 30;
+
+// How far one sees, in metres.
+constexpr float SIGHT_ONE_VIEW = 900;
+constexpr float SIGHT_TWO_VIEWS = SIGHT_ONE_VIEW * 0.666f;
+constexpr float SIGHT_FOUR_VIEWS = SIGHT_ONE_VIEW * 0.5f;
+constexpr float SIGHT_SHADOWS = 20;
+
+Vec3d preciseOf(const Vec3f& v) { return {v.x, v.y, v.z}; }
+
+Rgba lightOf(const std::array<std::uint8_t, 3>& color) {
+    return {static_cast<float>(color[0]) / 255, static_cast<float>(color[1]) / 255, static_cast<float>(color[2]) / 255, 1};
+}
+constexpr Rgba DARK = {0, 0, 0, 1};
+
+// RR_instUpdateLod: which model the original shows, 0 is the best. `distance_sq` is from the eye, squared.
+int detailLevel(float distance_sq, bool is_rider, bool is_finished, int view_count, float detail_distance) {
+    constexpr float BIKE_NEAR = 225, BIKE_FAR = 1600, RIDER_NEAR = 189, RIDER_FAR = 1375, AFTER_FINISH = 5;
+    const float near = (is_rider ? RIDER_NEAR : BIKE_NEAR) + (is_finished ? AFTER_FINISH : 0);
+    const float far = is_rider ? RIDER_FAR : BIKE_FAR;
+    distance_sq /= detail_distance * detail_distance;
+    const int level = distance_sq < near ? 0 : distance_sq < far ? 1 : 2;
+    // The N64 has less time for each of several views. Who wants more detail has the time.
+    return std::min(level + (view_count >= 2 && detail_distance <= 1 ? 1 : 0), 2);
+}
+
+struct Levels {
+    int bike, rider;
+};
+Levels levelsOf(const RaceView& view, const Vec3f& eye, const RiderSight& state, float detail_distance) {
+    const bool is_finished = state.is_finished;
+    return {detailLevel(RR_vec3DistanceSq(state.rear.place, eye), false, is_finished, view.part.count, detail_distance),
+            detailLevel(RR_vec3DistanceSq(state.body_place, eye), true, is_finished, view.part.count, detail_distance)};
+}
+
+// The renderer wants only the bones of the level that is shown.
+std::uint32_t firstPoseOf(const Model& model, std::uint32_t first, int level) {
+    for (int i = 0; i < level; i++) {
+        first += static_cast<std::uint32_t>(model.levels[static_cast<std::size_t>(i)].bones.size());
+    }
+    return first;
+}
+
+}  // namespace
+
+std::vector<ScreenPart> splitScreen(int players, int window) {
+    if (players <= 1) {
+        return {{0, 1, 0, 0, 1, 1, window}};
+    }
+    if (players == 2) {
+        return {{0, 2, 0, 0, 1, 0.5f, window}, {1, 2, 0, 0.5f, 1, 1, window}};
+    }
+    std::vector<ScreenPart> parts;
+    for (int i = 0; i < 4; i++) {
+        const float left = i % 2 == 0 ? 0 : 0.5f;
+        const float top = i < 2 ? 0 : 0.5f;
+        parts.push_back({i, 4, left, top, left + 0.5f, top + 0.5f, window});
+    }
+    return parts;
+}
+
+// --- One view ---
+
+RaceView::RaceView(RiderId whose, const ScreenPart& screen_part) : rider(whose), part(screen_part) {
+    camera.distance_normal = part.count >= 2 ? DISTANCE_SPLIT_SCREEN : DISTANCE_ONE_VIEW;
+    camera.distance = camera.distance_normal;
+    m_random.seed = whose.index + 1;
+}
+
+// In the original, whatever happens to the rider sets the mode.
+void RaceView::chooseMode(const ShownRider& shown) {
+    const RiderSight& now = shown.now;
+    if (now.rider.is_tumbling && !shown.before.rider.is_tumbling) {
+        const float chance = RR_rand01(m_random) * 3.5f;
+        camera.mode = chance < 1 ? CameraMode::RIDER_TO_BIKE : chance < 2 ? CameraMode::ORBIT_SLOW : CameraMode::BIKE_TO_RIDER;
+    }
+    if (now.is_finished && !m_was_finished) {
+        camera.mode = CameraMode::POINT;
+    }
+    if (is_race_over && !m_was_over) {
+        camera.mode = CameraMode::ORBIT;
+    }
+    if (now.is_out && !m_was_out) {
+        camera.mode = CameraMode::ORBIT_FAST;
+    }
+    m_was_finished = now.is_finished;
+    m_was_over = is_race_over;
+    m_was_out = now.is_out;
+}
+
+CameraSight RaceView::look(const RaceShow& show, const ShownRider& shown) const {
+    const RiderSight* watched = &shown.now;
+    if (camera.mode == CameraMode::ORBIT_FAST) {
+        // Somebody who is still in the race.
+        const auto found = std::ranges::find_if(show.riders, [](const ShownRider& other) { return !other.now.is_out; });
+        watched = found != show.riders.end() ? &found->now : watched;
+    }
+    CameraSight sight = {shown.now, *watched, {}, 1e6f, {}, 0, 1};
+    float weight = 0;
+    for (const ShownRider& other : show.riders) {
+        const Vec3f& place = other.now.bike_middle;
+        if (other.id != shown.id) {
+            const float gap = RR_vec3Distance(place, shown.now.bike_middle);
+            if (gap < sight.nearest_gap) {
+                sight.nearest_gap = gap;
+                sight.nearest = other.now.body_place;
+            }
+        }
+        if (!other.now.is_out) {
+            const float counts = other.now.is_finished ? 1.0f : 2.0f;
+            sight.middle_of_riders = RR_vec3Add(sight.middle_of_riders, RR_vec3Scale(place, counts));
+            weight += counts;
+        }
+    }
+    if (weight > 0) {
+        sight.middle_of_riders = RR_vec3Scale(sight.middle_of_riders, 1 / weight);
+    }
+    return sight;
+}
+
+void RaceView::step(const RaceShow& show, float race_seconds, const Ground& ground, const OriginalBugs& bugs, float step_seconds) {
+    const ShownRider* const shown = findRider(show.riders, rider);
+    if (shown == nullptr) {
+        return;  // gone: the picture stays where it was
+    }
+    const CameraMode mode_before = camera.mode;
+    bool cuts = shown->jumped || !m_has_begun;
+    if (!m_has_begun && shown->now.speed < 1) {
+        putCameraAtStart(camera, shown->now);
+        camera.mode = normal_mode;
+    } else if (cuts) {
+        putCameraBehind(camera, shown->now, shown->now.bike_euler.z);
+        camera.mode = normal_mode;
+    }
+    m_has_begun = true;
+    chooseMode(*shown);
+    cuts = cuts || camera.mode != mode_before;
+
+    CameraSight sight = look(show, *shown);
+    sight.seconds = race_seconds;
+    sight.frames = step_seconds * ORIGINAL_FRAMES_PER_SECOND;
+    RR_cameraUpdateDirs(camera, sight);
+    m_before = m_now;
+    m_now = RR_cameraUpdate(camera, sight, ground, bugs);
+    // Somebody else to look at, for example.
+    const float farthest_step = FASTEST_SHOWN * step_seconds;
+    if (cuts || RR_vec3Distance(m_now.eye, m_before.eye) > farthest_step || RR_vec3Distance(m_now.target, m_before.target) > farthest_step) {
+        m_before = m_now;
+    }
+}
+
+CameraPlace RaceView::place(float part_of_step) const {
+    return {RR_vec3Lerp(m_before.eye, m_now.eye, part_of_step), RR_vec3Lerp(m_before.target, m_now.target, part_of_step),
+            RR_vec3Lerp(m_before.up, m_now.up, part_of_step)};
+}
+
+View RaceView::toView(const Scene& world) const {
+    View view;
+    view.scene = &world;
+    view.only_here = &m_scene;
+    view.camera.eye = preciseOf(m_shown.eye);
+    lookAt(view.camera, preciseOf(m_shown.target));
+    view.camera.up = m_shown.up;
+    view.camera.far_limit = part.count == 1 ? SIGHT_ONE_VIEW : part.count == 2 ? SIGHT_TWO_VIEWS : SIGHT_FOUR_VIEWS;
+    view.sky = m_sky;
+    view.left = part.left;
+    view.top = part.top;
+    view.right = part.right;
+    view.bottom = part.bottom;
+    return view;
+}
+
+// --- The race ---
+
+RaceShow::RaceShow(const Assets& assets, const UploadedAssets& uploaded) : m_assets(assets), m_uploaded(uploaded), m_animations(assets.animations) {}
+
+void RaceShow::step(const World& world) {
+    updateShownRiders(riders, world);
+    stepMarks();
+}
+
+RaceShow::Models RaceShow::find(const TextId& id) const { return {m_assets.models.find(id), m_uploaded.model(id)}; }
+
+void RaceShow::pose(Figure& figure, const RiderSight& state, float seconds, const RaceLook& look, int view_count) {
+    if (look.bugs.has(OriginalBug::FAST_WHEELS_IN_SPLIT_SCREEN) && view_count >= 2) {
+        seconds *= static_cast<float>(1 + view_count);  // ORIGINAL BUG, kept: once for the race and once for each view
+    }
+    turnWheels(state.bike, seconds, look.bugs, figure.wheels);
+
+    // ORIGINAL BUG, kept: only the levels of detail that somebody sees are posed, the others keep what they had.
+    const bool keeps_old = look.bugs.has(OriginalBug::OLD_POSE_AFTER_FINISH) && !figure.is_new;
+    float lean = figure.lean;
+    float rest_time = figure.rest_time;
+    for (int level = 0; level < LEVELS; level++) {
+        if (keeps_old && !figure.is_seen[level]) {
+            continue;
+        }
+        RiderPose& pose = figure.poses[level];
+        pose.lean = figure.lean;
+        pose.rest_time = figure.rest_time;
+        poseRider(m_animations, state.rider, seconds, look.bugs, pose);
+        lean = pose.lean;
+        rest_time = pose.rest_time;
+    }
+    figure.lean = lean;
+    figure.rest_time = rest_time;
+    figure.is_new = false;
+}
+
+void RaceShow::addRider(RaceView& view, const ShownRider& rider, const RiderSight& state, const Figure& figure, const RaceLook& look) {
+    Scene& scene = view.m_scene;
+    const Vec3f& eye = view.m_shown.eye;
+    const Levels levels = levelsOf(view, eye, state, look.detail_distance);
+
+    const auto add = [&](const Models& models, const Vec3f& place, const Quat& rotation, const Rgba& light) -> Instance& {
+        Instance& instance = scene.instances.emplace_back();
+        instance.model = models.uploaded;
+        instance.position = preciseOf(place);
+        instance.rotation = rotation;
+        instance.light = light;
+        instance.has_near_fog = true;
+        return instance;
+    };
+    const auto setPose = [](Instance& instance, const Model& model, std::uint32_t first_pose, int level) {
+        instance.level = std::min(level, static_cast<int>(model.levels.size()) - 1);
+        instance.first_pose = firstPoseOf(model, first_pose, instance.level);
+    };
+
+    if (const Models bike = find(bikeModel(rider.bike)); bike.model != nullptr) {
+        const std::uint32_t first_pose = addWheelPoses(scene, *bike.model, figure.wheels, look.bugs);
+        Instance& instance = add(bike, state.bike_place, state.bike_rotation, lightOf(state.bike_color));
+        setPose(instance, *bike.model, first_pose, levels.bike);
+        instance.has_near_fog = levels.bike < 2;
+        instance.textures_stand_still = look.bugs.has(OriginalBug::POLICE_LIGHTS_FROZEN);
+    }
+    if (const Models body = find(riderModel(state.rider.seat, rider.figure)); body.model != nullptr) {
+        const std::uint32_t first_pose = addPoses(scene, *body.model, figure.poses[static_cast<std::size_t>(levels.rider)].bones);
+        Instance& instance = add(body, state.rider_place, state.rider_rotation, lightOf(state.rider_color));
+        setPose(instance, *body.model, first_pose, levels.rider);
+        const int skin = std::clamp(rider.figure.skin, 0, static_cast<int>(m_uploaded.skins.size()) - 1);
+        instance.textures = m_uploaded.skins[static_cast<std::size_t>(skin)];
+    }
+    if (const std::optional<WeaponPose> weapon = poseWeapon(m_animations, state.rider)) {
+        if (const Models models = find(baseId(weapon->model)); models.model != nullptr) {
+            const std::uint32_t first_pose = addPoses(scene, *models.model, weapon->bones);
+            add(models, state.rider_place, state.rider_rotation, lightOf(state.rider_color)).first_pose = first_pose;
+        }
+    }
+
+    // The shadows, a little above the ground so that it doesn't hide them.
+    if (RR_vec3DistanceSq(state.rear.place, eye) < SIGHT_SHADOWS * SIGHT_SHADOWS) {
+        constexpr float ABOVE_GROUND = 0.1f;
+        const auto addShadow = [&](ModelNumber model, const Vec3f& below, float ground, const Quat& rotation) {
+            add(find(baseId(model)), {below.x, below.y, ground + ABOVE_GROUND}, rotation, DARK).decal_layer = 1;
+        };
+        if (state.bike_has_shadow) {
+            addShadow(MODEL_SHADOW_BIKE, state.rear.place, state.bike_ground, state.bike_shadow_rotation);
+        }
+        if (state.rider_has_shadow) {
+            // ORIGINAL BUG, kept: nobody turns it.
+            const bool is_turned = !look.bugs.has(OriginalBug::RIDER_SHADOW_NOT_TURNED);
+            addShadow(MODEL_SHADOW_RIDER, state.body_place, state.rider_ground, is_turned ? state.rider_shadow_rotation : Quat{});
+        }
+    }
+}
+
+void RaceShow::addMarks(RaceView& view, float part_of_step, const RaceLook& look) const {
+    const Vec3f& target = view.m_shown.target;
+    const ModelId rear = m_uploaded.model(baseId(MODEL_SKID_MARK_REAR));
+    const ModelId front = m_uploaded.model(baseId(MODEL_SKID_MARK_FRONT));
+    for (const SkidMark& mark : m_marks.all()) {
+        if (m_marks.isThere(mark, part_of_step) && RR_vec3DistanceSq(mark.place, target) < look.mark_distance * look.mark_distance) {
+            Instance& instance = view.m_scene.instances.emplace_back();
+            instance.model = mark.is_rear ? rear : front;
+            instance.position = preciseOf(mark.place);
+            instance.rotation = mark.rotation;
+            instance.light = DARK;
+            instance.has_near_fog = true;
+            instance.decal_layer = 1;
+        }
+    }
+}
+
+// The sky moves with the camera.
+void RaceShow::setSky(RaceView& view, std::span<const RaceView> views, const OriginalBugs& bugs) {
+    SkyPart sky;
+    const RaceView* whose = &view;
+    if (view.part.count >= 2 && bugs.has(OriginalBug::SHARED_SKY_IN_SPLIT_SCREEN)) {
+        // ORIGINAL BUG, kept: a sky always fills the whole width of the screen. With two views it is stretched; with
+        // four, the right one shows the rest of the left one's, and in the lower row view 1's covers the others.
+        if (view.part.count == 2) {
+            sky.width = 0.5f;
+        } else {
+            const int number = view.part.number < 2 ? 0 : 1;
+            const auto found = std::ranges::find_if(views, [&](const RaceView& other) { return other.part.window == view.part.window && other.part.number == number; });
+            whose = found != views.end() ? &*found : whose;
+            sky.left = view.part.left;
+            sky.right = view.part.right;
+        }
+    }
+    Vec3f ahead = RR_vec3Sub(whose->m_shown.target, whose->m_shown.eye);
+    RR_vec3Normalize(ahead);
+    sky.heading = std::atan2(ahead.y, ahead.x) * 180 / PI;
+    // ORIGINAL BUG, kept: it takes the length of the whole direction for that along the ground.
+    sky.rise = bugs.has(OriginalBug::SLOW_SKY) ? ahead.z / std::sqrt(1 + ahead.z * ahead.z) : ahead.z;
+    view.m_sky = sky;
+}
+
+void RaceShow::draw(float part_of_step, float seconds, const RaceLook& look, std::span<RaceView> views) {
+    std::erase_if(m_figures, [&](const auto& entry) {
+        return std::ranges::none_of(riders, [&](const ShownRider& rider) { return rider.id.index == entry.first; });
+    });
+    int view_count = 1;
+    for (RaceView& view : views) {
+        view.m_shown = view.place(part_of_step);
+        view.m_scene.instances.clear();
+        view.m_scene.poses.clear();
+        view_count = std::max(view_count, view.part.count);
+    }
+    m_states.clear();
+    for (const ShownRider& rider : riders) {
+        const RiderSight& state = m_states.emplace_back(sightBetween(rider, part_of_step));
+        Figure& figure = m_figures[rider.id.index];
+        figure.is_seen = {};
+        for (const RaceView& view : views) {
+            figure.is_seen[static_cast<std::size_t>(levelsOf(view, view.m_shown.eye, state, look.detail_distance).rider)] = true;
+        }
+        pose(figure, state, seconds, look, view_count);
+    }
+    for (RaceView& view : views) {
+        setSky(view, views, look.bugs);
+        for (std::size_t i = 0; i < riders.size(); i++) {
+            addRider(view, riders[i], m_states[i], m_figures[riders[i].id.index], look);
+        }
+        addMarks(view, part_of_step, look);
+    }
+}

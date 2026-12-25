@@ -265,6 +265,11 @@ int raceStep(ScriptState& state, const Args& args) {
     return giveBack(args, raceFor(state, args.call()).step);
 }
 
+int raceStepsPerSecond(ScriptState& state, const Args& args) {
+    args.expectCount(0);
+    return giveBack(args, raceFor(state, args.call()).rules.steps_per_second);
+}
+
 int raceChange(ScriptState& state, const Args& args) {
     World& world = raceToChange(state, args.call());
     const TextId track = args.id("a track's ID");
@@ -612,6 +617,7 @@ constexpr GameFunction GAME_FUNCTIONS[] = {
     {"race", "track", raceTrack},
     {"race", "isRunning", raceIsRunning},
     {"race", "step", raceStep},
+    {"race", "stepsPerSecond", raceStepsPerSecond},
     {"race", "change", raceChange},
     {"race", "exit", raceExit},
     {"sky", "changeSun", skyChangeSun},

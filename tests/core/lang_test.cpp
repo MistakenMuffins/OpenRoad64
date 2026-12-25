@@ -13,6 +13,7 @@
 #include "../check_test.hpp"
 #include "core/json.hpp"
 #include "debug/log.hpp"
+#include "game/original_bugs.hpp"
 
 namespace {
 
@@ -142,7 +143,22 @@ void testKeysInSource() {
         groups.insert(key.substr(0, key.find('.') + 1));
     }
 
+    // The names and helps of the original's bugs are the only keys that are put together, from the list itself.
+    constexpr const char* BUG_KEYS = "bugs.";
     bool all_there = true;
+    for (const OriginalBugInfo& info : ORIGINAL_BUGS) {
+        const std::string name = BUG_KEYS + settingName(info.bug);
+        for (const std::string& key : {name, name + ".help"}) {
+            if (const auto place = used.find(key); place != used.end()) {
+                place->second = true;
+            } else {
+                std::printf("      \"%s\" isn't in lang/en.json\n", key.c_str());
+                all_there = false;
+            }
+        }
+    }
+    expect(all_there, "every bug has a name and a help");
+
     for (const auto& entry : std::filesystem::recursive_directory_iterator(port / "src")) {
         const std::string type = entry.path().extension().string();
         if (type != ".cpp" && type != ".hpp") {
@@ -153,7 +169,7 @@ void testKeysInSource() {
             const std::size_t dot = text.find('.');
             const bool looks_like_key = dot != std::string::npos && groups.contains(text.substr(0, dot + 1)) &&
                                         text.find_first_not_of(KEY_LETTERS) == std::string::npos &&
-                                        text != "settings.txt";
+                                        text != "settings.txt" && text != BUG_KEYS;
             if (const auto key = used.find(text); key != used.end()) {
                 key->second = true;
             } else if (looks_like_key || (literal.in_lang_text && !text.empty())) {

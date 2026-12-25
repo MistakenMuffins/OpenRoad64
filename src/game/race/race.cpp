@@ -1,0 +1,564 @@
+#include "game/race/race.hpp"
+
+#include <algorithm>
+
+#include "game/core/angles.hpp"
+#include "game/core/numbers.hpp"
+#include "game/physics/rider_step.hpp"
+#include "game/race/racer_info.hpp"
+#include "game/race/rules.hpp"
+
+namespace {
+
+constexpr int RIDERS_PER_ROW = 3;
+constexpr float COUNTDOWN_STEP = 0.85f;  // seconds
+constexpr float CIRCUIT_GAP = 0.23f;     // part of a round
+
+bool isPlayer(const Rider& rider) { return rider.control == RiderControl::PLAYER; }
+
+// A new bike and a healthy rider, somewhere.
+void setUpRider(Ride& ride, Rider& rider, RiderId id) {
+    const World& world = ride.world;
+    const BikeKind* const kind = world.content.bikes.find(rider.bike);
+    if (kind == nullptr) {
+        return;  // addRider doesn't let that happen
+    }
+    Bike& bike = rider.machine;
+    bike.racer = id;
+    rider.body.racer = id;
+    rider.body.seat = kind->tuning.is_cruiser ? SeatKind::CRUISER : SeatKind::SPORT;
+    RR_bikeInit(ride, bike, *kind, rider.info.is_cop);
+    RR_riderInit(rider.body);
+    // Computer riders have stronger bikes, and so have players against each other.
+    const float strength = !isPlayer(rider) ? 1.5f : playerCount(world) >= 2 ? 2.0f : 1.0f;
+    bike.max_health *= strength;
+    bike.health *= strength;
+    // His weapon comes with the attacks, a computer rider's plans (RR_cpuInit) with those.
+    RR_riderReset(rider.body);
+}
+
+// He is in the race, at its beginning.
+void resetStanding(const Ride& ride, Rider& rider) {
+    const bool is_cop = rider.info.is_cop;
+    rider.info = {};
+    rider.info.is_cop = is_cop;
+    rider.info.racing = !is_cop;
+    rider.path = {};
+    rider.score = 0;
+    rider.finish_step = 0;
+    rider.finish_pose = -1;
+    rider.is_out = false;
+    rider.is_active = !is_cop || isPlayer(rider);  // the computer's police comes later
+    RR_racerInfoReset(ride.path, rider.info);
+}
+
+// Where he begins in the order: a little behind each other, by rows.
+float gridDist(int number) { return static_cast<float>(number / RIDERS_PER_ROW) * -3.25f; }
+
+void placeRider(Ride& ride, Rider& rider, const Vec2f& pos, float heading, float speed) {
+    RR_bikePlace(ride, rider.machine, pos, heading, speed);
+    RR_bikeRiderGetOn(ride, rider);
+    RR_racerPathInit(ride, rider);
+}
+
+}  // namespace
+
+// --- The phases ---
+
+CountdownSign countdownSign(const World& world) {
+    constexpr float FIRST = 0.01f;
+    constexpr float SHOW_GO = 1.5f;
+    const float time = world.phase_seconds;
+    if (world.race.phase == RacePhase::RACING) {
+        return time <= SHOW_GO ? CountdownSign::GO : CountdownSign::NONE;
+    }
+    if (world.race.phase == RacePhase::OVER || time <= FIRST) {
+        return CountdownSign::NONE;
+    }
+    return time <= COUNTDOWN_STEP ? CountdownSign::THREE : time <= 2 * COUNTDOWN_STEP ? CountdownSign::TWO : CountdownSign::ONE;
+}
+
+// --- The grid ---
+
+namespace {
+
+// From the start, turned the way that the riders look.
+Vec2f gridOffset(const TrackPath& path, int slot) {
+    constexpr float ROW_LENGTH = 7;
+    constexpr float SPACE_ACROSS = 2.5f;
+    const Vec2f from_start = {static_cast<float>(slot / RIDERS_PER_ROW) * -ROW_LENGTH, SPACE_ACROSS - static_cast<float>(slot % RIDERS_PER_ROW) * SPACE_ACROSS};
+    return RR_vec2Rotate(from_start, path.start_place.heading);
+}
+
+GridPlace gridPlaceAt(const TrackPath& path, const Vec2f& offset) {
+    const TrackPlace& start = path.start_place;
+    return {RR_vec2Add({start.x, start.y}, offset), start.heading};
+}
+
+}  // namespace
+
+GridPlace gridPlace(const TrackPath& path, int slot) { return gridPlaceAt(path, gridOffset(path, slot)); }
+
+// Left out: the computer picks its riders here, and in the mode TAG somebody becomes "it" by chance.
+void RR_raceGridSetup(Ride& ride) {
+    constexpr int FROM_BACK = 5;  // so many begin at the back, the others in front of them
+    World& world = ride.world;
+    world.race = {};
+    world.race.is_set_up = true;
+    for (auto [id, rider] : world.riders) {
+        resetStanding(ride, rider);
+        rider.order = static_cast<int>(world.race.order.size());
+        rider.controls_filter = ControlsFilter::AT_START;
+        world.race.order.push_back({id, gridDist(rider.order)});
+    }
+    Vec2f offset;
+    int front_slot = 0;
+    // The player who is the police in the mode COP isn't one of the racers, but he has a place too.
+    int back_slot = world.rules.mode == GameMode::COP ? racersLeft(world) : racersLeft(world) - 1;
+    for (auto [id, rider] : world.riders) {
+        setUpRider(ride, rider, id);
+        if (rider.is_active) {
+            offset = gridOffset(ride.path, rider.order >= FROM_BACK ? front_slot++ : back_slot--);
+        } else {
+            // The police aren't there yet. The original puts them at the last one's place, turned once more.
+            offset = RR_vec2Rotate(offset, ride.path.start_place.heading);
+        }
+        const GridPlace grid = gridPlaceAt(ride.path, offset);
+        placeRider(ride, rider, grid.place, grid.heading, 0);
+        rider.machine.engine_off = true;
+    }
+}
+
+namespace {
+
+// The last one who still rides for a place, or null.
+const Rider* lastRacing(const World& world) {
+    const std::vector<TrackPos>& order = world.race.order;
+    for (std::size_t i = order.size(); i-- > 0;) {
+        const Rider* const rider = world.riders.find(order[i].rider);
+        if (rider != nullptr && rider->info.racing) {
+            return rider;
+        }
+    }
+    return nullptr;
+}
+
+// The original has nothing like this.
+void joinRace(Ride& ride, Rider& rider, RiderId id) {
+    constexpr float BESIDE = 3.5f;
+    constexpr float ROAD_HALF = 4;
+    constexpr float SLOWEST = 6.8f;  // as when somebody is put back
+    World& world = ride.world;
+    RaceState& race = world.race;
+    const Rider* const last = lastRacing(world);
+    const int number = static_cast<int>(race.order.size());
+    const float dist = last != nullptr ? trackPosOf(world, *last).dist : gridDist(number);
+    resetStanding(ride, rider);
+    setUpRider(ride, rider, id);
+    rider.order = number;
+    race.order.push_back({id, dist});
+    if (race.phase == RacePhase::COUNTDOWN || last == nullptr) {
+        const bool is_waiting = race.phase == RacePhase::COUNTDOWN;
+        const GridPlace grid = gridPlace(ride.path, is_waiting ? number : 0);
+        placeRider(ride, rider, grid.place, grid.heading, 0);
+        rider.machine.engine_off = is_waiting;
+        rider.controls_filter = is_waiting ? ControlsFilter::AT_START : ControlsFilter::NONE;
+        return;
+    }
+    rider.controls_filter = ControlsFilter::NONE;
+    rider.info.node = last->info.node;
+    rider.info.t = RR_clampF(last->info.t, 0, 1);
+    rider.info.node_length = last->info.node_length;
+    rider.info.node_dist = last->info.node_dist;
+    rider.info.lap = last->info.lap;
+    const Bezier2 curve = ride.path.nodeCurve(rider.info.node);
+    const Vec2f to_left = RR_bezier2Normal(curve, rider.info.t);
+    // To the right of the middle, as PathPos::road_offset.
+    const float other_offset = RR_clampF(last->path.road_offset, -ROAD_HALF, ROAD_HALF);
+    const float offset = other_offset > 0 ? other_offset - BESIDE : other_offset + BESIDE;
+    const Vec2f middle = RR_bezier2Point(curve, rider.info.t);
+    const Vec2f place = {middle.x - to_left.x * offset, middle.y - to_left.y * offset};
+    const float heading = RR_angleWrap(RR_atan2Fast(-to_left.x, to_left.y));
+    const float speed = last->machine.tumbling ? SLOWEST : RR_maxF(SLOWEST, last->machine.body.speed);
+    placeRider(ride, rider, place, heading, speed);
+    rider.path.seg = RR_pathSegOfNode(rider.info.node);
+}
+
+// Takes those who are gone out of the order and lets the new ones join.
+void updateMembers(Ride& ride) {
+    World& world = ride.world;
+    std::vector<TrackPos>& order = world.race.order;
+    if (std::erase_if(order, [&](const TrackPos& place) { return world.riders.find(place.rider) == nullptr; }) > 0) {
+        for (std::size_t i = 0; i < order.size(); i++) {
+            world.riders.find(order[i].rider)->order = static_cast<int>(i);
+        }
+    }
+    for (auto [id, rider] : world.riders) {
+        if (std::ranges::none_of(order, [&](const TrackPos& place) { return place.rider == id; })) {
+            joinRace(ride, rider, id);
+        }
+    }
+}
+
+}  // namespace
+
+// --- Start and end ---
+
+void beginRaceStep(Ride& ride) {
+    World& world = ride.world;
+    RaceState& race = world.race;
+    if (ride.path.nodes.empty()) {
+        return;  // a track without a way through it
+    }
+    if (!race.is_set_up) {
+        world.phase_seconds = 0;
+        world.phase_steps = 0;
+        RR_raceGridSetup(ride);
+    } else {
+        world.phase_seconds += ride.length.seconds;
+        race.clock += ride.length.seconds;
+        updateMembers(ride);
+    }
+    if (race.ends_phase) {
+        race.ends_phase = false;
+        world.phase_seconds = 0;
+        world.phase_steps = 0;
+        if (race.phase == RacePhase::COUNTDOWN) {
+            race.phase = RacePhase::RACING;
+            RR_raceStart(ride);
+        } else {
+            race.phase = RacePhase::OVER;
+            RR_raceFinish(ride);
+        }
+    }
+    if (race.phase != RacePhase::OVER) {
+        RR_raceTick(ride);
+    }
+}
+
+void endRaceStep(Ride& ride) {
+    if (ride.path.nodes.empty()) {
+        return;
+    }
+    // Without anybody it waits for the next one who joins, instead of being over.
+    const RaceState& race = ride.world.race;
+    if (race.phase == RacePhase::RACING && !race.order.empty()) {
+        RR_racePost(ride);
+    }
+    ride.world.phase_steps++;
+}
+
+// Here the original also plans the traffic, the police, the people and the pickups for the whole race; each takes a
+// number from World::random.
+void RR_raceStart(Ride& ride) {
+    ride.world.race.time = 0;
+    for (auto [id, rider] : ride.world.riders) {
+        rider.controls_filter = ControlsFilter::NONE;
+        rider.machine.engine_off = false;
+    }
+}
+
+void RR_raceFinish(Ride& ride) {
+    if (ride.world.rules.mode != GameMode::COP) {
+        return;
+    }
+    if (Rider* const cop = firstPlayer(ride.world)) {
+        cop->controls_filter = ControlsFilter::NO_CONTROLS;
+    }
+}
+
+// --- Every step ---
+
+namespace {
+
+class RaceTick {
+public:
+    explicit RaceTick(Ride& ride) : m_ride(ride), m_world(ride.world), m_race(ride.world.race), m_finish(finishDist(ride.path, ride.world.rules.mode)) {}
+
+    void run() {
+        if (hasScore(m_world.rules.mode) && !m_race.is_over) {
+            m_race.best_score = 0;
+            for (const TrackPos& place : m_race.order) {
+                m_race.best_score = std::max(m_race.best_score, static_cast<int>(at(place).score));
+            }
+        }
+        for (TrackPos& place : m_race.order) {
+            place.dist = RR_racerInfoDist(m_ride, at(place));
+        }
+        sortByDist();
+        // Here the original sends new traffic, police, people and pickups on the road, by how far the first are.
+        updateArrows();
+        updatePlaces();
+        updateFront();
+    }
+
+private:
+    Rider& at(const TrackPos& place) { return *m_world.riders.find(place.rider); }
+    Rider& at(int number) { return at(m_race.order[static_cast<std::size_t>(number)]); }
+    float distAt(int number) const { return m_race.order[static_cast<std::size_t>(number)].dist; }
+    int count() const { return static_cast<int>(m_race.order.size()); }
+
+    // The first in front; those who have finished keep their place. Neighbours change places until nobody has to,
+    // as only that gives the original's order around those who don't move.
+    void sortByDist() {
+        std::vector<TrackPos>& order = m_race.order;
+        bool has_swapped = true;
+        for (int i = 0; has_swapped && i < count() - 1; i++) {
+            has_swapped = false;
+            for (int j = count() - 2; j >= i; j--) {
+                const auto first = static_cast<std::size_t>(j);
+                if (order[first].dist < order[first + 1].dist && !at(j).info.finished) {
+                    std::swap(order[first], order[first + 1]);
+                    has_swapped = true;
+                }
+            }
+        }
+    }
+
+    void updateArrows() {
+        for (auto [id, rider] : m_world.riders) {
+            if (!isPlayer(rider)) {
+                continue;
+            }
+            if (rider.path.off_since >= 0) {
+                RR_racerWayBack(m_ride, rider);
+            } else if (rider.info.off_track) {
+                RR_racerWayAhead(m_ride, rider);
+            }
+        }
+    }
+
+    void updatePlaces() {
+        int finished = 0;
+        int cheaters = 0;
+        for (const TrackPos& place : m_race.order) {
+            const RacerInfo& info = at(place).info;
+            finished += info.finished ? 1 : 0;
+            cheaters += info.finished && info.is_cheater ? 1 : 0;
+        }
+        m_race.front = -1;
+        m_race.leader = -1;
+        m_race.mean_player = 0;
+        for (int i = 0; i < count(); i++) {
+            Rider& rider = at(i);
+            RacerInfo& info = rider.info;
+            if (info.finished || info.cop_finished) {
+                continue;
+            }
+            if (info.racing && m_race.front == -1) {
+                m_race.front = i;
+            }
+            if (info.racing && isPlayer(rider)) {
+                m_race.leader = m_race.leader == -1 ? i : m_race.leader;
+                m_race.mean_player += static_cast<float>(i);
+            }
+            updateGaps(i, info);
+            rider.order = i;
+            rider.place = static_cast<std::uint32_t>(finished - cheaters) + 1;
+            if (info.racing) {
+                finished++;
+                if (m_race.is_over || (distAt(i) >= m_finish && info.lap > lapsAfterFirst(m_ride.path, m_world.rules.mode))) {
+                    finish(i, rider);
+                }
+            } else if (distAt(i) >= m_finish) {
+                info.cop_finished = true;
+            }
+        }
+    }
+
+    void updateGaps(int number, RacerInfo& info) {
+        const auto rider_at = [&](int other) { return m_race.order[static_cast<std::size_t>(other)].rider; };
+        const bool has_ahead = number > 0;
+        const bool has_behind = number < count() - 1;
+        if (has_ahead) {
+            info.ahead_gap = distAt(number - 1) - distAt(number);
+            info.ahead = rider_at(number - 1);
+        }
+        // The first one's `ahead` and the last one's `behind` stay as they were, as in the original. But who is alone
+        // has nobody behind him.
+        if (has_behind) {
+            info.behind_gap = distAt(number + 1) - distAt(number);
+            info.behind = rider_at(number + 1);
+        } else if (!has_ahead) {
+            info.behind_gap = NO_GAP;
+            info.behind = {};
+        }
+        const bool is_ahead_nearer = has_ahead && (!has_behind || info.ahead_gap < -info.behind_gap);
+        info.nearest_gap = is_ahead_nearer ? info.ahead_gap : info.behind_gap;
+        info.nearest = is_ahead_nearer ? info.ahead : info.behind;
+    }
+
+    void finish(int number, Rider& rider) {
+        constexpr std::uint32_t QUALIFYING_PLACES = 3;
+        RacerInfo& info = rider.info;
+        info.finished = true;
+        info.racing = false;
+        rider.finish_step = m_world.step;
+        rider.controls_filter = ControlsFilter::ROLL_OUT;
+        rider.machine.engine_off = true;
+        m_race.last_finish_time = m_race.clock;
+        rider.finish_pose = finishPose(rider);
+        info.race_time += wholePart(finishTime(number) * 100.0f);
+        const RideEvent event{.kind = RideEventKind::FINISH, .rider = rider.machine.racer, .place = rider.machine.body.pos, .velocity = rider.machine.body.vel};
+        m_ride.send(event);
+        if (rider.machine.tumbling && rider.place <= QUALIFYING_PLACES) {
+            RideEvent dramatic = event;
+            dramatic.kind = RideEventKind::DRAMATIC_FINISH;
+            m_ride.send(dramatic);
+        }
+    }
+
+    // How he celebrates: the first ones and the last ones do.
+    int finishPose(const Rider& rider) {
+        constexpr int NONE = -1;
+        constexpr int FRONT = 1;  // and 2
+        constexpr int LAST = 4;   // and 5
+        const int players = playerCount(m_world);
+        const int racers_left = racersLeft(m_world);
+        const int finished = finishedCount(m_world);
+        int pose = NONE;
+        if (players >= 2) {
+            if (finished == 1 || playersLeft(m_world) == players - 1) {
+                pose = FRONT;
+            }
+        } else if (rider.order < 2) {
+            pose = RR_randI(m_world.random, 2) + FRONT;
+        }
+        const bool is_last = finished >= 2 && racers_left == 0;
+        if (is_last || (racers_left == 1 && finished >= 6)) {
+            pose = RR_randI(m_world.random, 2) + LAST;
+        }
+        return pose;
+    }
+
+    // When in this step he passed the line, taken that he rides at 100 metres a second.
+    float finishTime(int number) const {
+        const float step = m_ride.length.seconds;
+        float since = (distAt(number) - m_finish) * 0.01f;
+        if (number == 0) {
+            since += 0.01f;
+        }
+        if (since > step) {
+            since = step;
+        }
+        return m_race.time + (step - since);
+    }
+
+    void updateFront() {
+        if (m_race.front == -1) {
+            m_race.front = 0;
+        }
+        if (m_race.leader == -1) {
+            m_race.leader = m_race.front;
+        }
+        const int players_left = playersLeft(m_world);
+        m_race.mean_player = players_left > 0 ? m_race.mean_player / static_cast<float>(players_left) : 0;
+        if (!hasFinish(m_world.rules.mode)) {
+            findCircuitLeader();
+        }
+    }
+
+    // From one to the other, forwards round the circuit.
+    float wayRound(int from, int to) const {
+        const float dist = distAt(to) - distAt(from);
+        return dist < 0 ? dist + m_ride.path.path_length : dist;
+    }
+
+    // Round and round without a finish: the leader is the first of the players who has a large gap before him, the
+    // front the last one in the row ahead of him without such a gap.
+    void findCircuitLeader() {
+        const float large_gap = m_ride.path.path_length * CIRCUIT_GAP;
+        const std::vector<int> firsts = firstRiders();
+        m_race.leader = 0;
+        for (std::size_t i = 0; i < firsts.size(); i++) {
+            if (wayRound(firsts[i], firsts[(i + 1) % firsts.size()]) > large_gap) {
+                m_race.leader = firsts[i];
+                break;
+            }
+        }
+        for (int i = 0; i < count(); i++) {
+            const int other = (m_race.leader + i) % count();
+            if (!(wayRound(m_race.leader, other) < large_gap)) {
+                break;
+            }
+            m_race.front = other;
+        }
+    }
+
+    // The players, and others if there are fewer than four: the original's racers 0 to 3. Their numbers in the order.
+    std::vector<int> firstRiders() const {
+        constexpr std::size_t LEAST = 4;
+        const auto is_in_race = [&](RiderId id) { return std::ranges::find(m_race.order, id, &TrackPos::rider) != m_race.order.end(); };
+        std::vector<int> numbers;
+        for (const auto [id, rider] : m_world.riders) {
+            if (isPlayer(rider) && is_in_race(id)) {
+                numbers.push_back(rider.order);
+            }
+        }
+        for (const auto [id, rider] : m_world.riders) {
+            if (!isPlayer(rider) && numbers.size() < LEAST && is_in_race(id)) {
+                numbers.push_back(rider.order);
+            }
+        }
+        return numbers;
+    }
+
+    Ride& m_ride;
+    World& m_world;
+    RaceState& m_race;
+    float m_finish;
+};
+
+}  // namespace
+
+void RR_raceTick(Ride& ride) {
+    RaceState& race = ride.world.race;
+    if (race.phase == RacePhase::COUNTDOWN && 3 * COUNTDOWN_STEP < ride.world.phase_seconds) {
+        race.ends_phase = true;
+    }
+    if (!race.order.empty()) {
+        RaceTick(ride).run();
+    }
+}
+
+void RR_racePost(Ride& ride) {
+    constexpr float ALL_ARE_IN = 2;  // seconds
+    constexpr float PLAYERS_ARE_IN = 8;
+    RaceState& race = ride.world.race;
+    race.time += ride.length.seconds;
+    if (!race.is_over) {
+        race.is_over = RR_raceIsOver(ride);
+        return;
+    }
+    race.over_time += ride.length.seconds;
+    if ((racersLeft(ride.world) == 0 && race.over_time > ALL_ARE_IN) || (playersLeft(ride.world) == 0 && race.over_time > PLAYERS_ARE_IN)) {
+        race.ends_phase = true;
+    }
+}
+
+bool RR_raceIsOver(const Ride& ride) {
+    constexpr float LEFT_FOR_OTHERS = 5;  // seconds after the last one who finished
+    const World& world = ride.world;
+    const RaceState& race = world.race;
+    const auto is_goal = [&](int goal) {
+        // ORIGINAL BUG: two points in one step can jump over the goal, and then the race never ends.
+        return ride.has(OriginalBug::EXACT_SCORE_ENDS_RACE) ? race.best_score == goal : race.best_score >= goal;
+    };
+    switch (world.rules.mode) {
+        case GameMode::COP: {
+            const Rider* const cop = firstPlayer(world);
+            return racersLeft(world) == 0 || finishedCount(world) > 0 || (cop != nullptr && cop->machine.health <= 0);
+        }
+        case GameMode::DEATHMATCH: return is_goal(DEATHMATCH_GOAL);
+        case GameMode::TAG: return is_goal(TAG_GOAL);
+        case GameMode::PED_HUNT: return finishedCount(world) > 0;
+        default: break;
+    }
+    if (racersLeft(world) == 0) {
+        return true;
+    }
+    if (playersLeft(world) > 0) {
+        return false;
+    }
+    return playerCount(world) >= 2 || (race.last_finish_time > 0 && race.last_finish_time + LEFT_FOR_OTHERS < race.clock);
+}

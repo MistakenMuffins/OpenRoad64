@@ -20,6 +20,7 @@ constexpr KindChoice KINDS[] = {
     {AssetKind::MODEL, "viewer.kind.models"},
     {AssetKind::TEXTURE, "viewer.kind.textures"},
     {AssetKind::SPRITE, "viewer.kind.sprites"},
+    {AssetKind::ANIM, "viewer.kind.animations"},
 };
 constexpr int KIND_COUNT = static_cast<int>(std::size(KINDS));
 
@@ -52,7 +53,7 @@ int listLines(float rows_end, float page_height) {
 
 }  // namespace
 
-ModelPage::ModelPage(ViewerShared& shared) : ViewerPage(shared) { applyFilter(); }
+ModelPage::ModelPage(ViewerShared& shared) : ViewerPage(shared), m_preview(shared.drawing) { applyFilter(); }
 
 // --- What is shown ---
 
@@ -62,7 +63,19 @@ const ListedAsset* ModelPage::shown() const {
 
 const Model* ModelPage::shownModel() const {
     const ListedAsset* const asset = shown();
-    return asset != nullptr && asset->kind == AssetKind::MODEL ? m_shared.drawing.assets.models.find(baseId(asset->kind, asset->number)) : nullptr;
+    const bool has_model = asset != nullptr && (asset->kind == AssetKind::MODEL || asset->kind == AssetKind::ANIM);
+    return has_model ? m_shared.drawing.assets.models.find(baseId(shownModelNumber())) : nullptr;
+}
+
+// Of a list with models or animations.
+ModelNumber ModelPage::shownModelNumber() const {
+    const ListedAsset& asset = *shown();
+    return asset.kind == AssetKind::ANIM ? RiderPreview::figureFor(static_cast<AnimNumber>(asset.number)) : static_cast<ModelNumber>(asset.number);
+}
+
+AnimNumber ModelPage::shownAnimation() const {
+    const ListedAsset& asset = *shown();
+    return asset.kind == AssetKind::ANIM ? static_cast<AnimNumber>(asset.number) : m_preview.animationOf(shownModelNumber());
 }
 
 bool ModelPage::isPerson(const Model& model) const {
@@ -77,6 +90,7 @@ void ModelPage::step(int count) {
         m_place = ((m_place + count) % size + size) % size;
         m_level = Instance::BY_DISTANCE;
         m_camera = OrbitCamera();
+        m_preview.restart();
     }
 }
 
@@ -142,6 +156,8 @@ std::vector<ViewerRow> ModelPage::rows() {
     rows.push_back(std::move(level));
     rows.push_back(std::move(skin));
 
+    addPreviewRows(rows);
+
     ViewerRow rename = {langText("viewer.models.rename"), "", {}, false};
     ViewerRow confirm = {langText("viewer.models.confirm"), "", {}, false};
     ViewerRow undo = {langText("viewer.models.undo"), "", {}, false};
@@ -158,6 +174,48 @@ std::vector<ViewerRow> ModelPage::rows() {
     rows.push_back(std::move(confirm));
     rows.push_back(std::move(undo));
     return rows;
+}
+
+// Always the same rows, as the others are: what can't be used now has no choices.
+void ModelPage::addPreviewRows(std::vector<ViewerRow>& rows) {
+    ViewerRow animation = {langText("viewer.models.animation"), "-", {}};
+    ViewerRow plays = {langText("viewer.models.animation.plays"), "-", {}};
+    ViewerRow frame = {langText("viewer.models.animation.time"), "-", {}};
+    ViewerRow speed = {langText("viewer.models.animation.speed"), "-", {}};
+    ViewerRow mirrored = {langText("viewer.models.animation.mirrored"), "-", {}};
+    ViewerRow bike = {langText("viewer.models.bike"), "-", {}};
+    if (shownModel() != nullptr) {
+        const ModelNumber figure = shownModelNumber();
+        const bool is_list = shown()->kind == AssetKind::ANIM;
+        const auto name = [this](AssetKind kind, int number) {
+            const ListedAsset* const asset = m_shared.names.find(kind, number);
+            return asset == nullptr ? std::to_string(number) : asset->name.substr(namePrefix(kind).size());
+        };
+        const AnimNumber current = shownAnimation();
+        if (is_list || RiderPreview::hasAnimations(figure)) {
+            animation.value = current == RiderPreview::NO_ANIMATION ? langText("viewer.models.none") : name(AssetKind::ANIM, current);
+            animation.change = [this, is_list, figure](int direction) { is_list ? step(direction) : m_preview.changeAnimation(figure, direction); };
+        }
+        if (current != RiderPreview::NO_ANIMATION) {
+            plays.value = langText(m_preview.plays ? "viewer.models.yes" : "viewer.models.no");
+            plays.change = [this](int) { m_preview.plays = !m_preview.plays; };
+            frame.value = langText("viewer.models.animation.seconds", {{"now", std::format("{:.2f}", m_preview.seconds(current))},
+                                                                       {"all", std::format("{:.2f}", m_preview.length(current))}});
+            frame.change = [this, current](int direction) { m_preview.step(current, direction); };
+            speed.value = std::format("{:g} x", m_preview.speed());
+            speed.change = [this](int direction) { m_preview.changeSpeed(direction); };
+            mirrored.value = langText(m_preview.is_mirrored ? "viewer.models.yes" : "viewer.models.no");
+            mirrored.change = [this](int) { m_preview.is_mirrored = !m_preview.is_mirrored; };
+        }
+        if (RiderPreview::canRide(figure)) {
+            const ModelNumber ridden = m_preview.bike();
+            bike.value = ridden == RiderPreview::NO_BIKE ? langText("viewer.models.none") : name(AssetKind::MODEL, ridden);
+            bike.change = [this](int direction) { m_preview.changeBike(direction); };
+        }
+    }
+    for (ViewerRow* const row : {&animation, &plays, &frame, &speed, &mirrored, &bike}) {
+        rows.push_back(std::move(*row));
+    }
 }
 
 std::string ModelPage::help(InputDevice device) const {
@@ -257,6 +315,13 @@ bool ModelPage::pressKey(const SDL_KeyboardEvent& key) {
         case SDLK_F2: startRename(); return true;
         case SDLK_F3: startSearch(); return true;
         case SDLK_F4: confirmName(); return true;
+        case SDLK_SPACE: m_preview.plays = !m_preview.plays; return true;
+        case SDLK_COMMA:
+        case SDLK_PERIOD:
+            if (shownModel() != nullptr && shownAnimation() != RiderPreview::NO_ANIMATION) {
+                m_preview.step(shownAnimation(), key.key == SDLK_COMMA ? -1 : 1);
+            }
+            return true;
         case SDLK_F: if (has_ctrl) { startSearch(); } return has_ctrl;
         case SDLK_Z: if (has_ctrl) { undoName(); } return has_ctrl;
         default: break;
@@ -275,7 +340,12 @@ bool ModelPage::pressButton(SDL_GamepadButton button) {
     return button == SDL_GAMEPAD_BUTTON_NORTH;
 }
 
-void ModelPage::update(float seconds, const CameraPush& push, bool moves) { m_camera.update(seconds, push, moves); }
+void ModelPage::update(float seconds, const CameraPush& push, bool moves) {
+    m_camera.update(seconds, push, moves);
+    if (shownModel() != nullptr) {
+        m_preview.update(shownAnimation(), seconds);
+    }
+}
 
 void ModelPage::drag(float across, float down, bool moves) {
     constexpr float TURN = 4;  // radians for the height of the page
@@ -337,18 +407,14 @@ void ModelPage::draw(PageCanvas& canvas, float rows_end) {
 }
 
 void ModelPage::drawModel(PageCanvas& canvas, const Model& model, const SDL_FRect& place) {
-    const ListedAsset& asset = *shown();
-    Instance instance;
-    instance.model = m_shared.drawing.uploaded.model(baseId(asset.kind, asset.number));
-    instance.textures = m_shared.drawing.uploaded.skins[m_skin];
-    instance.level = m_level;
-    m_scene.instances = {instance};
+    m_preview.fillScene(m_scene, shownModelNumber(), shownAnimation(), m_skin, m_level);
     m_scene.fog.is_on = false;
     m_scene.background.horizon = m_scene.background.above = {PLAIN.r, PLAIN.g, PLAIN.b, 1};
     m_scene.seconds = m_shared.seconds;
     View view;
     view.scene = &m_scene;
-    view.camera = m_camera.look(model);
+    const Model* const bike = m_preview.bikeUnder(shownModelNumber());
+    view.camera = m_camera.look(bike != nullptr ? *bike : model);
     placeView(view, place, canvas.size);
     canvas.views.push_back(view);
 }
@@ -391,6 +457,19 @@ void ModelPage::drawFacts(PageCanvas& canvas) {
         line(langText("viewer.facts.original_name", {{"name", asset.original_name}}));
     }
     const TextId id = baseId(asset.kind, asset.number);
+    if (asset.kind == AssetKind::ANIM) {
+        const Animation* const animation = m_shared.drawing.assets.animations.find(id);
+        if (animation == nullptr) {
+            line(langText("viewer.facts.not_there"));
+            return;
+        }
+        std::size_t keys = 0;
+        for (const BoneTrack& track : animation->tracks) {
+            keys += track.rotations.size() + track.positions.size();
+        }
+        line(langText("viewer.facts.animation", {{"bones", std::to_string(animation->tracks.size())}, {"keys", std::to_string(keys)}}));
+        return;
+    }
     if (const Model* const model = shownModel()) {
         std::string triangles;
         for (const DetailLevel& level : model->levels) {

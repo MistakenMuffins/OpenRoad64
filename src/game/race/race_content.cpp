@@ -1,0 +1,139 @@
+#include "game/race/race_content.hpp"
+
+#include <string>
+#include <string_view>
+
+#include "game/core/float_mode.hpp"
+#include "game/physics/ground.hpp"
+#include "game/race/track_path.hpp"
+
+namespace {
+
+// The keys are written out whole, so that a search for one finds it.
+struct Name {
+    std::string_view id;
+    std::string_view key;
+};
+constexpr Name NAMES[] = {
+    {"base:bike_dumoto_500", "bike.dumoto_500"},
+    {"base:bike_firecracker_400", "bike.firecracker_400"},
+    {"base:bike_firecracker_650", "bike.firecracker_650"},
+    {"base:bike_dumoto_600", "bike.dumoto_600"},
+    {"base:bike_firecracker_700", "bike.firecracker_700"},
+    {"base:bike_dumoto_750", "bike.dumoto_750"},
+    {"base:bike_firecracker_900", "bike.firecracker_900"},
+    {"base:bike_dumoto_959", "bike.dumoto_959"},
+    {"base:bike_firecracker_1300", "bike.firecracker_1300"},
+    {"base:bike_dumoto_1100", "bike.dumoto_1100"},
+    {"base:bike_rattler_600", "bike.rattler_600"},
+    {"base:bike_razorback_650", "bike.razorback_650"},
+    {"base:bike_rattler_800", "bike.rattler_800"},
+    {"base:bike_razorback_750", "bike.razorback_750"},
+    {"base:bike_rattler_950", "bike.rattler_950"},
+    {"base:bike_razorback_900", "bike.razorback_900"},
+    {"base:bike_rattler_1100", "bike.rattler_1100"},
+    {"base:bike_razorback_1200", "bike.razorback_1200"},
+    {"base:bike_rattler_1500", "bike.rattler_1500"},
+    {"base:bike_razorback_1600", "bike.razorback_1600"},
+    {"base:bike_scootster_125", "bike.scootster_125"},
+    {"base:bike_dmg_750", "bike.dmg_750"},
+    {"base:bike_executioner", "bike.executioner"},
+    {"base:bike_hammerhead", "bike.hammerhead"},
+    {"base:bike_police_scooter", "bike.police_scooter"},
+    {"base:bike_police_city", "bike.police_city"},
+    {"base:bike_police", "bike.police"},
+    {"base:bike_police_cruiser", "bike.police_cruiser"},
+    {"base:bike_police_sport", "bike.police_sport"},
+    {"base:track_milk_run", "track.milk_run"},
+    {"base:track_bumps_n_jumps", "track.bumps_n_jumps"},
+    {"base:track_merry_go_round", "track.merry_go_round"},
+    {"base:track_hard_way", "track.hard_way"},
+    {"base:track_cakewalk", "track.cakewalk"},
+    {"base:track_bayside", "track.bayside"},
+    {"base:track_rush_hour", "track.rush_hour"},
+    {"base:track_bridge_toll", "track.bridge_toll"},
+    {"base:track_dangerous_detour", "track.dangerous_detour"},
+    {"base:track_tunnel_of_love", "track.tunnel_of_love"},
+    {"base:track_the_scenic_route", "track.the_scenic_route"},
+    {"base:track_that_dam_race", "track.that_dam_race"},
+    {"base:track_easy_rider", "track.easy_rider"},
+    {"base:track_swift_impact", "track.swift_impact"},
+    {"base:track_twistyland", "track.twistyland"},
+    {"base:track_smack_and_run", "track.smack_and_run"},
+    {"base:track_wrong_way", "track.wrong_way"},
+    {"base:track_the_edge", "track.the_edge"},
+    {"base:track_lethal_ascent", "track.lethal_ascent"},
+    {"base:track_whacked_out", "track.whacked_out"},
+    {"base:track_wilderness_retreat", "track.wilderness_retreat"},
+    {"base:track_smooth_ride", "track.smooth_ride"},
+    {"base:track_ricochet_run", "track.ricochet_run"},
+    {"base:track_widow_maker", "track.widow_maker"},
+    {"base:track_beat_down", "track.beat_down"},
+    {"base:track_weekend_getaway", "track.weekend_getaway"},
+    {"base:track_roadkill", "track.roadkill"},
+    {"base:track_the_gauntlet", "track.the_gauntlet"},
+    {"base:track_whine_country", "track.whine_country"},
+    {"base:track_long_walk_home", "track.long_walk_home"},
+    {"base:track_cliffs_of_insanity", "track.cliffs_of_insanity"},
+    {"base:track_wrecking_machine", "track.wrecking_machine"},
+    {"base:track_carnage", "track.carnage"},
+    {"base:track_free_fall", "track.free_fall"},
+    {"base:track_bike_mangler", "track.bike_mangler"},
+    {"base:track_devious_highway", "track.devious_highway"},
+    {"base:track_crash_and_burn", "track.crash_and_burn"},
+    {"base:track_marathon", "track.marathon"},
+    {"base:track_double_eight", "track.double_eight"},
+    {"base:track_pit_of_despair", "track.pit_of_despair"},
+    {"base:track_sewers", "track.sewers"},
+    {"base:track_figure_eight", "track.figure_eight"},
+    {"base:track_gravel_pit", "track.gravel_pit"},
+    {"base:track_pretty_blue", "track.pretty_blue"},
+    {"base:track_rocket_race", "track.rocket_race"},
+    {"base:track_impossible_dream", "track.impossible_dream"},
+    {"base:track_the_wall", "track.the_wall"},
+    {"base:track_crashmaster_3000", "track.crashmaster_3000"},
+    {"base:track_low_earth_orbit", "track.low_earth_orbit"},
+    {"base:track_rock_and_roll", "track.rock_and_roll"},
+    {"base:track_slow_and_steady", "track.slow_and_steady"},
+    {"base:track_grocery_run", "track.grocery_run"},
+    {"base:track_i_think_i_can", "track.i_think_i_can"},
+    {"base:track_carnage_2", "track.carnage_2"},
+    {"base:track_downtown", "track.downtown"},
+    {"base:track_country_express", "track.country_express"},
+    {"base:track_coastal_tour", "track.coastal_tour"},
+    {"base:track_terminal_ride", "track.terminal_ride"},
+};
+
+std::string nameKey(const TextId& id) {
+    for (const Name& name : NAMES) {
+        if (name.id == id.text()) {
+            return std::string(name.key);
+        }
+    }
+    return id.text();
+}
+
+}  // namespace
+
+Content raceContent(const Assets& assets) {
+    const ConsoleFloats float_mode;
+    Content content;
+    content.ride_tuning = assets.ride_tuning;
+    for (const auto& [id, tuning] : assets.bike_tunings) {
+        BikeKind kind;
+        kind.name_key = nameKey(id);
+        kind.tuning = tuning;
+        content.bikes.add(id, kind);
+    }
+    const Ground ground = {assets.world, assets.ride_tuning.surfaces};
+    for (const auto& [id, track] : assets.tracks) {
+        TrackKind kind;
+        kind.name_key = nameKey(id);
+        kind.path = buildTrackPath(track, ground);
+        if (kind.path) {
+            kind.length = kind.path->path_length;
+            content.tracks.add(id, kind);
+        }
+    }
+    return content;
+}

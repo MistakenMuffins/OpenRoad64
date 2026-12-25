@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "core/text_id.hpp"
+#include "game/core/quat.hpp"
 #include "game/core/vec.hpp"
 #include "texture.hpp"
 
@@ -14,11 +15,6 @@ struct Vertex {
     Vec3f normal;    // length 1, outwards. The original never uses it: its models have no shading
     // 0 to 1 is once across the texture, from its top left corner; it goes on below 0 and above 1.
     float u = 0, v = 0;
-};
-
-// A turn: the axis times the sine of half the angle, then the cosine of half the angle.
-struct Quat {
-    float x = 0, y = 0, z = 0, w = 1;
 };
 
 // A part of the model that can move by itself, and its place in the model at rest.

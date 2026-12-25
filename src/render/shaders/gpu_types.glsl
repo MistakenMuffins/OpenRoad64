@@ -13,6 +13,7 @@ const uint OWN_BONES = 1u << 31;      // GpuInstance::bones is in this frame's b
 // GpuInstance::flags
 const uint INSTANCE_NEAR_FOG = 1u;
 const uint INSTANCE_FACES_EYE = 2u;
+const uint INSTANCE_STILL_TEXTURES = 4u;
 
 const uint TEXTURE_REPEATS = 1u;
 

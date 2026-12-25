@@ -24,7 +24,7 @@ void testRace() {
                  "assert(r.name() == 'Bo' and r.bike() == 'base:starter' and #race.riders() == 3 and race.riders()[3] == r)", "");
     expectInRace("assert(race.addRider({ name = 'Bo' }).bike() == 'base:starter')", "");
     expectInRace("for i = 1, 500 do race.addRider({ name = 'Rider ' .. i }) end assert(#race.riders() == 502)", "");
-    expectInRace("assert(race.track() == 'base:track_1' and race.isRunning() == true and race.step() == 0)", "");
+    expectInRace("assert(race.track() == 'base:track_1' and race.isRunning() == true and race.step() == 0 and race.stepsPerSecond() == 25)", "");
     expectInRace("race.addRider()", "race.addRider takes 1 value, got 0");
     expectInRace("race.addRider('Bo')", "race.addRider needs its options as { name = value }, got 'Bo'");
     expectInRace("race.addRider({})", "race.addRider: name needs a text, got nil");
@@ -136,7 +136,7 @@ void testMoments() {
     expectInRace("content.addBike('test_mod:x', { name_key = 'x' })", "only works while the mod loads");
     expectInRace("content.changeTrack('base:track_1', { length = 5 })", "only works while the mod loads");
     expectInRace("events.onStep(function() end)", "only works while the mod loads");
-    for (const char* call : {"race.addRider({ name = 'x' })", "race.riders()", "race.track()", "race.step()", "race.change('base:track_1')",
+    for (const char* call : {"race.addRider({ name = 'x' })", "race.riders()", "race.track()", "race.step()", "race.stepsPerSecond()", "race.change('base:track_1')",
                              "race.exit()", "sky.changeSun({ height = 1 })", "sky.weather()", "random.int(5)", "random.float(5)",
                              "shared.x = 1", "local x = shared.x"}) {
         expectWhileLoading(call, "only works during a race");

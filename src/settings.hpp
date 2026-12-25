@@ -2,6 +2,7 @@
 #include <string>
 
 #include "controls.hpp"
+#include "game/original_bugs.hpp"
 
 constexpr int VOLUME_MAX = 10;
 constexpr int SAVE_SLOTS_MAX = 10;
@@ -14,7 +15,6 @@ struct Settings {
     std::string language = "en";  // the name of a file in lang/
     bool open_launcher = true;  // false: straight into the game
     bool background_input = false;
-    bool keep_bugs = true;
     int save_slots = SAVE_SLOTS_MAX;
     bool skip_intro = false;
 
@@ -37,6 +37,9 @@ struct Settings {
     // Controls
     bool rumble = true;
     Controls controls;
+
+    // The original's bugs, each with its own switch. Those of a race only count for who hosts it.
+    OriginalBugs bugs = OriginalBugs::defaults();
 
     // Audio
     int volume = VOLUME_MAX;  // 0 is silent

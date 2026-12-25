@@ -68,18 +68,6 @@ void setScissor(Gpu& gpu, VkCommandBuffer commands, const PixelRect& rect) {
     gpu.vk.CmdSetScissor(commands, 0, 1, &scissor);
 }
 
-// The part of the window that shows something: all of it, or as much as is 4:3.
-PixelRect pictureIn(int width, int height, bool fill) {
-    if (fill) {
-        return {0, 0, width, height};
-    }
-    const int wide = std::clamp(static_cast<int>(std::lround(height * ORIGINAL_ASPECT)), 1, width);
-    const int high = std::clamp(static_cast<int>(std::lround(width / ORIGINAL_ASPECT)), 1, height);
-    const int left = (width - wide) / 2;
-    const int top = (height - high) / 2;
-    return {left, top, left + wide, top + high};
-}
-
 // Neighbours share an edge, so there is no gap between them.
 PixelRect rectOf(const View& view, int width, int height) {
     const auto pixel = [](float part, int size) { return static_cast<int>(std::lround(std::clamp(part, 0.0f, 1.0f) * size)); };
@@ -87,6 +75,15 @@ PixelRect rectOf(const View& view, int width, int height) {
 }
 
 }  // namespace
+
+PictureArea pictureAreaIn(int width, int height, bool fill_window) {
+    if (fill_window) {
+        return {0, 0, width, height};
+    }
+    const int wide = std::clamp(static_cast<int>(std::lround(height * ORIGINAL_ASPECT)), 1, std::max(width, 1));
+    const int high = std::clamp(static_cast<int>(std::lround(width / ORIGINAL_ASPECT)), 1, std::max(height, 1));
+    return {(width - wide) / 2, (height - high) / 2, wide, high};
+}
 
 // Destroyed from the last to the first, so what is used stands above what uses it.
 struct Renderer::Parts {
@@ -245,7 +242,8 @@ std::vector<Renderer::Parts::Target> Renderer::Parts::chooseTargets(std::span<co
 void Renderer::Parts::prepare(Target& target, Slot& slot) {
     const int width = static_cast<int>(target.output.info.width);
     const int height = static_cast<int>(target.output.info.height);
-    target.picture = pictureIn(width, height, settings.fill_window);
+    const PictureArea area = pictureAreaIn(width, height, settings.fill_window);
+    target.picture = {area.left, area.top, area.left + area.width, area.top + area.height};
     if (target.frame->views.empty()) {
         return;
     }

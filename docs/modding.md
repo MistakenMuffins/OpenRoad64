@@ -63,7 +63,8 @@ players are told the result. Each function works only at its time, and says so o
 | `race.riders()` | Race | A list of all riders |
 | `race.track()` | Race | The track's ID |
 | `race.isRunning()` | Always | `false` while loading |
-| `race.step()` | Race | Steps since the race began, 60 a second |
+| `race.step()` | Race | Steps since the race began |
+| `race.stepsPerSecond()` | Race | How many steps a second has: 17, 20, 25, 30 or 60, the same for the whole race. The host chooses it |
 | `race.change(track)` | Race | Goes to another track, after this step |
 | `race.exit()` | Race | Ends the race, after this step |
 | `rider.name()` | Race | |
@@ -88,7 +89,7 @@ players are told the result. Each function works only at its time, and says so o
 | `content.track(id)` | Always | |
 | `content.tracks()` | Always | |
 | `events.onRaceStart(function() end)` | Loading | When a race begins |
-| `events.onStep(function() end)` | Loading | 60 times a second, so keep it short |
+| `events.onStep(function() end)` | Loading | In every step of the race, so keep it short |
 | `events.onHit(function(attacker, victim) end)` | Loading | `attacker` can be `nil` |
 | `events.onFinish(function(rider) end)` | Loading | |
 | `shared.my_name = value` | Race | A value that every player's game knows, see below |

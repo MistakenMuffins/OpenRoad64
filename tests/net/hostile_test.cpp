@@ -470,7 +470,12 @@ void testHostileMemory() {
     PROCESS_MEMORY_COUNTERS memory{};
     GetProcessMemoryInfo(GetCurrentProcess(), &memory, sizeof(memory));
     const std::size_t megabytes = memory.PeakWorkingSetSize / 1024 / 1024;
-    check(megabytes < 1000, std::format("this program never took more than {} MB", megabytes));
+#if defined(__has_feature) && __has_feature(address_sanitizer)
+    constexpr std::size_t MOST_MEGABYTES = 2000;  // the memory check keeps what was freed for a while
+#else
+    constexpr std::size_t MOST_MEGABYTES = 1000;
+#endif
+    check(megabytes < MOST_MEGABYTES, std::format("this program never took more than {} MB", megabytes));
 }
 
 }  // namespace
