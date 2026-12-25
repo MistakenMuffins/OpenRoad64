@@ -117,6 +117,11 @@ Gang gang(int number) {
     return static_cast<Gang>(number);
 }
 
+Weapon weapon(int number) {
+    check(number > 0 && number < WEAPON_COUNT, "a weapon that doesn't exist");
+    return static_cast<Weapon>(number);
+}
+
 RiderProfile riderProfile(RomBytes rom, RomReader& reader, const RiderGroup& group) {
     RiderProfile profile;
     const std::array<std::int64_t, 2> names = {reader.u32() - DATA_ADDRESS, reader.u32() - DATA_ADDRESS};
@@ -129,7 +134,7 @@ RiderProfile riderProfile(RomBytes rom, RomReader& reader, const RiderGroup& gro
     profile.bike = bikeId(reader.u8());
     check(!profile.bike.empty(), "a rider without a bike");
     profile.skin = reader.u8();
-    profile.weapon = reader.u8();
+    profile.weapon = weapon(reader.u8());
     profile.drive = driveStyleId(reader.s8());
     profile.fight = fightStyleId(reader.s8());
     profile.pace = paceStyleId(reader.s8());

@@ -117,12 +117,6 @@ struct CallCheck {
     // these texts in it may differ, and must at least once; all others must still be the same.
     std::optional<OriginalBug> without = std::nullopt;
     std::vector<std::string> may_differ = {};
-    // A function of the original that ours leaves out until later and that draws random numbers. The random seed
-    // isn't compared after calls that got to it, all the rest is; the test says how many those were.
-    const char* draws_later = nullptr;
-    // A member that only such a function changes, by the end of its name. It isn't compared; the test says after how
-    // many calls it was another one.
-    const char* changed_later = nullptr;
 };
 
 // Changes a number a little, or now and then to something quite different.

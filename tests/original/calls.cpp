@@ -94,6 +94,9 @@ Body& Call::body(int argument) {
     if (const RiderId id = m_memory.riderOfBody(address - at::Rider::body.offset)) {
         return riderOf(id).body.body;
     }
+    if (const RiderId id = m_memory.riderOfBody(address - at::Rider::attack.offset - at::RiderAttack::weapon.offset)) {
+        return riderOf(id).body.attack.body;
+    }
     return looseAt(m_bodies, address, argument, [&](Body& body) { m_memory.readBody(address, body); });
 }
 
@@ -256,8 +259,6 @@ struct Tally {
     long long variations = 0;
     long long different = 0;
     long long switched = 0;    // differ as they should without the bug
-    long long drew_later = 0;  // got to CallCheck::draws_later
-    long long changed_later = 0;  // CallCheck::changed_later was another one
     long long impossible = 0;  // variations that would have stopped the console
     std::map<std::string, long long> skipped;
     std::vector<std::string> shown;
@@ -273,9 +274,6 @@ public:
         for (std::size_t i = 0; i < checks.size(); i++) {
             const u32 address = race.memory().global(checks[i].function);
             race.console().cpu.setWrapper(address, [this, i, address] { check(i, address); });
-            if (checks[i].draws_later != nullptr) {
-                race.console().cpu.setProbe(race.memory().global(checks[i].draws_later), [this] { m_has_drawn_later = true; });
-            }
         }
     }
     const std::vector<Tally>& tallies() const { return m_tallies; }
@@ -341,7 +339,6 @@ private:
             skipped = reason.why;
         }
         m_depth++;
-        m_has_drawn_later = false;
         console.runWrapped(address);
         m_depth--;
         if (skipped != nullptr) {
@@ -358,14 +355,6 @@ private:
         std::vector<Difference> differences = memory.compare(copy);
         const std::vector<Difference> loose = call.compareLoose();
         differences.insert(differences.end(), loose.begin(), loose.end());
-        if (wanted.draws_later != nullptr && m_has_drawn_later) {
-            tally.drew_later++;
-            std::erase_if(differences, [](const Difference& difference) { return difference.member.starts_with("the random seed"); });
-        }
-        if (wanted.changed_later != nullptr) {
-            const std::size_t left_out = std::erase_if(differences, [&](const Difference& difference) { return difference.member.ends_with(wanted.changed_later); });
-            tally.changed_later += left_out > 0 ? 1 : 0;
-        }
         const std::size_t expected = std::erase_if(differences, [&](const Difference& difference) {
             return std::ranges::any_of(wanted.may_differ, [&](const std::string& text) { return difference.member.find(text) != std::string::npos; });
         });
@@ -401,7 +390,6 @@ private:
     std::deque<RaceCopy> m_copies;
     std::size_t m_depth = 0;
     bool m_is_varying = false;
-    bool m_has_drawn_later = false;
     Random m_random;
 };
 
@@ -469,8 +457,6 @@ int runCallTest(const char* name, const std::vector<CallCheck>& checks, std::spa
                     total[j].different += tally.different;
                     total[j].switched += tally.switched;
                     total[j].impossible += tally.impossible;
-                    total[j].drew_later += tally.drew_later;
-                    total[j].changed_later += tally.changed_later;
                     for (const auto& [why, count] : tally.skipped) {
                         total[j].skipped[why] += count;
                     }
@@ -499,12 +485,6 @@ int runCallTest(const char* name, const std::vector<CallCheck>& checks, std::spa
         }
         if (tally.impossible > 0) {
             std::printf(" (%lld variations would stop the console)", tally.impossible);
-        }
-        if (checks[i].draws_later != nullptr) {
-            std::printf(" (random seed not compared after %lld that got to %s)", tally.drew_later, checks[i].draws_later);
-        }
-        if (checks[i].changed_later != nullptr) {
-            std::printf(" (%lld where only the original changed%s)", tally.changed_later, checks[i].changed_later);
         }
         for (const auto& [why, count] : tally.skipped) {
             std::printf(" (%lld skipped: %s)", count, why.c_str());

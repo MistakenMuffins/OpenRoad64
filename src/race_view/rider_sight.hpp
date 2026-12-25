@@ -25,6 +25,15 @@ struct WheelTrack {
     std::array<std::uint8_t, 3> ground_color{};
 };
 
+// What comes out of his can of mace, tazer or cattle prod while it can hit.
+struct WeaponSpray {
+    enum class Kind : std::uint8_t { NONE, MACE, ZAP };
+    Kind kind = Kind::NONE;
+    float part = 0;   // how far the blow is, 0 to 1
+    Vec3f from_body;  // its place, from RiderSight::body_place
+    Vec3f direction;
+};
+
 struct RiderSight {
     // Where to draw the bike: on the ground under its rear wheel. The rider: his own middle.
     Vec3f bike_place;
@@ -33,6 +42,9 @@ struct RiderSight {
     Quat rider_rotation;
     BikeLook bike;
     RiderLook rider;
+
+    WeaponSpray spray;
+    bool is_it = false;  // in the mode TAG
 
     // The colour of the ground lights them. Off his bike, a rider has his own.
     std::array<std::uint8_t, 3> bike_color{};

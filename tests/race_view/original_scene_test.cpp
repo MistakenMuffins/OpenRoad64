@@ -45,7 +45,7 @@ public:
         cpu().setProbe(at("RR_cameraUpdateDirs"), [this] { takeCamera(); });
     }
 
-    void step(float seconds) {
+    void step() {
         const ConsoleFloats float_mode;
         GameMemory& memory = m_race.memory();
         memory.read(m_copy);
@@ -53,7 +53,8 @@ public:
         const float step_seconds = 1.0f / 30;
         RaceView& view = m_views[0];
         view.camera = m_camera;
-        view.step(m_show, seconds, {memory.map(), m_copy.world.content.ride_tuning.surfaces}, m_look.bugs, step_seconds);
+        // The camera that goes round somebody who fell turns by the original's own clock.
+        view.step(m_show, number("g_state_time"), {memory.map(), m_copy.world.content.ride_tuning.surfaces}, m_look.bugs, step_seconds);
         const bool is_same_camera = view.camera.mode == m_camera.mode && !m_show.riders[0].jumped;
         m_show.draw(1, step_seconds, m_look, m_views);
         if (is_same_camera) {
@@ -183,7 +184,7 @@ int main() {
             race.start();
             SceneWatch watch(race, *assets, uploaded);
             for (int frame = 0; race.step(); frame++) {
-                watch.step(static_cast<float>(frame) / 30);
+                watch.step();
                 if (frame % 30 == 0) {
                     watch.compareMarks();
                 }

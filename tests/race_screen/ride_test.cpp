@@ -85,21 +85,23 @@ public:
     void step(std::span<const RiderInput> inputs, std::vector<RideEvent>& events) override {
         LocalRace::step(changed(inputs), events);
         set();
-        hit(events);
+        addHits(events);
     }
     void redo(std::span<const RiderInput> inputs, std::vector<RideEvent>& events) override {
         LocalRace::redo(changed(inputs), events);
         set();
-        hit(events);
+        addHits(events);
     }
     std::function<void(World&)> stage;
     std::function<RiderInput(const Rider&, std::size_t player)> hands;  // instead of the real input
     bool has_hits = false;  // tells of a hard hit for every player in every step
+    RideEvent hit = {.kind = RideEventKind::HIT_GROUND, .strength = 2 * HARD_HIT};  // which one
 
 private:
-    void hit(std::vector<RideEvent>& events) const {
+    void addHits(std::vector<RideEvent>& events) const {
         for (std::size_t i = 0; has_hits && i < ownRiders().size(); i++) {
-            events.push_back({.kind = RideEventKind::HIT_GROUND, .rider = ownRiders()[i], .strength = 2 * HARD_HIT});
+            events.push_back(hit);
+            events.back().rider = ownRiders()[i];
         }
     }
     std::vector<RiderInput> changed(std::span<const RiderInput> inputs) const {
@@ -708,6 +710,41 @@ void testHudCost(Drawing& drawing, const std::string& folder) {
     }
 }
 
+// Keeps every second player beside the one before, a new weapon in everybody's hand and all of them alive, for a long fight.
+void holdTogether(World& world) {
+    constexpr int WEAPON_STEPS = 50;
+    constexpr float APART = 1.1f, HARDEST = 10, PART = 0.1f;
+    Rider* first = nullptr;
+    for (auto [id, rider] : world.riders) {
+        const int step = static_cast<int>(world.step);
+        if (step % WEAPON_STEPS == 0) {
+            const auto weapon = static_cast<Weapon>(1 + (step / WEAPON_STEPS + static_cast<int>(id.index)) % (WEAPON_COUNT - 1));
+            if (isCarried(weapon)) {
+                rider.machine.weapon_count[weapon] = 2;
+            }
+            rider.body.attack.selected = weapon;
+            rider.machine.health = rider.machine.max_health;
+            rider.body.health = rider.body.max_health;
+        }
+        if (rider.control != RiderControl::PLAYER || !rider.body.on_bike) {
+            continue;
+        }
+        if (first == nullptr) {
+            first = &rider;
+            continue;
+        }
+        const Body& body = first->machine.body;
+        if (body.speed > 5) {
+            const Vec3f way = RR_vec3Sub(body.pos, rider.machine.body.pos);
+            const float ahead = std::clamp(RR_vec3Dot(way, body.axes.x), -HARDEST, HARDEST);
+            const float beside = std::clamp(RR_vec3Dot(way, body.axes.y), -HARDEST, HARDEST);
+            const Vec3f push = RR_vec3Add(RR_vec3Scale(body.axes.x, ahead * PART), RR_vec3Scale(body.axes.y, (beside - (beside > 0 ? APART : -APART)) * PART));
+            rider.machine.body.vel = RR_vec3Add(rider.machine.body.vel, push);
+        }
+        first = nullptr;
+    }
+}
+
 // --- The base game's HUD ---
 
 // What the original's HUD had to show in a picture of it, for each player.
@@ -776,6 +813,37 @@ void testHudStates(Drawing& drawing, const std::string& folder) {
         ride.waitForStart();
         ride.go(8);
         savePicture(ride.look(1280, 960), std::format("{}/hud_{}.ppm", folder, scene.name));
+    }
+}
+
+// Fights with one to four players: the HUD with weapons, power-ups and messages, and pickups before them.
+void testFightPictures(Drawing& drawing, const std::string& folder) {
+    for (const int players : {1, 2, 4}) {
+        Hands ride(drawing, choose("base:track_bayside", players), folder);
+        ride.race.stage = [&](World& world) {
+            holdTogether(world);
+            if (world.step % 25 == 0) {
+                const Body& body = world.riders.find(ride.race.ownRiders()[0])->machine.body;
+                world.race.pickups.push_back({static_cast<PickupKind>(world.step / 25 % PICKUP_KIND_COUNT), RR_vec3Add(body.pos, RR_vec3Scale(body.axes.x, 45))});
+            }
+        };
+        ride.race.hands = [&](const Rider& rider, std::size_t player) {
+            RiderInput input = roadInput(ride.world(), rider, static_cast<float>(player) * 1.2f);
+            const std::uint32_t time = ride.world().step + static_cast<std::uint32_t>(player) * 7;
+            constexpr RideButton BLOWS[] = {RideButton::PUNCH, RideButton::BACKHAND, RideButton::KICK};
+            input.buttons.set(BLOWS[time / 25 % 3], time % 25 < 14);
+            return input;
+        };
+        ride.waitForStart();
+        for (int i = 0; i < 12; i++) {
+            ride.go(2);
+            for (const HudStyle style : {HudStyle::N64, HudStyle::PLAIN}) {
+                ride.settings.hud = static_cast<int>(style);
+                ride.go(0);
+                savePicture(ride.look(1280, 720), std::format("{}/fight_{}_{}_{}.ppm", folder, style == HudStyle::N64 ? "n64" : "plain", players, i));
+            }
+            ride.settings.hud = static_cast<int>(HudStyle::N64);
+        }
     }
 }
 
@@ -956,11 +1024,15 @@ public:
         record(events);
     }
     std::map<std::uint32_t, std::vector<float>> steps;
-    std::map<std::uint32_t, int> crashes, hits;
+    std::map<std::uint32_t, int> crashes, hits, blows;
+    bool is_fight = false;
     int redone = 0;
 
 private:
     void record(const std::vector<RideEvent>& events) {
+        if (is_fight) {
+            holdTogether(const_cast<World&>(this->world()));
+        }
         const World& world = this->world();
         std::vector<float> state = {static_cast<float>(world.random.seed >> 16), static_cast<float>(world.random.seed & 0xFFFF), static_cast<float>(events.size())};
         for (const auto [id, rider] : world.riders) {
@@ -968,6 +1040,8 @@ private:
                 state.insert(state.end(), {body->pos.x, body->pos.y, body->pos.z, body->vel.x, body->vel.y, body->vel.z, body->quat.x, body->quat.y, body->quat.z, body->quat.w});
             }
             state.insert(state.end(), {rider.machine.health, rider.body.health, rider.machine.desired_roll, rider.machine.crash_timer, rider.machine.wheelie_timer, rider.machine.airborne_timer});
+            const RiderAttack& attack = rider.body.attack;
+            state.insert(state.end(), {static_cast<float>(attack.move), attack.time, attack.anim_time, static_cast<float>(attack.selected), attack.body.pos.x, attack.body.pos.y, attack.body.pos.z});
         }
         for (const RideEvent& event : events) {
             state.push_back(static_cast<float>(event.kind));
@@ -978,23 +1052,38 @@ private:
         hits[world.step] = static_cast<int>(std::ranges::count_if(events, [](const RideEvent& event) {
             return event.kind == RideEventKind::HIT_WALL || event.kind == RideEventKind::HIT_OBJECT || event.kind == RideEventKind::BIKES_TOUCH;
         }));
+        blows[world.step] = static_cast<int>(std::ranges::count_if(events, [](const RideEvent& event) {
+            return event.kind == RideEventKind::BLOW || event.kind == RideEventKind::BIKE_KICKED || event.kind == RideEventKind::WHEEL_JAMMED;
+        }));
     }
 };
 
-// Wild hands for two players, at any moment: every step has to end bit for bit as if it had been done once.
+// Wild hands for two players, at any moment: every step has to end bit for bit as if it had been done once. On the last two
+// tracks they fight.
 void testRedoneSteps(Drawing& drawing, const std::string& folder) {
-    int crashes = 0, hits = 0;
-    for (const char* track : {"base:track_bumps_n_jumps", "base:track_milk_run", "base:track_bayside", "base:track_the_wall"}) {
+    int crashes = 0, hits = 0, blows = 0;
+    struct RedoneRace {
+        const char* track;
+        bool is_fight;
+    };
+    constexpr RedoneRace RACES[] = {{"base:track_bumps_n_jumps", false}, {"base:track_milk_run", false}, {"base:track_bayside", false}, {"base:track_the_wall", false},
+                                    {"base:track_bayside", true}, {"base:track_milk_run", true}};
+    for (const auto& [track, is_fight] : RACES) {
         for (const double rate : {60.0, 37.0, 144.0, 11.0}) {
             RaceChoices choices = choose(track, 2);
             Settings settings = Hands::startSettings();
             RecordedRace<LocalRace> redone(drawing.assets, choices, settings.bugs, 1);
             RecordedRace<OnceRace> once(drawing.assets, choices, settings.bugs, 1);
+            redone.is_fight = once.is_fight = is_fight;
             GameUi redone_ui(settings), once_ui(settings);
             RaceScreen redone_screen(drawing, redone, redone_ui, settings, folder + "/settings.txt", choices, nullptr);
             RaceScreen once_screen(drawing, once, once_ui, settings, folder + "/settings.txt", choices, nullptr);
-            constexpr SDL_Scancode KEYS[] = {SDL_SCANCODE_A, SDL_SCANCODE_D, SDL_SCANCODE_SPACE, SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RSHIFT};
-            bool is_down[std::size(KEYS)] = {};
+            constexpr SDL_Scancode RIDE_KEYS[] = {SDL_SCANCODE_A, SDL_SCANCODE_D, SDL_SCANCODE_SPACE, SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RSHIFT};
+            std::vector<SDL_Scancode> keys(std::begin(RIDE_KEYS), std::end(RIDE_KEYS));
+            if (is_fight) {
+                keys = {SDL_SCANCODE_V, SDL_SCANCODE_C, SDL_SCANCODE_X, SDL_SCANCODE_E, SDL_SCANCODE_L, SDL_SCANCODE_K, SDL_SCANCODE_J, SDL_SCANCODE_O};
+            }
+            std::vector<bool> is_down(keys.size());
             Random random;
             random.seed = 7;
             constexpr Uint64 START = SDL_NS_PER_SECOND;
@@ -1007,10 +1096,10 @@ void testRedoneSteps(Drawing& drawing, const std::string& folder) {
             for (int picture = 0; picture < SECONDS * rate; picture++) {
                 const Uint64 now = START + static_cast<Uint64>(picture * 1e9 / rate);
                 for (; next_event <= now; next_event += 1'000'000 + static_cast<Uint64>(RR_rand01(random) * 120e6f)) {
-                    const auto key = static_cast<std::size_t>(RR_rand01(random) * 5.99f);
+                    const auto key = static_cast<std::size_t>(RR_rand01(random) * (static_cast<float>(keys.size()) - 0.01f));
                     is_down[key] = !is_down[key];
-                    redone_screen.handleEvent(keyEvent(KEYS[key], is_down[key], next_event));
-                    once_screen.handleEvent(keyEvent(KEYS[key], is_down[key], next_event));
+                    redone_screen.handleEvent(keyEvent(keys[key], is_down[key], next_event));
+                    once_screen.handleEvent(keyEvent(keys[key], is_down[key], next_event));
                 }
                 reportAlive();
                 redone_screen.moveOn(now);
@@ -1022,13 +1111,14 @@ void testRedoneSteps(Drawing& drawing, const std::string& folder) {
                 first_wrong = redone.steps[step] == once.steps[step] ? 0 : step;
                 crashes += once.crashes[step];
                 hits += once.hits[step];
+                blows += once.blows[step];
             }
             std::printf("      %s, %.0f pictures: %u steps, %d done again, first different one %u\n", track, rate, last, redone.redone, first_wrong);
             expect(last > 900 && redone.redone > 100 && first_wrong == 0, "steps that are done again end exactly like steps done once");
         }
     }
-    std::printf("      with %d crashes and %d hits\n", crashes, hits);
-    expect(crashes > 10 && hits > 10, "crashes and hits among them");
+    std::printf("      with %d crashes, %d hits and %d blows\n", crashes, hits, blows);
+    expect(crashes > 10 && hits > 10 && blows > 10, "crashes, hits and blows among them");
 }
 
 // Rides by the road all by itself, so that a test can look at the pictures only.
@@ -1955,6 +2045,20 @@ void testRumble(Drawing& drawing, const std::string& folder) {
         ride.go(SOME_STEPS);
         expect(!first.is_shaking, "and stays still");
 
+        const RideEvent hard_hit = ride.race.hit;
+        for (const RideEventKind kind : {RideEventKind::BLOW, RideEventKind::STUNNED, RideEventKind::BLINDED, RideEventKind::BIKE_KICKED, RideEventKind::WHEEL_JAMMED}) {
+            ride.race.hit = {.kind = kind};
+            shake();
+            expect(stops(first, [&] { ride.key(SDL_SCANCODE_A, true); ride.go(0); }), "blows are felt too");
+            ride.key(SDL_SCANCODE_A, false);
+        }
+        ride.race.hit = {.kind = RideEventKind::ATTACK_SWING};
+        ride.go(SOME_STEPS);
+        first.is_shaking = false;
+        shake();
+        expect(!first.is_shaking, "a swing of one's own isn't");
+        ride.race.hit = hard_hit;
+
         shake();
         expect(stops(first, [&] { ride.button(first.id, SDL_GAMEPAD_BUTTON_START, true); ride.go(0); }) && ride.screen.menu() != nullptr, "it stops with a pause");
         ride.button(first.id, SDL_GAMEPAD_BUTTON_START, true);
@@ -2237,9 +2341,18 @@ int main(int argc, char** argv) {
         }
         if (argc > 3 && std::string(argv[3]) == "hud") {
             testHudStates(*drawing, folder);
+            testFightPictures(*drawing, folder);
             testHudShapes(*drawing, folder);
             testHudRaces(*drawing, folder);
             testHudCost(*drawing, folder);
+            stopWatchdog();
+            expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
+            return finishTest("ride_test");
+        }
+        if (argc > 3 && std::string(argv[3]) == "fight") {
+            testFightPictures(*drawing, folder);
+            testRedoneSteps(*drawing, folder);
+            testRumble(*drawing, folder);
             stopWatchdog();
             expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
             return finishTest("ride_test");
@@ -2287,6 +2400,7 @@ int main(int argc, char** argv) {
         }
         testFinish(*drawing, folder);
         testPlayers(*drawing, folder);
+        testFightPictures(*drawing, folder);
         testProgramWindow(*drawing, folder);
         testOnline(*drawing, folder);
         testOnlineSplit(*drawing, folder);

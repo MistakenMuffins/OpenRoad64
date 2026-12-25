@@ -188,7 +188,7 @@ int main() {
         all.differences += more.differences;
     };
     for (RaceSetup& race : races) {
-        race.left_out = {"RR_trafficSpawn", "RR_copSpawn", "RR_propSpawn", "RR_pickupSpawn"};
+        race.left_out = {"RR_trafficSpawn", "RR_copSpawn", "RR_propSpawn"};
         HandCalls calls(*game, race);
         try {
             calls.run();

@@ -98,6 +98,9 @@ public:
     // From the first of its three pointers. None if the original has thrown out that cell since: then it
     // reads whatever is there now, if it still looks.
     GroundTriangle triangleAt(u32 address);
+    // Whether the original has the ground there. COMING: it is about to load it, but hasn't yet.
+    enum class GroundState { MISSING, COMING, LOADED };
+    GroundState groundAt(const Vec3f& place) const;
 
 private:
     friend class Exchange;
@@ -114,6 +117,7 @@ private:
     template <typename T>
     T* findMember(World& world, u32 address);
     void exchangeRace(Exchange& exchange, RaceCopy& copy);
+    void exchangePickups(Exchange& exchange, RaceState& race);
     void exchangeStanding(Exchange& exchange, RaceCopy& copy);
     void exchangeCharacter(Exchange& exchange, World& world, ::Rider& rider, u32 racer);
     void exchangeCpu(Exchange& exchange, const World& world, ::Rider& rider, u32 number);
@@ -131,7 +135,7 @@ private:
     int m_map_version = 0;          // counts the changes of m_cell_data
     u32 m_racers;
     u32 m_scenery_cells, m_object_insts;
-    u32 m_grid_cells, m_rand_seed, m_speed_class, m_game_mode, m_frame_dt, m_frame_dt_sq, m_frame_rate, m_state_time, m_state_frames;
+    u32 m_grid_cells, m_rand_seed, m_speed_class, m_game_mode, m_attack_moves, m_damage_x2_all, m_damage_x4_all, m_most_pickups, m_pickup_spawns, m_frame_dt, m_frame_dt_sq, m_frame_rate, m_state_time, m_state_frames;
     struct StandingAddresses {
         u32 way_angle, race_order, race, score_order, clock, last_finish_time, can_put_back;
         u32 track_index, racer_count, player_count, state, state_next;

@@ -27,6 +27,7 @@ struct CpuRider {
 
 // The profile of a rider, or PLAYER_PROFILE's; without that one, too, neutral values.
 const RiderProfile& profileOf(const World& world, const Rider& rider);
+const FightStyle& fightStyleOf(const World& world, const Rider& rider);
 const PaceStyle& paceStyleOf(const World& world, const Rider& rider);
 
 // On the grid, after RR_racerPathInit. Takes three random numbers.

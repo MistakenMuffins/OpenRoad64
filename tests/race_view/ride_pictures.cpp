@@ -3,6 +3,9 @@
 //     ride_pictures [jump] ROM log                                      what happens when
 //     ride_pictures [jump] ROM FOLDER NAME FIRST COUNT EVERY [RIDER]    a sheet of COUNT pictures, one after each EVERY steps
 //
+// With fight=WEAPON instead of jump, a number from 1 on (see weapon.hpp), the player rides beside the others and strikes all the
+// time with that weapon; with fight=0 he kicks. The number can be followed by more views: fight=5x4.
+//
 // Everybody follows the road with roadInput(); the player, rider 0, leaves it on purpose after 12 seconds. With jump they ride
 // on Bumps N Jumps instead, on the bikes of level 1, and he stays on the road. The race is always the same one, so the log
 // says which steps are worth a picture. Steps count from the grid on, as many a second as RaceRules says.
@@ -31,7 +34,9 @@ constexpr int LOG_SECONDS = 60;
 
 class ScriptedRace {
 public:
-    ScriptedRace(const Assets& assets, bool jumps) : m_map(assets.world), m_inputs(RIDERS), m_jumps(jumps) {
+    static constexpr int NO_FIGHT = -1;
+
+    ScriptedRace(const Assets& assets, bool jumps, int fight) : m_map(assets.world), m_inputs(RIDERS), m_jumps(jumps), m_fight(fight) {
         world.content = raceContent(assets);
         world.rules.level = jumps ? RaceLevel::LEVEL_1 : RaceLevel::LEVEL_3;
         world.random.seed = 64;
@@ -40,7 +45,7 @@ public:
         std::vector<NewRider> riders;
         for (int i = 0; i < RIDERS; i++) {
             const bool is_cruiser = i % 4 == 2;
-            riders.push_back({std::format("Rider {}", i), *TextId::parse(jumps ? FIRST_BIKE : BIKES[i % 4]), i == 0 ? RiderControl::PLAYER : RiderControl::COMPUTER,
+            riders.push_back({std::format("Rider {}", i), *TextId::parse(jumps || fight != NO_FIGHT ? FIRST_BIKE : BIKES[i % 4]), i == 0 ? RiderControl::PLAYER : RiderControl::COMPUTER,
                               originalFigure((is_cruiser ? 20 : 0) + i)});
         }
         if (!startRace(world, baseId(jumps ? TRACK_BUMPS_N_JUMPS : TRACK_BAYSIDE), riders)) {
@@ -53,6 +58,9 @@ public:
         for (auto [id, rider] : world.riders) {
             m_inputs[id.index] = roadInput(world, rider, wantedOffset(static_cast<int>(id.index)));
         }
+        if (m_fight != NO_FIGHT) {
+            fight();
+        }
         events.clear();
         stepRace(world, m_map, m_inputs, events);
     }
@@ -61,6 +69,39 @@ public:
     std::vector<RideEvent> events;
 
 private:
+    void fight() {
+        constexpr int HOLD = 12, PAUSE = 30;  // steps
+        Rider& player = *world.riders.find({0, 1});
+        RiderInput& input = m_inputs[0];
+        // Two of them ride side by side, held there by a push.
+        Rider& partner = *world.riders.find({1, 1});
+        input = roadInput(world, player, 0);
+        m_inputs[1] = roadInput(world, partner, 1.2f);
+        const Vec3f apart = RR_vec3Sub(player.machine.body.pos, partner.machine.body.pos);
+        const float ahead = RR_vec3Dot(apart, player.machine.body.axes.x);
+        if (player.body.on_bike && partner.body.on_bike && player.machine.body.speed > 5) {
+            partner.machine.body.vel = RR_vec3Add(partner.machine.body.vel, RR_vec3Scale(player.machine.body.axes.x, std::clamp(ahead, -10.0f, 10.0f) * 0.1f));
+            input.throttle = ahead > 3 ? 0 : input.throttle;
+        }
+        if (world.step % 25 == 0) {  // things to pick up ahead of them, one kind after the other
+            constexpr float AHEAD = 45;
+            const auto kind = static_cast<PickupKind>(world.step / 25 % PICKUP_KIND_COUNT);
+            world.race.pickups.push_back({kind, RR_vec3Add(player.machine.body.pos, RR_vec3Scale(player.machine.body.axes.x, AHEAD))});
+        }
+        if (m_fight > 0 && !player.body.attack.attacking) {
+            const auto weapon = static_cast<Weapon>(m_fight);
+            player.machine.weapon_count[weapon] = isCarried(weapon) ? 3 : 0;
+            player.body.attack.selected = weapon;
+        }
+        const RideButton button = m_fight == 0 ? RideButton::KICK : (world.step / PAUSE) % 2 == 0 ? RideButton::PUNCH : RideButton::BACKHAND;
+        input.buttons.set(button, world.step % PAUSE < HOLD);
+        if (world.step % 100 == 0) {
+            for (auto [id, rider] : world.riders) {
+                rider.machine.health = rider.machine.max_health;  // nobody drops out
+            }
+        }
+    }
+
     // The player swings from side to side, and leaves the road once, for a crash.
     float wantedOffset(int rider) const {
         const float time = static_cast<float>(world.step) * world.rules.stepSeconds();
@@ -73,11 +114,18 @@ private:
     const WorldMap& m_map;
     std::vector<RiderInput> m_inputs;
     bool m_jumps;
+    int m_fight;
 };
 
 const char* nameOf(RideEventKind kind) {
     switch (kind) {
         case RideEventKind::CRASH: return "crashes";
+        case RideEventKind::ATTACK_SWING: return "strikes";
+        case RideEventKind::BLOW: return "is hit";
+        case RideEventKind::STUNNED: return "is stunned";
+        case RideEventKind::BLINDED: return "is blinded";
+        case RideEventKind::BIKE_KICKED: return "is kicked at the bike";
+        case RideEventKind::PICKED_UP: return "picks something up";
         case RideEventKind::PUT_BACK: return "is put back";
         case RideEventKind::RIDER_THROWN_OFF: return "is thrown off";
         case RideEventKind::HIT_WALL: return "hits a wall";
@@ -121,11 +169,18 @@ void copyInto(Picture& sheet, const Picture& picture, int left, int top) {
 
 int main(int argc, char** argv) {
     const bool jumps = argc > 1 && std::string(argv[1]) == "jump";
-    argc -= jumps ? 1 : 0;
-    argv += jumps ? 1 : 0;
+    int fight = ScriptedRace::NO_FIGHT, players = 1;
+    const std::string kind = argc > 1 ? argv[1] : "";
+    const bool fights = kind.starts_with("fight=");
+    if (fights) {
+        fight = std::atoi(kind.c_str() + 6);
+        players = kind.find('x') != std::string::npos ? std::atoi(kind.c_str() + kind.find('x') + 1) : 1;
+    }
+    argc -= jumps || fights ? 1 : 0;
+    argv += jumps || fights ? 1 : 0;
     const auto argument = [&](int i, int otherwise) { return argc > i ? std::atoi(argv[i]) : otherwise; };
     if (argc < 3 || (std::string(argv[2]) != "log" && argc < 4)) {
-        std::puts("ride_pictures [jump] ROM log | ROM FOLDER NAME FIRST COUNT EVERY [RIDER]");
+        std::puts("ride_pictures [jump|fight=WEAPON] ROM log | ROM FOLDER NAME FIRST COUNT EVERY [RIDER]");
         return 1;
     }
     LogWatch log;
@@ -133,7 +188,7 @@ int main(int argc, char** argv) {
     if (!assets) {
         return 1;
     }
-    ScriptedRace race(*assets, jumps);
+    ScriptedRace race(*assets, jumps, fight);
     if (std::string(argv[2]) == "log") {
         writeLog(race);
         return 0;
@@ -146,7 +201,9 @@ int main(int argc, char** argv) {
     Canvas canvas(*renderer, WIDTH, HEIGHT);
     RaceShow show(*assets, uploaded);
     std::vector<RaceView> views;
-    views.emplace_back(RiderId{static_cast<std::uint32_t>(argument(7, 0)), 1});
+    for (const ScreenPart& part : splitScreen(players)) {
+        views.emplace_back(RiderId{static_cast<std::uint32_t>(argument(7, 0) + part.number), 1}, part);
+    }
     const RaceLook look;
     const Ground ground = {assets->world, race.world.content.ride_tuning.surfaces};
 
@@ -156,13 +213,20 @@ int main(int argc, char** argv) {
     for (int step = 1; drawn < count; step++) {
         race.step();
         show.step(race.world);
-        views[0].step(show, static_cast<float>(step) * race.world.rules.stepSeconds(), ground, look.bugs, race.world.rules.stepSeconds());
+        for (RaceView& view : views) {
+            view.step(show, static_cast<float>(step) * race.world.rules.stepSeconds(), ground, look.bugs, race.world.rules.stepSeconds());
+        }
+        show.tell(race.events, views, look.bugs);
         show.draw(1, race.world.rules.stepSeconds(), look, views);
         if (step < first || (step - first) % every != 0) {
             continue;
         }
         around.seconds = static_cast<double>(step) * race.world.rules.stepSeconds();
-        copyInto(sheet, canvas.draw({views[0].toView(around)}), drawn % ACROSS * WIDTH, drawn / ACROSS * HEIGHT);
+        std::vector<View> seen;
+        for (const RaceView& view : views) {
+            seen.push_back(view.toView(around));
+        }
+        copyInto(sheet, canvas.draw(seen), drawn % ACROSS * WIDTH, drawn / ACROSS * HEIGHT);
         drawn++;
     }
     savePicture(sheet, std::format("{}/{}.ppm", argv[2], argv[3]));

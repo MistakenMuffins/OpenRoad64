@@ -24,6 +24,8 @@ struct ScriptPlan {
     std::function<void(World&, RiderId attacker, RiderId victim)> on_hit;
     int race_starts = 0;
     int hits = 0;
+    int blows = 0;
+    int pickups = 0;
     int finishes = 0;
 };
 MakeScripts makeTestScripts(std::shared_ptr<ScriptPlan> plan = std::make_shared<ScriptPlan>());

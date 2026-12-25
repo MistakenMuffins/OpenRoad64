@@ -11,6 +11,7 @@ namespace {
 // How many values each enum has.
 template <typename T>
 constexpr int COUNT_OF = 0;
+template <> constexpr int COUNT_OF<AttackMove> = ATTACK_MOVE_COUNT;
 template <> constexpr int COUNT_OF<BikeState> = 14;
 template <> constexpr int COUNT_OF<ControlsFilter> = 5;
 template <> constexpr int COUNT_OF<FallPose> = 5;
@@ -18,12 +19,15 @@ template <> constexpr int COUNT_OF<FrictionKind> = static_cast<int>(FRICTION_KIN
 template <> constexpr int COUNT_OF<GameMode> = 8;
 template <> constexpr int COUNT_OF<Gang> = GANG_COUNT;
 template <> constexpr int COUNT_OF<Handling> = 2;
+template <> constexpr int COUNT_OF<PickupKind> = PICKUP_KIND_COUNT + 1;
+template <> constexpr int COUNT_OF<PowerUp> = POWER_UP_COUNT;
 template <> constexpr int COUNT_OF<RaceLevel> = static_cast<int>(RACE_LEVEL_COUNT);
 template <> constexpr int COUNT_OF<RacePhase> = 3;
 template <> constexpr int COUNT_OF<RiderControl> = RIDER_CONTROL_COUNT;
 template <> constexpr int COUNT_OF<RiderState> = 2;
 template <> constexpr int COUNT_OF<SeatKind> = 2;
 template <> constexpr int COUNT_OF<Surface> = SURFACE_COUNT;
+template <> constexpr int COUNT_OF<Weapon> = WEAPON_COUNT;
 template <> constexpr int COUNT_OF<Weather> = WEATHER_COUNT;
 template <> constexpr int COUNT_OF<WheelState> = 4;
 
@@ -106,13 +110,25 @@ void listMembers(Data& data, T& tuning) {
 }
 template <typename Data, Is<LevelTuning> T>
 void listMembers(Data& data, T& tuning) {
-    auto& [bike_health, lean_spring_scale, lean_spring_air, slide_time_scale, extra_slip_angle, tire, grip, top_speed, rubber_band_gap] = tuning;
-    data(bike_health, lean_spring_scale, lean_spring_air, slide_time_scale, extra_slip_angle, tire, grip, top_speed, rubber_band_gap);
+    auto& [bike_health, lean_spring_scale, lean_spring_air, slide_time_scale, extra_slip_angle, tire, grip, top_speed, rubber_band_gap, first_weapon] = tuning;
+    data(bike_health, lean_spring_scale, lean_spring_air, slide_time_scale, extra_slip_angle, tire, grip, top_speed, rubber_band_gap, first_weapon);
+}
+template <typename Data, Is<AttackMoveTuning> T>
+void listMembers(Data& data, T& move) {
+    auto& [speed, windup_end, hold_time, next_from, hit_start, hit_end, tap, can_hold, reach, angle_start, angle_end, radius, jams_wheel,
+           hits_rider, stuns, blinds] = move;
+    data(speed, windup_end, hold_time, next_from, hit_start, hit_end, tap, can_hold, reach, angle_start, angle_end, radius, jams_wheel,
+         hits_rider, stuns, blinds);
+}
+template <typename Data, Is<WeaponTuning> T>
+void listMembers(Data& data, T& weapon) {
+    auto& [push, damage] = weapon;
+    data(push, damage);
 }
 template <typename Data, Is<RideTuning> T>
 void listMembers(Data& data, T& tuning) {
-    auto& [gravity, air_gravity, drag, drag_sq, friction, surfaces, levels] = tuning;
-    data(gravity, air_gravity, drag, drag_sq, friction, surfaces, levels);
+    auto& [gravity, air_gravity, drag, drag_sq, friction, surfaces, levels, attack_moves, weapons] = tuning;
+    data(gravity, air_gravity, drag, drag_sq, friction, surfaces, levels, attack_moves, weapons);
 }
 
 template <typename Data, Is<Body> T>
@@ -156,7 +172,7 @@ void listMembers(Data& data, T& bike) {
            sin_bank_angle, cos_bank_angle, sin_slip_angle, cos_slip_angle, obj, depth, prev_surface, on_top, top, off_world, water_depth,
            front_arm, rear_arm, front_pos, rear_pos, front_reach, rear_reach, rear_dx, rear_dz, rear_ground_z, front_sus_travel,
            rear_sus_travel, wheelie_timer, crash_timer, crash_anim_timer, airborne_timer, ground_timer, slide_timer, extend_crash,
-           tumbling, rider_on, on_side, hit_hard, hop_step, spin_angles, health, max_health, speed_factor, odometer, speedometer,
+           tumbling, rider_on, on_side, hit_hard, hop_step, spin_angles, health, max_health, speed_factor, odometer, weapon_count, speedometer,
            anim_lean, slide_anim, stick_pitch, draw_pos, draw_rear_pos] = bike;
     data(racer, params, speed_scale, gravity_scale, air_gravity_scale, grip, blame, forward_axis, normal_axis, side_axis, level_side,
          wheel_force, state, new_state, body, wheel, gear, rpm, desired_rpm, avg_rpm, engine_off, start_timer, brake_timer, auto_shift,
@@ -164,23 +180,32 @@ void listMembers(Data& data, T& bike) {
          sin_bank_angle, cos_bank_angle, sin_slip_angle, cos_slip_angle, obj, depth, prev_surface, on_top, top, off_world, water_depth,
          front_arm, rear_arm, front_pos, rear_pos, front_reach, rear_reach, rear_dx, rear_dz, rear_ground_z, front_sus_travel,
          rear_sus_travel, wheelie_timer, crash_timer, crash_anim_timer, airborne_timer, ground_timer, slide_timer, extend_crash,
-         tumbling, rider_on, on_side, hit_hard, hop_step, spin_angles, health, max_health, speed_factor, odometer, speedometer,
+         tumbling, rider_on, on_side, hit_hard, hop_step, spin_angles, health, max_health, speed_factor, odometer, weapon_count, speedometer,
          anim_lean, slide_anim, stick_pitch, draw_pos, draw_rear_pos);
+}
+template <typename Data, Is<RiderAttack> T>
+void listMembers(Data& data, T& attack) {
+    auto& [move, timing, weapon, selected, button, damage, push, side, attacking, can_attack, blow_released, blow_live, blow_done, has_hit,
+           timer, time, anim_time, hold_from, combo_window, shows_weapon, body, is_placed, direction, blow_speed, power_up,
+           power_up_time] = attack;
+    data(move, timing, weapon, selected, button, damage, push, side, attacking, can_attack, blow_released, blow_live, blow_done, has_hit,
+         timer, time, anim_time, hold_from, combo_window, shows_weapon, body, is_placed, direction, blow_speed, power_up,
+         power_up_time);
 }
 template <typename Data, Is<RiderBody> T>
 void listMembers(Data& data, T& rider) {
     auto& [racer, seat, blame, state, new_state, body, ground_normal, depth, obj, off_world, max_health, health, on_bike, launch_me, lying,
-           fall_pose, daze_timer, blind_time, stun_time, nearest, nearest_distance, next_nearest, next_nearest_distance, draw_pos] = rider;
+           fall_pose, daze_timer, blind_time, stun_time, nearest, nearest_distance, next_nearest, next_nearest_distance, attack, draw_pos] = rider;
     data(racer, seat, blame, state, new_state, body, ground_normal, depth, obj, off_world, max_health, health, on_bike, launch_me, lying,
-         fall_pose, daze_timer, blind_time, stun_time, nearest, nearest_distance, next_nearest, next_nearest_distance, draw_pos);
+         fall_pose, daze_timer, blind_time, stun_time, nearest, nearest_distance, next_nearest, next_nearest_distance, attack, draw_pos);
 }
 
 template <typename Data, Is<RacerInfo> T>
 void listMembers(Data& data, T& info) {
     auto& [node, t, node_length, node_dist, lap, off_track, off_track_ridden, off_track_gain, skipped, is_cheater, nearest, ahead, behind,
-           nearest_gap, ahead_gap, behind_gap, racing, is_cop, busted, wrecked, finished, cop_finished, race_time] = info;
+           nearest_gap, ahead_gap, behind_gap, racing, is_cop, busted, wrecked, finished, cop_finished, is_it, race_time] = info;
     data(node, t, node_length, node_dist, lap, off_track, off_track_ridden, off_track_gain, skipped, is_cheater, nearest, ahead, behind,
-         nearest_gap, ahead_gap, behind_gap, racing, is_cop, busted, wrecked, finished, cop_finished, race_time);
+         nearest_gap, ahead_gap, behind_gap, racing, is_cop, busted, wrecked, finished, cop_finished, is_it, race_time);
 }
 template <typename Data, Is<PathPos> T>
 void listMembers(Data& data, T& path) {
@@ -211,12 +236,27 @@ void listMembers(Data& data, T& figure) {
     auto& [is_woman, skin] = figure;
     data(is_woman, skin);
 }
+template <typename Data, Is<Deed> T>
+void listMembers(Data& data, T& deed) {
+    auto& [victim, bumped, attacked, hit, knocked_out, ever_bumped, ever_attacked, ever_hit, knockouts] = deed;
+    data(victim, bumped, attacked, hit, knocked_out, ever_bumped, ever_attacked, ever_hit, knockouts);
+}
+template <typename Data, Is<GangDeed> T>
+void listMembers(Data& data, T& deed) {
+    auto& [attacked, hit, knocked_out, ever_attacked, ever_hit, knockouts] = deed;
+    data(attacked, hit, knocked_out, ever_attacked, ever_hit, knockouts);
+}
+template <typename Data, Is<Deeds> T>
+void listMembers(Data& data, T& deeds) {
+    auto& [riders, gangs] = deeds;
+    data(riders, gangs);
+}
 template <typename Data, Is<Rider> T>
 void listMembers(Data& data, T& rider) {
     auto& [name, bike, figure, control, player, finish_step, place, finish_pose, is_out, score, order, is_active, machine, body, buttons_before,
-           controls_filter, info, path, random, gang, character, cpu] = rider;
+           controls_filter, info, path, gang, first_weapon, deeds, random, character, cpu] = rider;
     data(name, bike, figure, control, player, finish_step, place, finish_pose, is_out, score, order, is_active, machine, body, buttons_before,
-         controls_filter, info, path, random, gang, character, cpu);
+         controls_filter, info, path, gang, first_weapon, deeds, random, character, cpu);
 }
 
 template <typename Data, Is<TrackPos> T>
@@ -224,17 +264,22 @@ void listMembers(Data& data, T& place) {
     auto& [rider, dist] = place;
     data(rider, dist);
 }
+template <typename Data, Is<PickupPlace> T>
+void listMembers(Data& data, T& pickup) {
+    auto& [kind, position] = pickup;
+    data(kind, position);
+}
 template <typename Data, Is<RaceState> T>
 void listMembers(Data& data, T& race) {
     auto& [phase, is_set_up, ends_phase, clock, time, is_over, over_time, last_finish_time, order, front, leader, mean_player, best_score,
-           can_put_back] = race;
+           everybodys_power, pickups, most_pickups, spawns_pickups, next_pickup_dist, can_put_back] = race;
     data(phase, is_set_up, ends_phase, clock, time, is_over, over_time, last_finish_time, order, front, leader, mean_player, best_score,
-         can_put_back);
+         everybodys_power, pickups, most_pickups, spawns_pickups, next_pickup_dist, can_put_back);
 }
 template <typename Data, Is<RaceRules> T>
 void listMembers(Data& data, T& rules) {
-    auto& [mode, level, catches_up, steps_per_second, handling, has_n64_jumps, wheelie_steps, has_own_randoms, computer_riders] = rules;
-    data(mode, level, catches_up, steps_per_second, handling, has_n64_jumps, wheelie_steps, has_own_randoms, computer_riders.count, computer_riders.skill);
+    auto& [mode, level, catches_up, steps_per_second, handling, has_n64_jumps, wheelie_steps, everybodys_power, has_own_randoms, computer_riders] = rules;
+    data(mode, level, catches_up, steps_per_second, handling, has_n64_jumps, wheelie_steps, everybodys_power, has_own_randoms, computer_riders.count, computer_riders.skill);
 }
 template <typename Data, Is<PlacedObject> T>
 void listMembers(Data& data, T& object) {
@@ -519,7 +564,7 @@ bool isWhole(const Rider& rider, const World& world, const TrackPath& path, cons
     const auto is_node = [&](int node) { return isWithin(node, 0, std::max(path.lastCurve(), 0)) && node % 2 == 0; };
     const auto has_spheres = [](const Body& body) { return isWithin(body.params.sphere_count, 0, BodyParams::MAX_SPHERES); };
     return world.content.bikes.find(rider.bike) != nullptr && std::ranges::all_of(bike.obj, has_ground) &&
-           std::ranges::all_of(rider.body.obj, has_ground) && has_spheres(bike.body) && has_spheres(rider.body.body) &&
+           std::ranges::all_of(rider.body.obj, has_ground) && has_spheres(bike.body) && has_spheres(rider.body.body) && has_spheres(rider.body.attack.body) &&
            isWithin(bike.params.min_gear, 0, BikeParams::GEAR_COUNT - 1) && isWithin(bike.params.max_gear, 0, BikeParams::GEAR_COUNT - 1) &&
            isWithin(bike.gear, 0, BikeParams::GEAR_COUNT - 1) && isWithin(bike.hop_step, 0, 3) && isWithin(bike.slide_anim, 0, 1) &&
            is_node(rider.info.node) && is_node(rider.path.node) && isWithin(rider.path.seg, 0, std::max(path.segCount() - 1, 0)) &&
@@ -612,6 +657,7 @@ bool isWhole(const World& world, const WorldMap& map) {
     // A rider may be gone from the World before he is out of the order, or be there before he is in it: the next step sees
     // to that.
     return isWithin(race.front, 0, last) && isWithin(race.leader, 0, last) &&
+           std::ranges::all_of(race.pickups, [](const PickupPlace& pickup) { return pickup.kind >= PickupKind::DOUBLE_DAMAGE; }) &&
            std::ranges::all_of(world.placed_objects, [&](const PlacedObject& object) { return isWithin(object.kind, 0, static_cast<int>(map.object_kinds.size()) - 1); });
 }
 

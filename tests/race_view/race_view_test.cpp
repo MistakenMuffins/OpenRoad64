@@ -2,7 +2,9 @@
 // skid marks and the original's bugs.
 #include "race_view/race_view.hpp"
 
+#include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 #include "../check_test.hpp"
 #include "assets/asset_names.hpp"
@@ -146,10 +148,10 @@ void testSplitScreen() {
     const auto headingOf = [&](int view) { return views[static_cast<std::size_t>(view)].toView(around).sky->heading; };
     RaceLook look;
     stage.show.draw(1, 0, look, views);
-    expect(headingOf(1) == headingOf(0) && headingOf(2) == headingOf(3) && headingOf(2) > headingOf(0) + 10, "each row shares a sky");
-    look.bugs = {};
+    expect(headingOf(1) > headingOf(0) + 10 && headingOf(3) > headingOf(2) + 10, "everybody has their own sky by default");
+    look.bugs.set(OriginalBug::SHARED_SKY_IN_SPLIT_SCREEN, true);
     stage.show.draw(1, 0, look, views);
-    expect(headingOf(1) > headingOf(0) + 10 && headingOf(3) > headingOf(2) + 10, "without the bug everybody has his own");
+    expect(headingOf(1) == headingOf(0) && headingOf(2) == headingOf(3) && headingOf(2) > headingOf(0) + 10, "each row shares a sky");
 }
 
 void testMarks() {
@@ -269,6 +271,75 @@ void testFastWheels() {
     expect(isNear(turned[0], 0.1f) && isNear(turned[1], 0.3f), "wheels turn three times as fast with two views, or not without the bug");
 }
 
+// Sparks and the like come from the events, only near a view, and move alike at any frame rate.
+void testParticles() {
+    const Stage stage;
+    const Ground ground = {stage.map, stage.surfaces};
+    const auto is_player = [](RiderId) { return true; };
+    const Vec3f near_eye[] = {{0, -5, 1}}, far_eye[] = {{0, -500, 1}};
+    RideEvent scrape;
+    scrape.kind = RideEventKind::WALL_SPARKS;
+    scrape.rider = RIDER;
+    scrape.velocity = {20, 0, 0};
+    scrape.normal = {0, 0, 1};
+
+    Particles away;
+    away.tell({&scrape, 1}, is_player, far_eye, stage.bugs, STEP_SECONDS);
+    expect(away.all().empty(), "no sparks where nobody looks");
+
+    std::vector<Vec3f> places;
+    for (const int rate : {30, 60, 240}) {
+        Particles particles;
+        particles.tell({&scrape, 1}, is_player, near_eye, stage.bugs, STEP_SECONDS);
+        expect(particles.all().size() == 4, "a player's bike scrapes off four sparks");
+        for (int i = 0; i < rate / 5; i++) {
+            particles.move(ground, 1.0f / static_cast<float>(rate));
+        }
+        places.push_back(particles.all().at(0).place);
+    }
+    expect(RR_vec3Distance(places[0], places[1]) < 0.05f && RR_vec3Distance(places[1], places[2]) < 0.05f, "they fly as far at any frame rate");
+
+    // Across the way that they fly, all of them turn to one side with the original's bug.
+    const auto spread = [&](const OriginalBugs& bugs) {
+        Particles particles;
+        for (int i = 0; i < 100; i++) {
+            particles.tell({&scrape, 1}, is_player, near_eye, bugs, STEP_SECONDS);
+        }
+        // One that flies straight back counts as neither.
+        return std::ranges::count_if(particles.all(), [](const Particle& particle) { return particle.velocity.y > 0; });
+    };
+    OriginalBugs without = stage.bugs;
+    without.set(OriginalBug::SPARKS_TO_ONE_SIDE, false);
+    const auto with_bug = spread(stage.bugs), spread_out = spread(without);
+    std::printf("      %d of 400 sparks fly to the left, %d without the bug\n", static_cast<int>(with_bug), static_cast<int>(spread_out));
+    expect(with_bug > 395 && spread_out > 150 && spread_out < 250, "sparks all fly to one side, or not without the bug");
+
+    // Two players far apart, dust beside the first one.
+    {
+        Stage split;
+        updateShownRider(split.show.riders, RIDER, {}, {}, riding(0), STEP_SECONDS);
+        updateShownRider(split.show.riders, OTHER, {}, {}, riding(500), STEP_SECONDS);
+        std::vector<RaceView> views;
+        views.emplace_back(RIDER, splitScreen(2)[0]);
+        views.emplace_back(OTHER, splitScreen(2)[1]);
+        RaceLook look;
+        for (RaceView& view : views) {
+            view.step(split.show, STEP_SECONDS, {split.map, split.surfaces}, look.bugs, STEP_SECONDS);
+        }
+        split.show.draw(1, 0, look, views);  // now the cameras are in place
+        split.show.tell({&scrape, 1}, views, look.bugs);
+        split.show.draw(1, 0, look, views);
+        const auto sprites = [&](std::size_t view) { return views[view].toView(Scene{}).only_here->sprites.size(); };
+        expect(sprites(0) > 0 && sprites(1) > 0, "a crash far away is seen in the other view too");
+    }
+
+    // What comes out of a weapon holds still within one of the original's frames.
+    const WeaponSpray zap = {WeaponSpray::Kind::ZAP, 0.4f, {0, 0.5f, 0}, {0, 1, 0}};
+    const std::vector<Particle> now = weaponParticles(zap, {}, 0, 1.001), same = weaponParticles(zap, {}, 0, 1.02), later = weaponParticles(zap, {}, 0, 1.05);
+    expect(now.size() == 3 && RR_vec3Distance(now[1].place, same[1].place) == 0 && RR_vec3Distance(now[1].place, later[1].place) > 0, "a tazer's sparks jump 30 times a second");
+    expect(weaponParticles({}, {}, 0, 1).empty(), "and there are none without a blow");
+}
+
 }  // namespace
 
 int main() {
@@ -280,5 +351,6 @@ int main() {
     testButtons();
     testSplitScreen();
     testMarks();
+    testParticles();
     return finishTest("race_view_test");
 }

@@ -31,7 +31,7 @@ RaceSetup setupOf(const RaceChoices& choices, const OriginalBugs& bugs) { return
 bool isSame(const RaceSetup& a, const RaceSetup& b) {
     return a.track == b.track && a.bugs == b.bugs && a.rules.mode == b.rules.mode && a.rules.level == b.rules.level && a.rules.steps_per_second == b.rules.steps_per_second &&
            a.rules.has_n64_jumps == b.rules.has_n64_jumps && a.rules.wheelie_steps == b.rules.wheelie_steps && a.rules.handling == b.rules.handling &&
-           a.rules.computer_riders == b.rules.computer_riders;
+           a.rules.everybodys_power == b.rules.everybodys_power && a.rules.computer_riders == b.rules.computer_riders;
 }
 
 }  // namespace

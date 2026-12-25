@@ -9,10 +9,9 @@ enum class RideButton : std::uint8_t {
     BRAKE,
     WHEELIE,
     TAUNT,  // also: stay down longer after a crash
-    // Later, with the attacks.
     NEXT_WEAPON,
     PUNCH,
-    BACKHAND,
+    BACKHAND,  // with PUNCH: the weapon goes into the front wheel of the other bike
     KICK,
 };
 constexpr int RIDE_BUTTON_COUNT = 7;

@@ -1,5 +1,5 @@
 -- The HUD as the N64 has it. All places and sizes are its own: pixels of a screen 320 wide and 240 high, and in a split screen
--- of each player's part of it, 320x120 or 160x120. What it shows about weapons, items and the police comes when the race has them.
+-- of each player's part of it, 320x120 or 160x120. What it shows about the police comes when the race has them.
 
 local racers = require("hud/racers")
 
@@ -36,7 +36,7 @@ local LAYOUTS = {
         gap = { 20, 210 },
         did = { 20, 50 }, suffered = { 20, 82 },
         bars = { 40, 30, rider = { -6, -3 }, bike = { 3, 6 } },
-        status = { 130, 23 },
+        status = { 130, 23 }, it = { 150, 210 },
         sign = { 160, 32, scale = 0.75 },
         finish = { 155, 210 },
     },
@@ -48,7 +48,7 @@ local LAYOUTS = {
         gap = { 20, 105 },
         did = { 20, 50 }, suffered = { 20, 82 },
         bars = { 40, 25, rider = { -8, -4 }, bike = { 3, 8 } },
-        status = { 130, 23 },
+        status = { 130, 23 }, it = { 150, 105 },
         sign = { 160, 20, scale = 0.5 },
         finish = { 155, 105 },
     },
@@ -60,7 +60,7 @@ local LAYOUTS = {
         gap = { 20, 90 },
         did = { 20, 46 }, suffered = { 20, 74 },
         bars = { 40, 12, rider = { -8, -4 }, bike = { 3, 8 } },
-        status = { 130, 12 },
+        status = { 130, 12 }, it = { 150, 90 },
         sign = { 160, 12, scale = 0.5 },
         finish = { 155, 90 },
     },
@@ -69,28 +69,28 @@ local LAYOUTS = {
         speed = { 120, 100, scale = 0.7, box = rgb(0, 0, 0, 128) },
         place = { 20, 18 }, place_when_out = { 20, 18 },
         lap = { 118, 24 }, score = { 118, 24 },
-        status = { 55, 23 },
+        status = { 55, 23 }, it = { 55, 105 },
     },
     upper_right = {
         width = 160,
         speed = { 100, 100, scale = 0.7, box = rgb(0, 0, 0, 128) },
         place = { 0, 18 }, place_when_out = { 0, 18 },
         lap = { 88, 24 }, score = { 98, 24 },
-        status = { 35, 23 },
+        status = { 35, 23 }, it = { 35, 105 },
     },
     lower_left = {
         width = 160,
         speed = { 120, 90, scale = 0.7, box = rgb(0, 0, 0, 128) },
         place = { 20, 0 }, place_when_out = { 20, 0 },
         lap = { 118, 10 }, score = { 118, 10 },
-        status = { 55, 12 },
+        status = { 55, 12 }, it = { 55, 90 },
     },
     lower_right = {
         width = 160,
         speed = { 100, 90, scale = 0.7, box = rgb(0, 0, 0, 128) },
         place = { 0, 0 }, place_when_out = { 0, 0 },
         lap = { 88, 10 }, score = { 98, 10 },
-        status = { 35, 12 },
+        status = { 35, 12 }, it = { 35, 90 },
     },
 }
 
@@ -215,10 +215,10 @@ local function drawBar(view, x, y, rows, fill, brightness)
 end
 
 -- A sprite by its middle.
-local function drawSprite(view, id, x, y, scale)
+local function drawSprite(view, id, x, y, scale, tint)
     local width, height = draw.pictureSize(id)
     width, height = width * scale * view.pixel, height * scale * view.pixel
-    draw.picture(id, x * view.pixel - width / 2, y * view.pixel - height / 2, { width = width, height = height })
+    draw.picture(id, x * view.pixel - width / 2, y * view.pixel - height / 2, { width = width, height = height, color = tint })
 end
 
 -- The rider's own above, his bike's below.
@@ -233,11 +233,46 @@ function pieces.health(view)
     drawSprite(view, "base:sprite_hud_bar_frame", x, y, 1)
 end
 
--- Nobody has another weapon yet. How many he has goes to the same place, and an item is drawn over it.
+local WEAPONS = {  -- each has its picture, and a word for what it does
+    [Weapon.HANDS] = { picture = "base:sprite_weapon_hands", hit_by = "race.message.hit_by.hands" },
+    [Weapon.SPIKED_CLUB] = { picture = "base:sprite_weapon_spiked_club", hit_by = "race.message.hit_by.spiked_club" },
+    [Weapon.LEAD_PIPE] = { picture = "base:sprite_weapon_lead_pipe", hit_by = "race.message.hit_by.lead_pipe" },
+    [Weapon.BASEBALL_BAT] = { picture = "base:sprite_weapon_baseball_bat", hit_by = "race.message.hit_by.baseball_bat" },
+    [Weapon.BATON] = { picture = "base:sprite_weapon_baton", hit_by = "race.message.hit_by.baton" },
+    [Weapon.HAMMER] = { picture = "base:sprite_weapon_hammer", hit_by = "race.message.hit_by.hammer" },
+    [Weapon.POOL_CUE] = { picture = "base:sprite_weapon_pool_cue", hit_by = "race.message.hit_by.pool_cue" },
+    [Weapon.PIPE_WRENCH] = { picture = "base:sprite_weapon_pipe_wrench", hit_by = "race.message.hit_by.pipe_wrench" },
+    [Weapon.BANANA] = { picture = "base:sprite_weapon_banana", hit_by = "race.message.hit_by.banana" },
+    [Weapon.CATTLE_PROD] = { picture = "base:sprite_weapon_cattle_prod", hit_by = "race.message.hit_by.cattle_prod" },
+    [Weapon.TAZER] = { picture = "base:sprite_weapon_tazer", hit_by = "race.message.hit_by.tazer" },
+    [Weapon.MACE_SPRAY] = { picture = "base:sprite_weapon_mace_spray", hit_by = "race.message.hit_by.mace_spray" },
+    [Weapon.NUNCHAKU] = { picture = "base:sprite_weapon_nunchaku", hit_by = "race.message.hit_by.nunchaku" },
+    [Weapon.CHAIN] = { picture = "base:sprite_weapon_chain", hit_by = "race.message.hit_by.chain" },
+}
+local POWER_UPS = {
+    [PowerUp.DOUBLE_DAMAGE] = "base:sprite_pickup_double_damage",
+    [PowerUp.QUAD_DAMAGE] = "base:sprite_pickup_quad_damage",
+}
+local POWER_UP_BLINKS_FROM = 5  -- seconds before it ends
+
+-- The one in his hand, how many of it he carries, and over it what makes his blows harder.
 function pieces.weapon(view)
-    local place = layoutOf(view).bars
-    if place and racers.isInRace(view.rider) then
-        drawSprite(view, "base:sprite_weapon_hands", leftOf(view, place[1] + 32, LEFT), place[2], 1)
+    local place, rider = layoutOf(view).bars, view.rider
+    if not place or not racers.isInRace(rider) then
+        return
+    end
+    local x, y = leftOf(view, place[1] + 32, LEFT), place[2]
+    local weapon = rider.weapon()
+    if WEAPONS[weapon] then
+        drawSprite(view, WEAPONS[weapon].picture, x, y, 1)
+    end
+    local count = rider.weapons()[weapon] or 0
+    if count >= 2 then
+        write(view, tostring(count), x, y, { font = DIGITS, scale = 0.5, color = Color.WHITE })
+    end
+    local power_up, seconds = rider.powerUp()
+    if POWER_UPS[power_up] and (seconds > POWER_UP_BLINKS_FROM or math.floor(view.race.clock() * 6) % 2 == 0) then
+        drawSprite(view, POWER_UPS[power_up], x, y, 0.5, Color.RED)
     end
 end
 
@@ -315,6 +350,14 @@ function pieces.status(view)
     end
 end
 
+-- In the mode TAG.
+function pieces.it(view)
+    if view.rider.isIt() and not statusOf(view) and not signOf(view) then
+        local place = layoutOf(view).it
+        write(view, langText("race.hud.you_are_it"), leftOf(view, place[1], MIDDLE), place[2], { font = SMALL, color = Color.WHITE, box = BOX_RED, shadow = true })
+    end
+end
+
 function pieces.sign(view)
     local place = layoutOf(view).sign
     if not place or statusOf(view) then
@@ -374,7 +417,36 @@ local function angleOf(event)
     return { angle = math.floor((event.strength + 45) / 90) * 90 }
 end
 
+-- For whoever did something to `event.rider`, and for him.
+local function tellBoth(event, did, suffered)
+    if event.other and event.other ~= event.rider then
+        tell("did", event.other, did, { name = event.rider.name() })
+        tell("suffered", event.rider, suffered, { name = event.other.name() })
+    end
+end
+
+local function tellRider(key)
+    return function(event)
+        if event.other then
+            tell("suffered", event.rider, key, { name = event.other.name() })
+        end
+    end
+end
+
 local TELL = {
+    [RideEvent.BLOW] = function(event)
+        tellBoth(event, "race.message.hit", (WEAPONS[event.weapon] or WEAPONS[Weapon.HANDS]).hit_by)
+    end,
+    [RideEvent.WHEEL_JAMMED] = function(event) tellBoth(event, "race.message.jammed", "race.message.jammed_by") end,
+    [RideEvent.STUNNED] = tellRider("race.message.stunned_by"),
+    [RideEvent.BLINDED] = tellRider("race.message.blinded_by"),
+    [RideEvent.BUSTED] = tellRider("race.message.busted_by"),
+    [RideEvent.WEAPON_STOLEN] = function(event)
+        if event.other then
+            tell("suffered", event.other, "race.message.stole_weapon", { name = event.rider.name() })
+            tell("suffered", event.rider, "race.message.weapon_stolen_by", { name = event.other.name() })
+        end
+    end,
     [RideEvent.CRASH] = function(event)
         if event.other and event.other ~= event.rider then
             tell("did", event.other, "race.message.crashed", { name = event.rider.name() })
@@ -384,10 +456,7 @@ local TELL = {
         end
     end,
     [RideEvent.KNOCKED_OUT] = function(event)
-        if event.other and event.other ~= event.rider then
-            tell("did", event.other, "race.message.knocked_out", { name = event.rider.name() })
-            tell("suffered", event.rider, "race.message.knocked_out_by", { name = event.other.name() })
-        end
+        tellBoth(event, "race.message.knocked_out", "race.message.knocked_out_by")
     end,
     [RideEvent.SLIDE_START] = function(event) tell("suffered", event.rider, "race.message.slide") end,
     [RideEvent.SLIDE_SAVED] = function(event) tell("suffered", event.rider, "race.message.slide_saved") end,

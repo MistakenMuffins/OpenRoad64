@@ -203,6 +203,7 @@ void addComputerRiders(World& world) {
             rider->figure = originalFigure(RR_skinPickUnused(world, profile.skin));
             rider->character = characterOf(picked.profile, profile);
             rider->gang = profile.gang;
+            rider->first_weapon = profile.weapon;
         }
     }
 }

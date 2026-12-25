@@ -93,4 +93,15 @@ void moveRiders(Ride& ride) {
             RR_riderUpdate(ride, rider);
         }
     }
+    countDazes(ride);
+}
+
+// The original does it while it poses the figures (RR_ridersAnimate): with one view here, on a split screen before the
+// next step, which comes to the same.
+void countDazes(Ride& ride) {
+    for (auto [id, rider] : ride.world.riders) {
+        if (rider.body.blind_time != 0 || rider.body.stun_time != 0) {
+            rider.body.daze_timer += ride.length.seconds;
+        }
+    }
 }

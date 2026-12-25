@@ -9,13 +9,16 @@
 #include "game/core/numbers.hpp"
 #include "game/physics/collide.hpp"
 #include "game/physics/draft.hpp"
+#include "game/physics/hits.hpp"
 #include "game/physics/rider_step.hpp"
+#include "game/physics/weapons.hpp"
+#include "game/race/grudges.hpp"
+#include "game/race/score.hpp"
 
 namespace {
 
 constexpr float BUMP_MIN_IMPULSE = 100;  // the weakest hit that counts between riders
 constexpr float RAM_MIN_IMPULSE = 40;    // the weakest of a landing bike that hurts
-constexpr float BLAME_TIME = 2;          // seconds that a rider is to blame for whom he hit
 
 constexpr float PLAYERS_REPEL_DISTANCE = 75;
 constexpr float RACERS_REPEL_DISTANCE = 50;
@@ -82,23 +85,6 @@ void forEachMember(const SquareGrid::Square& square, Function function) {
     std::for_each(square.members.rbegin(), square.members.rend(), function);
 }
 
-// --- Blame ---
-
-void setBlame(Rider& victim, RiderId racer, int chain) {
-    for (Blame* blame : {&victim.machine.blame, &victim.body.blame}) {
-        blame->racer = racer;
-        blame->chain = chain;
-    }
-}
-void setBlameTime(Rider& victim) {
-    victim.machine.blame.time = BLAME_TIME;
-    victim.body.blame.time = BLAME_TIME;
-}
-void setLastHitter(Rider& victim, RiderId hitter) {
-    victim.machine.blame.last_hitter = hitter;
-    victim.body.blame.last_hitter = hitter;
-}
-
 // --- Events ---
 
 RideEvent touchEvent(RideEventKind kind, const Body& body, RiderId rider, RiderId other, const Touch& touch) {
@@ -133,13 +119,27 @@ void bikeHitsStatic(Ride& ride, Bike& bike, const Touch& touch, int object_kind)
     }
 }
 
-void riderHitsStatic(Ride& ride, const RiderBody& body, const Touch& touch, int object_kind) {
+template <class BodyTest>
+void riderHitsStatic(Ride& ride, RiderBody& body, int object_kind, BodyTest test_body) {
+    const Touch touch = test_body(body.body);
     if (touch.impulse > 0) {
         RideEvent hit = touchEvent(object_kind < 0 ? RideEventKind::RIDER_HIT_WALL : RideEventKind::RIDER_HIT_OBJECT, body.body, body.racer, {}, touch);
         hit.object_kind = object_kind;
         ride.send(hit);
     }
-    // Later, with the attacks: a blow that touches something is used up.
+    // A blow that touches something is used up.
+    RiderAttack& attack = body.attack;
+    if (attack.blow_live && !attack.has_hit) {
+        const Touch stopped = test_body(attack.body);
+        if (stopped.impulse != 0) {
+            attack.has_hit = true;
+            RideEvent hit = touchEvent(RideEventKind::BLOW_ON_THING, attack.body, body.racer, {}, stopped);
+            hit.object_kind = object_kind;
+            hit.weapon = attack.weapon;
+            hit.move = attack.move;
+            ride.send(hit);
+        }
+    }
 }
 
 // Everybody in the square against one thing.
@@ -149,7 +149,7 @@ void collideSquare(Ride& ride, const SquareGrid::Square& square, int object_kind
         if (member.is_bike) {
             bikeHitsStatic(ride, member.rider->machine, test_bike(member.rider->machine), object_kind);
         } else {
-            riderHitsStatic(ride, member.rider->body, test_body(member.rider->body.body), object_kind);
+            riderHitsStatic(ride, member.rider->body, object_kind, test_body);
         }
     });
 }
@@ -225,6 +225,12 @@ public:
 
     const std::vector<SquareGrid::Square>& squares() const { return m_grid.squares(); }
     const WorldCell& cellOf(const SquareGrid::Square& square) const { return m_map.cell(square.x / WorldCell::SQUARES, square.y / WorldCell::SQUARES); }
+    // Whether there is a cell at that place.
+    bool isInWorld(const Vec3f& place) const {
+        const int x = squareAt(place.x);
+        const int y = squareAt(place.y);
+        return x != OUTSIDE && y != OUTSIDE && m_map.cell(x / WorldCell::SQUARES, y / WorldCell::SQUARES).exists;
+    }
     static int numberInCell(int square) { return square % WorldCell::SQUARES; }
     // Where the square begins, in metres.
     float cornerOf(int square) const {
@@ -251,12 +257,40 @@ private:
     SquareGrid m_grid;
 };
 
+// Whether something at that place, which is in the world itself, can touch somebody in the square.
+bool isNearSquare(const StaticSquares& grid, const SquareGrid::Square& square, const Vec3f& place) {
+    const auto is_near = [](float position, float corner) {
+        return !(position + OBJECT_REACH < corner) && !(position - OBJECT_REACH > corner + STATIC_SQUARE_SIZE);
+    };
+    return grid.cellOf(square).exists && is_near(place.x, grid.cornerOf(square.x)) && is_near(place.y, grid.cornerOf(square.y));
+}
+
+// Two who touch the same one in one step both get it.
+void touchPickups(Ride& ride, const StaticSquares& grid) {
+    std::vector<PickupPlace> left;
+    for (PickupPlace& pickup : ride.world.race.pickups) {
+        const bool is_there = grid.isInWorld(pickup.position);
+        bool is_taken = false;
+        for (const SquareGrid::Square& square : grid.squares()) {
+            if (is_there && isNearSquare(grid, square, pickup.position)) {
+                forEachMember(square, [&](const Member& member) {
+                    is_taken = (!member.is_bike && RR_riderTouchPickup(ride, *member.rider, pickup)) || is_taken;
+                });
+            }
+        }
+        if (!is_taken) {
+            left.push_back(pickup);
+        }
+    }
+    ride.world.race.pickups = std::move(left);
+}
+
 // Signs, against everybody in all squares near them.
 void RR_collidePlacedRun(Ride& ride, const StaticSquares& grid) {
     for (const PlacedObject& object : ride.world.placed_objects) {
         const ObjectKind& kind = ride.ground.map.object_kinds[object.kind];
-        if (kind.is_pickup) {
-            continue;  // later
+        if (kind.is_pickup || !grid.isInWorld(object.position)) {
+            continue;  // pickups that can be taken are in RaceState::pickups
         }
         const Vec3f& place = object.position;
         const Wall box = boxOf(kind, place, object.rotation);
@@ -264,11 +298,8 @@ void RR_collidePlacedRun(Ride& ride, const StaticSquares& grid) {
                            .radius = static_cast<float>(kind.width_cm) * HALF_IN_METRES,
                            .height = static_cast<float>(kind.height_cm) * IN_METRES,
                            .hardness = 1};
-        const auto is_near = [](float position, float corner) {
-            return !(position + OBJECT_REACH < corner) && !(position - OBJECT_REACH > corner + STATIC_SQUARE_SIZE);
-        };
         for (const SquareGrid::Square& square : grid.squares()) {
-            if (!grid.cellOf(square).exists || !is_near(place.x, grid.cornerOf(square.x)) || !is_near(place.y, grid.cornerOf(square.y))) {
+            if (!isNearSquare(grid, square, place)) {
                 continue;
             }
             if (kind.is_box) {
@@ -296,6 +327,7 @@ void RR_collideStaticRun(Ride& ride, const StaticSquares& grid) {
         }
     }
     RR_collidePlacedRun(ride, grid);
+    touchPickups(ride, grid);
 }
 
 // --- What moves ---
@@ -348,64 +380,6 @@ void noteNearest(RiderBody& body, RiderId other, float distance) {
 
 }  // namespace
 
-// --- What a hit does ---
-
-// It takes impulse^2 / 1000 of the health. If the attacker himself is out of control because of somebody
-// else, that one is to blame, and the chain gets one longer.
-// Later, with the scores: the racer events, the grudges and the points for a knockout. ORIGINAL BUG there: in a
-// chain the points go to the attacker, although the event goes to the one to blame.
-void RR_racerRamRider(Ride& ride, Rider& attacker, Rider& victim, float impulse) {
-    constexpr float HEALTH_PER_IMPULSE_SQ = 0.001f;
-    RiderBody& body = victim.body;
-    if (!body.on_bike || !(body.health > 0)) {
-        return;
-    }
-    if (impulse < body.max_health) {
-        body.health -= impulse * impulse * HEALTH_PER_IMPULSE_SQ;
-        if (body.health < 0) {
-            body.health = 0;
-        }
-    } else {
-        body.health = 0;
-    }
-    const RiderId attacker_id = attacker.machine.racer;
-    const Blame to_blame = attacker.machine.blame;
-    const bool is_chain = to_blame.racer && to_blame.racer != attacker_id;
-    setLastHitter(victim, attacker_id);
-    if (body.health == 0) {
-        if (is_chain) {
-            setBlame(victim, to_blame.racer, to_blame.chain + 1);
-        } else {
-            setBlame(victim, attacker_id, 0);
-        }
-        ride.send({.kind = RideEventKind::KNOCKED_OUT, .rider = body.racer, .other = attacker_id, .place = body.body.pos, .velocity = body.body.vel, .strength = impulse});
-        return;
-    }
-    setBlameTime(victim);
-    if (is_chain && to_blame.racer != body.racer) {
-        setBlame(victim, to_blame.racer, to_blame.chain + 1);
-    } else {
-        setBlame(victim, {}, 0);
-    }
-}
-
-void RR_racerNoteBump(const Rider& attacker, Rider& victim) {
-    if (!victim.body.on_bike || !(victim.body.health > 0) || victim.machine.blame.racer) {
-        return;
-    }
-    const RiderId attacker_id = attacker.machine.racer;
-    const Blame& to_blame = attacker.machine.blame;
-    setLastHitter(victim, attacker_id);
-    setBlameTime(victim);
-    if (!to_blame.racer) {
-        setBlame(victim, {}, 0);
-    } else if (to_blame.racer != attacker_id && to_blame.racer != victim.machine.racer) {
-        setBlame(victim, to_blame.racer, to_blame.chain + 1);
-    } else {
-        setBlame(victim, attacker_id, 0);
-    }
-}
-
 // --- One pair ---
 
 // They also feel each other without touching: the one further back is kept off a little, and one may ride in
@@ -439,7 +413,7 @@ void RR_collideBikeBike(Ride& ride, Rider& a, Rider& b) {
         touch = RR_bodyHitBody(bike_a.body, bike_b.body);
     }
     if (touch.impulse > BUMP_MIN_IMPULSE) {
-        // Later: they bear each other a grudge. ORIGINAL BUG there, see the decomp's RR_grudgeBump.
+        RR_grudgeBump(ride, a, b);
         RR_racerNoteBump(a, b);
         RR_racerNoteBump(b, a);
     }
@@ -448,13 +422,12 @@ void RR_collideBikeBike(Ride& ride, Rider& a, Rider& b) {
     }
 }
 
-// Never his own rider while he is on it. It only hurts from a bike in the air or on its rear wheel.
-void RR_collideBikeRider(Ride& ride, Rider& biker, Rider& victim) {
+namespace {
+
+// Only a bike in the air or on its rear wheel hurts him.
+void rideInto(Ride& ride, Rider& biker, Rider& victim) {
     Bike& bike = biker.machine;
     RiderBody& body = victim.body;
-    if (&biker == &victim && body.on_bike) {
-        return;
-    }
     Vec3f way = RR_vec3Sub(bike.body.pos, body.body.pos);
     const float distance = RR_vec3Normalize(way);
     if (!RR_bikeNearRider(bike.body, body.body, way, distance)) {
@@ -471,13 +444,26 @@ void RR_collideBikeRider(Ride& ride, Rider& biker, Rider& victim) {
         if (touch.impulse > BUMP_MIN_IMPULSE) {
             RR_racerNoteBump(victim, biker);
         }
-        // Later: in a game of tag, one who is on foot passes it on.
+        if (!body.on_bike) {
+            RR_tagPass(ride, biker, victim);
+        }
     }
-    // Later, with the attacks: his blow may land on the bike.
+}
+
+}  // namespace
+
+// Never his own rider while he is on it.
+void RR_collideBikeRider(Ride& ride, Rider& biker, Rider& rider) {
+    if (&biker != &rider || !rider.body.on_bike) {
+        rideInto(ride, biker, rider);
+    }
+    if (&biker != &rider) {
+        blowOnBike(ride, rider, biker);
+    }
 }
 
 // Notes who is near for aiming, and pushes them apart with a quarter of their masses: on a bike a rider's
-// body has the mass of both.
+// body has the mass of both. Then their blows.
 void RR_collideRiderRider(Ride& ride, Rider& a, Rider& b) {
     constexpr float MASS_PART = 0.25f;
     RiderBody& body_a = a.body;
@@ -485,24 +471,23 @@ void RR_collideRiderRider(Ride& ride, Rider& a, Rider& b) {
     const float distance = RR_vec3Distance(body_a.body.pos, body_b.body.pos);
     noteNearest(body_a, body_b.racer, distance);
     noteNearest(body_b, body_a.racer, distance);
-    if (!RR_bodyNearBody(body_a.body, body_b.body, distance)) {
-        return;
-    }
-    body_a.body.params.mass *= MASS_PART;
-    body_b.body.params.mass *= MASS_PART;
-    const Touch touch = RR_bodyHitBody(body_a.body, body_b.body);
-    if (touch.impulse > 0) {
-        if (touch.impulse > BUMP_MIN_IMPULSE) {
-            RR_racerNoteBump(a, b);
-            RR_racerNoteBump(b, a);
+    if (RR_bodyNearBody(body_a.body, body_b.body, distance)) {
+        body_a.body.params.mass *= MASS_PART;
+        body_b.body.params.mass *= MASS_PART;
+        const Touch touch = RR_bodyHitBody(body_a.body, body_b.body);
+        if (touch.impulse > 0) {
+            if (touch.impulse > BUMP_MIN_IMPULSE) {
+                RR_racerNoteBump(a, b);
+                RR_racerNoteBump(b, a);
+            }
+            RR_racerRamRider(ride, a, b, 0);
+            RR_racerRamRider(ride, b, a, 0);
+            ride.send(touchEvent(RideEventKind::RIDERS_TOUCH, body_a.body, body_a.racer, body_b.racer, touch));
         }
-        RR_racerRamRider(ride, a, b, 0);
-        RR_racerRamRider(ride, b, a, 0);
-        ride.send(touchEvent(RideEventKind::RIDERS_TOUCH, body_a.body, body_a.racer, body_b.racer, touch));
+        body_a.body.params.mass *= 1 / MASS_PART;
+        body_b.body.params.mass *= 1 / MASS_PART;
     }
-    body_a.body.params.mass *= 1 / MASS_PART;
-    body_b.body.params.mass *= 1 / MASS_PART;
-    // Later, with the attacks: their blows.
+    blowsBetween(ride, a, b);
 }
 
 // --- A step ---

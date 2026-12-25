@@ -49,7 +49,7 @@ struct CpuState {
     RiderId lead_player;      // the first player still in the race
 
     CpuTargets targets;
-    float taunt_time = 0;  // on the race's clock. Later, with the attacks
+    float taunt_time = 0;  // on the race's clock
 
     RideButtons held_buttons;  // in the last step
     RideButtons flip_buttons;  // to be flipped once

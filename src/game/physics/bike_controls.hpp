@@ -35,7 +35,7 @@ void RR_racerControlsRollOut(RideControls& controls);
 void RR_racerControlsWaitForLeader(Rider& rider, RideControls& controls, bool has_leader_passed);
 
 // Not a filter: everything is let go but the throttle, while a rider is dazed.
-void RR_racerControlsRelease(RideControls& controls);
+void RR_racerControlsRelease(Rider& rider, RideControls& controls);
 
 // --- The bike ---
 

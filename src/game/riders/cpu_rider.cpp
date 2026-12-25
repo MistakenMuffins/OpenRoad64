@@ -24,9 +24,6 @@ const Style& styleOf(const ContentList<Style>& styles, const TextId& own, const 
 const DriveStyle& driveStyleOf(const World& world, const Rider& rider) {
     return styleOf(world.content.riders.drive_styles, rider.character.drive, profileOf(world, rider).drive);
 }
-const FightStyle& fightStyleOf(const World& world, const Rider& rider) {
-    return styleOf(world.content.riders.fight_styles, rider.character.fight, profileOf(world, rider).fight);
-}
 
 float lowerGrip(const Bike& bike) { return RR_minF(bike.wheel[WheelPlace::FRONT].grip_friction, bike.wheel[WheelPlace::REAR].grip_friction); }
 
@@ -63,6 +60,10 @@ const RiderProfile& profileOf(const World& world, const Rider& rider) {
     const RiderProfile* profile = rider.character.profile.empty() ? nullptr : profiles.find(rider.character.profile);
     profile = profile != nullptr ? profile : profiles.find(PLAYER_PROFILE);
     return profile != nullptr ? *profile : NEUTRAL;
+}
+
+const FightStyle& fightStyleOf(const World& world, const Rider& rider) {
+    return styleOf(world.content.riders.fight_styles, rider.character.fight, profileOf(world, rider).fight);
 }
 
 const PaceStyle& paceStyleOf(const World& world, const Rider& rider) {

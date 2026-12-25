@@ -53,6 +53,29 @@ std::uint32_t firstPoseOf(const Model& model, std::uint32_t first, int level) {
     return first;
 }
 
+// Where the decomp has it in g_item_sprites.
+SpriteNumber pickupSprite(PickupKind kind) {
+    switch (kind) {
+        case PickupKind::DOUBLE_DAMAGE: return SPRITE_PICKUP_DOUBLE_DAMAGE;
+        case PickupKind::QUAD_DAMAGE: return SPRITE_PICKUP_QUAD_DAMAGE;
+        case PickupKind::REPAIR: return SPRITE_PICKUP_REPAIR;
+        case PickupKind::SPIKED_CLUB: return SPRITE_PICKUP_SPIKED_CLUB;
+        case PickupKind::LEAD_PIPE: return SPRITE_PICKUP_LEAD_PIPE;
+        case PickupKind::BASEBALL_BAT: return SPRITE_PICKUP_BASEBALL_BAT;
+        case PickupKind::BATON: return SPRITE_PICKUP_BATON;
+        case PickupKind::HAMMER: return SPRITE_PICKUP_HAMMER;
+        case PickupKind::POOL_CUE: return SPRITE_PICKUP_POOL_CUE;
+        case PickupKind::PIPE_WRENCH: return SPRITE_PICKUP_PIPE_WRENCH;
+        case PickupKind::BANANA: return SPRITE_PICKUP_BANANA;
+        case PickupKind::CATTLE_PROD: return SPRITE_PICKUP_CATTLE_PROD;
+        case PickupKind::TAZER: return SPRITE_PICKUP_TAZER;
+        case PickupKind::MACE_SPRAY: return SPRITE_PICKUP_MACE_SPRAY;
+        case PickupKind::NUNCHAKU: return SPRITE_PICKUP_NUNCHAKU;
+        case PickupKind::CHAIN: return SPRITE_PICKUP_CHAIN;
+    }
+    return SPRITE_PICKUP_REPAIR;
+}
+
 }  // namespace
 
 std::vector<ScreenPart> splitScreen(int players, int window) {
@@ -219,12 +242,35 @@ void RaceShow::step(const World& world, std::span<const RiderCorrection> correct
     m_riders_before = riders;
     updateShownRiders(riders, world, corrections);
     stepMarks();
+    noteWorld(world);
 }
 
 void RaceShow::redo(const World& world, float part_of_step, std::span<const RiderCorrection> corrections) {
     m_marks.takeBack();
     redoShownRiders(riders, m_riders_before, world, part_of_step, corrections);
     stepMarks();
+    noteWorld(world);
+}
+
+void RaceShow::noteWorld(const World& world) {
+    m_pickups = world.race.pickups;
+    m_surfaces = world.content.ride_tuning.surfaces;
+    m_step_seconds = world.rules.stepSeconds();
+    m_players.clear();
+    for (const auto [id, rider] : world.riders) {
+        if (rider.control == RiderControl::PLAYER) {
+            m_players.push_back(id);
+        }
+    }
+}
+
+void RaceShow::tell(std::span<const RideEvent> events, std::span<const RaceView> views, const OriginalBugs& bugs) {
+    std::vector<Vec3f> eyes;
+    for (const RaceView& view : views) {
+        eyes.push_back(view.m_shown.eye);
+    }
+    const auto is_player = [this](RiderId id) { return std::ranges::find(m_players, id) != m_players.end(); };
+    m_particles.tell(events, is_player, eyes, bugs, m_step_seconds);
 }
 
 RaceShow::Models RaceShow::find(const TextId& id) const { return {m_assets.models.find(id), m_uploaded.model(id)}; }
@@ -329,6 +375,50 @@ void RaceShow::addMarks(RaceView& view, float part_of_step, const RaceLook& look
     }
 }
 
+Sprite RaceShow::spriteAt(SpriteNumber number, const Vec3f& place, float scale) const {
+    const TextId id = baseId(number);
+    const Texture* const texture = m_assets.sprites.find(id);
+    Sprite sprite;
+    sprite.texture = m_uploaded.sprite(id);
+    sprite.position = preciseOf(place);
+    sprite.width = texture != nullptr ? static_cast<float>(texture->width) * scale : 0;
+    sprite.height = texture != nullptr ? static_cast<float>(texture->height) * scale : 0;
+    sprite.unit = SpriteUnit::SCREEN;
+    return sprite;
+}
+
+void RaceShow::addSprites(RaceView& view, std::span<const Particle> from_weapons) const {
+    constexpr float SHRINK = 0.98f;
+    std::vector<Sprite>& sprites = view.m_scene.sprites;
+    // As in the original every view shows them all, and distance doesn't make them smaller: in split screen a crash far
+    // away is seen by its dust.
+    for (const std::span<const Particle> particles : {std::span(m_particles.all()), from_weapons}) {
+        for (const Particle& particle : particles) {
+            sprites.push_back(spriteOf(particle, m_assets, m_uploaded));
+        }
+    }
+    // Things to pick up glow in changing colours.
+    const auto glow = [this](double times_a_second) { return static_cast<float>(std::fmod(m_seconds * times_a_second, 1.0)); };
+    for (const PickupPlace& pickup : m_pickups) {
+        constexpr float PICKUP_SCALE = 4;
+        Sprite& sprite = sprites.emplace_back(spriteAt(pickupSprite(pickup.kind), pickup.position, PICKUP_SCALE));
+        sprite.colors = PictureColors::TWO_COLORS;
+        sprite.color = {1, 0, 0, 1};
+        sprite.second_color = {glow(1.5), glow(0.3), glow(3), 1};
+        sprite.shrink = SHRINK;
+    }
+    // In the mode TAG an arrow over whoever is it, but not in his own view.
+    for (std::size_t i = 0; i < riders.size(); i++) {
+        if (m_states[i].is_it && riders[i].id != view.rider) {
+            constexpr float ARROW_SCALE = 2;
+            const Vec3f& body = m_states[i].body_place;
+            Sprite& arrow = sprites.emplace_back(spriteAt(SPRITE_ARROW_DOWN, {body.x, body.y, body.z + 1}, ARROW_SCALE));
+            arrow.color.alpha = 0.75f;
+            arrow.shrink = SHRINK;
+        }
+    }
+}
+
 // The sky moves with the camera.
 void RaceShow::setSky(RaceView& view, std::span<const RaceView> views, const OriginalBugs& bugs) {
     SkyPart sky;
@@ -363,6 +453,7 @@ void RaceShow::draw(float part_of_step, float seconds, const RaceLook& look, std
         view.m_shown = view.place(part_of_step);
         view.m_scene.instances.clear();
         view.m_scene.poses.clear();
+        view.m_scene.sprites.clear();
         view_count = std::max(view_count, view.part.count);
     }
     m_states.clear();
@@ -375,11 +466,19 @@ void RaceShow::draw(float part_of_step, float seconds, const RaceLook& look, std
         }
         pose(figure, state, seconds, look, view_count);
     }
+    m_seconds += seconds;
+    m_particles.move({m_assets.world, m_surfaces}, seconds);
+    std::vector<Particle> from_weapons;
+    for (std::size_t i = 0; i < riders.size(); i++) {
+        const std::vector<Particle> particles = weaponParticles(m_states[i].spray, m_states[i].body_place, riders[i].id.index, m_seconds);
+        from_weapons.insert(from_weapons.end(), particles.begin(), particles.end());
+    }
     for (RaceView& view : views) {
         setSky(view, views, look.bugs);
         for (std::size_t i = 0; i < riders.size(); i++) {
             addRider(view, riders[i], m_states[i], m_figures[riders[i].id.index], look);
         }
         addMarks(view, part_of_step, look);
+        addSprites(view, from_weapons);
     }
 }

@@ -269,7 +269,7 @@ void RR_racerPathReset(Rider& rider) {
     rider.path.t = 0;
     rider.path.normal = RR_vec3ToVec2(rider.machine.level_side);
     rider.path.normal_ahead = rider.path.normal;
-    // The original forgets here who has hit him lately, too: that comes with the attacks.
+    forgetLately(rider.deeds);
 }
 
 void RR_racerPathInit(const Ride& ride, Rider& rider) {
@@ -278,6 +278,7 @@ void RR_racerPathInit(const Ride& ride, Rider& rider) {
     path.normal = RR_vec3ToVec2(rider.machine.level_side);
     path.normal_ahead = path.normal;
     path.node = rider.info.node;
+    rider.deeds = {};
     // PathPos's own offset and t stay 0 until the first step.
     float t = 0;
     Vec2f out;

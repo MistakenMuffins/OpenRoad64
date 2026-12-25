@@ -56,7 +56,7 @@ struct RiderProfile {
     Gang gang = Gang::UNKNOWN;
     TextId bike;
     int skin = 0;  // see originalFigure()
-    int weapon = 0;  // the original's number. Later, with the weapons
+    Weapon weapon = Weapon::HANDS;  // that they bring
     TextId drive;
     TextId fight;
     TextId pace;

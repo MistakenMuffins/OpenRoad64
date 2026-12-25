@@ -131,25 +131,89 @@ struct EnumNames<RideEventKind> {
         {"FINISH", RideEventKind::FINISH},
         {"DRAMATIC_FINISH", RideEventKind::DRAMATIC_FINISH},
         {"WRECKED", RideEventKind::WRECKED},
+        {"ATTACK_SWING", RideEventKind::ATTACK_SWING},
+        {"BLOW", RideEventKind::BLOW},
+        {"STUNNED", RideEventKind::STUNNED},
+        {"BLINDED", RideEventKind::BLINDED},
+        {"BIKE_KICKED", RideEventKind::BIKE_KICKED},
+        {"WHEEL_JAMMED", RideEventKind::WHEEL_JAMMED},
+        {"BLOW_ON_THING", RideEventKind::BLOW_ON_THING},
+        {"WEAPON_STOLEN", RideEventKind::WEAPON_STOLEN},
+        {"WEAPON_SELECTED", RideEventKind::WEAPON_SELECTED},
+        {"PICKED_UP", RideEventKind::PICKED_UP},
+        {"COP_SHOUT", RideEventKind::COP_SHOUT},
+        {"BUSTED", RideEventKind::BUSTED},
+        {"TAGGED", RideEventKind::TAGGED},
     };
 };
+
+template <>
+struct EnumNames<Weapon> {
+    static constexpr const char* NAME = "Weapon";
+    static constexpr int COUNT = WEAPON_COUNT;
+    static constexpr std::pair<const char*, Weapon> VALUES[] = {
+        {"NONE", Weapon::NONE}, {"HANDS", Weapon::HANDS}, {"SPIKED_CLUB", Weapon::SPIKED_CLUB}, {"LEAD_PIPE", Weapon::LEAD_PIPE},
+        {"BASEBALL_BAT", Weapon::BASEBALL_BAT}, {"BATON", Weapon::BATON}, {"HAMMER", Weapon::HAMMER}, {"POOL_CUE", Weapon::POOL_CUE},
+        {"PIPE_WRENCH", Weapon::PIPE_WRENCH}, {"BANANA", Weapon::BANANA}, {"CATTLE_PROD", Weapon::CATTLE_PROD}, {"TAZER", Weapon::TAZER},
+        {"MACE_SPRAY", Weapon::MACE_SPRAY}, {"NUNCHAKU", Weapon::NUNCHAKU}, {"CHAIN", Weapon::CHAIN}};
+};
+
+template <>
+struct EnumNames<AttackMove> {
+    static constexpr const char* NAME = "AttackMove";
+    static constexpr int COUNT = ATTACK_MOVE_COUNT;
+    static constexpr std::pair<const char*, AttackMove> VALUES[] = {
+        {"NONE", AttackMove::NONE}, {"PUNCH_TAP", AttackMove::PUNCH_TAP}, {"BACKHAND_TAP", AttackMove::BACKHAND_TAP},
+        {"PUNCH", AttackMove::PUNCH}, {"BACKHAND", AttackMove::BACKHAND}, {"KICK_TAP", AttackMove::KICK_TAP}, {"KICK", AttackMove::KICK},
+        {"WEAPON", AttackMove::WEAPON}, {"WEAPON_BACK", AttackMove::WEAPON_BACK}, {"WHEEL_JAM", AttackMove::WHEEL_JAM},
+        {"NUNCHAKU", AttackMove::NUNCHAKU}, {"NUNCHAKU_BACK", AttackMove::NUNCHAKU_BACK}, {"CHAIN", AttackMove::CHAIN},
+        {"CHAIN_BACK", AttackMove::CHAIN_BACK}, {"TAUNT_1", AttackMove::TAUNT_1}, {"TAUNT_2", AttackMove::TAUNT_2},
+        {"TAUNT_3", AttackMove::TAUNT_3}, {"TAUNT_4", AttackMove::TAUNT_4}, {"CATTLE_PROD", AttackMove::CATTLE_PROD},
+        {"CATTLE_PROD_BACK", AttackMove::CATTLE_PROD_BACK}, {"TAZER", AttackMove::TAZER}, {"TAZER_BACK", AttackMove::TAZER_BACK},
+        {"MACE_SPRAY", AttackMove::MACE_SPRAY}, {"MACE_SPRAY_BACK", AttackMove::MACE_SPRAY_BACK}};
+};
+
+template <>
+struct EnumNames<PowerUp> {
+    static constexpr const char* NAME = "PowerUp";
+    static constexpr int COUNT = POWER_UP_COUNT;
+    static constexpr std::pair<const char*, PowerUp> VALUES[] = {
+        {"NONE", PowerUp::NONE}, {"DOUBLE_DAMAGE", PowerUp::DOUBLE_DAMAGE}, {"QUAD_DAMAGE", PowerUp::QUAD_DAMAGE}};
+};
+
+template <>
+struct EnumNames<PickupKind> {
+    static constexpr const char* NAME = "Pickup";
+    static constexpr int COUNT = PICKUP_KIND_COUNT;
+    static constexpr std::pair<const char*, PickupKind> VALUES[] = {
+        {"DOUBLE_DAMAGE", PickupKind::DOUBLE_DAMAGE}, {"QUAD_DAMAGE", PickupKind::QUAD_DAMAGE}, {"REPAIR", PickupKind::REPAIR},
+        {"SPIKED_CLUB", PickupKind::SPIKED_CLUB}, {"LEAD_PIPE", PickupKind::LEAD_PIPE}, {"BASEBALL_BAT", PickupKind::BASEBALL_BAT},
+        {"BATON", PickupKind::BATON}, {"HAMMER", PickupKind::HAMMER}, {"POOL_CUE", PickupKind::POOL_CUE},
+        {"PIPE_WRENCH", PickupKind::PIPE_WRENCH}, {"BANANA", PickupKind::BANANA}, {"CATTLE_PROD", PickupKind::CATTLE_PROD},
+        {"TAZER", PickupKind::TAZER}, {"MACE_SPRAY", PickupKind::MACE_SPRAY}, {"NUNCHAKU", PickupKind::NUNCHAKU},
+        {"CHAIN", PickupKind::CHAIN}};
+};
+
+// The number of its first value: pickups begin with 1.
+template <typename Enum>
+constexpr int FIRST_VALUE = static_cast<int>(EnumNames<Enum>::VALUES[0].second);
 
 // Every value has a name, in the enum's order.
 template <typename Enum>
 constexpr bool hasAllNames() {
-    int number = 0;
+    int number = FIRST_VALUE<Enum>;
     for (const auto& [name, value] : EnumNames<Enum>::VALUES) {
         if (static_cast<int>(value) != number++) {
             return false;
         }
     }
-    return number == EnumNames<Enum>::COUNT;
+    return number == FIRST_VALUE<Enum> + EnumNames<Enum>::COUNT;
 }
 
 template <typename Enum>
 std::string enumToText(Enum value) {
     static_assert(hasAllNames<Enum>(), "a value has no name for scripts, or they are out of order");
-    return std::string(EnumNames<Enum>::NAME) + "." + EnumNames<Enum>::VALUES[static_cast<std::size_t>(value)].first;
+    return std::string(EnumNames<Enum>::NAME) + "." + EnumNames<Enum>::VALUES[static_cast<std::size_t>(value) - static_cast<std::size_t>(FIRST_VALUE<Enum>)].first;
 }
 
 // Nothing if it isn't one of the enum's values.

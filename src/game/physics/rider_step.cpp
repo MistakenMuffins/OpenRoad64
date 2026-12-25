@@ -5,6 +5,7 @@
 #include <limits>
 
 #include "game/core/numbers.hpp"
+#include "game/physics/attack.hpp"
 #include "game/physics/bike_contacts.hpp"
 #include "game/physics/bike_parts.hpp"
 #include "game/physics/forces.hpp"
@@ -103,6 +104,16 @@ void runDazeTimers(RiderBody& self) {
         self.blind_time = self.daze_timer = 0;
     } else if (self.stun_time > 0 && self.daze_timer > self.stun_time) {
         self.stun_time = self.daze_timer = 0;
+    }
+}
+
+void runPowerUp(const Ride& ride, RiderAttack& attack) {
+    if (attack.power_up_time > 0) {
+        attack.power_up_time -= ride.length.seconds;
+        if (attack.power_up_time <= 0) {
+            attack.power_up = PowerUp::NONE;
+            attack.power_up_time = 0;
+        }
     }
 }
 
@@ -266,7 +277,7 @@ void RR_riderReset(RiderBody& rider) {
     rider.nearest_distance = std::numeric_limits<float>::max();
     rider.next_nearest = {};
     rider.next_nearest_distance = std::numeric_limits<float>::max();
-    // Later: his attack goes back to its start here.
+    resetAttack(rider.attack);
     rider.on_bike = false;
     rider.launch_me = false;
     rider.daze_timer = 0;
@@ -279,6 +290,8 @@ void RR_riderReset(RiderBody& rider) {
 
 void RR_riderInit(RiderBody& rider) {
     rider.max_health = RIDER_HEALTH;
+    rider.attack.power_up = PowerUp::NONE;
+    rider.attack.power_up_time = 0;
     RR_riderReset(rider);
 }
 
@@ -513,8 +526,7 @@ void RR_riderUpdate(Ride& ride, Rider& rider) {
     if (self.health < self.max_health && self.on_bike) {
         self.health += ride.length.seconds * HEALTH_PER_SECOND;
     }
-    // Later: what he picked up wears off here.
-
+    runPowerUp(ride, self.attack);
     RR_bodyClearImpulses(body);
     if (self.on_bike) {
         self.draw_pos = body.pos;
@@ -529,8 +541,7 @@ void RR_riderUpdate(Ride& ride, Rider& rider) {
         RR_bodyPredictLinear(body, ride.length);
         RR_bodyPredictAngular(body, ride.length);
     }
-    // Later: his weapon moves here.
-
+    moveWeapon(ride.tuning(), self);
     RR_bodyStepDelta(body);
     RR_bodyClearForces(body);
     RR_riderGroundHeights(ride, self);
@@ -584,7 +595,8 @@ void RR_bikeRiderGetOff(Ride& ride, Rider& rider) {
     self.on_bike = false;
     RR_bodyClearForces(body);
     RR_bodyClearImpulses(body);
-    // Later: his attack ends here.
+    stopAttack(self.attack, false);
+    self.attack.anim_time = 0;
     self.state = RiderState::AIR;
     self.new_state = RiderState::AIR;
     body.at_rest = false;
