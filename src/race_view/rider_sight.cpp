@@ -46,6 +46,29 @@ auto numbersOf(Sight& sight) {
     return std::array{&sight.bike_ground, &sight.rider_ground, &sight.bike.rear.suspension_travel, &sight.bike.front.suspension_travel};
 }
 
+// From the decomp's RR_weaponBodyUpdate.
+WeaponSpray sprayOf(const World& world, const RiderBody& rider) {
+    const RiderAttack& attack = rider.attack;
+    const AttackMoveTuning& move = world.content.ride_tuning.attack_moves[rider.seat][attack.timing];
+    WeaponSpray spray;
+    if (!attack.attacking || !attack.blow_released || !attack.is_placed || attack.time < move.hit_start || attack.time > move.hit_end ||
+        !(isSpray(attack.move) || isZap(attack.move))) {
+        return spray;
+    }
+    spray.part = move.hit_end > move.hit_start ? (attack.time - move.hit_start) / (move.hit_end - move.hit_start) : 1;
+    float tip = 0;  // how far beyond the middle of the weapon
+    if (isSpray(attack.move)) {
+        spray.kind = WeaponSpray::Kind::MACE;
+        tip = spray.part * 0.6f + 0.15f;
+    } else {
+        spray.kind = WeaponSpray::Kind::ZAP;
+        tip = attack.move >= AttackMove::TAZER ? spray.part * 0.15f + 0.35f : spray.part * 0.2f + 0.55f;
+    }
+    spray.direction = attack.direction;
+    spray.from_body = RR_vec3Add(RR_vec3Sub(attack.body.pos, rider.body.pos), RR_vec3Scale(attack.direction, tip));
+    return spray;
+}
+
 // Straight from `before` to `now`.
 RiderSight pathBetween(const ShownRider& rider, float part) {
     const RiderSight& before = rider.before;
@@ -130,7 +153,15 @@ RiderSight riderSightOf(const World& world, const Rider& rider) {
     look.blind_time = body.blind_time;
     look.stun_time = body.stun_time;
     look.dazed_for = body.daze_timer;
-    // The attack and the weapon follow here once the race has them.
+    const RiderAttack& attack = body.attack;
+    look.is_attacking = attack.time != 0;
+    look.attack = attack.move;
+    look.attack_side = attack.side;
+    look.attack_place = attack.anim_time;
+    look.weapon = attack.weapon;
+    look.shows_weapon = attack.shows_weapon;
+    state.spray = sprayOf(world, body);
+    state.is_it = rider.info.is_it;
     if (rider.finish_step != 0) {
         look.finish_time = static_cast<float>(world.step - rider.finish_step + 1) * world.rules.stepSeconds();
         look.finish_pose = rider.finish_pose;

@@ -198,6 +198,7 @@ float RaceScreen::raceSeconds() const { return static_cast<float>(m_driver.world
 
 void RaceScreen::tellEvents() {
     feel(m_events);
+    m_show->tell(m_events, m_views, m_settings.bugs);
     m_ui.scripts().setRace(&m_driver.world(), m_driver.ownRiders());
     m_ui.scripts().sendRideEvents(m_events);
 }
@@ -218,7 +219,7 @@ void RaceScreen::stopRumble(bool all) {
     });
 }
 
-// The original shakes the controller for every hard hit.
+// The original shakes the controller for every hard hit, and longer for a blow that takes no health.
 void RaceScreen::feel(const std::vector<RideEvent>& events) {
     if (!mayRumble()) {
         return;
@@ -226,8 +227,10 @@ void RaceScreen::feel(const std::vector<RideEvent>& events) {
     for (const RideEvent& event : events) {
         const bool is_hit = event.kind == RideEventKind::BIKES_TOUCH || event.kind == RideEventKind::HIT_WALL ||
                             event.kind == RideEventKind::HIT_OBJECT || event.kind == RideEventKind::HIT_GROUND;
+        const bool is_daze = event.kind == RideEventKind::STUNNED || event.kind == RideEventKind::BLINDED;
+        const bool is_blow = is_daze || event.kind == RideEventKind::BLOW || event.kind == RideEventKind::BIKE_KICKED || event.kind == RideEventKind::WHEEL_JAMMED;
         const auto view = std::ranges::find(m_views, event.rider, &RaceView::rider);
-        if ((is_hit && event.strength >= HARD_HIT) || event.kind == RideEventKind::CRASH) {
+        if ((is_hit && event.strength >= HARD_HIT) || is_blow || event.kind == RideEventKind::CRASH) {
             if (view == m_views.end()) {
                 continue;
             }
@@ -237,7 +240,8 @@ void RaceScreen::feel(const std::vector<RideEvent>& events) {
             if (device == KEYS_AND_MOUSE || strength == 0) {
                 continue;
             }
-            SDL_RumbleGamepad(SDL_GetGamepadFromID(device), strength, strength, RUMBLE_MS);
+            const bool is_long = is_daze || (event.kind == RideEventKind::BLOW && event.strength == 0);
+            SDL_RumbleGamepad(SDL_GetGamepadFromID(device), strength, strength, is_long ? RUMBLE_MS * 3 / 2 : RUMBLE_MS);
             if (std::ranges::find(m_shaken, device) == m_shaken.end()) {
                 m_shaken.push_back(device);
             }

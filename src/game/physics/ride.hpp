@@ -55,7 +55,7 @@ enum class RideEventKind : std::uint8_t {
     // The fights. `weapon` and `move` are what it was done with. `other` did it.
     ATTACK_SWING,  // `rider` lets go: his arm comes down
     BLOW,          // it lands on a rider; `strength` is the health it takes, `knocks_out` whether that was all of it
-    STUNNED,       // for `strength` seconds; a BLOW comes with it
+    STUNNED,       // for `strength` seconds; the BLOW comes before it
     BLINDED,
     BIKE_KICKED,   // it lands on the bike; `strength` as in BIKES_TOUCH
     WHEEL_JAMMED,  // the weapon is in the front wheel; `strength` is how fast the bike was

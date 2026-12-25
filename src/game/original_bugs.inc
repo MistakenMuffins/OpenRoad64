@@ -101,6 +101,8 @@ ORIGINAL_BUG(FAST_WHEELS_IN_SPLIT_SCREEN, LOOK_ONLY, LOOKS, true)
 ORIGINAL_BUG(SHARED_SKY_IN_SPLIT_SCREEN, LOOK_ONLY, LOOKS, true)
 // The sky moves a little less than the world when the camera looks up or down.
 ORIGINAL_BUG(SLOW_SKY, LOOK_ONLY, LOOKS, true)
+// Sparks, dust and clods of earth that fly off all swerve to the same side instead of spreading out.
+ORIGINAL_BUG(SPARKS_TO_ONE_SIDE, LOOK_ONLY, LOOKS, true)
 // A rider's shadow always lies the same way, however he is turned.
 ORIGINAL_BUG(RIDER_SHADOW_NOT_TURNED, LOOK_ONLY, LOOKS, true)
 // Where the camera is close to the bike because of a hill and has no room to go back, it jerks up.

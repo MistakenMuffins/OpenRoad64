@@ -201,6 +201,7 @@ void strike(Ride& ride, Rider& attacker, Rider& victim) {
     }
     const float health_before = body.health;
     const bool was_on = body.on_bike;
+    const auto first_event = static_cast<std::ptrdiff_t>(ride.events.size());
     RR_racerRamRider(ride, attacker, victim, IMPULSE_PART * RR_bodyPairImpulse(attack.body, body.body, hit));
     RR_attackPushBody(ride, attacker.body, body.body, hit);
     const float power = withPower(ride, attack, 1, 2, 4);
@@ -210,7 +211,7 @@ void strike(Ride& ride, Rider& attacker, Rider& victim) {
     RideEvent blow = blowEvent(RideEventKind::BLOW, attacker, victim, hit.place, health_before - body.health);
     blow.normal = hit.normal;
     blow.knocks_out = was_on && health_before > 0 && body.health == 0;
-    ride.send(blow);
+    ride.events.insert(ride.events.begin() + first_event, blow);  // before what it has led to
 }
 
 }  // namespace
