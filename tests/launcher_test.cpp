@@ -756,8 +756,14 @@ void testTwoPrograms(const std::string& folder) {
     saveSettings(file, first);
     second.controls.players[2].rumble = RUMBLE_LIGHT;
     saveSettings(same_file, second);
+    first.player_count = 3;
+    saveSettings(file, first);
+    second.devices[1] = DEVICE_MOUSE;
+    saveSettings(same_file, second);
     const Settings both = loadSettings(file);
-    check(both.volume == 3 && both.player_name == "Ann" && both.controls.players[2].rumble == RUMBLE_LIGHT, "two programs keep each other's settings");
+    check(both.volume == 3 && both.player_name == "Ann" && both.controls.players[2].rumble == RUMBLE_LIGHT &&
+              both.player_count == 3 && both.devices[1] == DEVICE_MOUSE,
+          "two programs keep each other's settings");
     SDL_RemovePath(file.c_str());
 }
 
@@ -969,7 +975,7 @@ void testControls(Launcher& launcher, SDL_Window* window, const std::function<vo
 }
 
 // Both show and change the same.
-void testPlayersAgree(Launcher& launcher, SDL_Window* window) {
+void testPlayersAgree(Launcher& launcher, SDL_Window* window, const std::string& settings) {
     constexpr int MAIN_START = 0, MAIN_SETTINGS = 2;
     RacePage& page = launcher.racePage();
     const RaceChoices& choices = launcher.raceChoices();
@@ -1002,6 +1008,57 @@ void testPlayersAgree(Launcher& launcher, SDL_Window* window) {
     menu.close();
     launcher.raceChoices().players[1].device = device_before;
     launcher.raceChoices().player_count = 3;
+    putPlayersInto(launcher.settings(), choices);
+    saveSettings(settings, launcher.settings());
+}
+
+// How many there are and what each rides with are still known when the program is opened again.
+void testPlayersRemembered(SDL_Window* window, SDL_Renderer* renderer, const std::string& rom, const std::string& folder) {
+    constexpr int MAIN_START = 0, MAIN_SETTINGS = 2;
+    const std::string file = folder + "/players.txt";
+    Settings before;
+    before.rom_path = rom;
+    saveSettings(file, before);
+    const auto areRemembered = [&](const Launcher& launcher, int count, int device) {
+        const Settings saved = loadSettings(file);
+        return saved.player_count == count && saved.devices[1] == device && saved == launcher.settings();
+    };
+    {
+        Launcher launcher(window, renderer, file, folder + "/no_art");
+        check(launcher.raceChoices().player_count == 1 && launcher.raceChoices().players[1].device == DEVICE_AUTOMATIC, "at first there is one player");
+        SettingsMenu& menu = launcher.settingsMenu();
+        mouseToRow(launcher, window, MAIN_SETTINGS, SDL_BUTTON_LEFT);
+        openPlayer(launcher, window, 2);
+        check(areRemembered(launcher, 3, DEVICE_AUTOMATIC), "a player added in the Controls is saved at once");
+        openPlayer(launcher, window, 1);
+        clickChoice(launcher, window, "Rides with", ">");
+        check(areRemembered(launcher, 3, DEVICE_KEYS), "a device chosen there too");
+        pressKey(launcher, SDLK_DOWN);
+        pressKey(launcher, SDLK_RETURN);
+        mouseTo(launcher, window, menu.rowRect(5), 0.5f, SDL_BUTTON_LEFT);
+        check(areRemembered(launcher, 3, DEVICE_MOUSE), "and one that was found by pressing something on it");
+    }
+    {
+        Launcher launcher(window, renderer, file, folder + "/no_art");
+        const RaceChoices& choices = launcher.raceChoices();
+        check(choices.player_count == 3 && choices.players[1].device == DEVICE_MOUSE && choices.players[2].device == DEVICE_AUTOMATIC,
+              "the next start has the same players and devices");
+        RacePage& page = launcher.racePage();
+        const auto click = [&](const char* key) { mouseTo(launcher, window, page.valueRect(findRow(page.rows(), langText(key))), 0.5f, SDL_BUTTON_LEFT); };
+        mouseToRow(launcher, window, MAIN_START, SDL_BUTTON_LEFT);
+        check(choices.player_count == 3 && choices.players[1].device == DEVICE_MOUSE, "opening the race's page keeps them");
+        click("race.player_shown");
+        click("race.device");
+        click("race.players");
+        check(areRemembered(launcher, 4, DEVICE_GAMEPAD), "what is chosen on the race's page is saved too");
+    }
+    const auto load = [&](const std::string& text) {
+        SDL_SaveFile(file.c_str(), text.data(), text.size());
+        return loadSettings(file);
+    };
+    const Settings nonsense = load("player_count=9\ndevice1=keys\ndevice2=-1\ndevice3=99\ndevice4=2x\n");
+    check(nonsense == Settings() && load("player_count=0\n") == Settings() && load("player_count=\n") == Settings(), "what makes no sense is ignored");
+    SDL_RemovePath(file.c_str());
 }
 
 // Files from before each player had controls of his own.
@@ -1661,7 +1718,7 @@ void run(SDL_Window* window, SDL_Renderer* renderer, const std::string& rom, con
         testGuide(launcher);
         testTwoPrograms(folder);
         testOldControls(folder);
-        testPlayersAgree(launcher, window);
+        testPlayersAgree(launcher, window, settings);
 #if OR64_DEV_TOOLS
         mouseToRow(launcher, window, VIEWER, SDL_BUTTON_LEFT);
         check(launcher.result() == LauncherResult::OPEN_VIEWER, "clicking Viewer opens it");
@@ -1673,6 +1730,7 @@ void run(SDL_Window* window, SDL_Renderer* renderer, const std::string& rom, con
         pressGamepad(launcher, SDL_GAMEPAD_BUTTON_SOUTH);
         check(launcher.result() == LauncherResult::EXIT, "gamepad A on Exit leaves");
     }
+    testPlayersRemembered(window, renderer, rom, folder);
     testSettings(window, renderer, settings, folder, art != nullptr ? art : folder + "/no_art");
     testOwnArt(window, renderer, settings, folder);
     testScriptMenu(window, renderer, folder);

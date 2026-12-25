@@ -12,12 +12,9 @@
 #include "controls.hpp"
 #include "core/text_id.hpp"
 #include "game/world.hpp"
+#include "settings.hpp"
 
 constexpr int RIDER_CHOICES = 20;  // 10 men and 10 women, each with clothes for sports bikes and for cruisers
-
-// Gamepads count from DEVICE_GAMEPAD on, in the order in which they were plugged in.
-enum RideDevice : int { DEVICE_AUTOMATIC, DEVICE_KEYS, DEVICE_MOUSE, DEVICE_GAMEPAD };
-constexpr int DEVICE_COUNT = DEVICE_GAMEPAD + MAX_SCREEN_PLAYERS;
 
 struct PlayerChoice {
     TextId bike;
@@ -53,6 +50,10 @@ struct RaceChoices {
 
 // Those after him move up, with all that they have chosen and their controls. Not for the only one.
 void removePlayer(RaceChoices& choices, Controls& controls, int player);
+
+// How many players there are and what each rides with, from the settings file and for it.
+void takePlayersFrom(const Settings& settings, RaceChoices& choices);
+void putPlayersInto(Settings& settings, const RaceChoices& choices);
 
 // The level in whose shop the original has that bike. The tires, the lean springs and the grip follow from it.
 RaceLevel shopLevel(const TextId& bike);

@@ -2,8 +2,10 @@
 
 #include <SDL3/SDL.h>
 
+#include <charconv>
 #include <format>
 #include <map>
+#include <optional>
 #include <sstream>
 
 #include "debug/log.hpp"
@@ -61,6 +63,29 @@ constexpr NumberSetting NUMBERS[] = {
 };
 
 constexpr std::string_view BUG_PREFIX = "bug_";  // "bug_rear_ground_test=1"
+constexpr const char* PLAYER_COUNT = "player_count";
+
+// Nothing if it isn't just a number, or one that makes no sense.
+std::optional<int> numberIn(const std::string& text, int lowest, int highest) {
+    int number = 0;
+    const char* const end = text.data() + text.size();
+    const auto [rest, error] = std::from_chars(text.data(), end, number);
+    const bool is_right = error == std::errc() && rest == end && number >= lowest && number <= highest;
+    return is_right ? std::optional(number) : std::nullopt;
+}
+
+std::string deviceName(std::size_t player) { return "device" + std::to_string(player + 1); }  // "device1=0"
+
+void readPlayers(Settings& settings, const std::string& name, const std::string& value) {
+    if (name == PLAYER_COUNT) {
+        settings.player_count = numberIn(value, 1, MAX_SCREEN_PLAYERS).value_or(settings.player_count);
+    }
+    for (std::size_t i = 0; i < settings.devices.size(); i++) {
+        if (name == deviceName(i)) {
+            settings.devices[i] = numberIn(value, DEVICE_AUTOMATIC, DEVICE_COUNT - 1).value_or(settings.devices[i]);
+        }
+    }
+}
 
 void readSetting(Settings& settings, const std::string& name, const std::string& value) {
     for (const TextSetting& text : TEXTS) {
@@ -83,6 +108,7 @@ void readSetting(Settings& settings, const std::string& name, const std::string&
             settings.bugs.set(*bug, value == "1");
         }
     }
+    readPlayers(settings, name, value);
     readControl(settings.controls, name, value);
 }
 
@@ -133,6 +159,10 @@ std::string textOf(const Settings& settings) {
     }
     for (const OriginalBugInfo& info : ORIGINAL_BUGS) {
         lines << BUG_PREFIX << settingName(info.bug) << '=' << (settings.bugs.has(info.bug) ? 1 : 0) << '\n';
+    }
+    lines << PLAYER_COUNT << '=' << settings.player_count << '\n';
+    for (std::size_t i = 0; i < settings.devices.size(); i++) {
+        lines << deviceName(i) << '=' << settings.devices[i] << '\n';
     }
     lines << writeControls(settings.controls);
     return lines.str();

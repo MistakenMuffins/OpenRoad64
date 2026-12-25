@@ -36,7 +36,7 @@ public:
     void raceLeft();
     void leaveOnline();
 
-    void handleEvent(const SDL_Event& event) { m_menu.handleEvent(event); }
+    void handleEvent(const SDL_Event& event);
     void draw(MenuPainter& painter) { m_menu.draw(painter); }
     void showMessage(const std::string& message) { m_menu.showMessage(message); }
 
@@ -64,6 +64,7 @@ private:
     void addPlayerFunctions();
     void addOnlineFunctions();
     void add(const char* module, const char* name, UiUse use, std::function<UiValue(const UiArgs&)> run);
+    void savePlayers();                     // how many they are, and their devices
     PlayerChoice& playerOf(const UiArgs& args);  // the first argument, which counts from 1
 
     std::string goOnline(bool as_host);  // the problem, if there is one
@@ -82,4 +83,5 @@ private:
     std::size_t m_track = 0;
     ScriptMenu m_menu;
     bool m_wants_start = false;
+    bool m_is_unsaved = false;  // the players couldn't be saved, which nobody has been told yet
 };

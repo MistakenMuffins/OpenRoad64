@@ -40,6 +40,10 @@ constexpr int MAX_SCREEN_PLAYERS = 4;  // at one PC: as many as a split screen h
 
 constexpr SDL_JoystickID KEYS_AND_MOUSE = 0;  // the device in use, if it is no gamepad: none has that number
 
+// What a player chose to ride with. Gamepads count from DEVICE_GAMEPAD on, in the order in which they were plugged in.
+enum RideDevice : int { DEVICE_AUTOMATIC, DEVICE_KEYS, DEVICE_MOUSE, DEVICE_GAMEPAD };
+constexpr int DEVICE_COUNT = DEVICE_GAMEPAD + MAX_SCREEN_PLAYERS;
+
 enum Rumble : int { RUMBLE_OFF, RUMBLE_LIGHT, RUMBLE_MEDIUM, RUMBLE_FULL };
 constexpr Uint32 RUMBLE_MS = 250;
 Uint16 rumbleStrength(int rumble);  // for SDL

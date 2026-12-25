@@ -110,7 +110,7 @@
     "online.mods_differ": "The host uses mods that you don't have.",
     "online.getting_mods": "Getting the host's mods: {percent}%",
     "online.lobby.host": "The others join at {address}.",
-    "online.lobby.waiting": "The host starts the race when he likes.",
+    "online.lobby.waiting": "The race starts when the host is ready.",
     "online.port_taken": "Port {port} can't be opened. Perhaps another window hosts already.",
     "online.bad_address": "That isn't an address such as 192.168.1.5 or 192.168.1.5:7764.",
     "online.no_network": "Windows gives the game no network.",
@@ -297,7 +297,7 @@
     "settings.graphics.detail.farthest": "Farthest",
 
     "settings.controls.players": "Players",
-    "settings.controls.players.help": "Everybody who rides at this PC. Open a player to choose his device, keys and buttons.",
+    "settings.controls.players.help": "Everybody who rides at this PC. Open a player to choose their device, keys and buttons.",
     "settings.controls.players_fixed": "The host has been told how many you are. Leave the online game to change that.",
     "settings.controls.next_race": "That counts from the next race on. This one goes on as it is.",
     "settings.controls.add_player": "Add player",

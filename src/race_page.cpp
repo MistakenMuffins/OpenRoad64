@@ -104,6 +104,13 @@ bool RacePage::open(const std::string& rom_path) {
     return true;
 }
 
+void RacePage::handleEvent(const SDL_Event& event) {
+    m_menu.handleEvent(event);
+    if (std::exchange(m_is_unsaved, false)) {
+        showMessage(langText("settings.not_saved"));
+    }
+}
+
 void RacePage::chooseTrack(std::size_t number) {
     m_track = number;
     m_choices.track = track().id;
@@ -192,6 +199,11 @@ PlayerChoice& RacePage::playerOf(const UiArgs& args) {
     return m_choices.players[static_cast<std::size_t>(args.whole(0, 1, MAX_SCREEN_PLAYERS) - 1)];
 }
 
+void RacePage::savePlayers() {
+    putPlayersInto(m_settings, m_choices);
+    m_is_unsaved = !saveSettings(m_settings_path, m_settings);
+}
+
 void RacePage::addPlayerFunctions() {
     const auto ask = [this](const char* name, auto run) { add("setup", name, UiUse::QUESTION, std::move(run)); };
     const auto command = [this](const char* name, auto run) {
@@ -229,6 +241,7 @@ void RacePage::addPlayerFunctions() {
             args.fail("the host has been told already how many you are");
         }
         m_choices.player_count = args.whole(0, 1, MAX_SCREEN_PLAYERS);
+        savePlayers();
     });
     command("setOwnWindows", [this](const UiArgs& args) { m_choices.has_own_windows = args.boolean(); });
     command("setName", [this](const UiArgs& args) {
@@ -240,6 +253,7 @@ void RacePage::addPlayerFunctions() {
     command("changeDevice", [this](const UiArgs& args) {
         PlayerChoice& player = playerOf(args);
         player.device = (player.device + args.whole(1, -1, 1) + DEVICE_COUNT) % DEVICE_COUNT;
+        savePlayers();
     });
 }
 

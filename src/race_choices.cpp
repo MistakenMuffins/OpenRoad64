@@ -97,6 +97,20 @@ void removePlayer(RaceChoices& choices, Controls& controls, int player) {
     choices.player_count = last;
 }
 
+void takePlayersFrom(const Settings& settings, RaceChoices& choices) {
+    choices.player_count = settings.player_count;
+    for (std::size_t i = 0; i < choices.players.size(); i++) {
+        choices.players[i].device = settings.devices[i];
+    }
+}
+
+void putPlayersInto(Settings& settings, const RaceChoices& choices) {
+    settings.player_count = choices.player_count;
+    for (std::size_t i = 0; i < choices.players.size(); i++) {
+        settings.devices[i] = choices.players[i].device;
+    }
+}
+
 std::vector<PlayerDevices> assignDevices(const RaceChoices& choices, const Controls& controls, std::span<const SDL_JoystickID> gamepads) {
     std::vector<PlayerDevices> result(static_cast<std::size_t>(choices.player_count));
     std::vector<SDL_JoystickID> free_gamepads(gamepads.begin(), gamepads.end());

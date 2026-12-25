@@ -93,6 +93,7 @@ Launcher::Launcher(SDL_Window* window, SDL_Renderer* renderer, std::string setti
     if (m_settings.language != currentLanguage()) {
         useLanguage(m_settings.language);
     }
+    takePlayersFrom(m_settings, m_race_choices);
     m_rom_status = checkAndLogRom(m_settings.rom_path);
     m_selected = m_rom_status == RomStatus::READY ? ROW_START : ROW_ROM;
     loadPictures();

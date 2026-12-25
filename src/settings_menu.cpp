@@ -157,6 +157,7 @@ void SettingsMenu::close() {
 }
 
 void SettingsMenu::save() {
+    putPlayersInto(m_settings, m_choices);
     if (!saveSettings(m_settings_path, m_settings)) {
         m_message = langText("settings.not_saved");
     }
@@ -559,6 +560,7 @@ void SettingsMenu::addPlayer() {
     m_boxes.select({PlayerBoxes::Part::BOX, m_choices.player_count});
     m_choices.player_count++;
     m_message = m_is_in_race ? langText("settings.controls.next_race") : "";
+    save();
 }
 
 void SettingsMenu::removePlayer(int player) {
@@ -777,6 +779,7 @@ void SettingsMenu::takeDevice(int device) {
     m_choices.players[static_cast<std::size_t>(m_player)].device = device;
     m_listening = Listening::NOTHING;
     m_message = langText("settings.controls.find_device.done", {{"device", deviceLabel(device)}});
+    save();
 }
 
 // ---- Input ----

@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <string>
 
 #include "controls.hpp"
@@ -36,6 +37,10 @@ struct Settings {
     int anisotropy = 16;          // keeps those sharp on the road; 1 is off
 
     Controls controls;
+
+    // Who plays at this PC, as chosen last. While the program runs that is in the RaceChoices.
+    int player_count = 1;
+    std::array<int, MAX_SCREEN_PLAYERS> devices = {};  // a RideDevice for each
 
     // The original's bugs, each with its own switch. Those of a race only count for who hosts it.
     OriginalBugs bugs = OriginalBugs::defaults();
