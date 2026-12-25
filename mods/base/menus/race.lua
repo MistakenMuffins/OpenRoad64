@@ -17,6 +17,11 @@ local LAP_MODES = { GameMode.ONE_LAP, GameMode.THREE_LAPS, GameMode.SEVEN_LAPS }
 local LEVELS = { false, RaceLevel.LEVEL_1, RaceLevel.LEVEL_2, RaceLevel.LEVEL_3, RaceLevel.LEVEL_4, RaceLevel.LEVEL_5, RaceLevel.SCOOTER, RaceLevel.INSANITY }
 
 local HANDLINGS = { [Handling.ORIGINAL] = "race.handling.original", [Handling.QUICK] = "race.handling.quick" }
+
+-- The original's few, some and lots are 4, 7 and 10. More was too much for it.
+local COMPUTER_RIDERS = { 0, 1, 2, 4, 7, 10, 13, 20, 30, 50, 75, 100, 150, 200 }
+local SKILLS = { 0, 25, 50, 75, 100 }
+local SKILL_KEYS = { [0] = "race.skill.easiest", [25] = "race.skill.easy", [50] = "race.skill.average", [75] = "race.skill.tougher", [100] = "race.skill.toughest" }
 local MEN = 10  -- the first riders; as many women follow
 
 local play = HERE
@@ -54,6 +59,15 @@ local function physicsText(race)
     return langText(race.has_n64_jumps and "race.physics.n64_jumps" or "race.physics.rate", { n = race.steps_per_second })
 end
 
+local function computerRidersText(race)
+    return race.computer_riders == 0 and langText("race.computer_riders.none") or tostring(race.computer_riders)
+end
+
+local function skillText(race)
+    local key = SKILL_KEYS[race.computer_skill]
+    return key and langText(key) or race.computer_skill .. " %"
+end
+
 local function whereWePlay()
     if online.isOnline() then
         play = online.isHost() and HOST or JOIN
@@ -78,6 +92,10 @@ local function addHostsRace(rows)
     show("level", "race.level", levelText(race.level))
     show("physics", "race.physics", physicsText(race))
     show("handling", "race.handling", langText(HANDLINGS[race.handling]))
+    show("computer_riders", "race.computer_riders", computerRidersText(race))
+    if race.computer_riders > 0 then
+        show("skill", "race.skill", skillText(race))
+    end
 end
 
 local function addRace(rows)
@@ -113,6 +131,14 @@ local function addRace(rows)
     table.insert(rows, {
         kind = Row.CHOICE, key = "handling", label_key = "race.handling", value_key = HANDLINGS[race.handling], help_key = "race.handling.help",
         on_change = function() setup.setHandling(race.handling == Handling.QUICK and Handling.ORIGINAL or Handling.QUICK) end,
+    })
+    table.insert(rows, {
+        kind = Row.CHOICE, key = "computer_riders", label_key = "race.computer_riders", value = computerRidersText(race), help_key = "race.computer_riders.help",
+        on_change = function(direction) setup.setComputerRiders(nextOf(COMPUTER_RIDERS, race.computer_riders, direction)) end,
+    })
+    table.insert(rows, {
+        kind = Row.CHOICE, key = "skill", label_key = "race.skill", value = skillText(race), is_enabled = race.computer_riders > 0, help_key = "race.skill.help",
+        on_change = function(direction) setup.setComputerSkill(nextOf(SKILLS, race.computer_skill, direction)) end,
     })
 end
 

@@ -37,6 +37,7 @@ struct RaceChoices {
     PhysicsChoice physics = {RaceRules{}.steps_per_second};
     Handling handling = Handling::ORIGINAL;
     int wheelie_steps = 60;  // see RaceRules: the N64 throws off whoever holds a wheelie
+    ComputerRiders computer_riders = {10};
     std::optional<RaceLevel> level;  // nothing: that of the fastest bike, see raceLevel()
     int player_count = 1;
     bool is_count_fixed = false;  // the host of an online game has been told

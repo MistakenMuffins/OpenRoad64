@@ -6,6 +6,7 @@
 #include <format>
 #include <stdexcept>
 
+#include "../road_input.hpp"
 #include "game/race/race.hpp"
 #include "game/race/racer_info.hpp"
 #include "game/race/race_step.hpp"
@@ -30,9 +31,7 @@ HostSettings raceSettings(int computer_riders, const TextId& track) {
     settings.make_scripts = makeTestScripts();
     settings.race.track = track;
     settings.seed = 1 + g_seed;
-    for (int i = 0; i < computer_riders; i++) {
-        settings.computer_riders.push_back({"Computer " + std::to_string(i + 1), SPORT_BIKE});
-    }
+    settings.race.rules.computer_riders.count = computer_riders;
     return settings;
 }
 

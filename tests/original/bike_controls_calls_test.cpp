@@ -74,7 +74,7 @@ void varyPlayer(Call& call, Random& random) {
 }
 
 // (racer, changed, held, throttle, turn, *steer)
-void applyControls(Call& call) {
+void applyBikeControls(Call& call) {
     const u16 held = static_cast<u16>(call.raw(2));
     RR_bikeApplyControls(call.ride(), call.racer(0), {fromOriginal(held), fromOriginal(static_cast<u16>(call.raw(1))), call.real(3), call.real(4), call.vec3(5)});
 }
@@ -177,7 +177,7 @@ int main() {
         {.function = "RR_racerPlayerControls", .ours = playerControls, .variations = 40, .vary = varyPlayer},
         filter("RR_racerControlsAtStart", RR_racerControlsAtStart),
         filter("RR_racerControlsRelease", RR_racerControlsRelease),
-        {.function = "RR_bikeApplyControls", .ours = applyControls, .variations = 5, .vary = varyApplied, .draws_later = "RR_sfxAttackSwing"},
+        {.function = "RR_bikeApplyControls", .ours = applyBikeControls, .variations = 5, .vary = varyApplied, .draws_later = "RR_sfxAttackSwing"},
     });
     return are_filters_right && parts == 0 && whole == 0 ? 0 : 1;
 }

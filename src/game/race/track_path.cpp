@@ -1,5 +1,6 @@
 #include "track_path.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 #include "game/core/angles.hpp"
@@ -401,6 +402,66 @@ bool crossNodes(const TrackPath& path, const NodeSearch& search, const Vec2f& po
     return true;
 }
 
+// --- What stands in the way ---
+
+// Sorted in, unless it is there already. The original had room for 191: for each one more it takes a random one out
+// again, so on the longest tracks its riders don't see some of them. Here they see all.
+void RR_obstacleAdd(std::vector<Obstacle>& obstacles, const Obstacle& added) {
+    const auto is_same = [&](const Obstacle& other) { return other.pos.x == added.pos.x && other.pos.y == added.pos.y; };
+    if (obstacles.empty() || added.dist < obstacles.front().dist) {
+        obstacles.insert(obstacles.begin(), added);
+        return;
+    }
+    // Never before the first one, even if both are at the same distance.
+    const auto next = std::ranges::lower_bound(obstacles.begin() + 1, obstacles.end(), added.dist, {}, &Obstacle::dist);
+    if (next != obstacles.end() && (is_same(*(next - 1)) || (next->dist == added.dist && is_same(*next)))) {
+        return;
+    }
+    obstacles.insert(next, added);
+}
+
+// Everything in the cells along the path that reaches onto the road or the inner band of its shoulders.
+void RR_obstaclesBuild(TrackPath& path, const WorldMap& map) {
+    constexpr int FIRST_TRUCK = 255;  // the kinds that stand for trucks
+    constexpr int LAST_TRUCK = 257;
+    constexpr float LONG_PATH = 10000;  // on longer ones less of the shoulders counts
+    const float shoulder_scale = path.path_length > LONG_PATH ? LONG_PATH / path.path_length * 0.5f : 1.0f;
+    const auto half = static_cast<float>(map.width * map.cell_size >> 1);
+    const auto column = [&](float place) { return wholePart((place * GROUND_UNITS_PER_METRE + half) / static_cast<float>(map.cell_size)); };
+    int last_cell = -1;
+    for (int i = 0; i < path.nodeCount() - 2; i += 2) {
+        const Vec2f& pos = path.nodes[static_cast<std::size_t>(i)].pos;
+        const int number = column(pos.x) * map.width + column(pos.y);
+        if (number == last_cell || number < 0 || number >= static_cast<int>(map.cells.size())) {
+            continue;
+        }
+        last_cell = number;
+        const WorldCell& cell = map.cells[static_cast<std::size_t>(number)];
+        for (const CellSquare& square : cell.squares) {
+            for (std::uint32_t j = 0; j < square.scenery.count; j++) {
+                const SceneryItem& item = cell.scenery[cell.scenery_numbers[square.scenery.first + j]];
+                if (item.kind >= FIRST_TRUCK && item.kind <= LAST_TRUCK) {
+                    continue;
+                }
+                Vec2f dir = RR_bezier2Normal(path.nodeCurve(i), 0);
+                int node = i > 0 ? i - 2 : 0;
+                float dist = 0;
+                float t = 0;
+                Vec2f out;
+                if (!RR_pathNodesCrossFar(path, RR_vec3ToVec2(item.position), node, dist, t, out, dir)) {
+                    continue;
+                }
+                const PathNode& at = path.nodes[static_cast<std::size_t>(node)];
+                const float left = roadWidth(at.left_width) + shoulder_scale * innerShoulder(at.left_shoulder);
+                const float right = roadWidth(at.right_width) + shoulder_scale * innerShoulder(at.right_shoulder);
+                if (dist + item.radius > -left && dist - item.radius < right && t > 0 && t < 1) {
+                    RR_obstacleAdd(path.obstacles, {RR_vec3ToVec2(item.position), item.radius, RR_pathDistance(path, node, t)});
+                }
+            }
+        }
+    }
+}
+
 }  // namespace
 
 std::shared_ptr<const TrackPath> buildTrackPath(const Track& track, const Ground& ground) {
@@ -414,6 +475,7 @@ std::shared_ptr<const TrackPath> buildTrackPath(const Track& track, const Ground
     if (!RR_routeTurnsBuild(*path, walk, ground)) {
         return nullptr;
     }
+    RR_obstaclesBuild(*path, ground.map);
     return path;
 }
 

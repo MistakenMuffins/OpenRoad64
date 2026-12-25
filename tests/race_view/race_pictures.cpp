@@ -13,7 +13,7 @@
 #include "../original/calls.hpp"
 #include "../render/real_assets.hpp"
 #include "../render/render_test_tools.hpp"
-#include "race_view/figures.hpp"
+#include "game/riders/figure.hpp"
 #include "race_view/race_view.hpp"
 
 namespace {

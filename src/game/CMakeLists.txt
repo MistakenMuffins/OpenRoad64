@@ -26,6 +26,12 @@ add_library(game STATIC
     race/roads.cpp
     race/track_path.cpp
     race/track_turns.cpp
+    riders/cpu_attack.cpp
+    riders/cpu_drive.cpp
+    riders/cpu_rider.cpp
+    riders/lane.cpp
+    riders/pace.cpp
+    riders/pick.cpp
     world.cpp)
 target_link_libraries(game PUBLIC core)
 if(MSVC)

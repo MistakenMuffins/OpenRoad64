@@ -113,22 +113,16 @@ float RR_racerInfoDist(const Ride& ride, Rider& rider) {
 
 // --- Every step ---
 
-namespace {
-
-// Off the path he is looked for every so many steps, each rider in a step of his own.
-constexpr std::uint32_t SEARCH_STEPS = 28;
-
 bool searchesNow(const World& world, RiderId id) {
+    constexpr std::uint32_t SEARCH_STEPS = 28;
     return world.phase_steps % SEARCH_STEPS == id.index * 2 % SEARCH_STEPS;
 }
-
-}  // namespace
 
 void RR_racerFollowPath(Ride& ride, Rider& rider) {
     PathPos& path = rider.path;
     const Vec2f pos = RR_vec3ToVec2(rider.body.body.pos);
     Vec2f out;
-    // The original also updates the engine's sound here, and a smoothed speed for the computer's riders.
+    // The original also updates the engine's sound here, and a smoothed speed that only the computer's riders use.
     if (path.off_since < 0) {
         int seg = path.seg;
         if (RR_pathCross(ride.path, pos, seg, path.offset, path.t, out, path.normal) && RR_racerTrackUpdate(ride, rider)) {
@@ -274,6 +268,7 @@ void RR_racerPathReset(Rider& rider) {
     rider.path.offset = 0;
     rider.path.t = 0;
     rider.path.normal = RR_vec3ToVec2(rider.machine.level_side);
+    rider.path.normal_ahead = rider.path.normal;
     // The original forgets here who has hit him lately, too: that comes with the attacks.
 }
 
@@ -281,12 +276,12 @@ void RR_racerPathInit(const Ride& ride, Rider& rider) {
     PathPos& path = rider.path;
     path = {};
     path.normal = RR_vec3ToVec2(rider.machine.level_side);
+    path.normal_ahead = path.normal;
     path.node = rider.info.node;
-    // The offset and t aren't kept: they stay 0 until the first step.
-    float start_offset = 0;
+    // PathPos's own offset and t stay 0 until the first step.
     float t = 0;
     Vec2f out;
-    RR_pathCross(ride.path, RR_vec3ToVec2(rider.machine.body.pos), path.seg, start_offset, t, out, path.normal);
+    RR_pathCross(ride.path, RR_vec3ToVec2(rider.machine.body.pos), path.seg, rider.cpu.start_offset, t, out, path.normal);
 }
 
 // --- The arrow ---

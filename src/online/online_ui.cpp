@@ -1,6 +1,7 @@
 #include "online_ui.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <utility>
 
@@ -40,7 +41,9 @@ UiValue::Fields raceFields(const TextId& track, const RaceRules& rules) {
             {"level", scriptText(rules.level)},
             {"steps_per_second", rules.steps_per_second},
             {"has_n64_jumps", rules.has_n64_jumps},
-            {"handling", scriptText(rules.handling)}};
+            {"handling", scriptText(rules.handling)},
+            {"computer_riders", rules.computer_riders.count},
+            {"computer_skill", static_cast<int>(std::lround(rules.computer_riders.skill * 100))}};
 }
 
 void addLobbyFunctions(UiScripts& scripts, std::function<OnlineGame*()> game) {

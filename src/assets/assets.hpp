@@ -14,6 +14,7 @@
 #include "asset_names.hpp"
 #include "core/text_id.hpp"
 #include "font.hpp"
+#include "game/riders/styles.hpp"
 #include "model.hpp"
 #include "ride_tuning.hpp"
 #include "rom_data.hpp"
@@ -31,6 +32,7 @@ struct Assets {
     ContentList<Animation> animations;  // of riders, pedestrians and weapons
     ContentList<BikeTuning> bike_tunings;  // by bike: "base:bike_dumoto_500"
     RideTuning ride_tuning;                // for all of them
+    RiderTables riders;                    // of the computer
     // Later: sounds and songs. Each gets a list here, its own pair of files like
     // model.cpp, and a function in assets.cpp.
 

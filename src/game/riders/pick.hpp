@@ -1,0 +1,33 @@
+// Who of the computer's riders takes part in a race. From RR_cpuPickRiders in the decomp's src/ai/cpu.c, and what its
+// src/race/race_setup.c and src/menu/frontend.c ask it for.
+#pragma once
+
+#include <array>
+
+#include "game/world.hpp"
+
+// Adds World::rules.computer_riders behind the players, each with a name, a bike, clothes and a character for the race's level. Call it after
+// startRace() and before the first step. Takes random numbers from the World.
+void addComputerRiders(World& world);
+
+// --- As the original asks for them ---
+
+struct RiderPick {
+    // How many each gang gets, the players included, in the order of RiderTables::gang_order for the first player's gang.
+    std::array<int, RiderTables::GROUP_COUNT> counts{};
+    RaceLevel level = RaceLevel::LEVEL_1;
+    // From 0 to 1. The first few get one skill, and those after them less and less from skill_max to skill_min.
+    float skill_min = 0;
+    float skill_max = 1;
+    float first_skill = 1;
+    int first_count = 2;
+};
+// The profiles' names and which of their two names each gets. `players` are the gangs of the players.
+struct PickedRider {
+    TextId profile;
+    int name = 0;
+};
+std::vector<PickedRider> RR_cpuPickRiders(const RiderTables& tables, const RiderPick& pick, const std::vector<Gang>& players, Random& random);
+
+// The clothes of somebody who would like to have these: others of the same kind if a player wears them already.
+int RR_skinPickUnused(const World& world, int skin);

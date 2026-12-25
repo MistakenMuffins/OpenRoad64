@@ -394,7 +394,7 @@ public:
         }
         std::vector<RideEvent> events;
         for (std::uint32_t i = below(300); i > 0; i--) {
-            stepOnline(m_world, madeUpMap(), {}, events);
+            stepRace(m_world, madeUpMap(), {}, events);
         }
     }
 
@@ -429,7 +429,7 @@ public:
         news.inputs = m_inputs;
         // It does the steps itself, so that what it sends fits to what the client has.
         std::vector<RideEvent> events;
-        stepOnline(m_world, madeUpMap(), m_inputs, events);
+        stepRace(m_world, madeUpMap(), m_inputs, events);
         const Bytes packed = below(200) == 0 ? junk(50) : packStep(news, before);
         ByteWriter body;
         body.writeU8(static_cast<std::uint8_t>(BodyKind::STEPS));

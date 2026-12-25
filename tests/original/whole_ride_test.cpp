@@ -3,15 +3,16 @@
 //   - Frames: before each RR_raceUpdate of the standard races ours gets the original's race, and both do that step.
 //   - Rides: ours gets the original's race once, on the grid, and then both ride on by themselves to the finish. The
 //     player has a lively driver, and in most races somebody is thrown up every few seconds, the same way in both.
-//     Every ten seconds all bikes are as good as new again in both, or most riders would be out before the finish.
+//     Every ten seconds all bikes are as good as new again in both, or most riders would be out before the finish. The
+//     computer's riders ride by themselves in both.
+//   - Hunts: the same rides, but the computer's riders are after others and ride up to them. Whom they want to hit, and
+//     when, isn't ours yet, so what RR_cpuAttack leaves behind is taken from the original. The blows do nothing in both.
 //
-// What isn't ours yet is switched off in the original: traffic, people, police, pickups and blows; and what a computer
-// rider thinks up is taken from it: its controls, the random numbers it drew meanwhile, and that it crashes on purpose
-// when it is stuck. Its style can't make the help for those behind stronger or weaker. As in all these races, sparks,
-// splashes and sounds take no random numbers (race.cpp). Not compared: OF_THE_DRAWING. In the rides both forget the
-// triangles of cells that the original has thrown out of its memory (forgetLostTriangles).
+// What isn't ours yet is switched off in the original: traffic, people, police, pickups and blows. As in all these races,
+// sparks, splashes and sounds take no random numbers (race.cpp). Not compared: OF_THE_DRAWING and OF_THE_ATTACKS. In the rides both forget
+// the triangles of cells that the original has thrown out of its memory (forgetLostTriangles).
 //
-//     whole_ride_test [frames|rides] [RIDE]
+//     whole_ride_test [frames|rides|hunts] [RIDE]
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -23,64 +24,60 @@
 #include <optional>
 #include <thread>
 
+#include "../road_input.hpp"
 #include "calls.hpp"
 #include "game/core/float_mode.hpp"
 #include "game/physics/bike_contacts.hpp"
+#include "game/physics/bike_controls.hpp"
 #include "game/physics/bike_step.hpp"
 #include "game/physics/rider_step.hpp"
 #include "game/race/put_back.hpp"
 #include "game/race/race.hpp"
 #include "game/race/race_step.hpp"
 #include "game/race/racer_info.hpp"
+#include "game/riders/cpu_drive.hpp"
 #include "original_buttons.hpp"
 
 namespace {
 
-const std::vector<std::string> NOT_OURS = {"RR_trafficSpawn", "RR_copSpawn", "RR_propSpawn", "RR_pickupSpawn", "RR_cpuReset", "RR_scoreCrash", "RR_riderAttackControls", "RR_riderTouchPickup"};
+const std::vector<std::string> NOT_OURS = {"RR_trafficSpawn", "RR_copSpawn", "RR_propSpawn", "RR_pickupSpawn", "RR_scoreCrash", "RR_riderAttackControls", "RR_riderTouchPickup"};
 
 // RR_ridersAnimate and RR_wheelsAnimate, which draw, change these for bikes in sight; no physics looks at them.
 constexpr const char* OF_THE_DRAWING[] = {" anim_lean", " crash_anim_timer", "].theta"};
+// When somebody swings at or rams another one, the original puts off when both taunt next (RR_grudgeAttack in fight.c).
+// That comes with the attacks.
+constexpr const char* OF_THE_ATTACKS = " taunt_time";
 
-// What a computer rider did in this frame.
-struct Decision {
-    bool has_thought = false;  // RR_cpuDrive
-    bool has_crashed = false;  // because it was stuck
-    bool has_left_path = false;
-    bool has_controls = false;
-    RideControls controls;
-    u32 seed_before = 0;
+// What RR_cpuAttack made of a computer rider's thoughts in this frame.
+struct Intent {
+    bool is_there = false;
     u32 seed_after = 0;
+    CpuTargets targets;
+    float taunt_time = 0;
+    RideButtons held;
+    RideButtons flip;
 };
 
 // Looks on while the original runs a frame, and does the same with ours.
 class Follower {
 public:
     explicit Follower(OriginalRace& race) : m_race(race), m_memory(race.memory()), m_cpu(race.console().cpu), copy(race.memory().makeCopy()) {
-        wrap("RR_cpuDrive", [this](u32 address) { watchDecision(address, true); });
-        wrap("RR_racerRunControls", [this](u32 address) { watchDecision(address, false); });
+        if (std::ranges::find(race.setup().left_out, "RR_cpuAttack") == race.setup().left_out.end()) {
+            wrap("RR_cpuAttack", [this](u32 address) {
+                const u32 racer = m_cpu.arg(0);
+                const u32 held = m_cpu.arg(1);
+                m_race.console().runWrapped(address);
+                noteIntent(racer, held);
+            });
+        }
         wrap("RR_raceStart", [this](u32 address) {
             m_race.console().runWrapped(address);
             m_start_seed = seed();  // what it drew was for the traffic and all that
         });
-        probe("RR_racerCrashCount", [this] { note(&Decision::has_crashed); });
-        probe("RR_racerLeavePath", [this] { note(&Decision::has_left_path); });
-        probe("RR_bikeApplyControls", [this] {
-            if (m_thinking) {
-                m_thinking->has_controls = true;
-                m_thinking->controls = appliedControls();
-            }
-        });
-        probe("RR_racerRubberBand", [this] {
-            constexpr u32 PACE_STYLE = 0x100, RUBBER_BAND_SCALE = 0x1C;
-            const u32 style = m_cpu.read32(m_cpu.arg(0) + PACE_STYLE);
-            if (style != 0) {
-                m_cpu.writeFloat(style + RUBBER_BAND_SCALE, 1);
-            }
-        });
     }
 
     void beginFrame() {
-        m_decisions = {};
+        m_intents = {};
         m_start_seed.reset();
         for (u32 view = 0; view < m_can_load.size(); view++) {
             m_can_load[view] = m_cpu.read16(m_memory.global("g_cells_load_ran") + 2 * view) == 0;
@@ -140,7 +137,6 @@ public:
             if (event.kind == RideEventKind::PUT_BACK && is_player && m_can_load[event.rider.index] && !isLoadedAt(event.place)) {
                 copy.world = before;
                 events.clear();
-                m_wrong_seeds.clear();
                 stepOn(*m_map, events, Loading{.rider = event.rider, .place = event.place, .is_catch_up = i < catch_up_events});
                 break;
             }
@@ -158,10 +154,9 @@ public:
     std::vector<Difference> compare() {
         noteMap();
         std::vector<Difference> differences = m_memory.compare(copy);
-        differences.insert(differences.end(), m_wrong_seeds.begin(), m_wrong_seeds.end());
-        m_wrong_seeds.clear();
         std::erase_if(differences, [&](const Difference& difference) {
-            if (std::ranges::any_of(OF_THE_DRAWING, [&](const char* member) { return difference.member.ends_with(member); })) {
+            if (std::ranges::any_of(OF_THE_DRAWING, [&](const char* member) { return difference.member.ends_with(member); }) ||
+                difference.member.ends_with(OF_THE_ATTACKS)) {
                 return true;
             }
             // The original has thrown that cell out of its memory since: its address there means nothing any more, or
@@ -207,16 +202,25 @@ private:
         }
     }
 
-    // The computer riders do what they did in the original.
+    // The computer's riders by themselves, but for whom they want to hit.
     void driveAll(Ride& ride) {
         for (auto [id, rider] : ride.world.riders) {
             if (!rider.is_active) {
                 continue;
             }
-            if (rider.control == RiderControl::PLAYER) {
-                driveRider(ride, rider, playerInput(rider));
-            } else {
-                decide(ride, rider, m_decisions[id.index]);
+            const Intent& intent = m_intents[id.index];
+            if (rider.control == RiderControl::PLAYER || !intent.is_there) {
+                driveRider(ride, rider, rider.control == RiderControl::PLAYER ? playerInput(rider) : RiderInput{});
+                continue;
+            }
+            CpuRider self(ride, rider);
+            if (std::optional<RideControls> controls = planRide(self)) {
+                rider.cpu.targets = intent.targets;
+                rider.cpu.taunt_time = intent.taunt_time;
+                rider.cpu.flip_buttons = intent.flip;
+                controls->held = intent.held;
+                ride.world.random.seed = intent.seed_after;
+                carryOut(self, *controls);
             }
         }
     }
@@ -253,7 +257,6 @@ private:
         if (m_start_seed) {
             copy.world.random.seed = *m_start_seed;
         }
-        copy.world.step++;
         beginRaceStep(ride);
         collideAndPush(ride);
         const std::size_t catch_up_events = events.size();
@@ -264,33 +267,25 @@ private:
             moveRiders(ride);
         }
         endRaceStep(ride);
+        copy.world.step++;  // the original counts at the end of a frame
         return catch_up_events;
     }
 
     u32 seed() { return m_cpu.read32(m_memory.global("s_rand_seed")); }
 
-    void note(bool Decision::* what) {
-        if (m_thinking) {
-            m_thinking->*what = true;
-        }
-    }
-
-    void watchDecision(u32 address, bool has_thought) {
-        const RiderId id = m_memory.riderAt(m_cpu.arg(0));
-        Decision& decision = m_decisions[id.index];
-        decision.has_thought = has_thought;
-        decision.seed_before = seed();
-        m_thinking = &decision;
-        m_race.console().runWrapped(address);
-        m_thinking = nullptr;
-        decision.seed_after = seed();
-    }
-
-    // (racer, changed, held, throttle, turn, *steer)
-    RideControls appliedControls() {
-        const u32 steer = m_cpu.arg(5);
-        return {fromOriginal(static_cast<u16>(m_cpu.arg(2))), fromOriginal(static_cast<u16>(m_cpu.arg(1))), std::bit_cast<float>(m_cpu.arg(3)),
-                std::bit_cast<float>(m_cpu.arg(4)), {m_cpu.readFloat(steer), m_cpu.readFloat(steer + 4), m_cpu.readFloat(steer + 8)}};
+    void noteIntent(u32 racer, u32 held) {
+        const u32 state = m_cpu.read32(racer + at::Racer::cpu.offset);
+        const auto wants = [&](RiderId target) { return target && m_cpu.read8(state + at::CpuState::wants_hit.offset + target.index) != 0; };
+        Intent& intent = m_intents[m_memory.riderAt(racer).index];
+        intent.is_there = true;
+        intent.seed_after = seed();
+        intent.targets.main = m_memory.riderAt(m_cpu.read32(state + at::CpuState::main_target.offset));
+        intent.targets.nearest = m_memory.riderAt(m_cpu.read32(state + at::CpuState::near_target.offset));
+        intent.targets.wants_main = wants(intent.targets.main);
+        intent.targets.wants_nearest = wants(intent.targets.nearest);
+        intent.taunt_time = m_cpu.readFloat(state + at::CpuState::taunt_time.offset);
+        intent.flip = fromOriginal(m_cpu.read16(state + at::CpuState::flip_buttons.offset));
+        intent.held = fromOriginal(m_cpu.read16(held));
     }
 
     RiderInput playerInput(Rider& rider) {
@@ -304,34 +299,6 @@ private:
         return input;
     }
 
-    // RR_cpuDrive finds the rider's place as RR_racerFollowPath does, but keeps the last one when he leaves the path, also
-    // when it can't see far enough ahead.
-    void decide(Ride& ride, Rider& rider, const Decision& decision) {
-        if (ride.world.random.seed != decision.seed_before) {
-            m_wrong_seeds.push_back({std::format("racer {}: the random seed before its turn", rider.machine.racer.index), std::to_string(decision.seed_before),
-                                     std::to_string(ride.world.random.seed)});
-        }
-        if (decision.has_thought) {
-            if (decision.has_crashed) {
-                RR_racerCrashCount(ride, rider.machine);
-                RR_bikeCrash(ride, rider.machine);
-            }
-            const PathPos before = rider.path;
-            RR_racerFollowPath(ride, rider);
-            if (before.off_since < 0 && rider.path.off_since >= 0) {
-                rider.path.offset = before.offset;
-                rider.path.t = before.t;
-            }
-            if (decision.has_left_path) {
-                RR_racerLeavePath(ride.world, rider);
-            }
-        }
-        ride.world.random.seed = decision.seed_after;
-        if (decision.has_controls) {
-            RR_bikeApplyControls(ride, rider, decision.controls);
-        }
-    }
-
     OriginalRace& m_race;
     GameMemory& m_memory;
     Cpu& m_cpu;
@@ -339,10 +306,8 @@ private:
     std::array<bool, MAX_PLAYERS> m_can_load{};
     std::vector<bool> m_was_loaded;
     std::vector<bool> m_was_thrown_out;
-    std::array<Decision, GameMemory::MAX_RACERS> m_decisions;
-    Decision* m_thinking = nullptr;
+    std::array<Intent, GameMemory::MAX_RACERS> m_intents;
     std::optional<u32> m_start_seed;
-    std::vector<Difference> m_wrong_seeds;
 
 public:
     RaceCopy copy;
@@ -402,10 +367,11 @@ struct RideSetup {
     RaceSetup race;
     int players = 1;           // all with the same controller
     float push_seconds = 0;    // so often somebody is thrown; 0: never
+    bool has_hunts = false;    // the computer's riders are after others
 };
 
 struct RideCount {
-    int crashes = 0, put_back = 0, thrown_off = 0, finished = 0;
+    int crashes = 0, put_back = 0, thrown_off = 0, finished = 0, hunting = 0;
 };
 
 // Full of ideas, but along the road most of the time. Looks at our race, which is the original's too.
@@ -454,6 +420,11 @@ void push(OriginalRace& race, World& world, Random& random, int riders) {
 
 bool compareRide(const OriginalGame& game, RideSetup setup) {
     setup.race.left_out = NOT_OURS;
+    if (setup.has_hunts) {
+        setup.race.name += ", hunts";
+    } else {
+        setup.race.left_out.push_back("RR_cpuAttack");
+    }
     const int frames_per_second = setup.race.frames_per_second;
     OriginalRace race(game, setup.race);
     Cpu& cpu = race.console().cpu;
@@ -522,6 +493,7 @@ bool compareRide(const OriginalGame& game, RideSetup setup) {
         }
         for (const auto [id, rider] : world.riders) {
             frames_in_state[static_cast<std::size_t>(rider.machine.state)] += rider.is_active ? 1 : 0;
+            count.hunting += rider.cpu.targets.wants_main || rider.cpu.targets.wants_nearest ? 1 : 0;
         }
         const std::vector<Difference> differences = follower.compare();
         if (!differences.empty()) {
@@ -534,9 +506,9 @@ bool compareRide(const OriginalGame& game, RideSetup setup) {
         }
     }
     const std::scoped_lock lock(s_printing);
-    std::printf("  ride \"%s\", %d riders, %d of them players: %s for %.1f s (%d frames); %d thrown off, %d crashes that somebody is to blame for, %d put back, %d finished; %d triangles lost, %d not compared; frames by state:",
+    std::printf("  ride \"%s\", %d riders, %d of them players: %s for %.1f s (%d frames); %d thrown off, %d crashes that somebody is to blame for, %d put back, %d finished, %d times somebody wanted to hit another; %d triangles lost, %d not compared; frames by state:",
                 setup.race.name.c_str(), setup.race.riders, setup.players, is_same ? "the same to its end" : "the same only", static_cast<float>(frame) / static_cast<float>(frames_per_second),
-                frame, count.thrown_off, count.crashes, count.put_back, count.finished, follower.triangles_lost, follower.triangles_gone);
+                frame, count.thrown_off, count.crashes, count.put_back, count.finished, count.hunting, follower.triangles_lost, follower.triangles_gone);
     for (const int frames : frames_in_state) {
         std::printf(" %d", frames);
     }
@@ -601,10 +573,16 @@ int main(int argc, char** argv) {
         races.push_back({.name = "circuit", .track = 38, .level = RaceLevel::LEVEL_2, .mode = GameMode::THREE_LAPS, .bike = 4, .driver = Driver::WILD, .seed = 9});
         is_right = runAll(races, [&](const RaceSetup& race) { return compareFrames(*game, race); }) && is_right;
     }
-    if (part != "frames") {
+    for (const bool has_hunts : {false, true}) {
+        if (part == "frames" || part == (has_hunts ? "rides" : "hunts")) {
+            continue;
+        }
         std::vector<RideSetup> all = rides();
         if (argc > 2) {
             all = {all.at(static_cast<std::size_t>(std::atoi(argv[2])))};
+        }
+        for (RideSetup& ride : all) {
+            ride.has_hunts = has_hunts;
         }
         is_right = runAll(all, [&](const RideSetup& ride) { return compareRide(*game, ride); }) && is_right;
     }

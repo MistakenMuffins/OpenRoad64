@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "../assets/read_file.hpp"
+#include "../road_input.hpp"
 #include "assets/asset_names.hpp"
 #include "assets/assets.hpp"
 #include "game/core/angles.hpp"

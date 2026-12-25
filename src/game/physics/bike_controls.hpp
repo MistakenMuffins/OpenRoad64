@@ -1,11 +1,7 @@
 // From what a rider holds down to what his bike does. From the decomp's src/physics/bike.c.
 //
 //     RideControls controls = RR_racerPlayerControls(rider, input);  // a computer rider makes his own
-//     filterControls(ride, rider, controls);
-//     if (rider.body.daze_timer != 0) {
-//         RR_racerControlsRelease(controls);
-//     }
-//     RR_bikeApplyControls(ride, rider, controls);
+//     applyControls(ride, rider, controls);
 #pragma once
 
 #include "game/physics/ride.hpp"
@@ -21,6 +17,9 @@ struct RideControls {
 // What a player's input means for his bike now. Notes the buttons for the next step.
 RideControls RR_racerPlayerControls(Rider& rider, const RiderInput& input);
 
+// Through the filter to the bike. Nothing but the throttle while he is dazed.
+void applyControls(Ride& ride, Rider& rider, RideControls controls);
+
 // --- Rider::controls_filter ---
 
 // Changes the controls as the rider's filter says.
@@ -28,7 +27,7 @@ void filterControls(const Ride& ride, Rider& rider, RideControls& controls);
 
 // NO_CONTROLS: only the brake is held. For a player who is a cop, at the end of the race.
 void RR_racerNoControls(RideControls& controls);
-// AT_START: only weapons, and the engine can be revved.
+// AT_START: only weapons, and the engine can be revved. RR_cpuWaitControls is what the computer's riders do.
 void RR_racerControlsAtStart(RideControls& controls);
 // ROLL_OUT: after the finish the bike rolls to a stop.
 void RR_racerControlsRollOut(RideControls& controls);

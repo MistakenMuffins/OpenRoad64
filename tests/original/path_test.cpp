@@ -1,5 +1,6 @@
 // Loads every track in the original and compares its path with ours: the nodes, the riders' line, the lengths,
-// the junctions and the signs. Then both look for places on it. Every bit has to be the same.
+// the junctions, the signs and the obstacles beside it. Then both look for places on it. Every bit has to be the same.
+#include <algorithm>
 #include <atomic>
 #include <bit>
 #include <cstdio>
@@ -40,6 +41,7 @@ public:
         compareRace();
         compareTurns();
         compareSigns();
+        compareObstacles();
         for (int i = 0; i < SEARCHES; i++) {
             searchPlace();
             moveAlong();
@@ -47,6 +49,7 @@ public:
     }
     int crossed() const { return m_crossed; }
     int leftOut() const { return m_left_out; }
+    bool hasMoreObstacles() const { return m_has_more_obstacles; }
 
     const std::string& report() const { return m_report; }
     int differences() const { return m_differences; }
@@ -274,6 +277,29 @@ private:
         }
     }
 
+    // The original makes room for the 191st by throwing out another by chance, even if it then finds that it has that one already. Those that it keeps are ours too,
+    // but some at the same distance can be the other way round.
+    void compareObstacles() {
+        constexpr std::size_t ROOM = 191;
+        using namespace at::Obstacle;
+        const std::vector<Obstacle>& ours = m_path->obstacles;
+        std::size_t count = 0;
+        for (u32 address = m_cpu.read32(global("g_obstacles")); address != 0; address = m_cpu.read32(address + next.offset), count++) {
+            const auto is_this = [&](const Obstacle& obstacle) {
+                return isSame(obstacle.pos.x, m_cpu.readFloat(address)) && isSame(obstacle.pos.y, m_cpu.readFloat(address + 4)) &&
+                       isSame(obstacle.radius, m_cpu.readFloat(address + radius.offset)) && isSame(obstacle.dist, m_cpu.readFloat(address + dist.offset));
+            };
+            if (ours.size() >= ROOM ? std::ranges::none_of(ours, is_this) : count >= ours.size() || !is_this(ours[count])) {
+                differ(std::format("obstacle {}", count), std::format("at {:.9g}", m_cpu.readFloat(address + dist.offset)), "another or none");
+                return;
+            }
+        }
+        m_has_more_obstacles = ours.size() > count;
+        if (ours.size() < ROOM) {
+            compareInt("the number of obstacles", static_cast<int>(ours.size()), static_cast<int>(count));
+        }
+    }
+
     OriginalRace m_race;
     Cpu& m_cpu;
     GameMode m_mode;
@@ -283,6 +309,7 @@ private:
     int m_differences = 0;
     int m_crossed = 0;
     int m_left_out = 0;
+    bool m_has_more_obstacles = false;
     Random m_random;
 };
 
@@ -313,7 +340,7 @@ int main() {
     }
     std::atomic<std::size_t> next = 0;
     std::atomic<int> differences = 0;
-    std::atomic<int> nodes = 0, segs = 0, turns = 0, signs = 0, crossed = 0, left_out = 0;
+    std::atomic<int> nodes = 0, segs = 0, turns = 0, signs = 0, obstacles = 0, too_many = 0, crossed = 0, left_out = 0;
     std::mutex mutex;
     const auto work = [&] {
         for (std::size_t i = next++; i < jobs.size(); i = next++) {
@@ -329,9 +356,11 @@ int main() {
                 segs += check.path()->segCount();
                 turns += static_cast<int>(check.path()->turns.size());
                 signs += static_cast<int>(check.path()->signs.size());
+                obstacles += static_cast<int>(check.path()->obstacles.size());
             }
             crossed += check.crossed();
             left_out += check.leftOut();
+            too_many += check.hasMoreObstacles() ? 1 : 0;
             const std::scoped_lock lock(mutex);
             differences += check.differences() + (error.empty() ? 0 : 1);
             if (check.differences() > 0 || !error.empty()) {
@@ -345,7 +374,7 @@ int main() {
             threads.emplace_back(work);
         }
     }
-    std::printf("%zu tracks (%d circuits) with %d nodes, %d segments, %d turns and %d signs, %d places found (%d searches left out: before the start): %d differences\npath_test %s\n", jobs.size(), circuits, nodes.load(),
-                segs.load(), turns.load(), signs.load(), crossed.load(), left_out.load(), differences.load(), differences == 0 ? "passed" : "FAILED");
+    std::printf("%zu tracks (%d circuits) with %d nodes, %d segments, %d turns, %d signs and %d obstacles (on %d tracks more than the original has room for), %d places found (%d searches left out: before the start): %d differences\npath_test %s\n", jobs.size(), circuits, nodes.load(),
+                segs.load(), turns.load(), signs.load(), obstacles.load(), too_many.load(), crossed.load(), left_out.load(), differences.load(), differences == 0 ? "passed" : "FAILED");
     return differences == 0 ? 0 : 1;
 }

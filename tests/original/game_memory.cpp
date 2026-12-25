@@ -7,9 +7,10 @@
 #include <type_traits>
 
 #include "assets/asset_names.hpp"
+#include "assets/rider_tables.hpp"
 #include "game/core/float_mode.hpp"
 #include "game/race/rules.hpp"
-#include "original_constants.hpp"
+#include "original_buttons.hpp"
 
 
 // --- One value ---
@@ -576,6 +577,7 @@ std::shared_ptr<const OriginalGame> loadOriginalGame(const std::string& elf_path
         cell.mesh = {};
     }
     game->content.ride_tuning = assets->ride_tuning;
+    game->content.riders = std::move(assets->riders);
     for (const auto& [id, tuning] : assets->bike_tunings) {
         BikeKind kind;
         kind.name_key = id.text();
@@ -623,7 +625,17 @@ GameMemory::GameMemory(Console& console, const OriginalGame& game)
                  .racer_count = global("g_racer_count"),
                  .player_count = global("g_player_count"),
                  .state = global("g_state"),
-                 .state_next = global("s_state_next")} {
+                 .state_next = global("s_state_next")},
+      m_riders{.frame_count = global("g_frame_count"),
+               .stuck_checks = global("s_stuck_checks"),
+               .smooth_speed = global("s_smooth_speed"),
+               .smooth_accel = global("s_smooth_accel"),
+               .next_obstacle = global("g_next_obstacle"),
+               .obstacles = global("g_obstacles"),
+               .profiles = global("g_racer_profiles"),
+               .drive_styles = global("g_drive_styles"),
+               .fight_styles = global("g_fight_styles"),
+               .pace_styles = global("g_pace_styles")} {
     for (WorldCell& cell : m_map.cells) {
         cell.exists = false;
         for (CellSquare& square : cell.squares) {
@@ -776,6 +788,9 @@ void exchangePathPos(Exchange& x, PathPos& path) {
     x(t, path.t);
     x.item<f32>(normal, 0, path.normal.x);
     x.item<f32>(normal, 1, path.normal.y);
+    x.item<f32>(normal_ahead, 0, path.normal_ahead.x);
+    x.item<f32>(normal_ahead, 1, path.normal_ahead.y);
+    x(at_end, path.at_end);
 }
 
 constexpr struct {
@@ -803,6 +818,131 @@ ControlsFilter GameMemory::filterAt(u32 function) const {
     return ControlsFilter::NONE;
 }
 
+// --- The computer's riders ---
+
+// The original's list, whose order is that of our obstacles. It has room for 191: on tracks with more it leaves some out.
+// Then ours gets the same ones for this race.
+void GameMemory::readObstacles(RaceCopy& copy) {
+    Cpu& cpu = m_console.cpu;
+    const u32 first = cpu.read32(m_riders.obstacles);
+    TrackKind* const track = copy.world.content.tracks.find(copy.world.track);
+    if (track == nullptr || !track->path || (first == copy.m_obstacles && !m_obstacles.empty())) {
+        return;
+    }
+    copy.m_obstacles = first;
+    m_obstacles.clear();
+    std::vector<Obstacle> obstacles;
+    for (u32 address = first; address != 0; address = cpu.read32(address + at::Obstacle::next.offset)) {
+        m_obstacles.push_back(address);
+        obstacles.push_back({.pos = {cpu.readFloat(address), cpu.readFloat(address + 4)},
+                             .radius = cpu.readFloat(address + at::Obstacle::radius.offset),
+                             .dist = cpu.readFloat(address + at::Obstacle::dist.offset)});
+    }
+    TrackPath path = *track->path;
+    path.obstacles = std::move(obstacles);
+    track->path = std::make_shared<const TrackPath>(std::move(path));
+}
+
+void GameMemory::exchangeCharacter(Exchange& x, World& world, ::Rider& rider, u32 racer) {
+    Cpu& cpu = m_console.cpu;
+    const RiderTables& tables = world.content.riders;
+    const auto exchange_style = [&](Member<Pointer> member, u32 first, u32 size, const auto& list, TextId& ours) {
+        const u32 style = cpu.read32(racer + member.offset);
+        if (x.way() == Exchange::Way::READ) {
+            ours = style == 0 ? TextId() : list[(style - first) / size].id;
+        } else if (x.way() == Exchange::Way::WRITE && !ours.empty()) {
+            u32 number = 0;
+            while (!(list[number].id == ours)) {
+                number++;
+            }
+            cpu.write32(racer + member.offset, first + number * size);
+        }
+    };
+    exchange_style(at::Racer::profile, m_riders.profiles, at::RacerProfile::SIZE, tables.profiles, rider.character.profile);
+    exchange_style(at::Racer::drive_style, m_riders.drive_styles, at::DriveStyle::SIZE, tables.drive_styles, rider.character.drive);
+    exchange_style(at::Racer::fight_style, m_riders.fight_styles, at::FightStyle::SIZE, tables.fight_styles, rider.character.fight);
+    exchange_style(at::Racer::pace_style, m_riders.pace_styles, at::PaceStyle::SIZE, tables.pace_styles, rider.character.pace);
+}
+
+void GameMemory::exchangeCpu(Exchange& x, const World& world, ::Rider& rider, u32 number) {
+    using namespace at::CpuState;
+    using Way = Exchange::Way;
+    Cpu& cpu = m_console.cpu;
+    CpuState& state = rider.cpu;
+    x(steer_stiffness, state.steer_stiffness);
+    x(start_offset, state.start_offset);
+    x(cruise_offset, state.cruise_offset);
+    x(easy_radius, state.easy_radius);
+    x.rider(lead_player, state.lead_player);
+    x.rider(main_target, state.targets.main);
+    x.rider(near_target, state.targets.nearest);
+    const auto exchange_wish = [&](RiderId target, bool& wants) {
+        if (target) {
+            x.item<u8>(wants_hit, static_cast<int>(target.index), wants);
+        } else if (x.way() == Way::READ) {
+            wants = false;
+        }
+    };
+    exchange_wish(state.targets.main, state.targets.wants_main);
+    exchange_wish(state.targets.nearest, state.targets.wants_nearest);
+    x(taunt_time, state.taunt_time);
+    x(cruise_time, state.cruise_time);
+    x(wanted_offset, state.wanted_offset);
+    x(wanted_lean, state.wanted_lean);
+    x(slip_time, state.slip_time);
+    x(left_edge, state.left_edge);
+    x(left_shoulder, state.left_shoulder);
+    x(right_edge, state.right_edge);
+    x(right_shoulder, state.right_shoulder);
+    // The brake is on two of the original's buttons.
+    const auto exchange_buttons = [&](Member<u16> member, RideButtons& ours) {
+        const RideButtons original = fromOriginal(cpu.read16(x.address() + member.offset));
+        if (x.way() == Way::READ) {
+            ours = original;
+        } else if (x.way() == Way::WRITE) {
+            cpu.write16(x.address() + member.offset, static_cast<u16>(toOriginal(ours) & ~CONTROLLER_BUTTON_B));
+        } else if (x.way() == Way::COMPARE && !(original == ours)) {
+            x.report(member.name, -1, std::to_string(original.bits()), std::to_string(ours.bits()));
+        }
+    };
+    exchange_buttons(held_buttons, state.held_buttons);
+    exchange_buttons(flip_buttons, state.flip_buttons);
+    if (x.way() == Way::WRITE) {
+        cpu.writeFloat(x.address() + top_speed.offset, world.content.ride_tuning.levels[world.rules.level].top_speed);
+    }
+
+    // The rest is in tables by the racer's number.
+    const auto exchange_at = [&](u32 address, auto exchange_it) {
+        Exchange part(*this, x.way(), address);
+        exchange_it(part);
+        for (const Difference& difference : part.differences) {
+            x.report(difference.member.c_str(), -1, difference.original, difference.ours);
+        }
+    };
+    exchange_at(m_riders.stuck_checks + 2 * number, [&](Exchange& part) { part(Member<s16>{0, "stuck_checks"}, state.stuck_checks); });
+    exchange_at(m_riders.smooth_speed + 4 * number, [&](Exchange& part) { part(Member<f32>{0, "smooth_speed"}, state.smooth_speed); });
+    exchange_at(m_riders.smooth_accel + 8 * number, [&](Exchange& part) {
+        part(Member<f32>{0, "smooth_accel.x"}, state.smooth_accel.x);
+        part(Member<f32>{4, "smooth_accel.y"}, state.smooth_accel.y);
+    });
+    const u32 next = m_riders.next_obstacle + 4 * number;
+    if (x.way() == Way::WRITE) {
+        cpu.write32(next, m_obstacles.empty() ? 0 : m_obstacles.at(state.next_obstacle));
+    } else {
+        const auto found = std::ranges::find(m_obstacles, cpu.read32(next));
+        const std::uint32_t original = found == m_obstacles.end() ? 0 : static_cast<std::uint32_t>(found - m_obstacles.begin());
+        if (x.way() == Way::READ) {
+            state.next_obstacle = original;
+        } else if (x.way() == Way::COMPARE && original != state.next_obstacle) {
+            x.report("next_obstacle", -1, std::to_string(original), std::to_string(state.next_obstacle));
+        }
+    }
+    if (x.way() == Way::READ) {
+        state.is_ready = true;
+        state.number = static_cast<int>(number) - static_cast<int>(cpu.read32(m_standing.player_count));
+    }
+}
+
 void GameMemory::exchangeStanding(Exchange& x, RaceCopy& copy) {
     using Way = Exchange::Way;
     Cpu& cpu = m_console.cpu;
@@ -827,12 +967,14 @@ void GameMemory::exchangeStanding(Exchange& x, RaceCopy& copy) {
             world.track = baseId(AssetKind::TRACK, static_cast<int>(track));
         }
         race.order.resize(cpu.read32(m_standing.racer_count));
+        readObstacles(copy);
     }
     for (auto [id, rider] : world.riders) {
         const u32 racer = racerAddress(static_cast<int>(id.index));
         if (id.index >= race.order.size() || cpu.read32(racer + at::Racer::info.offset) == 0) {
             rider.info = {};
             rider.control = RiderControl::COMPUTER;
+            rider.cpu = {};
             continue;
         }
         const auto name = [&](const char* part) { return [number = id.index, part] { return std::format("racer {} {}", number, part); }; };
@@ -856,6 +998,15 @@ void GameMemory::exchangeStanding(Exchange& x, RaceCopy& copy) {
                 rider.info.is_cheater = count != 0;
             });
         });
+        exchange_at(racer, name(""), [&](Exchange& part) {
+            part(at::Racer::gang, rider.character.gang);
+            exchangeCharacter(part, world, rider, racer);
+        });
+        if (rider.control == RiderControl::COMPUTER) {
+            exchange_at(cpu.read32(racer + at::Racer::cpu.offset), name("cpu "), [&](Exchange& part) { exchangeCpu(part, world, rider, id.index); });
+        } else if (x.way() == Way::READ) {
+            rider.cpu = {};
+        }
         // Only players on the screen have an arrow.
         if (rider.control == RiderControl::PLAYER && id.index < MAX_PLAYERS) {
             exchange_at(m_standing.way_angle + id.index * 4, name(""), [&](Exchange& part) { part(Member<f32>{0, "way_angle"}, rider.path.way_angle); });
@@ -933,6 +1084,7 @@ void GameMemory::exchangeRace(Exchange& x, RaceCopy& copy) {
     exchange_at(m_game_mode, "the mode", [&](Exchange& part) { part(Member<u32>{0, ""}, world.rules.mode); });
     exchange_at(m_state_time, "the time", [&](Exchange& part) { part(Member<f32>{0, ""}, world.phase_seconds); });
     exchange_at(m_state_frames, "the steps", [&](Exchange& part) { part(Member<u32>{0, ""}, world.phase_steps); });
+    exchange_at(m_riders.frame_count, "the race's steps", [&](Exchange& part) { part(Member<u32>{0, ""}, world.step); });
     for (auto [id, rider] : world.riders) {
         const u32 racer = racerAddress(static_cast<int>(id.index));
         const u32 bike = cpu.read32(racer + at::Racer::bike.offset);

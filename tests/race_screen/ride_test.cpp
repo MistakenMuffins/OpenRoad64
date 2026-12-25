@@ -24,6 +24,7 @@
 
 #include "../highlights.hpp"
 #include "../render/render_test_tools.hpp"
+#include "../road_input.hpp"
 #include "core/lang.hpp"
 #include "debug/crash.hpp"
 #include "debug/watchdog.hpp"

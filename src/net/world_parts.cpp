@@ -16,6 +16,7 @@ template <> constexpr int COUNT_OF<ControlsFilter> = 5;
 template <> constexpr int COUNT_OF<FallPose> = 5;
 template <> constexpr int COUNT_OF<FrictionKind> = static_cast<int>(FRICTION_KIND_COUNT);
 template <> constexpr int COUNT_OF<GameMode> = 8;
+template <> constexpr int COUNT_OF<Gang> = GANG_COUNT;
 template <> constexpr int COUNT_OF<Handling> = 2;
 template <> constexpr int COUNT_OF<RaceLevel> = static_cast<int>(RACE_LEVEL_COUNT);
 template <> constexpr int COUNT_OF<RacePhase> = 3;
@@ -90,8 +91,8 @@ void listMembers(Data& data, T& params) {
 }
 template <typename Data, Is<BikeTuning> T>
 void listMembers(Data& data, T& tuning) {
-    auto& [bike, body, extra_health, air_gravity_scale, is_cruiser] = tuning;
-    data(bike, body, extra_health, air_gravity_scale, is_cruiser);
+    auto& [bike, body, extra_health, air_gravity_scale, is_cruiser, gang] = tuning;
+    data(bike, body, extra_health, air_gravity_scale, is_cruiser, gang);
 }
 template <typename Data, Is<Friction> T>
 void listMembers(Data& data, T& friction) {
@@ -183,8 +184,27 @@ void listMembers(Data& data, T& info) {
 }
 template <typename Data, Is<PathPos> T>
 void listMembers(Data& data, T& path) {
-    auto& [off_since, off_ridden, seg, t, offset, normal, node, road_offset, way_angle] = path;
-    data(off_since, off_ridden, seg, t, offset, normal, node, road_offset, way_angle);
+    auto& [off_since, off_ridden, seg, t, offset, normal, node, road_offset, normal_ahead, at_end, way_angle] = path;
+    data(off_since, off_ridden, seg, t, offset, normal, node, road_offset, normal_ahead, at_end, way_angle);
+}
+template <typename Data, Is<RiderCharacter> T>
+void listMembers(Data& data, T& character) {
+    auto& [profile, gang, drive, fight, pace] = character;
+    data(profile, gang, drive, fight, pace);
+}
+template <typename Data, Is<CpuTargets> T>
+void listMembers(Data& data, T& targets) {
+    auto& [main, nearest, wants_main, wants_nearest] = targets;
+    data(main, nearest, wants_main, wants_nearest);
+}
+template <typename Data, Is<CpuState> T>
+void listMembers(Data& data, T& cpu) {
+    auto& [is_ready, number, smooth_speed, smooth_accel, stuck_checks, start_offset, cruise_offset, cruise_time, easy_radius,
+           steer_stiffness, wanted_offset, wanted_lean, slip_time, left_edge, left_shoulder, right_edge, right_shoulder, next_obstacle,
+           lead_player, targets, taunt_time, held_buttons, flip_buttons] = cpu;
+    data(is_ready, number, smooth_speed, smooth_accel, stuck_checks, start_offset, cruise_offset, cruise_time, easy_radius,
+         steer_stiffness, wanted_offset, wanted_lean, slip_time, left_edge, left_shoulder, right_edge, right_shoulder, next_obstacle,
+         lead_player, targets, taunt_time, held_buttons, flip_buttons);
 }
 template <typename Data, Is<RiderFigure> T>
 void listMembers(Data& data, T& figure) {
@@ -194,9 +214,9 @@ void listMembers(Data& data, T& figure) {
 template <typename Data, Is<Rider> T>
 void listMembers(Data& data, T& rider) {
     auto& [name, bike, figure, control, player, finish_step, place, finish_pose, is_out, score, order, is_active, machine, body, buttons_before,
-           controls_filter, info, path, random] = rider;
+           controls_filter, info, path, random, character, cpu] = rider;
     data(name, bike, figure, control, player, finish_step, place, finish_pose, is_out, score, order, is_active, machine, body, buttons_before,
-         controls_filter, info, path, random);
+         controls_filter, info, path, random, character, cpu);
 }
 
 template <typename Data, Is<TrackPos> T>
@@ -213,8 +233,8 @@ void listMembers(Data& data, T& race) {
 }
 template <typename Data, Is<RaceRules> T>
 void listMembers(Data& data, T& rules) {
-    auto& [mode, level, catches_up, steps_per_second, handling, has_n64_jumps, wheelie_steps, has_own_randoms] = rules;
-    data(mode, level, catches_up, steps_per_second, handling, has_n64_jumps, wheelie_steps, has_own_randoms);
+    auto& [mode, level, catches_up, steps_per_second, handling, has_n64_jumps, wheelie_steps, has_own_randoms, computer_riders] = rules;
+    data(mode, level, catches_up, steps_per_second, handling, has_n64_jumps, wheelie_steps, has_own_randoms, computer_riders.count, computer_riders.skill);
 }
 template <typename Data, Is<PlacedObject> T>
 void listMembers(Data& data, T& object) {
@@ -249,6 +269,37 @@ template <typename Data, Is<PathSeg> T>
 void listMembers(Data& data, T& seg) {
     auto& [curve, t_min, t_max, bend_t, radius, mid, normal, slope_cos, bank_sin] = seg;
     data(curve, t_min, t_max, bend_t, radius, mid, normal, slope_cos, bank_sin);
+}
+
+template <typename Data, Is<Obstacle> T>
+void listMembers(Data& data, T& obstacle) {
+    auto& [pos, radius, dist] = obstacle;
+    data(pos, radius, dist);
+}
+template <typename Data, Is<DriveStyle> T>
+void listMembers(Data& data, T& style) {
+    auto& [steer_stiffness, max_error, grip_bonus, slide_bonus, corner_grip, brake_grip, front_slip_limit, rear_slip_limit, edge_margin,
+           dodge_stiffness, gap_stiffness, ignored_traffic] = style;
+    data(steer_stiffness, max_error, grip_bonus, slide_bonus, corner_grip, brake_grip, front_slip_limit, rear_slip_limit, edge_margin,
+         dodge_stiffness, gap_stiffness, ignored_traffic);
+}
+template <typename Data, Is<FightStyle> T>
+void listMembers(Data& data, T& style) {
+    auto& [main_range, main_side, near_range, near_side, close_range, close_in, taunt_delay] = style;
+    data(main_range, main_side, near_range, near_side, close_range, close_in, taunt_delay);
+}
+template <typename Data, Is<PaceStyle> T>
+void listMembers(Data& data, T& style) {
+    auto& [ahead_throttle, ahead_throttle_range, ahead_throttle_gap, ahead_speed, ahead_speed_range, ahead_speed_gap, rubber_band_scale,
+           throttle, pack_length_min, pack_length_max, pack_places] = style;
+    data(ahead_throttle, ahead_throttle_range, ahead_throttle_gap, ahead_speed, ahead_speed_range, ahead_speed_gap, rubber_band_scale,
+         throttle, pack_length_min, pack_length_max, pack_places);
+}
+// Without the names and the level: checksumOf(Content) adds the level.
+template <typename Data, Is<RiderProfile> T>
+void listMembers(Data& data, T& profile) {
+    auto& [names, level, gang, bike, skin, weapon, drive, fight, pace] = profile;
+    data(gang, bike, skin, weapon, drive, fight, pace);
 }
 
 // --- Writing and reading ---
@@ -473,7 +524,8 @@ bool isWhole(const Rider& rider, const World& world, const TrackPath& path, cons
            isWithin(bike.gear, 0, BikeParams::GEAR_COUNT - 1) && isWithin(bike.hop_step, 0, 3) && isWithin(bike.slide_anim, 0, 1) &&
            is_node(rider.info.node) && is_node(rider.path.node) && isWithin(rider.path.seg, 0, std::max(path.segCount() - 1, 0)) &&
            isWithin(rider.info.lap, -1, MOST_LAPS) && isWithin(rider.finish_pose, -1, 5) && isWithin(rider.figure.skin, 0, MOST_SKINS) &&
-           isWithin(rider.order, 0, std::max(static_cast<int>(world.race.order.size()) - 1, 0));
+           isWithin(rider.order, 0, std::max(static_cast<int>(world.race.order.size()) - 1, 0)) &&
+           rider.cpu.next_obstacle <= path.obstacles.size() && rider.cpu.number >= 0;
 }
 
 }  // namespace
@@ -615,8 +667,22 @@ std::uint32_t checksumOf(const Content& content) {
         if (track.path) {
             checksum.add(bytesOf(track.path->nodes));
             checksum.add(bytesOf(track.path->segs));
+            checksum.add(bytesOf(track.path->obstacles));
         }
     }
+    const auto add_all = [&](const auto& list) {
+        for (const auto& [id, value] : list) {
+            checksum.add(asBytes(id.text()));
+            checksum.add(bytesOf(value));
+        }
+    };
+    add_all(content.riders.profiles);
+    for (const auto& [id, profile] : content.riders.profiles) {
+        checksum.add(profile.level ? static_cast<std::uint32_t>(*profile.level) + 1 : 0);
+    }
+    add_all(content.riders.drive_styles);
+    add_all(content.riders.fight_styles);
+    add_all(content.riders.pace_styles);
     return checksum.sum();
 }
 

@@ -4,6 +4,7 @@
 #include <cmath>
 #include <format>
 
+#include "../road_input.hpp"
 #include "game/race/race_step.hpp"
 
 namespace {

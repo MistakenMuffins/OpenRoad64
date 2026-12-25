@@ -269,9 +269,6 @@ void checkRespawn(Call& call, Rider& rider) {
 }
 
 void rubberBand(Call& call, Rider& rider) {
-    if (rider.control == RiderControl::COMPUTER) {
-        call.skip("a computer rider: with his pace style");
-    }
     RR_racerRubberBand(call.ride(), rider);
 }
 
@@ -311,7 +308,7 @@ void checkWithoutBugs(std::vector<RaceSetup>& races, int& failed) {
     const CallCheck put_back = racerCheck("RR_racerPutBack", putBack, changeForPutBack, 40, 1);
     const std::vector<std::string> how_fast = {"vel", "speed", "omega", "rpm", "gear", "engine", "slip_angle"};
     // Whether he is put back at all, so everything about him.
-    const std::vector<std::string> all_of_him = {" bike ", " rider ", " info ", " path ", " status ", "order[", "the result", "g_can_put_back"};
+    const std::vector<std::string> all_of_him = {" bike ", " rider ", " info ", " path ", " status ", " cpu ", "the random seed", "order[", "the result", "g_can_put_back"};
     const auto run = [&](const std::vector<CallCheck>& checks) { failed += runCallTest("race_calls_test, bugs off", checks, races); };
     run({without(OriginalBug::SLOW_PUT_BACK_ON_STRAIGHTS, racerCheck("RR_racerPutBack", putBack, moveToStraight, 40, 1), how_fast),
          without(OriginalBug::RUBBER_BAND_ALWAYS, racerCheck("RR_racerRubberBand", rubberBand, changeForRubberBand, 4, 23), {"speed_scale", "gravity_scale"}),
@@ -353,9 +350,9 @@ int main() {
     races.push_back({.name = "chase", .track = 12, .level = RaceLevel::LEVEL_2, .mode = GameMode::COP, .bike = 27, .driver = Driver::WILD, .seed = 12});
     races.push_back({.name = "alone", .track = 13, .level = RaceLevel::LEVEL_1, .bike = 2, .riders = 1, .police = 0, .driver = Driver::STEADY, .seed = 13});
     for (RaceSetup& race : races) {
-        // RR_raceTick would have to wait until new traffic, police, people and pickups are loaded. And what a computer
-        // rider thinks of after he is put back isn't ours yet, nor are the points for making others crash.
-        race.left_out = {"RR_trafficSpawn", "RR_copSpawn", "RR_propSpawn", "RR_pickupSpawn", "RR_cpuReset", "RR_scoreCrash"};
+        // RR_raceTick would have to wait until new traffic, police, people and pickups are loaded. And the points for
+        // making others crash aren't ours yet.
+        race.left_out = {"RR_trafficSpawn", "RR_copSpawn", "RR_propSpawn", "RR_pickupSpawn", "RR_scoreCrash"};
     }
     int failed = runCallTest("race_calls_test", checks, races);
     checkWithoutBugs(races, failed);

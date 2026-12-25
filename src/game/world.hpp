@@ -10,7 +10,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <initializer_list>
 #include <map>
 #include <memory>
 #include <optional>
@@ -28,7 +27,11 @@
 #include "game/physics/tuning.hpp"
 #include "game/placed_object.hpp"
 #include "game/race/standing.hpp"
+#include "game/ride_buttons.hpp"
 #include "game/rider_id.hpp"
+#include "game/riders/cpu_state.hpp"
+#include "game/riders/figure.hpp"
+#include "game/riders/styles.hpp"
 
 // Both are sent to every player.
 constexpr std::size_t MAX_RIDER_NAME = 64;          // bytes
@@ -53,6 +56,7 @@ struct Content {
     ContentList<BikeKind> bikes;
     ContentList<TrackKind> tracks;
     RideTuning ride_tuning;
+    RiderTables riders;
 };
 
 // --- The race ---
@@ -63,51 +67,6 @@ enum class Weather : std::uint8_t { CLEAR, RAIN, SNOW };
 // How many there are, for checking what comes from other PCs. Scripts need the names of new values too.
 constexpr int RIDER_CONTROL_COUNT = 2;
 constexpr int WEATHER_COUNT = 3;
-
-// What a rider can hold down. The original's buttons, except the throttle.
-enum class RideButton : std::uint8_t {
-    BRAKE,
-    WHEELIE,
-    TAUNT,  // also: stay down longer after a crash
-    // Later, with the attacks.
-    NEXT_WEAPON,
-    PUNCH,
-    BACKHAND,
-    KICK,
-};
-constexpr int RIDE_BUTTON_COUNT = 7;
-
-// Some of them at once.
-class RideButtons {
-public:
-    constexpr RideButtons() = default;  // none
-    constexpr RideButtons(std::initializer_list<RideButton> buttons) {
-        for (const RideButton button : buttons) {
-            set(button, true);
-        }
-    }
-    // From another PC, which may have sent anything.
-    static constexpr RideButtons fromBits(std::uint8_t bits) {
-        RideButtons buttons;
-        buttons.m_bits = bits & ALL;
-        return buttons;
-    }
-
-    constexpr bool has(RideButton button) const { return (m_bits & bitOf(button)) != 0; }
-    constexpr void set(RideButton button, bool is_held) {
-        m_bits = static_cast<std::uint8_t>(is_held ? m_bits | bitOf(button) : m_bits & ~bitOf(button));
-    }
-    constexpr std::uint8_t bits() const { return m_bits; }
-    constexpr RideButtons operator&(RideButtons other) const { return fromBits(m_bits & other.m_bits); }  // in both
-    constexpr RideButtons operator^(RideButtons other) const { return fromBits(m_bits ^ other.m_bits); }  // in one of them
-    constexpr bool operator==(const RideButtons&) const = default;
-
-private:
-    static constexpr std::uint8_t ALL = (1 << RIDE_BUTTON_COUNT) - 1;
-    static constexpr std::uint8_t bitOf(RideButton button) { return static_cast<std::uint8_t>(1 << static_cast<int>(button)); }
-
-    std::uint8_t m_bits = 0;
-};
 
 // What a player does in one step, from any device or over the network.
 // `steer` and `pitch` count like the N64's stick: up to 5 is nothing, from 55 on it is full, and the
@@ -122,13 +81,6 @@ struct RiderInput {
 
 // What may still be controlled when a rider doesn't just race: see bike_controls.hpp.
 enum class ControlsFilter : std::uint8_t { NONE, NO_CONTROLS, AT_START, ROLL_OUT, WAIT_FOR_LEADER };
-
-// How he looks. The bike decides whether he sits as on a sports bike or a cruiser.
-struct RiderFigure {
-    bool is_woman = false;
-    int skin = 0;  // the clothes, 0 to 67: see UploadedAssets::skins. race_view/figures.hpp has the original's
-    bool operator==(const RiderFigure&) const = default;
-};
 
 struct Rider {
     std::string name;
@@ -152,6 +104,8 @@ struct Rider {
     RacerInfo info;  // how he stands in the race
     PathPos path;    // and where he is beside the track's path
     Random random;   // his own row, see RaceRules::has_own_randoms
+    RiderCharacter character;
+    CpuState cpu;    // while the computer rides for him
 };
 
 // The sky can change the race, such as a wet road, so the host decides it for everyone.
@@ -178,6 +132,14 @@ constexpr int HANDLING_COUNT = 2;
 enum class GameMode : std::uint8_t { THRASH, ONE_LAP, THREE_LAPS, SEVEN_LAPS, PED_HUNT, DEATHMATCH, TAG, COP };
 constexpr int GAME_MODE_COUNT = 8;
 
+// Whom the computer brings to a race. The original's single races: 4, 7 or 10 of them ("few", "some", "lots").
+struct ComputerRiders {
+    int count = 0;
+    float skill = 0.5f;  // how good most of them are: from 0, the original's "easiest", to 1, its "toughest"
+    bool operator==(const ComputerRiders&) const = default;
+};
+constexpr int MOST_COMPUTER_RIDERS = 200;
+
 struct RaceRules {
     GameMode mode = GameMode::THRASH;
     RaceLevel level = RaceLevel::LEVEL_1;
@@ -198,6 +160,7 @@ struct RaceRules {
     // Online: everybody has his own row of random numbers. A PC that rides ahead of the news from the others then still
     // rolls the same dice for its own riders as the host. In the original all share World::random.
     bool has_own_randoms = false;
+    ComputerRiders computer_riders;  // for addComputerRiders()
 
     float stepSeconds() const { return 1.0f / static_cast<float>(steps_per_second); }
 };

@@ -55,6 +55,8 @@ struct PathPos {
     Vec2f normal;           // of that line, to the left
     int node = 0;           // as RacerInfo::node, but he may have been found further on
     float road_offset = 0;  // to the right of the middle of the road
+    Vec2f normal_ahead;     // as `normal`, where a rider of the computer will be in a moment
+    bool at_end = false;    // on the last segment: no more bends for them to brake for
     float way_angle = 0;    // off the track: which way it goes on, from where he looks; for the arrow
 };
 

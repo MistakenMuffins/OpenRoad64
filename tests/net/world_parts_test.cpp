@@ -9,6 +9,7 @@
 #include "../assets/read_file.hpp"
 #include "../check_test.hpp"
 #include "../game/made_up_world.hpp"
+#include "../road_input.hpp"
 #include "assets/asset_names.hpp"
 #include "game/race/race_content.hpp"
 #include "game/race/race_step.hpp"
@@ -71,9 +72,9 @@ void testRidesOn(const Content& content, const WorldMap& map, const TextId& trac
         }
         const std::vector<RiderInput> inputs = wildInputs(world, random);
         events.clear();
-        stepOnline(world, map, inputs, events);
+        stepRace(world, map, inputs, events);
         std::vector<RideEvent> same_events;
-        stepOnline(copy, map, inputs, same_events);
+        stepRace(copy, map, inputs, same_events);
         crashes += static_cast<int>(std::ranges::count(events, RideEventKind::CRASH, &RideEvent::kind));
         put_back += static_cast<int>(std::ranges::count(events, RideEventKind::PUT_BACK, &RideEvent::kind));
         for (const auto [id, rider] : world.riders) {
@@ -122,7 +123,7 @@ void testDamagedParts(const Content& content, const WorldMap& map, const TextId&
     Random random;
     std::vector<RideEvent> events;
     for (int i = 0; i < 20 * 25; i++) {
-        stepOnline(world, map, wildInputs(world, random), events);
+        stepRace(world, map, wildInputs(world, random), events);
     }
     const WorldParts parts = partsOf(world);
     constexpr std::uint32_t ODD[] = {0, 1, 0x7FFFFFFF, 0x80000000, 0xFFFFFFFF, 0x7F7FFFFF, 0xFF7FFFFF, 0x7F800000, 0x7FC00000, 0x4B000000, 0xCB000000, 0x3F800000, 0x461C4000};
@@ -150,7 +151,7 @@ void testDamagedParts(const Content& content, const WorldMap& map, const TextId&
         taken++;
         for (int step = 0; step < 15 && damaged.is_running; step++) {  // as a client does
             events.clear();
-            stepOnline(damaged, map, wildInputs(damaged, random), events);
+            stepRace(damaged, map, wildInputs(damaged, random), events);
         }
         partsOf(damaged);
     }

@@ -10,6 +10,7 @@
 #include "debug/log.hpp"
 #include "game/race/race_content.hpp"
 #include "game/race/race_step.hpp"
+#include "game/riders/pick.hpp"
 
 LocalRace::LocalRace(const Assets& assets, const RaceChoices& choices, const OriginalBugs& bugs, std::optional<std::uint32_t> seed)
     : m_assets(assets), m_choices(choices), m_seed(seed) {
@@ -35,7 +36,8 @@ void LocalRace::restart() {
     for (const auto [id, rider] : m_world.riders) {
         m_riders.push_back(id);
     }
-    LOG_INFO("race", "{} with {} players, {} steps a second{}{}", m_choices.track.text(), m_riders.size(), m_choices.physics.steps_per_second,
+    addComputerRiders(m_world);
+    LOG_INFO("race", "{} with {} players and {} computer riders, {} steps a second{}{}", m_choices.track.text(), m_riders.size(), m_world.riders.size() - m_riders.size(), m_choices.physics.steps_per_second,
              m_choices.physics.has_n64_jumps ? ", N64 jumps" : "", m_choices.handling == Handling::QUICK ? ", quick handling" : "");
 }
 

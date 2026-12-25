@@ -132,7 +132,35 @@ inline BikeTuning makeBike(bool is_cruiser) {
         body.spheres[static_cast<std::size_t>(i)] = {{static_cast<float>(i - 1) * 0.7f, 0, 0}, 0.4f};
     }
     tuning.is_cruiser = is_cruiser;
+    tuning.gang = is_cruiser ? Gang::RUMBLERS : Gang::THRASHERS;
     return tuning;
+}
+
+// Two characters for each gang.
+inline RiderTables makeRiders() {
+    const auto id = [](const char* kind, int number) { return *TextId::parse(std::string("base:") + kind + std::to_string(number)); };
+    RiderTables riders;
+    for (int i = 0; i < 2; i++) {
+        DriveStyle drive;
+        drive.corner_grip = i == 0 ? 0.9f : 0.8f;
+        drive.brake_grip = 0.8f;
+        riders.drive_styles.add(id("drive_", i), drive);
+        riders.fight_styles.add(id("fight_", i), {});
+        PaceStyle pace;
+        pace.throttle = i == 0 ? 1.0f : 0.8f;
+        riders.pace_styles.add(id("pace_", i), pace);
+    }
+    for (int i = 0; i < 4; i++) {
+        const Gang gang = i < 2 ? Gang::THRASHERS : Gang::RUMBLERS;
+        const std::string name = "Computer " + std::to_string(i + 1);
+        riders.profiles.add(id("rider_", i), {.names = {name, name + "b"}, .level = RaceLevel::LEVEL_1, .gang = gang,
+                                              .bike = gang == Gang::RUMBLERS ? CRUISER : SPORT_BIKE, .skin = i,
+                                              .drive = id("drive_", i % 2), .fight = id("fight_", i % 2), .pace = id("pace_", i % 2)});
+    }
+    for (std::array<Gang, RiderTables::GROUP_COUNT>& order : riders.gang_order) {
+        order = {Gang::THRASHERS, Gang::RUMBLERS, Gang::NOBODY, Gang::THRASHERS_2, Gang::RUMBLERS_2, Gang::NOBODY, Gang::POLICE, Gang::NONE};
+    }
+    return riders;
 }
 
 inline RideTuning makeRideTuning() {
@@ -173,6 +201,7 @@ inline const Content& madeUpContent() {
     static const Content s_content = [] {
         Content content;
         content.ride_tuning = made_up::makeRideTuning();
+        content.riders = made_up::makeRiders();
         content.bikes.add(SPORT_BIKE, {"bike.sport", made_up::makeBike(false), {}});
         content.bikes.add(CRUISER, {"bike.cruiser", made_up::makeBike(true), {}});
         content.tracks.add(LONG_TRACK, {"track.long", made_up::makePath(madeUpMap(), content.ride_tuning, -1850, 1750)});

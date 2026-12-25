@@ -226,7 +226,7 @@ bool ClientRace::confirmStep(News& news) {
     m_is_assumed_right = m_is_assumed_right && own.step == m_confirmed_step && own.assumed == told->inputs;
     if (m_confirmed.is_running) {
         std::vector<RideEvent> events;
-        stepOnline(m_confirmed, m_map, m_confirmed_inputs, events);
+        stepRace(m_confirmed, m_map, m_confirmed_inputs, events);
         reportConfirmed(events);
     }
     m_stats.steps_confirmed++;
@@ -303,7 +303,7 @@ void ClientRace::rerun() {
         own.assumed = std::move(inputs);
         if (m_shown.is_running) {
             unused.clear();
-            stepOnline(m_shown, m_map, own.assumed, unused);
+            stepRace(m_shown, m_map, own.assumed, unused);
         }
         m_stats.steps_again++;
     }
@@ -444,7 +444,7 @@ bool ClientRace::step(double now, std::span<const RiderInput> inputs, std::vecto
     own.assumed = assumedInputs(m_step);
     if (m_shown.is_running) {
         std::vector<RideEvent> happened;
-        stepOnline(m_shown, m_map, own.assumed, happened);
+        stepRace(m_shown, m_map, own.assumed, happened);
         for (const RideEvent& event : happened) {
             const Rider* const rider = m_shown.riders.find(event.rider);
             if (rider != nullptr && isOwn(*rider) && canBeTakenBack(event.kind)) {

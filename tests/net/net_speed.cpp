@@ -31,9 +31,6 @@ HostSettings gameSettings(const Assets& assets, const Content& content, TrackNum
     settings.map = &assets.world;
     settings.content = content;
     settings.race.track = baseId(track);
-    for (std::size_t i = 0; i < settings.computer_riders.size(); i++) {
-        settings.computer_riders[i].bike = content.bikes[static_cast<std::uint32_t>(i % content.bikes.size())].id;
-    }
     return settings;
 }
 

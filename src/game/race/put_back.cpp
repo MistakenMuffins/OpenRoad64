@@ -8,6 +8,7 @@
 #include "game/physics/rider_step.hpp"
 #include "game/race/racer_info.hpp"
 #include "game/race/rules.hpp"
+#include "game/riders/cpu_rider.hpp"
 
 // --- Whether he has to be put back ---
 
@@ -224,6 +225,10 @@ bool RR_racerPutBack(Ride& ride, Rider& rider, float dist, float range, bool kee
     const float yaw = RR_angleWrap(RR_atan2Fast(tangent.y, tangent.x));
     RR_bikePlace(ride, bike, pos, yaw, RR_maxF(SLOWEST, RR_minF(put_back_speed, speed)));
     RR_bikeRiderGetOn(ride, rider);
+    if (rider.control == RiderControl::COMPUTER) {
+        CpuRider self(ride, rider);
+        RR_cpuReset(self);
+    }
     RR_racerPathReset(rider);
     rider.path.node = info.node;
     rider.path.seg = RR_pathSegOfNode(info.node);
@@ -321,8 +326,10 @@ void RR_racerRubberBand(const Ride& ride, Rider& rider) {
     } else {
         gap *= 2;
     }
-    // Later, with the computer's riders: their pace style makes it longer or shorter for them.
-    const float full_gap = ride.level().rubber_band_gap;
+    float full_gap = ride.level().rubber_band_gap;
+    if (rider.control == RiderControl::COMPUTER) {
+        full_gap *= paceStyleOf(world, rider).rubber_band_scale;
+    }
     scale += (gap > 0 ? RR_clampF(gap / full_gap, 0, 1) : RR_clampF(gap / full_gap, -1, 0)) * MOST_BY_GAP;
     scale = RR_clampF(scale, 0.75f, 1.25f) * rolling;
     bike.speed_scale = scale;

@@ -1,5 +1,6 @@
 // The grid: everybody on his bike in his place, as the original leaves it before the first step of the countdown.
 #include <cstdio>
+#include <optional>
 
 #include "calls.hpp"
 #include "game/core/float_mode.hpp"
@@ -8,8 +9,9 @@
 namespace {
 
 // These may differ. The random numbers are for the computer riders. The order and the places come from the first
-// RR_raceTick, right after this and before anybody looks: until then the original has whatever was in the memory.
-constexpr const char* MAY_DIFFER[] = {"the random seed", " info order", " info place"};
+// RR_raceTick, right after this and before anybody looks: until then the original has whatever was in the memory. And
+// the original's clock for taunts and for riding elsewhere on the road runs since the console was switched on.
+constexpr const char* MAY_DIFFER[] = {"the random seed", " info order", " info place", " cpu taunt_time", " cpu cruise_time"};
 
 struct Start {
     RaceSetup setup;
@@ -30,6 +32,13 @@ int compareStart(const OriginalGame& game, const Start& start, int& riders) {
         cpu.write32(memory.global("g_player_count"), static_cast<u32>(start.players));
         for (int i = 1; i < start.players; i++) {
             cpu.write16(memory.racerAddress(i) + at::Racer::is_cpu.offset, 0);
+        }
+    });
+    // What it draws before the computer's riders isn't ours.
+    std::optional<u32> seed;
+    cpu.setProbe(memory.global("RR_cpuInit"), [&] {
+        if (!seed) {
+            seed = cpu.read32(memory.global("s_rand_seed"));
         }
     });
     std::vector<Difference> differences;
@@ -67,6 +76,7 @@ int compareStart(const OriginalGame& game, const Start& start, int& riders) {
         }
         std::vector<RideEvent> events;
         Ride ride(world, game.map, makeStepLength(1.0f / 30), events);
+        world.random.seed = seed.value_or(world.random.seed);
         RR_raceGridSetup(ride);
         world.race.clock = clock;  // since the console was switched on
         differences = memory.compare(copy);
@@ -103,9 +113,6 @@ int main() {
     starts.push_back({{.name = "chase", .track = 12, .level = RaceLevel::LEVEL_2, .mode = GameMode::COP, .bike = 2}});
     starts.push_back({{.name = "alone", .track = 13, .bike = 2, .riders = 1, .police = 0}});
     starts.push_back({{.name = "three players", .track = 14, .level = RaceLevel::LEVEL_3, .bike = 12}, 3});
-    for (Start& start : starts) {
-        start.setup.left_out = {"RR_cpuReset"};  // what a computer rider thinks of, and his grip
-    }
     int differences = 0;
     int riders = 0;
     for (const Start& start : starts) {

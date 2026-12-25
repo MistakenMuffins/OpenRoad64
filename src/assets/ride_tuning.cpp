@@ -133,6 +133,8 @@ BikeTuning convertBikeTuning(RomBytes rom, int kind) {
     constexpr int POLICE_SCOOTER = 27;
     constexpr int POLICE_CRUISER = 30;
     tuning.is_cruiser = (kind >= CRUISERS && kind < SPECIAL_BIKES) || kind == POLICE_SCOOTER || kind == POLICE_CRUISER;
+    // As in RR_raceSetupSingle (GANG_BY_BIKE).
+    tuning.gang = kind < CRUISERS ? Gang::SOLO_THRASHER_BIKE : kind < SPECIAL_BIKES ? Gang::SOLO_RUMBLER_BIKE : Gang::NONE;
     return tuning;
 }
 

@@ -9,6 +9,7 @@
 #include "assets/world_map.hpp"  // for Surface
 #include "game/core/enum_array.hpp"
 #include "game/core/vec.hpp"
+#include "game/riders/gang.hpp"
 
 // How fast the race is. The original has one for each level of the Big Game and three special ones.
 enum class RaceLevel : std::uint8_t { LEVEL_1, LEVEL_2, LEVEL_3, LEVEL_4, LEVEL_5, SCOOTER, INSANITY, COP };
@@ -81,6 +82,7 @@ struct BikeTuning {
     float extra_health = 0;
     float air_gravity_scale = 1;  // how hard it falls
     bool is_cruiser = false;      // its rider leans back
+    Gang gang = Gang::NONE;       // whose bikes are like it: of a player who is in no gang. Decides who rides against them
 };
 
 // --- The same for all bikes ---

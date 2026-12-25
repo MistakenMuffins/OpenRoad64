@@ -7,6 +7,7 @@
 
 #include "game/race/race_step.hpp"
 #include "game/race/track_path.hpp"
+#include "game/riders/pick.hpp"
 
 namespace {
 
@@ -673,11 +674,7 @@ void Host::beginRace() {
             }
         }
     }
-    for (const RiderWish& wish : m_settings.computer_riders) {
-        const bool is_known = m_world.content.bikes.find(wish.bike) != nullptr;
-        const RiderId id = addRider(m_world, wish.name, is_known ? wish.bike : m_world.content.bikes[0].id, RiderControl::COMPUTER);
-        m_world.riders.find(id)->figure = wish.figure;
-    }
+    addComputerRiders(m_world);
     m_is_list_stale = true;
     m_is_new_race = true;
     LOG_INFO("net", "a race on {} with {} riders, {} steps a second", m_world.track.text(), m_world.riders.size(), m_world.rules.steps_per_second);
@@ -871,7 +868,7 @@ void Host::step(double now) {
     m_packed_steps[m_step % INPUT_HISTORY] = packStep(news, inputs_before);
     if (m_world.is_running) {
         const std::size_t first_event = m_events.size();
-        stepOnline(m_world, *m_settings.map, m_inputs, m_events);
+        stepRace(m_world, *m_settings.map, m_inputs, m_events);
         m_told = partsOf(m_world);
 
         // 3. What comes now is told before the next step.

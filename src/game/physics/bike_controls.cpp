@@ -5,6 +5,7 @@
 #include "game/core/angles.hpp"
 #include "game/core/numbers.hpp"
 #include "game/physics/bike_parts.hpp"
+#include "game/riders/cpu_rider.hpp"
 
 namespace {
 
@@ -141,11 +142,25 @@ RideControls RR_racerPlayerControls(Rider& rider, const RiderInput& input) {
     return controls;
 }
 
+void applyControls(Ride& ride, Rider& rider, RideControls controls) {
+    filterControls(ride, rider, controls);
+    if (rider.body.daze_timer != 0) {
+        RR_racerControlsRelease(controls);
+    }
+    RR_bikeApplyControls(ride, rider, controls);
+}
+
 void filterControls(const Ride& ride, Rider& rider, RideControls& controls) {
     switch (rider.controls_filter) {
         case ControlsFilter::NONE: break;
         case ControlsFilter::NO_CONTROLS: RR_racerNoControls(controls); break;
-        case ControlsFilter::AT_START: RR_racerControlsAtStart(controls); break;
+        case ControlsFilter::AT_START:
+            if (rider.control == RiderControl::COMPUTER) {
+                RR_cpuWaitControls(ride.world, rider, controls);
+            } else {
+                RR_racerControlsAtStart(controls);
+            }
+            break;
         case ControlsFilter::ROLL_OUT: RR_racerControlsRollOut(controls); break;
         case ControlsFilter::WAIT_FOR_LEADER: {
             const std::vector<TrackPos>& order = ride.world.race.order;

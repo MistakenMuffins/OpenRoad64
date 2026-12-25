@@ -63,6 +63,13 @@ struct TrackSign {
     Quat rotation;
 };
 
+// Something that stands on the road or its edge, for the computer's riders to ride round.
+struct Obstacle {
+    Vec2f pos;
+    float radius = 0;
+    float dist = 0;  // along the path
+};
+
 struct TrackPath {
     static constexpr int NO_SEG = -1;
 
@@ -79,6 +86,7 @@ struct TrackPath {
     TrackPlace start_place;
     std::vector<Turn> turns;
     std::vector<TrackSign> signs;
+    std::vector<Obstacle> obstacles;  // by distance
 
     int nodeCount() const { return static_cast<int>(nodes.size()); }
     int lastCurve() const { return nodeCount() - 3; }

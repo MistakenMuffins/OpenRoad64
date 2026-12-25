@@ -7,6 +7,7 @@
 #include "game/physics/rider_step.hpp"
 #include "game/race/racer_info.hpp"
 #include "game/race/rules.hpp"
+#include "game/riders/cpu_rider.hpp"
 
 namespace {
 
@@ -36,7 +37,7 @@ void setUpRider(Ride& ride, Rider& rider, RiderId id) {
     const float strength = !isPlayer(rider) ? 1.5f : playerCount(world) >= 2 ? 2.0f : 1.0f;
     bike.max_health *= strength;
     bike.health *= strength;
-    // His weapon comes with the attacks, a computer rider's plans (RR_cpuInit) with those.
+    // His weapon comes with the attacks.
     RR_riderReset(rider.body);
 }
 
@@ -51,6 +52,7 @@ void resetStanding(const Ride& ride, Rider& rider) {
     rider.finish_step = 0;
     rider.finish_pose = -1;
     rider.is_out = false;
+    rider.cpu = {};
     rider.is_active = !is_cop || isPlayer(rider);  // the computer's police comes later
     RR_racerInfoReset(ride.path, rider.info);
 }
@@ -62,6 +64,10 @@ void placeRider(Ride& ride, Rider& rider, const Vec2f& pos, float heading, float
     RR_bikePlace(ride, rider.machine, pos, heading, speed);
     RR_bikeRiderGetOn(ride, rider);
     RR_racerPathInit(ride, rider);
+    if (rider.control == RiderControl::COMPUTER) {
+        CpuRider self(ride, rider);
+        RR_cpuInit(self);
+    }
 }
 
 }  // namespace
@@ -102,7 +108,8 @@ GridPlace gridPlaceAt(const TrackPath& path, const Vec2f& offset) {
 
 GridPlace gridPlace(const TrackPath& path, int slot) { return gridPlaceAt(path, gridOffset(path, slot)); }
 
-// Left out: the computer picks its riders here, and in the mode TAG somebody becomes "it" by chance.
+// Left out: in the mode TAG somebody becomes "it" by chance. The computer has picked its riders before: see
+// RR_cpuPickRiders.
 void RR_raceGridSetup(Ride& ride) {
     constexpr int FROM_BACK = 5;  // so many begin at the back, the others in front of them
     World& world = ride.world;

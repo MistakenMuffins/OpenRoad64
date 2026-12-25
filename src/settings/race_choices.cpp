@@ -4,7 +4,7 @@
 #include <utility>
 
 #include "core/lang.hpp"
-#include "race_view/figures.hpp"
+#include "game/riders/figure.hpp"
 
 namespace {
 
@@ -62,6 +62,7 @@ RaceRules rulesOf(const RaceChoices& choices) {
     rules.has_n64_jumps = choices.physics.has_n64_jumps;
     rules.wheelie_steps = choices.wheelie_steps;
     rules.handling = choices.handling;
+    rules.computer_riders = choices.computer_riders;
     return rules;
 }
 

@@ -21,10 +21,12 @@ float RR_racerInfoDist(const Ride& ride, Rider& rider);
 
 // --- Every step ---
 
-// Finds a player's place on the path. Not after he has finished.
+// Finds a player's place on the path. Not after he has finished. A rider of the computer does it in RR_cpuDrive.
 void RR_racerFollowPath(Ride& ride, Rider& rider);
 // Moves his place in the race to where he is. False if he can't be found on the track.
 bool RR_racerTrackUpdate(Ride& ride, Rider& rider);
+// Whoever is off the path is looked for every so many steps, each rider in a step of his own.
+bool searchesNow(const World& world, RiderId id);
 // Notes when he lost the path.
 void RR_racerLeavePath(const World& world, Rider& rider);
 // Looks for the nearest node again, from his last one on; -1 if there is none near by or he faces the other way.

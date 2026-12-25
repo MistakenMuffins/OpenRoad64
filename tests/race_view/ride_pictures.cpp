@@ -15,10 +15,11 @@
 
 #include "../render/real_assets.hpp"
 #include "../render/render_test_tools.hpp"
+#include "../road_input.hpp"
 #include "assets/asset_names.hpp"
 #include "game/race/race_content.hpp"
 #include "game/race/race_step.hpp"
-#include "race_view/figures.hpp"
+#include "game/riders/figure.hpp"
 #include "race_view/race_view.hpp"
 
 namespace {

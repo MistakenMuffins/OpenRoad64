@@ -5,6 +5,7 @@
 
 #include "../assets/read_file.hpp"
 #include "../check_test.hpp"
+#include "../road_input.hpp"
 #include "assets/asset_names.hpp"
 #include "game/race/race_content.hpp"
 #include "game/race/race_step.hpp"

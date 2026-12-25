@@ -119,6 +119,7 @@ Content raceContent(const Assets& assets) {
     const ConsoleFloats float_mode;
     Content content;
     content.ride_tuning = assets.ride_tuning;
+    content.riders = assets.riders;
     for (const auto& [id, tuning] : assets.bike_tunings) {
         BikeKind kind;
         kind.name_key = nameKey(id);

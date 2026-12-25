@@ -184,6 +184,8 @@ void RacePage::addSetupFunctions() {
         m_choices.physics = wanted;
     });
     command("setHandling", [this](const UiArgs& args) { m_choices.handling = enumArg<Handling>(args, "Handling"); });
+    command("setComputerRiders", [this](const UiArgs& args) { m_choices.computer_riders.count = args.whole(0, 0, MOST_COMPUTER_RIDERS); });
+    command("setComputerSkill", [this](const UiArgs& args) { m_choices.computer_riders.skill = static_cast<float>(args.whole(0, 0, 100)) / 100; });
     command("start", [this](const UiArgs& args) {
         if (!m_online) {
             m_wants_start = true;

@@ -22,8 +22,7 @@ struct HostSettings {
     Content content;                // before the mods add theirs
     std::vector<Mod> mods;  // those chosen for this race; players only need the gameplay ones
     MakeScripts make_scripts;
-    RaceSetup race;                          // without a track: no race yet
-    std::vector<RiderWish> computer_riders;  // in every race
+    RaceSetup race;         // without a track: no race yet
     std::size_t max_players = 256;
     // From where the players at the host's own PC connect. Nobody can remove them. Those in this program always count as such.
     Address own_client;

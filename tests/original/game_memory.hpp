@@ -50,6 +50,7 @@ private:
     };
     std::vector<Known> m_known;
     int m_map_version = 0;
+    u32 m_obstacles = 0;  // the original's first
     u32 m_track = ~0u;  // the original's number of World::track
 };
 
@@ -114,6 +115,9 @@ private:
     T* findMember(World& world, u32 address);
     void exchangeRace(Exchange& exchange, RaceCopy& copy);
     void exchangeStanding(Exchange& exchange, RaceCopy& copy);
+    void exchangeCharacter(Exchange& exchange, World& world, ::Rider& rider, u32 racer);
+    void exchangeCpu(Exchange& exchange, const World& world, ::Rider& rider, u32 number);
+    void readObstacles(RaceCopy& copy);
     ControlsFilter filterAt(u32 function) const;
     bool isKnownSame(const RaceCopy& copy, int racer, u32 bike, u32 body);
     void setKnownSame(RaceCopy& copy, int racer, u32 bike, u32 body);
@@ -132,4 +136,9 @@ private:
         u32 way_angle, race_order, race, score_order, clock, last_finish_time, can_put_back;
         u32 track_index, racer_count, player_count, state, state_next;
     } m_standing;
+    struct CpuAddresses {
+        u32 frame_count, stuck_checks, smooth_speed, smooth_accel, next_obstacle, obstacles;
+        u32 profiles, drive_styles, fight_styles, pace_styles;
+    } m_riders;
+    std::vector<u32> m_obstacles;  // the address of each of TrackPath::obstacles
 };
