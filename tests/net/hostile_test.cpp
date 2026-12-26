@@ -100,7 +100,8 @@ Bytes damagedPacket(Session& session, std::uint64_t link_session, std::uint32_t&
     const std::uint32_t steps = below(12);
     packet.writeU8(static_cast<std::uint8_t>(below(8) == 0 ? below(256) : steps));
     for (std::uint32_t i = steps; i > 0; i--) {
-        packet.writeU32(randomNumber());  // one player's input, whatever it is
+        packet.writeU32(randomNumber());  // one player's input, whatever it is: 5 bytes
+        packet.writeU8(static_cast<std::uint8_t>(below(256)));
     }
     Bytes bytes = packet.bytes();
     if (below(4) == 0) {

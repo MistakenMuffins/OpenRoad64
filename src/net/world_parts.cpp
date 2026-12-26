@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <type_traits>
 
 #include "game/race/track_path.hpp"
@@ -31,7 +32,6 @@ template <> constexpr int COUNT_OF<SeatKind> = 2;
 template <> constexpr int COUNT_OF<Surface> = SURFACE_COUNT;
 template <> constexpr int COUNT_OF<VehicleKind> = VEHICLE_KIND_COUNT + 1;
 template <> constexpr int COUNT_OF<Weapon> = WEAPON_COUNT;
-template <> constexpr int COUNT_OF<Weather> = WEATHER_COUNT;
 template <> constexpr int COUNT_OF<WheelState> = 4;
 
 template <typename T, typename Wanted>
@@ -225,19 +225,21 @@ void listMembers(Data& data, T& character) {
     auto& [profile, drive, fight, pace] = character;
     data(profile, drive, fight, pace);
 }
-template <typename Data, Is<CpuTargets> T>
-void listMembers(Data& data, T& targets) {
-    auto& [main, nearest, wants_main, wants_nearest] = targets;
-    data(main, nearest, wants_main, wants_nearest);
+template <typename Data, Is<CpuDecision> T>
+void listMembers(Data& data, T& decision) {
+    auto& [other, wants_hit, next_time] = decision;
+    data(other, wants_hit, next_time);
 }
 template <typename Data, Is<CpuState> T>
 void listMembers(Data& data, T& cpu) {
     auto& [is_ready, number, smooth_speed, smooth_accel, stuck_checks, start_offset, cruise_offset, cruise_time, easy_radius,
            steer_stiffness, wanted_offset, wanted_lean, slip_time, left_edge, left_shoulder, right_edge, right_shoulder, next_obstacle,
-           lead_player, targets, taunt_time, held_buttons, flip_buttons] = cpu;
+           lead_player, main_target, near_target, target_time, decisions, next_attack, attack_time, taunt_time, win_taunt_time,
+           held_buttons, flip_buttons] = cpu;
     data(is_ready, number, smooth_speed, smooth_accel, stuck_checks, start_offset, cruise_offset, cruise_time, easy_radius,
          steer_stiffness, wanted_offset, wanted_lean, slip_time, left_edge, left_shoulder, right_edge, right_shoulder, next_obstacle,
-         lead_player, targets, taunt_time, held_buttons, flip_buttons);
+         lead_player, main_target, near_target, target_time, decisions, next_attack, attack_time, taunt_time, win_taunt_time,
+         held_buttons, flip_buttons);
 }
 template <typename Data, Is<RiderFigure> T>
 void listMembers(Data& data, T& figure) {
@@ -299,10 +301,10 @@ void listMembers(Data& data, T& pickup) {
 template <typename Data, Is<RaceState> T>
 void listMembers(Data& data, T& race) {
     auto& [phase, is_set_up, ends_phase, clock, time, is_over, over_time, last_finish_time, order, front, leader, mean_player, best_score,
-           everybodys_power, pickups, most_pickups, pickup_plan, police_plan, people_plan, vehicle_plan, traffic, vehicles_spawned,
+           everybodys_power, pickups, obstacles, most_pickups, pickup_plan, police_plan, people_plan, vehicle_plan, traffic, vehicles_spawned,
            police_car_share, can_put_back] = race;
     data(phase, is_set_up, ends_phase, clock, time, is_over, over_time, last_finish_time, order, front, leader, mean_player, best_score,
-         everybodys_power, pickups, most_pickups, pickup_plan, police_plan, people_plan, vehicle_plan, traffic, vehicles_spawned,
+         everybodys_power, pickups, obstacles, most_pickups, pickup_plan, police_plan, people_plan, vehicle_plan, traffic, vehicles_spawned,
          police_car_share, can_put_back);
 }
 template <typename Data, Is<RaceRules> T>
@@ -316,6 +318,11 @@ template <typename Data, Is<PlacedObject> T>
 void listMembers(Data& data, T& object) {
     auto& [kind, position, rotation] = object;
     data(kind, position, rotation);
+}
+template <typename Data, Is<Weather> T>
+void listMembers(Data& data, T& weather) {
+    auto& [rain, snow, fog, clouds, darkness, wind, lightning, wet_road] = weather;
+    data(rain, snow, fog, clouds, darkness, wind, lightning, wet_road);
 }
 template <typename Data, Is<Sky> T>
 void listMembers(Data& data, T& sky) {
@@ -361,8 +368,18 @@ void listMembers(Data& data, T& style) {
 }
 template <typename Data, Is<FightStyle> T>
 void listMembers(Data& data, T& style) {
-    auto& [main_range, main_side, near_range, near_side, close_range, close_in, taunt_delay] = style;
-    data(main_range, main_side, near_range, near_side, close_range, close_in, taunt_delay);
+    auto& [target_time, decide_delay_min, decide_delay_max, attack_delay_min, attack_delay_max, main_chance, main_range, main_side, near_chance,
+           near_range, near_side, close_range, close_in, behind_chance, usual_chance, own_gang_chance, rival_gang_chance, second_gang_chance,
+           second_rival_chance, solo_chance, solo_rival_chance, police_chance, no_gang_chance, player_chance, computer_chance, bumped_grudge,
+           attacked_grudge, hit_grudge, knocked_out_grudge, ever_bumped_grudge, ever_attacked_grudge, ever_hit_grudge, knockouts_grudge,
+           gang_attacked_grudge, gang_hit_grudge, gang_knocked_out_grudge, gang_ever_attacked_grudge, gang_ever_hit_grudge, gang_knockouts_grudge,
+           react_delay, special_progress, special_chance, win_taunt_chance, taunt_delay, taunt_chance, taunt_gap] = style;
+    data(target_time, decide_delay_min, decide_delay_max, attack_delay_min, attack_delay_max, main_chance, main_range, main_side, near_chance,
+         near_range, near_side, close_range, close_in, behind_chance, usual_chance, own_gang_chance, rival_gang_chance, second_gang_chance,
+         second_rival_chance, solo_chance, solo_rival_chance, police_chance, no_gang_chance, player_chance, computer_chance, bumped_grudge,
+         attacked_grudge, hit_grudge, knocked_out_grudge, ever_bumped_grudge, ever_attacked_grudge, ever_hit_grudge, knockouts_grudge,
+         gang_attacked_grudge, gang_hit_grudge, gang_knocked_out_grudge, gang_ever_attacked_grudge, gang_ever_hit_grudge, gang_knockouts_grudge,
+         react_delay, special_progress, special_chance, win_taunt_chance, taunt_delay, taunt_chance, taunt_gap);
 }
 template <typename Data, Is<PaceStyle> T>
 void listMembers(Data& data, T& style) {
@@ -420,7 +437,7 @@ private:
     }
     void write(const std::string& text) { m_out.writeText(text); }
     void write(const TextId& id) { m_out.writeText(id.text()); }
-    void write(const RideButtons& buttons) { m_out.writeU8(buttons.bits()); }
+    void write(const RideButtons& buttons) { m_out.writeU16(buttons.bits()); }
     void write(const OriginalBugs& bugs) { m_out.writeU64(bugs.bits()); }
     template <typename List>
     void writeEach(const List& values) {
@@ -487,7 +504,7 @@ private:
         m_makes_sense = m_makes_sense && (parsed || text.empty());
         id = parsed.value_or(TextId());
     }
-    void read(RideButtons& buttons) { buttons = RideButtons::fromBits(m_in.readU8()); }
+    void read(RideButtons& buttons) { buttons = RideButtons::fromBits(m_in.readU16()); }
     void read(OriginalBugs& bugs) { bugs = OriginalBugs::fromBits(m_in.readU64(), BugScope::IN_RACE); }
     template <typename List>
     void readEach(List& values) {
@@ -627,7 +644,7 @@ bool isWhole(const Rider& rider, const World& world, const TrackPath& path, cons
            is_node(rider.info.node) && is_node(rider.path.node) && isWithin(rider.path.seg, 0, std::max(path.segCount() - 1, 0)) &&
            isWithin(rider.info.lap, -1, MOST_LAPS) && isWithin(rider.finish_pose, -1, 5) && isWithin(rider.figure.skin, 0, MOST_SKINS) &&
            isWithin(rider.order, 0, std::max(static_cast<int>(world.race.order.size()) - 1, 0)) &&
-           rider.cpu.next_obstacle <= path.obstacles.size() && rider.cpu.number >= 0;
+           rider.cpu.next_obstacle <= world.race.obstacles.size() && rider.cpu.number >= 0;
 }
 
 bool isWhole(const Vehicle& vehicle, const TrackPath& path, const WorldMap& map) {
@@ -725,6 +742,12 @@ bool isWhole(const World& world, const WorldMap& map) {
             return false;
         }
     }
+    const Weather& weather = world.sky.weather;
+    for (const float part : {weather.rain, weather.snow, weather.fog, weather.clouds, weather.darkness, weather.wind, weather.lightning, weather.wet_road}) {
+        if (!(part >= 0 && part <= 1)) {
+            return false;
+        }
+    }
     if (!world.is_running) {
         return true;
     }
@@ -743,6 +766,7 @@ bool isWhole(const World& world, const WorldMap& map) {
     // to that.
     return isTrafficWhole(world, *track->path, map) && isWithin(race.front, 0, last) && isWithin(race.leader, 0, last) &&
            std::ranges::all_of(race.pickups, [](const PickupPlace& pickup) { return pickup.kind >= PickupKind::DOUBLE_DAMAGE; }) &&
+           std::ranges::all_of(race.obstacles, [&](const Obstacle& obstacle) { return obstacle.dist >= 0 && obstacle.dist <= track->path->path_length * 2 && std::isfinite(obstacle.radius); }) &&
            std::ranges::all_of(world.placed_objects, [&](const PlacedObject& object) { return isWithin(object.kind, 0, static_cast<int>(map.object_kinds.size()) - 1); });
 }
 
@@ -799,7 +823,7 @@ std::uint32_t checksumOf(const Content& content) {
         if (track.path) {
             checksum.add(bytesOf(track.path->nodes));
             checksum.add(bytesOf(track.path->segs));
-            checksum.add(bytesOf(track.path->obstacles));
+            checksum.add(bytesOf(track.path->found_obstacles));
         }
     }
     const auto add_all = [&](const auto& list) {

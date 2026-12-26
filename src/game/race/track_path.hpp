@@ -14,8 +14,10 @@
 #include "assets/track.hpp"
 #include "assets/world_map.hpp"
 #include "game/core/quat.hpp"
+#include "game/core/random.hpp"
 #include "game/physics/ground.hpp"
 #include "game/race/bezier2.hpp"
+#include "game/race/obstacle.hpp"
 
 // A point of the middle of the road (even numbers), or the control point between two of them (odd ones). The
 // small numbers are packed as in RoadNode; left and right are those of somebody who rides along the path.
@@ -63,15 +65,10 @@ struct TrackSign {
     Quat rotation;
 };
 
-// Something that stands on the road or its edge, for the computer's riders to ride round.
-struct Obstacle {
-    Vec2f pos;
-    float radius = 0;
-    float dist = 0;  // along the path
-};
-
 struct TrackPath {
     static constexpr int NO_SEG = -1;
+    static constexpr int ORIGINAL_ROWS = 5;     // of the grid: 14 riders, three in a row
+    static constexpr float ROW_LENGTH = 7;
 
     std::vector<PathNode> nodes;
     // The last one runs straight on behind the end.
@@ -84,9 +81,10 @@ struct TrackPath {
     float path_length = 0;  // from the start to the finish, once round
     float lap_length = 0;   // of each further lap; 0 without laps
     TrackPlace start_place;
+    std::vector<TrackPlace> start_rows;  // the grid's further rows, behind the original's: their middles on the road
     std::vector<Turn> turns;
     std::vector<TrackSign> signs;
-    std::vector<Obstacle> obstacles;  // by distance
+    std::vector<Obstacle> found_obstacles;  // as they are met on the way, some twice; for chooseObstacles
 
     int nodeCount() const { return static_cast<int>(nodes.size()); }
     int lastCurve() const { return nodeCount() - 3; }
@@ -96,6 +94,10 @@ struct TrackPath {
         return {nodes[i].pos, nodes[i + 2].pos, nodes[i + 1].pos};
     }
 };
+
+// The obstacles that the computer's riders know in this race, by distance. There is room for 191: for each one more a
+// random one is forgotten.
+std::vector<Obstacle> chooseObstacles(const TrackPath& path, Random random);
 
 // Nothing if the track's roads don't lead from its start to its finish. Needs ConsoleFloats, as the physics.
 std::shared_ptr<const TrackPath> buildTrackPath(const Track& track, const Ground& ground);

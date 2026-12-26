@@ -11,6 +11,7 @@
 #include "game/physics/blame.hpp"
 #include "game/physics/body.hpp"
 #include "game/physics/ground.hpp"
+#include "game/ride_buttons.hpp"
 
 // Off the bike.
 enum class RiderState : std::uint8_t { GROUND, AIR };
@@ -28,7 +29,7 @@ struct RiderAttack {
     AttackMove timing = AttackMove::PUNCH_TAP;  // whose times and reach count: the same, or the last one after NONE
     Weapon weapon = Weapon::NONE;               // the one in this move: a kick needs none
     Weapon selected = Weapon::NONE;             // the one for the next punch
-    std::uint8_t button = 0;                    // what he holds for it: RideButtons::bits
+    RideButtons button;                         // what they hold for it
     float damage = 0;                           // health, or seconds
     float push = 0;
     float side = 1;                             // -1: to the right

@@ -315,15 +315,36 @@ int skySunHeight(ScriptState& state, const Args& args) {
     return giveNumber(args, raceFor(state, args.call()).sky.sun_height);
 }
 
+// The parts of the weather by their names in Lua.
+constexpr std::pair<const char*, float Weather::*> WEATHER_PARTS[] = {
+    {"rain", &Weather::rain},         {"snow", &Weather::snow}, {"fog", &Weather::fog},             {"clouds", &Weather::clouds},
+    {"darkness", &Weather::darkness}, {"wind", &Weather::wind}, {"lightning", &Weather::lightning}, {"wet_road", &Weather::wet_road}};
+
 int skySetWeather(ScriptState& state, const Args& args) {
     World& world = raceToChange(state, args.call());
-    world.sky.weather = toEnum<Weather>(args.call(), args.only());
+    args.expectCount(1);
+    const Options options(args, 0, {"rain", "snow", "fog", "clouds", "darkness", "wind", "lightning", "wet_road"});
+    Weather weather = world.sky.weather;  // a mistake in one part changes none
+    for (const auto& [name, part] : WEATHER_PARTS) {
+        if (options.has(name)) {
+            weather.*part = toFloat(options.placeOf(name), "a number from 0 to 1", options.get(name));
+            if (!(weather.*part >= 0 && weather.*part <= 1)) {
+                fail("{} must be from 0 to 1", options.placeOf(name).text());
+            }
+        }
+    }
+    world.sky.weather = weather;
     return 0;
 }
 
 int skyWeather(ScriptState& state, const Args& args) {
     args.expectCount(0);
-    return giveBack(args, enumToText(raceFor(state, args.call()).sky.weather));
+    const Weather& weather = raceFor(state, args.call()).sky.weather;
+    sol::table parts = state.sandbox.lua().create_table();
+    for (const auto& [name, part] : WEATHER_PARTS) {
+        parts[name] = weather.*part;
+    }
+    return giveBack(args, parts);
 }
 
 // --- content ---
@@ -1315,7 +1336,6 @@ ScriptMod& addScriptMod(ScriptState& state, const std::string& id, ModKind kind)
     addModules(state, mod, GAME_FUNCTIONS);
     mod.globals.raw_set("shared", makeShared(state));
     sol::state_view lua = state.sandbox.lua();
-    addEnum<Weather>(lua, mod.globals);
     addEnum<RiderControl>(lua, mod.globals);
     addEnum<Gang>(lua, mod.globals);
     addEnum<GameMode>(lua, mod.globals);

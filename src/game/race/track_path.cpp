@@ -404,8 +404,7 @@ bool crossNodes(const TrackPath& path, const NodeSearch& search, const Vec2f& po
 
 // --- What stands in the way ---
 
-// Sorted in, unless it is there already. The original had room for 191: for each one more it takes a random one out
-// again, so on the longest tracks its riders don't see some of them. Here they see all.
+// Sorted in, unless it is there already.
 void RR_obstacleAdd(std::vector<Obstacle>& obstacles, const Obstacle& added) {
     const auto is_same = [&](const Obstacle& other) { return other.pos.x == added.pos.x && other.pos.y == added.pos.y; };
     if (obstacles.empty() || added.dist < obstacles.front().dist) {
@@ -418,6 +417,14 @@ void RR_obstacleAdd(std::vector<Obstacle>& obstacles, const Obstacle& added) {
         return;
     }
     obstacles.insert(next, added);
+}
+
+// The one after a random one, so never the first. After the last there is none: then nothing is taken out.
+void RR_obstacleRemoveRandom(std::vector<Obstacle>& obstacles, Random& random) {
+    const auto next = static_cast<std::size_t>(RR_randI(random, static_cast<int>(obstacles.size()))) + 1;
+    if (next < obstacles.size()) {
+        obstacles.erase(obstacles.begin() + static_cast<std::ptrdiff_t>(next));
+    }
 }
 
 // Everything in the cells along the path that reaches onto the road or the inner band of its shoulders.
@@ -455,7 +462,7 @@ void RR_obstaclesBuild(TrackPath& path, const WorldMap& map) {
                 const float left = roadWidth(at.left_width) + shoulder_scale * innerShoulder(at.left_shoulder);
                 const float right = roadWidth(at.right_width) + shoulder_scale * innerShoulder(at.right_shoulder);
                 if (dist + item.radius > -left && dist - item.radius < right && t > 0 && t < 1) {
-                    RR_obstacleAdd(path.obstacles, {RR_vec3ToVec2(item.position), item.radius, RR_pathDistance(path, node, t)});
+                    path.found_obstacles.push_back({RR_vec3ToVec2(item.position), item.radius, RR_pathDistance(path, node, t)});
                 }
             }
         }
@@ -476,7 +483,24 @@ std::shared_ptr<const TrackPath> buildTrackPath(const Track& track, const Ground
         return nullptr;
     }
     RR_obstaclesBuild(*path, ground.map);
+    buildStartRows(*path, walk);
     return path;
+}
+
+std::vector<Obstacle> chooseObstacles(const TrackPath& path, Random random) {
+    // The original's room for them in memory. It stays, as it decides how often riders crash on the longest tracks.
+    constexpr std::size_t MOST = 192;
+    std::vector<Obstacle> obstacles;
+    for (const Obstacle& obstacle : path.found_obstacles) {
+        if (obstacles.size() >= MOST - 1) {
+            RR_obstacleRemoveRandom(obstacles, random);
+        }
+        if (obstacles.size() == MOST) {
+            break;  // nothing was taken out for the second time: they know nothing of the rest of the way
+        }
+        RR_obstacleAdd(obstacles, obstacle);
+    }
+    return obstacles;
 }
 
 // --- Moving along the nodes ---

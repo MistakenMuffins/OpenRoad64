@@ -244,7 +244,7 @@ void testStalledClient() {
     check(session.client(0).race().stats().steps_confirmed > steps + 190, "the others race on");
     check(session.host().world().riders.find(rider)->control == RiderControl::COMPUTER, "the computer rides meanwhile");
     session.host().world().shared_values[textId("test:missed")] = true;
-    session.host().world().sky.weather = Weather::SNOW;
+    session.host().world().sky.weather.snow = 1;
     session.race(1);
     bob.is_stalled = false;
     session.race(3);
@@ -259,7 +259,7 @@ void testStalledClient() {
 }
 
 void changeEverything(World& world, const TextId& bike) {
-    world.sky = {Weather::RAIN, -12.5f};
+    world.sky = {{.rain = 1, .fog = 0.3f}, -12.5f};
     world.shared_values[textId("test:flag")] = true;
     world.shared_values[textId("test:number")] = 0.1;
     world.shared_values[textId("test:endless")] = std::numeric_limits<double>::infinity();
@@ -316,8 +316,10 @@ void testSharedState() {
     odd.bike = textId("base:nothing");
     odd.name = "Evil\n\x1B[2J" + std::string(500, 'x');
     world.sky.sun_height = std::numeric_limits<float>::quiet_NaN();
+    world.sky.weather = {.rain = 7, .fog = std::numeric_limits<float>::quiet_NaN()};
     session.race(3);
-    check(std::isfinite(world.riders.find(added)->machine.body.pos.y) && std::isfinite(world.sky.sun_height),
+    check(std::isfinite(world.riders.find(added)->machine.body.pos.y) && std::isfinite(world.sky.sun_height) &&
+              world.sky.weather == Weather{.rain = 1},
           "nonsense from a script is put right");
     world.riders.remove(added);
     world.riders.find(session.client(0).localRiders()[0])->control = RiderControl::COMPUTER;

@@ -3,9 +3,11 @@
 #pragma once
 
 #include <cstdint>
+#include <vector>
 
 #include "core/text_id.hpp"
 #include "game/core/vec.hpp"
+#include "game/physics/weapon.hpp"
 #include "game/ride_buttons.hpp"
 #include "game/rider_id.hpp"
 
@@ -17,12 +19,11 @@ struct RiderCharacter {
     TextId pace;
 };
 
-// Whom they are after. RR_cpuAttack chooses them, the driving rides up to them.
-struct CpuTargets {
-    RiderId main;
-    RiderId nearest;
-    bool wants_main = false;  // to hit them
-    bool wants_nearest = false;
+// What they think about another rider.
+struct CpuDecision {
+    RiderId other;
+    bool wants_hit = false;
+    float next_time = 0;  // on RaceState::time: when they think about it again
 };
 
 struct CpuState {
@@ -48,8 +49,15 @@ struct CpuState {
     std::uint32_t next_obstacle = 0;  // the first in TrackPath::obstacles that they haven't passed
     RiderId lead_player;      // the first player still in the race
 
-    CpuTargets targets;
-    float taunt_time = 0;  // on the race's clock
+    // Fighting, see cpu_attack.hpp. Two of the times are on RaceState::time, the others on RaceState::clock.
+    RiderId main_target;
+    RiderId near_target;
+    float target_time = 0;  // on RaceState::time: when they look for others to go after
+    std::vector<CpuDecision> decisions;            // only about those whom they have thought about
+    AttackMove next_attack = AttackMove::NONE;     // that they will strike with; NONE: they choose one
+    float attack_time = 0;                         // not before this
+    float taunt_time = 0;                          // below 0: not until something happens
+    float win_taunt_time = -1;                     // the same after knocking somebody out
 
     RideButtons held_buttons;  // in the last step
     RideButtons flip_buttons;  // to be flipped once

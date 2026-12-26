@@ -6,6 +6,7 @@
 #include "game/core/numbers.hpp"
 #include "game/physics/bike_parts.hpp"
 #include "game/physics/ride.hpp"
+#include "game/race/rules.hpp"
 
 namespace {
 
@@ -373,9 +374,7 @@ void RR_bikeReset(const Ride& ride, Bike& bike, const BikeKind& kind) {
     fresh.odometer = bike.odometer;
     fresh.weapon_count = bike.weapon_count;
     fresh.max_health = bike.max_health;
-    const GameMode mode = ride.world.rules.mode;
-    const bool is_never_out = mode == GameMode::PED_HUNT || mode == GameMode::DEATHMATCH || mode == GameMode::TAG;
-    fresh.health = is_never_out ? bike.max_health : bike.health;
+    fresh.health = modeRules(ride.world).keeps_health ? bike.health : bike.max_health;
     bike = fresh;
 }
 
@@ -387,7 +386,7 @@ void RR_bikeInit(const Ride& ride, Bike& bike, const BikeKind& kind, bool is_cop
     bike.auto_shift = true;
     bike.max_health = ride.level().bike_health;
     bike.max_health += kind.tuning.extra_health;
-    if (ride.world.rules.mode == GameMode::COP && is_cop) {
+    if (modeRules(ride.world).player_is_cop && is_cop) {
         bike.max_health = 1;  // the player is the cop, and one blow does it
     }
     bike.health = bike.max_health;

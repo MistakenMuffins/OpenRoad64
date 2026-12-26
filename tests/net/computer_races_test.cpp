@@ -1,4 +1,4 @@
-// Whole races of the computer's riders on the original's tracks: does everybody get to the finish? With any number of
+// Whole races of the computer's riders on the original's tracks: does everybody get to the finish, and do they fight? With any number of
 // steps a second, and does a race that was saved go on the same? Needs the player's ROM.
 //
 //     computer_races_test             all of it
@@ -308,6 +308,41 @@ void testSaved(const Assets& assets, const Content& content) {
     expect(is_same && world.race.vehicles_spawned > 0, "a race that was saved six times on the way goes on the same, to the last bit");
 }
 
+// With the original's bugs and without them.
+void testFights(const Assets& assets, const Content& content) {
+    constexpr int RACES = 6;
+    constexpr int SECONDS = 150;
+    struct Fights {
+        int blows = 0, knocked_out = 0;
+    };
+    const auto fight = [&](void (*prepare)(World&)) {
+        Fights fights;
+        for (int race = 0; race < RACES; race++) {
+            World world = beginRace(content, {.track = content.tracks[static_cast<std::uint32_t>(race * 4)].id, .level = RaceLevel::LEVEL_5, .seed = 11u + static_cast<std::uint32_t>(race)});
+            prepare(world);
+            const std::vector<RiderInput> inputs(world.riders.slotCount());
+            std::vector<RideEvent> events;
+            for (int i = 0; i < SECONDS * world.rules.steps_per_second; i++) {
+                events.clear();
+                stepRace(world, assets.world, inputs, events);
+                for (const RideEvent& event : events) {
+                    const bool is_blow = event.kind == RideEventKind::BLOW || event.kind == RideEventKind::BIKE_KICKED || event.kind == RideEventKind::WHEEL_JAMMED;
+                    fights.blows += is_blow ? 1 : 0;
+                    fights.knocked_out += event.kind == RideEventKind::KNOCKED_OUT ? 1 : 0;
+                }
+            }
+        }
+        return fights;
+    };
+    const auto report = [](const char* what, const Fights& fights) {
+        return std::format("{}: {} blows, {} knocked out", what, fights.blows, fights.knocked_out);
+    };
+    const Fights usual = fight([](World&) {});
+    expect(usual.blows > 20, report("they fight", usual).c_str());
+    const Fights fixed = fight([](World& world) { world.bugs = {}; });
+    expect(fixed.blows > 20, report("without the original's bugs too", fixed).c_str());
+}
+
 // --- Not a test ---
 
 struct Costs {
@@ -397,6 +432,7 @@ int main(int argc, char** argv) {
         speed(*assets, content);
         return 0;
     }
+    testFights(*assets, content);
     testSaved(*assets, content);
     testRates(*assets, content);
     testAllTracks(*assets, content);

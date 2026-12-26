@@ -83,6 +83,11 @@ int compareStart(const OriginalGame& game, const Start& start, int& riders) {
         Ride ride(world, game.map, makeStepLength(1.0f / 30), events);
         RR_raceGridSetup(ride);
         world.race.clock = clock;  // since the console was switched on
+        for (auto [id, rider] : world.riders) {
+            if (rider.control == RiderControl::COMPUTER) {
+                rider.cpu.attack_time += clock;  // ours was set when the clock was 0
+            }
+        }
         differences = memory.compare(copy);
     });
     race.start();

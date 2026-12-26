@@ -1,6 +1,7 @@
 #include "game/riders/cpu_rider.hpp"
 
 #include "game/core/numbers.hpp"
+#include "game/race/grudges.hpp"
 #include "game/race/rules.hpp"
 #include "game/riders/cpu_drive.hpp"
 #include "game/riders/lane.hpp"
@@ -95,7 +96,13 @@ void RR_cpuReset(CpuRider& self) {
     CpuState& cpu = self.cpu;
     Bike& bike = self.rider.machine;
     cpu.steer_stiffness = self.drive.steer_stiffness;
-    cpu.targets = {};
+    cpu.main_target = cpu.near_target = {};
+    cpu.next_attack = AttackMove::NONE;
+    cpu.decisions.clear();
+    cpu.target_time = 0;
+    cpu.win_taunt_time = -1;
+    cpu.attack_time = self.ride.world.race.clock;
+    forgetLately(self.rider.deeds);
     cpu.taunt_time = self.ride.world.race.clock + self.fight.taunt_delay * 0.3f;
     cpu.taunt_time += RR_randF(self.ride.randomOf(bike.racer), self.fight.taunt_delay);
     gripWith(self.ride, bike, self.drive.grip_bonus, self.drive.slide_bonus);

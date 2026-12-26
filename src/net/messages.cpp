@@ -8,13 +8,15 @@
 namespace {
 
 constexpr float LEAD_UNITS = 256;  // per step
-constexpr std::size_t INPUT_BYTES = 4;
+constexpr std::size_t INPUT_BYTES = 5;  // writeInputChanges has one bit for each
 
 std::array<std::uint8_t, INPUT_BYTES> toBytes(const RiderInput& input) {
-    return {static_cast<std::uint8_t>(input.steer), static_cast<std::uint8_t>(input.pitch), input.throttle, input.buttons.bits()};
+    return {static_cast<std::uint8_t>(input.steer), static_cast<std::uint8_t>(input.pitch), input.throttle,
+            static_cast<std::uint8_t>(input.buttons.bits()), static_cast<std::uint8_t>(input.buttons.bits() >> 8)};
 }
 RiderInput fromBytes(const std::array<std::uint8_t, INPUT_BYTES>& bytes) {
-    return {static_cast<std::int8_t>(bytes[0]), static_cast<std::int8_t>(bytes[1]), bytes[2], RideButtons::fromBits(bytes[3])};
+    return {static_cast<std::int8_t>(bytes[0]), static_cast<std::int8_t>(bytes[1]), bytes[2],
+            RideButtons::fromBits(static_cast<RideButtons::Bits>(bytes[3] | bytes[4] << 8))};
 }
 
 // With these two names could look the same, or a line like somebody else's.
@@ -155,7 +157,7 @@ std::optional<InputPacket> readInputPacket(ByteReader& reader, std::size_t playe
     packet.steps.assign(count, std::vector<RiderInput>(players));
     for (std::vector<RiderInput>& step : packet.steps) {
         for (RiderInput& input : step) {
-            input = fromBytes({reader.readU8(), reader.readU8(), reader.readU8(), reader.readU8()});
+            input = fromBytes({reader.readU8(), reader.readU8(), reader.readU8(), reader.readU8(), reader.readU8()});
         }
     }
     return packet;

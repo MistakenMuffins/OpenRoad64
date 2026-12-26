@@ -3,7 +3,7 @@
 // players at this PC take part through a Client, like everyone else.
 //
 //     HostThread host(openUdp(7777, true), settings);
-//     host.run([](Host& h) { h.world().sky.weather = Weather::RAIN; });
+//     host.run([](Host& h) { h.world().sky.weather.rain = 1; });
 #pragma once
 
 #include <functional>

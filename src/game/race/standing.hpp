@@ -10,6 +10,7 @@
 #include "assets/world_map.hpp"  // for PickupPlace
 #include "game/core/vec.hpp"
 #include "game/physics/weapon.hpp"
+#include "game/race/obstacle.hpp"
 #include "game/rider_id.hpp"
 #include "game/vehicle_id.hpp"
 
@@ -101,6 +102,7 @@ struct RaceState {
     int best_score = 0;             // at the beginning of this step
     PowerUp everybodys_power = PowerUp::NONE;  // RaceRules::everybodys_power, or more by the mode
     std::vector<PickupPlace> pickups;  // on the road now, the oldest first
+    std::vector<Obstacle> obstacles;   // that the computer's riders know of, by distance; see chooseObstacles
     int most_pickups = 0;           // at a time; those that are taken come back only by pickup_plan
     SpawnPlan pickup_plan;
     SpawnPlan police_plan;

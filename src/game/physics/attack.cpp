@@ -24,7 +24,7 @@ const AttackMoveTuning& timingOf(const RideTuning& tuning, const RiderBody& ride
 void setMove(RiderAttack& attack, AttackMove move, Weapon weapon, RideButtons button) {
     attack.move = move;
     attack.weapon = weapon;
-    attack.button = button.bits();
+    attack.button = button;
 }
 
 void sendSwing(Ride& ride, const RiderBody& rider) {
@@ -60,7 +60,7 @@ void turnIntoTap(const RideTuning& tuning, RiderBody& rider) {
 void windUp(Ride& ride, RiderBody& rider, RideButtons held, RideButtons changed) {
     RiderAttack& attack = rider.attack;
     const AttackMoveTuning& move = timingOf(ride.tuning(), rider);
-    const RideButtons button = RideButtons::fromBits(attack.button);
+    const RideButtons button = attack.button;
     const bool is_held = hasAny(held, button);
     const bool is_let_go = (changed.bits() & ~held.bits() & button.bits()) != 0;
     if (isBetween(attack.move, AttackMove::NUNCHAKU, AttackMove::CHAIN_BACK)) {
@@ -171,7 +171,6 @@ bool pickMove(Ride& ride, Rider& rider, RideButtons held, RideButtons changed) {
 // The nearest rider. But the next one, if close, when only that one is a player, or only that one is of another gang.
 Rider* findTarget(Ride& ride, const Rider& rider) {
     constexpr float NEAR_PLAYER = 5;
-    constexpr float NEAR_ENEMY = 3;
     const RiderBody& self = rider.body;
     Rider* const nearest = ride.world.riders.find(self.nearest);
     Rider* const next = ride.world.riders.find(self.next_nearest);
@@ -182,20 +181,7 @@ Rider* findTarget(Ride& ride, const Rider& rider) {
     if (playerCount(ride.world) >= 2 && is_player(rider) && self.next_nearest_distance < NEAR_PLAYER && !is_player(*nearest) && is_player(*next)) {
         return next;
     }
-    return self.next_nearest_distance < NEAR_ENEMY && rider.gang == nearest->gang && rider.gang != next->gang ? next : nearest;
-}
-
-// On the road by who is further to the right, else by where the target is.
-float sideOf(const Rider& rider, const Rider& target) {
-    constexpr float ON_ROAD = 10;
-    constexpr float ALONG_ROAD = 0.867f;
-    const Bike& bike = rider.machine;
-    const PathPos& path = rider.path;
-    if (std::fabs(path.road_offset) < ON_ROAD && path.normal.y * bike.forward_axis.x - path.normal.x * bike.forward_axis.y > ALONG_ROAD) {
-        return path.road_offset <= target.path.road_offset ? -1.0f : 1.0f;
-    }
-    const Vec3f way = RR_vec3Sub(target.body.body.pos_next, rider.body.body.pos_next);
-    return RR_vec3Dot(way, bike.side_axis) < 0 ? -1.0f : 1.0f;
+    return isNearerEnemy(rider, *nearest, *next) ? next : nearest;
 }
 
 void startMove(Ride& ride, Rider& rider, RideButtons held, RideButtons changed, float steer_x) {
@@ -220,7 +206,7 @@ void startMove(Ride& ride, Rider& rider, RideButtons held, RideButtons changed, 
     attack.timer = ride.length.seconds;
     if (Rider* const target = findTarget(ride, rider)) {
         RR_grudgeAttack(ride, rider, *target);
-        attack.side = sideOf(rider, *target);
+        attack.side = sideTowards(rider, *target, RR_vec3Sub(target->body.body.pos_next, rider.body.body.pos_next));
     } else {
         attack.side = steer_x < 0 ? 1.0f : -1.0f;
     }
@@ -231,6 +217,22 @@ void startMove(Ride& ride, Rider& rider, RideButtons held, RideButtons changed, 
 }
 
 }  // namespace
+
+bool isNearerEnemy(const Rider& rider, const Rider& nearest, const Rider& next) {
+    constexpr float NEAR_ENEMY = 3;
+    return rider.body.next_nearest_distance < NEAR_ENEMY && rider.gang == nearest.gang && rider.gang != next.gang;
+}
+
+float sideTowards(const Rider& rider, const Rider& target, const Vec3f& way) {
+    constexpr float ON_ROAD = 10;
+    constexpr float ALONG_ROAD = 0.867f;
+    const Bike& bike = rider.machine;
+    const PathPos& path = rider.path;
+    if (std::fabs(path.road_offset) < ON_ROAD && path.normal.y * bike.forward_axis.x - path.normal.x * bike.forward_axis.y > ALONG_ROAD) {
+        return path.road_offset <= target.path.road_offset ? -1.0f : 1.0f;
+    }
+    return RR_vec3Dot(way, bike.side_axis) < 0 ? -1.0f : 1.0f;
+}
 
 AttackMove RR_attackFirstMove(Weapon weapon) {
     switch (weapon) {

@@ -42,4 +42,5 @@ endforeach()
 # Reads the original's buttons.
 target_include_directories(bike_controls_calls_test PRIVATE ${RR64_DECOMP_DIR}/include)
 target_include_directories(computer_riders_test PRIVATE ${RR64_DECOMP_DIR}/include)
+target_sources(whole_ride_test PRIVATE scenery_hits.cpp)
 target_include_directories(whole_ride_test PRIVATE ${RR64_DECOMP_DIR}/include)

@@ -17,22 +17,20 @@ void scoreDowned(Ride& ride, Rider& hitter, Rider& victim) {
     if (world.race.is_over || &hitter == &victim) {
         return;
     }
-    switch (world.rules.mode) {
-        case GameMode::DEATHMATCH: hitter.score++; break;
-        case GameMode::COP:
-            if (&hitter == firstPlayer(world) && victim.info.racing) {
-                hitter.score++;
-                bustRider(ride, victim, hitter);
-            }
-            break;
-        case GameMode::TAG:
-            if (victim.info.is_it) {
-                hitter.score++;
-            } else if (hitter.info.is_it) {
-                passTag(ride, hitter, victim);
-            }
-            break;
-        default: break;
+    const ModeRules& mode = modeRules(world);
+    if (mode.scores_downs) {
+        hitter.score++;
+    }
+    if (mode.player_is_cop && &hitter == firstPlayer(world) && victim.info.racing) {
+        hitter.score++;
+        bustRider(ride, victim, hitter);
+    }
+    if (mode.is_tag) {
+        if (victim.info.is_it) {
+            hitter.score++;
+        } else if (hitter.info.is_it) {
+            passTag(ride, hitter, victim);
+        }
     }
 }
 
@@ -42,7 +40,7 @@ void RR_scoreKnockout(Ride& ride, Rider& hitter, Rider& victim) { scoreDowned(ri
 void RR_scoreCrash(Ride& ride, Rider& hitter, Rider& victim) { scoreDowned(ride, hitter, victim); }
 
 void RR_tagPass(Ride& ride, Rider& from, Rider& to) {
-    if (!ride.world.race.is_over && ride.world.rules.mode == GameMode::TAG && from.info.is_it) {
+    if (!ride.world.race.is_over && modeRules(ride.world).is_tag && from.info.is_it) {
         passTag(ride, from, to);
     }
 }

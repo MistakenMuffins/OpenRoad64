@@ -127,6 +127,7 @@ private:
     void exchangeTraffic(Exchange& exchange, World& world);
     void exchangeStanding(Exchange& exchange, RaceCopy& copy);
     void exchangeCharacter(Exchange& exchange, World& world, ::Rider& rider, u32 racer);
+    void exchangeNextAttack(Exchange& exchange, AttackMove& ours);
     void exchangeCpu(Exchange& exchange, const World& world, ::Rider& rider, u32 number);
     void readObstacles(RaceCopy& copy);
     ControlsFilter filterAt(u32 function) const;
@@ -148,7 +149,7 @@ private:
         u32 track_index, racer_count, player_count, state, state_next;
     } m_standing;
     struct CpuAddresses {
-        u32 frame_count, stuck_checks, smooth_speed, smooth_accel, next_obstacle, obstacles;
+        u32 frame_count, attacks, stuck_checks, smooth_speed, smooth_accel, next_obstacle, obstacles;
         u32 profiles, drive_styles, fight_styles, pace_styles;
     } m_riders;
     struct TrafficAddresses {

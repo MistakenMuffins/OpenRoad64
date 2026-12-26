@@ -23,7 +23,8 @@ ideas. What a player could notice as a bug has a switch instead (see below).
 | `physics/collide_game.c` without those: who meets whom, and what a blow or a ram does | `physics/collisions`, `physics/hits` |
 | `physics/attack.c`: the moves of an attack | `physics/attack` |
 | `physics/rider.c`: carrying, choosing, losing and taking weapons, what a pickup does | `physics/weapons` |
-| `ai/fight.c`: grudges (`RR_grudge...`), without what computer riders make of them | `race/grudges` |
+| `ai/fight.c`: grudges (`RR_grudge...`) | `race/grudges` |
+| `ai/fight.c`: the rest, how computer riders fight | `riders/cpu_attack` |
 | Points for blows and knock-outs, by mode | `race/score` |
 | `world/spawn.c`, `race/race_setup.c`: what lies on the road | `race/pickups` |
 | `world/particle.c`, the sparks and spray of weapons | `src/race_view/particles` |
@@ -76,11 +77,15 @@ what the input does for a player: `planRide` finds where on the road and how fas
 chooses whom they are after, and `carryOut` leans the bike and works the buttons. Whoever is `RiderControl::COMPUTER` is
 ridden like that, from any step on: `takeOver` and `giveBack` do what the original only does on the grid.
 
-- `RR_cpuAttack` (`cpu_attack.cpp`) is still empty, in one place.
+- `RR_cpuAttack` goes by two others, the first in the race and the nearest rider. `CpuState::decisions` has for each that they
+  have met whether they want to hit them; `lane.hpp` rides up to those, and `race/grudges` makes them think again.
 - Some of it counts steps, as in the original: a rider looks every 64 steps whether they are stuck, every 28 for the way
-  when they have lost it, and every 16 for the road's edges. With more steps a second they notice that sooner.
-- Everything beside the road counts as an obstacle. The original has room for 191 and forgets some at random on five tracks
-  that have more; ours keeps them all.
+  when they have lost it, and every 16 for the road's edges and whether to taunt. With more steps a second they notice that
+  sooner.
+- They only ride round what is in `RaceState::obstacles`: things on the road or the inner band of its shoulders, never the
+  signs of the race, and only in the first round of a circuit. There is room for 191, and on the five tracks with more some
+  are forgotten at random in each race (`chooseObstacles`). So riders now and then run into things. That is as in the
+  original and has no switch.
 - Where something blocks the whole road, the original takes a gap from before its list, which is whatever lies in the
   memory. Ours stays where they wanted to ride.
 
@@ -128,6 +133,10 @@ files (`bugs.rear_ground_test`, `bugs.rear_ground_test.help`) follow from the li
     }
 
 A bug that nobody can notice gets a comment and no switch.
+
+How the computer's riders ride and fight has no switches, however odd it looks: that they misjudge, swerve and crash is
+part of the game. Their code says in plain comments what it does, and `computer_riders_test` checks that they decide the same
+with all bugs off.
 
 ## Tests against the original
 
@@ -183,7 +192,7 @@ is reported with its race, its time, the member and both numbers:
 - **No limit on collisions.** The original has room for 36 and 133 squares of its two grids and looks through
   all of them for each square; we look the neighbours up. The order of the pairs is the original's:
   `many_riders_test` compares it with 1000 riders.
-- **As many riders as you like, who come and go.** The grid goes on backwards behind the original's 14
+- **As many riders as you like, who come and go.** The grid goes on backwards along the road behind the original's 14
   places. The original has nobody who joins or leaves, so those rules are ours.
 - **`RR_randI` never gives its upper limit.** The original's did once in 33 million, and whoever used it
   then read past the end of a list.

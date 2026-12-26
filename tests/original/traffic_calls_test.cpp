@@ -147,7 +147,7 @@ int main() {
     std::vector<RaceSetup> races(standardRaces().begin(), standardRaces().end());
     for (RaceSetup& race : races) {
         race.traffic_per_km = 9;
-        race.left_out = {"RR_copSpawn", "RR_propSpawn", "RR_cpuAttack"};
+        race.left_out = {"RR_copSpawn", "RR_propSpawn"};
     }
     int result = runCallTest("traffic_calls_test", {
         {.function = "RR_trafficUpdate", .ours = [](Call& call) { RR_trafficUpdate(call.ride(), call.vehicle(0)); }, .variations = 6, .vary = varyDriving, .only_every = 3},

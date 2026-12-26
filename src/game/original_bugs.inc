@@ -49,15 +49,6 @@ ORIGINAL_BUG(STRONG_RACES_PUSH_AS_USUAL, IN_RACE, RACE, true)
 // In deathmatch and tag the race only ends if somebody has exactly the winning score. Who gets two points at once
 // can jump over it, and then it never ends.
 ORIGINAL_BUG(EXACT_SCORE_ENDS_RACE, IN_RACE, RACE, true)
-// The computer's riders think that they have to lose more speed before a bend than they do, so they brake too early and
-// too hard.
-ORIGINAL_BUG(COMPUTER_BRAKES_EARLY, IN_RACE, RACE, true)
-// A rider of the computer on the left half of the road may take the wrong way round what stands there.
-ORIGINAL_BUG(COMPUTER_MISTAKES_LEFT_GAPS, IN_RACE, RACE, true)
-// A rider of the computer who wants to hit two others, both too far away, steers away from them to the edge of the road.
-ORIGINAL_BUG(COMPUTER_SHUNS_FAR_TARGETS, IN_RACE, RACE, true)
-// On circuits the computer's riders only ride round what stands on the road in the first round. Later they run into it.
-ORIGINAL_BUG(COMPUTER_FORGETS_OBSTACLES, IN_RACE, RACE, true)
 // Now and then a police car is among the ordinary traffic that only drives along and is after nobody.
 ORIGINAL_BUG(POLICE_CARS_JUST_DRIVE, IN_RACE, RACE, true)
 // A bike that stands on a vehicle with its front end doesn't feel how high the vehicle is there.

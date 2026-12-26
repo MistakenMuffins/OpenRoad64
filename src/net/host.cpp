@@ -774,6 +774,13 @@ void Host::tidyWorld() {
         LOG_WARNING("net", "the sun had an endless height");
         m_world.sky.sun_height = Sky{}.sun_height;
     }
+    Weather& weather = m_world.sky.weather;
+    for (float* const part : {&weather.rain, &weather.snow, &weather.fog, &weather.clouds, &weather.darkness, &weather.wind, &weather.lightning, &weather.wet_road}) {
+        if (!(*part >= 0 && *part <= 1)) {
+            LOG_WARNING("net", "a part of the weather was {}, not from 0 to 1", *part);
+            *part = *part > 1 ? 1.0f : 0.0f;
+        }
+    }
     for (auto value = m_world.shared_values.begin(); value != m_world.shared_values.end();) {
         const std::string* const text = std::get_if<std::string>(&value->second);
         if (text != nullptr && text->size() > MAX_SHARED_TEXT) {

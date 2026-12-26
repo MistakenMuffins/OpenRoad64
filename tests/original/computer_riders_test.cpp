@@ -1,17 +1,19 @@
-// The computer's riders: where they ride, how fast, and who they are. Ours against the original's cpu.c, racer.c, lane.c
-// and pace.c. Whole races of them are in whole_ride_test. Without their attacks (RR_cpuAttack), which aren't ours yet;
-// whom they are after is made up here.
+// The computer's riders: where they ride, how fast, whom they hit, and who they are. Ours against the original's cpu.c,
+// racer.c, lane.c, pace.c and fight.c. Whole races of them are in whole_ride_test.
 #include <algorithm>
 #include <bit>
 #include <cstdio>
 #include <format>
 
+#include "attack_variations.hpp"
 #include "bike_variations.hpp"
 #include "calls.hpp"
 #include "game/core/float_mode.hpp"
 #include "game/physics/bike_controls.hpp"
 #include "game/race/racer_info.hpp"
 #include "game/race/rules.hpp"
+#include "game/race/grudges.hpp"
+#include "game/riders/cpu_attack.hpp"
 #include "game/riders/cpu_drive.hpp"
 #include "game/riders/lane.hpp"
 #include "game/riders/pace.hpp"
@@ -76,9 +78,10 @@ void moveAlongTrack(Call& call, Random& random, ::Rider& rider) {
     const TrackPath& path = call.ride().path;
     int node = 2 * RR_randI(random, path.end / 2);
     float t = RR_rand01(random);
-    if (!path.obstacles.empty() && chance(random, 70)) {
-        rider.cpu.next_obstacle = static_cast<u32>(RR_randI(random, static_cast<int>(path.obstacles.size())));
-        const Obstacle& obstacle = path.obstacles[rider.cpu.next_obstacle];
+    const std::vector<Obstacle>& obstacles = call.world().race.obstacles;
+    if (!obstacles.empty() && chance(random, 70)) {
+        rider.cpu.next_obstacle = static_cast<u32>(RR_randI(random, static_cast<int>(obstacles.size())));
+        const Obstacle& obstacle = obstacles[rider.cpu.next_obstacle];
         RR_pathPlaceAt(path, std::max(obstacle.dist - RR_randF(random, 60), 0.0f), 0, node, t);
         rider.cpu.next_obstacle -= std::min(rider.cpu.next_obstacle, static_cast<u32>(RR_randI(random, 3)));
     }
@@ -134,11 +137,14 @@ void changeDriving(Call& call, Random& random) {
     if (chance(random, 60)) {
         moveAlongTrack(call, random, rider);
     }
-    cpu.targets.main = chance(random, 70) ? anybodyElse(call, random, rider) : RiderId();
-    cpu.targets.nearest = chance(random, 70) ? anybodyElse(call, random, rider) : RiderId();
-    cpu.targets.wants_main = cpu.targets.main && chance(random, 70);
-    cpu.targets.wants_nearest = cpu.targets.nearest && (cpu.targets.nearest == cpu.targets.main ? cpu.targets.wants_main : chance(random, 70));
-    for (const RiderId target : {cpu.targets.main, cpu.targets.nearest}) {
+    cpu.main_target = chance(random, 70) ? anybodyElse(call, random, rider) : RiderId();
+    cpu.near_target = chance(random, 70) ? anybodyElse(call, random, rider) : RiderId();
+    for (const RiderId target : {cpu.main_target, cpu.near_target}) {
+        if (target) {
+            decisionOn(cpu, target).wants_hit = chance(random, 70);
+        }
+    }
+    for (const RiderId target : {cpu.main_target, cpu.near_target}) {
         // Near enough to ride up to.
         if (::Rider* const other = world.riders.find(target); other != nullptr && chance(random, 60) && rider.info.node + 2 < call.ride().path.end) {
             RR_racerInfoMove(call.ride().path, other->info, rider.info.node, RR_rand01(random));
@@ -183,6 +189,102 @@ void changeDriving(Call& call, Random& random) {
     rider.body.daze_timer = chance(random, 10) ? 1.0f : 0.0f;
 }
 
+// Lets somebody else ride close by, a little faster or slower.
+void bringNear(Call& call, Random& random, const ::Rider& rider, RiderId id) {
+    ::Rider* const other = call.world().riders.find(id);
+    if (other == nullptr || chance(random, 25)) {
+        return;
+    }
+    const float side = between(random, -2.5f, 2.5f);
+    const float ahead = between(random, -3, 3);
+    const Axes& axes = rider.machine.body.axes;
+    other->body.body.pos = RR_vec3Add(rider.body.body.pos, RR_vec3Add(RR_vec3Scale(axes.x, ahead), RR_vec3Scale(axes.y, side)));
+    other->body.body.vel = RR_vec3Add(rider.body.body.vel, {between(random, -5, 5), between(random, -5, 5), 0});
+    other->path.offset = rider.path.offset - side;
+    other->path.road_offset = rider.path.road_offset - side;
+}
+
+void changeDeeds(Call& call, Random& random, ::Rider& doer, const ::Rider& victim) {
+    const auto some = [&] { return chance(random, 40); };
+    doer.deeds = {};
+    doer.deeds.riders.push_back({.victim = victim.machine.racer, .bumped = some(), .attacked = some(), .hit = some(), .knocked_out = some(),
+                                 .ever_bumped = some(), .ever_attacked = some(), .ever_hit = some(), .knockouts = static_cast<u32>(RR_randI(random, 3))});
+    for (GangDeed& deed : doer.deeds.gangs.values) {
+        deed = {some(), some(), some(), some(), some(), static_cast<u32>(RR_randI(random, 3))};
+    }
+    static_cast<void>(call);
+}
+
+// In the middle of a fight, whatever came before.
+void changeFight(Call& call, Random& random) {
+    World& world = call.world();
+    changeDriving(call, random);
+    ::Rider& rider = call.racer(0);
+    CpuState& cpu = rider.cpu;
+    RiderAttack& attack = rider.body.attack;
+    varyAttack(call, random, rider);
+    const float time = world.race.time;
+    const float clock = world.race.clock;
+    cpu.target_time = chance(random, 40) ? time - 1 : time + 1;
+    for (auto [id, other] : world.riders) {
+        if (id.index >= world.race.order.size()) {
+            continue;
+        }
+        other.gang = chance(random, 50) ? static_cast<Gang>(1 + RR_randI(random, GANG_COUNT - 1)) : other.gang;
+        if (id != rider.machine.racer) {
+            CpuDecision& decision = decisionOn(cpu, id);
+            decision.next_time = chance(random, 50) ? time - 1 : time + between(random, 0, 9);
+            decision.wants_hit = decision.wants_hit || chance(random, 30);
+            changeDeeds(call, random, other, rider);
+        }
+    }
+    bringNear(call, random, rider, cpu.main_target);
+    bringNear(call, random, rider, cpu.near_target);
+    rider.body.nearest = chance(random, 70) ? cpu.near_target : anybodyElse(call, random, rider);
+    rider.body.next_nearest = chance(random, 70) ? cpu.main_target : anybodyElse(call, random, rider);
+    rider.body.next_nearest_distance = RR_randF(random, 6);
+    rider.info.nearest = chance(random, 80) ? cpu.near_target : anybodyElse(call, random, rider);
+    rider.info.nearest_gap = between(random, -5, 5);
+    constexpr AttackMove MOVES[] = {AttackMove::PUNCH_TAP, AttackMove::PUNCH, AttackMove::BACKHAND_TAP, AttackMove::BACKHAND,
+                                    AttackMove::KICK_TAP, AttackMove::KICK, AttackMove::WHEEL_JAM};
+    cpu.next_attack = chance(random, 25) ? AttackMove::NONE : MOVES[RR_randI(random, std::size(MOVES))];
+    cpu.held_buttons = chance(random, 50) ? RideButtons{} : RideButtons{chance(random, 50) ? RideButton::PUNCH : RideButton::KICK};
+    cpu.attack_time = chance(random, 80) ? clock - 0.5f : clock + 0.5f;
+    for (float* const taunt : {&cpu.taunt_time, &cpu.win_taunt_time}) {
+        *taunt = chance(random, 30) ? -1 : clock + between(random, -2, 1);
+    }
+    attack.can_attack = chance(random, 85);
+    attack.side = chance(random, 50) ? 1.0f : -1.0f;
+    attack.timer = RR_randF(random, 0.8f);
+    rider.machine.body.euler.x = between(random, -0.6f, 0.6f);
+    if (chance(random, 40)) {
+        world.step = rider.machine.racer.index + 16u * static_cast<u32>(RR_randI(random, 50));
+    }
+}
+
+// Two of them, for what they remember.
+void changeGrudge(Call& call, Random& random) {
+    World& world = call.world();
+    ::Rider& a = call.racer(0);
+    ::Rider& b = call.racer(1);
+    world.random.seed = RR_randNext(random);
+    if (chance(random, 80)) {
+        b.machine.body.pos = RR_vec3Add(a.machine.body.pos, {between(random, -2, 2), between(random, -2, 2), 0});
+    }
+    a.body.nearest = chance(random, 80) ? b.machine.racer : anybodyElse(call, random, a);
+    a.body.next_nearest = anybodyElse(call, random, a);
+    for (auto [id, rider] : world.riders) {
+        if (id.index >= world.race.order.size() || rider.control == RiderControl::PLAYER) {
+            continue;
+        }
+        for (const TrackPos& other : world.race.order) {
+            CpuDecision& decision = decisionOn(rider.cpu, other.rider);
+            decision.wants_hit = chance(random, 25);
+            decision.next_time = world.race.time + between(random, -1, 8);
+        }
+    }
+}
+
 // --- The checks ---
 
 template <typename Function>
@@ -225,6 +327,40 @@ void setThrottle(Call& call, CpuRider& self) {
     call.leaves(3, toOriginal(held), static_cast<u16>(~CONTROLLER_BUTTON_B));
 }
 
+template <typename Function>
+CallCheck fightCheck(const char* name, Function ours, int variations, int only_every) {
+    CallCheck made = check(name, ours, variations, only_every);
+    made.vary = [](Call& call, Random& random) {
+        riderOf(call);
+        changeFight(call, random);
+    };
+    return made;
+}
+
+// Those that press buttons: void name(Racer *racer, u16 *held).
+CallCheck buttonsCheck(const char* name, void (*ours)(CpuRider&, RideButtons&), int variations, int only_every) {
+    return fightCheck(name, [ours](Call& call, CpuRider& self) {
+        RideButtons held = fromOriginal(call.memory().console().cpu.read16(call.raw(1)));
+        ours(self, held);
+        call.leaves(1, toOriginal(held), static_cast<u16>(~CONTROLLER_BUTTON_B));
+    }, variations, only_every);
+}
+
+CallCheck targetCheck(const char* name, RiderId (*ours)(const CpuRider&)) {
+    return fightCheck(name, [ours](Call& call, CpuRider& self) {
+        const RiderId target = ours(self);
+        call.result(target ? static_cast<int>(call.memory().racerAddress(static_cast<int>(target.index))) : 0);
+    }, 20, 5);
+}
+
+CallCheck grudgeCheck(const char* name, void (*ours)(Ride&, ::Rider&, ::Rider&), int least_calls = 1) {
+    return {.function = name,
+            .ours = [ours](Call& call) { ours(call.ride(), call.racer(0), call.racer(1)); },
+            .variations = 100,
+            .vary = changeGrudge,
+            .least_calls = least_calls};
+}
+
 // Those behind them in the original's list aren't set up yet.
 void init(Call& call, CpuRider& self) {
     const u32 own = self.rider.machine.racer.index;
@@ -233,12 +369,6 @@ void init(Call& call, CpuRider& self) {
     }
     RR_racerPathInit(call.ride(), self.rider);
     RR_cpuInit(self);
-}
-
-CallCheck without(OriginalBug bug, CallCheck check, std::vector<std::string> may_differ) {
-    check.without = bug;
-    check.may_differ = std::move(may_differ);
-    return check;
 }
 
 CallCheck driveCheck(int variations, int only_every) {
@@ -479,13 +609,18 @@ private:
     int m_rolls = 0, m_roll_differences = 0;
 };
 
+CallCheck allFixed(CallCheck check) {
+    check.is_all_fixed = true;
+    return check;
+}
+
 }  // namespace
 
 int main() {
     std::vector<RaceSetup> races(standardRaces().begin(), standardRaces().end());
     races.push_back({.name = "three laps", .track = 38, .level = RaceLevel::LEVEL_2, .mode = GameMode::THREE_LAPS, .bike = 4, .driver = Driver::WILD, .seed = 9});
     for (RaceSetup& race : races) {
-        race.left_out = {"RR_copSpawn", "RR_propSpawn", "RR_cpuAttack"};
+        race.left_out = {"RR_copSpawn", "RR_propSpawn"};
     }
     const auto speed_limit = [](const char* name, float (*ours)(const CpuRider&)) {
         return check(name, [ours](Call& call, CpuRider& self) { call.result(ours(self)); }, 12, 97);
@@ -499,21 +634,34 @@ int main() {
         check("RR_cpuIsStuck", [](Call& call, CpuRider& self) { call.result(RR_cpuIsStuck(self)); }, 40, 1),
         throttleCheck(20, 53),
     }, races);
+    const auto attack_check = [] { return buttonsCheck("RR_cpuAttack", RR_cpuAttack, 25, 23); };
+    failed += runCallTest("computer_riders_test, fights", {
+        attack_check(),
+        buttonsCheck("RR_cpuTaunt", RR_cpuTaunt, 20, 5),
+        buttonsCheck("RR_cpuWinTaunt", RR_cpuWinTaunt, 20, 5),
+        targetCheck("RR_cpuMainTarget", RR_cpuMainTarget),
+        fightCheck("RR_attackSide", [](Call& call, CpuRider& self) { call.result(RR_attackSide(self)); }, 20, 1),
+        grudgeCheck("RR_grudgeBump", RR_grudgeBump),
+        grudgeCheck("RR_grudgeAttack", RR_grudgeAttack),
+        grudgeCheck("RR_grudgeHit", RR_grudgeHit),
+        grudgeCheck("RR_grudgeKnockout", [](Ride& ride, ::Rider& a, ::Rider& b) { RR_grudgeKnockout(ride, a, b); }),
+    }, races);
     failed += runCallTest("computer_riders_test, parts", {
         offsetCheck(20, 53),
         speed_limit("RR_cpuAheadThrottle", RR_cpuAheadThrottle),
         speed_limit("RR_cpuAheadSpeed", RR_cpuAheadSpeed),
         speed_limit("RR_cpuPackSpeed", RR_cpuPackSpeed),
     }, races);
-    failed += runCallTest("computer_riders_test, bugs off", {
-        without(OriginalBug::COMPUTER_SHUNS_FAR_TARGETS, offsetCheck(20, 53), {"wanted_offset", "steer_stiffness"}),
-        without(OriginalBug::COMPUTER_BRAKES_EARLY, throttleCheck(20, 53), {"argument 3", "argument 4"}),
-    }, races);
-    failed += runCallTest("computer_riders_test, bugs off", {
-        without(OriginalBug::COMPUTER_MISTAKES_LEFT_GAPS, offsetCheck(20, 53), {"wanted_offset", "steer_stiffness"}),
-    }, races);
-    failed += runCallTest("computer_riders_test, bugs off", {
-        without(OriginalBug::COMPUTER_FORGETS_OBSTACLES, offsetCheck(20, 53), {"wanted_offset", "steer_stiffness", "next_obstacle"}),
+    // How they ride and fight is the original's whatever the player has fixed.
+    failed += runCallTest("computer_riders_test, all bugs off", {
+        allFixed(driveCheck(12, 43)),
+        allFixed(throttleCheck(20, 53)),
+        allFixed(offsetCheck(20, 53)),
+        allFixed(attack_check()),
+        allFixed(grudgeCheck("RR_grudgeBump", RR_grudgeBump)),
+        allFixed(grudgeCheck("RR_grudgeAttack", RR_grudgeAttack)),
+        allFixed(grudgeCheck("RR_grudgeHit", RR_grudgeHit)),
+        allFixed(speed_limit("RR_cpuPackSpeed", RR_cpuPackSpeed)),
     }, races);
     const std::shared_ptr<const OriginalGame> game = originalGameForTests();
     const bool is_right = !game || HandCalls(*game).run();

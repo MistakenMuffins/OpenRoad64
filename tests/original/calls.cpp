@@ -333,7 +333,7 @@ private:
         const ConsoleFloats float_mode;
         RaceCopy& copy = copyAt(m_depth);
         memory.read(copy);
-        copy.world.bugs = OriginalBugs::defaults(BugScope::IN_RACE);
+        copy.world.bugs = wanted.is_all_fixed ? OriginalBugs() : OriginalBugs::defaults(BugScope::IN_RACE);
         if (wanted.without) {
             copy.world.bugs.set(*wanted.without, false);
         }
