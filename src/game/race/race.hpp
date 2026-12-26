@@ -24,7 +24,7 @@ CountdownSign countdownSign(const World& world);
 
 // --- Parts of it ---
 
-// Everybody's place at the start. `slot` 0 is in front; the original has up to 14, and it goes on backwards for more.
+// Everybody's place at the start. `slot` 0 is in front; the original has up to 14, and it goes on backwards along the road for more.
 struct GridPlace {
     Vec2f place;
     float heading;

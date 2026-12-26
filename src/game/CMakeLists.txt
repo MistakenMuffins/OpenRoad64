@@ -30,6 +30,7 @@ add_library(game STATIC
     race/racer_info.cpp
     race/roads.cpp
     race/score.cpp
+    race/start_rows.cpp
     race/track_path.cpp
     race/track_turns.cpp
     riders/cpu_attack.cpp

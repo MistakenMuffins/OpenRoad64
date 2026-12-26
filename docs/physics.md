@@ -178,7 +178,7 @@ is reported with its race, its time, the member and both numbers:
 - **No limit on collisions.** The original has room for 36 and 133 squares of its two grids and looks through
   all of them for each square; we look the neighbours up. The order of the pairs is the original's:
   `many_riders_test` compares it with 1000 riders.
-- **As many riders as you like, who come and go.** The grid goes on backwards behind the original's 14
+- **As many riders as you like, who come and go.** The grid goes on backwards along the road behind the original's 14
   places. The original has nobody who joins or leaves, so those rules are ours.
 - **`RR_randI` never gives its upper limit.** The original's did once in 33 million, and whoever used it
   then read past the end of a list.

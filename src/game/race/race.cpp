@@ -98,9 +98,8 @@ namespace {
 
 // From the start, turned the way that the riders look.
 Vec2f gridOffset(const TrackPath& path, int slot) {
-    constexpr float ROW_LENGTH = 7;
     constexpr float SPACE_ACROSS = 2.5f;
-    const Vec2f from_start = {static_cast<float>(slot / RIDERS_PER_ROW) * -ROW_LENGTH, SPACE_ACROSS - static_cast<float>(slot % RIDERS_PER_ROW) * SPACE_ACROSS};
+    const Vec2f from_start = {static_cast<float>(slot / RIDERS_PER_ROW) * -TrackPath::ROW_LENGTH, SPACE_ACROSS - static_cast<float>(slot % RIDERS_PER_ROW) * SPACE_ACROSS};
     return RR_vec2Rotate(from_start, path.start_place.heading);
 }
 
@@ -111,7 +110,20 @@ GridPlace gridPlaceAt(const TrackPath& path, const Vec2f& offset) {
 
 }  // namespace
 
-GridPlace gridPlace(const TrackPath& path, int slot) { return gridPlaceAt(path, gridOffset(path, slot)); }
+GridPlace gridPlace(const TrackPath& path, int slot) {
+    const int row = slot / RIDERS_PER_ROW - TrackPath::ORIGINAL_ROWS;
+    if (row < 0 || path.start_rows.empty()) {
+        return gridPlaceAt(path, gridOffset(path, slot));
+    }
+    // Behind the original's rows along the road, and straight on where the road ends.
+    const int last = static_cast<int>(path.start_rows.size()) - 1;
+    const TrackPlace& middle = path.start_rows[static_cast<std::size_t>(std::min(row, last))];
+    const Vec2f across = gridOffset(path, slot % RIDERS_PER_ROW);
+    const float behind = static_cast<float>(std::max(row - last, 0)) * -TrackPath::ROW_LENGTH;
+    const float turn = RR_angleWrap(middle.heading - path.start_place.heading);
+    const Vec2f offset = RR_vec2Add(RR_vec2Rotate(across, turn), RR_vec2Rotate({behind, 0}, middle.heading));
+    return {RR_vec2Add({middle.x, middle.y}, offset), middle.heading};
+}
 
 // The computer has picked its riders before: see RR_cpuPickRiders.
 void RR_raceGridSetup(Ride& ride) {
@@ -135,18 +147,21 @@ void RR_raceGridSetup(Ride& ride) {
     world.race.obstacles = chooseObstacles(ride.path, world.random);
     RR_pickupsPlace(ride);
     Vec2f offset;
+    GridPlace grid;
     int front_slot = 0;
     // A player who is the police isn't one of the racers, but they have a place too.
     int back_slot = modeRules(world).player_is_cop ? racersLeft(world) : racersLeft(world) - 1;
     for (auto [id, rider] : world.riders) {
         setUpRider(ride, rider, id);
         if (rider.is_active) {
-            offset = gridOffset(ride.path, rider.order >= FROM_BACK ? front_slot++ : back_slot--);
+            const int slot = rider.order >= FROM_BACK ? front_slot++ : back_slot--;
+            grid = gridPlace(ride.path, slot);
+            offset = gridOffset(ride.path, slot);
         } else {
             // The police aren't there yet. The original puts them at the last one's place, turned once more.
             offset = RR_vec2Rotate(offset, ride.path.start_place.heading);
+            grid = gridPlaceAt(ride.path, offset);
         }
-        const GridPlace grid = gridPlaceAt(ride.path, offset);
         placeRider(ride, rider, grid.place, grid.heading, 0);
         rider.machine.engine_off = true;
     }

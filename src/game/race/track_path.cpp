@@ -483,6 +483,7 @@ std::shared_ptr<const TrackPath> buildTrackPath(const Track& track, const Ground
         return nullptr;
     }
     RR_obstaclesBuild(*path, ground.map);
+    buildStartRows(*path, walk);
     return path;
 }
 

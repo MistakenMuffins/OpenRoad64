@@ -1,5 +1,5 @@
 // The road network while a track's path is built from it. From the decomp's src/ai/track_roads.c and the
-// first half of route.c. Only for track_path.cpp and track_turns.cpp.
+// first half of route.c. Only for track_path.cpp, track_turns.cpp and start_rows.cpp.
 //
 // Left out: riding a track backwards (g_race.reverse), which the original never does.
 #pragma once
@@ -45,3 +45,6 @@ RoadPlace RR_roadNodeNext(const RoadWalk& walk, const RoadPlace& from);
 
 // Fills in the path's turns and signs (track_turns.cpp). False if the way never gets to the finish.
 bool RR_routeTurnsBuild(TrackPath& path, const RoadWalk& walk, const Ground& ground);
+
+// Fills in the path's start_rows, needs its lengths (start_rows.cpp). They end where the roads do.
+void buildStartRows(TrackPath& path, const RoadWalk& walk);

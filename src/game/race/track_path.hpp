@@ -67,6 +67,8 @@ struct TrackSign {
 
 struct TrackPath {
     static constexpr int NO_SEG = -1;
+    static constexpr int ORIGINAL_ROWS = 5;     // of the grid: 14 riders, three in a row
+    static constexpr float ROW_LENGTH = 7;
 
     std::vector<PathNode> nodes;
     // The last one runs straight on behind the end.
@@ -79,6 +81,7 @@ struct TrackPath {
     float path_length = 0;  // from the start to the finish, once round
     float lap_length = 0;   // of each further lap; 0 without laps
     TrackPlace start_place;
+    std::vector<TrackPlace> start_rows;  // the grid's further rows, behind the original's: their middles on the road
     std::vector<Turn> turns;
     std::vector<TrackSign> signs;
     std::vector<Obstacle> found_obstacles;  // as they are met on the way, some twice; for chooseObstacles
