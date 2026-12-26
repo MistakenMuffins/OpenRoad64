@@ -93,8 +93,10 @@ void Session::joinAll(const std::vector<std::string>& names) {
 void Session::run(double seconds, const Steering& steering) {
     for (const double end = m_now + seconds; m_now < end; m_now += FRAME_SECONDS) {
         const std::uint32_t step = m_host->step();
-        m_host->update(m_now);
-        m_events.insert(m_events.end(), m_host->events().begin(), m_host->events().end());
+        if (!m_is_host_stalled) {
+            m_host->update(m_now);
+            m_events.insert(m_events.end(), m_host->events().begin(), m_host->events().end());
+        }
         if (m_host->step() != step) {
             m_truth[m_host->step()] = checksumOf(partsOf(m_host->world()));
             m_truth.erase(m_truth.begin(), m_truth.lower_bound(m_host->step() - std::min(m_host->step(), 500u)));
@@ -112,6 +114,12 @@ void Session::run(double seconds, const Steering& steering) {
             test_client->events.insert(test_client->events.end(), client.events().begin(), client.events().end());
         }
     }
+}
+
+void Session::stallHost(double seconds, const Steering& steering) {
+    m_is_host_stalled = true;
+    run(seconds, steering);
+    m_is_host_stalled = false;
 }
 
 void Session::idle(double seconds) {

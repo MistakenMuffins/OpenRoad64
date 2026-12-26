@@ -81,6 +81,30 @@ void testSilentPlayer() {
     session.checkAgreement();
 }
 
+// The host loses time then, and its clients have ridden on: they have to come back to its clock.
+void testStalledHost(const char* title, BadNetworkSettings network, float most_missing) {
+    std::printf("The host's PC stalls, %s\n", title);
+    for (const double seconds : {0.5, 1.0, 1.3, 1.6, 3.0}) {
+        Session session(raceSettings(), network);
+        session.joinAll({"Ann", "Bob"});
+        session.race(5);
+        session.stallHost(seconds, botInput);
+        session.race(5);
+        const std::uint64_t missing_before = session.host().stats().inputs_missing;
+        const std::uint32_t step_before = session.host().step();
+        session.race(10);
+        const auto missing = static_cast<float>(session.host().stats().inputs_missing - missing_before);
+        const auto inputs = static_cast<float>((session.host().step() - step_before) * 2);
+        std::uint32_t most_ahead = 0;
+        for (const auto& test_client : session.clients()) {
+            most_ahead = std::max(most_ahead, test_client->client->race().step() - session.host().step());
+        }
+        check(missing < most_missing * inputs, std::format("after {} s their input comes again: {:.0f} of {:.0f} missing", seconds, missing, inputs));
+        check(most_ahead * session.host().world().rules.stepSeconds() < 0.5f, std::format("and they are {} steps ahead", most_ahead));
+        session.checkAgreement();
+    }
+}
+
 void testFinish() {
     std::printf("To the finish, 100 ms\n");
     auto plan = std::make_shared<ScriptPlan>();
@@ -265,6 +289,8 @@ int main(int count, char** arguments) {
     testRace("Race, 100 ms each way +-30 ms, 10% lost, 5% twice, 5% out of order", WORSE_NETWORK, 0.06f);
     testEvents();
     testSilentPlayer();
+    testStalledHost("no lag", GOOD_NETWORK, 0.01f);
+    testStalledHost("100 ms each way, 10% lost", WORSE_NETWORK, 0.06f);
     testFinish();
     testContact(25);
     testContact(50);
