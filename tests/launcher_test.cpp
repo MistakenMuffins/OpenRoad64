@@ -397,7 +397,13 @@ void testRacePage(Launcher& launcher, SDL_Window* window, SDL_Renderer* renderer
 void testOnlinePage(Launcher& launcher, SDL_Window* window, SDL_Renderer* renderer, const std::string& folder) {
     RacePage& page = launcher.racePage();
     const auto rowOf = [&](RacePage& of, const char* key) { return findRow(of.rows(), langText(key)); };
-    const auto click = [&](const char* key, float across) { mouseTo(launcher, window, page.valueRect(rowOf(page, key)), across, SDL_BUTTON_LEFT); };
+    const auto click = [&](const char* key, float across) {
+        const int row = rowOf(page, key);
+        for (int i = 0; i < 100 && page.selectedRow() != row; i++) {
+            pressKey(launcher, SDLK_DOWN);  // there are more rows than fit: this scrolls to it
+        }
+        mouseTo(launcher, window, page.valueRect(row), across, SDL_BUTTON_LEFT);
+    };
     const auto type = [&](const char* text) {
         SDL_Event event = {};
         event.type = SDL_EVENT_TEXT_INPUT;
@@ -1896,6 +1902,7 @@ void run(SDL_Window* window, SDL_Renderer* renderer, const std::string& rom, con
 }  // namespace
 
 int main(int argc, char** argv) {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);  // so that a crash hides nothing
     if (argc != 3 && argc != 4) {
         std::printf("usage: launcher_test <your ROM> <empty folder> [art folder]\n");
         return 2;
