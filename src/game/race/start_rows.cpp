@@ -50,13 +50,22 @@ private:
 
     Bezier2 curve() const { return m_walk.curve(m_node, m_dir); }
 
+    // A world that a mod made may have roads that just stop.
+    bool isThere(int node) const { return node >= 0 && node < static_cast<int>(m_walk.roads.nodes.size()); }
+
     bool nextCurve() {
         const Vec2f way = RR_bezier2Tangent(curve(), 1);
         const int next = m_node + m_dir * 2;
+        if (!isThere(next)) {
+            return false;
+        }
         const RoadNodeType last_type = m_dir > 0 ? RoadNodeType::ROAD_END : RoadNodeType::ROAD_START;
         if (m_walk.node(next).type != last_type) {
             m_node = next;
-            return true;
+            return isThere(next + m_dir * 2);
+        }
+        if (!isThere(next + m_dir)) {
+            return false;
         }
         // Over a junction: the road that goes on the straightest.
         float straightest = 0;  // none that turns off by more than a right angle
