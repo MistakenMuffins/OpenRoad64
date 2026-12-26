@@ -4,6 +4,7 @@
 
 #include "game/physics/body.hpp"
 #include "game/physics/collide.hpp"
+#include "game/race/rules.hpp"
 
 namespace {
 
@@ -46,11 +47,10 @@ void selectNextWeapon(Ride& ride, Rider& rider) {
 }
 
 void giveFirstWeapon(const Ride& ride, Rider& rider) {
-    const GameMode mode = ride.world.rules.mode;
+    const Weapon by_mode = modeRules(ride.world).first_weapon;
     const Weapon weapon = rider.first_weapon != Weapon::NONE ? rider.first_weapon
-                          : mode == GameMode::TAG        ? Weapon::HAMMER
-                          : mode == GameMode::DEATHMATCH ? Weapon::PIPE_WRENCH
-                                                         : ride.level().first_weapon[rider.body.seat];
+                          : by_mode != Weapon::NONE        ? by_mode
+                                                           : ride.level().first_weapon[rider.body.seat];
     rider.machine.weapon_count[weapon] = 1;
     rider.body.attack.selected = weapon;
 }

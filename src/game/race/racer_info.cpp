@@ -100,11 +100,12 @@ float RR_racerInfoDist(const Ride& ride, Rider& rider) {
     if (dist > path.path_length) {
         info.node_dist -= path.lap_length;
         info.lap++;
-        if (ride.world.rules.mode == GameMode::DEATHMATCH) {
+        const ModeRules& mode = modeRules(ride.world);
+        if (!mode.has_finish) {
             info.lap = 0;
+        }
+        if (mode.scores_laps) {
             rider.score++;
-        } else if (!hasFinish(ride.world.rules.mode)) {
-            info.lap = 0;
         }
         dist = info.node_dist + RR_clampF(info.t, 0, 1) * info.node_length;
     }

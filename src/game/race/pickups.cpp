@@ -35,9 +35,7 @@ PickupKind anyKind(World& world) {
         default: break;
     }
     const PickupKind kind = pick(PickupKind::DOUBLE_DAMAGE, PICKUP_KIND_COUNT);
-    const GameMode mode = world.rules.mode;
-    const bool has_repairs = mode != GameMode::PED_HUNT && mode != GameMode::DEATHMATCH && mode != GameMode::TAG && mode != GameMode::COP;
-    return kind == PickupKind::REPAIR && !has_repairs ? PickupKind::QUAD_DAMAGE : kind;
+    return kind == PickupKind::REPAIR && !modeRules(world).has_repairs ? PickupKind::QUAD_DAMAGE : kind;
 }
 
 }  // namespace
@@ -56,14 +54,14 @@ void RR_pickupsPlace(Ride& ride) {
         }
     }
     race.most_pickups = static_cast<int>(race.pickups.size());
-    if (playerCount(world) >= 2 || world.rules.mode == GameMode::COP) {
+    if (playerCount(world) >= 2 || modeRules(world).always_spawns_pickups) {
         race.most_pickups += EXTRA;
     }
 }
 
 void planPickups(Ride& ride) {
     RaceState& race = ride.world.race;
-    race.spawns_pickups = playerCount(ride.world) >= 2 || ride.world.rules.mode == GameMode::COP;
+    race.spawns_pickups = playerCount(ride.world) >= 2 || modeRules(ride.world).always_spawns_pickups;
     if (race.spawns_pickups) {
         race.next_pickup_dist = RR_randF(ride.world.random, 100) + SPAWN_AHEAD;
     }

@@ -143,12 +143,12 @@ int main(int count, char** arguments) {
     for (const TrackNumber track : {TRACK_BAYSIDE, TRACK_THAT_DAM_RACE}) {
         measure(*assets, content, {track, 6, 2, {50, 10, 0.02f}, 120});
     }
-    for (const int riders : {2, 14, 50}) {
+    for (const int riders : {2, 14, 64}) {
         measure(*assets, content, {TRACK_BUMPS_N_JUMPS, riders, 2, {50, 10, 0.02f}, 60});
     }
     measure(*assets, content, {TRACK_BUMPS_N_JUMPS, 14, 14, {50, 10, 0.02f}, 60});
     measure(*assets, content, {TRACK_BUMPS_N_JUMPS, 50, 50, {50, 10, 0.02f}, 30});
-    for (const int riders : {2, 14, 50}) {
+    for (const int riders : {2, 14, 64}) {
         measureTime(*assets, content, riders, GOOD_NETWORK);
         measureTime(*assets, content, riders, {50, 10, 0.02f});
     }

@@ -50,11 +50,11 @@ void testStalledMainLoop() {
     runFrames(ann, 1.5);
     check(ann.state() == ClientState::PLAYING && host.status().state == HostState::RUNNING, "the host runs and Ann rides");
     host.run([](Host& h) {
-        h.world().sky.weather = Weather::SNOW;
+        h.world().sky.weather.snow = 1;
         h.world().shared_values[textId("test:from_console")] = true;
     });
     runFrames(ann, 0.3);
-    check(ann.world().sky.weather == Weather::SNOW && ann.world().shared_values.size() == 1, "a command changes the race for the players");
+    check(ann.world().sky.weather == Weather{.snow = 1} && ann.world().shared_values.size() == 1, "a command changes the race for the players");
 
     const std::uint64_t seen_before = steps_seen;
     const std::uint32_t step_before = host.status().step;

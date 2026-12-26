@@ -64,11 +64,9 @@ struct Content {
 // --- The race ---
 
 enum class RiderControl : std::uint8_t { PLAYER, COMPUTER };
-enum class Weather : std::uint8_t { CLEAR, RAIN, SNOW };
 
 // How many there are, for checking what comes from other PCs. Scripts need the names of new values too.
 constexpr int RIDER_CONTROL_COUNT = 2;
-constexpr int WEATHER_COUNT = 3;
 
 // What a player does in one step, from any device or over the network.
 // `steer` and `pitch` count like the N64's stick: up to 5 is nothing, from 55 on it is full, and the
@@ -113,9 +111,22 @@ struct Rider {
     CpuState cpu;    // while the computer rides for him
 };
 
+// Each part by itself, from 0 (none) to 1, in any mix: fog with rain, or only lightning. Nothing shows or feels them yet.
+struct Weather {
+    float rain = 0;
+    float snow = 0;
+    float fog = 0;
+    float clouds = 0;
+    float darkness = 0;
+    float wind = 0;
+    float lightning = 0;  // how often
+    float wet_road = 0;
+    bool operator==(const Weather&) const = default;
+};
+
 // The sky can change the race, such as a wet road, so the host decides it for everyone.
 struct Sky {
-    Weather weather = Weather::CLEAR;
+    Weather weather;  // clear
     float sun_height = 45;  // degrees above the horizon
     bool operator==(const Sky&) const = default;
 };

@@ -1,5 +1,5 @@
-// C++ enums and read-only tables in Lua. Weather::RAIN is Weather.RAIN in a script, and there it is
-// the text "Weather.RAIN": it can be compared, printed and shared with other players as it is.
+// C++ enums and read-only tables in Lua. Gang::COPS is Gang.COPS in a script, and there it is
+// the text "Gang.COPS": it can be compared, printed and shared with other players as it is.
 // Only for the .cpp files in this folder, as sol2 compiles slowly.
 #pragma once
 
@@ -22,14 +22,6 @@
 // compile until it has a name here.
 template <typename Enum>
 struct EnumNames;
-
-template <>
-struct EnumNames<Weather> {
-    static constexpr const char* NAME = "Weather";
-    static constexpr int COUNT = WEATHER_COUNT;
-    static constexpr std::pair<const char*, Weather> VALUES[] = {
-        {"CLEAR", Weather::CLEAR}, {"RAIN", Weather::RAIN}, {"SNOW", Weather::SNOW}};
-};
 
 template <>
 struct EnumNames<RiderControl> {

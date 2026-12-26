@@ -27,8 +27,7 @@ inline void varyAttack(Call& call, Random& random, Rider& rider) {
         attack.time = 0;
         return;
     }
-    constexpr std::uint8_t BUTTONS[] = {RideButtons{RideButton::PUNCH}.bits(), RideButtons{RideButton::BACKHAND}.bits(), RideButtons{RideButton::KICK}.bits(),
-                                        RideButtons{RideButton::TAUNT}.bits(), RideButtons{RideButton::PUNCH, RideButton::BACKHAND}.bits()};
+    constexpr RideButtons BUTTONS[] = {{RideButton::PUNCH}, {RideButton::BACKHAND}, {RideButton::KICK}, {RideButton::TAUNT}, {RideButton::PUNCH, RideButton::BACKHAND}};
     attack.move = static_cast<AttackMove>(1 + RR_randI(random, ATTACK_MOVE_COUNT - 1));
     if (attack.move >= AttackMove::WEAPON && attack.selected == Weapon::HANDS) {
         attack.move = AttackMove::PUNCH;

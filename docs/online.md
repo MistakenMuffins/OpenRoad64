@@ -8,7 +8,7 @@ chooses Host or Join on the race page.
 
 A step of the race gives the same bits on every PC if it begins with the same `World` and everybody's
 input is the same. So no places and speeds are sent. The host decides what everybody did in each step,
-and tells it: 4 bytes for a rider, and only for those whose input has changed. Each PC works out the rest.
+and tells it: up to 5 bytes for a rider, and only for those whose input has changed. Each PC works out the rest.
 
 What isn't input is sent as well: what scripts, the console, or people who come and go have changed in
 the `World`. The host compares its parts before and after them (`world_parts`), so a script may change

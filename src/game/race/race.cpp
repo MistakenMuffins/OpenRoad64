@@ -126,7 +126,7 @@ void RR_raceGridSetup(Ride& ride) {
         world.race.order.push_back({id, gridDist(rider.order)});
     }
     world.race.everybodys_power = world.rules.everybodys_power;
-    if (world.rules.mode == GameMode::TAG && !world.race.order.empty()) {
+    if (modeRules(world).is_tag && !world.race.order.empty()) {
         const int number = RR_randI(world.random, static_cast<int>(world.race.order.size()));
         world.riders.find(world.race.order[static_cast<std::size_t>(number)].rider)->info.is_it = true;
         world.race.everybodys_power = PowerUp::QUAD_DAMAGE;
@@ -136,8 +136,8 @@ void RR_raceGridSetup(Ride& ride) {
     RR_pickupsPlace(ride);
     Vec2f offset;
     int front_slot = 0;
-    // The player who is the police in the mode COP isn't one of the racers, but he has a place too.
-    int back_slot = world.rules.mode == GameMode::COP ? racersLeft(world) : racersLeft(world) - 1;
+    // A player who is the police isn't one of the racers, but they have a place too.
+    int back_slot = modeRules(world).player_is_cop ? racersLeft(world) : racersLeft(world) - 1;
     for (auto [id, rider] : world.riders) {
         setUpRider(ride, rider, id);
         if (rider.is_active) {
@@ -287,7 +287,7 @@ void RR_raceStart(Ride& ride) {
 }
 
 void RR_raceFinish(Ride& ride) {
-    if (ride.world.rules.mode != GameMode::COP) {
+    if (!modeRules(ride.world).player_is_cop) {
         return;
     }
     if (Rider* const cop = firstPlayer(ride.world)) {
@@ -571,19 +571,17 @@ bool RR_raceIsOver(const Ride& ride) {
     constexpr float LEFT_FOR_OTHERS = 5;  // seconds after the last one who finished
     const World& world = ride.world;
     const RaceState& race = world.race;
-    const auto is_goal = [&](int goal) {
+    const ModeRules& mode = modeRules(world);
+    if (mode.player_is_cop) {
+        const Rider* const cop = firstPlayer(world);
+        return racersLeft(world) == 0 || finishedCount(world) > 0 || (cop != nullptr && cop->machine.health <= 0);
+    }
+    if (mode.goal_score > 0) {
         // ORIGINAL BUG: two points in one step can jump over the goal, and then the race never ends.
-        return ride.has(OriginalBug::EXACT_SCORE_ENDS_RACE) ? race.best_score == goal : race.best_score >= goal;
-    };
-    switch (world.rules.mode) {
-        case GameMode::COP: {
-            const Rider* const cop = firstPlayer(world);
-            return racersLeft(world) == 0 || finishedCount(world) > 0 || (cop != nullptr && cop->machine.health <= 0);
-        }
-        case GameMode::DEATHMATCH: return is_goal(DEATHMATCH_GOAL);
-        case GameMode::TAG: return is_goal(TAG_GOAL);
-        case GameMode::PED_HUNT: return finishedCount(world) > 0;
-        default: break;
+        return ride.has(OriginalBug::EXACT_SCORE_ENDS_RACE) ? race.best_score == mode.goal_score : race.best_score >= mode.goal_score;
+    }
+    if (mode.first_finish_ends) {
+        return finishedCount(world) > 0;
     }
     if (racersLeft(world) == 0) {
         return true;

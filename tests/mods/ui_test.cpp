@@ -124,7 +124,7 @@ void testReading() {
     expectInHud("assert(view.rider.place() == 2 and view.rider.distance() == 80 and view.rider.metresBehindLeader() == 40)", "");
     expectInHud("assert(view.rider.nearest() == nil and view.rider.waterDepth() == 0 and view.rider.time() == 0)", "");
     expectInHud("assert(race.results()[1].name() == 'Crank')", "");
-    expectInHud("assert(#content.bikes() > 0 and sky.weather() == Weather.CLEAR)", "");
+    expectInHud("assert(#content.bikes() > 0 and sky.weather().rain == 0)", "");
     expectInHud("view.wdith = 3", "can't be changed");
     expectInHud("return view.wdith", "view has no 'wdith'");
     expectInHud("return race.phsae()", "race has no 'phsae'");
@@ -165,7 +165,7 @@ void testNotChanging() {
     expectInHud("view.rider.addDamage(5)", "rider.addDamage changes the race, and ui.lua can only look at it");
     expectInHud("race.exit()", "race.exit changes the race");
     expectInHud("race.addRider({ name = 'Bo' })", "race.addRider changes the race");
-    expectInHud("sky.setWeather(Weather.RAIN)", "sky.setWeather changes the race");
+    expectInHud("sky.setWeather({ rain = 1 })", "sky.setWeather changes the race");
     expectInHud("shared.points = 3", "can only look at it");
     expectInHud("random.int(5)", "random");
     expectInHud("game.test(1)", "game.test only works when the player does something in a menu");

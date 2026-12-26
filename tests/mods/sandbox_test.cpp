@@ -44,7 +44,7 @@ void testAccess() {
     expectInRace("string.rep = print", "string.rep can't be changed");
     expectInRace("rawset(string, 'rep', print)", "can't be changed");
     expectInRace("rawset(race, 'exit', print)", "can't be changed");
-    expectInRace("Weather.RAIN = 5", "Weather.RAIN can't be changed");
+    expectInRace("Gang.COPS = 5", "Gang.COPS can't be changed");
     expectInRace("race.riders()[1].addDamage = print", "rider.addDamage can't be changed");
     expectInRace("setmetatable(race, {})", "protected metatable");
     expectInRace("assert(getmetatable('') == false and getmetatable(race) == false and getmetatable(shared) == false)", "");

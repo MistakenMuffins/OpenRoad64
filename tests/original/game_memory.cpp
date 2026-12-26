@@ -570,9 +570,9 @@ void exchangeAttack(Exchange& x, RiderAttack& attack, SeatKind seat, u32 moves) 
     x(at::Rider::attack_timer, attack.timer);
     x(at::Rider::attack_time, attack.time);
     x(at::Rider::attack_anim_time, attack.anim_time);
-    u16 button = toOriginal(RideButtons::fromBits(attack.button));
+    u16 button = toOriginal(attack.button);
     x(at::Rider::attack_button, button);
-    attack.button = fromOriginal(button).bits();
+    attack.button = fromOriginal(button);
     x(at::Rider::weapon, attack.weapon);
     x(at::Rider::combo_window, attack.combo_window);
     x(at::Rider::attacking, attack.attacking);

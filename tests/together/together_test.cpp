@@ -96,15 +96,15 @@ void testLaggyRace(const std::vector<Mod>& mods) {
         std::printf("      > %s\n      %s\n", line.c_str(), shown.c_str());
         return shown;
     };
-    type("sky.setWeather(Weather.RAIN)");
+    type("sky.setWeather({ rain = 1, fog = 0.5 })");
     type("sky.changeSun({ height = 5 })");
     type("for _, rider in ipairs(race.riders()) do rider.setHealth(50) rider.addDamage(20) end");
     type("race.addRider({ name = 'Late', bike = 'base:bike_rattler_600' })");
-    check(type("sky.setWeather(Weather.RIAN)").find("RIAN") != std::string::npos, "a typing mistake is named");
+    check(type("sky.setWeather({ rian = 1 })").find("rian") != std::string::npos, "a typing mistake is named");
     session.idle(1);
     const World& seen = bob_client.world();
     const Rider* bob_rider = riderNamed(seen, "Bob");
-    check(seen.sky.weather == Weather::RAIN && seen.sky.sun_height == 5, "Bob has rain and a low sun");
+    check(seen.sky.weather == Weather{.rain = 1, .fog = 0.5f} && seen.sky.sun_height == 5, "Bob has rain in the fog and a low sun");
     check(bob_rider != nullptr && std::fabs(healthOf(*bob_rider) - 30) < 0.5f, "Bob is hurt");
     check(riderNamed(seen, "Late") != nullptr, "Bob sees the new rider");
 

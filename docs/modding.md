@@ -44,7 +44,7 @@ links are left out, and the game says which. A mod can be sent to another player
     end)
 
     events.onRaceStart(function()
-        sky.setWeather(Weather.RAIN)
+        sky.setWeather({ rain = 1 })
         race.addRider({ name = "Bo", bike = "my_mod:chopper" })
     end)
 
@@ -139,8 +139,8 @@ draws random numbers, only works in `main.lua`. A dot and a colon both work:
 | `rider.isInRace()` | Race | `false` once the rider has left. Then every other function of the rider is an error |
 | `sky.changeSun({ height = })` | Race | Degrees above the horizon, -90 to 90 |
 | `sky.sunHeight()` | Race | |
-| `sky.setWeather(weather)` | Race | `Weather.CLEAR`, `Weather.RAIN` or `Weather.SNOW` |
-| `sky.weather()` | Race | |
+| `sky.setWeather({ rain =, snow =, fog =, clouds =, darkness =, wind =, lightning =, wet_road = })` | Race | Each from 0 to 1, in any mix; what you leave out stays. Nothing shows them yet |
+| `sky.weather()` | Race | All parts, each from 0 to 1: `sky.weather().rain` |
 | `content.addBike(id, { name_key =, like =, mass =, max_torque =, max_rpm =, max_braking_torque = })` | Loading | The ID begins with your mod's: `my_mod:chopper`. `name_key` is needed. A bike has over a hundred values that fit together, so a new one is a copy of the bike in `like` (without it, of the first one) in how it looks and rides, but for what you name: `mass` in kg, torques in Nm |
 | `content.changeBike(id, { ... })` | Loading | Changes any mod's bike; what you leave out stays |
 | `content.bike(id)` | Always | A copy of its values: `content.bike("base:bike_dumoto_500").mass` |
@@ -176,7 +176,7 @@ draws random numbers, only works in `main.lua`. A dot and a colon both work:
 | `langText(key, { name = value })` | Loading | The words for a key, in this player's language. Not in events, see below |
 | `require(file)` | Always | Runs another file of your mod once and returns what it returned: `require("ai/chase")` for `ai/chase.lua` |
 
-Choices such as the weather are always written with their name, `Weather.RAIN`. A misspelt one is an
+Choices such as the gang are always written with their name, `Gang.COPS`. A misspelt one is an
 error, and so is a misspelt function or option.
 
 ## Blows

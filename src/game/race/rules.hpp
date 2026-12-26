@@ -1,6 +1,8 @@
 // What the game modes mean for a race: from RR_raceLoadEnter and RR_pathNodesBuild in the decomp.
 #pragma once
 
+#include <array>
+#include <cstddef>
 #include <format>
 #include <string>
 
@@ -9,27 +11,59 @@
 
 constexpr float CHEATER_SHARE = 0.05f;  // of the race; who skips that much is a cheater in the results
 
-// Without a finish they go round and round until somebody has the score.
-constexpr bool hasFinish(GameMode mode) { return mode != GameMode::TAG && mode != GameMode::DEATHMATCH; }
-constexpr bool isCircuit(GameMode mode) {
-    return mode == GameMode::ONE_LAP || mode == GameMode::THREE_LAPS || mode == GameMode::SEVEN_LAPS || !hasFinish(mode);
-}
+// All that a mode changes in a race, but for its place in menus. The race asks here and never for a mode by name, so that a
+// new one is a new line.
+struct ModeRules {
+    GameMode mode = GameMode::THRASH;
+    int laps_after_first = 0;
+    bool is_circuit = false;
+    bool has_finish = true;     // without one they go round and round until somebody has goal_score
+    bool has_score = false;
+    int goal_score = 0;         // that ends the race; 0: none does
+    bool first_finish_ends = false;  // nobody else gets to finish
+    bool scores_downs = false;  // a point for each rider that somebody brings down
+    bool scores_laps = false;   // and one for each round
+    bool is_tag = false;        // one is it, and everybody hits with QUAD_DAMAGE
+    bool player_is_cop = false;  // the first player busts the others, and isn't one of the racers
+    bool keeps_health = true;   // false: whoever crashes gets a bike in full health, so nobody is ever wrecked
+    bool has_repairs = true;    // among the pickups that come during the race
+    bool always_spawns_pickups = false;  // also for a single player
+    Weapon first_weapon = Weapon::NONE;  // NONE: the level's
+};
+constexpr std::array<ModeRules, GAME_MODE_COUNT> MODE_RULES = {{
+    {.mode = GameMode::THRASH},
+    {.mode = GameMode::ONE_LAP, .is_circuit = true},
+    {.mode = GameMode::THREE_LAPS, .laps_after_first = 2, .is_circuit = true},
+    {.mode = GameMode::SEVEN_LAPS, .laps_after_first = 6, .is_circuit = true},
+    {.mode = GameMode::PED_HUNT, .has_score = true, .first_finish_ends = true, .keeps_health = false, .has_repairs = false},
+    {.mode = GameMode::DEATHMATCH, .is_circuit = true, .has_finish = false, .has_score = true, .goal_score = 7, .scores_downs = true,
+     .scores_laps = true, .keeps_health = false, .has_repairs = false, .first_weapon = Weapon::PIPE_WRENCH},
+    {.mode = GameMode::TAG, .is_circuit = true, .has_finish = false, .has_score = true, .goal_score = 3, .is_tag = true,
+     .keeps_health = false, .has_repairs = false, .first_weapon = Weapon::HAMMER},
+    {.mode = GameMode::COP, .has_score = true, .player_is_cop = true, .has_repairs = false, .always_spawns_pickups = true},
+}};
+constexpr const ModeRules& modeRules(GameMode mode) { return MODE_RULES[static_cast<std::size_t>(mode)]; }
+inline const ModeRules& modeRules(const World& world) { return modeRules(world.rules.mode); }
+static_assert([] {
+    for (std::size_t i = 0; i < MODE_RULES.size(); i++) {
+        if (MODE_RULES[i].mode != static_cast<GameMode>(i)) {
+            return false;
+        }
+    }
+    return true;
+}(), "MODE_RULES has the order of GameMode");
+
+constexpr bool hasFinish(GameMode mode) { return modeRules(mode).has_finish; }
+constexpr bool isCircuit(GameMode mode) { return modeRules(mode).is_circuit; }
+constexpr bool hasScore(GameMode mode) { return modeRules(mode).has_score; }
 // After the first.
 inline int lapsAfterFirst(const TrackPath& path, GameMode mode) {
-    if (path.start == 0) {
-        return 0;
-    }
-    return mode == GameMode::SEVEN_LAPS ? 6 : mode == GameMode::THREE_LAPS ? 2 : 0;
+    return path.start == 0 ? 0 : modeRules(mode).laps_after_first;
 }
 // How far it is to the finish, laps included.
 inline float finishDist(const TrackPath& path, GameMode mode) {
     return path.path_length + static_cast<float>(lapsAfterFirst(path, mode)) * path.lap_length;
 }
-
-// Without a finish they go on until somebody has this score.
-constexpr int DEATHMATCH_GOAL = 7;
-constexpr int TAG_GOAL = 3;
-constexpr bool hasScore(GameMode mode) { return mode == GameMode::PED_HUNT || mode == GameMode::COP || !hasFinish(mode); }
 
 inline std::string raceTimeText(int hundredths) {  // "1:23.45"
     return std::format("{}:{:02}.{:02}", hundredths / 6000, hundredths / 100 % 60, hundredths % 100);

@@ -29,7 +29,6 @@ template <> constexpr int COUNT_OF<RiderState> = 2;
 template <> constexpr int COUNT_OF<SeatKind> = 2;
 template <> constexpr int COUNT_OF<Surface> = SURFACE_COUNT;
 template <> constexpr int COUNT_OF<Weapon> = WEAPON_COUNT;
-template <> constexpr int COUNT_OF<Weather> = WEATHER_COUNT;
 template <> constexpr int COUNT_OF<WheelState> = 4;
 
 template <typename T, typename Wanted>
@@ -289,6 +288,11 @@ void listMembers(Data& data, T& object) {
     auto& [kind, position, rotation] = object;
     data(kind, position, rotation);
 }
+template <typename Data, Is<Weather> T>
+void listMembers(Data& data, T& weather) {
+    auto& [rain, snow, fog, clouds, darkness, wind, lightning, wet_road] = weather;
+    data(rain, snow, fog, clouds, darkness, wind, lightning, wet_road);
+}
 template <typename Data, Is<Sky> T>
 void listMembers(Data& data, T& sky) {
     auto& [weather, sun_height] = sky;
@@ -402,7 +406,7 @@ private:
     }
     void write(const std::string& text) { m_out.writeText(text); }
     void write(const TextId& id) { m_out.writeText(id.text()); }
-    void write(const RideButtons& buttons) { m_out.writeU8(buttons.bits()); }
+    void write(const RideButtons& buttons) { m_out.writeU16(buttons.bits()); }
     void write(const OriginalBugs& bugs) { m_out.writeU64(bugs.bits()); }
     template <typename List>
     void writeEach(const List& values) {
@@ -469,7 +473,7 @@ private:
         m_makes_sense = m_makes_sense && (parsed || text.empty());
         id = parsed.value_or(TextId());
     }
-    void read(RideButtons& buttons) { buttons = RideButtons::fromBits(m_in.readU8()); }
+    void read(RideButtons& buttons) { buttons = RideButtons::fromBits(m_in.readU16()); }
     void read(OriginalBugs& bugs) { bugs = OriginalBugs::fromBits(m_in.readU64(), BugScope::IN_RACE); }
     template <typename List>
     void readEach(List& values) {
@@ -652,6 +656,12 @@ bool isWhole(const World& world, const WorldMap& map) {
     constexpr int SLOWEST_RATE = 17, FASTEST_RATE = 60;
     if (!isWithin(world.rules.steps_per_second, SLOWEST_RATE, FASTEST_RATE) || !isWithin(world.rules.wheelie_steps, 0, FASTEST_RATE)) {
         return false;
+    }
+    const Weather& weather = world.sky.weather;
+    for (const float part : {weather.rain, weather.snow, weather.fog, weather.clouds, weather.darkness, weather.wind, weather.lightning, weather.wet_road}) {
+        if (!(part >= 0 && part <= 1)) {
+            return false;
+        }
     }
     if (!world.is_running) {
         return true;

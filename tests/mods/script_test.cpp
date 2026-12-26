@@ -32,7 +32,7 @@ void testRace() {
     expectInRace("race.addRider({ 'Bo' })", "race.addRider has no option 'number 1'");
     expectInRace("race.addRider({ name = 'Bo', bike = 'base:startre' })", "there is no bike 'base:startre'");
     expectInRace("race.addRider({ name = 'Bo', bike = 'starter' })", "a bike's ID such as 'my_mod:name', got 'starter'");
-    expectInRace("race.addRider({ name = 'Bo', control = Weather.RAIN })", "race.addRider: control needs a RiderControl, got 'Weather.RAIN'");
+    expectInRace("race.addRider({ name = 'Bo', control = Gang.COPS })", "race.addRider: control needs a RiderControl, got 'Gang.COPS'");
     expectInRace("race.addRider({ name = 'a\\nb' })", "one line");
     expectInRace("race.addRider({ name = ('x'):rep(65) })", "1 to 64 bytes");
     expectInRace("race.addRidder({ name = 'Bo' })", "race has no 'addRidder'");
@@ -115,18 +115,21 @@ void testRider() {
 void testSky() {
     std::puts("sky and enums:");
     expectInRace("sky.changeSun({ height = 10 }) assert(sky.sunHeight() == 10)", "");
-    expectInRace("for _, w in ipairs({ Weather.CLEAR, Weather.RAIN, Weather.SNOW }) do sky.setWeather(w) assert(sky.weather() == w) end", "");
+    expectInRace("sky.setWeather({ rain = 1, fog = 0.5 }) sky.setWeather({ rain = 0.25 }) local w = sky.weather() assert(w.rain == 0.25 and w.fog == 0.5 and w.snow == 0)", "");
     expectInRace("sky.changeSun({ hight = 10 })", "sky.changeSun has no option 'hight'");
     expectInRace("sky.changeSun({})", "sky.changeSun: height needs a number of degrees, got nil");
     expectInRace("sky.changeSun({ height = 91 })", "from -90 to 90");
     expectInRace("sky.changeSun(10)", "got number 10");
-    expectInRace("sky.setWeather(Weather.RIAN)", "Weather has no 'RIAN'");
-    expectInRace("sky.setWeather(RiderControl.PLAYER)", "sky.setWeather needs a Weather, got 'RiderControl.PLAYER'");
-    expectInRace("sky.setWeather(1)", "sky.setWeather needs a Weather, got number 1");
+    expectInRace("log(Gang.CPOS)", "Gang has no 'CPOS'");
+    expectInRace("sky.setWeather({ rian = 1 })", "sky.setWeather has no option 'rian'");
+    expectInRace("sky.setWeather({ rain = 1.5 })", "sky.setWeather: rain must be from 0 to 1");
+    expectInRace("sky.setWeather({ rain = 0/0 })", "sky.setWeather: rain");
+    expectInRace("sky.setWeather({ rain = RiderControl.PLAYER })", "sky.setWeather: rain needs a number from 0 to 1, got 'RiderControl.PLAYER'");
+    expectInRace("sky.setWeather(1)", "sky.setWeather needs its options as { name = value }, got number 1");
     expectInRace("sky.setWeather()", "sky.setWeather takes 1 value, got 0");
-    expectInRace("sky.setWaether(Weather.RAIN)", "sky has no 'setWaether'");
-    TestRace race("events.onRaceStart(function() sky.setWeather(Weather.SNOW) sky.changeSun({ height = -5 }) end)");
-    expect(race.world.sky == Sky{Weather::SNOW, -5}, "the World has it");
+    expectInRace("sky.setWaether({})", "sky has no 'setWaether'");
+    TestRace race("events.onRaceStart(function() sky.setWeather({ snow = 1 }) sky.changeSun({ height = -5 }) end)");
+    expect(race.world.sky == Sky{{.snow = 1}, -5}, "the World has it");
 }
 
 void testContent() {
@@ -199,11 +202,11 @@ void testMoments() {
         expectWhileLoading(call, "only works during a race");
     }
     expectWhileLoading("assert(race.isRunning() == false)", "");
-    Mod visual = makeMod("looks", "events.onStep(function() local r = race.riders()[1].name() sky.setWeather(Weather.RAIN) end)");
+    Mod visual = makeMod("looks", "events.onStep(function() local r = race.riders()[1].name() sky.setWeather({ rain = 1 }) end)");
     visual.info.kind = ModKind::VISUAL;
     TestRace race(std::vector<Mod>{visual});
     race.scripts->onStep(race.world);
-    expect(countLogged("sky.setWeather changes the race, and looks is a visual mod") == 1 && race.world.sky.weather == Weather::CLEAR,
+    expect(countLogged("sky.setWeather changes the race, and looks is a visual mod") == 1 && race.world.sky.weather == Weather{},
            "a visual mod can look but not change");
     visual.files["main.lua"] = "content.addBike('looks:x', { name_key = 'x' })";
     expectText(TestRace(std::vector<Mod>{visual}).error, "looks is a visual mod", "nor add bikes");
@@ -213,11 +216,11 @@ void testShared() {
     std::puts("shared:");
     TestRace race({makeMod("one", "events.onRaceStart(function() shared.a = 2 shared.b = 'text' shared.c = true shared.d = 5 shared.d = nil end)"),
                    makeMod("two", "events.onRaceStart(function() assert(shared.a == nil and shared['one:a'] == 2 and shared['one:b'] == 'text' and shared['one:c'] == true)\n"
-                                  "shared.a = shared['one:a'] + 1 shared['two:e'] = Weather.RAIN end)")});
+                                  "shared.a = shared['one:a'] + 1 shared['two:e'] = Gang.COPS end)")});
     expectText(g_log.empty() ? "" : g_log[0], "", "reading each other's");
     expect(sharedValue(race, "one:a") == SharedValue(2.0) && sharedValue(race, "one:b") == SharedValue("text") &&
                sharedValue(race, "one:c") == SharedValue(true) && sharedValue(race, "two:a") == SharedValue(3.0) &&
-               sharedValue(race, "two:e") == SharedValue("Weather.RAIN") && race.world.shared_values.size() == 5, "stored as mod:name, nil removes");
+               sharedValue(race, "two:e") == SharedValue("Gang.COPS") && race.world.shared_values.size() == 5, "stored as mod:name, nil removes");
     expectInRace("shared['base:x'] = 1", "belongs to another mod");
     expectInRace("shared.Laps = 1", "shared needs a name of small letters");
     expectInRace("shared[1] = 1", "shared needs a name, got number 1");
@@ -240,8 +243,8 @@ void testRest() {
     expectInRace("random.int()", "random.int takes 1 value, got 0");
     expectInRace("random.float('x')", "random.float needs the largest number, got 'x'");
 
-    TestRace logging("log('laps', 3, nil, true, {}, Weather.RAIN)");
-    expect(countLogged("test_mod: laps 3 nil true table Weather.RAIN") == 1, "log");
+    TestRace logging("log('laps', 3, nil, true, {}, Gang.COPS)");
+    expect(countLogged("test_mod: laps 3 nil true table Gang.COPS") == 1, "log");
     TestRace long_line("log(('x'):rep(100000))");
     expect(g_log.size() == 1 && g_log[0].size() < 5000, "a long line is cut");
 
@@ -321,8 +324,8 @@ void testConsole() {
     type("race.addRider({ name = 'Typed' })", "rider Typed");
     type("race.addRider(", "console:1:");
     type("race.addRidder()", "console:1: race has no 'addRidder'");
-    type("sky.setWeather(Weather.SNOW)", "");
-    type("sky.weather()", "Weather.SNOW");
+    type("sky.setWeather({ snow = 1 })", "");
+    type("sky.weather().snow", "1");
     type("counter", "nil");  // a mod's own globals aren't the console's
     type("shared['test_mod:laps'] = 7", "");
     type("shared['test_mod:laps']", "7");
@@ -398,7 +401,7 @@ void testGuide() {
     TestRace printed({makeMod("my_mod", script)});
     printed.scripts->onHit(printed.world, printed.axle, printed.crank);
     expectText(printed.error, "", "the guide's script loads");
-    expect(printed.world.riders.size() == 3 && printed.health(printed.crank) == 95 && printed.world.sky.weather == Weather::RAIN &&
+    expect(printed.world.riders.size() == 3 && printed.health(printed.crank) == 95 && printed.world.sky.weather == Weather{.rain = 1} &&
                countLogged("Axle hit Crank") == 1, "and does what it says");
 }
 #endif

@@ -24,7 +24,7 @@ const AttackMoveTuning& timingOf(const RideTuning& tuning, const RiderBody& ride
 void setMove(RiderAttack& attack, AttackMove move, Weapon weapon, RideButtons button) {
     attack.move = move;
     attack.weapon = weapon;
-    attack.button = button.bits();
+    attack.button = button;
 }
 
 void sendSwing(Ride& ride, const RiderBody& rider) {
@@ -60,7 +60,7 @@ void turnIntoTap(const RideTuning& tuning, RiderBody& rider) {
 void windUp(Ride& ride, RiderBody& rider, RideButtons held, RideButtons changed) {
     RiderAttack& attack = rider.attack;
     const AttackMoveTuning& move = timingOf(ride.tuning(), rider);
-    const RideButtons button = RideButtons::fromBits(attack.button);
+    const RideButtons button = attack.button;
     const bool is_held = hasAny(held, button);
     const bool is_let_go = (changed.bits() & ~held.bits() & button.bits()) != 0;
     if (isBetween(attack.move, AttackMove::NUNCHAKU, AttackMove::CHAIN_BACK)) {
