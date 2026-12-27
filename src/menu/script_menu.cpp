@@ -445,7 +445,7 @@ void ScriptMenu::drawGame(MenuPainter& painter, const Shown& shown) {
               {view.seconds, static_cast<double>(m_now_ns) / SECOND, shownText(shown), !m_message.empty(), m_points_at_back, m_points_at_confirm});
 }
 
-void ScriptMenu::draw(MenuPainter& painter) {
+void ScriptMenu::draw(MenuPainter& painter, const std::function<void()>& draw_behind) {
     const Shown shown = look();
     if (!isOpen()) {
         return;
@@ -453,6 +453,9 @@ void ScriptMenu::draw(MenuPainter& painter) {
     if (shown.menu.look == MenuLook::GAME) {
         drawGame(painter, shown);
         return;
+    }
+    if (draw_behind) {
+        draw_behind();
     }
     const UiMenu& menu = shown.menu;
     const bool is_page = menu.look == MenuLook::PAGE;

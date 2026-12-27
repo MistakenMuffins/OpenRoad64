@@ -41,7 +41,7 @@ public:
     void leaveOnline();
 
     void handleEvent(const SDL_Event& event);
-    void draw(MenuPainter& painter) { m_menu.draw(painter); }
+    void draw(MenuPainter& painter, const std::function<void()>& draw_behind) { m_menu.draw(painter, draw_behind); }
     void showMessage(const std::string& message) { m_menu.showMessage(message); }
 
     // For the test. Rectangles are in layout units.

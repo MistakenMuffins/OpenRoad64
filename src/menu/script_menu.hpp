@@ -2,6 +2,7 @@
 // script fails there are a few rows of our own instead, so that nobody gets stuck.
 #pragma once
 
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -29,7 +30,8 @@ public:
     bool isOpen() const { return !m_ui.scripts().openMenus().empty(); }
     void setTime(Uint64 now_ns) { m_now_ns = now_ns; }  // before each picture, for UiMenu::wait
     void handleEvent(const SDL_Event& event);
-    void draw(MenuPainter& painter);
+    // `draw_behind` draws what is seen behind the menu; it isn't called for one that covers all of the window.
+    void draw(MenuPainter& painter, const std::function<void()>& draw_behind = {});
     void select(const std::string& key);  // a row of the open menu
     void showMessage(const std::string& message);
     // Keys only become text while a row for text is selected. Comes by itself after each event; call it for a menu that

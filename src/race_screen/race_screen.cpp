@@ -881,8 +881,6 @@ RaceEnd runRace(Drawing& drawing, RaceDriver& driver, GameUi& ui, Settings& sett
                 end = RaceEnd::LOST;
             } else if (result == DrawResult::NOTHING_TO_SHOW) {
                 SDL_Delay(16);
-            } else if (!settings.vsync) {
-                SDL_Delay(1);  // leaves the rest of the PC some room
             }
         }
     }

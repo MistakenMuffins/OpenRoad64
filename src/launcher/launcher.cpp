@@ -431,13 +431,15 @@ void Launcher::drawContents(float width, float scale, float seconds) {
     SDL_SetRenderDrawColorFloat(m_renderer, 0.0f, 0.0f, 0.0f, 1.0f);
     SDL_RenderClear(m_renderer);
     SDL_SetRenderDrawBlendMode(m_renderer, SDL_BLENDMODE_BLEND);
-    drawBackground(width, scale, seconds);
+    const auto draw_background = [&] { drawBackground(width, scale, seconds); };
     ScreenPainter painter(m_renderer, scale, &m_menu_art);
     if (m_settings_menu.isOpen()) {
+        draw_background();
         m_settings_menu.draw(painter);
     } else if (m_race_page.isOpen()) {
-        m_race_page.draw(painter);
+        m_race_page.draw(painter, draw_background);
     } else {
+        draw_background();
         drawMenu(width, scale);
     }
     if (m_settings.show_frame_rate) {

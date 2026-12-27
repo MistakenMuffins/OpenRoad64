@@ -205,8 +205,6 @@ void showLauncher(Launcher& launcher, SDL_Window* window, SDL_Renderer* renderer
     launcher.draw(SDL_GetTicks() / 1000.0f);
     if (!SDL_RenderPresent(renderer) || (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED) != 0) {
         SDL_Delay(16);  // nothing to wait for, so don't spin
-    } else if (!launcher.settings().vsync) {
-        SDL_Delay(4);
     }
 }
 

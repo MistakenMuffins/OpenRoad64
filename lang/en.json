@@ -496,7 +496,7 @@
     "settings.graphics.texture_filter.smooth": "Smooth",
     "settings.graphics.texture_filter.sharp": "Sharp",
     "settings.graphics.vsync": "VSync",
-    "settings.graphics.vsync.help": "On stops the picture tearing. Off reacts a little faster.",
+    "settings.graphics.vsync.help": "On stops the picture tearing. Off draws as many pictures as the PC can, and reacts a little faster.",
     "settings.graphics.vsync.failed": "Couldn't change VSync here.",
     "settings.graphics.frame_rate": "Show frame rate",
     "settings.graphics.frame_rate.help": "Frames per second, in the top right corner.",
