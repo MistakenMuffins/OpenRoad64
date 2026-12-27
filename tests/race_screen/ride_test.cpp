@@ -1069,6 +1069,34 @@ void testPeoplePictures(Drawing& drawing, const std::string& folder) {
         ride.go(1.5);
         ride.picture(std::format("ped_hunt_results_{}", players));
     }
+    {  // Far more than ever come by themselves, with 64 riders and four views.
+        constexpr int CROWD = 1000;
+        RaceChoices choices = choose("base:track_milk_run", 4);
+        choices.computer_riders.count = 60;
+        choices.vehicles_per_km = 9;
+        choices.people_per_km = 1000;
+        Hands ride(drawing, choices, folder);
+        bool are_placed = false;
+        ride.race.stage = [&](World& world) {
+            if (!are_placed && world.step >= 60) {
+                are_placed = true;
+                const Body& body = world.riders.find(ride.race.ownRiders()[0])->machine.body;
+                for (int i = 0; i < CROWD; i++) {
+                    addPerson(world, aheadOf(body, 40 + static_cast<float>(i / 8) * 2, static_cast<float>(i % 8) * 1.8f - 6), static_cast<float>(i), FIRST_PERSON_SKIN + i % PERSON_SKIN_COUNT);
+                }
+            }
+        };
+        ride.race.hands = [&](const Rider& rider, std::size_t player) { return roadInput(ride.world(), rider, static_cast<float>(player) * 2 - 3); };
+        ride.waitForStart();
+        const Uint64 before = SDL_GetTicksNS();
+        for (int i = 0; i < 8; i++) {
+            ride.go(1);
+            savePicture(ride.look(1920, 1080), std::format("{}/people_crowd_{}.ppm", folder, i));
+        }
+        const double seconds = static_cast<double>(SDL_GetTicksNS() - before) / 1e9;
+        std::printf("      %zu people and %zu riders, %d of them run over; 8 s in four views took %.1f s\n", ride.world().people.size(), ride.world().riders.size(), fallenPeople(ride.world()), seconds);
+        expect(ride.world().people.size() > CROWD / 2 && fallenPeople(ride.world()) > 20, "a crowd of a thousand is there and drawn");
+    }
 }
 
 // All splits in windows of all shapes, in both styles, changed in the middle of the race.
