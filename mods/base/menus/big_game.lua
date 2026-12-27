@@ -2,6 +2,7 @@
 -- the money are in big_game.*, their settings in mods/base/big_game; these pages only show them and say what the player wants.
 
 local choices = require("menus/choices")
+local deeds = require("menus/deeds")
 local drawBike = require("menus/thrash").drawBike
 local nextOf, entryOf = choices.nextOf, choices.entryOf
 
@@ -402,18 +403,62 @@ local BILLS = {
 }
 
 local function sayGameOver()
+    sound.play("game_over")
     say(tell(nil, { langText("big_game.game_over") }, function() leaveGame(1) end))
 end
 
 local function billPage(result)
     local bill = BILLS[result.kind]
+    local face = result.kind == "busted" and deeds.busted_by_woman and "base:sprite_face_cop_female" or bill.face
     local left = result.is_game_over and langText("big_game.cant_pay") or langText("big_game.left", { money = money(big_game.player().money) })
-    return tell(bill.face, { langText(bill.said), langText(bill.bill, { money = money(result.bill) }), left }, result.is_game_over and sayGameOver or nil)
+    return tell(face, { langText(bill.said), langText(bill.bill, { money = money(result.bill) }), left }, result.is_game_over and sayGameOver or nil)
 end
+
+-- Copies of the word go round, each at its own pace, and are brightest in the middle. After five seconds they fade away.
+local COPIES, RADIUS = 24, 40
+local FADE_AFTER, FADE_SPEED = 5, 0.18
+
+local function drawWon(view)
+    local text = langText("big_game.congratulations")
+    local look = { size = 14, align = Align.CENTER, font = Font.GAME }
+    local shown = math.max(math.min(1 - (view.seconds - FADE_AFTER) * FADE_SPEED, 1), 0)
+    for i = 1, COPIES do
+        -- The original draws lots for paces and places. These are as mixed, and the same each time.
+        local across = math.sin(i * 12.9) * 3 * (1 + view.seconds)
+        local down = math.sin(i * 78.2) * 3 * (1 + view.seconds)
+        local x, y = math.cos(across) * RADIUS, math.sin(down) * RADIUS
+        local alpha = math.max(1 - math.sqrt(x * x + y * y) / RADIUS, 0) * shown
+        look.color = i % 2 == 0 and color(1, 0.75, 0, alpha) or color(1, 0, 0, alpha)
+        draw.text(text, view.width / 2 + x, 104 + y, look)
+    end
+    look.color = color(0, 0, 0, shown)
+    draw.text(text, view.width / 2, 104, look)
+    local small = { size = 8, align = Align.CENTER, font = Font.GAME, shadow = true, color = GREY }
+    for i, line in ipairs(wrapped(langText("big_game.won"), 230, small)) do
+        draw.text(line, view.width / 2, 162 + i * 12, small)
+    end
+end
+
+local function goToCredits()
+    menu.close()
+    menu.open("base:credits")
+end
+
+menu.add("base:big_game_won", {
+    look = Look.GAME,
+    background = BACKDROP,
+    title_key = "big_game.winner",
+    has_confirm = false,
+    back_key = "big_game.go_on",
+    wait = 1,
+    draw = drawWon,
+    on_click = goToCredits,
+    on_back = goToCredits,
+})
 
 local function afterRace(result)
     if result.is_game_won then
-        say(tell(nil, { langText("big_game.won") }))
+        menu.open("base:big_game_won")
     elseif result.is_level_up then
         sayWelcome()
     elseif result.needs_bike then
@@ -443,5 +488,8 @@ end
 -- The program opens this one when the race has been left.
 addTalk("base:big_game_result", function()
     local result = big_game.result()
+    if BILLS[result.kind] then
+        deeds.hearOut(result.kind == "busted")
+    end
     return result.kind == "finished" and finishPage(result) or billPage(result)
 end)

@@ -37,8 +37,11 @@ public:
 
     void run() {
         mouse(Launcher::rowRect(0), 0.25f, SDL_BUTTON_LEFT);
-        check(m_page.isOpen() && m_page.openId() == "base:main", "Start opens the main menu");
+        testIntro();
+        check(m_page.isOpen() && isAt("base:main"), "Start opens the main menu");
         testMain();
+        testCredits();
+        testOut();
         testBigGame();
         testOptions();
         testMultiplayer();
@@ -120,6 +123,63 @@ private:
         while (SDL_GetTicks() < end) {
             m_launcher.draw(1);
         }
+    }
+
+    // The logos, the title, and the demo that comes by itself.
+    void testIntro() {
+        check(isAt("base:intro"), "the program begins with the logos");
+        key(SDLK_RETURN);
+        check(isAt("base:title"), "Enter skips them");
+        settle();
+        picture("title");
+        m_page.update(SDL_GetTicksNS() + 11 * SDL_NS_PER_SECOND, false);
+        check(!m_page.takeStart(), "the title waits while the settings are open");
+        m_page.update(SDL_GetTicksNS() + 22 * SDL_NS_PER_SECOND);
+        const RaceChoices& choices = m_launcher.raceChoices();
+        check(m_page.takeStart() && choices.demo == 0 && choices.computer_riders.count == 11, "and then the demo comes");
+        m_page.update(SDL_GetTicksNS() + 23 * SDL_NS_PER_SECOND);
+        check(m_launcher.ui().scripts().takeMessage().empty(), "the loading picture doesn't ask for it again");
+        m_page.raceLeft(nullptr, true);
+        check(isAt("base:title") && !choices.demo && !m_page.takeStart(), "after it there is the title again");
+        m_page.update(SDL_GetTicksNS() + 60 * SDL_NS_PER_SECOND);
+        check(m_page.takeStart() && choices.demo == 1, "which brings the next demo");
+        m_page.raceLeft(nullptr, true);
+        key(SDLK_ESCAPE);
+    }
+
+    // A race of its own that ends badly.
+    void testOut() {
+        Rider rider;
+        for (const bool is_busted : {false, true}) {
+            rider.info.busted = is_busted;
+            rider.info.wrecked = !is_busted;
+            m_page.raceLeft(&rider);
+            check(isAt(is_busted ? "base:busted" : "base:wrecked"), "whoever is out has a page");
+            settle();
+            picture(is_busted ? "busted" : "wrecked");
+            key(SDLK_RETURN);
+            check(isAt("base:main"), "and then goes on");
+        }
+        rider.info = {};
+        m_page.raceLeft(&rider);
+        check(isAt("base:main"), "nobody else has");
+    }
+
+    void testCredits() {
+        m_launcher.ui().scripts().open("base:credits");
+        settle();
+        for (int i = 0; i < 9; i++) {
+            key(SDLK_DOWN);
+        }
+        picture("credits");
+        key(SDLK_ESCAPE);
+        m_launcher.ui().scripts().open("base:big_game_won");
+        settle();
+        picture("big_game_won");
+        key(SDLK_ESCAPE);
+        check(isAt("base:credits"), "whoever has won the Big Game sees the credits");
+        key(SDLK_ESCAPE);
+        check(isAt("base:main"), "and then goes back");
     }
 
     void testMain() {

@@ -87,6 +87,8 @@ struct UiMenu {
     std::string confirm, back;        // what the buttons do, for the hints; empty: as usual
     bool has_confirm = true;          // whether there is a hint for it at all
     float wait = 0;                   // so many seconds nothing in it can be used, against accidents
+    bool has_hints = true;            // of a GAME menu: any hints at all
+    std::optional<float> lasts;       // so many seconds; then the script goes on by itself, see UiScripts::end()
     bool has_wheel = false;           // it uses the wheel itself
     bool has_click = false;           // it wants the clicks beside all rows, and Enter where no row can be selected
 };
@@ -131,6 +133,7 @@ public:
     virtual DrawList drawMenu(const std::string& id, const UiView& view) = 0;
     // The player goes back. Without a function of its own, or if that fails, the menu closes.
     virtual void goBack(const std::string& id) = 0;
+    virtual void end(const std::string& id) = 0;  // its time is over
     virtual void turnWheel(const std::string& id, int direction) = 0;
     virtual void click(const std::string& id, float x, float y) = 0;
 

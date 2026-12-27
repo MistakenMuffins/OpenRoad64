@@ -13,6 +13,7 @@
 #include "animation.hpp"
 #include "asset_names.hpp"
 #include "core/text_id.hpp"
+#include "credits.hpp"
 #include "font.hpp"
 #include "game/riders/styles.hpp"
 #include "model.hpp"
@@ -34,6 +35,7 @@ struct Assets {
     ContentList<BikeStats> bike_stats;     // the same
     RideTuning ride_tuning;                // for all of them
     RiderTables riders;                    // of the computer
+    std::vector<CreditLine> credits;
 
     int left_out = 0;  // damaged ones; the log says which
 };

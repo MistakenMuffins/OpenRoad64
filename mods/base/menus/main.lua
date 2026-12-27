@@ -28,7 +28,7 @@ menu.add("base:options", {
     look = Look.GAME,
     background = "base:sprite_options_backdrop",
     title_key = "main.options",
-    top = 60, size = 12.5, row_height = 15,
+    top = 54, size = 12, row_height = 14,
     has_confirm = false,
     rows = function()
         local fills_window, has_new_graphics = settings.fillsWindow(), settings.hasNewGraphics()
@@ -46,7 +46,8 @@ menu.add("base:options", {
             { kind = Row.HEADING, label_key = "options.music" },
             volumeRow("music_race", "settings.audio.music_race", "settings.audio.music_race.help", settings.raceMusicVolume(), settings.setRaceMusicVolume),
             volumeRow("music_menu", "settings.audio.music_menu", "settings.audio.music_menu.help", settings.menuMusicVolume(), settings.setMenuMusicVolume),
-            { kind = Row.ACTION, key = "settings", label_key = "options.settings", help_key = "options.settings.help", gap = 6, on_use = game.openSettings },
+            { kind = Row.ACTION, key = "settings", label_key = "options.settings", help_key = "options.settings.help", gap = 4, on_use = game.openSettings },
+            { kind = Row.ACTION, key = "credits", label_key = "options.credits", on_use = function() menu.open("base:credits") end },
         }
     end,
 })

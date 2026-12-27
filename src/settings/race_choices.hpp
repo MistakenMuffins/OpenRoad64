@@ -70,6 +70,7 @@ struct RaceChoices {
     std::array<int, MAX_SCREEN_PLAYERS> persons = {0, 1, 2, 3};
     int next_person = MAX_SCREEN_PLAYERS;
     std::optional<BigGameRide> big_game;  // nothing: any other race
+    std::optional<int> demo;  // the title's race, which only computer riders ride. Its number, from 0
 };
 
 // Those after him move up, with all that they have chosen and their controls. Not for the only one.

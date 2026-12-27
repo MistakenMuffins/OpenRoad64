@@ -377,6 +377,7 @@ private:
     void convertTunings() {
         attempt("the tuning of all bikes", [&] { m_assets.ride_tuning = convertRideTuning(m_rom); });
         attempt("the computer's riders", [&] { m_assets.riders = convertRiderTables(m_rom); });
+        attempt("the credits", [&] { m_assets.credits = convertCredits(m_rom); });
         for (int kind = 0; kind < BIKE_KIND_COUNT; kind++) {
             const TextId id = bikeId(kind);
             if (!id.empty()) {

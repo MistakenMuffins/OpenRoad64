@@ -47,7 +47,7 @@ ideas. What a player could notice as a bug has a switch instead (see below).
 | `g_frame_dt`, `g_frame_dt_sq`, `g_frame_rate` | `StepLength` |
 | `g_speed_class`, `g_race_setup.mode` | `World::rules` |
 
-Not here yet: what the Big Game adds, such as the fine for who was busted. Its place is described in `race/police.hpp`.
+What the Big Game adds, such as the fine for who was busted, is in `src/big_game`.
 
 ## The rules
 

@@ -63,7 +63,8 @@ public:
 // A race on this PC alone.
 class LocalRace : public RaceDriver {
 public:
-    // `assets` have to stay. ownRiders() is empty if there is no such race. With the same `seed` and input it goes the
+    // `assets` have to stay. ownRiders() is empty if there is no such race.
+    // In a demo it is the computer rider who is watched. With the same `seed` and input it goes the
     // same way again; without one each race is another.
     LocalRace(const Assets& assets, const RaceChoices& choices, const OriginalBugs& bugs, std::optional<std::uint32_t> seed = std::nullopt);
 
@@ -72,13 +73,14 @@ public:
     void step(std::span<const RiderInput> inputs, std::vector<RideEvent>& events) override;
     bool canRedo() const override { return true; }
     void redo(std::span<const RiderInput> inputs, std::vector<RideEvent>& events) override;
-    bool canStop() const override { return true; }
+    bool canStop() const override { return !m_choices.demo; }
     bool canRestart() const override;  // in the Big Game only until the race has gone well or badly
     void restart() override;
     std::uint32_t raceNumber() const override { return m_race_number; }
     void setBugs(const OriginalBugs& bugs) override;
 
 private:
+    void addDemoRiders();
     // Copies a race without what it has to ride, which is large and stays the same.
     static void copyRace(World& from, World& to);
 

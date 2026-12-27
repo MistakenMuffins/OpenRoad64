@@ -92,6 +92,7 @@ void mouseToRow(Launcher& launcher, SDL_Window* window, int row, Uint8 button) {
 // Start opens the main menu. This goes on to the page with all of a race's settings.
 void openAllSettings(Launcher& launcher, SDL_Window* window) {
     mouseToRow(launcher, window, 0, SDL_BUTTON_LEFT);
+    launcher.ui().scripts().open("base:main");  // past the title
     launcher.ui().scripts().open("base:race");
 }
 
@@ -1968,6 +1969,7 @@ void testFirstScreen(SDL_Window* window, SDL_Renderer* renderer, const std::stri
         check(launcher.selectedRow() == SETTINGS, "pointing at a row selects it");
         mouseToRow(launcher, window, START, SDL_BUTTON_LEFT);
         check(launcher.racePage().isOpen(), "clicking Start game opens the race's page");
+        launcher.ui().scripts().open("base:main");  // past the title
         const std::string page = launcher.racePage().openId();
         for (const bool with_key : {true, false}) {
             const auto press = [&] { with_key ? pressKey(launcher, SDLK_F1) : pressGamepad(launcher, SETTINGS_BUTTON); };

@@ -2,6 +2,8 @@
 -- with how many they have caught, and then who got away.
 
 local racers = require("hud/racers")
+local deeds = require("menus/deeds")
+local statistics = require("menus/statistics")
 
 local function resultText(rider)
     if race.mode() == GameMode.COP then
@@ -42,6 +44,14 @@ local function addPoliceRows(rows)
     end
 end
 
+local function goOn()
+    if statistics.areShown() then
+        statistics.open()
+    else
+        game.leave()
+    end
+end
+
 menu.add("base:results", {
     title_key = "race.results.title",
     help_key = "race.results.go_on",
@@ -50,6 +60,7 @@ menu.add("base:results", {
     top = 44,
     wait = 1,  -- whoever still rides can't close it by accident
     rows = function()
+        deeds.has_seen_end = true
         local is_own = {}
         for _, rider in ipairs(race.ownRiders()) do
             is_own[rider] = true
@@ -66,6 +77,6 @@ menu.add("base:results", {
         end
         return rows
     end,
-    on_click = function() game.leave() end,
-    on_back = game.leave,
+    on_click = goOn,
+    on_back = goOn,
 })

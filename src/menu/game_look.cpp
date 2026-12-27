@@ -120,7 +120,7 @@ ListPlace GameLook::place(const std::vector<MenuRow>& rows, const std::vector<Ui
 // Side by side, in the middle of their box.
 void GameLook::placeHints() {
     constexpr float GAP = 9;
-    if (!m_places.hints) {
+    if (!m_places.hints || !m_menu.has_hints) {
         return;
     }
     const DrawRect& box = *m_places.hints;

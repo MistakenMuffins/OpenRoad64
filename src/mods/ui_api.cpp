@@ -454,8 +454,8 @@ std::string menuId(const UiState& state, const Args& args) {
 
 MenuEntry menuEntry(const ScriptState& state, const Args& args) {
     const Options options(args, 1, {"title", "title_key", "status", "help", "help_key", "rows", "look", "width", "value_left", "top", "wait", "on_back", "on_wheel", "on_click", "draw",
-                                    "background", "left", "bottom", "size", "row_height", "confirm_key", "back_key", "has_confirm"});
-    for (const char* const name : {"rows", "on_back", "on_wheel", "on_click", "draw"}) {
+                                    "background", "left", "bottom", "size", "row_height", "confirm_key", "back_key", "has_confirm", "has_hints", "lasts", "on_end"});
+    for (const char* const name : {"rows", "on_back", "on_wheel", "on_click", "on_end", "draw"}) {
         if (options.has(name)) {
             expectFunction(options.placeOf(name), options.get(name));
         }
@@ -967,6 +967,10 @@ UiMenu readMenu(const std::string& id, const MenuEntry& entry, const std::functi
     if (has("has_confirm")) {
         menu.has_confirm = toBool(place("has_confirm"), "true or false", get("has_confirm"));
     }
+    if (has("has_hints")) {
+        menu.has_hints = toBool(place("has_hints"), "true or false", get("has_hints"));
+    }
+    readNumber("lasts", menu.lasts);
     if (has("wait")) {
         menu.wait = toFloat(place("wait"), "a number of seconds", get("wait"));
     }

@@ -3992,6 +3992,93 @@ void testMemory(Drawing& drawing, const std::string& folder, int races) {
 
 }  // namespace
 
+// The race behind the title, which nobody rides, and the statistics after one that somebody has ridden.
+void testDemo(Drawing& drawing, const std::string& folder) {
+    RaceChoices demo = choose("base:track_milk_run");
+    demo.demo = 0;
+    demo.computer_riders.count = 11;
+    {
+        LocalRace race(drawing.assets, demo, {}, 1);
+        std::vector<RideEvent> events;
+        const int most = 500 * race.world().rules.steps_per_second;
+        while (race.world().race.phase != RacePhase::OVER && static_cast<int>(race.world().step) < most) {
+            events.clear();
+            race.step({}, events);
+        }
+        int finished = 0;
+        for (const auto [id, rider] : race.world().riders) {
+            finished += rider.info.finished ? 1 : 0;
+            expect(rider.control == RiderControl::COMPUTER, "only the computer rides in a demo");
+        }
+        std::printf("      a demo is over after %.0f s, %d of %zu in the finish\n", static_cast<double>(race.world().race.clock), finished, race.world().riders.size());
+        expect(race.world().race.phase == RacePhase::OVER && finished > 0 && !race.canStop() && !race.canRestart(), "it gets to its end by itself");
+    }
+    {
+        Hands ride(drawing, demo, folder);
+        ride.go(9);
+        savePicture(ride.look(1280, 720), folder + "/demo.ppm");
+        expect(ride.screen.menu() == nullptr, "no menu is open over it");
+        ride.tap(SDL_SCANCODE_X);
+        ride.go(1);
+        savePicture(ride.look(1280, 720), folder + "/demo_other_camera.ppm");
+        expect(!ride.screen.isDone(), "any key only takes the other camera");
+        ride.race.stage = [](World& world) { world.race.phase = RacePhase::OVER; world.phase_seconds = 0; };
+        ride.go(1);
+        ride.race.stage = {};
+        expect(ride.screen.results() == nullptr && !ride.screen.isDone(), "its finish is shown for a while, without results");
+        ride.go(5);
+        expect(ride.screen.isDone() && ride.screen.hasEnded(), "then it ends by itself");
+    }
+    {
+        Hands ride(drawing, demo, folder);
+        ride.go(1);
+        ride.key(SDL_SCANCODE_RETURN, true);
+        expect(ride.screen.isDone() && !ride.screen.hasEnded(), "Enter leaves it");
+    }
+    {
+        Hands ride(drawing, choose("base:track_milk_run"), folder);
+        ride.go(1);
+        ride.race.stage = [&](World& world) {
+            world.riders.find(ride.race.ownRiders()[0])->info.wrecked = true;
+            world.race.phase = RacePhase::OVER;
+        };
+        ride.go(1);
+        expect(ride.screen.isDone() && ride.screen.results() == nullptr, "whoever is wrecked alone sees no results");
+    }
+    RaceChoices ridden = choose("base:track_milk_run");
+    ridden.computer_riders.count = 3;
+    Hands ride(drawing, ridden, folder);
+    std::vector<std::string> heard;
+    ride.ui.setPlaySound([&](const std::string& name) {
+        heard.push_back(name);
+        return true;
+    });
+    ride.go(1);
+    const RiderId own = ride.race.ownRiders()[0];
+    RiderId other;
+    for (const auto [id, rider] : ride.world().riders) {
+        other = id;  // the last one
+    }
+    const std::vector<RideEvent> events = {{.kind = RideEventKind::BLOW, .rider = other, .other = own}, {.kind = RideEventKind::BLOW, .rider = other, .other = own},
+                                           {.kind = RideEventKind::CRASH, .rider = other, .other = own}, {.kind = RideEventKind::STUNNED, .rider = own, .other = other},
+                                           {.kind = RideEventKind::STUNNED, .rider = own, .other = other}, {.kind = RideEventKind::WEAPON_STOLEN, .rider = other, .other = own}};
+    ride.ui.scripts().sendRideEvents(events);
+    ride.race.stage = [](World& world) { world.race.phase = RacePhase::OVER; };
+    ride.go(1.5);
+    ride.tap(SDL_SCANCODE_RETURN);
+    expect(!ride.screen.isDone() && ride.ui.scripts().openMenus().back().id == "base:statistics", "the statistics come after the results");
+    ride.go(8);
+    savePicture(ride.look(1280, 720), folder + "/statistics.ppm");
+    const std::vector<std::string> wanted = {"batteries", "accidents", "weapons", "lightning_rod"};
+    for (const std::string& name : heard) {
+        std::printf("      heard: %s\n", name.c_str());
+    }
+    expect(heard == wanted, "each line has its sound, once");
+    ride.tap(SDL_SCANCODE_RETURN);
+    expect(ride.screen.isDone(), "and then the race is left");
+    ride.ui.setPlaySound({});
+}
+
 int main(int argc, char** argv) {
     if (argc < 3) {
         std::printf("ride_test ROM FOLDER [RACES]\n");
@@ -4043,6 +4130,12 @@ int main(int argc, char** argv) {
             testWheelies(*drawing);
             testDelay(*drawing, folder);
             testEventsOnce(*drawing, folder);
+            stopWatchdog();
+            return finishTest("ride_test");
+        }
+        if (argc > 3 && std::string(argv[3]) == "demo") {
+            testDemo(*drawing, folder);
+            expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
             stopWatchdog();
             return finishTest("ride_test");
         }

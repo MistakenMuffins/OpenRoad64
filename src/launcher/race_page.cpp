@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <iterator>
 #include <optional>
 #include <utility>
 
@@ -17,6 +18,8 @@
 namespace {
 
 constexpr const char* PAGE = "base:main";
+constexpr const char* TITLE = "base:title";
+constexpr const char* INTRO = "base:intro";
 constexpr const char* LOBBY = "base:lobby";
 constexpr std::size_t LONGEST_TEXT = 24;  // of names and addresses, in letters
 
@@ -84,6 +87,7 @@ RacePage::RacePage(MenuPlace& place, GameUi& ui, MenuArt& art, Settings& setting
     addPlayerFunctions();
     addOnlineFunctions();
     addSettingFunctions();
+    addTitleFunctions();
 }
 
 bool RacePage::open(const std::string& rom_path) {
@@ -109,6 +113,7 @@ bool RacePage::open(const std::string& rom_path) {
             return false;
         }
         m_rom_path = rom_path;
+        m_credits = assets->credits;
         m_big_game.take(content);
         m_art.takePictures(std::move(*assets), content);
         for (int i = 0; i < MAX_SCREEN_PLAYERS; i++) {
@@ -124,6 +129,15 @@ bool RacePage::open(const std::string& rom_path) {
     m_ui.scripts().open(PAGE);
     m_menu.rows();  // what is there to say from here on is for this page
     return true;
+}
+
+void RacePage::showIntro() {
+    m_ui.scripts().open(TITLE);
+    if (!m_settings.skip_intro) {
+        m_ui.scripts().open(INTRO);
+    }
+    m_menu.setTime(SDL_GetTicksNS());  // loading has taken a while
+    m_menu.rows();
 }
 
 void RacePage::handleEvent(const SDL_Event& event) {
@@ -426,13 +440,78 @@ void RacePage::addSettingFunctions() {
     volume("menuMusicVolume", "setMenuMusicVolume", &Settings::music_volume_menu);
 }
 
+// --- The title, and what comes with it ---
+
+void RacePage::addTitleFunctions() {
+    add("game", "credits", UiUse::QUESTION, [this](const UiArgs&) {
+        UiValue::List list;
+        for (const CreditLine& line : m_credits) {
+            list.push_back(UiValue::Fields{{"left", line.left}, {"right", line.right}, {"is_large", line.is_large}, {"is_heading", line.is_heading}, {"gap", line.gap}});
+        }
+        return UiValue(std::move(list));
+    });
+    add("setup", "startDemo", UiUse::COMMAND, [this](const UiArgs& args) {
+        if (m_online || m_ui.isInRace() || m_choices.big_game || m_usual_choices) {
+            args.fail("somebody is playing");
+        }
+        startDemo();
+        return UiValue();
+    });
+}
+
+// One after the other all roads, with the riders of the first four levels in turn. The numbers are the original's.
+void RacePage::startDemo() {
+    constexpr RaceLevel LEVELS[] = {RaceLevel::LEVEL_1, RaceLevel::LEVEL_2, RaceLevel::LEVEL_3, RaceLevel::LEVEL_4};
+    std::vector<TextId> roads;
+    for (const TrackChoice& track : m_tracks) {
+        if (!track.is_circuit) {
+            roads.push_back(track.id);
+        }
+    }
+    if (roads.empty()) {
+        return;
+    }
+    const std::size_t road = static_cast<std::size_t>(m_demos) % roads.size();
+    m_usual_choices = m_choices;
+    m_choices = {};
+    m_choices.demo = m_demos++;
+    m_choices.track = roads[road];
+    m_choices.level = LEVELS[road % std::size(LEVELS)];
+    m_choices.computer_riders.count = 11;
+    m_choices.vehicles_per_km = 3.0f;
+    m_choices.people_per_km = 2.0f;
+    m_choices.police = PoliceChoice{1, 0.175f};
+    m_choices.player_count = m_usual_choices->player_count;
+    m_choices.players = m_usual_choices->players;
+    m_choices.persons = m_usual_choices->persons;
+    m_choices.next_person = m_usual_choices->next_person;
+    m_wants_start = true;
+}
+
+// The players may have changed their devices in the settings meanwhile.
+void RacePage::demoLeft(bool has_ended) {
+    RaceChoices usual = *std::exchange(m_usual_choices, std::nullopt);
+    usual.player_count = m_choices.player_count;
+    usual.players = m_choices.players;
+    usual.persons = m_choices.persons;
+    usual.next_person = m_choices.next_person;
+    m_choices = std::move(usual);
+    std::vector<UiScripts::OpenMenu>& open = m_ui.scripts().openMenus();
+    open.erase(std::ranges::find(open, TITLE, &UiScripts::OpenMenu::id), open.end());
+    if (has_ended) {
+        m_ui.scripts().open(TITLE);
+    }
+    m_menu.setTime(SDL_GetTicksNS());
+}
+
 void RacePage::close() {
     m_ui.scripts().closeMenus();
     m_online.reset();
 }
 
-void RacePage::update(Uint64 now_ns) {
+void RacePage::update(Uint64 now_ns, bool is_seen) {
     m_menu.setTime(now_ns);
+    m_menu.endIfOver(is_seen);
     m_choices.is_count_fixed = m_online != nullptr;
     if (m_online) {
         m_online->update(now_ns);
@@ -454,10 +533,16 @@ void RacePage::update(Uint64 now_ns) {
     }
 }
 
-void RacePage::raceLeft(const Rider* player) {
+void RacePage::raceLeft(const Rider* player, bool has_ended) {
+    if (m_usual_choices) {
+        demoLeft(has_ended);
+        return;
+    }
     if (m_choices.big_game) {
         m_big_game.raceLeft(player);
         savePlayers();  // the settings menu may have saved the race's only player as all there are
+    } else if (!m_online && m_choices.player_count == 1 && player != nullptr && (player->info.busted || player->info.wrecked)) {
+        m_ui.scripts().open(player->info.busted ? "base:busted" : "base:wrecked");
     }
     if (m_online && !m_online->isOver()) {
         m_online->leaveRace();

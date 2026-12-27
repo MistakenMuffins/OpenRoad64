@@ -5,8 +5,11 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 
+#include <algorithm>
 #include <filesystem>
+#include <iterator>
 #include <string>
+#include <string_view>
 
 #include "core/lang.hpp"
 #include "debug/log.hpp"
@@ -18,9 +21,8 @@
 #include "program/languages.hpp"
 #include "race_screen/net_race.hpp"
 #include "race_screen/race_screen.hpp"
+#include "race_sound/page_sounds.hpp"
 #if OR64_DEV_TOOLS
-#include <string_view>
-
 #include "viewer/viewer.hpp"
 #endif
 
@@ -88,7 +90,7 @@ bool runRaceInWindow(Launcher& launcher, SDL_Window* window, SDL_Renderer*& rend
             end = runRace(*drawing, *race, launcher.ui(), launcher.settings(), settings_path, launcher.raceChoices(), window, sound);
             problem = problemText(end == RaceEnd::NO_WINDOW, end == RaceEnd::LOST);
         }
-        launcher.racePage().raceLeft(race->ownRiders().empty() ? nullptr : race->world().riders.find(race->ownRiders().front()));
+        launcher.racePage().raceLeft(race->ownRiders().empty() ? nullptr : race->world().riders.find(race->ownRiders().front()), end == RaceEnd::ENDED);
         if (end == RaceEnd::LOST) {
             drawing.reset();
         }
@@ -214,7 +216,10 @@ void hearLauncher(Launcher& launcher, GameSound& sound) {
         sound.load(launcher.settings().rom_path);
     }
     const std::string menu = launcher.racePage().isOpen() ? launcher.racePage().openId() : "";
-    const MusicLevel level = menu.empty() ? MusicLevel::OFF : menu == "base:main" || menu == "base:options" ? MusicLevel::INTRO : MusicLevel::MENU;
+    constexpr std::string_view INTRO_MENUS[] = {"base:intro", "base:title", "base:main", "base:options", "base:credits", "base:big_game_won"};
+    const bool is_intro = std::ranges::find(INTRO_MENUS, menu) != std::end(INTRO_MENUS);
+    const bool is_silent = menu.empty() || menu == "base:wrecked" || menu == "base:busted";  // as in the original
+    const MusicLevel level = is_silent ? MusicLevel::OFF : is_intro ? MusicLevel::INTRO : MusicLevel::MENU;
     sound.setMusicLevel(level);
     // Whoever chooses how loud it is in a race hears that.
     std::optional<MusicLevel> tried = launcher.settingsMenu().musicToHear(level == MusicLevel::OFF ? MusicLevel::MENU : level);
@@ -234,6 +239,11 @@ void runLauncher(Launcher& launcher, SDL_Window* window, SDL_Renderer*& renderer
     startWatchdog(FROZEN_SECONDS);
     std::unique_ptr<Drawing> drawing;
     GameSound sound(SoundDevice::REAL);
+    RaceSfx page_sounds(sound, static_cast<std::uint32_t>(SDL_GetPerformanceCounter()));
+    launcher.ui().setPlaySound([&](const std::string& name) {
+        page_sounds.varies = launcher.settings().vary_sounds;
+        return playPageSound(page_sounds, name);
+    });
     while (launcher.result() != LauncherResult::EXIT) {
         reportAlive();
         prepareOnlineRace(launcher, drawing);
@@ -247,6 +257,7 @@ void runLauncher(Launcher& launcher, SDL_Window* window, SDL_Renderer*& renderer
         hearLauncher(launcher, sound);
         showLauncher(launcher, window, renderer);
     }
+    launcher.ui().setPlaySound({});
     stopWatchdog();
     SDL_RemoveEventWatch(onAnyEvent, nullptr);
 }

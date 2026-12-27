@@ -47,6 +47,7 @@ public:
 
     bool hasWindows() const { return m_has_windows; }
     bool isDone() const { return m_is_done; }
+    bool hasEnded() const { return m_has_ended; }  // a demo, by itself
     bool wantsQuit() const { return m_wants_quit; }  // the whole program is to end
 
     // For the test.
@@ -86,6 +87,10 @@ private:
     bool isTyping() const;  // to the others: then the player rides on, but without the keyboard
     void closeMenu(bool brings_music_back = true);
     void openResults();
+    bool isOut() const;  // a player who rides alone, wrecked or caught by the police
+    void endDemoInTime();
+    void handleDemoEvent(const SDL_Event& event);
+    void chooseDemoCamera();
     bool handleSystemEvent(const SDL_Event& event);
     void closeGamepad(SDL_JoystickID gamepad);
     bool isForOpenMenu(const SDL_Event& event, const RaceWindow* window) const;
@@ -145,6 +150,8 @@ private:
     bool m_has_windows = false;
     bool m_is_in_program_window = false;  // and in no other
     bool m_is_done = false;
+    bool m_has_ended = false;
+    int m_demo_camera = 0;  // which of its two; the next demo begins with the other one
     bool m_wants_quit = false;
     Uint64 m_frames_since = 0;
     int m_frames = 0, m_frame_rate = 0;
@@ -152,6 +159,7 @@ private:
 
 enum class RaceEnd {
     LEFT,  // back to the launcher
+    ENDED,  // the same, but nobody did it: a demo was over
     QUIT,
     NO_WINDOW,
     LOST,  // the graphics card stopped working

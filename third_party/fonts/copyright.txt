@@ -1,0 +1,75 @@
+FONTS FOR LATER - copyright, licenses and links
+Downloaded 2026-12-25. Not used by the program yet.
+
+Every font here is under the SIL Open Font License, Version 1.1 (OFL):
+  https://openfontlicense.org
+In short: free to use and to ship with the program, also commercially.
+  - Keep each font's copyright and license text with it when shipping it.
+  - Don't sell a font on its own.
+  - A changed font stays under the OFL, and can't use a Reserved Font Name.
+The full license is in each font's folder; that text is what counts.
+
+
+IN-GAME TEXT
+------------
+
+OSP-DIN                   Closest to the game's letters. English first choice.
+  Folder:     OSP-DIN     (license: OFL-1.1.txt, COPYING.txt)
+  Copyright:  Copyright (C) 2011 OSP, http://ospublish.constantvzw.org
+  Page:       https://fontlibrary.org/en/font/osp-din
+  Download:   https://fontlibrary.org/assets/downloads/osp-din/fa3d08bd4b819d71da421ae73c1bd1d1/osp-din.zip
+  Missing:    $ _ & # * and C-cedilla, sharp s, N/A-tilde, A-ring, O-slash;
+              no Polish, Czech, Turkish or Russian letters.
+
+DINish Condensed          For the languages OSP-DIN can't cover.
+  Folder:     DINishCondensed     (license: OFL.txt)
+  Copyright:  Copyright 2021 The DINish Project Authors
+  Page:       https://github.com/playbeing/dinish
+  Version:    commit a5f3b2a3b932336225815bf9005e3b72cc3de71c
+  Tip:        SemiBold drawn at 80% width comes closest to the game.
+
+Bebas Neue                Spare.
+  Folder:     BebasNeue     (license: OFL.txt)
+  Copyright:  Copyright (c) 2010 by Dharma Type.
+  Page:       https://fonts.google.com/specimen/Bebas+Neue
+
+
+TITLE, IN THE STYLE OF THE LOGO
+-------------------------------
+
+Anton                     Closest in weight; add space between the letters.
+  Folder:     Anton     (license: OFL.txt)
+  Copyright:  Copyright 2020 The Anton Project Authors
+  Project:    https://github.com/googlefonts/AntonFont
+  Page:       https://fonts.google.com/specimen/Anton
+
+Antonio                   Slimmer than Anton. Use weight 700 (Bold).
+  Folder:     Antonio     (license: OFL.txt)
+  Copyright:  Copyright 2013 The Antonio Project Authors
+  Project:    https://github.com/googlefonts/antonioFont
+  Page:       https://fonts.google.com/specimen/Antonio
+
+League Gothic             Third choice, rounder curves.
+  Folder:     LeagueGothic     (license: OFL.txt)
+  Copyright:  Copyright 2010 The League Gothic Project Authors
+  Project:    https://github.com/theleagueof/league-gothic
+  Page:       https://fonts.google.com/specimen/League+Gothic
+
+The license covers the fonts only, not the Road Rash name or logo.
+
+
+SPEEDOMETER
+-----------
+
+DSEG7 Classic v0.46       Digital display digits. Not compared with the game yet.
+  Folder:     DSEG7Classic     (license: DSEG-LICENSE.txt)
+  Copyright:  Copyright (c) 2017, keshikan (http://www.keshikan.net),
+              with Reserved Font Name "DSEG".
+  Page:       https://github.com/keshikan/DSEG
+  Download:   https://github.com/keshikan/DSEG/releases/download/v0.46/fonts-DSEG_v046.zip
+
+
+Anton, Antonio, Bebas Neue and League Gothic were downloaded from
+https://github.com/google/fonts, commit ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9.
+Antonio[wght].ttf and LeagueGothic[wdth].ttf are variable fonts: one file holds
+every weight (Antonio) or width (League Gothic).

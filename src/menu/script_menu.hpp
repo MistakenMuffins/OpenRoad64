@@ -29,6 +29,8 @@ public:
     SDL_JoystickID deviceInUse() const { return m_input.deviceInUse(); }
     bool isOpen() const { return !m_ui.scripts().openMenus().empty(); }
     void setTime(Uint64 now_ns) { m_now_ns = now_ns; }  // before each picture, for UiMenu::wait
+    // Lets the script go on if the menu has been there for as long as it lasts. While it isn't seen its time begins anew.
+    void endIfOver(bool is_seen);
     void handleEvent(const SDL_Event& event);
     // `draw_behind` draws what is seen behind the menu; it isn't called for one that covers all of the window.
     void draw(MenuPainter& painter, const std::function<void()>& draw_behind = {});
@@ -80,6 +82,7 @@ private:
     MenuList m_list;
     MenuInput m_input;
     int m_number = 0;     // UiScripts::OpenMenu::number of the one that was shown last
+    int m_ended = 0;      // and of the last one whose time was over: that is told only once
     Uint64 m_now_ns = 0, m_opened_ns = 0;
     std::string m_message;
     bool m_points_at_close = false;

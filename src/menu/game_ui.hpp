@@ -6,6 +6,8 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include "menu_painter.hpp"
@@ -47,6 +49,8 @@ public:
     // Null: game.* and camera.* are errors. They have to stay.
     bool isInRace() const { return m_is_in_race; }
     void setRaceActions(const RaceActions* actions) { m_race_actions = actions; }
+    // What sound.play() does: false if there is no sound with that name. Without it nothing is heard.
+    void setPlaySound(std::function<bool(const std::string& name)> play) { m_play_sound = std::move(play); }
     // What game.openSettings() does without a race.
     void setOpenSettings(std::function<void()> open) { m_open_settings = std::move(open); }
     // Where online.* finds the game that is played online, or null while there is none.
@@ -69,5 +73,6 @@ private:
     const RaceActions* m_race_actions = nullptr;
     std::function<OnlineGame*()> m_online_game;
     std::function<void()> m_open_settings;
+    std::function<bool(const std::string& name)> m_play_sound;
     std::vector<UiScripts::OpenMenu> m_menus_before;  // the launcher's, during a race
 };

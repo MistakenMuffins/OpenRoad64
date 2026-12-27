@@ -253,6 +253,7 @@ public:
         }
     }
 
+    void end(const std::string& id) override { input(id, "on_end", {}); }
     void turnWheel(const std::string& id, int direction) override { input(id, "on_wheel", {direction}); }
     void click(const std::string& id, float x, float y) override { input(id, "on_click", {x, y}); }
 

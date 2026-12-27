@@ -29,15 +29,17 @@ public:
 
     // Reads the tracks and bikes from the ROM the first time. False if that can't be done.
     bool open(const std::string& rom_path);
+    void showIntro();  // over the main menu: the title, and before it the logos unless the player skips them
     void close();
     bool isOpen() const { return m_menu.isOpen(); }
     bool takeStart() { return std::exchange(m_wants_start, false); }  // the player wants to ride now
 
-    // Every picture: hears what the others in an online game say.
-    void update(Uint64 now_ns);
+    // Every picture: hears what the others in an online game say. `is_seen`: the page isn't behind the settings.
+    void update(Uint64 now_ns, bool is_seen = true);
     OnlineGame* online() { return m_online.get(); }  // null while the players are on their own
     // The race's picture has been left. `player`: the first one here as he was then, or null if there was no race.
-    void raceLeft(const Rider* player);
+    // `has_ended`: a demo, by itself.
+    void raceLeft(const Rider* player, bool has_ended = false);
     void leaveOnline();
 
     void handleEvent(const SDL_Event& event);
@@ -72,6 +74,9 @@ private:
     void addPlayerFunctions();
     void addOnlineFunctions();
     void addSettingFunctions();
+    void addTitleFunctions();
+    void startDemo();
+    void demoLeft(bool has_ended);
     void add(const char* module, const char* name, UiUse use, std::function<UiValue(const UiArgs&)> run);
     void savePlayers();                     // how many they are, and their devices
     PlayerChoice& playerOf(const UiArgs& args);  // the first argument, which counts from 1
@@ -95,6 +100,9 @@ private:
     std::array<TextId, MAX_SCREEN_PLAYERS> m_usual_bikes;  // while they are the police
     RaceChoices& m_choices;
     std::size_t m_track = 0;
+    std::vector<CreditLine> m_credits;
+    std::optional<RaceChoices> m_usual_choices;  // while a demo is on
+    int m_demos = 0;
     ScriptMenu m_menu;
     BigGamePage m_big_game;
     bool m_wants_start = false;

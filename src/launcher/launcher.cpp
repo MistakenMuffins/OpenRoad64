@@ -223,6 +223,8 @@ void Launcher::openRacePage() {
         m_message = langText("launcher.start.refused");
     } else if (!m_race_page.open(m_settings.rom_path)) {
         m_message = langText("rom.cant_open");
+    } else if (!std::exchange(m_has_shown_intro, true)) {
+        m_race_page.showIntro();
     }
 }
 
@@ -457,7 +459,7 @@ void Launcher::draw(float seconds) {
         return;
     }
     countFrame();
-    m_race_page.update(SDL_GetTicksNS());
+    m_race_page.update(SDL_GetTicksNS(), !m_settings_menu.isOpen());
     startIfWanted();  // online the host starts it
     const int detail = height <= SMOOTHING_MAX_HEIGHT ? 2 : 1;
     if (m_canvas == nullptr || m_canvas->w != width * detail || m_canvas->h != height * detail) {

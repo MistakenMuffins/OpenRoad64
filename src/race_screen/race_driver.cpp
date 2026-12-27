@@ -22,7 +22,8 @@ LocalRace::LocalRace(const Assets& assets, const RaceChoices& choices, const Ori
 
 void LocalRace::restart() {
     std::vector<NewRider> riders;
-    for (int i = 0; i < m_choices.player_count; i++) {
+    const int players = m_choices.demo ? 0 : m_choices.player_count;
+    for (int i = 0; i < players; i++) {
         const PlayerChoice& choice = m_choices.players[i];
         const bool has_name = m_choices.big_game && !m_choices.big_game->name.empty();
         riders.push_back({has_name ? m_choices.big_game->name : langText("race.player", {{"n", std::to_string(i + 1)}}), choice.bike, RiderControl::PLAYER, figureOf(choice, m_world.content)});
@@ -45,12 +46,31 @@ void LocalRace::restart() {
             rider.first_weapon = rider.first_weapons[in_hand] > 0 ? in_hand : Weapon::HANDS;
         }
     }
-    addComputerRiders(m_world, m_choices.big_game ? &m_choices.big_game->riders : nullptr);
+    if (m_choices.demo) {
+        addDemoRiders();
+    } else {
+        addComputerRiders(m_world, m_choices.big_game ? &m_choices.big_game->riders : nullptr);
+    }
     LOG_INFO("race", "{} with {} players and {} computer riders, {} steps a second{}{}", m_choices.track.text(), m_riders.size(), m_world.riders.size() - m_riders.size(), m_choices.physics.steps_per_second,
              m_choices.physics.has_n64_jumps ? ", N64 jumps" : "", m_choices.handling == Handling::QUICK ? ", quick handling" : "");
 }
 
+// As in the original two gangs, of the same size. The first rider is watched.
+void LocalRace::addDemoRiders() {
+    const int count = m_world.rules.computer_riders.count;
+    const RiderGroups groups = {(count + 1) / 2, count / 2};
+    addComputerRiders(m_world, &groups);
+    for (const auto [id, rider] : m_world.riders) {
+        if (m_riders.empty() && !rider.info.is_cop) {
+            m_riders.push_back(id);
+        }
+    }
+}
+
 bool LocalRace::canRestart() const {
+    if (m_choices.demo) {
+        return false;
+    }
     const Rider* const rider = m_riders.empty() ? nullptr : m_world.riders.find(m_riders.front());
     return !m_choices.big_game || rider == nullptr || !(rider->info.finished || rider->info.busted || rider->info.wrecked);
 }

@@ -100,6 +100,7 @@ private:
     MenuArt m_menu_art;
     GameUi m_ui;
     RacePage m_race_page;
+    bool m_has_shown_intro = false;
     MenuInput m_input;
     RomStatus m_rom_status = RomStatus::MISSING;
     LauncherResult m_result = LauncherResult::OPEN;

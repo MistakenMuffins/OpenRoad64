@@ -28,6 +28,7 @@ constexpr float PANEL_TITLE_HEIGHT = 120, PANEL_TITLE_TOP = 36;
 constexpr float PANEL_MARGIN = 70, PANEL_BOTTOM = 30;
 
 constexpr int WHEEL_ROWS = 3;
+constexpr double SECOND = 1e9;  // in nanoseconds
 
 // Of a panel.
 float titleHeight(const UiMenu& menu) { return (menu.title.empty() ? 0 : PANEL_TITLE_HEIGHT) + (menu.status.empty() ? 0 : STATUS_HEIGHT); }
@@ -298,6 +299,19 @@ bool ScriptMenu::isWaiting(const UiMenu& menu) const {
     return m_now_ns < m_opened_ns + static_cast<Uint64>(std::max(menu.wait, 0.0f) * 1e9f);
 }
 
+void ScriptMenu::endIfOver(bool is_seen) {
+    const Shown shown = look();
+    if (!isOpen() || !shown.menu.lasts || m_ended == m_number) {
+        return;
+    }
+    if (!is_seen) {
+        m_opened_ns = m_now_ns;
+    } else if (m_now_ns >= m_opened_ns + static_cast<Uint64>(std::max(*shown.menu.lasts, 0.0f) * 1e9f)) {
+        m_ended = m_number;
+        m_ui.scripts().end(shown.id);
+    }
+}
+
 // Whether it is on the cross, which then is all that is highlighted.
 bool ScriptMenu::pointAtClose(const Shown& shown, SDL_FPoint mouse) {
     const SDL_FRect close = closeRect();
@@ -397,6 +411,7 @@ void ScriptMenu::handleEvent(const SDL_Event& event) {
     if (isWaiting(shown.menu)) {
         return;
     }
+    const bool is_up_or_down = press.action == MenuAction::UP || press.action == MenuAction::DOWN;
     const int before = m_list.selected();
     const auto row = static_cast<std::size_t>(before);
     const bool is_text = row < shown.rows.size() && row < shown.script_rows.size() && shown.rows[row].kind == RowKind::TEXT;
@@ -409,6 +424,8 @@ void ScriptMenu::handleEvent(const SDL_Event& event) {
         goBack(shown.id);
     } else if (m_list.act(shown.rows, press)) {
         m_message.clear();
+    } else if (is_up_or_down && shown.rows.empty() && shown.menu.has_wheel) {
+        m_ui.scripts().turnWheel(shown.id, press.action == MenuAction::UP ? -1 : 1);
     } else if (press.action == MenuAction::CONFIRM && shown.menu.has_click && !press.repeat) {
         m_ui.scripts().click(shown.id, 0, 0);
     } else {
@@ -433,7 +450,6 @@ std::string ScriptMenu::shownText(const Shown& shown) const {
 }
 
 void ScriptMenu::drawGame(MenuPainter& painter, const Shown& shown) {
-    constexpr double SECOND = 1e9;
     const float width = m_place.width();
     const GameLook game(shown.menu, m_art, width);
     game.drawBackdrop(painter);
@@ -466,6 +482,7 @@ void ScriptMenu::draw(MenuPainter& painter, const std::function<void()>& draw_be
 
     UiView view;
     view.width = width / UNITS;
+    view.seconds = static_cast<double>(m_now_ns - m_opened_ns) / SECOND;
     painter.drawList(m_ui.scripts().drawMenu(shown.id, view), {0, 0, width, SCREEN_HEIGHT});
 
     const float left = list.x + TEXT_INSET;

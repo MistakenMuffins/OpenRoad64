@@ -128,6 +128,7 @@ draws random numbers, only works in `main.lua`. A dot and a colon both work:
 | `rider.isWrecked()` | Race | Out of the race, as his bike is beyond repair |
 | `rider.isBusted()` | Race | Out of the race: the police has him |
 | `rider.isPolice()` | Race | Rides for the police, and so isn't in the race: one of the computer's, or in `COP` a player. The computer's are in `race.riders()` from the start, also while they are out of sight |
+| `rider.isWoman()` | Race | |
 | `rider.isOnBike()` | Race | |
 | `rider.speed()` | Race | In metres a second, as the speedometer has it |
 | `rider.mph()` | Race | The same in miles an hour, not rounded |
@@ -450,7 +451,7 @@ asked again for every picture, so the rows always show what is so now.
 
 | Function | When | What |
 |---|---|---|
-| `menu.add(id, { rows =, title_key =, title =, status =, look =, width =, value_left =, top =, wait =, on_back =, on_wheel =, on_click =, draw = })` | Loading, menu | See below |
+| `menu.add(id, { rows =, title_key =, title =, status =, look =, width =, value_left =, top =, wait =, on_back =, on_wheel =, on_click =, lasts =, on_end =, draw = })` | Loading, menu | See below |
 | `menu.replace(id, { ... })` | Loading, menu | Any mod's menu |
 | `menu.addRow(id, function() return { ... } end, { before =, after = })` | Loading, menu | Adds a row to any mod's menu, beside the row with that `key`, or at the end. If the function returns `nil` there is no row |
 | `menu.removeRow(id, key)` | Loading, menu | |
@@ -461,7 +462,7 @@ asked again for every picture, so the rows always show what is so now.
 | `menu.selected()` | Always | The `key` of the selected row |
 | `menu.showMessage(text)` | Menu | Tells the player something, until he does the next thing |
 
-*Menu*: in whatever runs because the player does something: `on_use`, `on_change`, `on_text`, `on_back`, `on_wheel` and `on_click`.
+*Menu*: in whatever runs because the player does something: `on_use`, `on_change`, `on_text`, `on_back`, `on_wheel`, `on_click` and `on_end`.
 Only there can a script also change anything outside of itself, such as `game.leave()`.
 
 | Menu option | |
@@ -471,9 +472,10 @@ Only there can a script also change anything outside of itself, such as `game.le
 | `look` | `Look.PANEL`, a box in the middle, `Look.BOTTOM`, which leaves the view free, `Look.PAGE`, the whole window, or `Look.GAME`, a page of the main game: see below |
 | `width`, `value_left`, `top` | How wide it is, where the values begin, and where a `Look.PANEL` begins instead of being in the middle |
 | `wait` | So many seconds nothing can be used after it has opened |
+| `lasts`, `on_end()` | After so many seconds `on_end` is called. Only outside of a race. The time begins anew while the settings are open over it |
 | `on_back` | Instead of closing, when the player goes back |
-| `on_wheel(direction)`, `on_click(x, y)` | The mouse wheel, instead of scrolling; a click beside all rows |
-| `draw(view)` | Draws below the rows. `view` is the whole window |
+| `on_wheel(direction)`, `on_click(x, y)` | The mouse wheel, instead of scrolling, and Up and Down in a menu without rows; a click beside all rows |
+| `draw(view)` | Draws below the rows. `view` is the whole window, and `view.seconds` how long the menu has been open |
 
 A page with `Look.GAME` has the original's picture behind it, its heading in the box that belongs to the picture, green `[ ]` beside
 the value of the selected row and hints for the buttons, which can be clicked. Its places count from the left end of the
@@ -484,6 +486,7 @@ original's screen, which is 320 wide and in the middle of the window. In `draw(v
 | `background` | A picture's ID: `base:sprite_main_menu`, `sprite_options_backdrop`, `sprite_multiplayer_backdrop`, `sprite_thrash_backdrop` or `sprite_big_game_backdrop`; the painted words are taken out. Any other picture works too |
 | `left`, `top`, `bottom`, `width` | Where the rows are. Those that don't fit above `bottom` scroll |
 | `size`, `row_height` | How high the capital letters are, and the rows |
+| `has_hints` | `false`: there are none, and a click has to do |
 | `confirm_key`, `back_key`, `has_confirm` | What the hints say instead of "OK" and "Back". Without `has_confirm` there is only one for going back |
 
 | Row option | |
@@ -504,10 +507,12 @@ original's screen, which is 320 wide and in the middle of the window. In `draw(v
 
 The base game's menus are `base:main`, the main menu; `base:options`; `base:multiplayer`; `base:thrash`, the page with the level and the
 track, and `base:bikes`, which it opens; `base:race`, all settings of a race on one page; `base:pause` and `base:camera`, which it
-opens; and `base:results`. A row of your own on the main menu: `menu.addRow("base:main", ...)`.
+opens; and `base:results`, which goes on to `base:statistics`. The program begins with `base:intro` and `base:title`; `base:demo` is what is
+drawn over the race behind the title, and `base:credits` and `base:big_game_won` are the pages with those names. A player
+alone who is out gets no results: the race is left, and `base:wrecked` or `base:busted` opens, or in the Big Game `base:big_game_result`. A row of your own on the main menu: `menu.addRow("base:main", ...)`.
 Online there are `base:lobby`, `base:phrases`, `base:remove`, `base:talk` for the same during a race, and `base:say`, in which one
 types after pressing T: the race and the player go on behind that one.
-They are in `mods/base/menus`, where you also find their rows' keys. Once `base:results` closes, the race is left. If `base:pause`
+They are in `mods/base/menus`, where you also find their rows' keys. Once `base:results` or `base:statistics` calls `game.leave`, the race is left. If `base:pause`
 can't be shown, the player gets a small one of the program's own.
 
 ### What menus can do
@@ -516,6 +521,8 @@ can't be shown, the player gets a small one of the program's own.
 |---|---|---|
 | `game.resume()` | Menu | Closes all menus |
 | `game.restart()`, `game.leave()`, `game.quit()` | Menu | The race begins anew; back to the page before it; ends the program |
+| `game.credits()` | Always | The original's, from the ROM: a list of `{ left, right, is_large, is_heading, gap }` |
+| `sound.play(name)` | Always | The sounds of the pages after a race: `"notice"`, `"race_won"`, `"race_qualified"`, `"race_lost"`, `"game_over"`, `"busted_by_man"`, `"busted_by_woman"`, `"wrecked"`, and of the statistics `"batteries"`, `"accidents"`, `"hit_and_runs"`, `"resisted"`, `"assaulted"`, `"most_wanted"`, `"punching_bag"`, `"weapons"`, `"cage_rattler"`, `"lightning_rod"` |
 | `game.openSettings()` | Menu | Also without a race |
 | `game.player()` | Always | Which player at this PC opened the menu, from 1 |
 | `game.canStop()`, `game.canRestart()` | Always | Online the race goes on behind the menu, and only the host can restart it |
@@ -541,6 +548,7 @@ These need a race. The following ones are what the pages before it choose. The p
 | `big_game.join()`, `big_game.goSolo()` | Menu | His answer to `big_game.offer`. `join` says whether he could pay |
 | `big_game.levelUp()` | Menu | Goes on to the next level. `false` if this one isn't done |
 | `big_game.start()` | Menu | Begins the race. The page `base:big_game_result` opens after it |
+| `setup.startDemo()` | Menu | A race that only computer riders ride, as behind the title. `base:title` opens when it is over, the main menu if the player ends it |
 | `setup.tracks()` | Always | A list of `{ id, name_key, is_circuit, metres }`. `langText(name_key)` is its name |
 | `setup.tracksOf(level)` | Always | The IDs of the tracks of that `RaceLevel`'s races, in their order. Tracks of mods come last on every level from 1 to 5. The arenas aren't in it |
 | `setup.bikes()` | Always | A list of `{ id, name_key, is_cruiser, level, acceleration, handling, durability }`: in `GameMode.COP` only the police's, else all others. `level` is the one whose shop has it; the last three are the shop's ratings, 0 to 100 |
@@ -605,7 +613,7 @@ dust `HIT_DEBRIS`, `SCRAPE`, `WHEELS_LAND`, `TIRE_SMOKE`, `WHEEL_SPRAY`, `RIDER_
 `event.other` who else was in it, or `nil`. `event.x`, `y` and `z` are where.
 
 The fights have `ATTACK_SWING` (`event.rider` strikes), `BLOW`, `BIKE_KICKED` and `WHEEL_JAMMED` (see "Blows"), `BLOW_ON_THING` (his own
-blow hits a wall or a tree), `STUNNED` and `BLINDED` (for `strength` seconds), `WEAPON_STOLEN` (by `event.other`), `WEAPON_SELECTED`,
+blow hits a wall, a tree or a vehicle, and then `event.is_vehicle` is `true`), `STUNNED` and `BLINDED` (for `strength` seconds), `WEAPON_STOLEN` (by `event.other`), `WEAPON_SELECTED`,
 `PICKED_UP` (`event.pickup`), `BUSTED` and `TAGGED` (by `event.other`) and `COP_SHOUT`. Those with a weapon have it in `event.weapon`.
 
 ### When something is wrong

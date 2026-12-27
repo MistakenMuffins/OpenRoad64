@@ -1126,6 +1126,7 @@ int riderIsRacing(const World&, const Rider& rider, const Args& args) { return g
 int riderIsFinished(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.info.finished); }
 int riderIsWrecked(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.info.wrecked); }
 int riderIsBusted(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.info.busted); }
+int riderIsWoman(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.figure.is_woman); }
 int riderIsPolice(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.info.is_cop); }
 int riderIsOnBike(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.machine.rider_on); }
 
@@ -1264,6 +1265,7 @@ constexpr RiderFunction RIDER_FUNCTIONS[] = {
     {"isWrecked", riderIsWrecked},
     {"isBusted", riderIsBusted},
     {"isPolice", riderIsPolice},
+    {"isWoman", riderIsWoman},
     {"isOnBike", riderIsOnBike},
     {"speed", riderSpeed},
     {"mph", riderMph},
@@ -1602,6 +1604,9 @@ sol::table rideEventForLua(ScriptState& state, const RideEvent& event) {
     }
     if (event.move != AttackMove::NONE) {
         table.raw_set("move", enumToText(event.move), "knocks_out", event.knocks_out);
+    }
+    if (event.vehicle) {
+        table.raw_set("is_vehicle", true);
     }
     if (event.pickup) {
         table.raw_set("pickup", enumToText(*event.pickup));

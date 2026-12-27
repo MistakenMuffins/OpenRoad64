@@ -13,8 +13,8 @@ itself, and out of my own desire to delve deep into its code and understand how 
 
 The launcher is done as a first version, and a race can be ridden: alone, or with up to four players on
 one PC, or online with others. Computer riders fight, people walk beside the road, and the
-police chase everybody, or are the players themselves. The music plays, and the race is heard. The Big Game is not in here
-yet. The game comes from the matching decomp.
+police chase everybody, or are the players themselves. The music plays, and the race is heard. The Big Game can be
+played from the first bike to the credits, with six save places. The game comes from the matching decomp.
 
 The launcher is the first screen, drawn with SDL. What comes after it draws with Vulkan in windows
 of its own, and the launcher comes back when they are closed: a race, or the viewer.
@@ -111,3 +111,8 @@ Players need none of it, only a graphics driver with Vulkan 1.3.
 
 `docs/progress.json` lists the parts of each step. Set one to `true` once it is finished and tested, and run
 `python tools/progress.py` before pushing; it draws `docs/progress.svg` anew.
+
+## Licence
+
+The code of Open Road 64 has the MIT licence, see `LICENSE`. What others made is in `third_party` with its own licences.
+Road Rash is a trademark of Electronic Arts. This project is made by fans, and nobody has licensed or endorsed it.

@@ -17,6 +17,7 @@ worked out from the data and from what the original's machine code sends to the 
 | `src/audio/sound_lists` | Which sounds belong together: the original's `src/audio/sound_util.c` |
 | `src/audio/sound_output` | The device, with SDL |
 | `src/race_sound/sfx` | The sounds of a race, one function each, as the original's `src/audio/sfx.c`: which one, how loud, how high, how often |
+| `src/race_sound/page_sounds` | The names that `sound.play` has for those of the pages after a race |
 | `src/race_sound/race_sounds` | When they are called: it is told each step of a race once, with its events |
 | `src/program/game_sound` | All of it together, for the whole program. This is what the game calls |
 

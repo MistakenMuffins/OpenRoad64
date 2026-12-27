@@ -66,6 +66,12 @@ void GameUi::addRaceFunctions() {
         m_race_actions != nullptr ? m_race_actions->open_settings() : m_open_settings();
         return UiValue();
     }});
+    m_scripts->addFunction({"sound", "play", UiUse::QUESTION, [this](const UiArgs& args) {
+        if (m_play_sound && !m_play_sound(args.text(0))) {
+            args.fail("there is no sound '" + args.text(0).substr(0, 100) + "'");
+        }
+        return UiValue();
+    }});
     add("game", "canStop", UiUse::QUESTION, [](const RaceActions& actions, const UiArgs&) { return UiValue(actions.can_stop); });
     add("game", "canRestart", UiUse::QUESTION, [](const RaceActions& actions, const UiArgs&) { return UiValue(actions.can_restart); });
     add("game", "player", UiUse::QUESTION, [](const RaceActions& actions, const UiArgs&) { return UiValue(actions.player); });
