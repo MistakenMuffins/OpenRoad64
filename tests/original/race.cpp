@@ -17,7 +17,7 @@ namespace {
 // horse's among them, and those of blows. The spray and the sparks of a weapon that stuns are particles, which take numbers, too.
 constexpr const char* LEFT_OUT[] = {"RR_worldDraw",    "RR_shadowsDraw",  "RR_raceHudRender",  "RR_emitterDraw",
                                     "RR_instNearView", "RR_hitDebrisAdd", "RR_racerSoundReady", "RR_sfxCowHit", "RR_sfxHorseHit",
-                                    "RR_sfxAttackSwing", "RR_sfxRiderStruck", "RR_sfxBikeStruck", "RR_sfxWheelJam", "RR_sfxPlayerCopShout", "RR_sfxTraffic",
+                                    "RR_sfxAttackSwing", "RR_sfxRiderStruck", "RR_sfxBikeStruck", "RR_sfxWheelJam", "RR_sfxPlayerCopShout", "RR_sfxTraffic", "RR_sfxPropStruck", "RR_sfxBikeHitProp",
                                     "RR_spraycanEffectNew", "RR_tazerEffectNew"};
 
 constexpr int MAX_LOADING_FRAMES = 3000;
@@ -86,6 +86,18 @@ void OriginalRace::setUpRace() {
     set("g_picked_bikes", m_setup.bike);
     set("g_racer_bikes", m_setup.bike);
     set("s_rand_seed", static_cast<int>(m_setup.seed));
+    if (m_setup.multi_players > 0) {
+        // The single race's countdown begins with RR_raceSetupMulti. That one takes the players from the controllers.
+        constexpr u32 JUMP = 0x08000000, NOTHING = 0;
+        const u32 single = m_memory.global("RR_raceSetupSingle");
+        cpu.write32(single, JUMP | (m_memory.global("RR_raceSetupMulti") & 0x0FFFFFFF) >> 2);
+        cpu.write32(single + 4, NOTHING);
+        set("g_player_count", m_setup.multi_players);
+        for (u32 i = 0; i < static_cast<u32>(m_setup.multi_players); i++) {
+            cpu.write16(m_memory.global("g_pad_playing") + 2 * i, 1);
+            cpu.write32(m_memory.global("g_racer_bikes") + 4 * i, static_cast<u32>(m_setup.bike));
+        }
+    }
     m_console.callInt("RR_stateRequest", original::GAME_STATE_SINGLE_LOAD);
 }
 

@@ -803,6 +803,11 @@ bool isWhole(const World& world, const WorldMap& map) {
             return false;
         }
     }
+    // From these come the IDs of the next ones, and a generation of 0 would be nobody.
+    constexpr int MOST_SPAWNED = 1 << 30;
+    if (!isWithin(race.vehicles_spawned, 0, MOST_SPAWNED) || !isWithin(race.people_spawned, 0, MOST_SPAWNED)) {
+        return false;
+    }
     // Going backwards, a plan would never be done (RR_eventRepeat).
     for (const SpawnPlan& plan : {race.pickup_plan, race.people_plan, race.vehicle_plan, race.police_plan}) {
         if (!(plan.step >= 0)) {

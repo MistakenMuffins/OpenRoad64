@@ -263,12 +263,21 @@ CallCheck raceCheck(const char* name, Function ours, void (*change)(Call&), int 
             .only_every = only_every};
 }
 
-// The original would have to wait until a new vehicle is loaded, so none come in these races.
+// The original would have to wait until a new vehicle or a person is loaded, so none come in these races: there are no
+// models, and no room for more people.
 void tickWithoutTraffic(Call& call) {
+    constexpr int CROWD = 1000;
+    World& world = call.world();
     std::vector<VehicleModel> models;
-    std::swap(models, call.world().content.vehicles);
+    SlotList<Person> people;
+    for (int i = 0; i < CROWD; i++) {
+        people.add({});
+    }
+    std::swap(models, world.content.vehicles);
+    std::swap(people, world.people);
     RR_raceTick(call.ride());
-    std::swap(models, call.world().content.vehicles);
+    std::swap(people, world.people);
+    std::swap(models, world.content.vehicles);
 }
 
 void putBack(Call& call, Rider& rider) {

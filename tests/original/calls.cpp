@@ -62,6 +62,14 @@ VehicleId Call::vehicleId(int argument) {
     return id;
 }
 
+PersonId Call::personId(int argument) {
+    const PersonId id = m_memory.personAt(m_world, raw(argument));
+    if (!id) {
+        skip("a person who isn't in the race yet, or any more");
+    }
+    return id;
+}
+
 ::Rider& Call::owner(const Bike& bike) {
     for (auto [id, rider] : m_world.riders) {
         if (&rider.machine == &bike) {
@@ -109,6 +117,9 @@ Body& Call::body(int argument) {
     }
     if (Vehicle* const car = m_world.vehicles.find(m_memory.vehicleAt(m_world, address - at::Traffic::body.offset))) {
         return car->body;
+    }
+    if (Person* const person = m_world.people.find(m_memory.personAt(m_world, address - at::Prop::body.offset))) {
+        return person->body;
     }
     return looseAt(m_bodies, address, argument, [&](Body& body) { m_memory.readBody(address, body); });
 }

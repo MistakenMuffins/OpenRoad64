@@ -101,7 +101,11 @@ void spawnPeopleAtFinish(Ride& ride, float front_dist, float leader_dist) {
     }
     // ORIGINAL BUG: they come with the first rider, whoever that is. Far from every player they are taken out again at once,
     // so players who are behind find nobody at the finish.
-    const float dist = ride.has(OriginalBug::FINISH_PEOPLE_COME_EARLY) ? front_dist : leader_dist;
+    const bool is_early = ride.has(OriginalBug::FINISH_PEOPLE_COME_EARLY);
+    if (!is_early && race.is_over) {
+        return;  // nobody else gets there
+    }
+    const float dist = is_early ? front_dist : leader_dist;
     if (!(finishDist(ride.path, ride.world.rules.mode) - NEAR < dist)) {
         return;
     }

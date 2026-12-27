@@ -139,30 +139,3 @@ Vec3f placeAtSomething(Call& call, Random& random) {
     }
     return found;
 }
-
-void skipLaterThings(Call& call) {
-    constexpr float MOVING_REACH = 24;  // the moving grid's square and those around it
-    Cpu& cpu = call.memory().console().cpu;
-    const auto isNearSomebody = [&](const Vec3f& place, float reach) {
-        for (auto [id, rider] : call.world().riders) {
-            for (const Body* body : {&rider.machine.body, &rider.body.body}) {
-                const Vec3f& next = body->pos_next;
-                if (rider.is_active && std::fabs(next.x - place.x) < reach && std::fabs(next.y - place.y) < reach) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    };
-    const auto read = [&](u32 address) { return Vec3f{cpu.readFloat(address), cpu.readFloat(address + 4), cpu.readFloat(address + 8)}; };
-    const auto forEach = [&](const char* list, auto function) {
-        for (u32 inst = cpu.read32(call.memory().global(list)); inst != 0; inst = cpu.read32(inst + at::Inst::next.offset)) {
-            function(inst, cpu.read32(inst + at::Inst::owner.offset));
-        }
-    };
-    forEach("g_prop_insts", [&](u32, u32 prop) {
-        if (cpu.read16(prop + at::Prop::can_be_hit.offset) != 0 && isNearSomebody(read(prop + at::Prop::body.offset + at::Body::pos_next.offset), MOVING_REACH)) {
-            call.skip("a person on the road");
-        }
-    });
-}

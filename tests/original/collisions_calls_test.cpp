@@ -144,26 +144,17 @@ int main() {
     });
     result |= runCallTest("collisions_calls_test: a step's parts", {
         {.function = "RR_collideStaticAll",
-         .ours = [](Call& call) {
-             skipLaterThings(call);
-             RR_collideStaticAll(call.ride());
-         },
+         .ours = [](Call& call) { RR_collideStaticAll(call.ride()); },
          .variations = 4,
          .vary = crowd},
         {.function = "RR_collideMovingAll",
-         .ours = [](Call& call) {
-             skipLaterThings(call);
-             RR_collideMovingAll(call.ride());
-         },
+         .ours = [](Call& call) { RR_collideMovingAll(call.ride()); },
          .variations = 4,
          .vary = crowd},
     });
     result |= runCallTest("collisions_calls_test: a step", {
         {.function = "RR_collideAll",
-         .ours = [](Call& call) {
-             skipLaterThings(call);
-             RR_collideAll(call.ride());
-         },
+         .ours = [](Call& call) { RR_collideAll(call.ride()); },
          .variations = 4,
          .vary = crowd},
     });

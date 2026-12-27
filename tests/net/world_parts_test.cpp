@@ -3,6 +3,7 @@
 #include "net/world_parts.hpp"
 
 #include <algorithm>
+#include <climits>
 #include <cstdio>
 #include <format>
 
@@ -11,6 +12,7 @@
 #include "../game/made_up_world.hpp"
 #include "../road_input.hpp"
 #include "assets/asset_names.hpp"
+#include "game/people/spawn.hpp"
 #include "game/race/race_content.hpp"
 #include "game/race/race_step.hpp"
 
@@ -23,6 +25,8 @@ World newRace(const Content& content, const TextId& track, int riders, int steps
     world.content = content;
     world.rules.has_own_randoms = true;
     world.rules.steps_per_second = steps_per_second;
+    world.rules.vehicles_per_km = 9;
+    world.rules.people_per_km = 30;
     // Riders wear something too.
     for (const char* kind : {"test:hat", "test:plate", "test:bat"}) {
         world.content.attachments.kinds.add(*TextId::parse(kind), {.model = baseId(MODEL_WEAPON_BASEBALL_BAT), .place = "head"});
@@ -74,7 +78,7 @@ void testRidesOn(const Content& content, const WorldMap& map, const TextId& trac
     std::vector<RideEvent> events;
     World copy = rebuilt(world, map);
     std::size_t changed_bytes = 0, part_bytes = 0;
-    int crashes = 0, put_back = 0, flying = 0, differences = 0;
+    int crashes = 0, put_back = 0, flying = 0, differences = 0, people_hit = 0;
     for (int i = 0; i < seconds * rate; i++) {
         if (i % (10 * rate) == 0) {
             copy = rebuilt(world, map);
@@ -86,6 +90,7 @@ void testRidesOn(const Content& content, const WorldMap& map, const TextId& trac
         stepRace(copy, map, inputs, same_events);
         crashes += static_cast<int>(std::ranges::count(events, RideEventKind::CRASH, &RideEvent::kind));
         put_back += static_cast<int>(std::ranges::count(events, RideEventKind::PUT_BACK, &RideEvent::kind));
+        people_hit += static_cast<int>(std::ranges::count(events, RideEventKind::PERSON_RUN_OVER, &RideEvent::kind));
         for (const auto [id, rider] : world.riders) {
             flying += rider.machine.state == BikeState::AIRBORNE;
         }
@@ -104,7 +109,7 @@ void testRidesOn(const Content& content, const WorldMap& map, const TextId& trac
     std::printf("      %d crashes, %d put back, %d steps in the air, best %.0f m; a step changes %zu of %zu bytes\n", crashes, put_back,
                 flying, static_cast<double>(world.race.order[0].dist), changed_bytes / static_cast<std::size_t>(seconds * rate),
                 part_bytes / static_cast<std::size_t>(seconds * rate));
-    check(crashes > 0 && put_back > 0 && flying > 0, "with crashes, riders put back, and jumps");
+    check(crashes > 0 && put_back > 0 && flying > 0 && people_hit > 0, std::format("with crashes, riders put back, jumps, and {} of {} people run over", people_hit, world.race.people_spawned));
 }
 
 void testPacking() {
@@ -220,6 +225,27 @@ void testPlansBackwards(const Content& content, const WorldMap& map, const TextI
     expect(is_refused, "a race whose plans go backwards is refused");
 }
 
+// Numbers that would give the next vehicle or person no ID, and people that the original can't have.
+void testPeople(const Content& content, const WorldMap& map, const TextId& track) {
+    World world = newRace(content, track, 2);
+    std::vector<RideEvent> events;
+    stepRace(world, map, {}, events);
+    const PersonId id = addPerson(world, world.riders.find(world.race.order[0].rider)->machine.body.pos, 1, FIRST_PERSON_SKIN);
+    const auto isRefused = [&](const auto& change) {
+        World damaged = world;
+        change(damaged, *damaged.people.find(id));
+        return !isWhole(damaged, map);
+    };
+    expect(isWhole(world, map) && isRefused([](World& w, Person&) { w.race.people_spawned = -1; }) && isRefused([](World& w, Person&) { w.race.people_spawned = INT_MAX; }) &&
+               isRefused([](World& w, Person&) { w.race.vehicles_spawned = INT_MAX; }),
+           "a race that has counted too many people or vehicles is refused");
+    expect(isRefused([](World&, Person& p) { p.skin = FIRST_PERSON_SKIN - 1; }) && isRefused([](World&, Person& p) { p.skin = FIRST_PERSON_SKIN + PERSON_SKIN_COUNT; }) &&
+               isRefused([](World&, Person& p) { p.number = -1; }) && isRefused([](World&, Person& p) { p.state = static_cast<PersonState>(0); }) &&
+               isRefused([](World&, Person& p) { p.body.params.sphere_count = BodyParams::MAX_SPHERES + 1; }) &&
+               isRefused([&](World&, Person& p) { p.obj[BodyEnd::HEAD].now.triangle.cell = static_cast<std::int32_t>(map.cells.size()); }),
+           "and so is one with a person whose skin, number, state, body or ground there isn't");
+}
+
 }  // namespace
 
 int main() {
@@ -230,6 +256,7 @@ int main() {
     testDamagedParts(madeUpContent(), madeUpMap(), LONG_TRACK);
     testPlansBackwards(madeUpContent(), madeUpMap(), LONG_TRACK);
     testAttachments(madeUpContent(), madeUpMap(), LONG_TRACK);
+    testPeople(madeUpContent(), madeUpMap(), LONG_TRACK);
     if (std::string(TEST_ROM).empty()) {
         std::puts("the rest skipped: no ROM");
         return finishTest("world_parts_test");

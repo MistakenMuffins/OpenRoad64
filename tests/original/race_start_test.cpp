@@ -3,6 +3,7 @@
 
 #include "calls.hpp"
 #include "game/core/float_mode.hpp"
+#include "game/people/spawn.hpp"
 #include "game/race/race.hpp"
 
 namespace {
@@ -22,7 +23,7 @@ bool mayDiffer(const Difference& difference) {
     return std::ranges::any_of(MAY_DIFFER, [&](const char* text) { return difference.member.find(text) != std::string::npos; });
 }
 
-int compareStart(const OriginalGame& game, const Start& start, int& riders) {
+int compareStart(const OriginalGame& game, const Start& start, int& riders, int& people) {
     constexpr std::size_t MOST_SHOWN = 12;
     OriginalRace race(game, start.setup);
     Cpu& cpu = race.console().cpu;
@@ -42,6 +43,8 @@ int compareStart(const OriginalGame& game, const Start& start, int& riders) {
         is_seed_known = true;
     });
     cpu.setProbe(memory.global("RR_racerInfoReset"), [&] { seed = is_seed_known ? seed : cpu.read32(memory.global("s_rand_seed")); });
+    std::optional<std::uint32_t> people_seed;
+    cpu.setProbe(memory.global("RR_propSpawn"), [&] { people_seed = people_seed.value_or(cpu.read32(memory.global("s_rand_seed"))); });
     std::vector<Difference> differences;
     bool was_compared = false;
     cpu.setProbe(memory.global("RR_raceTick"), [&] {
@@ -66,6 +69,8 @@ int compareStart(const OriginalGame& game, const Start& start, int& riders) {
         }
         world.race.pickups.clear();
         world.random.seed = seed;  // who is "it"
+        world.people.clear();
+        world.race.people_spawned = 0;
         for (auto [id, rider] : world.riders) {
             const bool is_cop = rider.info.is_cop;
             // A computer rider's comes from who it is.
@@ -82,6 +87,14 @@ int compareStart(const OriginalGame& game, const Start& start, int& riders) {
         std::vector<RideEvent> events;
         Ride ride(world, game.map, makeStepLength(1.0f / 30), events);
         RR_raceGridSetup(ride);
+        if (people_seed) {
+            // The bikes took other random numbers than in the original.
+            world.people.clear();
+            world.race.people_spawned = 0;
+            world.random.seed = *people_seed;
+            placeFirstPeople(ride);
+        }
+        people += static_cast<int>(world.people.size());
         world.race.clock = clock;  // since the console was switched on
         for (auto [id, rider] : world.riders) {
             if (rider.control == RiderControl::COMPUTER) {
@@ -123,16 +136,18 @@ int main() {
     starts.push_back({{.name = "chase", .track = 12, .level = RaceLevel::LEVEL_2, .mode = GameMode::COP, .bike = 2}});
     starts.push_back({{.name = "alone", .track = 13, .bike = 2, .riders = 1, .police = 0}});
     starts.push_back({{.name = "three players", .track = 14, .level = RaceLevel::LEVEL_3, .bike = 12}, 3});
+    starts.push_back({{.name = "ped hunt", .track = 9, .mode = GameMode::PED_HUNT, .bike = 6, .police = 0, .people_per_km = 6, .multi_players = 2}, 2});
     int differences = 0;
     int riders = 0;
+    int people = 0;
     for (const Start& start : starts) {
         try {
-            differences += compareStart(*game, start, riders);
+            differences += compareStart(*game, start, riders, people);
         } catch (const std::exception& stopped) {
             std::printf("%s stopped: %s\n", start.setup.name.c_str(), stopped.what());
             differences++;
         }
     }
-    std::printf("%zu starts with %d riders: %d differences\nrace_start_test %s\n", starts.size(), riders, differences, differences == 0 ? "passed" : "FAILED");
-    return differences == 0 ? 0 : 1;
+    std::printf("%zu starts with %d riders and %d people: %d differences\nrace_start_test %s\n", starts.size(), riders, people, differences, differences == 0 && people == 4 ? "passed" : "FAILED");
+    return differences == 0 && people == 4 ? 0 : 1;
 }

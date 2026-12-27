@@ -36,11 +36,13 @@ public:
     RiderBody& rider(int argument);
     VehicleId vehicleId(int argument);  // for Traffic*
     Vehicle& vehicle(int argument) { return *m_world.vehicles.find(vehicleId(argument)); }
+    PersonId personId(int argument);  // for Prop*
+    Person& person(int argument) { return *m_world.people.find(personId(argument)); }
     // The kind of a bike in the race.
     const BikeKind& kind(const Bike& bike);
     ::Rider& owner(const Bike& bike);
 
-    Body& body(int argument);  // anybody's, also of a vehicle or a weapon
+    Body& body(int argument);  // anybody's, also of a vehicle, a person or a weapon
     BikeWheel& wheel(int argument);
     GroundPoint& point(int argument);
     Vec3f& vec3(int argument) { return vec3At(raw(argument), argument); }

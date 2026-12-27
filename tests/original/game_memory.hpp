@@ -84,7 +84,10 @@ public:
     // left the race.
     VehicleId vehicleAt(const World& world, u32 traffic_address) const;
     u32 vehicleAddress(const World& world, VehicleId id) const;  // 0 if the original has none like that
-    std::vector<u32> vehicleAddresses() const;                   // all in the race, the oldest first
+    std::vector<u32> vehicleAddresses() const { return ownersOf(m_traffic.insts); }  // all in the race, the oldest first
+    PersonId personAt(const World& world, u32 prop_address) const;  // the same for people
+    u32 personAddress(const World& world, PersonId id) const;
+    std::vector<u32> personAddresses() const { return ownersOf(m_people.insts); }
     u32 racerAddress(int racer) const { return m_racers + static_cast<u32>(racer) * at::Racer::SIZE; }
     bool isRacing(int racer);
     // The member of a rider in the race that is at that address in the original, or null.
@@ -124,6 +127,8 @@ private:
     void exchangeRace(Exchange& exchange, RaceCopy& copy);
     void exchangePickups(Exchange& exchange, RaceState& race);
     void exchangePlans(Exchange& exchange, World& world);
+    std::vector<u32> ownersOf(u32 insts) const;
+    void exchangePeople(Exchange& exchange, World& world);
     void exchangeTraffic(Exchange& exchange, World& world);
     void exchangeStanding(Exchange& exchange, RaceCopy& copy);
     void exchangeCharacter(Exchange& exchange, World& world, ::Rider& rider, u32 racer);
@@ -156,5 +161,8 @@ private:
         u32 insts, order, count, spawned, police_share, race_setup;
         u32 pickup_plan, police_plan, people_plan, vehicle_plan;
     } m_traffic;
+    struct PeopleAddresses {
+        u32 insts, spawned, finish_events;
+    } m_people;
     std::vector<u32> m_obstacles;  // the address of each of TrackPath::obstacles
 };

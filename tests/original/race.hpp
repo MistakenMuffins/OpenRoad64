@@ -34,6 +34,8 @@ struct RaceSetup {
     u32 seed = 1;
     float seconds = 40;                         // of the race; 3 more go by before the start
     int frames_per_second = 30;                 // the original gets 20 to 30
+    // 0, or how many players: then the original's setup for several does it. They all hold the same controller.
+    int multi_players = 0;
     std::vector<std::string> left_out = {};     // functions of the original that do nothing in this race
 };
 

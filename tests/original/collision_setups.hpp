@@ -15,6 +15,3 @@ void varyRider(Call& call, Random& random, Rider& rider);
 
 // A place next to a wall, a sign or something else that the original has loaded now.
 Vec3f placeAtSomething(Call& call, Random& random);
-
-// Skips the call if a person takes part: those come later.
-void skipLaterThings(Call& call);
