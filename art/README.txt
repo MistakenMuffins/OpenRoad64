@@ -16,3 +16,11 @@ the road, the horizon or a picture's size changes, change the numbers there too.
 
 Without launcher_background.png the launcher draws its own road.
 Words are never part of a picture, so they can be translated.
+
+Menu/   The pictures of the main game's menus, for "Graphics: new". Made by MistakenMuffins in the style of the
+        original's, not taken from the game. Which picture stands for which of the original's is in new_graphics.json.
+
+fonts/  The letters of the main game's menus, unchanged, both under the SIL Open Font License 1.1, which allows
+        shipping them. Each one's copyright and licence are in the folder with its name: keep them beside it.
+          OSP-DIN.ttf                    Copyright (C) 2011 OSP, http://ospublish.constantvzw.org
+          DINishCondensed-SemiBold.ttf   Copyright 2021 The DINish Project Authors, https://github.com/playbeing/dinish
