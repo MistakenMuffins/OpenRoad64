@@ -1,0 +1,20 @@
+# What can be heard: the mixer, the music and which sound goes with what. It knows no device, so the tests need none.
+add_library(audio STATIC mixer.cpp music.cpp sound_lists.cpp speakers.cpp)
+target_include_directories(audio PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
+target_link_libraries(audio PUBLIC assets core debug_tools game)
+if(MSVC)
+    target_compile_options(audio PRIVATE /W4 /utf-8)
+endif()
+
+# The device, with SDL.
+if(NOT TARGET SDL3::SDL3)
+    find_package(SDL3 CONFIG QUIET)
+endif()
+if(NOT TARGET SDL3::SDL3)
+    return()
+endif()
+add_library(sound_output STATIC sound_output.cpp)
+target_link_libraries(sound_output PUBLIC audio SDL3::SDL3)
+if(MSVC)
+    target_compile_options(sound_output PRIVATE /W4 /utf-8)
+endif()
