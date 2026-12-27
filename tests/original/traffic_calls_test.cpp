@@ -116,8 +116,13 @@ void ontoVehicle(Call& call, Random& random) {
 void varyAvoiding(Call& call, Random& random) {
     ::Rider& rider = call.racer(0);
     const float dist = RR_racerInfoDist(call.ride(), rider);
+    const bool is_side_by_side = chance(random, 25);  // so that now and then the whole road is blocked
     for (auto [id, car] : call.world().vehicles) {
-        if (chance(random, 60)) {
+        if (is_side_by_side) {
+            car.dist = dist + 10 + RR_randF(random, 20);
+            car.offset = static_cast<float>(car.number % 4) * 6.0f - 12.0f + RR_randF(random, 6);
+            car.body.speed = RR_randF(random, 10);
+        } else if (chance(random, 60)) {
             car.dist = dist + RR_randF(random, 120) - 20;
             car.offset = RR_randF(random, 10) - 5;
             car.body.speed = RR_randF(random, 40);
@@ -176,7 +181,8 @@ int main() {
     result |= runCallTest("traffic_calls_test: without the original's bugs", {
         without(OriginalBug::FRONT_END_SINKS_IN_VEHICLES,
                 {.function = "RR_bikeGroundContacts", .ours = [](Call& call) { RR_bikeGroundContacts(call.ride(), call.bike(0)); }, .variations = 6, .vary = ontoVehicle, .only_every = 7},
-                {" bike ", "the random seed"}),
+                // It can make the bike crash: then the rider comes off, and somebody is to blame for it.
+                {" bike ", " rider launch_me", " rider blame.racer", "the random seed"}),
     }, races);
     return result;
 }

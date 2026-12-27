@@ -86,8 +86,8 @@ ridden like that, from any step on: `takeOver` and `giveBack` do what the origin
   signs of the race, and only in the first round of a circuit. There is room for 191, and on the five tracks with more some
   are forgotten at random in each race (`chooseObstacles`). So riders now and then run into things. That is as in the
   original and has no switch.
-- Where something blocks the whole road, the original takes a gap from before its list, which is whatever lies in the
-  memory. Ours stays where they wanted to ride.
+- Where the whole road is blocked, the original takes a gap from before its list. What lies there in its memory is always the
+  strip that the last thing in the way takes up, so they ride right at that. Ours do the same.
 
 Riders may be added to `World::riders` or removed between any two steps: `beginRaceStep` puts the new ones
 on the grid, or beside the last one if the race is on. Nobody has to be told.

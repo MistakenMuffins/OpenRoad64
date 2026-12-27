@@ -428,6 +428,7 @@ private:
         constexpr u32 ROOM = 11;
         const ConsoleFloats float_mode;
         GapList lists[2];
+        Vec2f last_strip;
         for (GapList& list : lists) {
             list.add({-between(m_random, 6, 16), between(m_random, 6, 16)});
         }
@@ -442,7 +443,8 @@ private:
             const float middle = between(m_random, -16, 16);
             float half = RR_randF(m_random, chance(m_random, 15) ? 16.0f : 1.5f);
             for (const u32 which : {0u, 1u}) {
-                RR_gapListCut(lists[which], {middle - half, middle + half});
+                last_strip = {middle - half, middle + half};
+                RR_gapListCut(lists[which], last_strip);
                 m_cpu.writeFloat(STRIP, middle - half);
                 m_cpu.writeFloat(STRIP + 4, middle + half);
                 m_cpu.write32(COUNT, counts[which]);
@@ -466,11 +468,10 @@ private:
                 is_same = m_cpu.readFloat(address) == lists[which].gaps[i].x && m_cpu.readFloat(address + 4) == lists[which].gaps[i].y;
             }
         }
-        if (is_same && counts[0] + counts[1] == 0) {
-            m_blocked++;
-            return;
-        }
-        // Without a clear gap the original may look before the list; then ours keeps to what they want.
+        m_blocked += counts[0] + counts[1] == 0 ? 1 : 0;
+        // Without any gap the original looks before the list, where RR_cpuAvoidTraffic has the last strip.
+        m_cpu.writeFloat(SECOND_LIST - 8, last_strip.x);
+        m_cpu.writeFloat(SECOND_LIST - 4, last_strip.y);
         const float offset = between(m_random, -14, 14);
         const float wanted = between(m_random, -14, 14);
         GameMemory& memory = m_race.memory();
@@ -480,7 +481,7 @@ private:
         std::vector<RideEvent> events;
         Ride ride(world, memory.map(), memory.stepLength(), events);
         CpuRider self(ride, *world.riders.find({1u + static_cast<u32>(RR_randI(m_random, 10)), 1}));
-        const float ours = RR_cpuPickGap(self, offset, wanted, lists[0], lists[1]);
+        const float ours = RR_cpuPickGap(self, offset, wanted, lists[0], lists[1], last_strip);
         const float original = m_race.console().callFloat("RR_cpuPickGap", memory.racerAddress(static_cast<int>(self.rider.machine.racer.index)), offset, wanted,
                                                           static_cast<f32>(counts[0]), FIRST_LIST, static_cast<f32>(counts[1]), SECOND_LIST);
         is_same = is_same && ours == original && memory.compare(m_copy).empty();

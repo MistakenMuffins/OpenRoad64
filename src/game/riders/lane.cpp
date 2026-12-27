@@ -188,7 +188,7 @@ NearestGap nearestGap(const GapList& list, float offset, bool is_right) {
 
 }  // namespace
 
-float RR_cpuPickGap(CpuRider& self, float offset, float wanted, const GapList& gaps, const GapList& clear_gaps) {
+float RR_cpuPickGap(CpuRider& self, float offset, float wanted, const GapList& gaps, const GapList& clear_gaps, const Vec2f& last_strip) {
     CpuState& cpu = self.cpu;
     const DriveStyle& drive = self.drive;
     const auto gap_at = [](const GapList& list, const NearestGap& nearest) { return list.gaps[static_cast<std::size_t>(nearest.number)]; };
@@ -212,8 +212,9 @@ float RR_cpuPickGap(CpuRider& self, float offset, float wanted, const GapList& g
         return RR_clampF(RR_clampF(wanted, gap.x, gap.y), gap.x + GAP_MARGIN, gap.y - GAP_MARGIN);
     }
     if (clear.number < 0) {
-        // The whole road is blocked. The original reads whatever lies before its list then, and rides there.
-        return wanted;
+        // ORIGINAL BUG: the whole road is blocked, and it reads the gap before the first one in its list. There lies the
+        // strip that it cut out last, so they ride right at that thing. Without a switch, as there is no way through anyway.
+        return RR_clampF(wanted, last_strip.x, last_strip.y);
     }
     const Vec2f gap = gap_at(clear_gaps, clear);
     return RR_clampF(wanted, gap.x, gap.y);
@@ -316,6 +317,7 @@ public:
             const float room = width_scale * (vehicle.width + BIKE_ROOM);
             const Vec2f strip = {middle - room, middle + room};
             if (isIgnored(vehicle)) {
+                m_last_strip = strip;
                 if (time < SHOWS_OFF && strip.x <= offset && offset <= strip.y) {
                     m_self.cpu.flip_buttons.set(RideButton::WHEELIE, true);
                 }
@@ -377,7 +379,7 @@ public:
             m_self.cpu.steer_stiffness = m_self.drive.steer_stiffness;
             return RR_clampF(wanted, m_left + m_self.drive.edge_margin, m_right - m_self.drive.edge_margin);
         }
-        return RR_cpuPickGap(m_self, offset, wanted, m_gaps, m_clear_gaps);
+        return RR_cpuPickGap(m_self, offset, wanted, m_gaps, m_clear_gaps, m_last_strip);
     }
 
 private:
@@ -395,12 +397,14 @@ private:
         strip.x -= more_left;
         strip.y += more_right;
         RR_gapListCut(m_clear_gaps, strip);
+        m_last_strip = strip;
     }
 
     CpuRider& m_self;
     const TrackPath& m_path;
     GapList m_gaps;
     GapList m_clear_gaps;
+    Vec2f m_last_strip;
     float m_left = 0;  // the road's edges
     float m_right = 0;
     int m_in_way = 0;

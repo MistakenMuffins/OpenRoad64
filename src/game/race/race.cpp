@@ -346,7 +346,11 @@ public:
         if (!m_race.order.empty()) {
             const float leader_dist = m_race.order[static_cast<std::size_t>(m_race.leader)].dist;
             spawnPickups(m_ride, leader_dist);
+            // There are no people and no police yet, so nobody comes. But what is planned passes by as in the original.
+            const auto nobody = [] {};
+            RR_eventRepeat(m_race.people_plan, leader_dist, nobody);
             spawnTraffic(m_ride, leader_dist);
+            RR_eventRepeat(m_race.police_plan, leader_dist, nobody);
         }
         updateArrows();
         updatePlaces();

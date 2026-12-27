@@ -2,12 +2,14 @@
 
 #include <atomic>
 #include <bit>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <format>
 #include <map>
 #include <mutex>
+#include <set>
 #include <thread>
 
 #include "game/core/float_mode.hpp"
@@ -131,6 +133,11 @@ GroundPoint& Call::point(int argument) {
     for (u32 i = 0; i < RIDER_END_COUNT; i++) {
         if (const RiderId id = m_memory.riderOfBody(address - at::Rider::obj.offset - i * at::Obj::SIZE)) {
             return riderOf(id).body.obj.values[i];
+        }
+    }
+    for (u32 i = 0; i < std::tuple_size_v<decltype(Vehicle::obj)>; i++) {
+        if (Vehicle* const car = m_world.vehicles.find(m_memory.vehicleAt(m_world, address - at::Traffic::obj.offset - i * at::Obj::SIZE))) {
+            return car->obj[i];
         }
     }
     return looseAt(m_points, address, argument, [&](GroundPoint& point) { m_memory.readPoint(address, point); });
@@ -272,8 +279,22 @@ struct Tally {
     long long switched = 0;    // differ as they should without the bug
     long long impossible = 0;  // variations that would have stopped the console
     std::map<std::string, long long> skipped;
+    std::map<std::string, long long> members;  // that differ, in how many calls: so that those shown can't hide others
     std::vector<std::string> shown;
 };
+
+// "racer 3 bike wheel[1].omega" and the same of all others are one kind.
+std::string kindOf(const std::string& member) {
+    std::string kind;
+    for (const char c : member) {
+        if (std::isdigit(static_cast<unsigned char>(c)) == 0) {
+            kind += c;
+        } else if (!kind.ends_with('#')) {
+            kind += '#';
+        }
+    }
+    return kind;
+}
 
 }  // namespace
 
@@ -372,6 +393,13 @@ private:
         tally.switched += expected > 0 ? 1 : 0;
         if (!differences.empty()) {
             tally.different++;
+            std::set<std::string> kinds;
+            for (const Difference& difference : differences) {
+                kinds.insert(kindOf(difference.member));
+            }
+            for (const std::string& kind : kinds) {
+                tally.members[kind]++;
+            }
             if (static_cast<int>(tally.shown.size()) < MOST_SHOWN) {
                 tally.shown.push_back(describe(differences, tally, bad_conversions != nullptr));
             }
@@ -471,6 +499,9 @@ int runCallTest(const char* name, const std::vector<CallCheck>& checks, std::spa
                     for (const auto& [why, count] : tally.skipped) {
                         total[j].skipped[why] += count;
                     }
+                    for (const auto& [member, count] : tally.members) {
+                        total[j].members[member] += count;
+                    }
                     total[j].shown.insert(total[j].shown.end(), tally.shown.begin(), tally.shown.end());
                 }
             }
@@ -506,6 +537,10 @@ int runCallTest(const char* name, const std::vector<CallCheck>& checks, std::spa
         }
         if (tally.different > 0) {
             has_failed = true;
+            std::printf("    all members that differ, and in how many calls:\n");
+            for (const auto& [member, count] : tally.members) {
+                std::printf("      %8lld %s\n", count, member.c_str());
+            }
         }
         if (tally.calls < checks[i].least_calls) {
             std::printf("    called too seldom to say anything\n");
