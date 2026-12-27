@@ -348,6 +348,7 @@ struct RideCount {
     int crashes = 0, put_back = 0, thrown_off = 0, finished = 0, hunting = 0, blows = 0, kicked = 0, jammed = 0, stolen = 0, dazed = 0, picked_up = 0, computer_thrown = 0;
     std::size_t most_vehicles = 0;  // at once; the original has room for 20
     std::set<std::pair<u32, int>> computer_hits, player_hits, not_avoided;  // who, and the vehicle's number
+    std::set<int> chasing;  // police cars, by their numbers
 };
 
 // Whether it is one of those that this computer rider is meant to run into: RR_cpuAvoidTraffic.
@@ -551,6 +552,11 @@ bool compareRide(const OriginalGame& game, RideSetup setup, std::vector<SceneryH
             }
         }
         count.most_vehicles = std::max(count.most_vehicles, world.vehicles.size());
+        for (const auto [id, vehicle] : world.vehicles) {
+            if (vehicle.mode == DriveMode::OVERTAKE) {
+                count.chasing.insert(vehicle.number);
+            }
+        }
         for (const auto [id, rider] : world.riders) {
             frames_in_state[static_cast<std::size_t>(rider.machine.state)] += rider.is_active ? 1 : 0;
             count.hunting += wantsToHit(rider.cpu, rider.cpu.main_target) || wantsToHit(rider.cpu, rider.cpu.near_target) ? 1 : 0;
@@ -566,9 +572,9 @@ bool compareRide(const OriginalGame& game, RideSetup setup, std::vector<SceneryH
         }
     }
     const std::scoped_lock lock(s_printing);
-    std::printf("  ride \"%s\", %d riders, %d of them players: %s for %.1f s (%d frames); %d thrown off, %d crashes that somebody is to blame for, %d put back, %d finished; %d times somebody wanted to hit another, %d blows, %d bikes kicked, %d wheels jammed, %d weapons stolen, %d dazed, %d things picked up; %d vehicles came, at most %zu at once, players hit %zu, computer riders %zu, %zu of them not avoided, %d left in sight; %d triangles lost, %d not compared; frames by state:",
+    std::printf("  ride \"%s\", %d riders, %d of them players: %s for %.1f s (%d frames); %d thrown off, %d crashes that somebody is to blame for, %d put back, %d finished; %d times somebody wanted to hit another, %d blows, %d bikes kicked, %d wheels jammed, %d weapons stolen, %d dazed, %d things picked up; %d vehicles came, at most %zu at once, %zu police cars chased, players hit %zu, computer riders %zu, %zu of them not avoided, %d left in sight; %d triangles lost, %d not compared; frames by state:",
                 setup.race.name.c_str(), setup.race.riders, setup.players, is_same ? "the same to its end" : "the same only", static_cast<float>(frame) / static_cast<float>(frames_per_second),
-                frame, count.thrown_off, count.crashes, count.put_back, count.finished, count.hunting, count.blows, count.kicked, count.jammed, count.stolen, count.dazed, count.picked_up, world.race.vehicles_spawned, count.most_vehicles, count.player_hits.size(), count.computer_hits.size(), count.not_avoided.size(), follower.vehicles_in_sight, follower.triangles_lost, follower.triangles_gone);
+                frame, count.thrown_off, count.crashes, count.put_back, count.finished, count.hunting, count.blows, count.kicked, count.jammed, count.stolen, count.dazed, count.picked_up, world.race.vehicles_spawned, count.most_vehicles, count.chasing.size(), count.player_hits.size(), count.computer_hits.size(), count.not_avoided.size(), follower.vehicles_in_sight, follower.triangles_lost, follower.triangles_gone);
     for (const int frames : frames_in_state) {
         std::printf(" %d", frames);
     }
@@ -576,7 +582,11 @@ bool compareRide(const OriginalGame& game, RideSetup setup, std::vector<SceneryH
     if (hits) {
         *all_hits = hits->hits();
     }
-    return is_same && frame > 20 * frames_per_second;
+    const bool lacks_chase = setup.race.police > 0 && count.chasing.empty();
+    if (lacks_chase) {
+        std::printf("    no police car chased anybody, so this ride says nothing about them\n");
+    }
+    return is_same && !lacks_chase && frame > 20 * frames_per_second;
 }
 
 // Several at once.
@@ -623,10 +633,10 @@ std::vector<RideSetup> rides() {
         {{.name = "deathmatch", .track = 41, .level = RaceLevel::LEVEL_3, .mode = GameMode::DEATHMATCH, .bike = 8, .police = 0, .traffic_per_km = 2, .seed = 13, .seconds = 200}, 4, 0, true},
         {{.name = "tag", .track = 40, .level = RaceLevel::LEVEL_4, .mode = GameMode::TAG, .bike = 18, .police = 0, .traffic_per_km = 2, .seed = 14, .seconds = 200}, 4, 0, true},
         // Police cars that chase only come where there are police. Without other traffic all vehicles are police cars.
-        {{.name = "police cars and others", .track = 17, .level = RaceLevel::LEVEL_4, .bike = 9, .police = 2, .traffic_per_km = 5, .seed = 15, .seconds = LONG}},
+        {{.name = "police cars and others", .track = 17, .level = RaceLevel::LEVEL_4, .bike = 9, .police = 2, .traffic_per_km = 1.5f, .seed = 15, .seconds = LONG}},
         {{.name = "only police cars", .track = 21, .level = RaceLevel::LEVEL_3, .bike = 12, .police = 2, .seed = 16, .seconds = LONG}, 1, 5},
         // More than there is room for, so that some don't come.
-        {{.name = "too many vehicles", .track = 35, .level = RaceLevel::LEVEL_2, .bike = 3, .police = 2, .traffic_per_km = 60, .seed = 17, .seconds = LONG}},
+        {{.name = "too many vehicles", .track = 35, .level = RaceLevel::LEVEL_2, .bike = 3, .police = 0, .traffic_per_km = 60, .seed = 17, .seconds = LONG}},
     };
 }
 

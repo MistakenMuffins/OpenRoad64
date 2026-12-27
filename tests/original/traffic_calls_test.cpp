@@ -114,14 +114,22 @@ void ontoVehicle(Call& call, Random& random) {
 
 // Vehicles in the way of a computer rider.
 void varyAvoiding(Call& call, Random& random) {
+    constexpr int MOST_BESIDE = 3;  // they only avoid four, and the ignored one is to be looked at too
     ::Rider& rider = call.racer(0);
     const float dist = RR_racerInfoDist(call.ride(), rider);
-    const bool is_side_by_side = chance(random, 25);  // so that now and then the whole road is blocked
+    const bool is_side_by_side = chance(random, 25);  // and wider, so that the whole road is often blocked
+    const DriveStyle* const drive = call.world().content.riders.drive_styles.find(rider.character.drive);
+    int beside = 0;
     for (auto [id, car] : call.world().vehicles) {
         if (is_side_by_side) {
-            car.dist = dist + 10 + RR_randF(random, 20);
-            car.offset = static_cast<float>(car.number % 4) * 6.0f - 12.0f + RR_randF(random, 6);
+            // The one that he doesn't avoid comes last: on a blocked road he rides at that one then.
+            const bool is_ignored = drive != nullptr && car.number % drive->ignored_traffic == static_cast<int>(rider.machine.racer.index) + 8;
+            const bool is_beside = !is_ignored && beside < MOST_BESIDE;
+            car.dist = dist + (is_beside ? 10.0f : is_ignored ? 30.0f : 500.0f) + RR_randF(random, 20);
+            car.offset = static_cast<float>(beside % 3) * 8.0f - 12.0f + RR_randF(random, 8);
             car.body.speed = RR_randF(random, 10);
+            car.width += RR_randF(random, 6);
+            beside += is_beside ? 1 : 0;
         } else if (chance(random, 60)) {
             car.dist = dist + RR_randF(random, 120) - 20;
             car.offset = RR_randF(random, 10) - 5;
@@ -154,16 +162,18 @@ int main() {
         race.traffic_per_km = 9;
         race.left_out = {"RR_copSpawn", "RR_propSpawn"};
     }
+    const CallCheck pick_offset = {
+        .function = "RR_cpuPickOffset",
+        .ours = [](Call& call) {
+            CpuRider self = computerRider(call);
+            RR_cpuPickOffset(self);
+        },
+        .variations = 20, .vary = varyAvoiding, .only_every = 31};
     int result = runCallTest("traffic_calls_test", {
         {.function = "RR_trafficUpdate", .ours = [](Call& call) { RR_trafficUpdate(call.ride(), call.vehicle(0)); }, .variations = 6, .vary = varyDriving, .only_every = 3},
         {.function = "RR_trafficSort", .ours = [](Call& call) { RR_trafficSort(call.world()); }, .only_every = 7},
         {.function = "RR_bikeGroundContacts", .ours = [](Call& call) { RR_bikeGroundContacts(call.ride(), call.bike(0)); }, .variations = 6, .vary = ontoVehicle, .only_every = 7},
-        {.function = "RR_cpuPickOffset",
-         .ours = [](Call& call) {
-             CpuRider self = computerRider(call);
-             RR_cpuPickOffset(self);
-         },
-         .variations = 20, .vary = varyAvoiding, .only_every = 31},
+        pick_offset,
     }, races);
     result |= runCallTest("traffic_calls_test: hits", {
         {.function = "RR_bikeHitVehicle", .ours = [](Call& call) { call.result(RR_bikeHitVehicle(call.ride(), call.bike(0), call.vehicleId(1)).impulse); }, .variations = 40, .vary = bikeToVehicle},
@@ -184,5 +194,10 @@ int main() {
                 // It can make the bike crash: then the rider comes off, and somebody is to blame for it.
                 {" bike ", " rider launch_me", " rider blame.racer", "the random seed"}),
     }, races);
+    // Only with lots of vehicles do their numbers get to those that somebody doesn't avoid.
+    for (RaceSetup& race : races) {
+        race.traffic_per_km = 60;
+    }
+    result |= runCallTest("traffic_calls_test: lots of vehicles", {pick_offset}, races);
     return result;
 }

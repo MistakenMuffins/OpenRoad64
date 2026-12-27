@@ -762,6 +762,12 @@ bool isWhole(const World& world, const WorldMap& map) {
             return false;
         }
     }
+    // Going backwards, a plan would never be done (RR_eventRepeat).
+    for (const SpawnPlan& plan : {race.pickup_plan, race.people_plan, race.vehicle_plan, race.police_plan}) {
+        if (!(plan.step >= 0)) {
+            return false;
+        }
+    }
     // A rider may be gone from the World before he is out of the order, or be there before he is in it: the next step sees
     // to that.
     return isTrafficWhole(world, *track->path, map) && isWithin(race.front, 0, last) && isWithin(race.leader, 0, last) &&
