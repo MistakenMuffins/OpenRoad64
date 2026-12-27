@@ -25,6 +25,7 @@
 #include "assets/assets.hpp"
 #include "game/core/random.hpp"
 #include "particles.hpp"
+#include "free_look.hpp"
 #include "race_camera.hpp"
 #include "render/asset_upload.hpp"
 #include "render/scene.hpp"
@@ -63,6 +64,9 @@ public:
     // Instead of the last step(), after RaceShow::redo. `part_of_step`: of the last picture.
     void redo(const RaceShow& show, float race_seconds, const Ground& ground, const OriginalBugs& bugs, float step_seconds, float part_of_step);
 
+    // Before each RaceShow::draw, with the same `part_of_step`, for a player who can look round with a stick.
+    void lookAround(const StickPush& push, const Ground& ground, float seconds, float part_of_step);
+
     // For the renderer, after RaceShow::draw. The scene is the world that stands around the race. Both have to
     // stay where they are until the picture is drawn.
     View toView(const Scene& world) const;
@@ -73,7 +77,7 @@ public:
     bool is_race_over = false;
     RaceCamera camera;  // for the player's buttons
 
-    // Where the camera is, `part_of_step` of the way from the last step to this one.
+    // Where the camera is, `part_of_step` of the way from the last step to this one. Without looking round.
     CameraPlace place(float part_of_step) const;
 
 private:
@@ -98,6 +102,8 @@ private:
     CameraPlace m_gap;
     bool m_has_cut = false;  // in this step: nothing between the two
     CameraPlace m_shown;
+    FreeLook m_free_look;
+    bool m_is_riding = false;
     SkyPart m_sky;
     Scene m_scene;
 };

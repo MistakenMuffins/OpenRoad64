@@ -7,6 +7,7 @@
 #include <cstdio>
 
 #include "../check_test.hpp"
+#include "../game/made_up_world.hpp"
 #include "assets/asset_names.hpp"
 #include "game/core/angles.hpp"
 
@@ -127,6 +128,274 @@ void testButtons() {
     bugs.set(OriginalBug::CAMERA_RESET_KEEPS_TILT, false);
     RR_cameraResetZoom(without, bugs);
     expect(with.pitch_change > 0.3f && without.pitch_change == 0 && with.zoom == 1, "a reset leaves it tilted, or not without the bug");
+}
+
+// --- Looking round ---
+
+// Flat land with a wall of rock to the left of the road's middle, and a roof over the road.
+constexpr float EVERYWHERE = -1e6f;
+struct Rock {
+    float height = 20;
+    float distance = 3;
+    float from_y = EVERYWHERE;  // where it begins, at the border of a cell
+};
+WorldMap makeGorge(bool has_wall, bool has_roof, const Rock& rock = {}) {
+    WorldMap map = made_up::makeMap();
+    for (WorldCell& cell : map.cells) {
+        if (!cell.exists) {
+            continue;
+        }
+        if (has_wall) {
+            cell.ground_corners.clear();
+            cell.ground_triangles.clear();
+            cell.ground_groups.clear();
+        }
+        const auto first = static_cast<std::uint32_t>(cell.ground_triangles.size());
+        const auto add_slab = [&](std::int16_t left, std::int16_t right, float z) {
+            const auto corner = static_cast<std::uint32_t>(cell.ground_corners.size());
+            const auto height = static_cast<std::int16_t>(z * 8);
+            for (const auto& [x, y] : {std::pair<std::int16_t, std::int16_t>{left, -256}, {left, 256}, {right, 256}, {right, -256}}) {
+                cell.ground_corners.push_back({x, y, height, {128, 128, 128}});
+            }
+            cell.ground_triangles.push_back({corner, corner + 1, corner + 2});
+            cell.ground_triangles.push_back({corner, corner + 2, corner + 3});
+        };
+        if (has_wall) {
+            const auto edge = static_cast<std::int16_t>(-rock.distance * GROUND_UNITS_PER_METRE);
+            add_slab(-256, edge, cell.middle.y > rock.from_y ? rock.height : 0);
+            add_slab(edge, 256, 0);
+        }
+        if (has_roof) {
+            add_slab(-256, 256, 4);
+        }
+        const auto count = static_cast<std::uint32_t>(cell.ground_triangles.size()) - first;
+        if (count > 0) {
+            cell.ground_groups.push_back({Surface::GRASS, first, count});
+        }
+        for (CellSquare& square : cell.squares) {
+            square.ground.count = static_cast<std::uint32_t>(cell.ground_groups.size());
+        }
+    }
+    return map;
+}
+
+// Behind a bike that rides to the north, on the flat.
+constexpr float LOOK_Y = 500;
+const CameraPlace USUAL = {{made_up::ROAD_X, LOOK_Y - 6, 2.4f}, {made_up::ROAD_X, LOOK_Y + 5.8f, 0.6f}, {0, 0, 1}, {made_up::ROAD_X, LOOK_Y, 0.6f}};
+
+struct Looking {
+    WorldMap map;
+    SurfaceTunings surfaces{};
+    FreeLook look{};
+
+    CameraPlace push(const StickPush& stick, float seconds, bool is_riding = true, float picture = 1.0f / 60) {
+        for (float time = 0; time < seconds - picture / 2; time += picture) {
+            look.turn(stick, usual, {map, surfaces}, picture, is_riding);
+        }
+        return look.placeFor(usual);
+    }
+    void move(const Vec3f& by) {
+        for (Vec3f* const place : {&usual.eye, &usual.target, &usual.middle}) {
+            *place = RR_vec3Add(*place, by);
+        }
+    }
+    CameraPlace usual = USUAL;
+};
+bool isSamePlace(const CameraPlace& a, const CameraPlace& b, float most = 0) {
+    return RR_vec3Distance(a.eye, b.eye) <= most && RR_vec3Distance(a.target, b.target) <= most && RR_vec3Distance(a.up, b.up) <= most;
+}
+
+void testLookRound() {
+    constexpr StickPush NOTHING = {.is_on = true}, RIGHT = {.is_on = true, .turn = 1}, UP = {.is_on = true, .raise = 1}, DOWN = {.is_on = true, .raise = -1};
+    constexpr float QUARTER = PI / 2 / 3.2f;  // seconds
+    const WorldMap flat = makeGorge(false, false);
+    {
+        Looking still{flat};
+        expect(isSamePlace(still.push(NOTHING, 5), USUAL) && isSamePlace(still.push({.turn = 1, .raise = 1}, 1), USUAL), "without the stick, or with the setting off, the camera is the usual one in every bit");
+    }
+    {
+        Looking right{flat};
+        const CameraPlace place = right.push(RIGHT, QUARTER);
+        const Vec3f sight = RR_vec3Sub(place.target, place.eye);
+        std::printf("      a quarter to the right: eye %.1f %.1f %.1f, looks along %.1f %.1f\n", place.eye.x - USUAL.middle.x, place.eye.y - LOOK_Y, place.eye.z, sight.x, sight.y);
+        expect(sight.x > 5 && std::fabs(sight.y) < 1.5f && place.eye.x < USUAL.middle.x - 5, "to the right it looks to the right, from the bike's left side");
+        expect(isNear(RR_vec3Distance(place.eye, USUAL.middle), RR_vec3Distance(USUAL.eye, USUAL.middle), 0.02f), "as far away as before");
+        bool is_there_all_round = true;
+        for (int i = 0; i < 16; i++) {
+            const CameraPlace next = right.push(RIGHT, QUARTER / 2);
+            is_there_all_round = is_there_all_round && isNear(RR_vec3Distance(next.eye, USUAL.middle), RR_vec3Distance(USUAL.eye, USUAL.middle), 0.3f);
+        }
+        expect(is_there_all_round, "it can go round and round");
+    }
+    {
+        Looking up{flat};
+        const CameraPlace high = up.push(UP, 3);
+        const float angle = std::atan2(high.eye.z - USUAL.middle.z, RR_vec2Distance(RR_vec3ToVec2(high.eye), RR_vec3ToVec2(USUAL.middle)));
+        const CameraPlace low = up.push(DOWN, 3);
+        std::printf("      up: %.2f radians, eye %.1f m high; down: eye %.2f m high\n", angle, high.eye.z, low.eye.z);
+        expect(isNear(angle, 1.35f, 0.02f), "up it stops before it is right above the bike");
+        expect(low.eye.z >= 0.39f && low.eye.z < 1, "down it stays above the ground");
+    }
+    {
+        Looking back{flat};
+        const CameraPlace turned = back.push(RIGHT, 0.5f);
+        expect(isSamePlace(back.push(NOTHING, 1.4f), turned, 0.001f), "let go it stays for a while");
+        const CameraPlace later = back.push(NOTHING, 0.4f);
+        expect(!isSamePlace(later, turned, 1) && !isSamePlace(later, USUAL, 1), "then it goes back slowly");
+        expect(isSamePlace(back.push(NOTHING, 4), USUAL), "to the usual place, in every bit");
+        const CameraPlace standing = back.push(RIGHT, 0.5f);
+        expect(isSamePlace(back.push(NOTHING, 20, false), standing, 0.001f), "but it stays while the bike stands");
+        expect(isSamePlace(back.push({.is_on = true, .goes_back = true}, 0.7f, false), USUAL), "the press brings it back at once");
+        back.push(RIGHT, 0.5f);
+        back.push({.is_on = true, .goes_back = true}, 1.0f / 60, false);
+        expect(isSamePlace(back.push(NOTHING, 0.7f, false), USUAL), "also a short one, of a single picture");
+        back.push(RIGHT, 0.5f);
+        back.push({.is_on = true, .goes_back = true}, 1.0f / 60, false);
+        const CameraPlace again = back.push(RIGHT, 0.5f);
+        expect(isSamePlace(back.push(NOTHING, 1, false), again, 0.001f), "and who pushes the stick again looks round again");
+        back.push(RIGHT, 0.5f);
+        expect(isSamePlace(back.push({}, 0.01f), USUAL), "and so does the setting");
+    }
+    {
+        // The same way at any frame rate.
+        Looking slow{flat}, fast{flat};
+        expect(isSamePlace(slow.push(RIGHT, 0.5f, true, 1.0f / 20), fast.push(RIGHT, 0.5f, true, 1.0f / 200), 0.1f), "as fast at 20 pictures a second as at 200");
+    }
+    {
+        Looking wall{makeGorge(true, false)};
+        CameraPlace place = wall.push(RIGHT, QUARTER);
+        std::printf("      a wall 3 m to the left: eye %.1f m to the left, %.1f m high\n", USUAL.middle.x - place.eye.x, place.eye.z);
+        expect(place.eye.x > USUAL.middle.x - 3 && place.eye.z < 5, "it stays before a wall, not in or on it");
+        Looking roof{makeGorge(false, true)};
+        place = roof.push(UP, 3);
+        std::printf("      a roof 4 m up: eye %.1f m high\n", place.eye.z);
+        expect(place.eye.z < 4 && place.eye.z > 1, "and below the roof of a tunnel");
+
+        Looking close{makeGorge(true, false, {.distance = 0.75f})};
+        place = close.push(RIGHT, QUARTER);
+        std::printf("      a wall 0.75 m to the left: eye %.2f m to the left, %.1f m high\n", USUAL.middle.x - place.eye.x, place.eye.z);
+        expect(place.eye.x > USUAL.middle.x - 0.75f && place.eye.z > 2 && place.eye.z < 5, "with no room beside the bike it looks down from above");
+        Looking closest{makeGorge(true, true, {.distance = 0.75f})};
+        place = closest.push(RIGHT, QUARTER);
+        expect(place.eye.x > USUAL.middle.x - 0.75f && place.eye.z > 1 && place.eye.z < 4, "but not through a tunnel's roof");
+
+        Looking sunk{flat};
+        sunk.move({0, 0, -1.6f});
+        place = sunk.push(RIGHT, QUARTER);
+        expect(place.eye.z > 0.09f && RR_vec3Distance(place.eye, sunk.usual.middle) > 4, "who lies in the ground looks from above it, and from as far away as ever");
+    }
+    for (const WallKind kind : {WallKind::SHEET, WallKind::BOX, WallKind::TRIANGLE}) {
+        // A house's wall 3 m to the left, with flat ground on both sides of it.
+        WorldMap street = makeGorge(false, false);
+        for (WorldCell& cell : street.cells) {
+            if (cell.exists) {
+                const float x = made_up::ROAD_X - 3;
+                Wall wall = {.kind = kind, .a = {x, LOOK_Y - 40, 0}, .b = {x, LOOK_Y + 40, 0}, .c = {x, LOOK_Y, 40}};
+                wall.height = kind == WallKind::TRIANGLE ? 0 : 8;
+                cell.wall_numbers = {static_cast<std::uint32_t>(cell.walls.size())};
+                cell.walls.push_back(wall);
+                for (CellSquare& square : cell.squares) {
+                    square.walls = {0, 1};
+                }
+            }
+        }
+        Looking beside{street};
+        const CameraPlace place = beside.push(RIGHT, QUARTER);
+        const CameraPlace still = beside.push(NOTHING, 1, false);
+        const float out = USUAL.middle.x - place.eye.x;
+        expect(out < 2.9f && out > 2 && isSamePlace(place, still, 0.001f), "it stays before the wall of a house too, and doesn't move there");
+        const CameraPlace high = beside.push(UP, 3, false);
+        expect(high.eye.z > 6, "and above it there is room");
+        Looking other{street};
+        expect(other.push({.is_on = true, .turn = -1}, QUARTER).eye.x > USUAL.middle.x + 5, "as on the other side");
+    }
+    for (const int turn : {0, 1, 2, 3}) {
+        // A thick house 3 m to the left, that turns its front, an end, its back and the other end to him.
+        constexpr float NEAR = 3, SIZE = 20;
+        const auto corner = [&](float x, float y) {  // from the house's middle, turned with it
+            const Vec3f place = RR_vec3RotateAxis({x, y, 0}, {0, 0, 1}, static_cast<float>(turn) * PI / 2);
+            return Vec3f{made_up::ROAD_X - NEAR - SIZE / 2 + place.x, LOOK_Y + place.y, 0};
+        };
+        Wall house = {.kind = WallKind::BOX, .a = corner(SIZE / 2, -SIZE / 2), .b = corner(SIZE / 2, SIZE / 2), .c = {}};
+        house.height = 8;
+        house.thickness = SIZE;
+        WorldMap street = makeGorge(false, false);
+        for (WorldCell& cell : street.cells) {
+            if (cell.exists) {
+                cell.wall_numbers = {0};
+                cell.walls = {house};
+                for (CellSquare& square : cell.squares) {
+                    square.walls = {0, 1};
+                }
+            }
+        }
+        Looking beside{street};
+        const float out = USUAL.middle.x - beside.push(RIGHT, QUARTER).eye.x;
+        std::printf("      a house 3 m to the left, side %d: eye %.1f m to the left\n", turn, out);
+        expect(out < 2.9f && out > 2, "all four sides of a house stop it");
+        Looking inside{street};
+        inside.move({-NEAR - SIZE / 2, 0, 0});
+        expect(inside.usual.middle.x - inside.push(RIGHT, QUARTER).eye.x > 5, "who is inside sees as far as ever");
+    }
+    for (const float height : {2.5f, 20.0f}) {
+        // A wall that begins beside the road, past which he rides at 180 km/h, looking from that side.
+        constexpr float PICTURE = 1.0f / 60, SPEED = 50;
+        const float border = made_up::CELL_METRES * std::ceil(LOOK_Y / made_up::CELL_METRES);
+        Looking ride{makeGorge(true, false, {.height = height, .from_y = border})};
+        CameraPlace last = ride.push(RIGHT, QUARTER);
+        float farthest = 0, in_rock = 0;
+        bool was_beside = false;
+        for (int i = 0; i < 400; i++) {
+            ride.move({0, SPEED * PICTURE, 0});
+            const CameraPlace next = ride.push(NOTHING, PICTURE, false);
+            farthest = std::max(farthest, RR_vec3Distance(RR_vec3Sub(next.eye, ride.usual.middle), RR_vec3Sub(last.eye, RR_vec3Sub(ride.usual.middle, {0, SPEED * PICTURE, 0}))));
+            GroundPoint below;
+            below.x = next.eye.x * GROUND_UNITS_PER_METRE;
+            below.y = next.eye.y * GROUND_UNITS_PER_METRE;
+            below.z = next.eye.z * GROUND_UNITS_PER_METRE;
+            const float ground = RR_objUpdateGround({ride.map, ride.surfaces}, below) ? below.z / GROUND_UNITS_PER_METRE : 0;
+            was_beside = was_beside || ground > 1 || RR_vec3Distance(next.eye, ride.usual.middle) < 4;
+            in_rock += ground > next.eye.z ? PICTURE : 0;
+            last = next;
+        }
+        std::printf("      past the end of a wall %.1f m high: at most %.2f m from picture to picture, %.2f s in the rock\n", height, farthest, in_rock);
+        expect(was_beside && farthest < 1 && in_rock < 0.2f, "where a wall begins, the camera moves out of its way quickly, without a jump");
+    }
+    {
+        // Slopes to the left, each a little steeper than the last one: no steepness at which the eye suddenly is somewhere else.
+        WorldMap slope = makeGorge(true, false, {.height = 0, .distance = 0.5f});
+        const auto eye_at = [&](float rise) {
+            for (WorldCell& cell : slope.cells) {
+                for (std::size_t i = 0; cell.exists && i < 2 && i < cell.ground_corners.size(); i++) {  // the slab's far edge
+                    cell.ground_corners[i].z = static_cast<std::int16_t>(rise * 63.5f * 8);
+                }
+            }
+            Looking beside{slope};
+            return beside.push(RIGHT, QUARTER).eye;
+        };
+        Vec3f last = eye_at(0);
+        float farthest = 0;
+        for (int i = 1; i <= 100; i++) {
+            const Vec3f eye = eye_at(static_cast<float>(i) * 0.02f);
+            farthest = std::max(farthest, RR_vec3Distance(eye, last));
+            last = eye;
+        }
+        std::printf("      on slopes up to 63 degrees: at most %.2f m from one to the next, at last %.1f m to the left, %.1f m high\n", farthest, USUAL.middle.x - last.x, last.z);
+        expect(farthest < 0.6f && last.x < USUAL.middle.x - 0.3f, "and the steeper a slope is, the nearer it comes, bit by bit");
+    }
+    {
+        // On the way back nothing jumps, not even where the usual place takes over.
+        Looking smooth{flat};
+        CameraPlace last = smooth.push({.is_on = true, .turn = 1, .raise = 1}, 0.6f);
+        float farthest = 0;
+        for (int i = 0; i < 400; i++) {
+            const CameraPlace next = smooth.push(NOTHING, 1.0f / 60);
+            farthest = std::max(farthest, RR_vec3Distance(next.eye, last.eye));
+            last = next;
+        }
+        std::printf("      the way back: at most %.2f m from picture to picture\n", farthest);
+        expect(farthest < 0.7f && isSamePlace(last, USUAL), "and it goes back without a jump");
+    }
 }
 
 void testSplitScreen() {
@@ -452,6 +721,7 @@ void testParticles() {
 }  // namespace
 
 int main() {
+    testLookRound();
     testOldPose();
     testFastWheels();
     testAttachments();

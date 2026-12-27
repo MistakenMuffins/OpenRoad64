@@ -395,7 +395,7 @@ void RR_bikeInit(const Ride& ride, Bike& bike, const BikeKind& kind, bool is_cop
     bike.air_gravity_scale = kind.tuning.air_gravity_scale;
 }
 
-void RR_bikePlace(const Ride& ride, Bike& bike, const Vec2f& pos, float yaw, float speed) {
+void RR_bikePlace(const Ride& ride, Bike& bike, const Vec2f& pos, float yaw, float speed, float from_height) {
     Body& body = bike.body;
     BikeWheel& front = bike.wheel[WheelPlace::FRONT];
     BikeWheel& rear = bike.wheel[WheelPlace::REAR];
@@ -415,10 +415,9 @@ void RR_bikePlace(const Ride& ride, Bike& bike, const Vec2f& pos, float yaw, flo
     // The ground below them; height 0 if either has none.
     GroundPoint point;
     const auto find_below = [&](const BikeWheel& wheel) {
-        constexpr float FROM_FAR_BELOW = -1000;  // so it finds the lowest ground
         point.x = wheel.pos.x * METRES_TO_GROUND;
         point.y = wheel.pos.y * METRES_TO_GROUND;
-        point.z = FROM_FAR_BELOW;
+        point.z = from_height * METRES_TO_GROUND;
         return RR_objUpdateGround(ride.ground, point);
     };
     float front_ground_z = 0;

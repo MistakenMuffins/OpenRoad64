@@ -162,6 +162,11 @@ files (`bugs.rear_ground_test`, `bugs.rear_ground_test.help`) follow from the li
 
 A bug that nobody can notice gets a comment and no switch.
 
+The map's roads have no height of their own, and the original puts everybody on the lowest ground. On the big bridge that is the
+water, so its map forbids putting anybody there (`RoadNode::NO_PLACING`), and whoever crashes there waits very long.
+`TrackPath::road_levels` and `is_bridge` are worked out from the ground when a race's content is made; without `LONG_WAIT_ON_BRIDGE` a
+rider is put back on the bridge with their help.
+
 How the computer's riders ride and fight has no switches, however odd it looks: that they misjudge, swerve and crash is
 part of the game. Their code says in plain comments what it does, and `computer_riders_test` checks that they decide the same
 with all bugs off.

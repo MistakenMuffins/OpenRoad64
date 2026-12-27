@@ -90,6 +90,7 @@ private:
     void applySettings();
     void applyControls();
     void openMenuIfItStops(int player);
+    void lookAround(float seconds);
     void moveCamera(void (*move)(RaceCamera& camera, int direction), int direction);
     RaceWindow* windowOf(const SDL_Event& event);
     bool isStopped() const { return m_menu && m_driver.canStop(); }

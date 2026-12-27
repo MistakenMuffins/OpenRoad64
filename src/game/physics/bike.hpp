@@ -195,8 +195,9 @@ void RR_bikeInit(const Ride& ride, Bike& bike, const BikeKind& kind, bool is_cop
 // Makes it as good as new, for the start or when it is put back on the road. Its health stays, except in
 // the modes where nobody is ever out.
 void RR_bikeReset(const Ride& ride, Bike& bike, const BikeKind& kind);
-// Puts it on the ground, facing `yaw` and going at that speed.
-void RR_bikePlace(const Ride& ride, Bike& bike, const Vec2f& pos, float yaw, float speed);
+// Puts it on the ground, facing `yaw` and going at that speed. Of several grounds, one above the other, it takes the
+// highest below `from_height`; if there is none, the lowest.
+void RR_bikePlace(const Ride& ride, Bike& bike, const Vec2f& pos, float yaw, float speed, float from_height = LOWEST_GROUND);
 
 // Works out where all its parts are, once its body has moved.
 void RR_bikeUpdateAxes(Bike& bike);

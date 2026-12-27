@@ -376,7 +376,7 @@ MenuRow SettingsMenu::controlRow(int input, const PlayerDevices& devices) {
     const PlayerControls& own = shownControls();
     MenuRow row = {RowKind::CONTROL, inputLabel(input), keyLabel(own.keys[input]), langText("settings.controls.help"),
                    [this](int) { m_listening = Listening::INPUT; }};
-    row.right = padLabel(own.pad[input]);
+    row.right = padLabel(padsInUse(own)[input]);
     row.input = input;
     for (int other = 0; other < MAX_SCREEN_PLAYERS; other++) {
         const SDL_Scancode key = m_settings.controls.players[other].keys[input];
@@ -402,12 +402,18 @@ std::vector<MenuRow> SettingsMenu::playerRows() {
         choose(direction);
         buzz();
     };
+    MenuRow right_stick = choiceRow("settings.controls.right_stick", shownControls().right_stick,
+                                    {{RIGHT_STICK_FIGHTS, langText("settings.controls.right_stick.fights")},
+                                     {RIGHT_STICK_CAMERA, langText("settings.controls.right_stick.camera")},
+                                     {RIGHT_STICK_CAMERA_FLIPPED, langText("settings.controls.right_stick.flipped")}},
+                                    "settings.controls.right_stick.help");
     std::vector<MenuRow> rows = {
         deviceRow(),
         {RowKind::ACTION, langText("settings.controls.find_device"),
          m_listening == Listening::DEVICE ? langText("settings.controls.press") : "", langText("settings.controls.find_device.help"),
          [this](int) { m_listening = Listening::DEVICE; }},
         std::move(rumble),
+        std::move(right_stick),
     };
     const PlayerDevices devices = devicesOf(m_player);
     for (const InputGroup& group : INPUT_GROUPS) {
@@ -824,7 +830,11 @@ void SettingsMenu::takeKey(SDL_Scancode key) {
 }
 
 void SettingsMenu::takePad(PadInput pad) {
-    bindPad(shownControls(), rows()[m_row].input, pad);
+    if (!bindPad(shownControls(), rows()[m_row].input, pad)) {
+        m_message = langText("settings.controls.right_stick.taken");
+        return;  // he can press another one
+    }
+    m_message.clear();
     m_listening = Listening::NOTHING;
     save();
 }

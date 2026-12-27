@@ -47,7 +47,7 @@ art, and the lettering is drawn by our own code. Players bring their own ROM; it
 | `drawing.cpp` | Loads the ROM and starts Vulkan with the player's settings; chooses which part of the world is drawn |
 | **`src/settings/`** | **What the program remembers** |
 | `settings.cpp` | `settings.txt`, kept beside the program |
-| `controls.cpp` | Which key and gamepad button stands for each N64 button, and how strong the rumble is, for each player |
+| `controls.cpp` | Which key and gamepad button stands for each N64 button, how strong the rumble is and what the right stick does, for each player |
 | `race_choices.cpp` | The next race and who rides in it |
 | **Other folders** | |
 | `src/core/`, `src/debug/` | Parts for the whole game: lists, JSON, texts; log, crash handler, watchdog |

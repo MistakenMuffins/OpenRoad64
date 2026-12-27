@@ -44,6 +44,8 @@ struct GroundPoint {
     std::array<std::uint8_t, 3> color = {0x80, 0x80, 0x80};  // of the ground there
 };
 
+constexpr float LOWEST_GROUND = -250;  // metres; all ground is above it, so a search from there finds the lowest
+
 void RR_objInit(GroundPoint& point);   // nothing found yet; x, y and z stay
 void RR_objReset(GroundPoint& point);  // forgets only what was found before
 // Hands on what `from` has found as the thing that `to` tries first. For points close to each other, like

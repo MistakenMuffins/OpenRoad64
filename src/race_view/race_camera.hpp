@@ -58,6 +58,7 @@ struct CameraPlace {
     Vec3f eye;
     Vec3f target;
     Vec3f up = {0, 0, 1};
+    Vec3f middle = {};  // of the bike or rider that it shows
 };
 
 // What a camera has to know for one step.

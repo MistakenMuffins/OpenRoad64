@@ -76,8 +76,8 @@ void resetStanding(const Ride& ride, Rider& rider) {
 // Where he begins in the order: a little behind each other, by rows.
 float gridDist(int number) { return static_cast<float>(number / RIDERS_PER_ROW) * -3.25f; }
 
-void placeRider(Ride& ride, Rider& rider, const Vec2f& pos, float heading, float speed) {
-    RR_bikePlace(ride, rider.machine, pos, heading, speed);
+void placeRider(Ride& ride, Rider& rider, const Vec2f& pos, float heading, float speed, float from_height = LOWEST_GROUND) {
+    RR_bikePlace(ride, rider.machine, pos, heading, speed, from_height);
     RR_bikeRiderGetOn(ride, rider);
     RR_racerPathInit(ride, rider);
     if (rider.control == RiderControl::COMPUTER) {
@@ -246,7 +246,7 @@ void joinRace(Ride& ride, Rider& rider, RiderId id) {
     const Vec2f place = {middle.x - to_left.x * offset, middle.y - to_left.y * offset};
     const float heading = RR_angleWrap(RR_atan2Fast(-to_left.x, to_left.y));
     const float speed = last->machine.tumbling ? SLOWEST : RR_maxF(SLOWEST, last->machine.body.speed);
-    placeRider(ride, rider, place, heading, speed);
+    placeRider(ride, rider, place, heading, speed, roadSearchHeight(ride.path, ride.ground, rider.info.node, rider.info.t));
     rider.path.seg = RR_pathSegOfNode(rider.info.node);
 }
 

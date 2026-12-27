@@ -373,6 +373,12 @@ void listMembers(Data& data, T& seg) {
     data(curve, t_min, t_max, bend_t, radius, mid, normal, slope_cos, bank_sin);
 }
 
+template <typename Data, Is<RoadLevel> T>
+void listMembers(Data& data, T& level) {
+    auto& [height, gap] = level;
+    data(height, gap);
+}
+
 template <typename Data, Is<Obstacle> T>
 void listMembers(Data& data, T& obstacle) {
     auto& [pos, radius, dist] = obstacle;
@@ -903,6 +909,8 @@ std::uint32_t checksumOf(const Content& content) {
         if (track.path) {
             checksum.add(bytesOf(track.path->nodes));
             checksum.add(bytesOf(track.path->segs));
+            checksum.add(bytesOf(track.path->road_levels));
+            checksum.add(bytesOf(track.path->is_bridge));
             checksum.add(bytesOf(track.path->found_obstacles));
         }
     }
