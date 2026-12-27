@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdio>
 #include <format>
+#include <functional>
 #include <limits>
 #include <map>
 #include <set>
@@ -223,7 +224,7 @@ void testGivingUp(const Content& content, const WorldMap& map) {
 
 struct Busts {
     int count = 0, by_cars = 0;
-    bool names_both = true, comes_once = true, is_out = true;
+    bool names_both = true, comes_once = true, is_out = true, is_last = true;
 };
 
 // The police rides beside everybody and knocks them out with every blow.
@@ -254,6 +255,11 @@ void testBusts(const Content& content, const WorldMap& map) {
                 const Rider* const victim = world.riders.find(event.rider);
                 const Rider* const cop = world.riders.find(event.other);
                 busts.count++;
+                // The HUD shows the last message: "Busted by", not "K.O.ed by".
+                const std::size_t place = static_cast<std::size_t>(&event - events.data());
+                busts.is_last = busts.is_last && std::none_of(events.begin() + static_cast<std::ptrdiff_t>(place), events.end(), [&](const RideEvent& later) {
+                    return later.kind == RideEventKind::KNOCKED_OUT && later.rider == event.rider;
+                });
                 busts.names_both = busts.names_both && victim != nullptr && cop != nullptr && cop->info.is_cop && !victim->info.is_cop;
                 busts.comes_once = busts.comes_once && victims.insert({race, event.rider.index}).second;
                 busts.is_out = busts.is_out && victim->info.busted && !victim->info.racing && victim->is_out;
@@ -271,6 +277,7 @@ void testBusts(const Content& content, const WorldMap& map) {
     }
     check(busts.count > 5 && nearest > 0, std::format("{} are busted in 12 races, {} of them the player; for {} steps one was close enough to shout", busts.count, player_busted, nearest));
     expect(busts.names_both && busts.comes_once && busts.is_out, "each once, with the name of who did it, and is out of the race");
+    expect(busts.is_last, "which is told after the knock-out");
     check(races_over == 12 && player_busted > 0 && shortest > 4 && longest < 12, std::format("a busted player's race is over after {:.1f} to {:.1f} s", shortest, longest));
 }
 
@@ -305,6 +312,125 @@ void testBustedAmongOthers(const Content& content, const WorldMap& map) {
     bust(2);
     ride(12 * RATE);
     expect(world.race.phase == RacePhase::OVER, "with the last one it is over");
+}
+
+// The original has no police in the arenas. Here they are only in the way: who is it is always somebody in the race, and the
+// points of the police end nothing. They seldom catch anybody there by themselves, so the test does it for them.
+void testGames(const Content& content, const WorldMap& map) {
+    const auto bust = [&](World& world, std::vector<RideEvent>& events, const std::function<bool(const Rider&)>& is_wanted) {
+        Rider* cop = nullptr;
+        Rider* victim = nullptr;
+        for (auto [id, rider] : world.riders) {
+            cop = isComputersCop(rider) ? &rider : cop;
+            victim = rider.info.racing && is_wanted(rider) ? &rider : victim;
+        }
+        if (cop == nullptr || victim == nullptr) {
+            return false;
+        }
+        Ride ride(world, map, makeStepLength(1.0f / RATE), events);
+        RR_scoreKnockout(ride, *cop, *victim);
+        bustRider(ride, *victim, *cop);
+        RR_bikeCrash(ride, victim->machine);
+        return true;
+    };
+    int busted_it = 0, over = 0, passed = 0;
+    bool is_one_it = true, tells_of_police = false;
+    constexpr int GAMES = 24;
+    for (std::uint32_t seed = 1; seed <= GAMES; seed++) {
+        World world = newRace(content, {.track = baseId(TRACK_SEWERS), .mode = GameMode::TAG, .police = 8, .police_per_km = 20, .players = static_cast<int>(seed % 4) + 1, .computer_riders = 3, .seed = seed});
+        std::vector<RideEvent> events;
+        for (int step = 0; step < 120 * RATE && world.race.phase != RacePhase::OVER; step++) {
+            events.clear();
+            if (step % (12 * RATE) == 11 * RATE && racersLeft(world) >= 2) {  // the last one is left alone
+                busted_it += bust(world, events, [](const Rider& rider) { return rider.info.is_it; }) ? 1 : 0;
+            }
+            stepRace(world, map, inputsOf(world, Players::HIT), events);
+            for (const auto [id, rider] : world.riders) {
+                tells_of_police = tells_of_police || (rider.info.is_it && rider.info.is_cop);
+            }
+            passed += countOf(events, RideEventKind::TAGGED);
+            for (const RideEvent& event : events) {
+                tells_of_police = tells_of_police || (event.kind == RideEventKind::TAGGED && (world.riders.find(event.rider)->info.is_cop || world.riders.find(event.other)->info.is_cop));
+            }
+            if (!world.race.is_over && racersLeft(world) > 0) {
+                int count = 0;
+                for (const auto [id, rider] : world.riders) {
+                    count += rider.info.is_it ? (rider.info.racing ? 1 : 100) : 0;
+                }
+                is_one_it = is_one_it && count == 1;
+            }
+        }
+        over += world.race.phase == RacePhase::OVER ? 1 : 0;
+    }
+    check(is_one_it && busted_it > 24, std::format("in {} games of tag it is always one of those in the race, also after {} of them were busted; passed on {} times", GAMES, busted_it, passed));
+    // A knock-out, a crash and a touch would pass it on.
+    World tag = newRace(content, {.track = baseId(TRACK_SEWERS), .mode = GameMode::TAG, .police = 8, .police_per_km = 20, .computer_riders = 3});
+    std::vector<RideEvent> tag_events;
+    for (int step = 0; step < 8 * RATE; step++) {
+        stepRace(tag, map, inputsOf(tag), tag_events);
+    }
+    tag_events.clear();
+    Ride tag_ride(tag, map, makeStepLength(1.0f / RATE), tag_events);
+    Rider* it = nullptr;
+    Rider* cop = nullptr;
+    for (auto [id, rider] : tag.riders) {
+        it = rider.info.is_it ? &rider : it;
+        cop = rider.info.is_cop ? &rider : cop;
+    }
+    RR_scoreKnockout(tag_ride, *it, *cop);
+    RR_scoreCrash(tag_ride, *it, *cop);
+    RR_tagPass(tag_ride, *it, *cop);
+    expect(!tells_of_police && tag_events.empty() && it->info.is_it && !cop->info.is_it, "and nobody passes it on to the police");
+    check(over == GAMES, std::format("{} of them end when nobody is left to play with", over));
+    World world = newRace(content, {.track = baseId(TRACK_SEWERS), .mode = GameMode::DEATHMATCH, .police = 1, .police_per_km = 20, .players = 2, .computer_riders = 20});
+    std::vector<RideEvent> events;
+    int busted = 0;
+    const auto is_computers = [](const Rider& rider) { return rider.control == RiderControl::COMPUTER; };
+    for (int step = 0; step < 60 * RATE; step++) {
+        for (auto [id, rider] : world.riders) {
+            rider.score = rider.info.is_cop ? rider.score : 0;
+        }
+        events.clear();
+        if (step % (3 * RATE) == 2 * RATE && step > 5 * RATE && busted < 12) {
+            busted += bust(world, events, is_computers) ? 1 : 0;
+        }
+        stepRace(world, map, inputsOf(world), events);
+    }
+    check(busted == 12 && world.race.phase == RacePhase::RACING && !world.race.is_over, std::format("in a deathmatch the {} whom the police bust are no points that end it", busted));
+}
+
+// Who leads, whom the computer's riders look at and from whom mods count metres, is somebody in the race.
+void testLeader(const Content& content, const WorldMap& map) {
+    for (const int computer_riders : {0, 1, 2}) {
+        World world = newRace(content, {.track = baseId(TRACK_SEWERS), .mode = GameMode::DEATHMATCH, .police = 8, .police_per_km = 20, .computer_riders = computer_riders});
+        std::vector<RideEvent> events;
+        bool is_racer = true;
+        for (int step = 0; step < 40 * RATE; step++) {
+            stepRace(world, map, inputsOf(world), events);
+            is_racer = is_racer && world.riders.find(world.race.order[static_cast<std::size_t>(world.race.leader)].rider)->info.racing;
+        }
+        expect(is_racer, "round and round, no police lead the race");
+    }
+}
+
+// Whoever is called before the start waits like the others.
+void testCalledEarly(const Content& content, const WorldMap& map) {
+    World world = newRace(content, {.police = 0, .police_per_km = 0});
+    std::vector<RideEvent> events;
+    stepRace(world, map, inputsOf(world), events);
+    Ride ride(world, map, makeStepLength(1.0f / RATE), events);
+    const RiderId cop = addPolice(ride, 300);
+    expect(static_cast<bool>(cop) && world.race.phase == RacePhase::COUNTDOWN, "one is called during the countdown");
+    while (world.race.phase == RacePhase::COUNTDOWN || world.race.time < 2) {
+        stepRace(world, map, inputsOf(world), events);
+    }
+    const Rider& waiting = *world.riders.find(cop);
+    expect(waiting.controls_filter == ControlsFilter::WAIT_FOR_LEADER && waiting.machine.engine_off && waiting.machine.body.speed < 1, "and still waits after the start");
+    for (int i = 0; i < 25 * RATE; i++) {
+        stepRace(world, map, inputsOf(world), events);
+        heal(world);
+    }
+    expect(world.riders.find(cop)->controls_filter == ControlsFilter::NONE, "until the first rider has passed");
 }
 
 // --- Players as the police ---
@@ -368,6 +494,84 @@ void testCopMode(const Content& content, const WorldMap& map) {
         expect(is_right && are_dressed && is_ended_right, "in uniform, not in the race themselves; it ends at the finish, when all are caught or all bikes are broken");
         expect(shouts > 0, "they can shout");
         check(others_go_on, players == 1 ? "alone nobody goes on" : "when one bike is broken the others go on");
+    }
+}
+
+// The two ends of Cop mode that a ride seldom gets to: all are caught, or all players' bikes are broken.
+void testCopModeEnds(const Content& content, const WorldMap& map) {
+    for (const int players : {1, 2, 4}) {
+        for (const bool are_caught : {true, false}) {
+            World world = newRace(content, {.mode = GameMode::COP, .police = 1, .players = players});
+            std::vector<RideEvent> events;
+            const auto ride = [&](int steps) {
+                for (int i = 0; i < steps && world.race.phase != RacePhase::OVER; i++) {
+                    events.clear();
+                    stepRace(world, map, inputsOf(world), events);
+                    for (auto [id, rider] : world.riders) {
+                        rider.machine.health = rider.machine.health > 0 ? rider.machine.max_health : rider.machine.health;
+                    }
+                }
+            };
+            ride(12 * RATE);
+            Rider& catcher = *world.riders.find({static_cast<std::uint32_t>(players - 1), 1});  // anybody of them, not only the first
+            Ride now(world, map, makeStepLength(1.0f / RATE), events);
+            bool goes_on = true;
+            if (are_caught) {
+                for (auto [id, rider] : world.riders) {
+                    goes_on = goes_on && !world.race.is_over;
+                    if (rider.info.racing) {
+                        RR_scoreCrash(now, catcher, rider);
+                        ride(1);
+                    }
+                }
+            } else {
+                for (int i = 0; i < players; i++) {
+                    Rider& rider = *world.riders.find({static_cast<std::uint32_t>(i), 1});
+                    goes_on = goes_on && !world.race.is_over && world.race.phase == RacePhase::RACING;
+                    rider.machine.health = -1;
+                    RR_bikeCrash(now, rider.machine);
+                    ride(7 * RATE);
+                }
+            }
+            const bool ends = world.race.is_over;
+            ride(12 * RATE);
+            const std::size_t racers = 6;
+            const std::size_t busted = static_cast<std::size_t>(bustedCount(world));
+            check(goes_on && ends && world.race.phase == RacePhase::OVER && (are_caught ? busted == racers && catcher.score == racers : busted < racers),
+                  std::format("{} as the police: over when {}, and not before", players, are_caught ? "all six are caught" : "all their bikes are broken"));
+        }
+    }
+}
+
+// The original brings players who are far behind to the others. The police have to get there by themselves.
+void testNoCatchingUp(const Content& content, const WorldMap& map) {
+    for (const GameMode mode : {GameMode::THRASH, GameMode::COP}) {
+        World world = newRace(content, {.mode = mode, .police = 0, .players = 2});
+        std::vector<RideEvent> events;
+        float farthest = 0;
+        for (int i = 0; i < 60 * RATE && world.race.phase != RacePhase::OVER; i++) {
+            std::vector<RiderInput> inputs = inputsOf(world);
+            inputs[1] = {};  // stays at the start
+            events.clear();
+            stepRace(world, map, inputs, events);
+            heal(world);
+            farthest = std::max(farthest, distOf(world, {1, 1}));
+        }
+        check(mode == GameMode::COP ? farthest < 100 : farthest > 500, std::format("whoever stands still for a minute is {:.0f} m further {}", farthest, mode == GameMode::COP ? "as the police" : "in a race"));
+    }
+}
+
+// On a circuit the track goes on after the first round.
+void testLaterRounds(const Content& content, const WorldMap& map) {
+    World world = newRace(content, {.track = baseId(TRACK_SEWERS), .mode = GameMode::THREE_LAPS, .police = 0, .police_per_km = 0});
+    std::vector<RideEvent> events;
+    stepRace(world, map, inputsOf(world), events);
+    Ride ride(world, map, makeStepLength(1.0f / RATE), events);
+    for (const float rounds : {0.5f, 1.5f, 2.4f}) {
+        const float wished = rounds * ride.path.lap_length;
+        const RiderId cop = addPolice(ride, wished);
+        const float dist = cop ? distOf(world, cop) : -1;
+        expect(std::fabs(dist - wished) < 60, std::format("called to {:.0f} m of a race with rounds of {:.0f} m they stand at {:.0f} m", wished, ride.path.lap_length, dist).c_str());
     }
 }
 
@@ -479,10 +683,12 @@ void testHostileRules(const Content& content, const WorldMap& map) {
 
 // --- Online ---
 
+int s_busted_online = 0;
+
 void testOnline(const Content& content, const WorldMap& map, const char* title, GameMode mode, BadNetworkSettings network) {
     std::printf("%s\n", title);
     auto plan = std::make_shared<ScriptPlan>();
-    int races = 0, most = 0, busted = 0;
+    int races = 0, most = 0;
     bool heals = true;
     bool begins_afresh = true, are_police = true;
     plan->on_step = [&](World& world) {
@@ -492,6 +698,9 @@ void testOnline(const Content& content, const WorldMap& map, const char* title, 
         }
         for (auto [id, rider] : world.riders) {
             rider.machine.health = heals ? rider.machine.max_health : rider.machine.health;
+            if (heals && !rider.info.is_cop) {
+                rider.body.health = std::min(rider.body.health, 1.0f);  // so that some are busted
+            }
             if (rider.player != 0) {
                 are_police = are_police && rider.info.is_cop == (mode == GameMode::COP) && isPoliceBike(rider.bike) == (mode == GameMode::COP);
             }
@@ -548,7 +757,8 @@ void testOnline(const Content& content, const WorldMap& map, const char* title, 
     checkAgreement();
     session.host().world().request = RaceRequest{baseId(TRACK_BAYSIDE)};
     ride(35);
-    busted = countOf(session.events(), RideEventKind::BUSTED);
+    const int busted = countOf(session.events(), RideEventKind::BUSTED);
+    s_busted_online += busted;
     check(races == 2 && most >= 2, std::format("two races, at most {} police out, {} came, {} busted, {} shouts", most, countOf(session.events(), RideEventKind::COP_COMES), busted,
                                                countOf(session.events(), RideEventKind::COP_SHOUT)));
     expect(mode != GameMode::COP || countOf(session.events(), RideEventKind::COP_SHOUT) > 0, "players who are the police shout");
@@ -575,7 +785,13 @@ int main(int argument_count, char** arguments) {
         testGivingUp(content, map);
         testBusts(content, map);
         testBustedAmongOthers(content, map);
+        testGames(content, map);
+        testLeader(content, map);
+        testCalledEarly(content, map);
         testCopMode(content, map);
+        testCopModeEnds(content, map);
+        testNoCatchingUp(content, map);
+        testLaterRounds(content, map);
         testMany(content, map);
         testAllTracks(content, map);
         testSaved(content, map);
@@ -583,6 +799,7 @@ int main(int argument_count, char** arguments) {
         testOnline(content, map, "Online, racing, no lag", GameMode::THRASH, GOOD_NETWORK);
         testOnline(content, map, "Online, racing, 100 ms each way +-30 ms, 10% lost, 5% twice, 5% out of order", GameMode::THRASH, WORSE_NETWORK);
         testOnline(content, map, "Online, Cop mode, 50 ms each way +-10 ms, 5% lost", GameMode::COP, FAR_NETWORK);
+        expect(s_busted_online > 0, "somebody was busted online");
     }
     return finishTest("police_test");
 }

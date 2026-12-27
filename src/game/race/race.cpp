@@ -48,7 +48,7 @@ void setUpRider(Ride& ride, Rider& rider, RiderId id) {
     bike.health *= strength;
     if (rider.info.is_cop) {
         rider.gang = Gang::COPS;
-    } else if (rider.gang == Gang::UNKNOWN || rider.gang == Gang::COPS) {
+    } else if (rider.gang == Gang::UNKNOWN || (rider.gang == Gang::COPS && isSomebodys(rider))) {
         rider.gang = kind->tuning.gang;  // also of a player who was the police in the last race
     }
     giveFirstWeapon(ride, rider);
@@ -158,8 +158,16 @@ void RR_raceGridSetup(Ride& ride) {
     }
     world.race.everybodys_power = world.rules.everybodys_power;
     if (modeRules(world).is_tag && !world.race.order.empty()) {
-        const int number = RR_randI(world.random, static_cast<int>(world.race.order.size()));
-        world.riders.find(world.race.order[static_cast<std::size_t>(number)].rider)->info.is_it = true;
+        const auto number = static_cast<std::size_t>(RR_randI(world.random, static_cast<int>(world.race.order.size())));
+        Rider* it = world.riders.find(world.race.order[number].rider);
+        if (it->info.is_cop && racersLeft(world) > 0) {
+            it = nullptr;  // the original has no police there; once more, among those who race
+            int left = RR_randI(world.random, racersLeft(world));
+            for (auto [id, rider] : world.riders) {
+                it = rider.info.racing && left-- == 0 ? &rider : it;
+            }
+        }
+        it->info.is_it = true;
         world.race.everybodys_power = PowerUp::QUAD_DAMAGE;
     }
     // With numbers of its own that begin like the race's: the original chooses them earlier, while it loads.
@@ -326,6 +334,9 @@ void endRaceStep(Ride& ride) {
 void RR_raceStart(Ride& ride) {
     ride.world.race.time = 0;
     for (auto [id, rider] : ride.world.riders) {
+        if (rider.controls_filter == ControlsFilter::WAIT_FOR_LEADER) {
+            continue;  // police who were called before the start; the original has none by then
+        }
         rider.controls_filter = ControlsFilter::NONE;
         rider.machine.engine_off = false;
     }
@@ -570,7 +581,7 @@ private:
     void findCircuitLeader() {
         const float large_gap = m_ride.path.path_length * CIRCUIT_GAP;
         const std::vector<int> firsts = firstRiders();
-        m_race.leader = 0;
+        m_race.leader = firsts.size() == 1 ? firsts[0] : 0;
         for (std::size_t i = 0; i < firsts.size(); i++) {
             if (wayRound(firsts[i], firsts[(i + 1) % firsts.size()]) > large_gap) {
                 m_race.leader = firsts[i];
@@ -586,18 +597,19 @@ private:
         }
     }
 
-    // The players, and others if there are fewer than four: the original's racers 0 to 3. Their numbers in the order.
+    // The players, and others if there are fewer than four: the original's racers 0 to 3. Their numbers in the order. Not the
+    // police and whom they have busted, whom the original doesn't have there.
     std::vector<int> firstRiders() const {
         constexpr std::size_t LEAST = 4;
         const auto is_in_race = [&](RiderId id) { return std::ranges::find(m_race.order, id, &TrackPos::rider) != m_race.order.end(); };
         std::vector<int> numbers;
         for (const auto [id, rider] : m_world.riders) {
-            if (isPlayer(rider) && is_in_race(id)) {
+            if (isPlayer(rider) && !rider.info.busted && is_in_race(id)) {
                 numbers.push_back(rider.order);
             }
         }
         for (const auto [id, rider] : m_world.riders) {
-            if (!isPlayer(rider) && numbers.size() < LEAST && is_in_race(id)) {
+            if (!isPlayer(rider) && !rider.info.is_cop && !rider.info.busted && numbers.size() < LEAST && is_in_race(id)) {
                 numbers.push_back(rider.order);
             }
         }
@@ -661,6 +673,9 @@ bool RR_raceIsOver(const Ride& ride) {
     const ModeRules& mode = modeRules(world);
     if (mode.player_is_cop) {
         return racersLeft(world) == 0 || finishedCount(world) > 0 || areAllCopsOut(world);
+    }
+    if (mode.is_tag && racersLeft(world) < 2 && bustedCount(world) > 0) {
+        return true;  // the police, which the original doesn't have there, have left nobody to play with
     }
     if (mode.goal_score > 0) {
         // ORIGINAL BUG: two points in one step can jump over the goal, and then the race never ends.

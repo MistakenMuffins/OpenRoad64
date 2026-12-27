@@ -539,7 +539,7 @@ These need a race. The following ones are what the pages before it choose. The p
 | `setup.setComputerSkill(percent)` | Menu | How good most of them are: 0, the original's "easiest", to 100, its "toughest" |
 | `setup.setVehicles(per_km)` | Menu | 0 to 1000, or `nil` for as many as the original has in such a race |
 | `setup.setPeople(per_km)` | Menu | The same for the people at the road. The original doesn't let heavy traffic and lots of people go together; only the game's own Thrash options hold to that |
-| `setup.setPolice(riders, per_km)` | Menu | How many of the computer's police can be out at once, 0 to 50, and how often one comes, for each kilometre. `nil` leaves it to the mode. The original has 0, 1, 2 or 3 with 0, 0.2, 0.25 or 1, and no lots of opponents together with the most police; only the game's own Thrash options hold to that |
+| `setup.setPolice(riders, per_km)` | Menu | How many of the computer's police can be out at once, 0 to 50, and how often one comes, for each kilometre. `nil` leaves it to the mode. The original has 0, 1, 2 or 3 with 0, 0.2, 0.25 or 1, and no lots of opponents together with the most police; only the game's own Thrash options hold to that In Tag and Deathmatch, where the original has none, they get no points and are never "it"; if they bust who is "it", the next one in the race is |
 | `setup.playerCount()`, `setup.mostPlayers()` | Always | |
 | `setup.setPlayerCount(count)` | Menu | Not while online |
 | `setup.hasOwnWindows()` | Always | Instead of a split screen |

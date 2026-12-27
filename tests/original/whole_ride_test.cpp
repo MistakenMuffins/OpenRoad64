@@ -400,6 +400,7 @@ struct RideSetup {
     bool is_brawl = false;     // everybody gets new weapons all the time, and the player rides at the others
     bool is_tough = false;     // the player's bike doesn't break: in Cop Mode one crash would be the end
     int least_seconds = 20;    // a shorter ride says too little
+    bool needs_chase = false;  // police cars must chase somebody although there is no other traffic
 };
 
 struct RideCount {
@@ -659,7 +660,7 @@ bool compareRide(const OriginalGame& game, RideSetup setup, std::vector<SceneryH
     if (hits) {
         *all_hits = hits->hits();
     }
-    const bool lacks_chase = setup.race.police > 0 && setup.race.traffic_per_km > 0 && count.chasing.empty();
+    const bool lacks_chase = (setup.needs_chase || (setup.race.police > 0 && setup.race.traffic_per_km > 0)) && count.chasing.empty();
     if (lacks_chase) {
         std::printf("    no police car chased anybody, so this ride says nothing about them\n");
     }
@@ -715,7 +716,7 @@ std::vector<RideSetup> rides() {
         {{.name = "tag", .track = 40, .level = RaceLevel::LEVEL_4, .mode = GameMode::TAG, .bike = 18, .police = 0, .traffic_per_km = 2, .people_per_km = 3, .seed = 14, .seconds = 200}, 4, 0, true},
         // Police cars that chase only come where there are police. Without other traffic all vehicles are police cars.
         {{.name = "police cars and others", .track = 17, .level = RaceLevel::LEVEL_4, .bike = 9, .police = 2, .traffic_per_km = 1.5f, .people_per_km = 3, .seed = 15, .seconds = LONG}},
-        {{.name = "only police cars", .track = 21, .level = RaceLevel::LEVEL_3, .bike = 12, .police = 2, .seed = 16, .seconds = LONG}, 1, 5},
+        {{.name = "only police cars", .track = 21, .level = RaceLevel::LEVEL_3, .bike = 12, .police = 2, .seed = 16, .seconds = LONG}, 1, 5, false, false, 20, true},
         // Police on bikes: three, who come again further on when they have crashed.
         {{.name = "police", .track = 3, .level = RaceLevel::LEVEL_2, .bike = 5, .police = 3, .people_per_km = 1, .seed = 21, .seconds = LONG}},
         {{.name = "police, thrown", .track = 23, .level = RaceLevel::LEVEL_5, .bike = 9, .riders = 7, .police = 3, .seed = 22, .seconds = LONG, .frames_per_second = 25}, 1, 1.5f},

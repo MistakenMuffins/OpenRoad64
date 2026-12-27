@@ -3,15 +3,15 @@
 #include "game/core/numbers.hpp"
 #include "game/race/rules.hpp"
 
-namespace {
-
 void passTag(Ride& ride, Rider& from, Rider& to) {
     from.info.is_it = false;
     to.info.is_it = true;
     ride.send({.kind = RideEventKind::TAGGED, .rider = to.machine.racer, .other = from.machine.racer, .place = to.body.body.pos});
 }
 
-// The original has the same lines twice.
+namespace {
+
+// The original has the same lines twice. And no police in a game of tag: here they never get the tag, as they aren't in the race.
 void scoreDowned(Ride& ride, Rider& hitter, Rider& victim) {
     World& world = ride.world;
     if (world.race.is_over || &hitter == &victim) {
@@ -28,7 +28,7 @@ void scoreDowned(Ride& ride, Rider& hitter, Rider& victim) {
     if (mode.is_tag) {
         if (victim.info.is_it) {
             hitter.score++;
-        } else if (hitter.info.is_it) {
+        } else if (hitter.info.is_it && !victim.info.is_cop) {
             passTag(ride, hitter, victim);
         }
     }
@@ -46,7 +46,7 @@ void RR_scorePedHit(const Ride& ride, Rider& hitter) {
 }
 
 void RR_tagPass(Ride& ride, Rider& from, Rider& to) {
-    if (!ride.world.race.is_over && modeRules(ride.world).is_tag && from.info.is_it) {
+    if (!ride.world.race.is_over && modeRules(ride.world).is_tag && from.info.is_it && !to.info.is_cop) {
         passTag(ride, from, to);
     }
 }
