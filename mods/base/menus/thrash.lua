@@ -120,21 +120,21 @@ local function optionRow(key, list, now, text, set)
     }
 end
 
-local function amountRow(key, amounts, now, keys, set)
-    local text = keys[now] and langText(keys[now]) or langText("thrash." .. key .. ".number", { n = string.format("%g", now) })
+local function amountRow(key, amounts, now, keys, number_key, set)
+    local text = keys[now] and langText(keys[now]) or langText(number_key, { n = string.format("%g", now) })
     return optionRow(key, { 0, amounts.FEW, amounts.SOME, amounts.LOTS }, now, text, set)
 end
 
 -- As on the N64, lots of vehicles and lots of people don't go together here: what wasn't changed last drops to some. The page
 -- with all settings has no such rule.
 local function addWhatComes(rows, race)
-    table.insert(rows, amountRow("traffic", VEHICLES, race.vehicles_per_km, TRAFFIC_KEYS, function(number)
+    table.insert(rows, amountRow("traffic", VEHICLES, race.vehicles_per_km, TRAFFIC_KEYS, "thrash.traffic.number", function(number)
         setup.setVehicles(number)
         if number == VEHICLES.LOTS and race.people_per_km == PEOPLE.LOTS then
             setup.setPeople(PEOPLE.SOME)
         end
     end))
-    table.insert(rows, amountRow("people", PEOPLE, race.people_per_km, PEOPLE_KEYS, function(number)
+    table.insert(rows, amountRow("people", PEOPLE, race.people_per_km, PEOPLE_KEYS, "thrash.people.number", function(number)
         setup.setPeople(number)
         if number == PEOPLE.LOTS and race.vehicles_per_km == VEHICLES.LOTS then
             setup.setVehicles(VEHICLES.SOME)
