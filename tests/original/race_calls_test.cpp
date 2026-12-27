@@ -96,8 +96,15 @@ void changeRider(Call& call, Rider& rider) {
 void changeRace(Call& call) {
     World& world = call.world();
     Random& random = world.random;
+    const GameMode mode = world.rules.mode;
     if (oneIn(random, 2)) {
         changeMode(call);
+    }
+    // Without a finish the original looks for the leader among its racers 0 to 3. Never the police, as it has none in those
+    // modes; ours leaves them out, so in a race with fewer riders than that, police and such a mode there is nothing to compare.
+    const auto is_early_cop = [&](const TrackPos& place) { return place.rider.index < MAX_PLAYERS && world.riders.find(place.rider)->info.is_cop; };
+    if (!hasFinish(world.rules.mode) && std::ranges::any_of(world.race.order, is_early_cop)) {
+        world.rules.mode = mode;
     }
     if (oneIn(random, 2)) {
         changePlayers(call);
