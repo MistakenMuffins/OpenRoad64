@@ -416,6 +416,8 @@ void Mixer::add(Voice& voice, const float* mono, float* out, int frames) const {
 
 void Mixer::addToEars(Voice& voice, const float* mono, float* out, int frames) const {
     static const float SHADOW = lowPassPart(SHADOW_FROM);
+    // In silence `lows` would become so small that the processor needs ten times as long for it.
+    constexpr float NEVER_ZERO = 1e-20f;
     std::array<float, EAR_MEMORY + RAMP> heard;
     std::ranges::copy(voice.heard, heard.begin());
     std::copy_n(mono, frames, heard.begin() + EAR_MEMORY);
@@ -433,7 +435,7 @@ void Mixer::addToEars(Voice& voice, const float* mono, float* out, int frames) c
             const float place = static_cast<float>(EAR_MEMORY + i) - std::clamp(moveOn(ear.delay), 0.0f, EAR_MEMORY - 2.0f);
             const auto number = static_cast<std::size_t>(place);
             const float sample = std::lerp(heard[number], heard[std::min(number + 1, heard.size() - 1)], place - static_cast<float>(number));
-            ear.lows += SHADOW * (sample - ear.lows);
+            ear.lows += SHADOW * (sample - ear.lows) + NEVER_ZERO;
             at_ear[static_cast<std::size_t>(i)] = ear.lows + moveOn(ear.highs) * (sample - ear.lows);
         }
         Ramp& gain = voice.gains[static_cast<std::size_t>(side)];

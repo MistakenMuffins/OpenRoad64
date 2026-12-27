@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <numbers>
 #include <set>
 #include <vector>
@@ -265,6 +266,34 @@ void testPlaces() {
     expect(out.sharpestBend() < smooth * 1.2f, "what drives by doesn't click");
     expect(out.strength(735 * 4, 735 * 6, 0) < out.strength(735 * 90, 735 * 95, 0) / 5, "and is louder when it is near");
 
+    // A broken race online can have somebody anywhere.
+    constexpr float FAR = std::numeric_limits<float>::max(), NOWHERE = std::numeric_limits<float>::infinity();
+    int broken = 0;
+    for (const SpeakerSetup setup : {SpeakerSetup::STEREO, SpeakerSetup::HEADPHONES, SpeakerSetup::SURROUND_5_1, SpeakerSetup::SURROUND_7_1}) {
+        Mixer lost;
+        lost.setSpeakers(setup);
+        const SoundId lost_id = lost.play(tone, {.volume = VOLUME_FULL, .place = Vec3f{10, 0, 0}});
+        for (const Vec3f& place : {Vec3f{FAR, -FAR, 0}, Vec3f{NOWHERE, 1, 0}, Vec3f{std::nanf(""), 0, 0}}) {
+            for (const Vec3f& listener : {Vec3f{-FAR, FAR, FAR}, Vec3f{0, NOWHERE, 0}, Vec3f{0, 0, 0}}) {
+                lost.setListeners(std::vector<Listener>{{{0, 0, 0}, {0, 1, 0}}});
+                lost.setPlace(lost_id, Vec3f{10, 0, 0});
+                render(lost, 1000);  // loud, so that it has to fade
+                lost.setListeners(std::vector<Listener>{{listener, {0, 1, 0}}});
+                lost.setPlace(lost_id, place);
+                const Rendered heard = render(lost, 1000);
+                broken += static_cast<int>(std::ranges::count_if(heard.samples, [](float sample) { return !(std::abs(sample) <= 1); }));
+            }
+        }
+        lost.setPlace(lost_id, Vec3f{10, 0, 0});
+        const Rendered near_again = render(lost, 2000);
+        double strength = 0;
+        for (int channel = 0; channel < near_again.channels; channel++) {
+            strength += near_again.strength(1000, 2000, channel);
+        }
+        broken += strength > 0.1 ? 0 : 1;
+    }
+    expect(broken == 0, "a place that is none does no harm");
+
     mixer.setListeners(std::vector<Listener>{{{0, 0, 0}}, {{100, 0, 0}}});
     expect(mixer.volumeAt(130, {13, 0, 700}) == 130 * 0.9f && mixer.volumeAt(130, {90, 0, 0}) > 119 && mixer.volumeAt(130, {0, 200, 0}) == 0,
            "the distance is over the ground, to the nearest listener, and nothing is heard from 130 metres on");
@@ -363,6 +392,35 @@ void testCost() {
     }
 }
 
+// Numbers close to 0 are slow. A recording that ends in silence must not cost more than one that doesn't.
+void testSilenceCost() {
+    using Clock = std::chrono::steady_clock;
+    const auto cost = [](bool is_silent) {
+        Sound sound = makeTone(100, 1, false, 0, 22050);
+        Recording recording = *sound.recording;
+        for (int i = 0; i < 3 * 22050; i++) {
+            recording.samples.push_back(is_silent ? std::int16_t(0) : recording.samples[static_cast<std::size_t>(i)]);
+        }
+        sound.recording = std::make_shared<Recording>(recording);
+        double best = 1e9;
+        for (int round = 0; round < 3; round++) {
+            Mixer mixer(100);
+            mixer.setSpeakers(SpeakerSetup::HEADPHONES);
+            mixer.setListeners(std::vector<Listener>{{{0, 0, 0}, {0, 1, 0}}});
+            for (int i = 0; i < 100; i++) {
+                mixer.play(sound, {.volume = 60, .place = Vec3f{static_cast<float>(i % 50), 10, 0}});
+            }
+            const Clock::time_point start = Clock::now();
+            render(mixer, 2 * SECOND);
+            best = std::min(best, std::chrono::duration<double>(Clock::now() - start).count());
+        }
+        return best;
+    };
+    const double tone = cost(false), silence = cost(true);
+    std::printf("      100 sounds in headphones: %.1f %% of one processor, in silence %.1f %%\n", tone * 50, silence * 50);
+    expect(silence < tone * 2.5, "silence costs no more than sound");
+}
+
 void testLists() {
     SoundPicker picker(7);
     bool never_twice = true, is_inside = true;
@@ -444,5 +502,6 @@ int main() {
     testLists();
     testMusic();
     testCost();
+    testSilenceCost();
     return finishTest("mixer_test");
 }

@@ -66,11 +66,12 @@ Bearing bearingOf(const Listener& listener, const Vec3f& place) {
     const float x = place.x - listener.position.x, y = place.y - listener.position.y, z = place.z - listener.position.z;
     const float ahead = x * listener.forward.x + y * listener.forward.y;
     const float to_the_right = x * listener.forward.y - y * listener.forward.x;
-    if (ahead == 0 && to_the_right == 0) {
+    const float distance = std::sqrt(x * x + y * y + z * z);
+    // Too far away for a number: from the middle, as one "not a number" would silence its sound for ever.
+    if ((ahead == 0 && to_the_right == 0) || !std::isfinite(ahead) || !std::isfinite(to_the_right) || !std::isfinite(distance)) {
         return {};
     }
     const float angle = std::atan2(to_the_right, ahead);
-    const float distance = std::sqrt(x * x + y * y + z * z);
     return {angle < 0 ? angle + 2 * PI : angle, std::clamp((distance - DIRECTION_FROM) / (DIRECTION_TO - DIRECTION_FROM), 0.0f, 1.0f)};
 }
 
