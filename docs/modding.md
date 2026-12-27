@@ -65,7 +65,7 @@ draws random numbers, only works in `main.lua`. A dot and a colon both work:
 | `race.track()` | Race | The track's ID |
 | `race.isRunning()` | Always | `false` while loading, and in `ui.lua` whenever there is no race |
 | `race.riderCount()` | Race | |
-| `race.results()` | Race | A list of all riders: who has finished by time, then the others as they are on the road, and last who is out. In the modes with points (`PED_HUNT`, `TAG`, `DEATHMATCH`) by those; of several with as many, whoever had them first comes first |
+| `race.results()` | Race | A list of all riders: who has finished by time, then the others as they are on the road, and last who is out. In the modes with points (`PED_HUNT`, `TAG`, `DEATHMATCH`) by those; of several with as many, whoever had them first comes first. The computer's police are left out. In `COP` the players come first, by whom they caught, and then those they were after |
 | `race.ownRiders()` | Only `ui.lua` | A list of the riders of the players at this PC |
 | `race.phase()` | Race | `RacePhase.COUNTDOWN`, `RACING` or `OVER` |
 | `race.time()` | Race | Seconds since the start |
@@ -127,7 +127,7 @@ draws random numbers, only works in `main.lua`. A dot and a colon both work:
 | `rider.isFinished()` | Race | |
 | `rider.isWrecked()` | Race | Out of the race, as his bike is beyond repair |
 | `rider.isBusted()` | Race | Out of the race: the police has him |
-| `rider.isPolice()` | Race | |
+| `rider.isPolice()` | Race | Rides for the police, and so isn't in the race: one of the computer's, or in `COP` a player. The computer's are in `race.riders()` from the start, also while they are out of sight |
 | `rider.isOnBike()` | Race | |
 | `rider.speed()` | Race | In metres a second, as the speedometer has it |
 | `rider.mph()` | Race | The same in miles an hour, not rounded |
@@ -425,6 +425,7 @@ Pieces are not drawn while a menu covers their window. Nothing is ever drawn out
 | `draw.clip(x, y, width, height, function() end)` | Drawing | What the function draws is cut off outside of this box |
 | `color(red, green, blue, alpha)` | Always | Each from 0 to 1; `alpha` is how solid it is. There are also `Color.WHITE`, `BLACK`, `CREAM`, `RED`, `DIM`, `EDGE` and `PANEL`, as the menus have them |
 | `settings.hud()` | Always | What the player chose in the settings: `HudStyle.N64` or `HudStyle.PLAIN` |
+| `settings.showsPolicePlace()` | Always | Whether the HUD gives a player who is the police a place among the racers, as the original does |
 | `settings.hasNewGraphics()` | Always | Whether the player wants Open Road 64's new pictures instead of the original's. `draw.picture` follows that by itself |
 
 *Drawing*: only in a piece of the HUD, or in the `draw` of a menu.
@@ -526,18 +527,19 @@ These need a race. The following ones are what the pages before it choose. The p
 |---|---|---|
 | `setup.tracks()` | Always | A list of `{ id, name_key, is_circuit, metres }`. `langText(name_key)` is its name |
 | `setup.tracksOf(level)` | Always | The IDs of the tracks of that `RaceLevel`'s races, in their order. Tracks of mods come last on every level from 1 to 5. The arenas aren't in it |
-| `setup.bikes()` | Always | A list of `{ id, name_key, is_cruiser, level, acceleration, handling, durability }`, without the police's. `level` is the one whose shop has it; the last three are the shop's ratings, 0 to 100 |
+| `setup.bikes()` | Always | A list of `{ id, name_key, is_cruiser, level, acceleration, handling, durability }`: in `GameMode.COP` only the police's, else all others. `level` is the one whose shop has it; the last three are the shop's ratings, 0 to 100 |
 | `setup.physicsChoices()` | Always | A list of `{ steps_per_second, has_n64_jumps }` |
-| `setup.race()` | Always | `{ track, mode, level, is_level_automatic, steps_per_second, has_n64_jumps, handling, computer_riders, computer_skill, vehicles_per_km, people_per_km, is_people_automatic, is_traffic_automatic }` of the next race |
+| `setup.race()` | Always | `{ track, mode, level, is_level_automatic, steps_per_second, has_n64_jumps, handling, computer_riders, computer_skill, vehicles_per_km, people_per_km, police_riders, police_per_km, is_people_automatic, is_traffic_automatic, is_police_automatic }` of the next race |
 | `setup.setTrack(id)` | Menu | |
-| `setup.setMode(mode)` | Menu | A `GameMode`. Laps, Tag and Deathmatch need a circuit, and a road only has `THRASH` and `PED_HUNT` |
-| `setup.setLevel(level)` | Menu | A `RaceLevel`, or `nil` for the one that fits the fastest bike |
+| `setup.setMode(mode)` | Menu | A `GameMode`. Laps, Tag and Deathmatch need a circuit, and a road only has `THRASH`, `PED_HUNT` and `COP`. With `COP` all players get the police's sports bike, and their own again with another mode |
+| `setup.setLevel(level)` | Menu | A `RaceLevel`, or `nil` for the one that fits the fastest bike. `COP` only with `GameMode.COP` |
 | `setup.setPhysics(steps_per_second, has_n64_jumps)` | Menu | One of `setup.physicsChoices()` |
 | `setup.setHandling(handling)` | Menu | `Handling.ORIGINAL` or `Handling.QUICK` |
 | `setup.setComputerRiders(count)` | Menu | How many riders the computer brings, 0 to 200 |
 | `setup.setComputerSkill(percent)` | Menu | How good most of them are: 0, the original's "easiest", to 100, its "toughest" |
 | `setup.setVehicles(per_km)` | Menu | 0 to 1000, or `nil` for as many as the original has in such a race |
 | `setup.setPeople(per_km)` | Menu | The same for the people at the road. The original doesn't let heavy traffic and lots of people go together; only the game's own Thrash options hold to that |
+| `setup.setPolice(riders, per_km)` | Menu | How many of the computer's police can be out at once, 0 to 50, and how often one comes, for each kilometre. `nil` leaves it to the mode. The original has 0, 1, 2 or 3 with 0, 0.2, 0.25 or 1, and no lots of opponents together with the most police; only the game's own Thrash options hold to that |
 | `setup.playerCount()`, `setup.mostPlayers()` | Always | |
 | `setup.setPlayerCount(count)` | Menu | Not while online |
 | `setup.hasOwnWindows()` | Always | Instead of a split screen |

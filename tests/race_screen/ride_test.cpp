@@ -34,11 +34,14 @@
 #include "assets/asset_names.hpp"
 #include "game/core/angles.hpp"
 #include "game/people/spawn.hpp"
+#include "game/physics/bike_contacts.hpp"
 #include "game/physics/collisions.hpp"
+#include "game/race/police.hpp"
 #include "game/race/race.hpp"
 #include "game/race/race_content.hpp"
 #include "game/race/race_step.hpp"
 #include "game/race/rules.hpp"
+#include "game/race/score.hpp"
 #include "game/race/track_path.hpp"
 #include "game/traffic/spawn.hpp"
 #include "mods/race_scripts.hpp"
@@ -69,6 +72,7 @@ RaceChoices choose(const char* track, int players = 1, GameMode mode = GameMode:
     choices.computer_riders.count = 0;
     choices.vehicles_per_km = 0;
     choices.people_per_km = 0;
+    choices.police = PoliceChoice{};
     for (int i = 0; i < MAX_SCREEN_PLAYERS; i++) {
         choices.players[i] = {idOf(BIKES[i]), i * 6, DEVICE_AUTOMATIC, ""};
     }
@@ -1096,6 +1100,177 @@ void testPeoplePictures(Drawing& drawing, const std::string& folder) {
         const double seconds = static_cast<double>(SDL_GetTicksNS() - before) / 1e9;
         std::printf("      %zu people and %zu riders, %d of them run over; 8 s in four views took %.1f s\n", ride.world().people.size(), ride.world().riders.size(), fallenPeople(ride.world()), seconds);
         expect(ride.world().people.size() > CROWD / 2 && fallenPeople(ride.world()) > 20, "a crowd of a thousand is there and drawn");
+    }
+}
+
+int policeOut(const World& world) {
+    int count = 0;
+    for (const auto [id, rider] : world.riders) {
+        count += rider.info.is_cop && rider.is_active && rider.control == RiderControl::COMPUTER ? 1 : 0;
+    }
+    return count;
+}
+
+// At whoever is next, striking; else along the road.
+RiderInput chasingInput(const World& world, const Rider& rider) {
+    const Rider* const other = world.riders.find(rider.body.nearest);
+    const bool is_close = other != nullptr && rider.body.nearest_distance < 80;
+    RiderInput input = roadInput(world, rider, is_close ? other->path.road_offset + 0.8f : 1);
+    input.buttons.set(RideButton::PUNCH, rider.body.nearest_distance < 3 && world.step % 12 < 2);
+    return input;
+}
+
+// They wait at the roadside, chase, bust the player and stand in no result; then a race with players as the police.
+void testPolicePictures(Drawing& drawing, const std::string& folder) {
+    std::vector<RideEvent> events;
+    const auto call = [&](World& world, float dist) {
+        Ride ride(world, drawing.assets.world, makeStepLength(world.rules.stepSeconds()), events);
+        return addPolice(ride, dist);
+    };
+    {  // One waits ahead and then chases.
+        Hands ride(drawing, choose("base:track_milk_run"), folder);
+        RiderId cop;
+        ride.race.stage = [&](World& world) {
+            const Rider& rider = *world.riders.find(ride.race.ownRiders()[0]);
+            if (!cop && world.race.phase == RacePhase::RACING && rider.machine.body.speed > 12) {
+                cop = call(world, trackPosOf(world, rider).dist + 60);
+            }
+        };
+        ride.race.hands = [&](const Rider& rider, std::size_t) {
+            RiderInput input = roadInput(ride.world(), rider, 1);
+            input.throttle = rider.machine.body.speed > 30 ? std::uint8_t{0} : input.throttle;
+            return input;
+        };
+        for (int i = 0; i < 1200 && !cop; i++) {
+            ride.go(0);
+        }
+        const auto waits = [&] { return ride.world().riders.find(cop)->controls_filter == ControlsFilter::WAIT_FOR_LEADER; };
+        expect(cop && waits(), "one waits at the roadside");
+        int while_waiting = 0;
+        for (int i = 0; i < 16; i++) {
+            while_waiting += waits() ? 1 : 0;
+            savePicture(ride.look(1280, 720), std::format("{}/police_roadside_{}.ppm", folder, i));
+            ride.go(0.3);
+        }
+        bool came_close = false;
+        for (int i = 0; i < 24; i++) {
+            const Vec3f& own = ride.rider().machine.body.pos;
+            came_close = came_close || RR_vec3Distance(own, ride.world().riders.find(cop)->machine.body.pos) < 12;
+            savePicture(ride.look(1280, 720), std::format("{}/police_chase_{}.ppm", folder, i));
+            ride.go(0.5);
+        }
+        expect(while_waiting > 3 && !waits() && came_close, "until the player has passed, and then they chase");
+    }
+    for (const int style : {0, 1}) {  // both kinds of the HUD. Busted: the original's end of a race.
+        const std::string name = style == 0 ? "busted" : "busted_plain";
+        RaceChoices choices = choose("base:track_milk_run");
+        choices.computer_riders.count = 1;
+        choices.police = PoliceChoice{3, 1};
+        Hands ride(drawing, choices, folder, 30);
+        ride.settings.hud = style;
+        float last_call = 0;
+        ride.race.stage = [&](World& world) {
+            Rider& rider = *world.riders.find(ride.race.ownRiders()[0]);
+            rider.machine.health = rider.machine.max_health;
+            rider.body.health = std::min(rider.body.health, 1.0f);
+            for (auto [id, other] : world.riders) {
+                if (other.control == RiderControl::COMPUTER && !other.info.is_cop) {
+                    other.controls_filter = ControlsFilter::NO_CONTROLS;  // stays behind: the police are after the first one
+                }
+            }
+            if (world.race.phase == RacePhase::RACING && world.race.time > last_call + 3 && !rider.info.busted) {
+                last_call = world.race.time;
+                call(world, trackPosOf(world, rider).dist - 20);
+            }
+        };
+        ride.race.hands = [&](const Rider& rider, std::size_t) {
+            RiderInput input = roadInput(ride.world(), rider, 1);
+            input.throttle = rider.machine.body.speed > 45 ? std::uint8_t{0} : input.throttle;
+            return input;
+        };
+        for (int i = 0; i < 30 * 200 && !ride.rider().info.busted && !ride.screen.showsResults(); i++) {
+            ride.go(0);
+        }
+        expect(ride.rider().info.busted, "the player is busted");
+        int pictures = 0;
+        for (int i = 0; i < 30 * 12 && !ride.screen.showsResults(); i++) {
+            if (i % 10 == 0) {
+                savePicture(ride.look(1280, 720), std::format("{}/{}_{}.ppm", folder, name, pictures++));
+            }
+            ride.go(0);
+        }
+        expect(ride.screen.showsResults() && pictures >= 14 && pictures < 22, "after some seconds on the ground the race is over");
+        ride.go(1.5);
+        ride.picture(name + "_results");
+    }
+    for (const int players : {1, 4}) {  // Cop mode, to its results.
+        RaceChoices choices = choose("base:track_milk_run", players, GameMode::COP);
+        choices.computer_riders.count = 6;
+        choices.police = PoliceChoice{1, 0.2f};
+        Hands ride(drawing, choices, folder, 30);
+        ride.race.stage = [&](World& world) {
+            for (auto [id, rider] : world.riders) {
+                if (rider.info.is_cop) {
+                    rider.machine.health = rider.machine.max_health;
+                } else {
+                    rider.body.health = std::min(rider.body.health, 4.0f);
+                }
+            }
+        };
+        ride.race.hands = [&](const Rider& rider, std::size_t) { return chasingInput(ride.world(), rider); };
+        ride.go(1);
+        savePicture(ride.look(1280, 720), std::format("{}/cop_mode_{}_start.ppm", folder, players));
+        ride.waitForStart();
+        const auto score = [&] {
+            int sum = 0;
+            for (std::size_t i = 0; i < static_cast<std::size_t>(players); i++) {
+                sum += static_cast<int>(ride.rider(i).score);
+            }
+            return sum;
+        };
+        int pictures = 0, seen = 0;
+        for (int i = 0; i < 30 * 300 && !ride.screen.showsResults(); i++) {
+            ride.go(0);
+            if (score() > seen && pictures < 24) {
+                seen = score();
+                for (int j = 0; j < 4; j++) {
+                    savePicture(ride.look(1280, 720), std::format("{}/cop_mode_{}_{}.ppm", folder, players, pictures++));
+                    ride.go(0.25);
+                }
+            }
+        }
+        std::printf("      %d players as the police: %d busted\n", players, score());
+        expect(score() > 0 && ride.screen.showsResults(), "Cop mode gives points and gets to its results");
+        ride.go(1.5);
+        ride.picture(std::format("cop_mode_results_{}", players));
+    }
+    {  // Four players and the police, one of the four busted.
+        RaceChoices choices = choose("base:track_milk_run", 4);
+        choices.computer_riders.count = 4;
+        choices.police = PoliceChoice{3, 1};
+        Hands ride(drawing, choices, folder, 30);
+        bool is_busted = false;
+        ride.race.stage = [&](World& world) {
+            if (world.race.time < 14 || is_busted) {
+                return;
+            }
+            const RiderId cop = call(world, trackPosOf(world, *world.riders.find(ride.race.ownRiders()[1])).dist - 12);
+            if (cop) {
+                is_busted = true;
+                Ride now(world, drawing.assets.world, makeStepLength(world.rules.stepSeconds()), events);
+                Rider& victim = *world.riders.find(ride.race.ownRiders()[1]);
+                bustRider(now, victim, *world.riders.find(cop));
+                RR_bikeCrash(now, victim.machine);
+            }
+        };
+        ride.race.hands = [&](const Rider& rider, std::size_t player) { return roadInput(ride.world(), rider, static_cast<float>(player) * 2 - 3); };
+        ride.waitForStart();
+        ride.go(16);
+        for (int i = 0; i < 8; i++) {
+            savePicture(ride.look(1280, 720), std::format("{}/police_split_{}.ppm", folder, i));
+            ride.go(1);
+        }
+        expect(is_busted && ride.world().race.phase == RacePhase::RACING && policeOut(ride.world()) > 0, "with one of four players busted the others ride on");
     }
 }
 
@@ -2913,6 +3088,13 @@ int main(int argc, char** argv) {
             expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
             return finishTest("ride_test");
         }
+        if (argc > 3 && std::string(argv[3]) == "police") {
+            testPolicePictures(*drawing, folder);
+            testPoliceLights(*drawing, folder);
+            stopWatchdog();
+            expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
+            return finishTest("ride_test");
+        }
         if (argc > 3 && std::string(argv[3]) == "worn") {
             testAttachmentPictures(*drawing, folder);
             testAttachmentsOnline(*drawing, folder);
@@ -2963,6 +3145,7 @@ int main(int argc, char** argv) {
         testComputerRiders(*drawing, folder);
         testTraffic(*drawing, folder);
         testPeoplePictures(*drawing, folder);
+        testPolicePictures(*drawing, folder);
         testTracks(*drawing, folder);
         testMemory(*drawing, folder, argc > 3 && !is_part ? std::atoi(argv[3]) : 16);
         std::printf("      %d messages of the validation layer\n", drawing->renderer->stats().validation_messages);

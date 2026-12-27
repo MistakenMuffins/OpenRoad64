@@ -36,7 +36,8 @@ ideas. What a player could notice as a bug has a switch instead (see below).
 | `ai/route.c`: `RR_racerInfo...`, the way back; `ai/cpu.c`: `RR_racerFollowPath`, `RR_racerTrackUpdate` | `race/racer_info` |
 | `ai/route.c`: `RR_racerPutBack...`; the end of `physics/bike.c`; `RR_racerRubberBand` for players | `race/put_back` |
 | `race/race_frame.c`: `RR_raceUpdate` | `race/race_step` |
-| `race/race_setup.c`, `race/race_over.c` without police | `race/race` |
+| `race/race_setup.c`, `race/race_over.c` | `race/race` |
+| `race/race_setup.c`: `RR_copSpawn`, `RR_racerPlaceRoadside`; `audio/sfx.c`: when somebody shouts and whose siren is on | `race/police` |
 | `world/traffic.c`, the vehicles in `world/spawn.c`, `world/road_object.c` and `physics/collide_game.c` | `traffic/traffic`, `traffic/spawn`, `physics/collisions` |
 | `world/traffic.c`: the props, who are the people at the road, also in `world/spawn.c` and `race/race_setup.c` | `people/people`, `people/spawn` |
 | What fallen riders and people share: `RR_riderFindGround`, `RR_propFindGround` ... | `physics/lying` |
@@ -46,7 +47,7 @@ ideas. What a player could notice as a bug has a switch instead (see below).
 | `g_frame_dt`, `g_frame_dt_sq`, `g_frame_rate` | `StepLength` |
 | `g_speed_class`, `g_race_setup.mode` | `World::rules` |
 
-Not here yet: the police.
+Not here yet: what the Big Game adds, such as the fine for who was busted. Its place is described in `race/police.hpp`.
 
 ## The rules
 
