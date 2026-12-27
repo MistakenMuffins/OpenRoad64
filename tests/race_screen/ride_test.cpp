@@ -33,6 +33,7 @@
 #include "debug/watchdog.hpp"
 #include "assets/asset_names.hpp"
 #include "game/core/angles.hpp"
+#include "game/people/spawn.hpp"
 #include "game/physics/collisions.hpp"
 #include "game/race/race.hpp"
 #include "game/race/race_content.hpp"
@@ -913,6 +914,161 @@ void testTraffic(Drawing& drawing, const std::string& folder) {
         savePicture(ride.look(1280, 720), std::format("{}/car_crash_{}.ppm", folder, i));
     }
     expect(is_placed && touched > 0, "a bike that runs into a vehicle is stopped by it");
+}
+
+// The middle of a picture, for what is far away.
+Picture middleOf(const Picture& picture, int width, int height, int up = 0) {
+    Picture part = {width, height, {}};
+    const int left = (picture.width - width) / 2;
+    const int top = std::clamp((picture.height - height) / 2 - up, 0, picture.height - height);
+    for (int y = 0; y < height; y++) {
+        const auto row = picture.pixels.begin() + 4 * (static_cast<std::ptrdiff_t>(top + y) * picture.width + left);
+        part.pixels.insert(part.pixels.end(), row, row + 4 * width);
+    }
+    return part;
+}
+
+// A place that far ahead of a bike and to its left.
+Vec3f aheadOf(const Body& body, float ahead, float left) {
+    const float heading = body.euler.z;
+    return {body.pos.x + std::cos(heading) * ahead - std::sin(heading) * left, body.pos.y + std::sin(heading) * ahead + std::cos(heading) * left, body.pos.z};
+}
+
+int fallenPeople(const World& world) {
+    int count = 0;
+    for (const auto [id, person] : world.people) {
+        count += person.isUpright() ? 0 : 1;
+    }
+    return count;
+}
+
+// People who stand and walk, near and far, then struck and run over, and lying there; and a whole ped hunt with its results.
+void testPeoplePictures(Drawing& drawing, const std::string& folder) {
+    {  // A bike that waits. Everybody whom there is walks about before it, and one for each distance beyond.
+        Hands ride(drawing, choose("base:track_milk_run"), folder);
+        bool are_placed = false;
+        ride.race.stage = [&](World& world) {
+            if (are_placed || world.step < 60) {
+                return;
+            }
+            are_placed = true;
+            const Body& body = world.riders.find(ride.race.ownRiders()[0])->machine.body;
+            for (int i = 0; i < PERSON_SKIN_COUNT; i++) {
+                addPerson(world, aheadOf(body, 8 + static_cast<float>(i / 7) * 3, static_cast<float>(i % 7) * 1.3f - 4), body.euler.z + static_cast<float>(i), FIRST_PERSON_SKIN + i);
+            }
+            for (int i = 0; i < 6; i++) {
+                addPerson(world, aheadOf(body, 25 * std::pow(1.6f, static_cast<float>(i)), static_cast<float>(i % 2) * 3 - 1.5f), body.euler.z, FIRST_PERSON_SKIN + i);
+            }
+        };
+        ride.race.hands = [](const Rider&, std::size_t) { return RiderInput{.buttons = {RideButton::BRAKE}}; };
+        for (int i = 0; i < 1200 && !are_placed; i++) {
+            ride.go(0);
+        }
+        ride.go(1);
+        std::map<std::uint32_t, Vec3f> places;
+        for (const auto [id, person] : ride.world().people) {
+            places[id.index] = person.body.pos;
+        }
+        for (int i = 0; i < 12; i++) {
+            const Picture picture = ride.look(3840, 2160);
+            savePicture(middleOf(picture, 1920, 1080), std::format("{}/people_near_{}.ppm", folder, i));
+            savePicture(middleOf(picture, 640, 360, 520), std::format("{}/people_far_{}.ppm", folder, i));
+            ride.go(i < 6 ? 0.1 : 2);
+        }
+        int walked = 0;
+        for (const auto [id, person] : ride.world().people) {
+            walked += std::hypot(places[id.index].x - person.body.pos.x, places[id.index].y - person.body.pos.y) > 1 ? 1 : 0;
+        }
+        std::printf("      %zu people before a bike that waits, %d of them walked\n", ride.world().people.size(), walked);
+        expect(ride.world().people.size() > 25 && walked > 10, "people walk about");
+        // Vehicles from both sides, until many lie there.
+        ride.race.stage = [&](World& world) {
+            const Rider& rider = *world.riders.find(ride.race.ownRiders()[0]);
+            if (world.race.phase == RacePhase::RACING && world.step % 50 == 0 && world.vehicles.size() < 8) {
+                const bool is_coming = world.step % 100 == 0;
+                addVehicle(world, *world.content.tracks.find(world.track)->path, static_cast<int>(world.step / 50 % 44), trackPosOf(world, rider).dist + (is_coming ? 70 : 3), is_coming ? -1.0f : 1.0f);
+            }
+        };
+        ride.waitForStart();
+        for (int i = 0; i < 24; i++) {
+            ride.go(0.5);
+            savePicture(ride.look(1280, 720), std::format("{}/people_run_over_{}.ppm", folder, i));
+        }
+        const int fallen = fallenPeople(ride.world());
+        std::printf("      vehicles ran over %d of them\n", fallen);
+        expect(fallen > 2, "vehicles run them over, and they stay lying");
+    }
+    {  // Through them, hitting whoever is beside the bike.
+        Hands ride(drawing, choose("base:track_milk_run"), folder);
+        std::uint32_t last_step = 0;
+        ride.race.stage = [&](World& world) {
+            Rider& rider = *world.riders.find(ride.race.ownRiders()[0]);
+            rider.machine.health = rider.machine.max_health;  // crashes for ever
+            if (world.race.phase == RacePhase::RACING && world.step >= last_step + 40 && rider.machine.body.speed > 12 && !rider.machine.tumbling) {
+                last_step = world.step;
+                for (int i = 0; i < 4; i++) {
+                    addPerson(world, aheadOf(rider.machine.body, 45 + static_cast<float>(i) * 5, i == 0 ? 0 : i % 2 == 0 ? 1.4f : -1.4f), rider.machine.body.euler.z + 2, FIRST_PERSON_SKIN + static_cast<int>(world.step / 40 + static_cast<std::uint32_t>(i) * 5) % PERSON_SKIN_COUNT);
+                }
+            }
+        };
+        ride.race.hands = [&](const Rider& rider, std::size_t) {
+            RiderInput input = roadInput(ride.world(), rider, 1);
+            input.throttle = rider.machine.body.speed > 22 ? std::uint8_t{0} : input.throttle;
+            input.buttons.set(ride.world().step % 40 < 20 ? RideButton::PUNCH : RideButton::KICK, ride.world().step % 20 < 12);
+            return input;
+        };
+        ride.waitForStart();
+        int pictures = 0;
+        for (int i = 0; i < 60 * 150 && pictures < 40; i++) {
+            const int before = fallenPeople(ride.world());
+            ride.go(0);
+            if (fallenPeople(ride.world()) > before) {
+                for (int j = 0; j < 4; j++) {
+                    savePicture(ride.look(1280, 720), std::format("{}/people_hit_{}.ppm", folder, pictures++));
+                    ride.go(0.12);
+                }
+            }
+        }
+        std::printf("      %d people hit by riders, in %d pictures\n", ride.rider().people_hit, pictures);
+        expect(pictures >= 20 && ride.rider().people_hit > 4, "people are struck and run over");
+    }
+    for (const int players : {1, 3}) {
+        RaceChoices choices = choose("base:track_milk_run", players, GameMode::PED_HUNT);
+        choices.people_per_km.reset();
+        choices.vehicles_per_km.reset();
+        choices.computer_riders.count = 4;
+        Hands ride(drawing, choices, folder, 30);
+        ride.race.hands = [&](const Rider& rider, std::size_t player) {
+            const World& world = ride.world();
+            float offset = static_cast<float>(player) * 2.5f;
+            float nearest = 60;
+            for (const auto [id, person] : world.people) {  // at whoever is next
+                const Vec3f to = RR_vec3Sub(person.body.pos, rider.machine.body.pos);
+                const float ahead = RR_vec3Dot(to, rider.machine.body.axes.x);
+                if (person.isUpright() && ahead > 5 && ahead < nearest) {
+                    nearest = ahead;
+                    offset = rider.path.road_offset - RR_vec3Dot(to, rider.machine.body.axes.y);
+                }
+            }
+            return roadInput(world, rider, offset);
+        };
+        ride.waitForStart();
+        savePicture(ride.look(1280, 720), std::format("{}/ped_hunt_{}_start.ppm", folder, players));
+        int pictures = 0;
+        int seen = 0;
+        for (int i = 0; i < 30 * 300 && !ride.screen.showsResults(); i++) {
+            ride.go(0);
+            const int score = static_cast<int>(ride.rider().score);
+            if (score > seen && pictures < 8) {
+                seen = score;
+                savePicture(ride.look(1280, 720), std::format("{}/ped_hunt_{}_{}.ppm", folder, players, pictures++));
+            }
+        }
+        std::printf("      %d players: %u points for the first\n", players, ride.rider().score);
+        expect(seen > 0 && ride.screen.showsResults(), "a ped hunt gives points and gets to its results");
+        ride.go(1.5);
+        ride.picture(std::format("ped_hunt_results_{}", players));
+    }
 }
 
 // All splits in windows of all shapes, in both styles, changed in the middle of the race.
@@ -2723,6 +2879,12 @@ int main(int argc, char** argv) {
             expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
             return finishTest("ride_test");
         }
+        if (argc > 3 && std::string(argv[3]) == "people") {
+            testPeoplePictures(*drawing, folder);
+            stopWatchdog();
+            expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
+            return finishTest("ride_test");
+        }
         if (argc > 3 && std::string(argv[3]) == "worn") {
             testAttachmentPictures(*drawing, folder);
             testAttachmentsOnline(*drawing, folder);
@@ -2772,6 +2934,7 @@ int main(int argc, char** argv) {
         testPoliceLights(*drawing, folder);
         testComputerRiders(*drawing, folder);
         testTraffic(*drawing, folder);
+        testPeoplePictures(*drawing, folder);
         testTracks(*drawing, folder);
         testMemory(*drawing, folder, argc > 3 && !is_part ? std::atoi(argv[3]) : 16);
         std::printf("      %d messages of the validation layer\n", drawing->renderer->stats().validation_messages);
