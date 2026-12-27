@@ -486,6 +486,7 @@ void RaceScreen::closeMenu() {
 void RaceScreen::handleMenuEvent(RaceMenu& menu, const SDL_Event& event) {
     const bool is_result = &menu != m_menu.get();
     menu.handleEvent(event);
+    m_input.ignorePress(event);
     applySettings();
     Wish wish = std::exchange(m_wish, Wish::NONE);
     if (menu.settingsMenu().wantsQuit()) {

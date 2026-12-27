@@ -38,6 +38,8 @@ public:
     RiderInput inputOf(int player, bool with_keys = true) const;
     // Of the gamepad that he rides with now, for a picture.
     StickPush stickPushOf(int player) const;
+    // This press of a gamepad's button was for a menu, so it doesn't count for the ride, however long the button is held.
+    void ignorePress(const SDL_Event& event);
     // As if everything had been let go: the window lost the keyboard.
     void releaseAll();
 

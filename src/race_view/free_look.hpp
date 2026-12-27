@@ -32,6 +32,7 @@ private:
     float m_reach = 1;  // how much of the distance there is room for
     float m_lift = 0;   // metres, to be above the ground there
     float m_sunk = 0;   // how much higher than the bike's middle the way out to there begins, as he may lie in the ground
+    float m_above = 0;  // and how much higher the eye is when there is no room beside him
     bool m_goes_back = false;
     bool m_is_used = false;
     CameraPlace m_change = {{}, {}, {}, {}};  // is added to the usual place

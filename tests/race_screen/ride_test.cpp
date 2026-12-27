@@ -2583,7 +2583,7 @@ void testRightStick() {
     expect(camera.raise < -0.99f && camera.turn == 0, "up looks up: the camera goes down");
     own.right_stick = RIGHT_STICK_CAMERA_FLIPPED;
     expect(input.stickPushOf(0).raise > 0.99f, "or the other way round");
-    push(0.05f, 0.05f);
+    push(0.2f, 0.1f);  // a worn one may rest there
     camera = input.stickPushOf(0);
     expect(camera.turn == 0 && camera.raise == 0, "a stick that isn't quite in the middle does nothing");
     expect(!camera.goes_back, "nor does it go back by itself");
@@ -2595,6 +2595,19 @@ void testRightStick() {
                buttons_with(SDL_GAMEPAD_BUTTON_SOUTH) == RideButtons{RideButton::BACKHAND} && buttons_with(SDL_GAMEPAD_BUTTON_EAST) == RideButtons{RideButton::PUNCH},
            "X, Y, A and B fight instead, as the C buttons lie");
     expect(buttons_with(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) == RideButtons{RideButton::WHEELIE}, "and the wheelie, which was on A, has a place too");
+
+    // The press that closes a menu.
+    const SDL_Event press = buttonEvent(PAD_1, SDL_GAMEPAD_BUTTON_SOUTH, true, now);
+    input.handleEvent(press);
+    input.ignorePress(press);
+    now += 10;
+    input.advanceTo(now);
+    expect(input.inputOf(0) == RiderInput{}, "the A that a menu took is no blow");
+    send(press);
+    input.ignorePress(press);
+    expect(input.inputOf(0) == RiderInput{}, "nor if the ride knew of it already");
+    send(buttonEvent(PAD_1, SDL_GAMEPAD_BUTTON_SOUTH, false, now));
+    expect(input.inputOf(0) == RiderInput{} && buttons_with(SDL_GAMEPAD_BUTTON_SOUTH) == RideButtons{RideButton::BACKHAND}, "the next one is");
 
     // Changing buttons meanwhile.
     expect(!bindPad(own, N64_A, {SDL_GAMEPAD_BUTTON_INVALID, SDL_GAMEPAD_AXIS_RIGHTX, 1}), "nothing can be put on that stick");
@@ -2813,6 +2826,25 @@ void testStickCamera(Drawing& drawing, const std::string& folder) {
         is_same = RR_vec3Distance(places[0][i], places[1][i]) == 0;
     }
     expect(is_same && different_pictures > 0, "the camera turns with the right stick, and the race goes on in the same way");
+    {
+        RaceChoices choices = choose("base:track_bridge_toll");
+        choices.players[0].device = pad.device();
+        Hands ride(drawing, choices, folder, 60, {}, controls);
+        ride.waitForStart();
+        const auto press = [&](SDL_GamepadButton button) {
+            ride.button(pad.id, button, true);
+            ride.go(0.3);
+            const bool is_blow = ride.rider().buttons_before.has(RideButton::BACKHAND);
+            ride.button(pad.id, button, false);
+            ride.go(0.1);
+            return is_blow;
+        };
+        press(SDL_GAMEPAD_BUTTON_START);
+        expect(ride.screen.menu() != nullptr, "the pause menu is open");
+        const bool is_blow = press(SDL_GAMEPAD_BUTTON_SOUTH);
+        expect(ride.screen.menu() == nullptr && !is_blow, "A goes on with the race, but strikes nobody");
+        expect(press(SDL_GAMEPAD_BUTTON_SOUTH), "the next A does");
+    }
     SDL_PumpEvents();
     SDL_FlushEvents(SDL_EVENT_JOYSTICK_AXIS_MOTION, SDL_EVENT_GAMEPAD_STEAM_HANDLE_UPDATED);
 }

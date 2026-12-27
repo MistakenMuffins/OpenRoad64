@@ -281,6 +281,31 @@ void testLookRound() {
         place = sunk.push(RIGHT, QUARTER);
         expect(place.eye.z > 0.09f && RR_vec3Distance(place.eye, sunk.usual.middle) > 4, "who lies in the ground looks from above it, and from as far away as ever");
     }
+    for (const WallKind kind : {WallKind::SHEET, WallKind::BOX, WallKind::TRIANGLE}) {
+        // A house's wall 3 m to the left, with flat ground on both sides of it.
+        WorldMap street = makeGorge(false, false);
+        for (WorldCell& cell : street.cells) {
+            if (cell.exists) {
+                const float x = made_up::ROAD_X - 3;
+                Wall wall = {.kind = kind, .a = {x, LOOK_Y - 40, 0}, .b = {x, LOOK_Y + 40, 0}, .c = {x, LOOK_Y, 40}};
+                wall.height = kind == WallKind::TRIANGLE ? 0 : 8;
+                cell.wall_numbers = {static_cast<std::uint32_t>(cell.walls.size())};
+                cell.walls.push_back(wall);
+                for (CellSquare& square : cell.squares) {
+                    square.walls = {0, 1};
+                }
+            }
+        }
+        Looking beside{street};
+        const CameraPlace place = beside.push(RIGHT, QUARTER);
+        const CameraPlace still = beside.push(NOTHING, 1, false);
+        const float out = USUAL.middle.x - place.eye.x;
+        expect(out < 2.9f && out > 2 && isSamePlace(place, still, 0.001f), "it stays before the wall of a house too, and doesn't move there");
+        const CameraPlace high = beside.push(UP, 3, false);
+        expect(high.eye.z > 6, "and above it there is room");
+        Looking other{street};
+        expect(other.push({.is_on = true, .turn = -1}, QUARTER).eye.x > USUAL.middle.x + 5, "as on the other side");
+    }
     for (const float height : {2.5f, 20.0f}) {
         // A wall that begins beside the road, past which he rides at 180 km/h, looking from that side.
         constexpr float PICTURE = 1.0f / 60, SPEED = 50;

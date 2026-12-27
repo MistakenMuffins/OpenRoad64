@@ -7,11 +7,12 @@ namespace {
 
 constexpr float FULL_STICK = 80;      // see RiderInput
 constexpr float STICK_MIDDLE = 0.1f;  // a gamepad's stick is never quite in the middle
+constexpr float CAMERA_MIDDLE = 0.25f;  // more, as the camera only goes back by itself if nobody pushes. Some worn sticks rest at 0.2
 constexpr float PRESSED = 0.5f;       // so far a stick or trigger has to go to count as a button
 constexpr float LET_GO = 0.3f;        // and so far back before it can be pushed again
 constexpr float MOUSE_WAY = 0.35f;    // full steering that far from the window's middle, in parts of its width
 
-float withoutMiddle(float value) { return std::clamp((std::abs(value) - STICK_MIDDLE) / (1 - STICK_MIDDLE), 0.0f, 1.0f); }
+float withoutMiddle(float value, float middle = STICK_MIDDLE) { return std::clamp((std::abs(value) - middle) / (1 - middle), 0.0f, 1.0f); }
 
 float mouseSteer(const SDL_MouseMotionEvent& motion) {
     int width = 0;
@@ -165,6 +166,17 @@ void RaceInput::apply(const SDL_Event& event, bool is_typing) {
     }
 }
 
+void RaceInput::ignorePress(const SDL_Event& event) {
+    if (event.type != SDL_EVENT_GAMEPAD_BUTTON_DOWN || event.gbutton.button >= SDL_GAMEPAD_BUTTON_COUNT) {
+        return;
+    }
+    std::erase_if(m_events, [&](const WaitingEvent& waiting) {
+        const SDL_Event& other = waiting.event;
+        return other.type == event.type && other.gbutton.which == event.gbutton.which && other.gbutton.button == event.gbutton.button;
+    });
+    m_gamepads[event.gbutton.which].buttons[event.gbutton.button] = {};
+}
+
 void RaceInput::releaseAll() {
     m_events.clear();
     m_keys = {};
@@ -231,7 +243,7 @@ StickPush RaceInput::stickPushOf(int player) const {
     const float x = gamepad->second.axes[SDL_GAMEPAD_AXIS_RIGHTX].now;
     const float y = gamepad->second.axes[SDL_GAMEPAD_AXIS_RIGHTY].now;  // 1 is down
     const float way = std::hypot(x, y);
-    if (const float strength = withoutMiddle(way); strength > 0) {
+    if (const float strength = withoutMiddle(way, CAMERA_MIDDLE); strength > 0) {
         const float speed = strength * strength / way;  // finer near the middle
         push.turn = x * speed;
         // Usually the stick says where to look, and the camera goes down to look up.

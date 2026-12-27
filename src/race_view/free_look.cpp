@@ -36,6 +36,59 @@ std::optional<float> groundAt(const Ground& ground, const Vec3f& place, float se
     return RR_objUpdateGround(ground, point) ? std::optional(point.z / GROUND_UNITS_PER_METRE) : std::nullopt;
 }
 
+// Where the way from `from` to `to` goes through a wall for the first time: 0 to 1 of it, or more than 1 if nowhere.
+constexpr float NO_WALL = 2;
+float findSheet(const Vec3f& from, const Vec3f& to, const Wall& wall) {
+    const Vec2f way = {to.x - from.x, to.y - from.y}, along = {wall.b.x - wall.a.x, wall.b.y - wall.a.y}, begin = {wall.a.x - from.x, wall.a.y - from.y};
+    const float across = way.x * along.y - way.y * along.x;
+    if (std::fabs(across) < 1e-6f) {
+        return NO_WALL;  // side by side
+    }
+    const float part = (begin.x * along.y - begin.y * along.x) / across;
+    const float place = (begin.x * way.y - begin.y * way.x) / across;  // on the wall
+    if (part < 0 || part > 1 || place < 0 || place > 1) {
+        return NO_WALL;
+    }
+    const float above = RR_vec3Lerp(from, to, part).z - RR_vec3Lerp(wall.a, wall.b, place).z;
+    return above >= 0 && above <= wall.height ? part : NO_WALL;
+}
+float findTriangle(const Vec3f& from, const Vec3f& to, const Wall& wall) {
+    const Vec3f way = RR_vec3Sub(to, from), first = RR_vec3Sub(wall.b, wall.a), second = RR_vec3Sub(wall.c, wall.a);
+    const Vec3f across = RR_vec3Cross(way, second);
+    const float volume = RR_vec3Dot(first, across);
+    if (std::fabs(volume) < 1e-6f) {
+        return NO_WALL;
+    }
+    const Vec3f begin = RR_vec3Sub(from, wall.a);
+    const Vec3f other = RR_vec3Cross(begin, first);
+    const float u = RR_vec3Dot(begin, across) / volume, v = RR_vec3Dot(way, other) / volume;
+    const float part = RR_vec3Dot(second, other) / volume;
+    return u >= 0 && v >= 0 && u + v <= 1 && part >= 0 && part <= 1 ? part : NO_WALL;
+}
+// The walls of tunnels, houses and rails are not in the ground's heights: their cells have lists of them for each square.
+float findWall(const WorldMap& map, const Vec3f& from, const Vec3f& to) {
+    const float square_size = static_cast<float>(map.cell_size) / GROUND_UNITS_PER_METRE / WorldCell::SQUARES;
+    const int most = map.width * WorldCell::SQUARES;
+    const auto square_at = [&](float place) { return static_cast<int>(std::floor(place / square_size)) + most / 2; };
+    const auto [first_x, last_x] = std::minmax({square_at(from.x), square_at(to.x)});
+    const auto [first_y, last_y] = std::minmax({square_at(from.y), square_at(to.y)});
+    float nearest = NO_WALL;
+    for (int x = std::max(first_x, 0); x <= std::min(last_x, most - 1); x++) {
+        for (int y = std::max(first_y, 0); y <= std::min(last_y, most - 1); y++) {
+            const WorldCell& cell = map.cell(x / WorldCell::SQUARES, y / WorldCell::SQUARES);
+            if (!cell.exists) {
+                continue;
+            }
+            const ListPart list = cell.square(x % WorldCell::SQUARES, y % WorldCell::SQUARES).walls;
+            for (std::uint32_t i = 0; i < list.count; i++) {
+                const Wall& wall = cell.walls[cell.wall_numbers[list.first + i]];
+                nearest = std::min(nearest, wall.kind == WallKind::TRIANGLE ? findTriangle(from, to, wall) : findSheet(from, to, wall));
+            }
+        }
+    }
+    return nearest;
+}
+
 struct Spot {
     bool is_open = true;
     float lift = 0;  // metres that the eye has to be higher there
@@ -55,6 +108,12 @@ Spot lookAtSpot(const Ground& ground, const Vec3f& place, float last_height) {
     }
     const float lift = std::max(*height + CLEARANCE - place.z, 0.0f);
     return {lift <= MOST_LIFT, lift};
+}
+
+// So far away from it that the picture doesn't cut into it.
+float beforeWall(float reach, const Vec3f& arm) {
+    constexpr float GAP = 0.3f;  // metres
+    return std::max(reach - GAP / std::max(RR_vec3Length(arm), 1.0f), 0.0f);
 }
 
 struct OpenWay {
@@ -82,8 +141,7 @@ OpenWay findOpenWay(const Ground& ground, const Vec3f& from, const Vec3f& arm, f
             for (float part = step / 2; part > step / (1 << HALVINGS); part /= 2) {
                 try_to(way.reach + part);
             }
-            constexpr float GAP = 0.3f;  // metres, so that the picture doesn't cut into it
-            way.reach = std::max(way.reach - GAP / std::max(RR_vec3Length(arm), 1.0f), 0.0f);
+            way.reach = beforeWall(way.reach, arm);
             break;
         }
     }
@@ -119,12 +177,15 @@ void FreeLook::turn(const StickPush& push, const CameraPlace& usual, const Groun
 }
 
 // How far out and how much higher the eye is now. A wall or a hill can be there from one picture to the next. Then it moves
-// quickly, but doesn't jump: for a tenth of a second something may be in the way.
+// quickly, but doesn't jump: for a moment something may be in the way.
 void FreeLook::makeRoom(const Ground& ground, const Vec3f& from, const Vec3f& arm, float seconds) {
     constexpr float LET_OUT = 1;                      // of the reach, a second
     constexpr float LIFT_RATE = 12, LOWER_RATE = 4;  // of what is left, a second
     const float most = QUICKEST * seconds;
-    const float room = findOpenWay(ground, from, arm, 1).reach;
+    // Not with m_lift: that follows from the room, and the two would go up and down in turns.
+    const OpenWay open = findOpenWay(ground, from, arm, 1);
+    const float wall = findWall(ground.map, from, RR_vec3Add(RR_vec3Add(from, RR_vec3Scale(arm, open.reach)), {0, 0, open.lift}));
+    const float room = wall <= 1 ? beforeWall(wall * open.reach, arm) : open.reach;
     m_reach = std::max(std::min(room, m_reach + LET_OUT * seconds), m_reach - most / std::max(RR_vec3Length(arm), 1.0f));
 
     float lift = 0;
@@ -166,13 +227,15 @@ void FreeLook::findChange(const CameraPlace& usual, const Ground& ground, float 
     float above = closeness * ABOVE;
     if (above > 0) {
         const float top = from.z + ABOVE + CLEARANCE;
-        if (const std::optional<float> roof = groundAt(ground, from, top); roof && *roof > from.z) {
+        const float floor = std::max(from.z, height.value_or(from.z) + CLEARANCE);
+        if (const std::optional<float> roof = groundAt(ground, from, top); roof && *roof > floor) {
             above = std::min(above, std::max(*roof - CLEARANCE - from.z, 0.0f));
         }
     }
+    m_above = RR_clampF(above, m_above - most, m_above + most);
     ahead = RR_vec3Scale(ahead, 1 - 0.6f * closeness);
     Vec3f eye = RR_vec3Add(from, RR_vec3Scale(arm, m_reach));
-    eye.z += m_lift + above;
+    eye.z += m_lift + m_above;
 
     // Near the usual place it goes over into that one.
     constexpr float FULL_FROM = 0.15f;
