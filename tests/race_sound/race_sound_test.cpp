@@ -1,0 +1,289 @@
+// When the sounds of a race come and go, without a ROM: a made-up player writes down what is asked for. That the sounds are the
+// original's is for tests/original/race_sounds_test.cpp.
+#include <algorithm>
+#include <limits>
+#include <map>
+#include <vector>
+
+#include "../check_test.hpp"
+#include "race_sound/race_sounds.hpp"
+
+namespace {
+
+struct Heard {
+    SoundNumber sound;
+    PlayOptions options;
+    std::optional<Vec3f> place;
+    bool is_playing = true;
+};
+
+class NotedPlayer : public SoundPlayer {
+public:
+    SoundId play(SoundNumber sound, const PlayOptions& options) override {
+        heard.push_back({sound, options, options.place});
+        return SoundId(heard.size());
+    }
+    bool isPlaying(SoundId id) const override { return id != NO_SOUND && heard[index(id)].is_playing; }
+    void stop(SoundId id) override { heard[index(id)].is_playing = false; }
+    void stopEffects(double) override {
+        std::ranges::for_each(heard, [](Heard& one) { one.is_playing = false; });
+        stops++;
+    }
+    void setVolume(SoundId id, float volume) override { heard[index(id)].options.volume = volume; }
+    void setPitch(SoundId id, float semitones) override { heard[index(id)].options.pitch = semitones; }
+    void setPlace(SoundId id, const std::optional<Vec3f>& place) override { heard[index(id)].place = place; }
+
+    // The last one of it, null if there was none.
+    const Heard* last(SoundNumber sound) const {
+        const auto found = std::ranges::find(heard.rbegin(), heard.rend(), sound, &Heard::sound);
+        return found != heard.rend() ? &*found : nullptr;
+    }
+    int count(SoundNumber sound) const { return static_cast<int>(std::ranges::count(heard, sound, &Heard::sound)); }
+    bool isHeard(SoundNumber sound) const {
+        return std::ranges::any_of(heard, [&](const Heard& one) { return one.sound == sound && one.is_playing; });
+    }
+    int playing() const { return static_cast<int>(std::ranges::count(heard, true, &Heard::is_playing)); }
+
+    std::vector<Heard> heard;
+    int stops = 0;
+
+private:
+    static std::size_t index(SoundId id) { return static_cast<std::size_t>(id) - 1; }
+};
+
+class Race {
+public:
+    Race() : sounds(player, 5) {
+        world.race.phase = RacePhase::RACING;
+        world.phase_seconds = 20;
+        sounds.begin();
+        player.stops = 0;
+    }
+
+    RiderId addRider(float x, RiderControl control = RiderControl::COMPUTER) {
+        const RiderId id = world.riders.add({});
+        Rider& rider = *world.riders.find(id);
+        rider.control = control;
+        rider.is_active = true;
+        rider.machine.racer = rider.body.racer = id;
+        rider.machine.state = BikeState::RIDING;
+        rider.machine.params.max_rpm = 11000;
+        rider.machine.rpm = rider.machine.avg_rpm = 4000;
+        rider.machine.desired_rpm = 6000;
+        rider.machine.body.pos = rider.body.body.pos = {x, 0, 0};
+        rider.body.health = rider.body.max_health = 100;
+        return id;
+    }
+    VehicleId addCar(float x) {
+        const VehicleId id = world.vehicles.add({});
+        world.vehicles.find(id)->body.pos = {x, 0, 0};
+        world.vehicles.find(id)->body.speed = 30;
+        return id;
+    }
+    Rider& rider(RiderId id) { return *world.riders.find(id); }
+
+    void step(const std::vector<RideEvent>& events = {}) {
+        world.step++;
+        tell(events);
+    }
+    void tell(const std::vector<RideEvent>& events = {}) { sounds.tell(world, events, {listeners, bugs, false}); }
+
+    NotedPlayer player;
+    World world;
+    std::vector<RiderId> listeners;
+    OriginalBugs bugs = OriginalBugs::defaults(BugScope::LOOK_ONLY);
+    RaceSounds sounds;
+};
+
+RideEvent crash(RiderId rider, float strength) { return {.kind = RideEventKind::HIT_WALL, .rider = rider, .strength = strength}; }
+
+void testEngines() {
+    Race race;
+    const RiderId own = race.addRider(0, RiderControl::PLAYER);
+    race.addRider(10);
+    race.listeners = {own};
+    race.step();
+    expect(race.player.playing() == 1 && !race.player.heard[0].place, "one's own engine is heard, from the middle, and nobody else's");
+    const float before = race.player.heard[0].options.pitch;
+    race.rider(own).machine.avg_rpm = 9000;
+    race.step();
+    expect(race.player.heard.size() == 1 && race.player.heard[0].options.pitch > before, "it goes on, higher with more revolutions");
+
+    race.tell();
+    race.tell();
+    race.tell();
+    expect(race.player.playing() == 0, "it stops when the race doesn't go on, as while the host is silent");
+    race.step();
+    expect(race.player.playing() == 1, "and is there again with the next step");
+
+    race.rider(own).is_active = false;
+    race.step();
+    race.step();
+    race.step();
+    expect(race.player.playing() == 0, "nobody hears the engine of somebody who is out of the race");
+    race.rider(own).is_active = true;
+    race.step();
+    race.world.riders.remove(own);
+    race.step();
+    race.step();
+    race.step();
+    expect(race.player.playing() == 0, "nor of somebody who has left");
+}
+
+void testWatching() {
+    Race race;
+    const RiderId first = race.addRider(0), second = race.addRider(50);
+    race.listeners = {first};
+    race.step();
+    race.listeners = {second};
+    for (int i = 0; i < 4; i++) {
+        race.step();
+    }
+    expect(race.player.playing() == 1 && race.player.heard.size() == 2 && race.player.heard[1].is_playing, "whoever watches another rider hears that one's engine instead");
+}
+
+void testPlaces() {
+    Race race;
+    const RiderId own = race.addRider(0, RiderControl::PLAYER), near = race.addRider(20), far = race.addRider(200);
+    race.listeners = {own};
+    race.step({crash(own, 2000), crash(near, 2000), crash(far, 2000)});
+    const auto crashes = [&] {
+        std::vector<Heard> all;
+        std::ranges::copy_if(race.player.heard, std::back_inserter(all), [](const Heard& one) { return one.sound == SOUND_CRASH_2; });
+        return all;
+    };
+    expect(crashes().size() == 2, "a crash 200 metres away can't be heard");
+    expect(!crashes()[0].place && crashes()[1].place && crashes()[1].place->x == 20, "one's own comes from the middle, others' from where they are");
+    expect(crashes()[1].options.volume < crashes()[0].options.volume && crashes()[1].options.importance < crashes()[0].options.importance, "and is quieter, and less important");
+    expect(crashes()[1].options.range == std::numeric_limits<float>::infinity(), "the mixer doesn't make it quieter once more");
+    race.sounds.follow({[](RiderId) { return Vec3f{25, 1, 0}; }, [](VehicleId) { return std::nullopt; }});
+    expect(crashes()[1].place->x == 25 && !crashes()[0].place, "it goes along with them in each picture");
+    race.step({crash(own, 2000)});
+    expect(crashes().size() == 2, "the next one comes some time later at the earliest");
+    for (int i = 0; i < 30; i++) {
+        race.step();
+    }
+    race.step({crash(own, 2000)});
+    expect(crashes().size() == 3, "but it comes");
+    RideEvent silent = crash(near, 2000);
+    silent.is_silent = true;
+    race.step({silent, crash({99, 1}, 2000)});
+    expect(crashes().size() == 3, "nothing of what the original doesn't sound for, nor of riders who aren't there");
+}
+
+// Where the original only thinks of the first player.
+void testSplitScreen() {
+    for (const bool has_bug : {true, false}) {
+        Race race;
+        const RiderId first = race.addRider(0, RiderControl::PLAYER), second = race.addRider(500, RiderControl::PLAYER), beside_second = race.addRider(510);
+        race.listeners = {first, second};
+        race.bugs.set(OriginalBug::ONLY_FIRST_PLAYER_HEARS, has_bug);
+        race.addCar(505);
+        race.step({crash(beside_second, 2000)});
+        expect((race.player.count(SOUND_CRASH_2) == 0) == has_bug && (race.player.count(SOUND_CAR_ENGINE_1) == 0) == has_bug,
+               has_bug ? "as in the original only the first player hears what is near" : "without that bug the second does, too");
+        race.step({crash(second, 2000)});
+        expect(race.player.last(SOUND_CRASH_2) != nullptr && !race.player.last(SOUND_CRASH_2)->place, "the players' own are always heard");
+    }
+}
+
+void testBugs() {
+    const auto volume = [](bool has_bug, float strength) {
+        Race race;
+        race.listeners = {race.addRider(0, RiderControl::PLAYER)};
+        race.bugs.set(OriginalBug::LIGHT_FALLS_EQUALLY_LOUD, has_bug);
+        race.step({{.kind = RideEventKind::RIDER_IMPACT, .rider = race.listeners[0], .strength = strength}});
+        return race.player.last(SOUND_BODY_HIT_LIGHT)->options.volume;
+    };
+    expect(volume(true, 60) == volume(true, 199) && volume(false, 60) < volume(false, 199), "light falls are equally loud only with the original's bug");
+    for (const bool has_bug : {true, false}) {
+        Race race;
+        race.listeners = {race.addRider(0, RiderControl::PLAYER)};
+        race.bugs.set(OriginalBug::SILENT_BLOWS_ON_THINGS, has_bug);
+        race.step({{.kind = RideEventKind::BLOW_ON_THING, .rider = race.listeners[0], .strength = 1000, .body_strength = 0}});
+        expect((race.player.count(SOUND_BODY_HIT_HARD) == 0) == has_bug, has_bug ? "a blow on a wall isn't heard" : "without that bug it is");
+    }
+}
+
+void testVehicles() {
+    Race race;
+    const RiderId own = race.addRider(0, RiderControl::PLAYER);
+    race.listeners = {own};
+    const VehicleId car = race.addCar(20);
+    race.step();
+    expect(race.player.isHeard(SOUND_CAR_ENGINE_1), "a car near the player is heard");
+    race.world.vehicles.remove(car);
+    race.step();
+    race.step();
+    expect(!race.player.isHeard(SOUND_CAR_ENGINE_1), "and stops when it leaves the race");
+    race.addCar(20);
+    race.step();
+    const bool is_late = !race.player.isHeard(SOUND_CAR_ENGINE_1);
+    race.step();
+    expect(is_late && race.player.isHeard(SOUND_CAR_ENGINE_1), "a new one is heard from its first step on");
+    race.world.vehicles = {};
+    race.addCar(1000);
+    race.step();
+    race.step();
+    race.step();
+    expect(!race.player.isHeard(SOUND_CAR_ENGINE_1), "far away it isn't");
+}
+
+void testEnd() {
+    const auto end = [](RideEventKind kind, bool is_woman, int players) {
+        Race race;
+        const RiderId own = race.addRider(0, RiderControl::PLAYER), cop = race.addRider(5);
+        race.rider(cop).figure.is_woman = is_woman;
+        for (int i = 0; i < players; i++) {
+            race.listeners.push_back(i == 0 ? own : cop);
+        }
+        race.step({{.kind = kind, .rider = own, .other = cop}});
+        race.world.race.phase = RacePhase::OVER;
+        race.player.heard.clear();
+        race.step({crash(own, 2000)});
+        race.step({crash(own, 2000)});
+        expect(race.player.stops == 1, "at the end of the race all sounds stop once");
+        return race.player.heard;
+    };
+    const auto wrecked = end(RideEventKind::WRECKED, false, 1), by_man = end(RideEventKind::BUSTED, false, 1), by_woman = end(RideEventKind::BUSTED, true, 1);
+    const auto isOf = [](SoundList list, const std::vector<Heard>& heard) {
+        return heard.size() == 1 && std::ranges::find(soundsOf(list), heard[0].sound) != soundsOf(list).end() && heard[0].options.delay == 0.75;
+    };
+    expect(isOf(SoundList::WRECKED, wrecked), "whoever wrecked their bike hears that, and no crash any more");
+    expect(isOf(SoundList::BUSTED_MALE, by_man) && isOf(SoundList::BUSTED_FEMALE, by_woman), "whoever was busted hears that policeman or policewoman");
+    expect(end(RideEventKind::FINISH, false, 1).empty() && end(RideEventKind::WRECKED, false, 2).empty(), "nothing after a finish, or with several players");
+}
+
+void testNewRace() {
+    Race race;
+    const RiderId own = race.addRider(0, RiderControl::PLAYER);
+    race.listeners = {own};
+    race.step({{.kind = RideEventKind::WRECKED, .rider = own}, crash(own, 2000)});
+    race.sounds.begin();
+    expect(race.player.playing() == 0, "a new race begins in silence");
+    race.world.step = 0;
+    race.world.phase_seconds = 0;
+    race.world.race.phase = RacePhase::COUNTDOWN;
+    race.step();
+    expect(race.player.isHeard(SOUND_ENGINE_0_START), "then the engine is started");
+    race.step({crash(own, 2000)});
+    expect(race.player.count(SOUND_CRASH_2) == 2, "and how long ago the last crash was doesn't count");
+    race.world.race.phase = RacePhase::OVER;
+    race.player.heard.clear();
+    race.step();
+    expect(race.player.heard.empty(), "nor who was out of the last race");
+}
+
+}  // namespace
+
+int main() {
+    testEngines();
+    testWatching();
+    testPlaces();
+    testSplitScreen();
+    testBugs();
+    testVehicles();
+    testEnd();
+    testNewRace();
+    return finishTest("race_sound_test");
+}

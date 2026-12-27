@@ -42,6 +42,10 @@ OriginalRace::OriginalRace(const OriginalGame& game, RaceSetup setup)
     Cpu& cpu = m_console.cpu;
     m_random.seed = m_setup.seed;
     for (const char* name : LEFT_OUT) {
+        const std::string_view text = name;
+        if (m_setup.has_sounds && (text.starts_with("RR_sfx") || text == "RR_racerSoundReady")) {
+            continue;
+        }
         cpu.setHook(game.program.address(name), [&cpu] { cpu.returnFromHook(0); });
     }
     for (const std::string& name : m_setup.left_out) {

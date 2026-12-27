@@ -593,6 +593,12 @@
     "bugs.camera_reset_keeps_tilt.help": "Putting the camera back to normal in the pause menu leaves it looking too high or too low.",
     "bugs.no_music_after_camera": "No music after moving the camera",
     "bugs.no_music_after_camera.help": "If you go back to the race with the pause button while you move the camera, the music stays off until you pause again.",
+    "bugs.only_first_player_hears": "Sounds only near the first player",
+    "bugs.only_first_player_hears.help": "On a split screen everybody hears only what happens near the first player. Turned off, also what is near the others.",
+    "bugs.light_falls_equally_loud": "Light falls sound alike",
+    "bugs.light_falls_equally_loud.help": "A rider who only falls lightly always lands with the same quiet thud. Turned off, a harder fall is louder.",
+    "bugs.silent_blows_on_things": "Silent blows on walls",
+    "bugs.silent_blows_on_things.help": "A blow that hits a house or a wall is only heard if the rider bumps into it as well. Turned off, it is heard by how hard it hits.",
 
     "render.no_vulkan": "This PC has no working Vulkan, which the game needs to draw. A newer graphics driver usually helps. ({reason})",
     "render.no_card": "No graphics card was found that the game can use. ({reason})",

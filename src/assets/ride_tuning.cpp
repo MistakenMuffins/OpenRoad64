@@ -155,6 +155,17 @@ TextId bikeId(int kind) {
     return *TextId::parse(std::string("base:") + BIKE_NAMES[kind]);
 }
 
+int bikeNumber(const TextId& id) {
+    constexpr std::string_view BASE = "base:";
+    const std::string_view text = id.text();
+    for (int kind = 0; kind < BIKE_KIND_COUNT; kind++) {
+        if (BIKE_NAMES[kind] != nullptr && text.starts_with(BASE) && text.substr(BASE.size()) == BIKE_NAMES[kind]) {
+            return kind;
+        }
+    }
+    return -1;
+}
+
 BikeTuning convertBikeTuning(RomBytes rom, int kind) {
     BikeTuning tuning;
     tuning.bike = bikeParams(RomReader(rom, BIKE_PARAMS + kind * BIKE_PARAMS_SIZE));

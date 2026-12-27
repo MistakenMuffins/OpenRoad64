@@ -1,0 +1,1 @@
+add_port_test(race_sound_test race_sound)

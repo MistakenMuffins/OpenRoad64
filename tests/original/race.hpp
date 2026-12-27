@@ -35,6 +35,7 @@ struct RaceSetup {
     float seconds = 40;                         // of the race; 3 more go by before the start
     int frames_per_second = 30;                 // the original gets 20 to 30
     std::vector<std::string> left_out = {};     // functions of the original that do nothing in this race
+    bool has_sounds = false;                    // the original also works out its sounds, with numbers from the race's row
 };
 
 class OriginalRace {
