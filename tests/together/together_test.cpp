@@ -61,7 +61,7 @@ void testLanguage(const std::vector<Mod>& mods) {
 }
 
 void testLaggyRace(const std::vector<Mod>& mods) {
-    std::printf("Two players, 100 ms lag, 5%% loss; Bob doesn't have the mod\n");
+    std::printf("Two players, 100 ms lag, 5%% loss; Bob doesn't have the mods\n");
     Session session(luaRace(mods), FAR_NETWORK);
     JoinSettings ann;
     ann.mods = mods;
@@ -74,8 +74,9 @@ void testLaggyRace(const std::vector<Mod>& mods) {
     session.join(ann);
     Client& bob_client = *session.join(bob).client;
     session.idle(2);
-    check(bob_client.state() == ClientState::ASKING_FOR_MODS && bob_client.missingMods().size() == 1,
-          "Bob is asked before he gets it");
+    const auto missing = std::ranges::count_if(mods, [](const Mod& mod) { return mod.info.id != "base" && mod.info.kind == ModKind::GAMEPLAY; });
+    check(missing > 0 && bob_client.state() == ClientState::ASKING_FOR_MODS && std::ssize(bob_client.missingMods()) == missing,
+          "Bob is asked before he gets them");
     bob_client.answerMods(true);
     session.idle(3);
     check(bob_client.state() == ClientState::PLAYING, "then he plays");

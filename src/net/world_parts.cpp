@@ -263,9 +263,9 @@ void listMembers(Data& data, T& deeds) {
 }
 template <typename Data, Is<Rider> T>
 void listMembers(Data& data, T& rider) {
-    auto& [name, bike, figure, control, player, finish_step, place, finish_pose, is_out, score, order, is_active, machine, body, buttons_before,
+    auto& [name, bike, figure, attachments, control, player, finish_step, place, finish_pose, is_out, score, order, is_active, machine, body, buttons_before,
            controls_filter, info, path, gang, first_weapon, deeds, random, character, cpu] = rider;
-    data(name, bike, figure, control, player, finish_step, place, finish_pose, is_out, score, order, is_active, machine, body, buttons_before,
+    data(name, bike, figure, attachments, control, player, finish_step, place, finish_pose, is_out, score, order, is_active, machine, body, buttons_before,
          controls_filter, info, path, gang, first_weapon, deeds, random, character, cpu);
 }
 
@@ -393,6 +393,17 @@ template <typename Data, Is<RiderProfile> T>
 void listMembers(Data& data, T& profile) {
     auto& [names, level, gang, bike, skin, weapon, drive, fight, pace] = profile;
     data(gang, bike, skin, weapon, drive, fight, pace);
+}
+
+template <typename Data, Is<AttachmentKind> T>
+void listMembers(Data& data, T& kind) {
+    auto& [model, on, place, position, turn, scale, for_everybody] = kind;
+    data(model, on, place, position, turn, scale, for_everybody);
+}
+template <typename Data, Is<PlaceChange> T>
+void listMembers(Data& data, T& change) {
+    auto& [model, place, from, position, turn] = change;
+    data(model, place, from, position, turn);
 }
 
 // --- Writing and reading ---
@@ -630,6 +641,13 @@ bool isFound(const GroundTriangle& triangle, const WorldMap& map) {
 
 bool isWithin(int value, int least, int most) { return value >= least && value <= most; }
 
+// Kinds that this PC knows, and each only once.
+bool areWhole(std::span<const TextId> attachments, const Content& content) {
+    return attachments.size() <= MAX_ATTACHMENTS && std::ranges::all_of(attachments, [&](const TextId& kind) {
+        return content.attachments.kinds.find(kind) != nullptr && std::ranges::count(attachments, kind) == 1;
+    });
+}
+
 bool isWhole(const Rider& rider, const World& world, const TrackPath& path, const WorldMap& map) {
     constexpr int MOST_LAPS = 100000;
     constexpr int MOST_SKINS = 67;
@@ -637,7 +655,7 @@ bool isWhole(const Rider& rider, const World& world, const TrackPath& path, cons
     const auto has_ground = [&](const GroundPoint& point) { return isFound(point.now.triangle, map) && isFound(point.before.triangle, map); };
     const auto is_node = [&](int node) { return isWithin(node, 0, std::max(path.lastCurve(), 0)) && node % 2 == 0; };
     const auto has_spheres = [](const Body& body) { return isWithin(body.params.sphere_count, 0, BodyParams::MAX_SPHERES); };
-    return world.content.bikes.find(rider.bike) != nullptr && std::ranges::all_of(bike.obj, has_ground) &&
+    return world.content.bikes.find(rider.bike) != nullptr && areWhole(rider.attachments, world.content) && std::ranges::all_of(bike.obj, has_ground) &&
            std::ranges::all_of(rider.body.obj, has_ground) && has_spheres(bike.body) && has_spheres(rider.body.body) && has_spheres(rider.body.attack.body) &&
            isWithin(bike.params.min_gear, 0, BikeParams::GEAR_COUNT - 1) && isWithin(bike.params.max_gear, 0, BikeParams::GEAR_COUNT - 1) &&
            isWithin(bike.gear, 0, BikeParams::GEAR_COUNT - 1) && isWithin(bike.hop_step, 0, 3) && isWithin(bike.slide_anim, 0, 1) &&
@@ -845,6 +863,8 @@ std::uint32_t checksumOf(const Content& content) {
     add_all(content.riders.drive_styles);
     add_all(content.riders.fight_styles);
     add_all(content.riders.pace_styles);
+    add_all(content.attachments.kinds);
+    checksum.add(bytesOf(content.attachments.places));
     return checksum.sum();
 }
 

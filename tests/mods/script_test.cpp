@@ -1,6 +1,7 @@
 // Every function that scripts have, used right and wrong; broken mods; the console; the example mod;
 // and what a step costs.
 #include "script_helper.hpp"
+#include "../attachments_mod.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -161,6 +162,71 @@ void testContent() {
     expectWhileLoading("content.changeBike('other:x', { mass = 5 })", "there is no 'other:x'");
     expectWhileLoading("content.bike('base:x')", "there is no 'base:x'");
     expectWhileLoading("for i = 1, 5000 do content.addBike('test_mod:b' .. i, { name_key = 'x' }) end assert(#content.bikes() == 5001)", "");
+}
+
+void testAttachments() {
+    std::puts("attachments:");
+    const std::string hat = attachments_mod::hat();
+    const auto race = [&](const std::string& script) {
+        return TestRace(std::vector<Mod>{makeMod("test_mod", script, {{"models/model_hat.glb", hat}, {"models/model_bad.glb", hat.substr(0, 500)}})});
+    };
+    const std::string add = "content.addAttachment('test_mod:hat', { model = 'test_mod:model_hat', on = AttachTo.RIDER, place = 'head', position = { z = 0.1 }, turn = { x = 90 }, scale = 1.5 })\n"
+                            "content.addAttachment('test_mod:plate', { model = 'base:model_weapon_chain', on = AttachTo.BIKE, place = 'plate', for_everybody = true })\n";
+    TestRace good = race(add + "content.setPlace('base:model_bike_dumoto_500', 'flag', { from = 'plate', position = { z = 0.3 } })\n"
+                               "content.addAttachment('test_mod:flag', { model = 'test_mod:model_hat', on = AttachTo.BIKE, place = 'flag' })\n"
+                               "assert(#content.attachments() == 3 and content.attachments()[1] == 'test_mod:hat')\n"
+                               "local hat = content.attachment('test_mod:hat')\n"
+                               "assert(hat.model == 'test_mod:model_hat' and hat.on == AttachTo.RIDER and hat.place == 'head' and hat.scale == 1.5 and not hat.for_everybody)\n"
+                               "events.onRaceStart(function()\n"
+                               "  local axle, crank = race.riders()[1], race.riders()[2]\n"
+                               "  assert(#axle.attachments() == 1 and axle.attachments()[1] == 'test_mod:plate')\n"
+                               "  assert(axle.attach('test_mod:hat') and axle.attach('test_mod:hat') and #axle.attachments() == 2)\n"
+                               "  assert(crank.detach('test_mod:plate') and not crank.detach('test_mod:plate') and #crank.attachments() == 0)\n"
+                               "end)");
+    expectText(good.error, "", "loads");
+    expect(g_log.empty() && good.world.riders.find(good.axle)->attachments.size() == 2 && good.world.riders.find(good.crank)->attachments.empty(), "attach, detach and attachments");
+    const AttachmentKind* const kind = good.world.content.attachments.kinds.find(*TextId::parse("test_mod:hat"));
+    expect(kind != nullptr && kind->position.z == 0.1f && kind->position.x == 0 && kind->turn.x == 90 && good.world.content.attachments.places.size() == 1, "addAttachment and setPlace");
+
+    const auto expectWrong = [&](const std::string& script, const std::string& wanted) { expectText(race(script).error, wanted, script.substr(0, 110).c_str()); };
+    const auto with = [](const std::string& options) { return "content.addAttachment('test_mod:x', { " + options + " })"; };
+    const std::string usual = "model = 'test_mod:model_hat', on = AttachTo.RIDER, place = 'head'";
+    expectWrong(with(usual), "");
+    expectWrong("content.addAttachment('other:x', { " + usual + " })", "must begin with this mod's own, 'test_mod:'");
+    expectWrong(with(usual) + with(usual), "'test_mod:x' is there already");
+    expectWrong(with("on = AttachTo.RIDER, place = 'head'"), "content.addAttachment: model needs a model's ID");
+    expectWrong(with("model = 'test_mod:model_hut', on = AttachTo.RIDER, place = 'head'"), "there is no file models/model_hut.glb in test_mod");
+    expectWrong(with("model = 'base:model_hut', on = AttachTo.RIDER, place = 'head'"), "the game has no model 'base:model_hut'");
+    expectWrong(with("model = 'test_mod:model_bad', on = AttachTo.RIDER, place = 'head'"), "test_mod/models/model_bad.glb: the file is damaged or cut off");
+    expectWrong("\n\n" + with("model = 'test_mod:model_bad', on = AttachTo.RIDER, place = 'head'"), "test_mod/main.lua:3:");
+    expectWrong(with("model = 'test_mod:model_hat', place = 'head'"), "on needs a AttachTo, got nil");
+    expectWrong(with("model = 'test_mod:model_hat', on = AttachTo.RIDER"), "place needs the name of a place, got nil");
+    expectWrong(with("model = 'test_mod:model_hat', on = AttachTo.BIKE, place = 'head'"), "there is no place 'head' on a bike: plate, front,");
+    expectWrong(with(usual + ", position = { w = 1 }"), "has no option 'w'");
+    expectWrong(with(usual + ", position = { x = 11 }"), "x must be from -10 to 10");
+    expectWrong(with(usual + ", position = 5"), "position needs its options as { name = value }, got number 5");
+    expectWrong(with(usual + ", scale = 0"), "scale must be from 0.01 to 100");
+    expectWrong(with(usual + ", for_everybody = 1"), "for_everybody needs true or false");
+    expectWrong(with(usual + ", bone = 7"), "has no option 'bone'");
+    expectWrong("for i = 1, 17 do content.addAttachment('test_mod:x' .. i, { for_everybody = true, " + usual + " }) end", "there are 16 such things already");
+    expectWrong("content.setPlace('base:model_blimp', 'plate', {})", "'base:model_blimp' is no model of a bike or rider");
+    expectWrong("content.setPlace('base:model_rider_sport_man', 'Horn', {})", "small letters");
+    expectWrong("content.setPlace('base:model_rider_sport_man', 'horn', {})", "there is no place 'horn' on a rider: head,");
+    expectWrong("content.setPlace('base:model_rider_sport_man', 'horn', { from = 'head', turn = { y = 400 } })", "y must be from -360 to 360");
+    expectWrong("content.attachment('test_mod:x')", "there is no 'test_mod:x'");
+
+    const auto expectWrongInRace = [&](const std::string& script, const std::string& wanted) {
+        const TestRace tried = race(add + "events.onRaceStart(function() local r = race.riders()[1] " + script + " end)");
+        expectText(tried.error + (g_log.empty() ? "" : g_log[0]), wanted, script.c_str());
+    };
+    expectWrongInRace("r.attach('test_mod:wig')", "rider.attach: there is no attachment 'test_mod:wig'");
+    expectWrongInRace("r.detach(5)", "rider.detach needs an attachment's ID");
+    expectWrongInRace("r.attachments(5)", "rider.attachments takes 0 values, got 1");
+    expectWrongInRace("content.addAttachment('test_mod:late', {})", "only works while the mod loads");
+    const TestRace full = race("for i = 1, 17 do content.addAttachment('test_mod:x' .. i, { " + usual + " }) end\n"
+                               "events.onRaceStart(function() local r = race.riders()[1] for i = 1, 16 do assert(r.attach('test_mod:x' .. i)) end"
+                               " assert(not r.attach('test_mod:x17') and r.attach('test_mod:x3') and #r.attachments() == 16) end)");
+    expect(full.error.empty() && g_log.empty(), "nobody has more than 16");
 }
 
 void testRiderCharacters() {
@@ -496,6 +562,7 @@ int main() {
     testRider();
     testSky();
     testContent();
+    testAttachments();
     testRiderCharacters();
     testMoments();
     testShared();

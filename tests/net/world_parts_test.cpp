@@ -23,10 +23,19 @@ World newRace(const Content& content, const TextId& track, int riders, int steps
     world.content = content;
     world.rules.has_own_randoms = true;
     world.rules.steps_per_second = steps_per_second;
+    // Riders wear something too.
+    for (const char* kind : {"test:hat", "test:plate", "test:bat"}) {
+        world.content.attachments.kinds.add(*TextId::parse(kind), {.model = baseId(MODEL_WEAPON_BASEBALL_BAT), .place = "head"});
+    }
     expect(startRace(world, track), "a race");
     for (int i = 0; i < riders; i++) {
         const std::uint32_t bike = static_cast<std::uint32_t>(i) % static_cast<std::uint32_t>(content.bikes.size());
         addRider(world, "Rider " + std::to_string(i), content.bikes[bike].id, i % 4 == 0 ? RiderControl::PLAYER : RiderControl::COMPUTER);
+    }
+    for (auto [id, rider] : world.riders) {
+        for (std::uint32_t i = 0; i < id.index % 4; i++) {
+            attach(rider, world.content.attachments.kinds[i].id);
+        }
     }
     return world;
 }
@@ -117,6 +126,45 @@ void testPacking() {
     expect(is_right, "a change turns one part into the other, and nonsense does no harm");
 }
 
+void testAttachments(const Content& content, const WorldMap& map, const TextId& track) {
+    const World world = newRace(content, track, 8);
+    const auto isTaken = [&](std::vector<TextId> attachments) {
+        World changed = world;
+        (*changed.riders.begin()).value.attachments = std::move(attachments);
+        World copy;
+        copy.content = world.content;
+        bool is_ok = true;
+        for (const auto& [key, part] : partsOf(changed)) {
+            is_ok = is_ok && setPart(copy, key, part);
+        }
+        return is_ok && isWhole(copy, map);
+    };
+    const TextId hat = *TextId::parse("test:hat"), plate = *TextId::parse("test:plate");
+    expect(isTaken({}) && isTaken({hat, plate}), "what riders wear is sent along");
+    expect(!isTaken({hat, *TextId::parse("test:wig")}) && !isTaken({TextId()}) && !isTaken({hat, plate, hat}), "but not unknown things, nor one of them twice");
+    World many = world;
+    std::vector<TextId> all;
+    for (std::size_t i = 0; i <= MAX_ATTACHMENTS; i++) {
+        all.push_back(*TextId::parse("test:thing_" + std::to_string(i)));
+        many.content.attachments.kinds.add(all.back(), {});
+    }
+    Rider& first = (*many.riders.begin()).value;
+    first.attachments = all;
+    expect(!isWhole(many, map), "nor more than fit");
+    first.attachments.pop_back();
+    expect(isWhole(many, map), "as many as fit are fine");
+
+    const std::uint32_t checksum = checksumOf(world.content);
+    const auto isNoticed = [&](const auto& change) {
+        Content changed = world.content;
+        change(changed.attachments);
+        return checksumOf(changed) != checksum;
+    };
+    expect(isNoticed([](Attachments& a) { a.kinds.add(*TextId::parse("test:late"), {}); }) && isNoticed([&](Attachments& a) { a.kinds.find(hat)->position.z = 0.1f; }) &&
+               isNoticed([&](Attachments& a) { a.kinds.find(hat)->place = "face"; }) && isNoticed([](Attachments& a) { a.places.push_back({baseId(MODEL_BIKE_DUMOTO_500), "plate", "seat", {}, {}}); }),
+           "another kind or place makes another content");
+}
+
 // What a host that means harm could send: every value that is accepted has to be harmless in the next steps.
 void testDamagedParts(const Content& content, const WorldMap& map, const TextId& track) {
     World world = newRace(content, track, 8);
@@ -181,6 +229,7 @@ int main() {
     testRidesOn(madeUpContent(), madeUpMap(), LONG_TRACK, 60, 60);
     testDamagedParts(madeUpContent(), madeUpMap(), LONG_TRACK);
     testPlansBackwards(madeUpContent(), madeUpMap(), LONG_TRACK);
+    testAttachments(madeUpContent(), madeUpMap(), LONG_TRACK);
     if (std::string(TEST_ROM).empty()) {
         std::puts("the rest skipped: no ROM");
         return finishTest("world_parts_test");

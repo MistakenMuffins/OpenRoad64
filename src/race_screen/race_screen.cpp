@@ -118,7 +118,11 @@ void RaceScreen::openWindows(SDL_Window* existing) {
 void RaceScreen::begin() {
     m_race_number = m_driver.raceNumber();
     placeAround();
-    m_show.emplace(m_drawing.assets, m_drawing.uploaded);
+    const Attachments& attachments = m_driver.world().content.attachments;
+    if (!m_mod_models && attachments.kinds.size() > 0) {
+        m_mod_models.emplace(*m_drawing.renderer, m_driver.mods(), attachments);
+    }
+    m_show.emplace(m_drawing.assets, m_drawing.uploaded, m_mod_models ? &m_mod_models->models() : nullptr);
     const std::vector<RaceView> before = std::exchange(m_views, {});
     const std::span<const RiderId> riders = m_driver.ownRiders();
     const std::vector<ScreenPart> parts = splitScreen(static_cast<int>(riders.size()));

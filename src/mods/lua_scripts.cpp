@@ -51,6 +51,7 @@ class LuaScripts final : public RaceScripts {
 public:
     bool load(const std::vector<Mod>& mods, World& world, std::string& error) override {
         m_state = std::make_unique<ScriptState>();
+        m_state->loading = mods;
         const Content before = world.content;
         for (const Mod& mod : mods) {
             if (const std::optional<ScriptError> problem = loadMod(mod, world)) {
@@ -61,6 +62,7 @@ public:
                 return false;
             }
         }
+        m_state->loading = {};
         return true;
     }
 

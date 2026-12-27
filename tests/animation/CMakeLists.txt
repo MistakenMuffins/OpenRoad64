@@ -14,3 +14,6 @@ if(OR64_ORIGINAL_DIR AND OR64_DECOMP_DIR AND OR64_TEST_ROM)
         target_compile_options(original_poses_test PRIVATE -msse4.1)
     endif()
 endif()
+
+add_port_test(places_test animation)
+target_compile_definitions(places_test PRIVATE TEST_ROM="${OR64_TEST_ROM}")

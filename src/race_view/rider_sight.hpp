@@ -98,6 +98,7 @@ struct ShownRider {
     RiderId id;
     TextId bike;  // the kind whose model it has
     RiderFigure figure;
+    std::vector<TextId> attachments;
     RiderSight now;
     RiderSight before;   // a step ago
     bool jumped = false;  // put back on the road in this step: nothing between the two

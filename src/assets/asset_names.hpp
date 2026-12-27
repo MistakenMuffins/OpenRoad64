@@ -123,6 +123,7 @@ struct AssetName {
     std::string_view original_name;  // of the texture, or of a model's first texture; a track's title; or empty
 };
 std::span<const AssetName> assetNames();
+bool isGameModel(const TextId& id);
 
 // "base:model_blimp" for MODEL_BLIMP. A number that isn't in the list gives "base:model_4711".
 TextId baseId(AssetKind kind, int number);

@@ -51,7 +51,7 @@ art, and the lettering is drawn by our own code. Players bring their own ROM; it
 | `race_choices.cpp` | The next race and who rides in it |
 | **Other folders** | |
 | `src/core/`, `src/debug/` | Parts for the whole game: lists, JSON, texts; log, crash handler, watchdog |
-| `src/assets/` | Models, textures, animations, tracks and the world from the ROM. `asset_names.inc` names them all |
+| `src/assets/` | Models, textures, animations, tracks and the world from the ROM. `asset_names.inc` names them all. Also reads the `.glb` models of mods, and finds the places on bikes and riders where things can hang (`model_places.hpp`) |
 | `src/animation/` | Which pose riders, weapons and wheels have |
 | `src/race_screen/` | A race in its windows: the players' controls, the steps, what is written over the picture, the pause menu |
 | `src/net/` | Races over the network: host, clients, prediction (see `docs/online.md`) |

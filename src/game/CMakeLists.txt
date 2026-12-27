@@ -41,7 +41,7 @@ add_library(game STATIC
     riders/pick.cpp
     traffic/spawn.cpp
     traffic/traffic.cpp
-    world.cpp)
+    world.cpp attachments.cpp)
 target_link_libraries(game PUBLIC core)
 if(MSVC)
     target_compile_options(game PRIVATE /W4 /utf-8)

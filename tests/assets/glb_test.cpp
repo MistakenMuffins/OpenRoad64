@@ -1,0 +1,374 @@
+// The reader of .glb files, without a ROM: right files, wrong ones, and thousands of damaged ones.
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <format>
+#include <string>
+#include <vector>
+
+#include "../check_test.hpp"
+#include "assets/glb.hpp"
+#include "assets/inflated_size.hpp"
+#include "game/core/random.hpp"
+
+namespace {
+
+using Bytes = std::vector<std::uint8_t>;
+
+// --- Putting files together ---
+
+template <typename T>
+void put(std::string& out, T value) {
+    char bytes[sizeof(T)];
+    std::memcpy(bytes, &value, sizeof(T));
+    out.append(bytes, sizeof(T));
+}
+void putBig(std::string& out, std::uint32_t value) {
+    for (int shift = 24; shift >= 0; shift -= 8) {
+        out += static_cast<char>(value >> shift & 255);
+    }
+}
+
+std::string glb(std::string json, std::string bin) {
+    json.resize((json.size() + 3) / 4 * 4, ' ');
+    bin.resize((bin.size() + 3) / 4 * 4);
+    std::string file = "glTF";
+    put<std::uint32_t>(file, 2);
+    put<std::uint32_t>(file, static_cast<std::uint32_t>(12 + 8 + json.size() + 8 + bin.size()));
+    put<std::uint32_t>(file, static_cast<std::uint32_t>(json.size()));
+    file += "JSON" + json;
+    put<std::uint32_t>(file, static_cast<std::uint32_t>(bin.size()));
+    file += std::string("BIN\0", 4) + bin;
+    return file;
+}
+
+// A PNG whose data aren't packed at all. The reader doesn't look at the sums that belong to it.
+std::string png(std::uint32_t width, std::uint32_t height, std::size_t data_size) {
+    std::string file = "\x89PNG\r\n\x1A\n";
+    putBig(file, 13);
+    file += "IHDR";
+    putBig(file, width);
+    putBig(file, height);
+    file += std::string("\x08\x06\0\0\0", 5);
+    putBig(file, 0);
+    std::string data = "\x78\x01";
+    data += '\x01';
+    put<std::uint16_t>(data, static_cast<std::uint16_t>(data_size));
+    put<std::uint16_t>(data, static_cast<std::uint16_t>(~data_size));
+    data += std::string(data_size, '\x7F');
+    putBig(file, static_cast<std::uint32_t>(data.size()));
+    file += "IDAT" + data;
+    putBig(file, 0);
+    putBig(file, 0);
+    file += "IEND";
+    putBig(file, 0);
+    return file;
+}
+
+// With one more part behind the PNG's start or, with `at_end`, before its end.
+std::string pngWith(std::string file, std::string_view kind, const std::string& data, bool at_end) {
+    constexpr std::size_t START = 8 + 25, END = 12;
+    std::string part;
+    putBig(part, static_cast<std::uint32_t>(data.size()));
+    part += std::string(kind) + data;
+    putBig(part, 0);
+    return file.insert(at_end ? file.size() - END : START, part);
+}
+
+// One triangle and a picture. Each part of the description can be given another text.
+struct Example {
+    std::string scene = R"("scene":0,"scenes":[{"nodes":[0]}])";
+    std::string nodes = R"([{"mesh":0}])";
+    std::string attributes = R"({"POSITION":0,"TEXCOORD_0":1})";
+    std::string more = "";  // for the triangles
+    std::string materials = R"([{"pbrMetallicRoughness":{"baseColorTexture":{"index":0}}}])";
+    std::string indices = R"({"bufferView":2,"componentType":5123,"count":3,"type":"SCALAR"})";
+    std::string positions = R"({"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"})";
+    std::string images = R"([{"name":"felt","bufferView":3}])";
+    std::string rest = "";
+    std::string picture = png(2, 2, 18);
+    std::uint8_t index_bytes = 2;
+    std::size_t floats_before = 9;  // with more than these 9 there are zeros behind them
+
+    std::string file() const {
+        std::string bin;
+        for (const float value : {1.0f, 2.0f, 3.0f, /**/ 2.0f, 2.0f, 3.0f, /**/ 1.0f, 4.0f, 3.0f}) {
+            put(bin, value);
+        }
+        bin.resize(floats_before * sizeof(float));
+        const std::size_t places_size = bin.size();
+        for (const float value : {0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.5f}) {
+            put(bin, value);
+        }
+        const std::size_t indices_at = bin.size();
+        for (const int index : {0, 1, 2}) {
+            bin += static_cast<char>(index);
+            bin.append(index_bytes - 1u, '\0');
+        }
+        bin.resize((bin.size() + 3) / 4 * 4);
+        const std::size_t picture_at = bin.size();
+        bin += picture;
+        const std::string json = std::format(
+            R"({{"asset":{{"version":"2.0"}},{},"nodes":{},"meshes":[{{"name":"cap","primitives":[{{"attributes":{},"indices":2,"material":0{}}}]}}],)"
+            R"("materials":{},"textures":[{{"source":0}}],"images":{},"accessors":[{},{{"bufferView":1,"componentType":5126,"count":3,"type":"VEC2"}},{}],)"
+            R"("bufferViews":[{{"buffer":0,"byteLength":{}}},{{"buffer":0,"byteOffset":{},"byteLength":24}},{{"buffer":0,"byteOffset":{},"byteLength":{}}},{{"buffer":0,"byteOffset":{},"byteLength":{}}}],"buffers":[{{"byteLength":{}}}]{}}})",
+            scene, nodes, attributes, more, materials, images, positions, indices, places_size, places_size, indices_at, picture_at - indices_at, picture_at, picture.size(), bin.size(), rest);
+        return glb(json, bin);
+    }
+};
+
+// Instead of a real one: as large as the PNG says, half of it can be seen through.
+std::optional<GlbPixels> pretendToRead(std::span<const std::uint8_t> png) {
+    GlbPixels pixels = {png[19] | png[18] << 8, png[23] | png[22] << 8, {}};
+    for (int i = 0; i < pixels.width * pixels.height; i++) {
+        pixels.rgba.insert(pixels.rgba.end(), {255, 128, 0, static_cast<std::uint8_t>(i % 2 == 0 ? 100 : 200)});
+    }
+    return pixels;
+}
+
+std::optional<GlbModel> read(const Example& example) {
+    std::string problem;
+    std::optional<GlbModel> model = readGlb(example.file(), pretendToRead, problem);
+    if (!model) {
+        std::printf("      %s\n", problem.c_str());
+    }
+    return model;
+}
+bool isAt(const Vec3f& a, const Vec3f& b) { return RR_vec3Distance(a, b) < 1e-4f; }
+
+// Which way the first triangle looks, by the order of its corners.
+Vec3f front(const DetailLevel& level) {
+    const auto corner = [&](std::size_t i) { return level.vertices[level.indices[i]].position; };
+    Vec3f normal = RR_vec3Cross(RR_vec3Sub(corner(1), corner(0)), RR_vec3Sub(corner(2), corner(0)));
+    RR_vec3Normalize(normal);
+    return normal;
+}
+
+void testGoodFile() {
+    const std::optional<GlbModel> read_model = read({});
+    expect(read_model && read_model->model.levels.size() == 1 && read_model->model.levels[0].bones.size() == 1, "a file with one triangle is read");
+    if (!read_model) {
+        return;
+    }
+    const DetailLevel& level = read_model->model.levels[0];
+    expect(level.vertices.size() == 3 && isAt(level.vertices[0].position, {3, 1, 2}), "z of the file is ahead, x left and y up");
+    expect(isAt(front(level), {1, 0, 0}) && isAt(level.vertices[0].normal, {1, 0, 0}), "what looks along z in the file looks ahead");
+    expect(level.vertices[1].u == 1 && level.vertices[2].v == 0.5f, "the places on the picture are kept");
+    expect(isAt(read_model->model.lowest, {3, 1, 2}) && isAt(read_model->model.highest, {3, 2, 4}), "it is measured");
+    const Texture& texture = read_model->textures[0];
+    expect(level.parts.size() == 1 && level.parts[0].texture == glbTexture(0) && texture.width == 2 && texture.pixels.size() == 16 && texture.draw_mode == DrawMode::SOLID && texture.pixels[3] == 255,
+           "its picture comes along, and is solid whatever its alpha says");
+}
+
+void testKindsOfFile() {
+    for (const int bytes : {1, 2, 4}) {
+        Example example;
+        example.index_bytes = static_cast<std::uint8_t>(bytes);
+        example.indices = std::format(R"({{"bufferView":2,"componentType":{},"count":3,"type":"SCALAR"}})", bytes == 1 ? 5121 : bytes == 2 ? 5123 : 5125);
+        const auto model = read(example);
+        expect(model && model->model.levels[0].indices == std::vector<std::uint32_t>{0, 1, 2}, std::format("numbers of corners with {} bits", bytes * 8).c_str());
+    }
+
+    Example moved;
+    moved.scene = R"("scenes":[{"nodes":[1]}])";
+    moved.nodes = R"([{"mesh":0,"scale":[2,2,2]},{"translation":[10,0,0],"rotation":[0,0,0.70710678,0.70710678],"children":[0,2]},{"name":"empty"}])";
+    auto model = read(moved);
+    // (1, 2, 3) * 2, turned from x to y: (-4, 2, 6), moved: (6, 2, 6).
+    expect(model && isAt(model->model.levels[0].vertices[0].position, {6, 6, 2}), "nodes in nodes move, turn and scale");
+
+    Example matrix;
+    matrix.nodes = R"([{"mesh":0,"matrix":[-1,0,0,0, 0,1,0,0, 0,0,1,0, 5,0,0,1]}])";
+    model = read(matrix);
+    expect(model && isAt(model->model.levels[0].vertices[0].position, {3, 4, 2}) && isAt(front(model->model.levels[0]), {1, 0, 0}),
+           "a mirrored mesh still shows its front");
+
+    Example twice;
+    twice.nodes = R"([{"children":[1,2]},{"mesh":0},{"mesh":0,"translation":[0,1,0]}])";
+    model = read(twice);
+    expect(model && model->model.levels[0].vertices.size() == 6 && model->model.levels[0].parts.size() == 1, "two things with one mesh are drawn as one part");
+
+    Example colored;
+    colored.materials = R"([{"pbrMetallicRoughness":{"baseColorFactor":[0.2158605,0,1,0.5]},"alphaMode":"BLEND","doubleSided":true}])";
+    model = read(colored);
+    expect(model && model->textures[0].width == 1 && model->textures[0].pixels == Bytes{128, 0, 255, 128} && model->textures[0].draw_mode == DrawMode::SEE_THROUGH,
+           "a plain colour, as Blender shows it, that one sees through");
+    expect(model && model->model.levels[0].indices == std::vector<std::uint32_t>{0, 1, 2, 0, 2, 1}, "a material with two sides gets both");
+
+    Example with_text;
+    with_text.picture = pngWith(with_text.picture, "tEXt", "Software", false);
+    expect(read(with_text).has_value(), "a picture with more in it than is needed");
+
+    Example holes;
+    holes.materials = R"([{"pbrMetallicRoughness":{"baseColorTexture":{"index":0}},"alphaMode":"MASK"}])";
+    model = read(holes);
+    expect(model && model->textures[0].draw_mode == DrawMode::CUT_OUT && model->textures[0].pixels[3] == 0 && model->textures[0].pixels[7] == 255, "a picture with holes");
+}
+
+// --- Wrong files ---
+
+void refuses(const Example& example, std::string_view expected) {
+    std::string problem, problem_of_check;
+    const bool is_refused = !readGlb(example.file(), pretendToRead, problem) && !checkGlb(example.file(), problem_of_check);
+    const bool is_right = is_refused && problem == problem_of_check && problem.find(expected) != std::string::npos;
+    expect(is_right, std::format("refused: {}", expected).c_str());
+    if (!is_right) {
+        std::printf("      it said: %s\n", problem.c_str());
+    }
+}
+
+template <typename Change>
+void refusesWith(std::string_view expected, const Change& change) {
+    Example example;
+    change(example);
+    refuses(example, expected);
+}
+
+void testWrongFiles() {
+    refusesWith("is 2000 x 2 pixels", [](Example& e) { e.picture = png(2000, 2, 100); });
+    refusesWith("the picture 'felt' is no PNG", [](Example& e) { e.picture = std::string(100, 'x'); });
+    refusesWith("the picture 'felt' is damaged", [](Example& e) { e.picture = png(2, 2, 5000); });
+    // Apple's PNGs are packed in another way, so what is measured would not be what gets unpacked.
+    refusesWith("the picture 'felt' is damaged", [](Example& e) { e.picture = pngWith(e.picture, "CgBI", std::string(4, '\0'), false); });
+    refusesWith("the picture 'felt' is damaged", [](Example& e) { e.picture = pngWith(e.picture, "IDAT", std::string(5000, '\0'), true); });
+    refusesWith("is in another file", [](Example& e) { e.images = R"([{"uri":"felt.png"}])"; });
+    refusesWith("Draco", [](Example& e) { e.rest = R"(,"extensionsRequired":["KHR_draco_mesh_compression"])"; });
+    refusesWith("points or lines", [](Example& e) { e.more = R"(,"mode":1)"; });
+    refusesWith("no UV map", [](Example& e) { e.attributes = R"({"POSITION":0})"; });
+    refusesWith("in two places at once", [](Example& e) { e.nodes = R"([{"mesh":0,"children":[0]}])"; });
+    refusesWith("only 1", [](Example& e) { e.nodes = R"([{"mesh":7}])"; });
+    refusesWith("further than 100 metres", [](Example& e) { e.nodes = R"([{"mesh":0,"scale":[1000,1,1]}])"; });
+    refusesWith("no rotation", [](Example& e) { e.nodes = R"([{"mesh":0,"rotation":[0,0,0,0]}])"; });
+    refusesWith("no triangle", [](Example& e) { e.nodes = R"([{}])"; });
+    refusesWith("no scene", [](Example& e) { e.scene = R"("scene":0)"; });
+    refusesWith("its triangles are damaged", [](Example& e) { e.indices = R"({"bufferView":2,"componentType":5123,"count":300,"type":"SCALAR"})"; });
+    refusesWith("the triangles of the mesh 'cap' are damaged", [](Example& e) {  // the third corner isn't there
+        e.positions = R"({"bufferView":0,"componentType":5126,"count":2,"type":"VEC3"})";
+        e.materials = "[{}]";
+    });
+    refusesWith("are damaged", [](Example& e) { e.positions = R"({"bufferView":0,"componentType":5126,"count":4,"type":"VEC3"})"; });
+    refusesWith("are damaged", [](Example& e) { e.positions = R"({"bufferView":0,"componentType":5126,"count":4294967295,"type":"VEC3"})"; });
+    refusesWith("whole number", [](Example& e) { e.positions = R"({"bufferView":0,"componentType":5126,"count":-3,"type":"VEC3"})"; });
+    refusesWith("stored in a way", [](Example& e) { e.positions = R"({"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","sparse":{}})"; });
+    refusesWith("mapping node", [](Example& e) {
+        e.materials = R"([{"pbrMetallicRoughness":{"baseColorTexture":{"index":0,"extensions":{"KHR_texture_transform":{}}}}}])";
+    });
+    refusesWith("at most 1000 are allowed", [](Example& e) {
+        e.nodes = R"([{"mesh":0})";
+        for (int i = 0; i < 1000; i++) {
+            e.nodes += ",{}";
+        }
+        e.nodes += "]";
+    });
+    refusesWith("more than 65536 corners", [](Example& e) {
+        // Few bytes, but drawn 900 times.
+        e.nodes = R"([{"children":[1)";
+        std::string users;
+        for (int i = 1; i < 900; i++) {
+            e.nodes += i > 1 ? std::format(",{}", i) : "";
+            users += R"(,{"mesh":0})";
+        }
+        e.nodes += "]}" + users + "]";
+        e.positions = R"({"bufferView":0,"componentType":5126,"count":100,"byteOffset":0,"type":"VEC3"})";
+        e.attributes = R"({"POSITION":0})";
+        e.materials = "[{}]";
+        e.floats_before = 100 * 3;
+    });
+
+    std::string problem;
+    expect(!checkGlb("", problem) && !checkGlb("glTF", problem) && problem.find("glTF Binary") != std::string::npos, "what is no .glb says what to export");
+    const std::string file = Example().file();
+    bool all_refused = true;
+    for (std::size_t size = 0; size < file.size(); size++) {
+        all_refused = all_refused && !checkGlb(std::string_view(file).substr(0, size), problem);
+    }
+    expect(all_refused, "a file that is cut off anywhere");
+}
+
+// Whatever happens to a file, it is refused with a reason, or what comes out can be drawn.
+bool isDrawable(const GlbModel& glb) {
+    if (glb.model.levels.size() != 1) {
+        return false;
+    }
+    const DetailLevel& level = glb.model.levels[0];
+    const auto is_part_right = [&](const ModelPart& part) {
+        return part.bone == 0 && part.index_count % 3 == 0 && part.first_index + std::size_t{part.index_count} <= level.indices.size() &&
+               std::ranges::any_of(glb.textures, [&](const Texture& texture) { return glbTexture(static_cast<std::size_t>(&texture - glb.textures.data())) == part.texture; });
+    };
+    return level.vertices.size() <= MAX_GLB_CORNERS && !level.indices.empty() && level.indices.size() <= MAX_GLB_TRIANGLES * 3 &&
+           std::ranges::all_of(level.indices, [&](std::uint32_t index) { return index < level.vertices.size(); }) && std::ranges::all_of(level.parts, is_part_right) &&
+           std::ranges::all_of(level.vertices, [](const Vertex& v) {
+               return std::abs(v.position.x) <= MAX_GLB_SIZE && std::abs(v.position.y) <= MAX_GLB_SIZE && std::abs(v.position.z) <= MAX_GLB_SIZE && std::isfinite(v.normal.x + v.u + v.v);
+           }) &&
+           std::ranges::all_of(glb.textures, [](const Texture& t) { return t.width > 0 && t.width <= MAX_GLB_PICTURE && t.pixels.size() == t.frameBytes(); });
+}
+
+void testDamagedFiles() {
+    constexpr int ROUNDS = 60'000;
+    const std::string INTERESTING = "0123456789-.e[]{},:\"";
+    std::vector<std::string> files = {Example().file()};
+    Example nodes;
+    nodes.nodes = R"([{"mesh":0,"scale":[2,2,2],"children":[1]},{"translation":[1,0,0],"rotation":[0,0,0,1],"children":[2]},{"mesh":0,"matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]}])";
+    nodes.materials = R"([{"pbrMetallicRoughness":{"baseColorTexture":{"index":0,"texCoord":0},"baseColorFactor":[1,0.5,0,1]},"alphaMode":"MASK","alphaCutoff":0.25,"doubleSided":true}])";
+    files.push_back(nodes.file());
+    Random random;
+    int read_count = 0;
+    bool all_right = true;
+    for (int round = 0; round < ROUNDS; round++) {
+        std::string file = files[static_cast<std::size_t>(round) % files.size()];
+        const int changes = 1 + RR_randI(random, 4);
+        for (int i = 0; i < changes; i++) {
+            const auto at = static_cast<std::size_t>(RR_randI(random, static_cast<int>(file.size())));
+            // Letters among letters, so that the description often stays readable.
+            const bool is_json = at >= 20 && file[at] >= ' ' && file[at] <= '~';
+            file[at] = is_json ? INTERESTING[static_cast<std::size_t>(RR_randI(random, static_cast<int>(INTERESTING.size())))] : static_cast<char>(RR_randI(random, 256));
+        }
+        std::string problem;
+        const std::optional<GlbModel> model = readGlb(file, pretendToRead, problem);
+        read_count += model ? 1 : 0;
+        all_right = all_right && (model ? isDrawable(*model) : !problem.empty());
+    }
+    std::printf("      %d of %d damaged files could still be read\n", read_count, ROUNDS);
+    expect(all_right && read_count > 100 && read_count < ROUNDS / 2, "damaged files are refused, or give something that can be drawn");
+}
+
+// --- How large packed data become ---
+
+// Made with zlib: 100,000 zeros, 300 letters, and "abc" six times.
+constexpr std::uint8_t ZEROS[] = {
+    120, 218, 237, 193, 49, 1, 0, 0, 0, 194, 160, 245, 79, 109, 13, 15, 160, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 128, 87, 3, 134,
+    175, 0, 1,
+};
+constexpr std::uint8_t LETTERS[] = {
+    120, 218, 213, 141, 193, 17, 0, 65, 8, 194, 106, 211, 81, 31, 116, 161, 174, 253, 183, 112, 105, 227, 126, 12, 16, 176, 246,
+    205, 211, 212, 139, 142, 45, 84, 62, 111, 91, 191, 28, 189, 194, 139, 43, 84, 210, 179, 115, 82, 117, 225, 5, 132, 58, 233,
+    217, 56, 169, 96, 99, 2, 66, 236, 249, 24, 43, 185, 130, 13, 150, 11, 149, 244, 236, 215, 111, 31, 214, 245, 98, 110,
+};
+constexpr std::uint8_t SHORT[] = {0x78, 0xda, 0x4b, 0x4c, 0x4a, 0x4e, 0x44, 0x45, 0x0, 0x41, 0x7c, 0x6, 0xe5};
+
+void testInflatedSize() {
+    expect(inflatedSize(ZEROS, 100'000) == 100'000 && inflatedSize(LETTERS, 1000) == 300 && inflatedSize(SHORT, 1000) == 18, "how large packed data become");
+    expect(!inflatedSize(ZEROS, 99'999) && !inflatedSize(SHORT, 17), "what becomes too large is noticed");
+    expect(!inflatedSize(std::span(LETTERS).first(40), 1000) && !inflatedSize({}, 1000), "so is what is cut off");
+    Random random;
+    for (int round = 0; round < 20'000; round++) {
+        Bytes damaged(std::begin(LETTERS), std::end(LETTERS));
+        damaged[static_cast<std::size_t>(2 + RR_randI(random, static_cast<int>(damaged.size()) - 2))] = static_cast<std::uint8_t>(RR_randI(random, 256));
+        (void)inflatedSize(damaged, 1000);
+    }
+    expect(true, "damaged ones do no harm");
+}
+
+}  // namespace
+
+int main() {
+    testGoodFile();
+    testKindsOfFile();
+    testWrongFiles();
+    testInflatedSize();
+    testDamagedFiles();
+    return finishTest("glb_test");
+}

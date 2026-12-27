@@ -1,6 +1,6 @@
 # What the launcher, the race and the viewer all need of the program: languages, the message after a crash, and the start of
 # the drawing with the ROM.
-add_library(program STATIC crash_message.cpp drawing.cpp languages.cpp)
+add_library(program STATIC crash_message.cpp drawing.cpp languages.cpp mod_models.cpp)
 target_include_directories(program PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
 target_link_libraries(program PUBLIC assets core debug_tools render settings)
 if(MSVC)

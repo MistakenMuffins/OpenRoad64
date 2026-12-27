@@ -150,3 +150,17 @@ std::uint32_t addPoses(Scene& scene, const Model& model, std::span<const BonePos
     }
     return first;
 }
+
+PlaceNow placeNow(const ModelPlace& place, const DetailLevel& level, std::span<const BonePose> poses, const Instance& instance) {
+    Vec3f position = place.position;
+    Quat rotation = place.rotation;
+    for (int i = place.bone; i != Bone::NONE; i = level.bones[static_cast<std::size_t>(i)].parent) {
+        const auto number = static_cast<std::size_t>(i);
+        const BonePose bone = number < poses.size() ? poses[number] : BonePose{level.bones[number].position, level.bones[number].rotation};
+        position = RR_vec3Add(RR_quatRotate(bone.rotation, position), bone.position);
+        rotation = RR_quatMul(bone.rotation, rotation);
+    }
+    position = RR_quatRotate(instance.rotation, {position.x * instance.scale.x, position.y * instance.scale.y, position.z * instance.scale.z});
+    return {{instance.position.x + position.x, instance.position.y + position.y, instance.position.z + position.z},
+            RR_quatNormalize(RR_quatMul(instance.rotation, rotation))};
+}

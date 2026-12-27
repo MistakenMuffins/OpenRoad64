@@ -70,6 +70,7 @@ struct ScriptState {
     World* changeable = nullptr;   // the same one; null for ui.lua
     ScriptMod* mod = nullptr;
     Moment moment = Moment::NOTHING;
+    std::span<const Mod> loading;  // all mods in their order, while they load
 };
 
 struct GameFunction {

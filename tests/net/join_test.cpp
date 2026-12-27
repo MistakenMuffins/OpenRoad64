@@ -1,5 +1,6 @@
 // Coming, going, mods, and everything besides movement that all players must agree on.
 #include "session.hpp"
+#include "../attachments_mod.hpp"
 
 #include <cmath>
 #include <filesystem>
@@ -134,6 +135,66 @@ void testLua() {
     client.answerMods(true);
     session.idle(3);
     session.race(10);
+    session.checkAgreement();
+}
+
+// Hats, plates and a bat for whoever leads: also for who fetches the mod from the host, comes late, or
+// goes on in the next race.
+void testAttachments() {
+    std::printf("What riders wear\n");
+    std::vector<std::string> problems;
+    attachments_mod::write(folder("attachments_host"));
+    const std::vector<Mod> mods = readMods(folder("attachments_host"), problems);
+    HostSettings settings = raceSettings();
+    settings.mods = {baseMod()};
+    settings.mods.push_back(unpackMod(packMod(mods.at(0))).value());
+    settings.make_scripts = makeLuaScripts;
+    Session session(settings, FAR_NETWORK);
+    const auto join = [&](const std::string& name) -> Client& {
+        JoinSettings how;
+        how.names = {name};
+        how.make_scripts = makeLuaScripts;
+        how.sent_mods_folder = folder("attachments_" + name);
+        Client& client = *session.join(how).client;
+        session.idle(2);
+        client.answerMods(true);
+        session.idle(3);
+        return client;
+    };
+    const auto seesAll = [&](const Client& client) {
+        const World& host = session.host().world();
+        const World& world = client.world();
+        int bats = 0;
+        bool is_right = client.state() == ClientState::PLAYING && world.riders.size() == host.riders.size() && world.riders.size() > 0;
+        for (const auto [id, rider] : world.riders) {
+            const auto has = [&](const char* what) { return std::ranges::count(rider.attachments, textId(std::string("test_attachments:") + what)) == 1; };
+            is_right = is_right && has("hat") && has("plate");
+            bats += has("bat");
+        }
+        return is_right && bats == 1;
+    };
+    Client& ann = join("Ann");
+    session.race(10);
+    check(seesAll(ann), "who fetched the mod sees hats, plates and one bat");
+    const std::vector<Mod> fetched = ann.mods();
+    check(std::ranges::any_of(fetched, [](const Mod& mod) { return mod.files.contains("models/model_hat.glb"); }), "and has its models");
+    const Client& bob = join("Bob");
+    session.race(3);
+    check(seesAll(ann) && seesAll(bob), "so does who comes in the middle");
+    session.checkAgreement();
+
+    // Lists that no PC would accept, and somebody whose bike has to begin anew.
+    Rider& odd = *session.host().world().riders.find(ann.localRiders()[0]);
+    odd.attachments = {textId("test_attachments:hat"), textId("test:nothing"), textId("test_attachments:hat"), textId("test_attachments:plate")};
+    odd.machine.health = std::numeric_limits<float>::infinity();
+    session.race(3);
+    const Rider& mended = *session.host().world().riders.find(ann.localRiders()[0]);
+    check(std::isfinite(mended.machine.health) && seesAll(ann) && seesAll(bob), "what isn't right about them is put right, and he keeps the rest");
+    session.checkAgreement();
+
+    session.host().world().request = RaceRequest{SHORT_TRACK};
+    session.race(8);
+    check(session.host().world().track == SHORT_TRACK && seesAll(ann) && seesAll(bob), "and all of them in the next race");
     session.checkAgreement();
 }
 
@@ -431,6 +492,7 @@ int main(int count, char** arguments) {
     testMods();
     testScriptErrors();
     testLua();
+    testAttachments();
     testBigMod();
     testRejoin();
     testStalledClient();

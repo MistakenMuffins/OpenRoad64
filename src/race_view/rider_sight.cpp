@@ -214,7 +214,7 @@ void correct(RiderSight& sight, const RiderCorrection& by) {
 void updateShownRider(std::vector<ShownRider>& riders, RiderId id, const TextId& bike, const RiderFigure& figure, const RiderSight& now, float step_seconds) {
     const auto found = std::ranges::find(riders, id, &ShownRider::id);
     if (found == riders.end()) {
-        riders.push_back({id, bike, figure, now, now, true, {}, {}});
+        riders.push_back({id, bike, figure, {}, now, now, true, {}, {}});
         return;
     }
     found->bike = bike;
@@ -242,6 +242,7 @@ void updateShownRiders(std::vector<ShownRider>& riders, const World& world, std:
                 correct(sight, *correction);
             }
             updateShownRider(riders, id, bike, rider.figure, sight, world.rules.stepSeconds());
+            std::ranges::find(riders, id, &ShownRider::id)->attachments = rider.attachments;
         }
     }
 }

@@ -29,5 +29,11 @@ private:
     }
 };
 
+// Models that aren't the game's own, but mods brought along for a race. See program/mod_models.hpp.
+struct ExtraModels {
+    std::map<TextId, Model> models;
+    std::map<TextId, ModelId> uploaded;
+};
+
 // `instead` has pictures that are drawn in place of the assets' own ones with the same names.
 UploadedAssets uploadAssets(Renderer& renderer, const Assets& assets, const ContentList<Texture>& instead = {});

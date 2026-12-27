@@ -107,6 +107,9 @@ draws random numbers, only works in `main.lua`. A dot and a colon both work:
 | `rider.weapon()` | Race | The one that he strikes with |
 | `rider.weapons()` | Race | How many he carries of each: `rider.weapons()[Weapon.CHAIN]`, `nil` for none |
 | `rider.givePowerUp(kind, seconds)` | Race | `PowerUp.DOUBLE_DAMAGE`, `QUAD_DAMAGE` or `NONE` |
+| `rider.attach(id)` | Race | Puts an attachment on him or his bike, see "Hats, plates and other attachments". `true` if he has it now, `false` if he has 16 already |
+| `rider.detach(id)` | Race | Takes it off. `false` if he didn't have it |
+| `rider.attachments()` | Race | A list of the IDs that he has, his bike's included |
 | `rider.powerUp()` | Race | Two values: its kind, and how many seconds are left |
 | `rider.isAttacking()` | Race | Also while he only holds his arm up |
 | `rider.isStunned()` | Race | By a tazer or a cattle prod: he can't steer |
@@ -161,6 +164,10 @@ draws random numbers, only works in `main.lua`. A dot and a colon both work:
 | `content.changePaceStyle(id, { ... })` | Loading | |
 | `content.paceStyle(id)` | Always | A copy of its values |
 | `content.paceStyles()` | Always | |
+| `content.addAttachment(id, { model =, on =, place =, position =, turn =, scale =, for_everybody = })` | Loading | Something to wear, or for a bike; see "Hats, plates and other attachments". `model`, `on` and `place` are needed |
+| `content.attachment(id)` | Always | A copy of `model`, `on`, `place`, `scale` and `for_everybody` |
+| `content.attachments()` | Always | A list of all IDs |
+| `content.setPlace(model, place, { from =, position =, turn = })` | Loading | Adds a place to one bike or rider, or moves one |
 | `events.onRaceStart(function() end)` | Loading | When a race begins. Also in `ui.lua` |
 | `events.onStep(function() end)` | Loading | In every step of the race, so keep it short |
 | `events.onHit(function(attacker, victim) end)` | Loading | When `attacker` makes `victim` crash. `attacker` can be `nil` |
@@ -221,6 +228,116 @@ last. Each has a `drive_style`, a `fight_style` (one of the game's) and a `pace_
 | `pack_length_min`, `pack_length_max` | They spread out over that length behind the first of them. -1: they don't |
 
 A style or a rider that you add is a copy of the one in `like` (without it, of the first one) but for what you name.
+
+## Hats, plates and other attachments
+
+    content.addAttachment("my_mod:hat", {
+        model = "my_mod:model_hat",     -- the file models/model_hat.glb
+        on = AttachTo.RIDER,
+        place = "head",
+        for_everybody = true,
+    })
+
+An attachment is a model that hangs on a rider or a bike and moves with it. It only changes how they look: it weighs
+nothing and nobody can hit it. All players see the same ones, so the mod must be of the kind `gameplay`.
+
+| Entry | What |
+|---|---|
+| `model` | A `.glb` file of your mod, or one of the game's own models, such as `base:model_weapon_baseball_bat` |
+| `on` | `AttachTo.RIDER` or `AttachTo.BIKE`. When he falls off, his things go with him, and the bike's stay with the bike |
+| `place` | Where, from the lists below |
+| `position` | `{ x =, y =, z = }`: how far from that place, in metres, at most 10 |
+| `turn` | `{ x =, y =, z = }`: degrees about each axis, first x, then y, then z |
+| `scale` | 1 is as large as in the file; from 0.01 to 100 |
+| `for_everybody` | `true`: everybody has it from the start, computer riders too. Otherwise use `rider.attach(id)` |
+
+A rider keeps his attachments until the race ends, also when he falls. The next race begins with those `for_everybody`
+again. One rider can have 16, his bike's included.
+
+### Places
+
+Riders, on every figure:
+
+| Place | Where |
+|---|---|
+| `head` | On top of the head |
+| `face` | In front of the eyes |
+| `chest`, `back` | In the middle of each |
+| `belt` | In front, at the waist |
+| `left_hip`, `right_hip` | Beside the waist |
+| `left_shoulder`, `right_shoulder` | On top |
+| `left_hand`, `right_hand` | In the hand |
+| `left_knee`, `right_knee` | In front of the knee |
+| `left_foot`, `right_foot` | On the foot |
+
+Bikes, all of them:
+
+| Place | Where |
+|---|---|
+| `plate` | At the back, where a license plate goes |
+| `front` | The foremost point of the body |
+| `tank`, `seat` | On top of each |
+| `left_side`, `right_side` | The middle of each side |
+| `front_wheel`, `rear_wheel` | The wheel's middle. What is there turns with the wheel |
+
+The game finds these places by looking at the model, so they fit each bike. Every place has directions of its own: x points
+away from the rider or bike, y to the left of that, and z up along it. On the head, the shoulders, the tank and the seat
+x is ahead; on hands and feet it goes along the fingers and toes. So a plate at `plate` looks back by itself, and
+`position = { x = 0.02 }` moves it 2 cm away from the bike.
+
+If a place isn't right on one bike, correct it, or add one of your own. This is counted from the place `from`, along its
+directions; without `from` the place itself moves:
+
+    content.setPlace("base:model_bike_dumoto_500", "plate", { position = { z = 0.05 } })
+    content.setPlace("base:model_rider_sport_man", "ear", { from = "head", position = { y = 0.08, z = -0.12 } })
+
+A place of your own is only on the models that you add it to. On others, what belongs there isn't drawn.
+
+### Your own models
+
+The file for `my_mod:model_hat` is `models/model_hat.glb`. Its name must begin with `model_`. From Blender:
+
+1. Make it as large as it really is: 1 unit is 1 metre. Put the point that touches the place at the origin, such as the
+   middle of the brim's opening for a hat.
+2. Its front must look at you when you press Numpad 1 (front view). For a plate, that is the side with the letters.
+3. Give it materials with a base color or an image. The image must be a PNG, not a JPEG, of at
+   most 1024 x 1024.
+4. File > Export > glTF 2.0, format "glTF Binary (.glb)". In the settings leave the images on
+   Automatic (which keeps a PNG a PNG) and Compression off, and switch Apply Modifiers on.
+
+The game shows the base color, the image and its alpha. As with its own models, light and shadow on the sides have to be in
+the image: only the ground below makes all of it brighter or darker. It leaves out vertex colors, metal, roughness, glow,
+animations and bones.
+At most 65,536 triangles and as many corners, 1000 objects and 16 materials, 4 million pixels for all images together, and
+nothing farther than 100 m from the origin. The models of all mods together can take 256 MB on the graphics card. Fewer are
+better, as everybody may wear one: a hat does well with 100 triangles. A file with a mistake stops your
+`main.lua`, and the log names the file and what is wrong.
+
+The game's own models can't be replaced by a file yet. Races without other players (On this PC) don't run `main.lua` yet,
+so attachments, like all other gameplay mods, only show in online races.
+
+The game brings no attachments of its own: without a mod nobody wears anything. A bat on the back of whoever leads needs no
+file, as the bat is one of the game's:
+
+    local BAT = "my_mod:bat"
+    content.addAttachment(BAT, {
+        model = "base:model_weapon_baseball_bat",
+        on = AttachTo.RIDER,
+        place = "back",
+        -- It is made to lie along x. Now it stands across the back, a little away from it.
+        position = { x = 0.05, y = -0.13, z = -0.18 },
+        turn = { y = -55, z = 90 },
+    })
+
+    events.onStep(function()
+        for _, rider in ipairs(race.riders()) do
+            if rider.place() == 1 then
+                rider.attach(BAT)
+            else
+                rider.detach(BAT)
+            end
+        end
+    end)
 
 ## Shared values
 

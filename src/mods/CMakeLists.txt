@@ -17,7 +17,7 @@ endif()
 set_source_files_properties(${LUA_DIR}/lstrlib.c ${LUA_DIR}/ltablib.c PROPERTIES COMPILE_DEFINITIONS OR64_COUNT_STEPS)
 
 add_library(mods STATIC lua_api.cpp lua_args.cpp lua_sandbox.cpp lua_scripts.cpp mod.cpp mod_lang.cpp sha256.cpp ui_api.cpp ui_scripts.cpp)
-target_link_libraries(mods PUBLIC core game debug_tools PRIVATE lua)
+target_link_libraries(mods PUBLIC core game debug_tools PRIVATE assets lua)
 # Lua's libraries count their steps with a function in lua_sandbox.cpp.
 target_link_libraries(lua PRIVATE mods)
 if(MSVC)

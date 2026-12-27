@@ -4,6 +4,7 @@
 #include <bit>
 #include <cmath>
 #include <random>
+#include <utility>
 
 #include "game/race/race_step.hpp"
 #include "game/race/track_path.hpp"
@@ -765,6 +766,12 @@ void Host::tidyWorld() {
             LOG_WARNING("net", "{} had an unknown bike", rider.name);
             rider.bike = m_world.content.bikes[0].id;
         }
+        std::vector<TextId> worn = std::exchange(rider.attachments, {});
+        for (const TextId& kind : worn) {
+            if (m_world.content.attachments.kinds.find(kind) != nullptr) {
+                attach(rider, kind);  // each once, and no more than fit
+            }
+        }
         rider.name = cleanName(rider.name);
         if (!is_finite(bike.body.pos) || !is_finite(bike.body.vel) || !is_finite(rider.body.body.pos) || !std::isfinite(bike.health)) {
             LOG_WARNING("net", "{} had an endless position, speed or health and joins anew", rider.name);
@@ -772,6 +779,7 @@ void Host::tidyWorld() {
             fresh.name = rider.name;
             fresh.bike = rider.bike;
             fresh.figure = rider.figure;
+            fresh.attachments = rider.attachments;
             fresh.control = rider.control;
             fresh.player = rider.player;
             fresh.machine.racer = id;

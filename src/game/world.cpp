@@ -46,6 +46,7 @@ RiderId addRider(World& world, const std::string& name, const TextId& bike, Ride
     rider.name = name;
     rider.bike = bike;
     rider.control = control;
+    attachUsual(world, rider);
     const RiderId id = world.riders.add(std::move(rider));
     Rider& added = *world.riders.find(id);
     added.machine.racer = id;

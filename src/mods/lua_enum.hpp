@@ -188,6 +188,13 @@ struct EnumNames<PickupKind> {
         {"CHAIN", PickupKind::CHAIN}};
 };
 
+template <>
+struct EnumNames<AttachTo> {
+    static constexpr const char* NAME = "AttachTo";
+    static constexpr int COUNT = 2;
+    static constexpr std::pair<const char*, AttachTo> VALUES[] = {{"RIDER", AttachTo::RIDER}, {"BIKE", AttachTo::BIKE}};
+};
+
 // The number of its first value: pickups begin with 1.
 template <typename Enum>
 constexpr int FIRST_VALUE = static_cast<int>(EnumNames<Enum>::VALUES[0].second);

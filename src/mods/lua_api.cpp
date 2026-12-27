@@ -8,6 +8,10 @@
 #include <optional>
 #include <variant>
 
+#include "assets/asset_names.hpp"
+#include "assets/glb.hpp"
+#include "assets/mod_assets.hpp"
+#include "assets/model_places.hpp"
 #include "core/lang.hpp"
 #include "debug/log.hpp"
 #include "game/physics/weapons.hpp"
@@ -671,6 +675,140 @@ int contentPaceStyle(ScriptState& state, const Args& args) {
     return giveStyle<PaceStyle>(state, args, contentToRead(state, args.call()).riders.pace_styles, PACE_NUMBERS);
 }
 
+// --- Attachments ---
+
+// { x = 0.1, z = 0.2 }: what isn't given stays.
+void readVector(const Options& options, const char* name, float most, Vec3f& vector) {
+    if (!options.has(name)) {
+        return;
+    }
+    const Options parts(options.placeOf(name), options.get(name), {"x", "y", "z"});
+    const auto read = [&](const char* axis, float& value) {
+        if (parts.has(axis)) {
+            value = toFloat(options.placeOf(name), "numbers for x, y and z", parts.get(axis));
+            if (!(std::abs(value) <= most)) {
+                fail("{}: {} must be from {} to {}", options.placeOf(name).text(), axis, -most, most);
+            }
+        }
+    };
+    read("x", vector.x);
+    read("y", vector.y);
+    read("z", vector.z);
+}
+constexpr float MAX_ATTACHMENT_DISTANCE = 10, MAX_ATTACHMENT_TURN = 360;  // metres, degrees
+void readPlacing(const Options& options, Vec3f& position, Vec3f& turn) {
+    readVector(options, "position", MAX_ATTACHMENT_DISTANCE, position);
+    readVector(options, "turn", MAX_ATTACHMENT_TURN, turn);
+}
+
+std::string readPlaceName(const CallName& call, const sol::object& given) {
+    const std::string name = toText(call, "the name of a place", given);
+    if (!isSafeName(name)) {
+        fail("{}: a place needs a name of 1 to {} small letters, digits and '_', got {}", call.text(), MAX_NAME_LENGTH, describe(given));
+    }
+    return name;
+}
+
+// The game's own places, and those that mods have added.
+void expectPlace(const CallName& call, const Content& content, AttachTo on, const std::string& place) {
+    const std::span<const std::string_view> usual = on == AttachTo::RIDER ? std::span<const std::string_view>(RIDER_PLACES) : BIKE_PLACES;
+    if (std::ranges::find(usual, place) != usual.end() || std::ranges::find(content.attachments.places, place, &PlaceChange::place) != content.attachments.places.end()) {
+        return;
+    }
+    std::string known;
+    for (const std::string_view name : usual) {
+        known += (known.empty() ? "" : ", ") + std::string(name);
+    }
+    fail("{}: there is no place '{}' on a {}: {}", call.text(), place, on == AttachTo::RIDER ? "rider" : "bike", known);
+}
+
+// One of the game's models, or a .glb file of this mod or of one that it needs. Such a file is looked at now, so that its
+// mistakes are told here and not in the race.
+void expectModel(ScriptState& state, const CallName& call, const TextId& model) {
+    if (model.mod() == "base") {
+        if (!isGameModel(model)) {
+            fail("{}: the game has no model '{}'", call.text(), model.text());
+        }
+        return;
+    }
+    const ModAsset asset = findModAsset(state.loading, model);
+    if (asset.mod == nullptr || !asset.path.ends_with(".glb")) {
+        fail("{}: there is no file {}.glb in {}", call.text(), assetPath(model), model.mod());
+    }
+    std::string problem;
+    if (!checkGlb(asset.mod->files.at(asset.path), problem)) {
+        fail("{}: {}/{}: {}", call.text(), asset.mod->info.id, asset.path, problem);
+    }
+}
+
+int contentAddAttachment(ScriptState& state, const Args& args) {
+    Content& content = contentToChange(state, args.call());
+    args.expectCount(2);
+    const TextId id = toId(args.call(), "an ID", args[0]);
+    if (id.mod() != state.mod->id) {
+        fail("{}: the ID must begin with this mod's own, '{}:', got '{}'", args.call().text(), state.mod->id, id.text());
+    }
+    const Options options(args, 1, {"model", "on", "place", "position", "turn", "scale", "for_everybody"});
+    AttachmentKind kind;
+    kind.model = toId(options.placeOf("model"), "a model's ID", options.get("model"));
+    kind.on = toEnum<AttachTo>(options.placeOf("on"), options.get("on"));
+    kind.place = readPlaceName(options.placeOf("place"), options.get("place"));
+    expectPlace(options.placeOf("place"), content, kind.on, kind.place);
+    readPlacing(options, kind.position, kind.turn);
+    if (options.has("scale")) {
+        constexpr float LEAST = 0.01f, MOST = 100;
+        kind.scale = toFloat(options.placeOf("scale"), "a number", options.get("scale"));
+        if (!(kind.scale >= LEAST && kind.scale <= MOST)) {
+            fail("{} must be from {} to {}", options.placeOf("scale").text(), LEAST, MOST);
+        }
+    }
+    if (options.has("for_everybody")) {
+        kind.for_everybody = toBool(options.placeOf("for_everybody"), "true or false", options.get("for_everybody"));
+        const auto usual = std::ranges::count_if(content.attachments.kinds, [](const auto& entry) { return entry.value.for_everybody; });
+        if (kind.for_everybody && static_cast<std::size_t>(usual) >= MAX_ATTACHMENTS) {
+            fail("{}: there are {} such things already, and nobody can have more", options.placeOf("for_everybody").text(), MAX_ATTACHMENTS);
+        }
+    }
+    // Looking at a file with large pictures takes a while, so only once.
+    if (std::ranges::none_of(content.attachments.kinds, [&](const auto& entry) { return entry.value.model == kind.model; })) {
+        expectModel(state, options.placeOf("model"), kind.model);
+    }
+    state.sandbox.useSteps(STEPS_PER_ADDED);
+    if (!content.attachments.kinds.add(id, std::move(kind))) {
+        fail("{}: '{}' is there already", args.call().text(), id.text());
+    }
+    return 0;
+}
+
+int contentAttachments(ScriptState& state, const Args& args) {
+    return listIds(state, args, contentToRead(state, args.call()).attachments.kinds);
+}
+int contentAttachment(ScriptState& state, const Args& args) {
+    const AttachmentKind& kind = findKind(args, contentToRead(state, args.call()).attachments.kinds);
+    return giveBack(args, state.sandbox.lua().create_table_with("model", kind.model.text(), "on", enumToText(kind.on), "place", kind.place, "scale", kind.scale,
+                                                                "for_everybody", kind.for_everybody));
+}
+
+// Adds a place to one model of a bike or rider, or puts one elsewhere.
+int contentSetPlace(ScriptState& state, const Args& args) {
+    Content& content = contentToChange(state, args.call());
+    args.expectCount(3);
+    PlaceChange change;
+    change.model = toId(args.call(), "a model's ID", args[0]);
+    const bool is_rider = isRiderModel(change.model);
+    if (!is_rider && !isBikeModel(change.model)) {
+        fail("{}: '{}' is no model of a bike or rider, such as base:model_bike_dumoto_500 or base:model_rider_sport_man", args.call().text(), change.model.text());
+    }
+    change.place = readPlaceName(args.call(), args[1]);
+    const Options options(args, 2, {"from", "position", "turn"});
+    change.from = options.has("from") ? readPlaceName(options.placeOf("from"), options.get("from")) : change.place;
+    expectPlace(options.placeOf("from"), content, is_rider ? AttachTo::RIDER : AttachTo::BIKE, change.from);
+    readPlacing(options, change.position, change.turn);
+    state.sandbox.useSteps(STEPS_PER_ADDED);
+    content.attachments.places.push_back(std::move(change));
+    return 0;
+}
+
 // --- events ---
 
 int addHandler(ScriptState& state, const Args& args, RaceEvent event) {
@@ -902,6 +1040,22 @@ int riderGivePowerUp(World&, Rider& rider, const Args& args) {
     return 0;
 }
 
+TextId toAttachment(const World& world, const Args& args) {
+    TextId id = toId(args.call(), "an attachment's ID", args.only());
+    if (world.content.attachments.kinds.find(id) == nullptr) {
+        fail("{}: there is no attachment '{}'", args.call().text(), id.text());
+    }
+    return id;
+}
+// Whether he has it now.
+int riderAttach(World& world, Rider& rider, const Args& args) {
+    return giveBack(args, attach(rider, toAttachment(world, args)));
+}
+// Whether he had it.
+int riderDetach(World& world, Rider& rider, const Args& args) {
+    return giveBack(args, detach(rider, toAttachment(world, args)));
+}
+
 // Reading. How many values they were given is looked at before.
 int riderName(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.name); }
 int riderBike(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.bike.text()); }
@@ -1040,6 +1194,15 @@ int riderWeapons(ScriptState& state, const Rider& rider, const Args& args) {
     return giveBack(args, list);
 }
 
+int riderAttachments(ScriptState& state, const Rider& rider, const Args& args) {
+    sol::table list = state.sandbox.lua().create_table();
+    int number = 0;
+    for (const TextId& kind : rider.attachments) {
+        list.raw_set(++number, kind.text());
+    }
+    return giveBack(args, list);
+}
+
 // Only one of them is there, and in isInRace none.
 struct RiderFunction {
     const char* name;
@@ -1059,6 +1222,9 @@ constexpr RiderFunction RIDER_FUNCTIONS[] = {
     {"takeWeapon", nullptr, riderTakeWeapon},
     {"selectWeapon", nullptr, riderSelectWeapon},
     {"givePowerUp", nullptr, riderGivePowerUp},
+    {"attach", nullptr, riderAttach},
+    {"detach", nullptr, riderDetach},
+    {"attachments", nullptr, nullptr, riderAttachments},
     {"name", riderName},
     {"bike", riderBike},
     {"control", riderControl},
@@ -1152,6 +1318,10 @@ constexpr GameFunction GAME_FUNCTIONS[] = {
     {"content", "changePaceStyle", contentChangePaceStyle},
     {"content", "paceStyle", contentPaceStyle},
     {"content", "paceStyles", contentPaceStyles},
+    {"content", "addAttachment", contentAddAttachment},
+    {"content", "attachment", contentAttachment},
+    {"content", "attachments", contentAttachments},
+    {"content", "setPlace", contentSetPlace},
     {"events", "onRaceStart", eventsOnRaceStart},
     {"events", "onStep", eventsOnStep},
     {"events", "onHit", eventsOnHit},
@@ -1348,6 +1518,7 @@ ScriptMod& addScriptMod(ScriptState& state, const std::string& id, ModKind kind)
     addEnum<PowerUp>(lua, mod.globals);
     addEnum<PickupKind>(lua, mod.globals);
     addEnum<RideEventKind>(lua, mod.globals);
+    addEnum<AttachTo>(lua, mod.globals);
     return mod;
 }
 

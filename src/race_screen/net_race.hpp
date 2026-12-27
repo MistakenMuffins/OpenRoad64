@@ -14,6 +14,7 @@ public:
     std::span<const RiderId> ownRiders() const override { return m_riders; }
     Uint64 nextStep(Uint64 planned_ns, Uint64 now_ns) override;
     void step(std::span<const RiderInput> inputs, std::vector<RideEvent>& events) override;
+    std::vector<Mod> mods() const override { return m_game.client().mods(); }
     bool hasChat() const override { return true; }
     bool canStop() const override { return false; }
     bool canRestart() const override { return m_game.isHost(); }

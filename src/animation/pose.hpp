@@ -19,6 +19,7 @@
 
 #include "assets/animation.hpp"
 #include "assets/asset_names.hpp"
+#include "assets/model_places.hpp"
 #include "core/text_id.hpp"
 #include "render/scene.hpp"
 
@@ -53,3 +54,11 @@ private:
 // Puts the bones into the scene for all levels of detail of the model. Returns Instance::first_pose.
 // Bones the model has beyond these stay at rest.
 std::uint32_t addPoses(Scene& scene, const Model& model, std::span<const BonePose> bones);
+
+// Where a place of a model is in the world, and which way it is turned. `poses`: the bones of `level`, the model's best one,
+// as addPoses() has put them into the scene; none: at rest.
+struct PlaceNow {
+    Vec3d position;
+    Quat rotation;
+};
+PlaceNow placeNow(const ModelPlace& place, const DetailLevel& level, std::span<const BonePose> poses, const Instance& instance);

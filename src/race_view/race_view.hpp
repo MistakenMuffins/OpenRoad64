@@ -104,7 +104,8 @@ private:
 
 class RaceShow {
 public:
-    RaceShow(const Assets& assets, const UploadedAssets& uploaded);
+    // `mod_models`: for what riders wear. All of these have to stay.
+    RaceShow(const Assets& assets, const UploadedAssets& uploaded, const ExtraModels* mod_models = nullptr);
 
     // `corrections`: online, see game/correction.hpp.
     void step(const World& world, std::span<const RiderCorrection> corrections = {});
@@ -142,20 +143,37 @@ private:
     Models find(const TextId& id) const;
     void pose(Figure& figure, const RiderSight& state, float seconds, const RaceLook& look, int view_count);
     void addRider(RaceView& view, const ShownRider& rider, const RiderSight& state, const Figure& figure, const RaceLook& look);
+    // What hangs on a bike or rider that was just put into the scene. `poses`: where the bones of its best level begin there.
+    void addAttachments(RaceView& view, const ShownRider& rider, AttachTo on, const TextId& wearer, const Model& model, const Instance& instance,
+                        std::uint32_t poses, const RaceLook& look);
     void addVehicles(RaceView& view, float part_of_step, const RaceLook& look) const;
     void addMarks(RaceView& view, float part_of_step, const RaceLook& look) const;
     void addSprites(RaceView& view, std::span<const Particle> from_weapons) const;
     // A picture that is SCREEN pixels large.
     Sprite spriteAt(SpriteNumber number, const Vec3f& place, float scale) const;
     void noteWorld(const World& world);
+
+    // A kind of attachment on one model of a bike or rider.
+    struct Fitted {
+        Models models;
+        ModelPlace place;  // with the kind's own position and turn
+        float scale = 1;
+        float radius = 0;  // in metres, around `place`
+    };
+    // Nothing if it can't be there: worked out once for each two.
+    const std::optional<Fitted>& fit(const TextId& kind, const TextId& wearer, const Model& model);
     static void setSky(RaceView& view, std::span<const RaceView> views, const OriginalBugs& bugs);
 
     const Assets& m_assets;
     const UploadedAssets& m_uploaded;
+    const ExtraModels* m_mod_models;
     AnimationSet m_animations;
     SkidMarks m_marks;
     Particles m_particles;
     std::vector<PickupPlace> m_pickups;
+    Attachments m_attachments;  // the race's kinds
+    std::map<TextId, std::vector<ModelPlace>> m_places;  // by the bike's or rider's model
+    std::map<std::pair<TextId, TextId>, std::optional<Fitted>> m_fitted;  // by kind and wearer
     SurfaceTunings m_surfaces;
     float m_step_seconds = 0;
     std::vector<RiderId> m_players;

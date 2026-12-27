@@ -271,6 +271,65 @@ void testFastWheels() {
     expect(isNear(turned[0], 0.1f) && isNear(turned[1], 0.3f), "wheels turn three times as fast with two views, or not without the bug");
 }
 
+// Hats and plates: on what they are, with its light, not where nobody could see them, and nothing changes without them.
+void testAttachments() {
+    ModelStage stage;
+    ExtraModels mod_models;
+    const TextId hat_model = *TextId::parse("test:model_hat"), hat = *TextId::parse("test:hat"), sticker = *TextId::parse("test:sticker"), lost = *TextId::parse("test:lost");
+    Model model;
+    model.levels.push_back({{{}}, {}, {}, {}});
+    model.lowest = {-0.1f, -0.1f, 0};
+    model.highest = {0.1f, 0.1f, 0.2f};
+    const ModelId hat_id = {77, 1};
+    mod_models.models.emplace(hat_model, model);
+    mod_models.uploaded.emplace(hat_model, hat_id);
+
+    // The bike has the names of a real one, so that it has places: here only those that need no triangles.
+    const TextId bike = *TextId::parse("base:bike_dumoto_500");
+    Model wheels = *stage.assets.models.find(*TextId::parse("base:model_bike_test"));
+    for (DetailLevel& level : wheels.levels) {
+        level.vertices = {{{-0.3f, 0, 0}, {}, 0, 0}, {{0.3f, 0, 0}, {}, 0, 0}, {{0, 0, 0.6f}, {}, 0, 0}};
+        level.indices = {0, 1, 2, 0, 1, 2};
+        level.parts = {{1, {}, SkinPicture::NONE, 0, 3}, {2, {}, SkinPicture::NONE, 3, 3}};
+    }
+    stage.assets.models.add(baseId(MODEL_BIKE_DUMOTO_500), wheels);
+    const ModelId bike_id = {50, 1};
+    stage.uploaded.models.emplace(baseId(MODEL_BIKE_DUMOTO_500), bike_id);
+
+    World world;
+    world.content.attachments.kinds.add(hat, {.model = hat_model, .on = AttachTo::BIKE, .place = "rear_wheel", .position = {0, 0, 0.5f}, .scale = 2});
+    world.content.attachments.kinds.add(sticker, {.model = hat_model, .on = AttachTo::BIKE, .place = "front_wheel"});
+    world.content.attachments.kinds.add(lost, {.model = hat_model, .on = AttachTo::BIKE, .place = "nowhere"});
+    const auto draw = [&](std::vector<TextId> worn, float x, float detail_distance, int players) {
+        RaceShow show(stage.assets, stage.uploaded, &mod_models);
+        show.step(world);  // tells it of the kinds
+        RiderSight sight = riding(x);
+        sight.bike_color = {10, 20, 30};
+        updateShownRider(show.riders, RIDER, {}, {}, riding(0), STEP_SECONDS);
+        updateShownRider(show.riders, OTHER, bike, {}, sight, STEP_SECONDS);
+        show.riders.back().attachments = std::move(worn);
+        RaceView view(RIDER, splitScreen(players)[0]);
+        view.step(show, 0, {stage.map, stage.surfaces}, stage.bugs, STEP_SECONDS);
+        RaceLook look;
+        look.detail_distance = detail_distance;
+        show.draw(1, 0, look, {&view, 1});
+        const Scene around;
+        return view.toView(around).only_here->instances;
+    };
+    const auto count = [&](const std::vector<Instance>& instances) { return std::ranges::count(instances, hat_id, &Instance::model); };
+    const std::vector<Instance> without = draw({}, 5, 1, 1), with = draw({hat, sticker, lost}, 5, 1, 1);
+    expect(count(without) == 0 && count(with) == 2 && with.size() == without.size() + 2, "what is worn is drawn, but for a place that isn't there");
+    const auto worn_by = std::ranges::find(with, bike_id, &Instance::model);
+    const auto worn = std::ranges::find(with, hat_id, &Instance::model);
+    expect(worn != with.end() && worn_by != with.end() && worn->light.red == worn_by->light.red && worn->has_near_fog == worn_by->has_near_fog && worn->scale.x == 2 && worn->first_pose == Instance::AT_REST,
+           "with the light and fog of what it is on");
+    // The bones of the test's bike are 1 and 2 m ahead, and so are its wheels' middles; the hat is half a metre higher.
+    expect(worn != with.end() && isNear(static_cast<float>(worn->position.x), 5 + 1, 0.01f) && isNear(static_cast<float>(worn->position.z), 0.1f + 0.3f + 0.5f, 0.01f), "at its place");
+    expect(count(draw({hat, sticker}, 100, 1, 1)) == 2 && count(draw({hat, sticker}, 200, 1, 1)) == 1 && count(draw({hat, sticker}, 400, 1, 1)) == 0 &&
+               count(draw({hat, sticker}, 400, 4, 1)) == 2, "small things go first with the distance, later with more detail");
+    expect(count(draw({hat, sticker}, 40, 1, 1)) == 2 && count(draw({hat, sticker}, 100, 1, 4)) == 1, "and earlier in a split screen");
+}
+
 // Sparks and the like come from the events, only near a view, and move alike at any frame rate.
 void testParticles() {
     const Stage stage;
@@ -345,6 +404,7 @@ void testParticles() {
 int main() {
     testOldPose();
     testFastWheels();
+    testAttachments();
     testBetweenSteps();
     testFrameRate();
     testModes();

@@ -1,5 +1,6 @@
 #include "asset_names.hpp"
 
+#include <algorithm>
 #include <format>
 #include <map>
 #include <utility>
@@ -57,6 +58,10 @@ IdsByNumber makeIds() {
 
 std::span<const AssetName> assetNames() {
     return ASSET_NAMES;
+}
+
+bool isGameModel(const TextId& id) {
+    return std::ranges::any_of(assetNames(), [&](const AssetName& asset) { return asset.kind == AssetKind::MODEL && baseId(asset.kind, asset.number) == id; });
 }
 
 TextId baseId(AssetKind kind, int number) {

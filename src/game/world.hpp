@@ -19,6 +19,7 @@
 
 #include "core/slot_list.hpp"
 #include "core/text_id.hpp"
+#include "game/attachments.hpp"
 #include "game/core/random.hpp"
 #include "game/core/vec.hpp"
 #include "game/original_bugs.hpp"
@@ -61,6 +62,7 @@ struct Content {
     RideTuning ride_tuning;
     RiderTables riders;
     std::vector<VehicleModel> vehicles;  // in the original's order, from which it picks by chance
+    Attachments attachments;             // only looks
 };
 
 // --- The race ---
@@ -88,6 +90,7 @@ struct Rider {
     std::string name;
     TextId bike;
     RiderFigure figure;
+    std::vector<TextId> attachments;  // kinds of Content::attachments, each once. Only looks
     RiderControl control = RiderControl::COMPUTER;
     std::uint32_t player = 0;  // online: whose rider he is, also while the computer rides for him; 0: nobody's
     std::uint32_t finish_step = 0;  // 0 while still racing

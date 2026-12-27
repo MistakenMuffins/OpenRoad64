@@ -20,6 +20,7 @@
 #include "letter_pictures.hpp"
 #include "menu/game_ui.hpp"
 #include "program/drawing.hpp"
+#include "program/mod_models.hpp"
 #include "race_driver.hpp"
 #include "race_input.hpp"
 #include "race_menu.hpp"
@@ -108,6 +109,7 @@ private:
     std::vector<std::unique_ptr<RaceWindow>> m_windows;
     RaceInput m_input;
     std::vector<SDL_JoystickID> m_shaken;  // gamepads that may still rumble
+    std::optional<ModModels> m_mod_models;  // from the first race here that has some; the mods stay the same
     std::optional<RaceShow> m_show;
     std::vector<RaceView> m_views;  // by player
     Scene m_around;                 // the world that stands around the race

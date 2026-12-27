@@ -236,7 +236,8 @@ View RaceView::toView(const Scene& world) const {
 
 // --- The race ---
 
-RaceShow::RaceShow(const Assets& assets, const UploadedAssets& uploaded) : m_assets(assets), m_uploaded(uploaded), m_animations(assets.animations) {}
+RaceShow::RaceShow(const Assets& assets, const UploadedAssets& uploaded, const ExtraModels* mod_models)
+    : m_assets(assets), m_uploaded(uploaded), m_mod_models(mod_models), m_animations(assets.animations) {}
 
 void RaceShow::step(const World& world, std::span<const RiderCorrection> corrections) {
     m_riders_before = riders;
@@ -259,6 +260,9 @@ void RaceShow::noteWorld(const World& world) {
     m_pickups = world.race.pickups;
     m_surfaces = world.content.ride_tuning.surfaces;
     m_step_seconds = world.rules.stepSeconds();
+    if (m_attachments.kinds.size() != world.content.attachments.kinds.size()) {
+        m_attachments = world.content.attachments;  // stays the same from here on
+    }
     m_players.clear();
     for (const auto [id, rider] : world.riders) {
         if (rider.control == RiderControl::PLAYER) {
@@ -276,7 +280,14 @@ void RaceShow::tell(std::span<const RideEvent> events, std::span<const RaceView>
     m_particles.tell(events, is_player, eyes, bugs, m_step_seconds);
 }
 
-RaceShow::Models RaceShow::find(const TextId& id) const { return {m_assets.models.find(id), m_uploaded.model(id)}; }
+RaceShow::Models RaceShow::find(const TextId& id) const {
+    if (id.mod() == "base" || m_mod_models == nullptr) {
+        return {m_assets.models.find(id), m_uploaded.model(id)};
+    }
+    const auto model = m_mod_models->models.find(id);
+    const auto uploaded = m_mod_models->uploaded.find(id);
+    return model != m_mod_models->models.end() && uploaded != m_mod_models->uploaded.end() ? Models{&model->second, uploaded->second} : Models{};
+}
 
 void RaceShow::pose(Figure& figure, const RiderSight& state, float seconds, const RaceLook& look, int view_count) {
     if (look.bugs.has(OriginalBug::FAST_WHEELS_IN_SPLIT_SCREEN) && view_count >= 2) {
@@ -329,13 +340,20 @@ void RaceShow::addRider(RaceView& view, const ShownRider& rider, const RiderSigh
         setPose(instance, *bike.model, first_pose, levels.bike);
         instance.has_near_fog = levels.bike < 2;
         instance.textures_stand_still = look.bugs.has(OriginalBug::POLICE_LIGHTS_FROZEN);
+        if (!rider.attachments.empty()) {
+            addAttachments(view, rider, AttachTo::BIKE, bikeModel(rider.bike), *bike.model, Instance(instance), first_pose, look);
+        }
     }
-    if (const Models body = find(riderModel(state.rider.seat, rider.figure)); body.model != nullptr) {
+    const TextId body_id = riderModel(state.rider.seat, rider.figure);
+    if (const Models body = find(body_id); body.model != nullptr) {
         const std::uint32_t first_pose = addPoses(scene, *body.model, figure.poses[static_cast<std::size_t>(levels.rider)].bones);
         Instance& instance = add(body, state.rider_place, state.rider_rotation, lightOf(state.rider_color));
         setPose(instance, *body.model, first_pose, levels.rider);
         const int skin = std::clamp(rider.figure.skin, 0, static_cast<int>(m_uploaded.skins.size()) - 1);
         instance.textures = m_uploaded.skins[static_cast<std::size_t>(skin)];
+        if (!rider.attachments.empty()) {
+            addAttachments(view, rider, AttachTo::RIDER, body_id, *body.model, Instance(instance), first_pose, look);
+        }
     }
     if (const std::optional<WeaponPose> weapon = poseWeapon(m_animations, state.rider)) {
         if (const Models models = find(baseId(weapon->model)); models.model != nullptr) {
@@ -358,6 +376,61 @@ void RaceShow::addRider(RaceView& view, const ShownRider& rider, const RiderSigh
             const bool is_turned = !look.bugs.has(OriginalBug::RIDER_SHADOW_NOT_TURNED);
             addShadow(MODEL_SHADOW_RIDER, state.body_place, state.rider_ground, is_turned ? state.rider_shadow_rotation : Quat{});
         }
+    }
+}
+
+const std::optional<RaceShow::Fitted>& RaceShow::fit(const TextId& kind_id, const TextId& wearer, const Model& model) {
+    const auto [found, is_new] = m_fitted.try_emplace({kind_id, wearer});
+    if (!is_new) {
+        return found->second;
+    }
+    const AttachmentKind* const kind = m_attachments.kinds.find(kind_id);
+    const auto places = m_places.try_emplace(wearer);
+    if (places.second) {
+        places.first->second = placesOf(wearer, model, m_attachments.places);
+    }
+    const ModelPlace* const place = kind != nullptr ? findPlace(places.first->second, kind->place) : nullptr;
+    const Models models = kind != nullptr ? find(kind->model) : Models{};
+    if (place != nullptr && models.model != nullptr && models.uploaded) {
+        const Vec3f& low = models.model->lowest;
+        const Vec3f& high = models.model->highest;
+        const Vec3f farthest = {std::max(-low.x, high.x), std::max(-low.y, high.y), std::max(-low.z, high.z)};
+        found->second = Fitted{models, moved(*place, kind->position, kind->turn), kind->scale, RR_vec3Length(farthest) * kind->scale};
+    }
+    return found->second;
+}
+
+void RaceShow::addAttachments(RaceView& view, const ShownRider& rider, AttachTo on, const TextId& wearer, const Model& model, const Instance& instance,
+                              std::uint32_t poses, const RaceLook& look) {
+    // Nobody sees what isn't even as large as one row of the N64's picture. In a split screen each part has
+    // fewer rows for the same angle.
+    constexpr float ROWS = 240, HALF_ANGLE = 0.364f;  // the tangent of half the angle from top to bottom
+    constexpr float ROWS_AT_ONE_METRE = ROWS / 2 / HALF_ANGLE;
+    const Vec3f& eye = view.m_shown.eye;
+    const Vec3f away = {static_cast<float>(instance.position.x) - eye.x, static_cast<float>(instance.position.y) - eye.y, static_cast<float>(instance.position.z) - eye.z};
+    const float distance = RR_vec3Length(away);
+    const float rows_each_metre = ROWS_AT_ONE_METRE * look.detail_distance * (view.part.bottom - view.part.top);
+
+    Scene& scene = view.m_scene;
+    const DetailLevel& best = model.levels.front();
+    for (const TextId& id : rider.attachments) {
+        const AttachmentKind* const kind = m_attachments.kinds.find(id);
+        if (kind == nullptr || kind->on != on) {
+            continue;
+        }
+        const std::optional<Fitted>& fitted = fit(id, wearer, model);
+        if (!fitted || 2 * fitted->radius * rows_each_metre < distance) {
+            continue;
+        }
+        const PlaceNow place = placeNow(fitted->place, best, std::span(scene.poses).subspan(poses, best.bones.size()), instance);
+        Instance& thing = scene.instances.emplace_back(instance);  // the same light and fog
+        thing.model = fitted->models.uploaded;
+        thing.position = place.position;
+        thing.rotation = place.rotation;
+        thing.scale = {fitted->scale, fitted->scale, fitted->scale};
+        thing.textures = {};
+        thing.first_pose = Instance::AT_REST;
+        thing.level = std::min(instance.level, static_cast<int>(fitted->models.model->levels.size()) - 1);
     }
 }
 

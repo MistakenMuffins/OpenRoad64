@@ -2,11 +2,12 @@
 // is the same however fast the PC is. Start it only on a desktop that nobody looks at. The pictures show the original's
 // art, so they stay on your own PC.
 //
-//     ride_test ROM FOLDER [RACES|smooth|feel|rides|ui|hud|rumble]     FOLDER gets the output and pictures; RACES: how many to start for the memory test;
+//     ride_test ROM FOLDER [RACES|smooth|feel|rides|ui|hud|worn|rumble]     FOLDER gets the output and pictures; RACES: how many to start for the memory test;
 //                                             smooth: only whether the pictures move evenly
 //                                             feel: only how the race follows the players' hands
 //                                             ui: only what scripts draw and hear
 //                                             hud: only the base game's HUD: beside the original's, in windows of all shapes, in whole races
+//                                             worn: only hats, plates and the like
 //                                             rumble: only the players' gamepads: which ones shake, and what their buttons do
 //                                             rides: all but the first four, so that all can run side by side
 #include <SDL3/SDL.h>
@@ -23,12 +24,14 @@
 #include <fstream>
 #include <set>
 
+#include "../attachments_mod.hpp"
 #include "../highlights.hpp"
 #include "../render/render_test_tools.hpp"
 #include "../road_input.hpp"
 #include "core/lang.hpp"
 #include "debug/crash.hpp"
 #include "debug/watchdog.hpp"
+#include "assets/asset_names.hpp"
 #include "game/core/angles.hpp"
 #include "game/physics/collisions.hpp"
 #include "game/race/race.hpp"
@@ -37,7 +40,9 @@
 #include "game/race/rules.hpp"
 #include "game/race/track_path.hpp"
 #include "game/traffic/spawn.hpp"
+#include "mods/race_scripts.hpp"
 #include "program/languages.hpp"
+#include "program/mod_models.hpp"
 #include "race_screen/net_race.hpp"
 #include "race_screen/race_screen.hpp"
 
@@ -1830,6 +1835,265 @@ void testOnline(Drawing& drawing, const std::string& folder) {
     expect(screens[1]->isDone() && games[1]->isOver() && !games[1]->endText().empty(), ("until the host is gone: " + games[1]->endText()).c_str());
 }
 
+// --- What riders wear ---
+
+fs::path modsWithAttachments(const std::string& folder) {
+    const fs::path place = fs::path(folder) / "mods_attachments";
+    fs::remove_all(place);
+    fs::create_directories(place / "mods");
+    fs::copy(fs::path(PORT_FOLDER) / "mods/base", place / "mods/base", fs::copy_options::recursive);
+    attachments_mod::write(place / "mods");
+    return place;
+}
+
+// One rider from four sides. The race's own camera decides how detailed he is.
+void saveSheet(Drawing& drawing, RaceShow& show, const World& world, const RaceLook& look, const std::string& file) {
+    constexpr int WIDTH = 1600, HEIGHT = 1200;
+    std::vector<RaceView> views(1, RaceView((*world.riders.begin()).id));
+    const Ground ground = {drawing.assets.world, world.content.ride_tuning.surfaces};
+    views[0].step(show, 1, ground, look.bugs, world.rules.stepSeconds());
+    show.draw(1, 1.0f / 30, look, views);
+    const RiderSight& sight = show.riders[0].now;
+    const Vec3f middle = RR_vec3Lerp(sight.rider_place, RR_vec3Add(sight.bike_place, {0, 0, 0.6f}), 0.4f);
+    const float distance = RR_vec3Distance(sight.rider_place, sight.bike_place) + 2.4f;
+    Scene around;
+    around.background.horizon = around.background.above = {0.55f, 0.6f, 0.65f, 1};
+    around.fog.is_on = false;
+    Frame frame;
+    constexpr float ANGLES[] = {180, 135, 60, -90};  // behind, behind to the left, before to the left, to the right
+    for (int i = 0; i < 4; i++) {
+        View& view = frame.views.emplace_back(views[0].toView(around));
+        const float angle = sight.bike_euler.z + ANGLES[i] * PI / 180;
+        const Vec3f eye = RR_vec3Add(middle, {std::cos(angle) * distance, std::sin(angle) * distance, 0.5f});
+        view.camera.eye = {eye.x, eye.y, eye.z};
+        view.camera.up = {0, 0, 1};
+        view.camera.near_limit = 0.2f;
+        lookAt(view.camera, {middle.x, middle.y, middle.z});
+        view.left = i % 2 == 0 ? 0 : 0.5f;
+        view.top = i < 2 ? 0 : 0.5f;
+        view.right = view.left + 0.5f;
+        view.bottom = view.top + 0.5f;
+    }
+    frame.image = drawing.renderer->addImage(WIDTH, HEIGHT);
+    expect(drawing.renderer->draw({&frame, 1}) == DrawResult::DRAWN, "a picture is drawn");
+    savePicture(drawing.renderer->readImage(frame.image), file);
+    drawing.renderer->remove(frame.image);
+}
+
+// Hats and plates, in pictures to look at: several bikes, falls, the finish, and all levels of detail.
+void testAttachmentPictures(Drawing& drawing, const std::string& folder) {
+    std::vector<std::string> problems;
+    const std::vector<Mod> mods = orderMods(readMods(modsWithAttachments(folder) / "mods", problems), problems);
+    // What is on the graphics card. What was removed goes some pictures later, and the renderer keeps an earlier race's
+    // views for 30 pictures more.
+    const auto memoryNow = [&] {
+        Frame frame;
+        frame.image = drawing.renderer->addImage(64, 64);
+        for (int i = 0; i < 40; i++) {
+            drawing.renderer->draw({&frame, 1});
+        }
+        drawing.renderer->waitUntilIdle();
+        drawing.renderer->remove(frame.image);
+        return drawing.renderer->stats().memory_used;
+    };
+    {
+        World content;
+        content.content = raceContent(drawing.assets);
+        std::string error;
+        expect(makeLuaScripts()->load(mods, content, error) && error.empty(), "the mod loads");
+        const std::uint64_t memory_before = memoryNow();
+        std::uint64_t memory_with = 0;
+        for (int i = 0; i < 10; i++) {
+            const ModModels loaded(*drawing.renderer, mods, content.content.attachments);
+            memory_with = memoryNow();
+        }
+        const std::uint64_t memory_after = memoryNow();
+        std::printf("      %.1f KB on the card with the mod's models\n", static_cast<double>(memory_with - memory_before) / 1024);
+        expect(memory_with > memory_before && memory_after == memory_before, "ten races later nothing of them is left on the graphics card");
+        const ModModels models(*drawing.renderer, mods, content.content.attachments);
+        expect(models.models().uploaded.size() == 2, "its models are on the graphics card");
+        const auto countOf = [&](const RaceShow& show, RiderId rider) {
+            const auto shown = std::ranges::find(show.riders, rider, &ShownRider::id);
+            return shown != show.riders.end() ? shown->attachments.size() : 0;
+        };
+        const char* BIKES[] = {"bike_dumoto_500", "bike_razorback_1600", "bike_scootster_125", "bike_executioner", "bike_hammerhead", "bike_police_cruiser", "bike_dmg_750", "bike_rattler_1500", "bike_firecracker_1300"};
+        int fallen = 0;
+        for (std::size_t number = 0; number < std::size(BIKES); number++) {
+            RaceChoices choices = choose("base:track_milk_run");
+            choices.players[0].bike = idOf((std::string("base:") + BIKES[number]).c_str());
+            choices.players[0].rider = static_cast<int>(number) * 2;
+            LocalRace race(drawing.assets, choices, OriginalBugs::defaults(BugScope::IN_RACE), 1);
+            World& world = const_cast<World&>(race.world());
+            world.content.attachments = content.content.attachments;
+            const RiderId id = race.ownRiders()[0];
+            attachUsual(world, *world.riders.find(id));
+            attach(*world.riders.find(id), idOf("test_attachments:bat"));
+            RaceShow show(drawing.assets, drawing.uploaded, &models.models());
+            RaceLook look;
+            std::vector<RideEvent> events;
+            const auto step = [&](const RiderInput& input) {
+                reportAlive();
+                events.clear();
+                race.step({&input, 1}, events);
+                show.step(race.world());
+            };
+            const auto save = [&](const char* what) { saveSheet(drawing, show, race.world(), look, std::format("{}/worn_{}_{}.ppm", folder, BIKES[number], what)); };
+            for (int i = 0; i < 25 * 9; i++) {
+                step(roadInput(race.world(), *race.world().riders.find(id), 0));
+            }
+            expect(countOf(show, id) == 3, BIKES[number]);
+            save("rides");
+            if (number < 2) {
+                look.detail_distance = 0.3f;
+                save("simpler");
+                look.detail_distance = 0.06f;
+                save("simplest");
+                look.detail_distance = 1;
+                // As he celebrates, and then a fall.
+                World finished = race.world();
+                finished.riders.find(id)->finish_step = finished.step - 25;
+                finished.riders.find(id)->finish_pose = static_cast<int>(number);
+                RaceShow at_finish(drawing.assets, drawing.uploaded, &models.models());
+                for (int i = 0; i < 25; i++) {
+                    finished.step++;
+                    at_finish.step(finished);
+                }
+                saveSheet(drawing, at_finish, finished, look, std::format("{}/worn_{}_finish.ppm", folder, BIKES[number]));
+                RiderInput wild;
+                wild.throttle = 255;
+                for (int i = 0; i < 25 * 60 && !race.world().riders.find(id)->machine.tumbling; i++) {
+                    wild.steer = i % 100 < 50 ? 127 : -127;
+                    step(wild);
+                }
+                fallen += race.world().riders.find(id)->machine.tumbling ? 1 : 0;
+                for (int i = 0; i < 12; i++) {
+                    step({});
+                }
+                save("falls");
+            }
+        }
+        expect(fallen == 2, "both fell off");
+
+        // What it costs: 200 riders with 4 things each, side by side.
+        World crowd;
+        crowd.content = content.content;
+        crowd.content.attachments.kinds.add(idOf("test:chain"), {.model = baseId(MODEL_WEAPON_CHAIN), .on = AttachTo::BIKE, .place = "left_side"});
+        startRace(crowd, idOf("base:track_milk_run"));
+        const auto& start = crowd.content.tracks.find(crowd.track)->path->start_place;
+        for (int i = 0; i < 200; i++) {
+            Rider& rider = *crowd.riders.find(addRider(crowd, "Rider", crowd.content.bikes[static_cast<std::uint32_t>(i) % 20].id, RiderControl::COMPUTER));
+            rider.machine.rider_on = true;
+            rider.machine.body.pos = rider.body.body.pos = {start.x + static_cast<float>(i % 10) * 2, start.y + static_cast<float>(i / 10) * 3, 0};
+            attach(rider, idOf("test_attachments:bat"));
+            attach(rider, idOf("test:chain"));
+        }
+        double milliseconds[2];
+        std::size_t instances[2];
+        for (const bool is_dressed : {false, true}) {
+            RaceShow show(drawing.assets, drawing.uploaded, &models.models());
+            show.step(crowd);
+            for (ShownRider& rider : show.riders) {
+                if (!is_dressed) {
+                    rider.attachments.clear();
+                }
+            }
+            std::vector<RaceView> views(1, RaceView((*crowd.riders.begin()).id));
+            views[0].step(show, 1, {drawing.assets.world, crowd.content.ride_tuning.surfaces}, RaceLook{}.bugs, crowd.rules.stepSeconds());
+            show.draw(1, 0.01f, {}, views);
+            constexpr int ROUNDS = 200;
+            const Uint64 begin = SDL_GetTicksNS();
+            for (int i = 0; i < ROUNDS; i++) {
+                show.draw(1, 0.001f, {}, views);
+            }
+            milliseconds[is_dressed] = static_cast<double>(SDL_GetTicksNS() - begin) / 1e6 / ROUNDS;
+            const Scene around;
+            instances[is_dressed] = views[0].toView(around).only_here->instances.size();
+            reportAlive();
+        }
+        std::printf("      posing 200 riders takes %.3f ms, with 4 things each %.3f ms; %zu things of %zu are near enough to draw\n", milliseconds[0], milliseconds[1], instances[1] - instances[0], std::size_t{800});
+        expect(instances[1] > instances[0] + 300 && milliseconds[1] < milliseconds[0] + 1, "they cost little");
+    }
+}
+
+// As players have it: the host's program has the mod, the other one fetches it, and both see what everybody wears.
+void testAttachmentsOnline(Drawing& drawing, const std::string& folder) {
+    const fs::path host_folder = modsWithAttachments(folder);
+    const fs::path guest_folder = fs::path(folder) / "guest_attachments";
+    fs::remove_all(guest_folder);
+    fs::create_directories(guest_folder / "mods");
+    fs::copy(fs::path(PORT_FOLDER) / "mods/base", guest_folder / "mods/base", fs::copy_options::recursive);
+    RaceChoices choices[] = {choose("base:track_milk_run"), choose("base:track_milk_run", 2)};  // two at the guest's PC
+    choices[0].computer_riders.count = 6;
+    Settings settings = Hands::startSettings();
+    const auto data = [&](const fs::path& own) { return GameData{drawing.assets.world, raceContent(drawing.assets), own}; };
+    std::string problem;
+    std::unique_ptr<OnlineGame> games[2];
+    int port = 18865;
+    for (; !games[0] && port < 18875; port++) {
+        problem.clear();
+        games[0] = OnlineGame::host(data(host_folder), choices[0], settings.bugs, {port, false}, problem);
+    }
+    games[1] = OnlineGame::join(data(guest_folder), choices[1], "127.0.0.1:" + std::to_string(port - 1), problem);
+    expect(games[0] && games[1], ("a game with the mod is hosted and joined " + problem).c_str());
+    const auto waitFor = [&](const auto& is_done) {
+        for (int i = 0; i < 3000 && !is_done(); i++) {
+            for (const auto& game : games) {
+                game->update(SDL_GetTicksNS());
+                if (game->client().state() == ClientState::ASKING_FOR_MODS) {
+                    game->client().answerMods(true);
+                }
+            }
+            reportAlive();
+            SDL_Delay(5);
+        }
+        return is_done();
+    };
+    expect(waitFor([&] { return games[0]->client().players().size() == 3 && games[1]->client().players().size() == 3; }), "the guest fetches the mod and is in the lobby");
+    games[0]->startRace(choices[0], settings.bugs);
+    expect(waitFor([&] { return games[0]->wantsRace() && games[1]->wantsRace(); }), "the race begins for both");
+    std::optional<OnlineRide> rides[2];
+    std::optional<GameUi> uis[2];
+    std::unique_ptr<RaceScreen> screens[2];
+    for (int i = 0; i < 2; i++) {
+        rides[i].emplace(*games[i]);
+        uis[i].emplace(settings).setOnlineGame([&games, i] { return games[i].get(); });
+        screens[i] = std::make_unique<RaceScreen>(drawing, *rides[i], uis[i].value(), settings, folder + "/settings.txt", choices[i], nullptr);
+    }
+    const auto go = [&](double seconds) {
+        for (const Uint64 end = SDL_GetTicksNS() + static_cast<Uint64>(seconds * 1e9); SDL_GetTicksNS() < end;) {
+            reportAlive();
+            SDL_PumpEvents();
+            for (const auto& screen : screens) {
+                screen->draw(SDL_GetTicksNS());
+            }
+        }
+    };
+    const auto look = [&](const char* name) {
+        for (int i = 0; i < 2; i++) {
+            const World& world = rides[i]->world();
+            bool have_all = world.riders.size() == 9;
+            for (const auto [id, rider] : world.riders) {
+                have_all = have_all && rider.attachments.size() >= 2;
+            }
+            expect(have_all, i == 0 ? "all have hats and plates at the host's" : "and at the guest's");
+            const ImageId image = drawing.renderer->addImage(1280, 720);
+            Frame frame = screens[i]->frame(0, 1280, 720);
+            frame.window = {};
+            frame.image = image;
+            const auto drawn_at_rest = std::ranges::count_if(frame.views[0].only_here->instances, [](const Instance& instance) { return instance.first_pose == Instance::AT_REST; });
+            expect(drawn_at_rest >= 8, "and they are drawn");
+            expect(drawing.renderer->draw({&frame, 1}) == DrawResult::DRAWN, "a picture is drawn");
+            savePicture(drawing.renderer->readImage(image), std::format("{}/worn_online_{}_{}.ppm", folder, name, i));
+            drawing.renderer->remove(image);
+        }
+    };
+    go(7);
+    look("race");
+    rides[0]->restart();
+    go(4);
+    look("again");
+}
+
 // Two players at the host's PC, who share a window and chat with each other.
 void testOnlineSplit(Drawing& drawing, const std::string& folder) {
     RaceChoices choices = choose("base:track_milk_run", 2);
@@ -2458,6 +2722,13 @@ int main(int argc, char** argv) {
             expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
             return finishTest("ride_test");
         }
+        if (argc > 3 && std::string(argv[3]) == "worn") {
+            testAttachmentPictures(*drawing, folder);
+            testAttachmentsOnline(*drawing, folder);
+            stopWatchdog();
+            expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
+            return finishTest("ride_test");
+        }
         if (argc > 3 && std::string(argv[3]) == "window") {
             testProgramWindow(*drawing, folder);
             stopWatchdog();
@@ -2492,6 +2763,8 @@ int main(int argc, char** argv) {
         testProgramWindow(*drawing, folder);
         testOnline(*drawing, folder);
         testOnlineSplit(*drawing, folder);
+        testAttachmentPictures(*drawing, folder);
+        testAttachmentsOnline(*drawing, folder);
         testMouseRide(*drawing, folder);
         testRumble(*drawing, folder);
         testFourLayouts(*drawing, folder);

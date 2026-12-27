@@ -13,6 +13,7 @@
 #include "game/correction.hpp"
 #include "game/physics/ride.hpp"
 #include "game/world.hpp"
+#include "mods/mod.hpp"
 #include "settings/race_choices.hpp"
 
 class RaceDriver {
@@ -35,6 +36,9 @@ public:
     virtual bool canRedo() const { return false; }
     // Instead of the last step. Its events come again.
     virtual void redo(std::span<const RiderInput>, std::vector<RideEvent>&) {}
+
+    // Those that the race is ridden with, for the models that they bring along.
+    virtual std::vector<Mod> mods() const { return {}; }
 
     // Others are there to talk to.
     virtual bool hasChat() const { return false; }
