@@ -265,9 +265,9 @@ void listMembers(Data& data, T& deeds) {
 }
 template <typename Data, Is<Rider> T>
 void listMembers(Data& data, T& rider) {
-    auto& [name, bike, figure, attachments, control, player, finish_step, place, finish_pose, is_out, score, people_hit, order, is_active, machine, body, buttons_before,
+    auto& [name, bike, figure, attachments, control, player, finish_step, place, finish_pose, is_out, score, score_place, people_hit, order, is_active, machine, body, buttons_before,
            controls_filter, info, path, gang, first_weapon, deeds, random, character, cpu] = rider;
-    data(name, bike, figure, attachments, control, player, finish_step, place, finish_pose, is_out, score, people_hit, order, is_active, machine, body, buttons_before,
+    data(name, bike, figure, attachments, control, player, finish_step, place, finish_pose, is_out, score, score_place, people_hit, order, is_active, machine, body, buttons_before,
          controls_filter, info, path, gang, first_weapon, deeds, random, character, cpu);
 }
 

@@ -1294,6 +1294,22 @@ void GameMemory::exchangeStanding(Exchange& x, RaceCopy& copy) {
             part(finished, in_goal);
         }
     });
+    // Whoever has that place by points; the order itself is all that the original keeps.
+    std::vector<RiderId> by_score(race.order.size());
+    for (const TrackPos& place : race.order) {
+        const Rider* const rider = world.riders.find(place.rider);
+        if (rider != nullptr && rider->score_place >= 0 && static_cast<std::size_t>(rider->score_place) < by_score.size()) {
+            by_score[static_cast<std::size_t>(rider->score_place)] = place.rider;
+        }
+    }
+    for (std::size_t i = 0; i < by_score.size(); i++) {
+        exchange_at(m_standing.score_order + static_cast<u32>(i) * at::ScorePos::SIZE, [i] { return std::format("score_order[{}] ", i); }, [&](Exchange& part) {
+            part.rider(at::ScorePos::racer, by_score[i]);
+            if (Rider* const rider = world.riders.find(by_score[i]); rider != nullptr && part.way() == Way::READ) {
+                rider->score_place = static_cast<int>(i);
+            }
+        });
+    }
     exchange_at(m_standing.score_order, [] { return std::string("the race's best "); }, [&](Exchange& part) { part(at::ScorePos::score, race.best_score); });
     exchange_number(m_standing.clock, Member<f32>{0, "g_clock"}, race.clock);
     exchange_number(m_standing.last_finish_time, Member<f32>{0, "g_last_finish_time"}, race.last_finish_time);

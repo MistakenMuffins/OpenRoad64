@@ -1,6 +1,8 @@
 #include "game/race/race.hpp"
 
 #include <algorithm>
+#include <cstdint>
+#include <limits>
 
 #include "game/core/angles.hpp"
 #include "game/core/numbers.hpp"
@@ -146,6 +148,7 @@ void RR_raceGridSetup(Ride& ride) {
     for (auto [id, rider] : world.riders) {
         resetStanding(ride, rider);
         rider.order = static_cast<int>(world.race.order.size());
+        rider.score_place = rider.order;
         rider.controls_filter = ControlsFilter::AT_START;
         world.race.order.push_back({id, gridDist(rider.order)});
     }
@@ -207,6 +210,7 @@ void joinRace(Ride& ride, Rider& rider, RiderId id) {
     resetStanding(ride, rider);
     setUpRider(ride, rider, id);
     rider.order = number;
+    rider.score_place = std::numeric_limits<int>::max();  // after everybody else, until the next step counts them
     race.order.push_back({id, dist});
     if (race.phase == RacePhase::COUNTDOWN || last == nullptr) {
         const bool is_waiting = race.phase == RacePhase::COUNTDOWN;
@@ -339,10 +343,7 @@ public:
     void run() {
         RR_trafficSort(m_world);
         if (hasScore(m_world.rules.mode) && !m_race.is_over) {
-            m_race.best_score = 0;
-            for (const TrackPos& place : m_race.order) {
-                m_race.best_score = std::max(m_race.best_score, static_cast<int>(at(place).score));
-            }
+            sortByScore();
         }
         for (TrackPos& place : m_race.order) {
             place.dist = RR_racerInfoDist(m_ride, at(place));
@@ -388,6 +389,18 @@ private:
                 }
             }
         }
+    }
+
+    void sortByScore() {
+        std::vector<Rider*> riders;
+        for (const TrackPos& place : m_race.order) {
+            riders.push_back(&at(place));
+        }
+        std::ranges::stable_sort(riders, {}, [](const Rider* rider) { return std::pair(-static_cast<std::int64_t>(rider->score), rider->score_place); });
+        for (std::size_t i = 0; i < riders.size(); i++) {
+            riders[i]->score_place = static_cast<int>(i);
+        }
+        m_race.best_score = riders.empty() ? 0 : static_cast<int>(riders.front()->score);
     }
 
     void updateArrows() {

@@ -124,6 +124,15 @@ void testReading() {
     expectInHud("assert(view.rider.place() == 2 and view.rider.distance() == 80 and view.rider.metresBehindLeader() == 40)", "");
     expectInHud("assert(view.rider.nearest() == nil and view.rider.waterDepth() == 0 and view.rider.time() == 0)", "");
     expectInHud("assert(race.results()[1].name() == 'Crank')", "");
+    {
+        TestUi test("hud.add('test_mod:piece', function(view) assert(race.results()[1] == view.rider and race.results()[2].name() == 'Crank') end)");
+        World& world = test.race.world;
+        world.rules.mode = GameMode::PED_HUNT;
+        test.axle().score = world.riders.find(test.race.crank)->score = 2;
+        world.riders.find(test.race.crank)->score_place = 1;
+        test.draw();
+        expectText(logged(), "", "with points it is by those, and by who had them first");
+    }
     expectInHud("assert(#content.bikes() > 0 and sky.weather().rain == 0)", "");
     expectInHud("view.wdith = 3", "can't be changed");
     expectInHud("return view.wdith", "view has no 'wdith'");

@@ -65,7 +65,7 @@ draws random numbers, only works in `main.lua`. A dot and a colon both work:
 | `race.track()` | Race | The track's ID |
 | `race.isRunning()` | Always | `false` while loading, and in `ui.lua` whenever there is no race |
 | `race.riderCount()` | Race | |
-| `race.results()` | Race | A list of all riders: who has finished by time, then the others as they are on the road, and last who is out. In the modes with points (`PED_HUNT`, `TAG`, `DEATHMATCH`) by those |
+| `race.results()` | Race | A list of all riders: who has finished by time, then the others as they are on the road, and last who is out. In the modes with points (`PED_HUNT`, `TAG`, `DEATHMATCH`) by those; of several with as many, whoever had them first comes first |
 | `race.ownRiders()` | Only `ui.lua` | A list of the riders of the players at this PC |
 | `race.phase()` | Race | `RacePhase.COUNTDOWN`, `RACING` or `OVER` |
 | `race.time()` | Race | Seconds since the start |

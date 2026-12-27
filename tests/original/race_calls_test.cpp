@@ -110,6 +110,11 @@ void changeRace(Call& call) {
         }
     }
     world.race.best_score = RR_randI(random, 9);
+    for (const TrackPos& place : world.race.order) {  // any other order by points
+        Rider& rider = *world.riders.find(place.rider);
+        Rider& other = *world.riders.find(world.race.order[static_cast<std::size_t>(RR_randI(random, static_cast<int>(world.race.order.size())))].rider);
+        std::swap(rider.score_place, other.score_place);
+    }
     world.race.is_over = oneIn(random, 6);
     world.race.over_time = world.race.is_over ? RR_randF(random, 12) : 0;
     world.race.last_finish_time = oneIn(random, 2) ? -1 : world.race.clock - RR_randF(random, 10);
@@ -280,29 +285,35 @@ void tickWithoutTraffic(Call& call) {
     std::swap(models, world.content.vehicles);
 }
 
-void putBack(Call& call, Rider& rider) {
+// `put(ride, rider)` may put him elsewhere, and only then it is known where.
+template <class Put>
+void putOnGround(Call& call, Rider& rider, Put put) {
     std::vector<RideEvent> events;
     Ride ride = withWholeMap(call, rider, events);
     const World before = call.world();
-    bool is_put_back = RR_racerPutBack(ride, rider, call.real(1), call.real(2), call.integer(3) != 0);
-    if (&ride.ground.map != &call.ride().ground.map) {
-        // Only now it is known where. The original only loads if it doesn't have that place yet.
-        const GameMemory::GroundState ground = call.memory().groundAt(rider.machine.body.pos);
-        if (ground == GameMemory::GroundState::COMING) {
-            call.skip("onto ground that is being loaded");  // it doesn't wait for that, and finds none
-        }
-        if (ground == GameMemory::GroundState::LOADED) {
-            call.world() = before;
-            is_put_back = RR_racerPutBack(call.ride(), call.racer(0), call.real(1), call.real(2), call.integer(3) != 0);
-        }
+    put(ride, rider);
+    if (&ride.ground.map == &call.ride().ground.map) {
+        return;
     }
+    // The original only loads if it doesn't have that place yet.
+    const GameMemory::GroundState ground = call.memory().groundAt(rider.machine.body.pos);
+    if (ground == GameMemory::GroundState::COMING) {
+        call.skip("onto ground that is being loaded");  // it doesn't wait for that, and finds none
+    }
+    if (ground == GameMemory::GroundState::LOADED) {
+        call.world() = before;
+        put(call.ride(), call.racer(0));
+    }
+}
+
+void putBack(Call& call, Rider& rider) {
+    bool is_put_back = false;
+    putOnGround(call, rider, [&](Ride& ride, Rider& which) { is_put_back = RR_racerPutBack(ride, which, call.real(1), call.real(2), call.integer(3) != 0); });
     call.result(is_put_back);
 }
 
 void checkRespawn(Call& call, Rider& rider) {
-    std::vector<RideEvent> events;
-    Ride ride = withWholeMap(call, rider, events);
-    RR_racerCheckRespawn(ride, rider);
+    putOnGround(call, rider, [](Ride& ride, Rider& which) { RR_racerCheckRespawn(ride, which); });
 }
 
 void rubberBand(Call& call, Rider& rider) {

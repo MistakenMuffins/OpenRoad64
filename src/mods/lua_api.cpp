@@ -279,7 +279,7 @@ int raceResults(ScriptState& state, const Args& args) {
         ids.push_back(id);
     }
     if (hasScore(world.rules.mode)) {
-        std::ranges::stable_sort(ids, std::greater(), [&world](RiderId id) { return world.riders.find(id)->score; });
+        std::ranges::stable_sort(ids, {}, [&world](RiderId id) { return world.riders.find(id)->score_place; });
         return giveBack(args, ridersForLua(state, ids));
     }
     std::ranges::stable_sort(ids, {}, [&world](RiderId id) {

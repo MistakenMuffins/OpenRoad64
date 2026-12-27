@@ -99,6 +99,7 @@ struct Rider {
     int finish_pose = -1;           // how he celebrates, 0 to 5; -1: not at all
     bool is_out = false;            // of the race: busted or wrecked
     std::uint32_t score = 0;
+    int score_place = 0;  // from 0, by points; of several with as many, whoever had them first comes first
     int people_hit = 0;  // people on foot whom they knocked down or ran over in this race
     int order = 0;  // how many are ahead of him now, the police included
     bool is_active = true;  // false: a policeman who isn't out yet; nothing moves or touches him
