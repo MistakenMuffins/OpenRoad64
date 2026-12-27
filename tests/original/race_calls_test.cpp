@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "calls.hpp"
+#include "game/race/police.hpp"
 #include "game/race/put_back.hpp"
 #include "game/race/race.hpp"
 #include "game/race/racer_info.hpp"
@@ -42,6 +43,9 @@ void changeMode(Call& call) {
 
 void changePlayers(Call& call) {
     World& world = call.world();
+    if (world.rules.mode == GameMode::COP) {
+        return;  // the original only has it for one
+    }
     const int players = 1 + RR_randI(world.random, MAX_PLAYERS);
     for (int i = 0; i < std::min(players, static_cast<int>(world.race.order.size())); i++) {
         Rider& rider = *world.riders.find({static_cast<u32>(i), 1});
@@ -242,6 +246,47 @@ void changeForPath(Call& call, Rider& rider) {
     }
 }
 
+// Anywhere along the track, and also a little beyond its end; there are no police on the original's circuits.
+float anywhereOn(Call& call) {
+    const TrackPath& path = call.ride().path;
+    return RR_randF(call.world().random, path.path_length + (path.start != 0 ? 0.0f : 200.0f));
+}
+
+// Police that are out already, and some that have crashed for a while.
+void changePolice(Call& call) {
+    Random& random = call.world().random;
+    for (auto [id, rider] : call.world().riders) {
+        if (!rider.info.is_cop || rider.control == RiderControl::PLAYER) {
+            continue;
+        }
+        rider.is_active = !oneIn(random, 3);
+        rider.machine.tumbling = oneIn(random, 2);
+        rider.machine.crash_timer = RR_randF(random, 10);
+    }
+    call.changeRealFirst(0, anywhereOn(call));
+}
+
+void changeForRoadside(Call& call, Rider& rider) {
+    changePolice(call);
+    rider.control = RiderControl::COMPUTER;
+    call.changeReal(1, anywhereOn(call));
+}
+
+// Busted, and on the ground for some time: the race may be over for them. The original has the police only with one player, and
+// there ours does the same. With more it would end for all.
+void changeForBusted(Call& call, Rider& rider) {
+    changeForRespawn(call, rider);
+    Random& random = call.world().random;
+    for (auto [id, other] : call.world().riders) {
+        other.control = id.index == 0 ? RiderControl::PLAYER : RiderControl::COMPUTER;
+    }
+    rider.info.busted = !rider.info.is_cop;
+    rider.info.racing = false;
+    rider.is_out = rider.info.busted;
+    rider.machine.crash_timer = RR_randF(random, 12);
+    sortRace(call);
+}
+
 // --- The checks ---
 
 template <typename Function>
@@ -385,6 +430,7 @@ int main() {
         racerCheck("RR_racerPutBack", putBack, changeForPutBack, 40, 1),
         racerCheck("RR_racerCheckRespawn", checkRespawn, changeForRespawn, 4, 41),
         racerCheck("RR_racerRubberBand", rubberBand, changeForRubberBand, 4, 23),
+        raceCheck("RR_copSpawn", [](Call& call) { RR_copSpawn(call.ride(), call.realFirst(0)); }, changePolice, 100, 1),
         raceCheck("RR_raceTick", tickWithoutTraffic, changeRace, 12, 4),
         raceCheck("RR_racePost", [](Call& call) { RR_racePost(call.ride()); }, changeAndSort, 8, 4),
         {.function = "RR_raceStart",
@@ -396,14 +442,15 @@ int main() {
         raceCheck("RR_raceIsOver", [](Call& call) { call.result(RR_raceIsOver(call.ride())); }, changeAndSort, 8, 4),
     };
     std::vector<RaceSetup> races(standardRaces().begin(), standardRaces().end());
-    races.push_back({.name = "three laps", .track = 38, .level = RaceLevel::LEVEL_2, .mode = GameMode::THREE_LAPS, .bike = 4, .driver = Driver::WILD, .seed = 9});
-    races.push_back({.name = "deathmatch", .track = 40, .level = RaceLevel::LEVEL_3, .mode = GameMode::DEATHMATCH, .bike = 5, .driver = Driver::WILD, .seed = 10});
+    // The original has no police on circuits. Ours places them right after the first lap too.
+    races.push_back({.name = "three laps", .track = 38, .level = RaceLevel::LEVEL_2, .mode = GameMode::THREE_LAPS, .bike = 4, .police = 0, .driver = Driver::WILD, .seed = 9});
+    races.push_back({.name = "deathmatch", .track = 40, .level = RaceLevel::LEVEL_3, .mode = GameMode::DEATHMATCH, .bike = 5, .police = 0, .driver = Driver::WILD, .seed = 10});
     races.push_back({.name = "ped hunt", .track = 9, .level = RaceLevel::LEVEL_1, .mode = GameMode::PED_HUNT, .bike = 6, .driver = Driver::STEADY, .seed = 11});
     races.push_back({.name = "chase", .track = 12, .level = RaceLevel::LEVEL_2, .mode = GameMode::COP, .bike = 27, .driver = Driver::WILD, .seed = 12});
     races.push_back({.name = "alone", .track = 13, .level = RaceLevel::LEVEL_1, .bike = 2, .riders = 1, .police = 0, .driver = Driver::STEADY, .seed = 13});
     for (RaceSetup& race : races) {
         // RR_raceTick would have to wait until they are loaded.
-        race.left_out = {"RR_trafficSpawn", "RR_copSpawn", "RR_propSpawn"};
+        race.left_out = {"RR_trafficSpawn", "RR_propSpawn"};
     }
     int failed = runCallTest("race_calls_test", checks, races);
     std::vector<RaceSetup> with_traffic(standardRaces().begin(), standardRaces().end());
@@ -415,6 +462,13 @@ int main() {
         racerCheck("RR_racerPutBack", putBack, changeForPutBackInTraffic, 100, 1),
         racerCheck("RR_racerCheckRespawn", checkRespawn, changeForRespawn, 4, 41),
     }, with_traffic);
+    failed += runCallTest("race_calls_test, busted", {
+        racerCheck("RR_racerCheckRespawn", checkRespawn, changeForBusted, 8, 41),
+    }, races);
+    // By itself, so that it gets variations of its own.
+    failed += runCallTest("race_calls_test, the roadside", {
+        racerCheck("RR_racerPlaceRoadside", [](Call& call, Rider& rider) { call.result(RR_racerPlaceRoadside(call.ride(), rider, call.real(1))); }, changeForRoadside, 300, 1),
+    });
     checkWithoutBugs(races, failed);
     return failed == 0 ? 0 : 1;
 }

@@ -128,11 +128,10 @@ std::optional<RoadSpot> RR_roadSpotFind(const TrackPath& path, float dist) {
 }
 
 Vehicle RR_trafficInit(Ride& ride, int number, bool is_police) {
-    constexpr float CHASE_TIME = 60;
     Random& random = ride.world.random;
     Vehicle car;
     car.number = number;
-    car.chase_time = is_police ? CHASE_TIME : 0;
+    car.chase_time = is_police ? ride.world.rules.police.car_chase_seconds : 0;
     car.body.params = vehicleBody();
     if (RR_randI(random, 100) < 30) {
         const float dist = RR_randF(random, 100);
@@ -149,7 +148,6 @@ void RR_trafficPlace(Ride& ride, Vehicle& car, const RoadSpot& spot) {
 
 void RR_trafficSpawn(Ride& ride, float dist, int& police_cars) {
     constexpr float FINISH_GAP = 100;
-    constexpr int MOST_POLICE_CARS = 3;
     World& world = ride.world;
     if (dist > ride.path.path_length - FINISH_GAP || spawnedVehicles(world) >= mostVehicles(world) || world.content.vehicles.size() <= POLICE_CAR) {
         return;
@@ -159,7 +157,7 @@ void RR_trafficSpawn(Ride& ride, float dist, int& police_cars) {
         return;
     }
     const bool is_police = RR_rand01(world.random) < world.race.police_car_share;
-    if (is_police && police_cars >= MOST_POLICE_CARS) {
+    if (is_police && police_cars >= world.rules.police.most_cars) {
         return;
     }
     Vehicle car = RR_trafficInit(ride, world.race.vehicles_spawned++, is_police);
@@ -174,9 +172,9 @@ void planTraffic(Ride& ride) {
     const RaceRules& rules = ride.world.rules;
     RaceState& race = ride.world.race;
     const float length = ride.path.path_length;
-    const auto count = static_cast<unsigned>(wholePart(length * 0.001f * (rules.vehicles_per_km + rules.police_per_km)));
+    const auto count = static_cast<unsigned>(wholePart(length * 0.001f * (rules.vehicles_per_km + rules.police.per_km)));
     if (count != 0) {
-        race.police_car_share = rules.police_per_km * 0.25f / (rules.vehicles_per_km + rules.police_per_km * 0.25f);
+        race.police_car_share = rules.police.per_km * rules.police.car_share / (rules.vehicles_per_km + rules.police.per_km * rules.police.car_share);
     }
     race.vehicle_plan = spreadOver(length, count, 400, 200, ride.world.random);
 }

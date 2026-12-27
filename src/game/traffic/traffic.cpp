@@ -12,7 +12,6 @@
 namespace {
 
 constexpr float LANE_SPEED = 30;      // metres a second
-constexpr float OVERTAKE_SPEED = 50;
 constexpr float EDGE_SPEED = 15;
 
 const PathNode& nodeAt(const TrackPath& path, int number) { return path.nodes[static_cast<std::size_t>(number)]; }
@@ -77,7 +76,7 @@ private:
     float wishedSpeed() const {
         switch (m_car.mode) {
             case DriveMode::EDGE: return EDGE_SPEED;
-            case DriveMode::OVERTAKE: return OVERTAKE_SPEED;
+            case DriveMode::OVERTAKE: return m_ride.world.rules.police.car_speed;
             default: return LANE_SPEED;
         }
     }
@@ -157,7 +156,7 @@ private:
     }
 
     // A police car is after the first one in the race, until it is 30 metres ahead of them. When its time is up it goes on
-    // at OVERTAKE_SPEED with its siren, as nothing sends it back to its lane.
+    // at PoliceRules::car_speed with its siren, as nothing sends it back to its lane.
     void chase() {
         const RaceState& race = m_ride.world.race;
         if (m_car.kind != VehicleKind::POLICE_CAR || !(m_car.chase_time > 0) || race.order.empty()) {

@@ -69,6 +69,7 @@ struct RiderTables {
     ContentList<PaceStyle> pace_styles;
     // For a first player of each gang: which gangs the eight groups of riders are from.
     static constexpr std::size_t GROUP_COUNT = 8;
+    static constexpr std::size_t POLICE_GROUP = 6;  // in each of them
     std::array<std::array<Gang, GROUP_COUNT>, GANG_COUNT> gang_order{};
     // [own][the other one's], see FightStyle.
     std::array<std::array<GangRelation, GANG_COUNT>, GANG_COUNT> gang_relations = [] {

@@ -8,6 +8,7 @@
 
 #include "core/lang.hpp"
 #include "debug/log.hpp"
+#include "game/race/police.hpp"
 #include "game/race/race_content.hpp"
 #include "game/race/race_step.hpp"
 #include "game/riders/pick.hpp"
@@ -33,7 +34,8 @@ void LocalRace::restart() {
         LOG_ERROR("race", "can't start on {}", m_choices.track.text());
         return;
     }
-    for (const auto [id, rider] : m_world.riders) {
+    for (auto [id, rider] : m_world.riders) {
+        dressPolice(m_world, rider);
         m_riders.push_back(id);
     }
     addComputerRiders(m_world);

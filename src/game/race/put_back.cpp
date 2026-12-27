@@ -44,7 +44,11 @@ bool needsRoad(const Ride& ride, const Rider& rider) {
 
 void leaveRaceWrecked(Ride& ride, Rider& rider) {
     RacerInfo& info = rider.info;
-    if (!info.racing) {
+    // Of several players who are the police, one whose bike is broken is out, and the others go on. The original only has one, and
+    // then the race is over anyway: see RR_raceIsOver.
+    const bool is_one_of_several_cops =
+        modeRules(ride.world).player_is_cop && info.is_cop && !info.wrecked && rider.control == RiderControl::PLAYER && playerCount(ride.world) >= 2;
+    if (!info.racing && !is_one_of_several_cops) {
         return;
     }
     info.racing = false;
@@ -52,8 +56,23 @@ void leaveRaceWrecked(Ride& ride, Rider& rider) {
     rider.is_out = true;
     info.race_time += wholePart(ride.world.race.time * 100.0f);
     ride.send({.kind = RideEventKind::WRECKED, .rider = rider.machine.racer, .place = rider.machine.body.pos});
-    if (rider.control == RiderControl::PLAYER && playersLeft(ride.world) == 0) {
+    if (rider.control == RiderControl::PLAYER && !info.is_cop && playersLeft(ride.world) == 0) {
         ride.world.race.ends_phase = true;
+    }
+}
+
+// The police have him: he lies there until he would be put back, and then the race is over. In the original's Big Game he pays now
+// (RR_bustedEnter). Of several players, which the original never has together with police, all have to be out; and when somebody has
+// finished, the race ends as it always does.
+void endRaceBusted(Ride& ride, const Rider& rider) {
+    World& world = ride.world;
+    for (const auto [id, other] : world.riders) {
+        if (other.control == RiderControl::PLAYER && (other.info.racing || other.info.finished)) {
+            return;
+        }
+    }
+    if (rider.control == RiderControl::PLAYER && world.race.phase == RacePhase::RACING) {
+        world.race.ends_phase = true;
     }
 }
 
@@ -72,10 +91,12 @@ void RR_racerCheckRespawn(Ride& ride, Rider& rider) {
         RR_racerCrashCount(ride, bike);
         RR_bikeCrash(ride, bike);
     }
-    if (!needsRoad(ride, rider) || rider.info.busted) {
-        return;  // for the busted the race is over: that comes with the police
+    if (!needsRoad(ride, rider)) {
+        return;
     }
-    if (bike.health < 0) {
+    if (rider.info.busted) {
+        endRaceBusted(ride, rider);
+    } else if (bike.health < 0) {
         leaveRaceWrecked(ride, rider);
     } else if (rider.info.racing) {
         RR_racerPutBack(ride, rider, RR_racerPutBackDist(ride, rider), 0, false);
@@ -263,7 +284,8 @@ void RR_racerCatchUp(Ride& ride, Rider& rider) {
     constexpr float RANGE = 20;
     constexpr float COST = 19;
     const World& world = ride.world;
-    if (!world.rules.catches_up || isCircuit(world.rules.mode)) {
+    // Players who are the police aren't brought to those whom they chase.
+    if (!world.rules.catches_up || isCircuit(world.rules.mode) || modeRules(world).player_is_cop) {
         return;
     }
     const float lead = world.race.order[static_cast<std::size_t>(world.race.leader)].dist;

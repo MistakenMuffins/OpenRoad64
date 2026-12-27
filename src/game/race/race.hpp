@@ -8,8 +8,6 @@
 //
 // Riders may come and go between any two steps: just add them to World::riders or remove them. Whoever is new is
 // put on the grid, or later beside the last one in the race.
-//
-// Not here yet: the police and the people on the road. They are only planned.
 #pragma once
 
 #include "game/physics/ride.hpp"
@@ -41,3 +39,5 @@ void RR_raceTick(Ride& ride);
 // Once a step, after they have moved: the clock, and whether the race is over.
 void RR_racePost(Ride& ride);
 bool RR_raceIsOver(const Ride& ride);
+// Whoever is in World::riders but not yet in the race's order joins it. beginRaceStep() does it too.
+void letNewRidersIn(Ride& ride);

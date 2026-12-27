@@ -72,11 +72,16 @@ enum class RideEventKind : std::uint8_t {
     WEAPON_STOLEN,  // out of his hand
     WEAPON_SELECTED,
     PICKED_UP,     // from the road: `pickup`
-    COP_SHOUT,     // `rider` is one of the police
+    // The police: `rider` is one of them.
+    COP_COMES,     // the computer brings them to the roadside, where they wait
+    COP_NEAR,      // one of the computer's is within 3 m of `other`, whom they are after: in every step. Then the original has them shout
+    COP_SHOUT,     // whoever presses the button, mostly a player
+    SIREN_ON,      // of their bike: the computer's as long as they are out, a player's for 5 seconds after a shout
+    SIREN_OFF,
     BUSTED,        // by `other`: he is out of the race
     TAGGED,        // he is it now
 };
-constexpr int RIDE_EVENT_KIND_COUNT = 54;
+constexpr int RIDE_EVENT_KIND_COUNT = 58;
 
 struct RideEvent {
     RideEventKind kind;

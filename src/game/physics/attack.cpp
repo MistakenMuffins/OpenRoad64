@@ -6,6 +6,7 @@
 #include "game/physics/collide.hpp"
 #include "game/physics/weapons.hpp"
 #include "game/race/grudges.hpp"
+#include "game/race/police.hpp"
 #include "game/race/rules.hpp"
 
 namespace {
@@ -149,7 +150,7 @@ bool pickMove(Ride& ride, Rider& rider, RideButtons held, RideButtons changed) {
     } else if (held.has(RideButton::TAUNT)) {
         if (!isSwung(attack.selected) || rider.gang == Gang::COPS) {
             if (rider.gang == Gang::COPS && changed.has(RideButton::TAUNT)) {
-                ride.send({.kind = RideEventKind::COP_SHOUT, .rider = rider.body.racer, .place = rider.body.body.pos});
+                copShouts(ride, rider);
             }
             setMove(attack, AttackMove::NONE, attack.selected, {});
             return false;

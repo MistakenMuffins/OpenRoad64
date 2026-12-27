@@ -50,6 +50,13 @@ struct RacerInfo {
     int race_time = 0;     // 1/100 s until he finished or was out
 };
 
+// Of the police, see race/police.hpp.
+struct PoliceState {
+    float chase_time = 0;      // seconds since they set off from the roadside
+    float siren_time = 0;      // so long a player's siren still sounds
+    bool is_siren_on = false;  // as the last step told it
+};
+
 // Where he is beside the path. While he is off it nobody knows, and he is looked for now and then.
 struct PathPos {
     float off_since = -1;   // race time when he lost the path; below 0: he is on it
@@ -105,7 +112,7 @@ struct RaceState {
     std::vector<Obstacle> obstacles;   // that the computer's riders know of, by distance; see chooseObstacles
     int most_pickups = 0;           // at a time; those that are taken come back only by pickup_plan
     SpawnPlan pickup_plan;
-    SpawnPlan police_plan;
+    SpawnPlan police_plan;          // on bikes; the cars are in vehicle_plan
     SpawnPlan people_plan;
     SpawnPlan vehicle_plan;
     int people_spawned = 0;         // so far; the next one's number

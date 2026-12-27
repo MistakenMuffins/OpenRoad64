@@ -110,6 +110,7 @@ struct Rider {
     RideButtons buttons_before;  // what the player held in the last step
     ControlsFilter controls_filter = ControlsFilter::NONE;
     RacerInfo info;  // how he stands in the race
+    PoliceState police;
     PathPos path;    // and where he is beside the track's path
     Gang gang = Gang::UNKNOWN;  // a player's comes from the bike
     Weapon first_weapon = Weapon::NONE;  // that they bring to the race; NONE: what the level and the mode give everybody
@@ -118,6 +119,9 @@ struct Rider {
     RiderCharacter character;
     CpuState cpu;    // while the computer rides for him
 };
+
+// A player's, also while the computer rides for them.
+inline bool isSomebodys(const Rider& rider) { return rider.control == RiderControl::PLAYER || rider.player != 0; }
 
 // Each part by itself, from 0 (none) to 1, in any mix: fog with rain, or only lightning. Nothing shows or feels them yet.
 struct Weather {
@@ -164,6 +168,22 @@ struct ComputerRiders {
 };
 constexpr int MOST_COMPUTER_RIDERS = 200;
 
+// The police that the computer brings. The first two are the race's choice: the original's are in settings/race_choices.hpp. The others
+// are its own numbers. How hard somebody chases is in who they are: RiderCharacter.
+struct PoliceRules {
+    int most_riders = 0;      // on the road at once; without any only the cars come
+    float per_km = 0;         // how many come in a race for each kilometre of the track, and so many more vehicles
+    float ahead = 333;        // so many metres before the leading player they wait
+    float back_after = 5;     // so many seconds after a crash the same one can come again
+    float chase_seconds = 0;  // then they give up; 0: never
+    int most_cars = 3;        // that chase, at once
+    float car_share = 0.25f;  // so many police cars there are for each of per_km
+    float car_chase_seconds = 60;
+    float car_speed = 50;     // as they chase
+    bool operator==(const PoliceRules&) const = default;
+};
+constexpr int MOST_POLICE_RIDERS = 50;
+
 struct RaceRules {
     GameMode mode = GameMode::THRASH;
     RaceLevel level = RaceLevel::LEVEL_1;
@@ -188,10 +208,9 @@ struct RaceRules {
     bool has_own_randoms = false;
     ComputerRiders computer_riders;  // for addComputerRiders()
     // How many come in a race, for each kilometre of the track. The original's choices are in settings/race_choices.hpp.
-    // With police also come police cars: one for four of them.
     float vehicles_per_km = 0;
     float people_per_km = 0;
-    float police_per_km = 0;
+    PoliceRules police;
 
     float stepSeconds() const { return 1.0f / static_cast<float>(steps_per_second); }
 };

@@ -8,7 +8,10 @@
 
 // Adds World::rules.computer_riders behind the players, each with a name, a bike, clothes and a character for the
 // race's level. Call it after startRace() and before the first step. Takes random numbers from the World.
+// Also the police, PoliceRules::most_riders of them, who come during the race.
 void addComputerRiders(World& world);
+// One more, who isn't out yet: for addPolice() in race/police.hpp. Nobody, if the race's level has none. Takes no random numbers.
+RiderId addPoliceRider(World& world);
 
 // --- As the original asks for them ---
 

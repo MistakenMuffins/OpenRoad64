@@ -31,7 +31,7 @@ struct RoadSpot {
 };
 // The place that far along the track, or nothing where things mustn't be put: at junctions and some other places.
 std::optional<RoadSpot> RR_roadSpotFind(const TrackPath& path, float dist);
-// `police_cars` counts them, for the limit of three.
+// `police_cars` counts them, for the limit of PoliceRules::most_cars.
 void RR_trafficSpawn(Ride& ride, float dist, int& police_cars);
 // A new one, not on the road yet. `is_police` is one that chases. Takes random numbers.
 Vehicle RR_trafficInit(Ride& ride, int number, bool is_police);

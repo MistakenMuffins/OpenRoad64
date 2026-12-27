@@ -6,6 +6,7 @@
 #include <random>
 #include <utility>
 
+#include "game/race/police.hpp"
 #include "game/race/race_step.hpp"
 #include "game/race/track_path.hpp"
 #include "game/riders/pick.hpp"
@@ -480,6 +481,7 @@ void Host::placeRider(Player& player, RiderControl control) {
     Rider& rider = *m_world.riders.find(player.rider);
     rider.figure = player.wish.figure;
     rider.player = player.number;
+    dressPolice(m_world, rider);
 }
 
 void Host::removeRiders(Client& client) {
@@ -782,6 +784,10 @@ void Host::tidyWorld() {
             fresh.attachments = rider.attachments;
             fresh.control = rider.control;
             fresh.player = rider.player;
+            fresh.info.is_cop = rider.info.is_cop;
+            fresh.gang = rider.gang;
+            fresh.character = rider.character;
+            fresh.first_weapon = rider.first_weapon;
             fresh.machine.racer = id;
             fresh.body.racer = id;
             rider = std::move(fresh);

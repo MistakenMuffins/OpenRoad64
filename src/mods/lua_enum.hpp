@@ -141,7 +141,11 @@ struct EnumNames<RideEventKind> {
         {"WEAPON_STOLEN", RideEventKind::WEAPON_STOLEN},
         {"WEAPON_SELECTED", RideEventKind::WEAPON_SELECTED},
         {"PICKED_UP", RideEventKind::PICKED_UP},
+        {"COP_COMES", RideEventKind::COP_COMES},
+        {"COP_NEAR", RideEventKind::COP_NEAR},
         {"COP_SHOUT", RideEventKind::COP_SHOUT},
+        {"SIREN_ON", RideEventKind::SIREN_ON},
+        {"SIREN_OFF", RideEventKind::SIREN_OFF},
         {"BUSTED", RideEventKind::BUSTED},
         {"TAGGED", RideEventKind::TAGGED},
     };

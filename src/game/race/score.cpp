@@ -21,7 +21,7 @@ void scoreDowned(Ride& ride, Rider& hitter, Rider& victim) {
     if (mode.scores_downs) {
         hitter.score++;
     }
-    if (mode.player_is_cop && &hitter == firstPlayer(world) && victim.info.racing) {
+    if (mode.player_is_cop && hitter.info.is_cop && hitter.control == RiderControl::PLAYER && victim.info.racing) {
         hitter.score++;
         bustRider(ride, victim, hitter);
     }

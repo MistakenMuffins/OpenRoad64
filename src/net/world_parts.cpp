@@ -217,6 +217,11 @@ void listMembers(Data& data, T& info) {
     data(node, t, node_length, node_dist, lap, off_track, off_track_ridden, off_track_gain, skipped, is_cheater, nearest, ahead, behind,
          nearest_gap, ahead_gap, behind_gap, racing, is_cop, busted, wrecked, finished, cop_finished, is_it, race_time);
 }
+template <typename Data, Is<PoliceState> T>
+void listMembers(Data& data, T& police) {
+    auto& [chase_time, siren_time, is_siren_on] = police;
+    data(chase_time, siren_time, is_siren_on);
+}
 template <typename Data, Is<PathPos> T>
 void listMembers(Data& data, T& path) {
     auto& [off_since, off_ridden, seg, t, offset, normal, node, road_offset, normal_ahead, at_end, way_angle] = path;
@@ -266,9 +271,9 @@ void listMembers(Data& data, T& deeds) {
 template <typename Data, Is<Rider> T>
 void listMembers(Data& data, T& rider) {
     auto& [name, bike, figure, attachments, control, player, finish_step, place, finish_pose, is_out, score, score_place, people_hit, order, is_active, machine, body, buttons_before,
-           controls_filter, info, path, gang, first_weapon, deeds, random, character, cpu] = rider;
+           controls_filter, info, police, path, gang, first_weapon, deeds, random, character, cpu] = rider;
     data(name, bike, figure, attachments, control, player, finish_step, place, finish_pose, is_out, score, score_place, people_hit, order, is_active, machine, body, buttons_before,
-         controls_filter, info, path, gang, first_weapon, deeds, random, character, cpu);
+         controls_filter, info, police, path, gang, first_weapon, deeds, random, character, cpu);
 }
 
 template <typename Data, Is<TrackPos> T>
@@ -316,12 +321,17 @@ void listMembers(Data& data, T& race) {
          everybodys_power, pickups, obstacles, most_pickups, pickup_plan, police_plan, people_plan, vehicle_plan, people_spawned, has_finish_people,
          traffic, vehicles_spawned, police_car_share, can_put_back);
 }
+template <typename Data, Is<PoliceRules> T>
+void listMembers(Data& data, T& police) {
+    auto& [most_riders, per_km, ahead, back_after, chase_seconds, most_cars, car_share, car_chase_seconds, car_speed] = police;
+    data(most_riders, per_km, ahead, back_after, chase_seconds, most_cars, car_share, car_chase_seconds, car_speed);
+}
 template <typename Data, Is<RaceRules> T>
 void listMembers(Data& data, T& rules) {
     auto& [mode, level, catches_up, steps_per_second, handling, has_n64_jumps, wheelie_steps, everybodys_power, has_own_randoms,
-           computer_riders, vehicles_per_km, people_per_km, police_per_km] = rules;
+           computer_riders, vehicles_per_km, people_per_km, police] = rules;
     data(mode, level, catches_up, steps_per_second, handling, has_n64_jumps, wheelie_steps, everybodys_power, has_own_randoms,
-         computer_riders.count, computer_riders.skill, vehicles_per_km, people_per_km, police_per_km);
+         computer_riders.count, computer_riders.skill, vehicles_per_km, people_per_km, police);
 }
 template <typename Data, Is<PlacedObject> T>
 void listMembers(Data& data, T& object) {
@@ -690,6 +700,16 @@ bool isWhole(const Person& person, const WorldMap& map) {
            isWithin(person.body.params.sphere_count, 0, BodyParams::MAX_SPHERES) && std::ranges::all_of(person.obj, has_ground);
 }
 
+// The car's speed also counts how long the way is that the vehicles look ahead.
+bool isWhole(const PoliceRules& police) {
+    constexpr float FARTHEST = 100000;  // metres, or seconds
+    constexpr float FASTEST = 1000;
+    const auto is_up_to = [](float number, float most) { return number >= 0 && number <= most; };
+    return isWithin(police.most_riders, 0, MOST_POLICE_RIDERS) && isWithin(police.most_cars, 0, static_cast<int>(MAX_ON_ROAD)) && is_up_to(police.ahead, FARTHEST) &&
+           is_up_to(police.back_after, FARTHEST) && is_up_to(police.chase_seconds, FARTHEST) && is_up_to(police.car_share, 1000) &&
+           is_up_to(police.car_chase_seconds, FARTHEST) && is_up_to(police.car_speed, FASTEST);
+}
+
 // Each vehicle is in the order once, at the place that it knows.
 bool isTrafficWhole(const World& world, const TrackPath& path, const WorldMap& map) {
     const std::vector<VehicleId>& order = world.race.traffic;
@@ -778,10 +798,13 @@ bool isWhole(const World& world, const WorldMap& map) {
     if (!isWithin(world.rules.steps_per_second, SLOWEST_RATE, FASTEST_RATE) || !isWithin(world.rules.wheelie_steps, 0, FASTEST_RATE)) {
         return false;
     }
-    for (const float per_km : {world.rules.vehicles_per_km, world.rules.people_per_km, world.rules.police_per_km}) {
+    for (const float per_km : {world.rules.vehicles_per_km, world.rules.people_per_km, world.rules.police.per_km}) {
         if (!(per_km >= 0 && per_km <= MAX_PER_KM)) {
             return false;
         }
+    }
+    if (!isWhole(world.rules.police)) {
+        return false;
     }
     const Weather& weather = world.sky.weather;
     for (const float part : {weather.rain, weather.snow, weather.fog, weather.clouds, weather.darkness, weather.wind, weather.lightning, weather.wet_road}) {

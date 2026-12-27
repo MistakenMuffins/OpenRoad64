@@ -174,10 +174,54 @@ int RR_skinPickUnused(const World& world, int skin) {
     return skin == first ? first + 1 : first;
 }
 
+namespace {
+
+// The race's for the police has none of its own.
+RaceLevel profilesLevel(const World& world) { return world.rules.level == RaceLevel::COP ? RaceLevel::LEVEL_5 : world.rules.level; }
+
+RiderId addComputerRider(World& world, const TextId& id, const RiderProfile& profile, int name) {
+    const RiderId added = addRider(world, profile.names[static_cast<std::size_t>(name)], profile.bike, RiderControl::COMPUTER);
+    if (Rider* const rider = world.riders.find(added)) {
+        rider->figure = originalFigure(RR_skinPickUnused(world, profile.skin));
+        rider->character = characterOf(id, profile);
+        rider->gang = profile.gang;
+        rider->first_weapon = profile.weapon;
+        rider->info.is_cop = profile.gang == Gang::COPS;
+        rider->is_active = !rider->info.is_cop;
+    }
+    return added;
+}
+
+}  // namespace
+
+RiderId addPoliceRider(World& world) {
+    const RaceLevel level = profilesLevel(world);
+    const auto count_of = [&](const TextId& id) {
+        int count = 0;
+        for (const auto [other, rider] : world.riders) {
+            count += rider.character.profile == id ? 1 : 0;
+        }
+        return count;
+    };
+    const TextId* chosen = nullptr;
+    const RiderProfile* profile = nullptr;
+    int least = 0;
+    for (const auto& [id, other] : world.content.riders.profiles) {
+        const bool fits = other.level == level && other.gang == Gang::COPS;
+        if (const int count = fits ? count_of(id) : 0; fits && (chosen == nullptr || count < least)) {
+            chosen = &id;
+            profile = &other;
+            least = count;
+        }
+    }
+    return chosen != nullptr ? addComputerRider(world, *chosen, *profile, least % 2) : RiderId();
+}
+
 void addComputerRiders(World& world) {
     constexpr float SKILL_RANGE = 0.5f;  // some are so much better, and some so much worse
     const ComputerRiders& wished = world.rules.computer_riders;
-    if (wished.count <= 0) {
+    const int police = std::clamp(world.rules.police.most_riders, 0, MOST_POLICE_RIDERS);
+    if (wished.count <= 0 && police <= 0) {
         return;
     }
     std::vector<Gang> players;
@@ -186,24 +230,21 @@ void addComputerRiders(World& world) {
         rider.gang = bike != nullptr ? bike->tuning.gang : Gang::NONE;
         players.push_back(rider.gang);
     }
-    const RaceLevel level = world.rules.level == RaceLevel::COP ? RaceLevel::LEVEL_5 : world.rules.level;
     RiderPick pick;
-    pick.level = level;
+    pick.level = profilesLevel(world);
     pick.skill_min = wished.skill - SKILL_RANGE;
     pick.skill_max = wished.skill + SKILL_RANGE;
     // GRID_COLUMNS in the decomp's race_setup.c: the first player's gang and its rivals, and a third one.
-    const int racers = static_cast<int>(players.size()) + std::min(wished.count, MOST_COMPUTER_RIDERS);
-    pick.counts[0] = (racers + 2) / 3;
-    pick.counts[1] = (racers + 1) / 3;
-    pick.counts[3] = racers / 3;
+    if (wished.count > 0) {
+        const int racers = static_cast<int>(players.size()) + std::min(wished.count, MOST_COMPUTER_RIDERS);
+        pick.counts[0] = (racers + 2) / 3;
+        pick.counts[1] = (racers + 1) / 3;
+        pick.counts[3] = racers / 3;
+    } else {
+        players.clear();  // only the police comes: nobody has to fit into the gangs
+    }
+    pick.counts[RiderTables::POLICE_GROUP] = police;
     for (const PickedRider& picked : RR_cpuPickRiders(world.content.riders, pick, players, world.random)) {
-        const RiderProfile& profile = *world.content.riders.profiles.find(picked.profile);
-        const RiderId id = addRider(world, profile.names[static_cast<std::size_t>(picked.name)], profile.bike, RiderControl::COMPUTER);
-        if (Rider* const rider = world.riders.find(id)) {
-            rider->figure = originalFigure(RR_skinPickUnused(world, profile.skin));
-            rider->character = characterOf(picked.profile, profile);
-            rider->gang = profile.gang;
-            rider->first_weapon = profile.weapon;
-        }
+        addComputerRider(world, picked.profile, *world.content.riders.profiles.find(picked.profile), picked.name);
     }
 }

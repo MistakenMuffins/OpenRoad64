@@ -25,7 +25,7 @@ constexpr ShopBike SHOP_BIKES[] = {
     {"base:bike_firecracker_900", RaceLevel::LEVEL_4}, {"base:bike_dumoto_959", RaceLevel::LEVEL_4},
     {"base:bike_rattler_1100", RaceLevel::LEVEL_4},    {"base:bike_razorback_1200", RaceLevel::LEVEL_4},
     {"base:bike_scootster_125", RaceLevel::SCOOTER},   {"base:bike_executioner", RaceLevel::INSANITY},
-    {"base:bike_hammerhead", RaceLevel::INSANITY},
+    {"base:bike_hammerhead", RaceLevel::INSANITY},     {"base:bike_police_sport", RaceLevel::COP},
 };
 
 // g_career_races, g_scooter_tracks, g_insanity_tracks and g_cop_mode_tracks.
@@ -68,6 +68,9 @@ RaceLevel raceLevel(const RaceChoices& choices) {
     if (choices.level) {
         return *choices.level;
     }
+    if (choices.mode == GameMode::COP) {
+        return RaceLevel::COP;
+    }
     const auto speed = [](RaceLevel level) { return level == RaceLevel::SCOOTER ? -1 : static_cast<int>(level); };  // the slowest
     RaceLevel fastest = shopLevel(choices.players[0].bike);
     for (int i = 1; i < choices.player_count; i++) {
@@ -81,12 +84,18 @@ std::string levelLabel(RaceLevel level) {
     switch (level) {
         case RaceLevel::SCOOTER: return langText("race.level.scooter");
         case RaceLevel::INSANITY: return langText("race.level.insanity");
+        case RaceLevel::COP: return langText("race.level.cop");
         default: return langText("race.level.number", {{"n", std::to_string(static_cast<int>(level) + 1)}});
     }
 }
 
+// Only there the original lets one choose people and police.
+static bool isRaceForOne(const RaceChoices& choices) {
+    return (choices.mode == GameMode::THRASH || choices.mode == GameMode::COP) && choices.player_count == 1 && !choices.is_count_fixed;
+}
+
 float originalVehicles(const RaceChoices& choices) {
-    if (choices.mode != GameMode::THRASH) {
+    if (choices.mode != GameMode::THRASH && choices.mode != GameMode::COP) {
         return 0;
     }
     const int players = choices.is_count_fixed ? 2 : choices.player_count;
@@ -97,8 +106,10 @@ float originalPeople(const RaceChoices& choices) {
     if (choices.mode == GameMode::PED_HUNT) {
         return 6;
     }
-    return choices.mode == GameMode::THRASH && choices.player_count == 1 && !choices.is_count_fixed ? 1.0f : 0.0f;
+    return isRaceForOne(choices) ? 1.0f : 0.0f;
 }
+
+PoliceChoice originalPolice(const RaceChoices& choices) { return isRaceForOne(choices) ? PoliceChoice{1, 0.2f} : PoliceChoice{}; }
 
 RaceRules rulesOf(const RaceChoices& choices) {
     RaceRules rules;
@@ -111,6 +122,12 @@ RaceRules rulesOf(const RaceChoices& choices) {
     rules.computer_riders = choices.computer_riders;
     rules.vehicles_per_km = choices.vehicles_per_km.value_or(originalVehicles(choices));
     rules.people_per_km = choices.people_per_km.value_or(originalPeople(choices));
+    const PoliceChoice police = choices.police.value_or(originalPolice(choices));
+    rules.police.most_riders = police.most_riders;
+    rules.police.per_km = police.per_km;
+    if (choices.mode == GameMode::COP) {
+        rules.computer_riders.count = std::max(rules.computer_riders.count, 1);  // without anybody to chase it would be over at once
+    }
     return rules;
 }
 

@@ -1613,7 +1613,7 @@ void GameMemory::exchangeRace(Exchange& x, RaceCopy& copy) {
     exchange_at(m_damage_x2_all, "double damage for all", [&](Exchange& part) { part(Member<u16>{0, ""}, is_double); });
     exchange_at(m_damage_x4_all, "quad damage for all", [&](Exchange& part) { part(Member<u16>{0, ""}, is_quad); });
     if (x.way() == Exchange::Way::READ) {
-        world.rules.police_per_km = load<f32>(cpu, m_traffic.race_setup + at::RaceSetup::cops_per_km.offset);
+        world.rules.police.per_km = load<f32>(cpu, m_traffic.race_setup + at::RaceSetup::cops_per_km.offset);
         world.rules.vehicles_per_km = load<f32>(cpu, m_traffic.race_setup + at::RaceSetup::traffic_per_km.offset);
         world.rules.people_per_km = load<f32>(cpu, m_traffic.race_setup + at::RaceSetup::peds_per_km.offset);
     }

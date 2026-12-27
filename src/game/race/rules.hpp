@@ -27,7 +27,7 @@ struct ModeRules {
     int people_at_start = 0;    // so many stand there from the beginning
     int people_at_finish = 0;   // and at the finish
     bool is_tag = false;        // one is it, and everybody hits with QUAD_DAMAGE
-    bool player_is_cop = false;  // the first player busts the others, and isn't one of the racers
+    bool player_is_cop = false;  // players bust the others, and aren't in the race themselves
     bool keeps_health = true;   // false: whoever crashes gets a bike in full health, so nobody is ever wrecked
     bool has_repairs = true;    // among the pickups that come during the race
     bool always_spawns_pickups = false;  // also for a single player
@@ -101,6 +101,14 @@ inline int finishedCount(const World& world) {
     int count = 0;
     for (const auto [id, rider] : world.riders) {
         count += rider.info.finished ? 1 : 0;
+    }
+    return count;
+}
+// Without the police who haven't come yet.
+inline int activeCount(const World& world) {
+    int count = 0;
+    for (const auto [id, rider] : world.riders) {
+        count += rider.is_active ? 1 : 0;
     }
     return count;
 }

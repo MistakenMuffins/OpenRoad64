@@ -6,8 +6,8 @@
 //     Every ten seconds all bikes are as good as new again in both, or most riders would be out before the finish. The
 //     computer's riders ride and fight by themselves in both.
 //
-// What isn't ours yet is switched off in the original: police on bikes. As in all these races, sparks, splashes
-// and sounds take no random numbers (race.cpp). Not compared: OF_THE_DRAWING. In the rides both forget the triangles of
+// Nothing of the race is switched off in the original. As in all these races, sparks, splashes and sounds take no random
+// numbers (race.cpp). Not compared: OF_THE_DRAWING. In the rides both forget the triangles of
 // cells that the original has thrown out of its memory (forgetLostTriangles).
 //
 //   - Hits: rides without pushes, where every hit of a computer rider on something that stands there is compared, and counted by
@@ -46,8 +46,6 @@
 #include "scenery_hits.hpp"
 
 namespace {
-
-const std::vector<std::string> NOT_OURS = {"RR_copSpawn"};
 
 // RR_ridersAnimate and RR_wheelsAnimate, which draw, change these for bikes in sight; no physics looks at them.
 constexpr const char* OF_THE_DRAWING[] = {" anim_lean", " crash_anim_timer", "].theta"};
@@ -359,7 +357,6 @@ std::mutex s_printing;
 
 bool compareFrames(const OriginalGame& game, RaceSetup setup) {
     constexpr int MOST_SHOWN = 2;
-    setup.left_out = NOT_OURS;
     OriginalRace race(game, setup);
     Follower follower(race);
     int frames = 0, different = 0;
@@ -401,12 +398,15 @@ struct RideSetup {
     int players = 1;           // all with the same controller
     float push_seconds = 0;    // so often somebody is thrown; 0: never
     bool is_brawl = false;     // everybody gets new weapons all the time, and the player rides at the others
+    bool is_tough = false;     // the player's bike doesn't break: in Cop Mode one crash would be the end
+    int least_seconds = 20;    // a shorter ride says too little
 };
 
 struct RideCount {
     int crashes = 0, put_back = 0, thrown_off = 0, finished = 0, hunting = 0, blows = 0, kicked = 0, jammed = 0, stolen = 0, dazed = 0, picked_up = 0, computer_thrown = 0;
     std::size_t most_vehicles = 0;  // at once; the original has room for 20
     int people_run_over = 0, people_struck = 0;
+    int police_came = 0, busted = 0, police_blows = 0;
     std::set<std::pair<u32, int>> computer_hits, player_hits, not_avoided;  // who, and the vehicle's number
     std::set<int> chasing;  // police cars, by their numbers
 };
@@ -493,7 +493,6 @@ void arm(OriginalRace& race, World& world, Random& random) {
 }
 
 bool compareRide(const OriginalGame& game, RideSetup setup, std::vector<SceneryHit>* all_hits = nullptr) {
-    setup.race.left_out = NOT_OURS;
     const int frames_per_second = setup.race.frames_per_second;
     OriginalRace race(game, setup.race);
     Cpu& cpu = race.console().cpu;
@@ -569,6 +568,11 @@ bool compareRide(const OriginalGame& game, RideSetup setup, std::vector<SceneryH
     follower.readRace();
     is_riding = true;
     world.bugs = OriginalBugs::defaults(BugScope::IN_RACE);
+    if (setup.is_tough) {
+        constexpr float TOUGH = 100000;
+        world.riders.find({0, 1})->machine.max_health = TOUGH;
+        cpu.writeFloat(cpu.read32(memory.racerAddress(0) + at::Racer::bike.offset) + at::Bike::max_health.offset, TOUGH);
+    }
     race.drive = [&] { return driver.drive(world, frame, frames_per_second); };
     for (;; frame++) {
         const int push_frames = static_cast<int>(setup.push_seconds * static_cast<float>(frames_per_second));
@@ -609,6 +613,9 @@ bool compareRide(const OriginalGame& game, RideSetup setup, std::vector<SceneryH
             count.stolen += event.kind == RideEventKind::WEAPON_STOLEN ? 1 : 0;
             count.dazed += event.kind == RideEventKind::STUNNED || event.kind == RideEventKind::BLINDED ? 1 : 0;
             count.picked_up += event.kind == RideEventKind::PICKED_UP ? 1 : 0;
+            count.police_came += event.kind == RideEventKind::COP_COMES ? 1 : 0;
+            count.busted += event.kind == RideEventKind::BUSTED ? 1 : 0;
+            count.police_blows += event.kind == RideEventKind::BLOW && world.riders.find(event.rider)->info.is_cop ? 1 : 0;
             count.people_run_over += event.kind == RideEventKind::PERSON_RUN_OVER ? 1 : 0;
             count.people_struck += event.kind == RideEventKind::PERSON_KNOCKED_DOWN ? 1 : 0;
             const Vehicle* const vehicle = world.vehicles.find(event.vehicle);
@@ -648,15 +655,19 @@ bool compareRide(const OriginalGame& game, RideSetup setup, std::vector<SceneryH
     for (const int frames : frames_in_state) {
         std::printf(" %d", frames);
     }
-    std::printf("; %d of the computer's thrown off\n", count.computer_thrown);
+    std::printf("; %d of the computer's thrown off; police came to the roadside %d times, struck %d blows, %d busted\n", count.computer_thrown, count.police_came, count.police_blows, count.busted);
     if (hits) {
         *all_hits = hits->hits();
     }
-    const bool lacks_chase = setup.race.police > 0 && count.chasing.empty();
+    const bool lacks_chase = setup.race.police > 0 && setup.race.traffic_per_km > 0 && count.chasing.empty();
     if (lacks_chase) {
         std::printf("    no police car chased anybody, so this ride says nothing about them\n");
     }
-    return is_same && !lacks_chase && frame > 20 * frames_per_second;
+    const bool lacks_police = setup.race.police > 0 && count.police_came == 0;
+    if (lacks_police) {
+        std::printf("    no police came on a bike, so this ride says nothing about them\n");
+    }
+    return is_same && !lacks_chase && !lacks_police && frame > setup.least_seconds * frames_per_second;
 }
 
 // Several at once.
@@ -705,6 +716,14 @@ std::vector<RideSetup> rides() {
         // Police cars that chase only come where there are police. Without other traffic all vehicles are police cars.
         {{.name = "police cars and others", .track = 17, .level = RaceLevel::LEVEL_4, .bike = 9, .police = 2, .traffic_per_km = 1.5f, .people_per_km = 3, .seed = 15, .seconds = LONG}},
         {{.name = "only police cars", .track = 21, .level = RaceLevel::LEVEL_3, .bike = 12, .police = 2, .seed = 16, .seconds = LONG}, 1, 5},
+        // Police on bikes: three, who come again further on when they have crashed.
+        {{.name = "police", .track = 3, .level = RaceLevel::LEVEL_2, .bike = 5, .police = 3, .people_per_km = 1, .seed = 21, .seconds = LONG}},
+        {{.name = "police, thrown", .track = 23, .level = RaceLevel::LEVEL_5, .bike = 9, .riders = 7, .police = 3, .seed = 22, .seconds = LONG, .frames_per_second = 25}, 1, 1.5f},
+        {{.name = "brawl with police", .track = 15, .level = RaceLevel::LEVEL_1, .bike = 1, .police = 3, .seed = 23, .seconds = LONG}, 1, 0, true},
+        // The player is the police.
+        {{.name = "cop mode", .track = 31, .level = RaceLevel::COP, .mode = GameMode::COP, .bike = 31, .police = 1, .seed = 24, .seconds = LONG}, 1, 0, true, true},
+        {{.name = "cop mode with police", .track = 7, .level = RaceLevel::COP, .mode = GameMode::COP, .bike = 31, .police = 3, .people_per_km = 1, .seed = 27, .seconds = LONG}, 1, 4, true, true},
+        {{.name = "cop mode until a crash", .track = 15, .level = RaceLevel::COP, .mode = GameMode::COP, .bike = 31, .riders = 7, .police = 1, .seed = 26, .seconds = LONG}, 1, 0, false, false, 10},
         // More than there is room for, so that some don't come: vehicles, and people.
         {{.name = "too many vehicles", .track = 35, .level = RaceLevel::LEVEL_2, .bike = 3, .police = 0, .traffic_per_km = 60, .people_per_km = 60, .seed = 17, .seconds = LONG}},
         // With the original's setup for several players, which puts people near the start.

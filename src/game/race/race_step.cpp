@@ -9,6 +9,7 @@
 #include "game/physics/collisions.hpp"
 #include "game/physics/forces.hpp"
 #include "game/physics/rider_step.hpp"
+#include "game/race/police.hpp"
 #include "game/race/put_back.hpp"
 #include "game/race/race.hpp"
 #include "game/race/racer_info.hpp"
@@ -49,6 +50,7 @@ void stepRace(World& world, const WorldMap& map, std::span<const RiderInput> inp
     leaveFarPeople(ride);
     moveTraffic(ride);
     leaveFarTraffic(ride);
+    stepPolice(ride);
     endRaceStep(ride);
 }
 

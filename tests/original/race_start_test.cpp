@@ -134,6 +134,7 @@ int main() {
     starts.push_back({{.name = "deathmatch", .track = 41, .level = RaceLevel::LEVEL_2, .mode = GameMode::DEATHMATCH, .bike = 15}});
     starts.push_back({{.name = "tag", .track = 40, .level = RaceLevel::LEVEL_2, .mode = GameMode::TAG, .bike = 15}});
     starts.push_back({{.name = "chase", .track = 12, .level = RaceLevel::LEVEL_2, .mode = GameMode::COP, .bike = 2}});
+    starts.push_back({{.name = "cop mode", .track = 31, .level = RaceLevel::COP, .mode = GameMode::COP, .bike = 31, .riders = 7, .police = 3}});
     starts.push_back({{.name = "alone", .track = 13, .bike = 2, .riders = 1, .police = 0}});
     starts.push_back({{.name = "three players", .track = 14, .level = RaceLevel::LEVEL_3, .bike = 12}, 3});
     starts.push_back({{.name = "ped hunt", .track = 9, .mode = GameMode::PED_HUNT, .bike = 6, .police = 0, .people_per_km = 6, .multi_players = 2}, 2});

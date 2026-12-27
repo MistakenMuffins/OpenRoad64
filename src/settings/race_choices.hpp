@@ -23,6 +23,13 @@ struct PlayerChoice {
     std::string name;  // only for others, online
 };
 
+// The computer's police: so many riders at once, and so many that come for each kilometre.
+struct PoliceChoice {
+    int most_riders = 0;
+    float per_km = 0;
+    bool operator==(const PoliceChoice&) const = default;
+};
+
 // What the page offers. Of the last one only the jumps are faked, see n64_jumps.hpp.
 struct PhysicsChoice {
     int steps_per_second;
@@ -38,9 +45,10 @@ struct RaceChoices {
     Handling handling = Handling::ORIGINAL;
     int wheelie_steps = 60;  // see RaceRules: the N64 throws off whoever holds a wheelie
     ComputerRiders computer_riders = {10};
-    // How many come for each kilometre. Nothing: as many as the original has, see originalVehicles() and originalPeople().
+    // How many come for each kilometre. Nothing: as many as the original has, see originalVehicles() and so on.
     std::optional<float> vehicles_per_km;
     std::optional<float> people_per_km;
+    std::optional<PoliceChoice> police;
     std::optional<RaceLevel> level;  // nothing: that of the fastest bike, see raceLevel()
     int player_count = 1;
     bool is_count_fixed = false;  // the host of an online game has been told
@@ -64,7 +72,7 @@ RaceLevel shopLevel(const TextId& bike);
 // The tracks of that level's races in Thrash, in their order. Tracks that the original doesn't have come after its own, on
 // every level from 1 to 5. Not the arenas.
 std::vector<TextId> levelTracks(RaceLevel level, std::span<const TextId> roads);
-// The level chosen, or else that of the players' fastest bike.
+// The level chosen, or else that of the players' fastest bike. Where they are the police it is the one for that.
 RaceLevel raceLevel(const RaceChoices& choices);
 std::string levelLabel(RaceLevel level);
 
@@ -75,6 +83,9 @@ float originalVehicles(const RaceChoices& choices);
 // The same for the people at the road: 1 for one player, who can choose 0, 1, 2.5 and 3. Several have none, but for a ped
 // hunt: 6, as with the N64's Expansion Pak (2 without).
 float originalPeople(const RaceChoices& choices);
+// And the police: one at a time and 0.2 for each kilometre for one player, who can also choose 0, 2 with 0.25 and 3 with 1.
+// Several never have any.
+PoliceChoice originalPolice(const RaceChoices& choices);
 
 RaceRules rulesOf(const RaceChoices& choices);
 RiderFigure figureOf(const PlayerChoice& choice, const Content& content);

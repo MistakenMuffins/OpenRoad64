@@ -10,6 +10,7 @@
 #include "game/physics/rider_step.hpp"
 #include "game/physics/weapons.hpp"
 #include "game/race/pickups.hpp"
+#include "game/race/police.hpp"
 #include "game/race/racer_info.hpp"
 #include "game/race/rules.hpp"
 #include "game/race/spawn_plan.hpp"
@@ -45,16 +46,18 @@ void setUpRider(Ride& ride, Rider& rider, RiderId id) {
     const float strength = !isPlayer(rider) ? 1.5f : playerCount(world) >= 2 ? 2.0f : 1.0f;
     bike.max_health *= strength;
     bike.health *= strength;
-    if (rider.gang == Gang::UNKNOWN) {
-        rider.gang = rider.info.is_cop ? Gang::COPS : kind->tuning.gang;
+    if (rider.info.is_cop) {
+        rider.gang = Gang::COPS;
+    } else if (rider.gang == Gang::UNKNOWN || rider.gang == Gang::COPS) {
+        rider.gang = kind->tuning.gang;  // also of a player who was the police in the last race
     }
     giveFirstWeapon(ride, rider);
     RR_riderReset(rider.body);
 }
 
-// He is in the race, at its beginning.
+// He is in the race, at its beginning. The mode decides whether players are the police, for the computer's riders who they are.
 void resetStanding(const Ride& ride, Rider& rider) {
-    const bool is_cop = rider.info.is_cop;
+    const bool is_cop = isSomebodys(rider) ? modeRules(ride.world).player_is_cop : rider.info.is_cop;
     rider.info = {};
     rider.info.is_cop = is_cop;
     rider.info.racing = !is_cop;
@@ -65,7 +68,8 @@ void resetStanding(const Ride& ride, Rider& rider) {
     rider.finish_pose = -1;
     rider.is_out = false;
     rider.cpu = {};
-    rider.is_active = !is_cop || isPlayer(rider);  // the computer's police comes later
+    rider.is_active = !is_cop || isSomebodys(rider);  // the computer's police comes later
+    rider.police = {};
     RR_racerInfoReset(ride.path, rider.info);
 }
 
@@ -164,8 +168,8 @@ void RR_raceGridSetup(Ride& ride) {
     Vec2f offset;
     GridPlace grid;
     int front_slot = 0;
-    // A player who is the police isn't one of the racers, but they have a place too.
-    int back_slot = modeRules(world).player_is_cop ? racersLeft(world) : racersLeft(world) - 1;
+    // Players who are the police aren't among the racers, but they have a place too.
+    int back_slot = activeCount(world) - 1;
     for (auto [id, rider] : world.riders) {
         setUpRider(ride, rider, id);
         if (rider.is_active) {
@@ -212,6 +216,13 @@ void joinRace(Ride& ride, Rider& rider, RiderId id) {
     rider.order = number;
     rider.score_place = std::numeric_limits<int>::max();  // after everybody else, until the next step counts them
     race.order.push_back({id, dist});
+    if (!rider.is_active) {
+        const GridPlace grid = gridPlace(ride.path, number);  // out of sight, until they are called
+        placeRider(ride, rider, grid.place, grid.heading, 0);
+        rider.machine.engine_off = true;
+        rider.controls_filter = ControlsFilter::NONE;
+        return;
+    }
     if (race.phase == RacePhase::COUNTDOWN || last == nullptr) {
         const bool is_waiting = race.phase == RacePhase::COUNTDOWN;
         const GridPlace grid = gridPlace(ride.path, is_waiting ? number : 0);
@@ -252,14 +263,18 @@ void updateMembers(Ride& ride) {
         world.race.front = std::min(world.race.front, last);
         world.race.leader = std::min(world.race.leader, last);
     }
-    for (auto [id, rider] : world.riders) {
-        if (std::ranges::none_of(order, [&](const TrackPos& place) { return place.rider == id; })) {
+    letNewRidersIn(ride);
+}
+
+}  // namespace
+
+void letNewRidersIn(Ride& ride) {
+    for (auto [id, rider] : ride.world.riders) {
+        if (std::ranges::none_of(ride.world.race.order, [&](const TrackPos& place) { return place.rider == id; })) {
             joinRace(ride, rider, id);
         }
     }
 }
-
-}  // namespace
 
 // --- Start and end ---
 
@@ -314,10 +329,7 @@ void RR_raceStart(Ride& ride) {
         rider.controls_filter = ControlsFilter::NONE;
         rider.machine.engine_off = false;
     }
-    World& world = ride.world;
-    const float length = ride.path.path_length;
-    const auto police_count = static_cast<unsigned>(wholePart(length * 0.001f * world.rules.police_per_km));
-    world.race.police_plan = spreadOver(length, police_count, 333, 150, world.random);
+    planPolice(ride);
     planPeople(ride);
     planPickups(ride);
     planTraffic(ride);
@@ -327,8 +339,10 @@ void RR_raceFinish(Ride& ride) {
     if (!modeRules(ride.world).player_is_cop) {
         return;
     }
-    if (Rider* const cop = firstPlayer(ride.world)) {
-        cop->controls_filter = ControlsFilter::NO_CONTROLS;
+    for (auto [id, rider] : ride.world.riders) {
+        if (isPlayer(rider)) {
+            rider.controls_filter = ControlsFilter::NO_CONTROLS;
+        }
     }
 }
 
@@ -355,8 +369,7 @@ public:
             spawnPickups(m_ride, leader_dist);
             spawnPeople(m_ride, leader_dist);
             spawnTraffic(m_ride, leader_dist);
-            // There are no police yet, so nobody comes. But what is planned passes by as in the original.
-            RR_eventRepeat(m_race.police_plan, leader_dist, [] {});
+            spawnPolice(m_ride, leader_dist);
         }
         updateArrows();
         updatePlaces();
@@ -624,14 +637,30 @@ void RR_racePost(Ride& ride) {
     }
 }
 
+namespace {
+
+// The original looks at its only player.
+bool areAllCopsOut(const World& world) {
+    int players = 0;
+    int out = 0;
+    for (const auto [id, rider] : world.riders) {
+        if (isPlayer(rider)) {
+            players++;
+            out += rider.machine.health <= 0 || rider.is_out ? 1 : 0;
+        }
+    }
+    return players > 0 && out == players;
+}
+
+}  // namespace
+
 bool RR_raceIsOver(const Ride& ride) {
     constexpr float LEFT_FOR_OTHERS = 5;  // seconds after the last one who finished
     const World& world = ride.world;
     const RaceState& race = world.race;
     const ModeRules& mode = modeRules(world);
     if (mode.player_is_cop) {
-        const Rider* const cop = firstPlayer(world);
-        return racersLeft(world) == 0 || finishedCount(world) > 0 || (cop != nullptr && cop->machine.health <= 0);
+        return racersLeft(world) == 0 || finishedCount(world) > 0 || areAllCopsOut(world);
     }
     if (mode.goal_score > 0) {
         // ORIGINAL BUG: two points in one step can jump over the goal, and then the race never ends.

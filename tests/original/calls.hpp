@@ -54,6 +54,9 @@ public:
     // in other registers.
     float real(int argument) const;
     float realFirst(int argument) const;
+    // For variations: the original gets the new one too.
+    void changeReal(int argument, float value);
+    void changeRealFirst(int argument, float value);
     u32 raw(int argument) const;
 
     // What our function returned.

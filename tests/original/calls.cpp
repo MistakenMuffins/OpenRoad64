@@ -40,6 +40,18 @@ float Call::real(int argument) const { return std::bit_cast<float>(raw(argument)
 
 float Call::realFirst(int argument) const { return std::bit_cast<float>(m_registers.fpr[FIRST_FLOAT_REGISTER + 2 * static_cast<u32>(argument)]); }
 
+void Call::changeReal(int argument, float value) {
+    const auto place = static_cast<std::size_t>(A0 + argument);  // not for those on the stack
+    m_registers.gpr[place] = static_cast<s32>(std::bit_cast<u32>(value));
+    m_memory.console().cpu.regs.gpr[place] = m_registers.gpr[place];
+}
+
+void Call::changeRealFirst(int argument, float value) {
+    const std::size_t place = FIRST_FLOAT_REGISTER + 2 * static_cast<std::size_t>(argument);
+    m_registers.fpr[place] = std::bit_cast<u32>(value);
+    m_memory.console().cpu.regs.fpr[place] = m_registers.fpr[place];
+}
+
 void Call::skip(const char* why) { throw Skipped{why}; }
 
 ::Rider& Call::riderOf(RiderId id) {

@@ -27,6 +27,7 @@ add_library(game STATIC
     race/grudges.cpp
     race/near_cells.cpp
     race/pickups.cpp
+    race/police.cpp
     race/put_back.cpp
     race/race.cpp
     race/race_content.cpp
