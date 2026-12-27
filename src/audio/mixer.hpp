@@ -61,6 +61,8 @@ public:
     SoundId play(const Sound& sound, const PlayOptions& options = {});
     void stop(SoundId id, double fade = SHORT_FADE);
     void stopAll(SoundGroup group, double fade = SHORT_FADE);
+    // In so many seconds all of them that play then, but none that is asked for after this call.
+    void stopAllLater(SoundGroup group, double seconds);
     bool isPlaying(SoundId id) const;  // or waits to be started
     int playingCount() const;
 

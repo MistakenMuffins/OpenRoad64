@@ -115,6 +115,17 @@ void Mixer::stopAll(SoundGroup group, double fade) {
     }
 }
 
+void Mixer::stopAllLater(SoundGroup group, double seconds) {
+    const std::lock_guard lock(m_mutex);
+    const std::int64_t samples = samplesIn(seconds);
+    for (Voice& voice : m_voices) {
+        if (voice.options.group == group && !voice.is_ending && voice.wait < samples) {
+            const std::int64_t left = samples - voice.wait;
+            voice.left = voice.left < 0 ? left : std::min(voice.left, left);
+        }
+    }
+}
+
 bool Mixer::isPlaying(SoundId id) const {
     const std::lock_guard lock(m_mutex);
     return find(id) != nullptr;

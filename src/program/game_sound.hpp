@@ -15,24 +15,27 @@
 
 #include <SDL3/SDL.h>
 
+#include <functional>
 #include <future>
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "assets/sound.hpp"
 #include "audio/mixer.hpp"
 #include "audio/music.hpp"
 #include "audio/sound_lists.hpp"
 #include "audio/sound_output.hpp"
+#include "audio/sound_player.hpp"
 #include "settings/settings.hpp"
 
 enum class SoundDevice { REAL, NONE };  // NONE: for tests; everything goes on, but nobody hears it
 
-class GameSound {
+class GameSound : public SoundPlayer {
 public:
     explicit GameSound(SoundDevice device);
-    ~GameSound();
+    ~GameSound() override;
     GameSound(const GameSound&) = delete;
     GameSound& operator=(const GameSound&) = delete;
 
@@ -45,10 +48,15 @@ public:
 
     // --- Sounds. NO_SOUND if there is none like that, or nothing has been loaded ---
     SoundId play(const TextId& sound, PlayOptions options = {});
-    SoundId play(SoundNumber sound, const PlayOptions& options = {}) { return play(baseId(sound), options); }
+    SoundId play(SoundNumber sound, const PlayOptions& options = {}) override;
     // One of a list, picked as the player wants it: with variety, or as the original does it.
     SoundId play(SoundList list, PlayOptions options = {});
-    void stopEffects() { m_mixer.stopAll(SoundGroup::EFFECTS); }
+    void stopEffects(double delay = 0) override;
+    bool isPlaying(SoundId id) const override { return m_mixer.isPlaying(id); }
+    void stop(SoundId id) override { m_mixer.stop(id); }
+    void setVolume(SoundId id, float volume) override { m_mixer.setVolume(id, volume); }
+    void setPitch(SoundId id, float semitones) override { m_mixer.setPitch(id, semitones); }
+    void setPlace(SoundId id, const std::optional<Vec3f>& place) override { m_mixer.setPlace(id, place); }
     Mixer& mixer() { return m_mixer; }  // for what changes while it plays, and who listens
 
     // --- Music ---
@@ -63,6 +71,11 @@ public:
     const Music& music() const { return m_music; }
 
     bool hasDevice() const { return m_output && m_output->isOpen(); }
+
+    // For tests: is told of each of the ROM's sounds that is asked for.
+    std::function<void(SoundNumber, const PlayOptions&)> on_play;
+    // For tests: gets everything that would have been heard. Only without a device.
+    std::vector<float>* recording = nullptr;
 
 private:
     void takeLoaded();

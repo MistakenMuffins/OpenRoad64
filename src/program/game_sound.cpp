@@ -91,7 +91,14 @@ void GameSound::update(const Settings& settings, Uint64 now_ns) {
     if (m_output) {
         m_output->update({settings.speakers, static_cast<SpeakerSetup>(settings.speaker_setup)}, now_ns);
     } else if (m_last_ns != 0) {
-        m_mixer.skip(static_cast<int>(std::min<Uint64>(now_ns - m_last_ns, SDL_NS_PER_SECOND) * Mixer::RATE / SDL_NS_PER_SECOND));
+        const int frames = static_cast<int>(std::min<Uint64>(now_ns - m_last_ns, SDL_NS_PER_SECOND) * Mixer::RATE / SDL_NS_PER_SECOND);
+        if (recording != nullptr) {
+            const std::size_t before = recording->size();
+            recording->resize(before + static_cast<std::size_t>(frames) * m_mixer.channels());
+            m_mixer.render(recording->data() + before, frames);
+        } else {
+            m_mixer.skip(frames);
+        }
     }
     m_last_ns = now_ns;
 }
@@ -99,6 +106,17 @@ void GameSound::update(const Settings& settings, Uint64 now_ns) {
 SoundId GameSound::play(const TextId& sound, PlayOptions options) {
     const Sound* const found = m_assets ? m_assets->sounds.find(sound) : nullptr;
     return found != nullptr ? m_mixer.play(*found, options) : NO_SOUND;
+}
+
+SoundId GameSound::play(SoundNumber sound, const PlayOptions& options) {
+    if (on_play) {
+        on_play(sound, options);
+    }
+    return play(baseId(sound), options);
+}
+
+void GameSound::stopEffects(double delay) {
+    delay > 0 ? m_mixer.stopAllLater(SoundGroup::EFFECTS, delay) : m_mixer.stopAll(SoundGroup::EFFECTS);
 }
 
 SoundId GameSound::play(SoundList list, PlayOptions options) {

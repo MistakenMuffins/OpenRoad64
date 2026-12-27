@@ -160,6 +160,16 @@ void testTimes() {
     mixer.stopAll(SoundGroup::EFFECTS);
     render(mixer, 1000);
     expect(mixer.playingCount() == 1, "all effects can be stopped at once, also those that wait; music stays");
+    const SoundId now = mixer.play(makeTone(1000, 10, true)), soon = mixer.play(makeTone(1000, 10, true), {.delay = 0.1}), much_later = mixer.play(makeTone(1000, 10, true), {.delay = 1});
+    mixer.stopAllLater(SoundGroup::EFFECTS, 0.5);
+    const SoundId after = mixer.play(makeTone(1000, 10, true));
+    render(mixer, Mixer::RATE / 4);
+    const bool go_on = mixer.isPlaying(now) && mixer.isPlaying(soon);
+    render(mixer, Mixer::RATE / 2);
+    expect(go_on && !mixer.isPlaying(now) && !mixer.isPlaying(soon), "all effects can be stopped a little later");
+    expect(mixer.isPlaying(after) && mixer.isPlaying(much_later), "but not what came after that, or begins later still");
+    mixer.stopAll(SoundGroup::EFFECTS);
+    render(mixer, 1000);
     expect(mixer.play({}) == NO_SOUND, "a sound without a recording is none");
     mixer.stop(NO_SOUND);
     mixer.setPitch(fading, 3);
