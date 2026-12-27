@@ -1410,8 +1410,17 @@ void testSettings(SDL_Window* window, SDL_Renderer* renderer, const std::string&
             pressKey(launcher, SDLK_RIGHT, i > 0);
         }
         check(now.volume == 7, "holding right raises the volume");
-        choose("Speakers", ">");
-        check(!now.speakers.empty(), "speakers can be chosen");
+        for (const auto& [label, setting] : {std::pair("In game", &Settings::music_volume_race), std::pair("Elsewhere", &Settings::music_volume_menu)}) {
+            mouseTo(launcher, window, menu.volumeRect(menu.findRow(label)), volumeAt(3), SDL_BUTTON_LEFT);
+            pressKey(launcher, SDLK_RIGHT);
+            check(now.*setting == 4 && now.volume == 7, "the music has two bars of its own");
+        }
+        choose("Play on", ">");
+        check(!now.speakers.empty(), "the device can be chosen");
+        choose("Speakers", "Headphones 3D");
+        check(now.speaker_setup == static_cast<int>(SpeakerSetup::HEADPHONES), "and what stands there");
+        choose("Varied sounds", "Off");
+        check(!now.vary_sounds, "the original's way to pick sounds can be chosen");
         choose("Sound in background", "Off");
         check(!now.background_sound, "sound in background turns off");
         savePage("tab_audio");

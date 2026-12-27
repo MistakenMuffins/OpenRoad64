@@ -2,13 +2,14 @@
 // is the same however fast the PC is. Start it only on a desktop that nobody looks at. The pictures show the original's
 // art, so they stay on your own PC.
 //
-//     ride_test ROM FOLDER [RACES|smooth|feel|rides|ui|hud|worn|rumble]     FOLDER gets the output and pictures; RACES: how many to start for the memory test;
+//     ride_test ROM FOLDER [RACES|smooth|feel|rides|ui|hud|worn|rumble|sound]     FOLDER gets the output and pictures; RACES: how many to start for the memory test;
 //                                             smooth: only whether the pictures move evenly
 //                                             feel: only how the race follows the players' hands
 //                                             ui: only what scripts draw and hear
 //                                             hud: only the base game's HUD: beside the original's, in windows of all shapes, in whole races
 //                                             worn: only hats, plates and the like
 //                                             rumble: only the players' gamepads: which ones shake, and what their buttons do
+//                                             sound: only the music, and what the pause menu does to it
 //                                             rides: all but the first four, so that all can run side by side
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -55,6 +56,12 @@ struct Size {
 };
 constexpr Size PICTURE_SIZES[] = {{1280, 720}, {1024, 768}, {1920, 1080}, {2560, 1080}, {3840, 2160}};
 constexpr SDL_JoystickID PAD_1 = 501, PAD_2 = 502, PAD_3 = 503, PAD_4 = 504;  // never plugged in: only their events are made up
+
+// Every race of this program is heard by nobody.
+GameSound& silentSound() {
+    static GameSound s_sound(SoundDevice::NONE);
+    return s_sound;
+}
 
 TextId idOf(const char* text) { return *TextId::parse(text); }
 
@@ -138,7 +145,7 @@ public:
           m_picture_ns(SDL_NS_PER_SECOND / static_cast<Uint64>(pictures_per_second)),
           race(drawing.assets, choices, settings.bugs, 1),
           ui(settings, mods_folder),
-          screen(drawing, race, ui, settings, folder + "/settings.txt", choices, nullptr) {
+          screen(drawing, race, ui, settings, folder + "/settings.txt", choices, nullptr, silentSound()) {
         expect(screen.hasWindows() && static_cast<int>(race.ownRiders().size()) == choices.player_count, ("a race opens for " + choices.track.text()).c_str());
         go(0);
     }
@@ -642,7 +649,7 @@ void testResultWindows(Drawing& drawing, const std::string& folder) {
     Settings settings = Hands::startSettings();
     EndedRace race(drawing.assets, choices, settings.bugs);
     GameUi ui(settings);
-    RaceScreen screen(drawing, race, ui, settings, folder + "/settings.txt", choices, nullptr);
+    RaceScreen screen(drawing, race, ui, settings, folder + "/settings.txt", choices, nullptr, silentSound());
     const auto at = [](double seconds) { return SDL_NS_PER_SECOND + static_cast<Uint64>(seconds * 1e9); };
     screen.moveOn(at(0));
     screen.moveOn(at(0.1));
@@ -1010,7 +1017,7 @@ void testEventsOnce(Drawing& drawing, const std::string& folder) {
     Settings settings = Hands::startSettings();
     ToldRace race(drawing.assets, choices, settings.bugs, 1);
     GameUi ui(settings, mods);
-    RaceScreen screen(drawing, race, ui, settings, folder + "/settings.txt", choices, nullptr);
+    RaceScreen screen(drawing, race, ui, settings, folder + "/settings.txt", choices, nullptr, silentSound());
     const auto at = [](double seconds) { return SDL_NS_PER_SECOND + static_cast<Uint64>(seconds * 1e9); };
     screen.handleEvent(keyEvent(SDL_SCANCODE_W, true, at(0)));
     for (int picture = 0; picture < 60 * 30; picture++) {
@@ -1051,7 +1058,7 @@ void testPictureRates(Drawing& drawing, const std::string& folder) {
         Settings settings = Hands::startSettings();
         WatchedRace race(drawing.assets, choices, settings.bugs, 1);
         GameUi ui(settings);
-        RaceScreen screen(drawing, race, ui, settings, folder + "/settings.txt", choices, nullptr);
+        RaceScreen screen(drawing, race, ui, settings, folder + "/settings.txt", choices, nullptr, silentSound());
         constexpr Uint64 START = SDL_NS_PER_SECOND;
         std::size_t next = 0;
         for (int picture = 0; race.world().step <= WatchedRace::WATCHED_STEP;  /* until that one is over */ picture++) {
@@ -1143,8 +1150,8 @@ void testRedoneSteps(Drawing& drawing, const std::string& folder) {
             RecordedRace<OnceRace> once(drawing.assets, choices, settings.bugs, 1);
             redone.is_fight = once.is_fight = is_fight;
             GameUi redone_ui(settings), once_ui(settings);
-            RaceScreen redone_screen(drawing, redone, redone_ui, settings, folder + "/settings.txt", choices, nullptr);
-            RaceScreen once_screen(drawing, once, once_ui, settings, folder + "/settings.txt", choices, nullptr);
+            RaceScreen redone_screen(drawing, redone, redone_ui, settings, folder + "/settings.txt", choices, nullptr, silentSound());
+            RaceScreen once_screen(drawing, once, once_ui, settings, folder + "/settings.txt", choices, nullptr, silentSound());
             constexpr SDL_Scancode RIDE_KEYS[] = {SDL_SCANCODE_A, SDL_SCANCODE_D, SDL_SCANCODE_SPACE, SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RSHIFT};
             std::vector<SDL_Scancode> keys(std::begin(RIDE_KEYS), std::end(RIDE_KEYS));
             if (is_fight) {
@@ -1259,7 +1266,7 @@ void testSmoothPictures(Drawing& drawing, const std::string& folder) {
         Settings settings = Hands::startSettings();
         RidingRace race(drawing.assets, choices, settings.bugs, 1);
         GameUi ui(settings);
-        RaceScreen screen(drawing, race, ui, settings, folder + "/settings.txt", choices, nullptr);
+        RaceScreen screen(drawing, race, ui, settings, folder + "/settings.txt", choices, nullptr, silentSound());
         std::array<std::array<Smoothness, WATCHED>, PARTS> seen;
         int listed[PARTS] = {};
         const RiderId player = race.ownRiders()[0];
@@ -1352,7 +1359,7 @@ Smoothness rideByMouse(Drawing& drawing, const std::string& folder, double& lean
     {
         Race race(drawing.assets, choices, settings.bugs, 1);
         GameUi ui(settings);
-        RaceScreen screen(drawing, race, ui, settings, folder + "/settings.txt", choices, nullptr);
+        RaceScreen screen(drawing, race, ui, settings, folder + "/settings.txt", choices, nullptr, silentSound());
         screen.handleEvent(keyEvent(SDL_SCANCODE_W, true, at(0)));
         Uint64 most = 0;
         for (int picture = 0; picture < 60 * 14; picture++) {
@@ -1379,7 +1386,7 @@ Smoothness rideByMouse(Drawing& drawing, const std::string& folder, double& lean
         for (int pushes = 0; pushes < 2; pushes++) {
             Race race(drawing.assets, choices, settings.bugs, 1);
             GameUi ui(settings);
-            RaceScreen screen(drawing, race, ui, settings, folder + "/settings.txt", choices, nullptr);
+            RaceScreen screen(drawing, race, ui, settings, folder + "/settings.txt", choices, nullptr, silentSound());
             screen.handleEvent(keyEvent(SDL_SCANCODE_W, true, at(0)));
             if (pushes == 1) {
                 steer(screen, 1, at(push));
@@ -1457,7 +1464,7 @@ void testDelay(Drawing& drawing, const std::string& folder) {
                 Settings settings = Hands::startSettings();
                 LocalRace race(drawing.assets, choices, settings.bugs, 1);
                 GameUi ui(settings);
-                RaceScreen screen(drawing, race, ui, settings, folder + "/settings.txt", choices, nullptr);
+                RaceScreen screen(drawing, race, ui, settings, folder + "/settings.txt", choices, nullptr, silentSound());
                 const auto at = [](double seconds) { return SDL_NS_PER_SECOND + static_cast<Uint64>(seconds * 1e9); };
                 screen.handleEvent(keyEvent(SDL_SCANCODE_W, true, at(0)));
                 if (presses) {
@@ -1685,7 +1692,7 @@ void testOnline(Drawing& drawing, const std::string& folder) {
     for (int i = 0; i < 2; i++) {
         rides[i].emplace(*games[i]);
         uis[i].emplace(settings).setOnlineGame([&games, i] { return games[i].get(); });
-        screens[i] = std::make_unique<RaceScreen>(drawing, *rides[i], uis[i].value(), settings, folder + "/settings.txt", choices[i], nullptr);
+        screens[i] = std::make_unique<RaceScreen>(drawing, *rides[i], uis[i].value(), settings, folder + "/settings.txt", choices[i], nullptr, silentSound());
     }
     const auto draw = [&] {
         reportAlive();
@@ -2057,7 +2064,7 @@ void testAttachmentsOnline(Drawing& drawing, const std::string& folder) {
     for (int i = 0; i < 2; i++) {
         rides[i].emplace(*games[i]);
         uis[i].emplace(settings).setOnlineGame([&games, i] { return games[i].get(); });
-        screens[i] = std::make_unique<RaceScreen>(drawing, *rides[i], uis[i].value(), settings, folder + "/settings.txt", choices[i], nullptr);
+        screens[i] = std::make_unique<RaceScreen>(drawing, *rides[i], uis[i].value(), settings, folder + "/settings.txt", choices[i], nullptr, silentSound());
     }
     const auto go = [&](double seconds) {
         for (const Uint64 end = SDL_GetTicksNS() + static_cast<Uint64>(seconds * 1e9); SDL_GetTicksNS() < end;) {
@@ -2120,7 +2127,7 @@ void testOnlineSplit(Drawing& drawing, const std::string& folder) {
     NetRace race(*game);
     GameUi ui(settings);
     ui.setOnlineGame([&] { return game.get(); });
-    RaceScreen screen(drawing, race, ui, settings, folder + "/settings.txt", choices, nullptr);
+    RaceScreen screen(drawing, race, ui, settings, folder + "/settings.txt", choices, nullptr, silentSound());
     const auto go = [&](double seconds) {
         for (const Uint64 end = SDL_GetTicksNS() + static_cast<Uint64>(seconds * 1e9); SDL_GetTicksNS() < end;) {
             reportAlive();
@@ -2226,7 +2233,7 @@ void testProgramWindow(Drawing& drawing, const std::string& folder) {
         RaceChoices choices = choose("base:track_milk_run", players, GameMode::THRASH, has_own_windows);
         LocalRace race(drawing.assets, choices, settings.bugs, 1);
         GameUi ui(settings);
-        RaceScreen screen(drawing, race, ui, settings, folder + "/settings.txt", choices, window);
+        RaceScreen screen(drawing, race, ui, settings, folder + "/settings.txt", choices, window, silentSound());
         expect(screen.hasWindows() && screen.windows()[0]->window() == window, "the first player rides in the program's window");
         expect(windowCount() == windows_before + players - 1, "there are only new ones for the others");
         int drawn = 0;
@@ -2586,6 +2593,122 @@ void testComputerRiders(Drawing& drawing, const std::string& folder) {
     }
 }
 
+// The music's volume by what is on the screen, as in the original.
+void testSound(Drawing& drawing, const std::string& folder, const std::string& rom_path) {
+    GameSound& sound = silentSound();
+    sound.load(rom_path);
+    sound.waitUntilLoaded();
+    expect(sound.isLoaded(), "the ROM's sounds are there");
+    const FakeGamepad pad;
+    RaceChoices choices = choose("base:track_milk_run");
+    choices.players[0].device = pad.device();
+    Hands ride(drawing, choices, folder);
+    const auto volume = [&] { return sound.music().volume; };
+    const auto start = [&] {
+        ride.button(pad.id, SDL_GAMEPAD_BUTTON_START, true);
+        ride.button(pad.id, SDL_GAMEPAD_BUTTON_START, false);
+        ride.go(0);
+    };
+    ride.go(2);
+    expect(sound.music().is_playing && currentSong(sound.music())->id == baseId(SONG_1) && std::abs(volume() - 0.7f) < 0.001f, "in a race the music comes, 7 of 10 loud");
+    ride.settings.music_volume_race = 4;
+    ride.go(1);
+    expect(std::abs(volume() - 0.4f) < 0.001f, "the player's volume counts at once");
+
+    const SoundId siren = sound.play(SOUND_POLICE_BIKE_SIREN);
+    ride.go(0.2);
+    expect(sound.mixer().isPlaying(siren), "a sound goes on in the race");
+    start();
+    expect(ride.screen.menu() != nullptr && volume() == 0 && !sound.mixer().isPlaying(siren), "the pause menu is silent at once");
+    ride.go(2);
+    expect(volume() == 0, "and stays so");
+    start();
+    ride.go(0.2);
+    const float on_its_way = volume();
+    ride.go(1);
+    expect(ride.screen.menu() == nullptr && on_its_way > 0 && on_its_way < 0.3f && std::abs(volume() - 0.4f) < 0.001f, "then the music fades in again");
+
+    // The original forgets it where the camera is moved.
+    for (const bool has_bug : {true, false}) {
+        ride.settings.bugs.set(OriginalBug::NO_MUSIC_AFTER_CAMERA, has_bug);
+        start();
+        ride.clickRow("race.pause.camera");
+        start();
+        ride.go(2);
+        expect(ride.screen.menu() == nullptr && (volume() == 0) == has_bug, has_bug ? "paused away from the camera's page: no music, as in the original" : "without that bug it comes back");
+    }
+    ride.settings.bugs.set(OriginalBug::NO_MUSIC_AFTER_CAMERA, true);
+    start();
+    ride.clickRow("race.pause.camera");
+    start();
+    start();
+    start();
+    ride.go(1);
+    expect(std::abs(volume() - 0.4f) < 0.001f, "pausing once more brings it back");
+
+    ride.race.stage = [](World& world) { world.race.phase = RacePhase::OVER; };
+    ride.go(3);
+    expect(ride.screen.showsResults() && volume() == 1, "after the race it is as loud as in the menus");
+
+    // What the speakers get, on the left and on the right.
+    const auto loudest = [&] {
+        std::vector<float> samples(static_cast<std::size_t>(Mixer::RATE) * 2);
+        sound.mixer().render(samples.data(), Mixer::RATE);
+        std::array<float, 2> result = {};
+        for (std::size_t i = samples.size() / 2; i < samples.size(); i++) {
+            result[i % 2] = std::max(result[i % 2], std::abs(samples[i]));
+        }
+        return result;
+    };
+    ride.go(0);
+    const float full = loudest()[0];
+    ride.settings.volume = 5;
+    ride.go(0);
+    const float half = loudest()[0];
+    ride.settings.volume = 0;
+    ride.go(0);
+    const float none = loudest()[0];
+    ride.settings.volume = VOLUME_MAX;
+    std::printf("      the music at volume 10, 5 and 0: %.3f, %.3f, %.3f\n", full, half, none);
+    expect(full > 0.1f && half < full / 2 && half > full / 8 && none == 0, "the master volume counts for everything");
+    if (SDL_GetKeyboardFocus() == nullptr) {
+        ride.settings.background_sound = false;
+        ride.go(1);
+        expect(loudest()[0] == 0 && volume() == 1 && sound.music().is_playing, "a song goes on while another window is in front, unheard");
+        ride.settings.background_sound = true;
+    }
+
+    // Beside the bike, seen from the camera.
+    ride.settings.music_volume_menu = 0;
+    ride.go(2);
+    const Camera camera = ride.screen.frame(0).views[0].camera;
+    Vec2f ahead = RR_vec3ToVec2(camera.forward);
+    RR_vec2Normalize(ahead);
+    const Vec3f bike = ride.rider().machine.body.pos;
+    sound.play(SOUND_POLICE_BIKE_SIREN, {.place = Vec3f{bike.x + ahead.y * 30, bike.y - ahead.x * 30, bike.z}});
+    ride.go(0);
+    const auto [left, right] = loudest();
+    std::printf("      a siren on the right: %.3f left, %.3f right\n", left, right);
+    expect(right > left * 2 && left > 0, "a sound comes from where it is, as the player sees it");
+    sound.stopEffects();
+
+    // SDL's dummy for the device.
+    GameSound real(SoundDevice::REAL);
+    Settings settings = Hands::startSettings();
+    int wrong = 0;
+    for (const auto& [setup, channels] : {std::pair(SpeakerSetup::STEREO, 2), std::pair(SpeakerSetup::HEADPHONES, 2), std::pair(SpeakerSetup::SURROUND_5_1, 6), std::pair(SpeakerSetup::SURROUND_7_1, 8)}) {
+        settings.speaker_setup = static_cast<int>(setup);
+        real.update(settings, SDL_GetTicksNS());
+        wrong += !real.hasDevice() || real.mixer().channels() != channels;
+    }
+    settings.speaker_setup = static_cast<int>(SpeakerSetup::AUTO);
+    real.update(settings, SDL_GetTicksNS());
+    wrong += real.mixer().channels() != 2;  // as many as the dummy has by itself
+    settings.speakers = "Headphones that were unplugged long ago";
+    real.update(settings, SDL_GetTicksNS());
+    expect(wrong == 0 && real.hasDevice(), "the chosen speakers count at once, and a device that is gone does no harm");
+}
+
 std::size_t programMemory() {
     PROCESS_MEMORY_COUNTERS_EX counters = {};
     counters.cb = sizeof(counters);
@@ -2710,6 +2833,12 @@ int main(int argc, char** argv) {
             expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
             return finishTest("ride_test");
         }
+        if (argc > 3 && std::string(argv[3]) == "sound") {
+            testSound(*drawing, folder, argv[1]);
+            stopWatchdog();
+            expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
+            return finishTest("ride_test");
+        }
         if (argc > 3 && std::string(argv[3]) == "riders") {
             testComputerRiders(*drawing, folder);
             stopWatchdog();
@@ -2771,6 +2900,7 @@ int main(int argc, char** argv) {
         testPoliceLights(*drawing, folder);
         testComputerRiders(*drawing, folder);
         testTraffic(*drawing, folder);
+        testSound(*drawing, folder, argv[1]);
         testTracks(*drawing, folder);
         testMemory(*drawing, folder, argc > 3 && !is_part ? std::atoi(argv[3]) : 16);
         std::printf("      %d messages of the validation layer\n", drawing->renderer->stats().validation_messages);

@@ -140,6 +140,12 @@ private:
         check(m_launcher.settings().graphics_style == 1 && row("graphics").value == langText("settings.graphics.style.new"), "and the graphics");
         clickValue("graphics", 0.02f);
         check(m_launcher.settings().graphics_style == 0, "also back again");
+        clickValue("music_race", 0.98f);
+        check(m_launcher.settings().music_volume_race == 8 && row("music_race").value == "8", "the music in a race gets louder");
+        clickValue("music_menu", 0.98f);
+        check(m_launcher.settings().music_volume_menu == 0, "beyond the loudest it is silent, as in the original");
+        clickValue("music_menu", 0.02f);
+        check(m_launcher.settings().music_volume_menu == 10, "and the loudest again the other way");
         click("settings");
         check(m_launcher.settingsMenu().isOpen(), "the settings open from here");
         m_launcher.settingsMenu().close();
