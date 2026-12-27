@@ -73,6 +73,10 @@ public:
     Cpu cpu;
     Controller controller;                      // in port 1
     u64 retraces = 0;
+    // Nobody makes sound unless these are set: a list of sound commands is ready (its OSTask), and so is a finished piece
+    // of sound (16 bits, left and right in turn), as the game hands it to the speakers.
+    std::function<void(u32 task)> on_sound_task;
+    std::function<void(u32 address, u32 bytes)> on_sound;
     std::map<std::string, u64> hook_calls;      // how often each hook ran
 
 private:

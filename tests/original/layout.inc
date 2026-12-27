@@ -543,3 +543,7 @@ MEMBER(GridCellData, PART, parts, 0xF0)
 
 STRUCT(GridPart, 0x30)
 MEMBER(GridPart, PART, meshes, 0x18)
+
+STRUCT(Music, 0xB0)
+MEMBER(Music, f32, volume, 0xA8)
+MEMBER(Music, f32, target, 0xAC)

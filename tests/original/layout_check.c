@@ -2,6 +2,7 @@
 // processor, whose structs look like the console's.
 #include "common.h"
 #include "ai/racer.h"
+#include "audio/sound.h"
 #include "physics/bike.h"
 #include "gfx/model.h"
 #include "race/event.h"
