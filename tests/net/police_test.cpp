@@ -405,11 +405,15 @@ void testLeader(const Content& content, const WorldMap& map) {
         World world = newRace(content, {.track = baseId(TRACK_SEWERS), .mode = GameMode::DEATHMATCH, .police = 8, .police_per_km = 20, .computer_riders = computer_riders});
         std::vector<RideEvent> events;
         bool is_racer = true;
+        int police_in_front = 0;
+        const auto at = [&](int number) { return world.riders.find(world.race.order[static_cast<std::size_t>(number)].rider); };
         for (int step = 0; step < 40 * RATE; step++) {
             stepRace(world, map, inputsOf(world), events);
-            is_racer = is_racer && world.riders.find(world.race.order[static_cast<std::size_t>(world.race.leader)].rider)->info.racing;
+            is_racer = is_racer && at(world.race.leader)->info.racing;
+            police_in_front += at(world.race.front)->info.is_cop ? 1 : 0;
         }
         expect(is_racer, "round and round, no police lead the race");
+        check(police_in_front == 0, std::format("nor are they its front, whom the police cars chase: {} steps", police_in_front));
     }
 }
 
@@ -767,6 +771,83 @@ void testOnline(const Content& content, const WorldMap& map, const char* title, 
     checkAgreement();
 }
 
+// In Cop mode a player whose bike breaks is out, and the others ride on until nobody is left.
+void testBrokenOnline(const Content& content, const WorldMap& map, BadNetworkSettings network) {
+    std::puts("Online, Cop mode, the players' bikes break one after the other");
+    auto plan = std::make_shared<ScriptPlan>();
+    int to_break = -1;  // the player's number, once
+    std::vector<RiderId> players;
+    plan->on_step = [&](World& world) {
+        players.clear();
+        for (auto [id, rider] : world.riders) {
+            if (rider.player != 0) {
+                players.push_back(id);
+            }
+            if (!rider.is_out && rider.machine.health > 0) {
+                rider.machine.health = rider.machine.max_health;
+            }
+        }
+        if (to_break >= 0) {
+            std::vector<RideEvent> events;
+            Ride ride(world, map, makeStepLength(1.0f / RATE), events);
+            Rider& rider = *world.riders.find(players[static_cast<std::size_t>(to_break)]);
+            rider.machine.health = -1;
+            RR_bikeCrash(ride, rider.machine);
+            to_break = -1;
+        }
+    };
+    HostSettings settings = raceSettings(4, baseId(TRACK_BAYSIDE));
+    settings.content = content;
+    settings.map = &map;
+    settings.race.rules.mode = GameMode::COP;
+    settings.race.rules.level = RaceLevel::COP;
+    settings.make_scripts = makeTestScripts(plan);
+    Session session(std::move(settings), network);
+    for (const char* const name : {"Ann", "Bob"}) {
+        JoinSettings join;
+        join.names = {name};
+        join.bike = content.bikes[0].id;
+        join.network = network;
+        session.join(std::move(join));
+        session.idle(3);
+    }
+    const auto ride = [&](double seconds) {
+        session.run(seconds, [](TestClient& test_client, std::size_t player) {
+            const Rider* const own = test_client.rider(player);
+            return own != nullptr && own->is_active && !own->is_out ? roadInput(test_client.client->world(), *own, 1.5f) : RiderInput{};
+        });
+    };
+    // What the host and every client say of that player.
+    const auto isOut = [&](std::size_t number) {
+        const Rider* const at_host = session.host().world().riders.find(players[number]);
+        bool is_out = at_host != nullptr && at_host->is_out;
+        for (const auto& test_client : session.clients()) {
+            const Rider* const seen = test_client->client->world().riders.find(players[number]);
+            is_out = is_out && seen != nullptr && seen->is_out;
+        }
+        return is_out;
+    };
+    ride(12);
+    expect(players.size() == 2, "two are the police");
+    to_break = 1;
+    ride(9);
+    const World& world = session.host().world();
+    expect(isOut(1) && !isOut(0), "one is out, on every PC");
+    expect(!world.race.is_over && world.race.phase == RacePhase::RACING, "and the race goes on");
+    const float before = distOf(world, players[0]);
+    ride(3);
+    check(distOf(world, players[0]) > before + 20, std::format("the other rides on, {:.0f} m in 3 s", distOf(world, players[0]) - before));
+    session.checkAgreement();
+    to_break = 0;
+    ride(18);
+    expect(isOut(0) && world.race.phase == RacePhase::OVER, "with the last bike the race is over");
+    bool all_know = true;
+    for (const auto& test_client : session.clients()) {
+        all_know = all_know && test_client->client->world().race.phase == RacePhase::OVER;
+    }
+    expect(all_know, "for everybody");
+}
+
 }  // namespace
 
 int main(int argument_count, char** arguments) {
@@ -800,6 +881,7 @@ int main(int argument_count, char** arguments) {
         testOnline(content, map, "Online, racing, 100 ms each way +-30 ms, 10% lost, 5% twice, 5% out of order", GameMode::THRASH, WORSE_NETWORK);
         testOnline(content, map, "Online, Cop mode, 50 ms each way +-10 ms, 5% lost", GameMode::COP, FAR_NETWORK);
         expect(s_busted_online > 0, "somebody was busted online");
+        testBrokenOnline(content, map, FAR_NETWORK);
     }
     return finishTest("police_test");
 }

@@ -592,6 +592,9 @@ private:
         }
         for (int i = 0; i < count(); i++) {
             const int other = (m_race.leader + i) % count();
+            if (at(other).info.is_cop) {
+                continue;  // perhaps not even out yet. The original has none in such a race
+            }
             if (!(wayRound(m_race.leader, other) < large_gap)) {
                 break;
             }

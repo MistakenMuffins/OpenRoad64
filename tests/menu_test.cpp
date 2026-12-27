@@ -40,6 +40,7 @@ public:
         testIntro();
         check(m_page.isOpen() && isAt("base:main"), "Start opens the main menu");
         testMain();
+        testRacePage();
         testCredits();
         testOut();
         testBigGame();
@@ -163,6 +164,24 @@ private:
         rider.info = {};
         m_page.raceLeft(&rider);
         check(isAt("base:main"), "nobody else has");
+    }
+
+    // Cop mode has the longest texts at the top of the page with everything.
+    void testRacePage() {
+        m_launcher.ui().scripts().open("base:race");
+        for (int i = 0; i < 5 && row("mode").value != langText("race.mode.cop"); i++) {
+            clickValue("mode");
+        }
+        check(row("mode").value == langText("race.mode.cop"), "the page with everything has Cop mode");
+        for (const char* const key : {"mode", "level"}) {
+            settle();
+            mouse(m_page.rowRect(rowOf(key)), 0.2f, 0);
+            picture(std::string("race_") + key);
+        }
+        while (row("mode").value != langText("race.mode.thrash")) {
+            clickValue("mode");
+        }
+        key(SDLK_ESCAPE);
     }
 
     void testCredits() {
