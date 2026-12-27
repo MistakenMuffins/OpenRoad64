@@ -452,7 +452,7 @@ void RaceShow::addVehicles(RaceView& view, float part_of_step, const RaceLook& l
 
 // They have no shadow in the original either.
 void RaceShow::addPeople(RaceView& view, float part_of_step, const RaceLook& look) const {
-    constexpr float NEAR = 30;  // further away the original has another model
+    constexpr float NEAR = 30;  // further from the point looked at, not from the eye, the original has another model
     const Models models = find(baseId(MODEL_PEDESTRIAN));
     if (models.model == nullptr) {
         return;
@@ -467,7 +467,7 @@ void RaceShow::addPeople(RaceView& view, float part_of_step, const RaceLook& loo
         instance.position = preciseOf(shown.place);
         instance.rotation = shown.rotation;
         instance.light = lightOf(person.color);
-        instance.level = RR_vec3Distance(shown.place, view.m_shown.eye) < NEAR * look.detail_distance ? 0 : 1;
+        instance.level = RR_vec3Distance(shown.place, view.m_shown.target) < NEAR * look.detail_distance ? 0 : 1;
         instance.first_pose = firstPoseOf(*models.model, first_pose, instance.level);
         instance.textures = m_uploaded.skins[static_cast<std::size_t>(person.skin)];
     }

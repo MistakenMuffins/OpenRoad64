@@ -330,6 +330,53 @@ void testAttachments() {
     expect(count(draw({hat, sticker}, 40, 1, 1)) == 2 && count(draw({hat, sticker}, 100, 1, 4)) == 1, "and earlier in a split screen");
 }
 
+// Who is near is shown better, and in a crowd each keeps what is theirs while others come and go.
+void testPeople() {
+    ModelStage stage;
+    stage.assets.models.add(baseId(MODEL_PEDESTRIAN), *stage.assets.models.find(baseId(MODEL_RIDER_SPORT_MAN)));
+    const ModelId person_id = {60, 1};
+    stage.uploaded.models.emplace(baseId(MODEL_PEDESTRIAN), person_id);
+    stage.uploaded.skins.resize(static_cast<std::size_t>(FIRST_PERSON_SKIN) + 1);
+    RaceShow show(stage.assets, stage.uploaded);
+    RaceView view(RIDER);
+    updateShownRider(show.riders, RIDER, {}, {}, riding(0), STEP_SECONDS);
+    view.step(show, 0, {stage.map, stage.surfaces}, stage.bugs, STEP_SECONDS);
+    const auto levelAt = [&](float x, float detail_distance) {
+        ShownPerson person;
+        person.skin = FIRST_PERSON_SKIN;
+        person.now.place = person.before.place = {x, 0, 0};
+        show.people = {person};
+        RaceLook look;
+        look.detail_distance = detail_distance;
+        show.draw(1, 0, look, {&view, 1});
+        const std::vector<Instance>& shown = view.toView(Scene{}).only_here->instances;
+        const auto found = std::ranges::find(shown, person_id, &Instance::model);
+        return found != shown.end() ? found->level : -1;
+    };
+    const float looked_at = view.place(1).target.x;
+    expect(levelAt(looked_at + 29, 1) == 0 && levelAt(looked_at + 31, 1) == 1 && levelAt(looked_at + 31, 2) == 0,
+           "somebody 30 m from the point looked at gets the simple model, later with more detail");
+
+    World world;
+    std::vector<PersonId> ids;
+    for (int i = 0; i < 300; i++) {
+        ids.push_back(world.people.add({}));
+        world.people.find(ids.back())->body.pos.x = static_cast<float>(i);
+    }
+    std::vector<ShownPerson> people;
+    updateShownPeople(people, world);
+    for (int i = 0; i < 300; i += 3) {
+        world.people.remove(ids[static_cast<std::size_t>(i)]);
+    }
+    for (const auto [id, person] : world.people) {
+        person.body.pos.x += 0.25f;
+    }
+    const PersonId fresh = world.people.add({});
+    updateShownPeople(people, world);
+    const auto moves_on = [&](const ShownPerson& person) { return person.now.place.x - person.before.place.x == (person.id == fresh ? 0.0f : 0.25f); };
+    expect(people.size() == 201 && std::ranges::all_of(people, moves_on), "each of a crowd goes on from their own place, and who takes a free slot starts there");
+}
+
 // Sparks and the like come from the events, only near a view, and move alike at any frame rate.
 void testParticles() {
     const Stage stage;
@@ -411,6 +458,7 @@ int main() {
     testButtons();
     testSplitScreen();
     testMarks();
+    testPeople();
     testParticles();
     return finishTest("race_view_test");
 }

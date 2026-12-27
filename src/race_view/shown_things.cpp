@@ -9,10 +9,11 @@ ThingPlace pathBetween(const ShownThing& thing, float part) {
     return {RR_vec3Lerp(thing.before.place, thing.now.place, part), RR_quatSlerp(part, thing.before.rotation, thing.now.rotation)};
 }
 
+// The things are in the order of their slots, so that a crowd is found quickly too.
 template <class Shown>
 const Shown* findShown(std::span<const Shown> things, decltype(Shown::id) id) {
-    const auto found = std::ranges::find(things, id, &Shown::id);
-    return found != things.end() ? &*found : nullptr;
+    const auto found = std::ranges::lower_bound(things, id.index, {}, [](const Shown& thing) { return thing.id.index; });
+    return found != things.end() && found->id == id ? &*found : nullptr;
 }
 
 // `note` fills in what only this kind of thing has; it gets how it was shown last, if it was.
