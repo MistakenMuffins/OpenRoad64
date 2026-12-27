@@ -1211,6 +1211,7 @@ void testPolicePictures(Drawing& drawing, const std::string& folder) {
         RaceChoices choices = choose("base:track_milk_run");
         choices.computer_riders.count = 1;
         choices.police = PoliceChoice{3, 1};
+        SoundWatch watch(silentSound());
         Hands ride(drawing, choices, folder, 30);
         ride.settings.hud = style;
         float last_call = 0;
@@ -1246,6 +1247,7 @@ void testPolicePictures(Drawing& drawing, const std::string& folder) {
         }
         expect(ride.screen.showsResults() && pictures >= 14 && pictures < 22, "after some seconds on the ground the race is over");
         ride.go(1.5);
+        expect(watch.count({SoundList::BUSTED_MALE, SoundList::BUSTED_FEMALE}) == 1, "and the policeman says so, once");
         ride.picture(name + "_results");
     }
     for (const int players : {1, 4}) {  // Cop mode, to its results.
@@ -3384,9 +3386,13 @@ void testRaceSounds(Drawing& drawing, const std::string& folder, const std::stri
         ride.race.has_hits = true;
         ride.go(0.2);
         ride.race.has_hits = false;
-        ride.race.stage = [](World& world) { world.race.phase = RacePhase::OVER; };
-        ride.go(0.3);
         const bool is_busted = kind == RideEventKind::BUSTED;
+        ride.race.stage = [&](World& world) {
+            RacerInfo& info = world.riders.find(ride.race.ownRiders()[0])->info;
+            (is_busted ? info.busted : info.wrecked) = true;
+            world.race.phase = RacePhase::OVER;
+        };
+        ride.go(0.3);
         ride.go(5);
         expect(watch.count({is_busted ? SoundList::BUSTED : SoundList::WRECKED}) == 1 && playing() == 0,
                is_busted ? "somebody who was busted hears that at the end, and then nothing" : "somebody whose bike was wrecked hears that at the end, and then nothing");
