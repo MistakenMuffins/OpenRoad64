@@ -7,7 +7,7 @@
 // There is no limit to how many play at once. If there are more than can be mixed in time, the least important ones are
 // silent, but go on, and come back when there is room.
 //
-// It knows no device: AudioOutput asks it for samples from a thread of its own, and tests render into memory. Everything can
+// It knows no device: SoundOutput asks it for samples from a thread of its own, and tests render into memory. Everything can
 // be called from any thread.
 #pragma once
 

@@ -38,6 +38,9 @@ sound.chooseSong(baseId(SONG_3));                        // over and over, for a
 - The device can go away at any time. Then it goes on with the default one, and without any device time
   goes by all the same, so nothing waits for a sound that never ends.
 
+Not here yet: the sounds of a race. There are no zones with an echo of their own either, but all sounds go
+through `Mixer::renderPart`, one after the other and each with its place: there a zone would take its share.
+
 ## The data in the ROM
 
 Four files behind each other. All numbers have their highest byte first.
