@@ -206,11 +206,15 @@ void strike(Ride& ride, Rider& attacker, Rider& victim) {
     RR_attackPushBody(ride, attacker.body, body.body, hit);
     const float power = withPower(ride, attack, 1, 2, 4);
     const bool is_mild = playerCount(ride.world) >= 2 && attacker.control == RiderControl::COMPUTER && victim.control == RiderControl::PLAYER;
-    RR_attackHitRacer(ride, attacker, victim, is_mild ? power * COMPUTER_ON_PLAYER * attack.damage : power * attack.damage);
+    const float damage = is_mild ? power * COMPUTER_ON_PLAYER * attack.damage : power * attack.damage;
+    const AttackMoveTuning& move = ride.tuning().attack_moves[attacker.body.seat][attack.timing];
+    const bool takes_health = body.on_bike && body.health > 0 && damage > 0 && !move.stuns && !move.blinds;
+    RR_attackHitRacer(ride, attacker, victim, damage);
     attack.has_hit = true;
     RideEvent blow = blowEvent(RideEventKind::BLOW, attacker, victim, hit.place, health_before - body.health);
     blow.normal = hit.normal;
     blow.knocks_out = was_on && health_before > 0 && body.health == 0;
+    blow.is_silent = !takes_health;  // STUNNED and BLINDED have the sounds of the others
     ride.events.insert(ride.events.begin() + first_event, blow);  // before what it has led to
 }
 
@@ -238,7 +242,8 @@ void RR_racerJamWheel(Ride& ride, Rider& attacker, Rider& victim) {
         RR_bikeWheelStartSlide(front);
     }
     bike.wheel[WheelPlace::REAR].new_state = WheelState::AIR;
-    if (bike.state == BikeState::RIDING) {
+    const bool is_thrown = bike.state == BikeState::RIDING;
+    if (is_thrown) {
         const float power = withPower(ride, attacker.body.attack, 1, 1.25f, 1.5f);
         const auto along = [&](const Vec3f& axis, float part) { return RR_vec3Scale(axis, power * part * body.params.mass * body.speed); };
         body.impulse = RR_vec3AddMaxLength(body.impulse, along(bike.forward_axis, PUSH_FORWARD));
@@ -251,7 +256,9 @@ void RR_racerJamWheel(Ride& ride, Rider& attacker, Rider& victim) {
     if (!ride.has(OriginalBug::WHEEL_JAMS_BLAME_NOBODY)) {
         setLastHitter(victim, attacker.machine.racer);
     }
-    ride.send(blowEvent(RideEventKind::WHEEL_JAMMED, attacker, victim, front.pos, body.speed));
+    RideEvent jam = blowEvent(RideEventKind::WHEEL_JAMMED, attacker, victim, front.pos, body.speed);
+    jam.is_silent = !is_thrown;
+    ride.send(jam);
 }
 
 void RR_racerNoteBikeBlow(const Rider& attacker, Rider& victim) {

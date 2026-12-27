@@ -409,7 +409,9 @@ void lieDown(Ride& ride, Bike& bike, BikePoint deepest, Standing& standing) {
         arm = standing.front_arm;
     }
     standing.depth[BikePoint::BODY] = standing.depth[deepest];
-    ride.send(eventOf(bike, RideEventKind::SCRAPE, RR_vec3Add(bike.body.pos, arm), deepest));
+    RideEvent scrape = eventOf(bike, RideEventKind::SCRAPE, RR_vec3Add(bike.body.pos, arm), deepest);
+    scrape.is_silent = true;  // a fallen bike that slides has another sound, see RR_sfxRoll
+    ride.send(scrape);
 }
 
 // The wheel comes down: it rolls, or slides if the bike goes sideways too much.
