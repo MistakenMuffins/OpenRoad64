@@ -458,7 +458,7 @@ void Mixer::limit(float* out, int frames) {
         const float before = m_limit;
         const float most = highest > 1 ? 1 / highest : 1;
         m_limit = std::min(most, m_limit + (1 - m_limit) * LIMIT_RETURN);
-        if (m_limit > 0.9999f) {
+        if (m_limit > 0.9999f && highest <= 1) {
             m_limit = 1;
         }
         if (before != 1 || m_limit != 1) {

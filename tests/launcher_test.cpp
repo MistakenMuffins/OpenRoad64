@@ -1124,7 +1124,11 @@ void testControls(Launcher& launcher, SDL_Window* window, const std::function<vo
     check(menu.isListening() && controls.players[1].camera_pad == Controls().players[1].camera_pad, "no move can be put on that stick now");
     savePage("tab_controls_stick_taken");
     pushStick(launcher, 0, SDL_GAMEPAD_AXIS_RIGHTX);
+    pressGamepad(launcher, SETTINGS_BUTTON);
+    check(menu.isListening() && menu.isOpen() && controls.players[1].camera_pad == Controls().players[1].camera_pad, "nor on Back, which opens the settings");
+    savePage("tab_controls_back_taken");
     pressKey(launcher, SDLK_ESCAPE);
+    check(menu.row(menu.findControl(N64_B)).right == langText("keys.none"), "the second brake is on nothing there");
     clickChoice(launcher, window, "Right stick", "Flipped");
     check(controls.players[1].right_stick == RIGHT_STICK_CAMERA_FLIPPED, "or with up and down the other way");
     clickChoice(launcher, window, "Right stick", "Fight");
@@ -1136,6 +1140,8 @@ void testControls(Launcher& launcher, SDL_Window* window, const std::function<vo
     clickControl(N64_A, KEY);
     check(menu.isListening() && menu.row(menu.selectedRow()).input == N64_A, "clicking a key waits for a new one");
     savePage("tab_controls_press");
+    pressKey(launcher, SDLK_F1);
+    check(menu.isListening() && menu.isOpen() && controls.players[0] == Controls().players[0], "F1 can't be taken for it");
     pressKey(launcher, SDLK_ESCAPE);
     check(!menu.isListening() && menu.shownPlayer() == 0 && controls.players[0] == Controls().players[0], "Escape cancels it");
     pressKey(launcher, SDLK_RETURN);
@@ -1961,6 +1967,15 @@ void testFirstScreen(SDL_Window* window, SDL_Renderer* renderer, const std::stri
         check(launcher.selectedRow() == SETTINGS, "pointing at a row selects it");
         mouseToRow(launcher, window, START, SDL_BUTTON_LEFT);
         check(launcher.racePage().isOpen(), "clicking Start game opens the race's page");
+        const std::string page = launcher.racePage().openId();
+        for (const bool with_key : {true, false}) {
+            const auto press = [&] { with_key ? pressKey(launcher, SDLK_F1) : pressGamepad(launcher, SETTINGS_BUTTON); };
+            press();
+            const bool was_open = launcher.settingsMenu().isOpen();
+            pressKey(launcher, SDLK_F1, true);
+            press();
+            check(was_open && !launcher.settingsMenu().isOpen() && launcher.racePage().openId() == page, with_key ? "F1 opens the settings over the game's menus and closes them" : "so does Back");
+        }
         testRacePage(launcher, window, renderer, folder);
         testGuide(launcher);
         testOldControls(folder);

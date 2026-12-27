@@ -2096,7 +2096,7 @@ public:
 };
 
 // How many of the ROM's sounds are to be heard, without the music.
-int playingSounds(GameSound& sound) { return sound.mixer().playingCount() - (sound.music().is_playing ? 1 : 0); }
+int playingSounds(GameSound& sound) { return sound.mixer().playingCount() - (sound.mixer().isPlaying(sound.music().handle) ? 1 : 0); }  // a song may just have ended
 
 // A host and somebody who has joined, each with his window, until both see the results. In real time.
 void testOnline(Drawing& drawing, const std::string& folder) {
@@ -2789,6 +2789,7 @@ void testRightStick() {
     Controls controls;
     PlayerControls& own = controls.players[0];
     const PlayerControls before = own;
+    const Controls defaults;
     RaceInput input(controls);
     input.setDevices(assignDevices(choices, controls, std::vector{PAD_1}));
     Uint64 now = 10;
@@ -2847,7 +2848,7 @@ void testRightStick() {
     expect(input.inputOf(0) == RiderInput{} && buttons_with(SDL_GAMEPAD_BUTTON_SOUTH) == RideButtons{RideButton::BACKHAND}, "the next one is");
 
     // Changing buttons meanwhile.
-    expect(!bindPad(own, N64_A, {SDL_GAMEPAD_BUTTON_INVALID, SDL_GAMEPAD_AXIS_RIGHTX, 1}), "nothing can be put on that stick");
+    expect(bindPad(own, N64_A, {SDL_GAMEPAD_BUTTON_INVALID, SDL_GAMEPAD_AXIS_RIGHTX, 1}).is_refused, "nothing can be put on that stick");
     bindPad(own, N64_A, {SDL_GAMEPAD_BUTTON_WEST});
     expect(own.camera_pad[N64_A].button == SDL_GAMEPAD_BUTTON_WEST && own.camera_pad[N64_C_LEFT].button == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, "two trade places, as ever");
     for (const PadSet& pads : {before.pad, before.camera_pad, own.camera_pad}) {
@@ -2859,6 +2860,34 @@ void testRightStick() {
     }
     own.right_stick = RIGHT_STICK_FIGHTS;
     expect(own.pad == before.pad, "and back on the stick all is as before");
+
+    // What opens the settings.
+    for (const int right_stick : {RIGHT_STICK_FIGHTS, RIGHT_STICK_CAMERA}) {
+        PlayerControls some = defaults.players[0];
+        some.right_stick = right_stick;
+        const PlayerControls same = some;
+        expect(std::ranges::count(some.pad, PadInput{SETTINGS_BUTTON}) + std::ranges::count(some.camera_pad, PadInput{SETTINGS_BUTTON}) == 0, "no layout begins with Back");
+        expect(bindPad(some, N64_A, {SETTINGS_BUTTON}).is_refused && some == same, "nothing can be put on Back");
+    }
+    Controls with_back = defaults;
+    expect(bindKey(with_back, 0, N64_A, SETTINGS_KEY).is_refused && with_back == defaults, "nor on F1");
+    for (const auto& [name, value] : {std::pair{"key1_a", "F1"}, {"pad1_b", "back"}, {"camera_pad1_b", "back"}, {"camera_pad1_l", ""}}) {
+        readControl(with_back, name, value);
+    }
+    expect(with_back.players[0].keys[N64_A] == SDL_SCANCODE_UNKNOWN && !with_back.players[0].pad[N64_B].exists() && !with_back.players[0].camera_pad[N64_B].exists() &&
+               !with_back.players[0].camera_pad[N64_L].exists(),
+           "nor by a file, such as one from before that");
+    PlayerControls bare = defaults.players[0];
+    bare.right_stick = RIGHT_STICK_CAMERA;
+    expect(bindPad(bare, N64_B, {SDL_GAMEPAD_BUTTON_WEST}).left_without == N64_C_LEFT && !bare.camera_pad[N64_C_LEFT].exists(), "one knows which move lost its button to one that had none");
+    expect(bindPad(bare, N64_C_LEFT, {SDL_GAMEPAD_BUTTON_LEFT_STICK}).left_without == -1 && bindPad(bare, N64_A, {SDL_GAMEPAD_BUTTON_NORTH}).left_without == -1,
+           "but none does to a new button, or in a trade");
+    Controls one_less = defaults;
+    one_less.players[0].keys[N64_B] = SDL_SCANCODE_UNKNOWN;
+    expect(bindKey(one_less, 0, N64_B, one_less.players[0].keys[N64_A]).left_without == N64_A, "the same with keys");
+    own.right_stick = RIGHT_STICK_CAMERA;
+    expect(buttons_with(SETTINGS_BUTTON) == RideButtons{}, "it does nothing on the ride");
+    own.right_stick = RIGHT_STICK_FIGHTS;
 
     // The settings file, also one that somebody has written by hand.
     Controls read;
@@ -2875,6 +2904,96 @@ void testRightStick() {
     readControl(controls, "right_stick3", "1");
     expect(controls.players[1].right_stick == RIGHT_STICK_CAMERA_FLIPPED && controls.players[2].right_stick == RIGHT_STICK_CAMERA && writeControls(controls).find("right_stick3=1\n") != std::string::npos,
            "each player's own is saved");
+}
+
+// F1, and Back on a gamepad: from the ride, the pause menu, the results, and while one types.
+void testSettingsKey(Drawing& drawing, const std::string& folder) {
+    FakeGamepad pad, second_pad;
+    RaceChoices choices = choose("base:track_milk_run", 2);
+    choices.players[0].device = pad.device();
+    choices.players[1].device = second_pad.device();
+    Hands ride(drawing, choices, folder);
+    const auto isOpen = [&] { return ride.screen.menu() != nullptr && ride.screen.menu()->settingsMenu().isOpen(); };
+    const auto back = [&](const FakeGamepad& gamepad) {
+        ride.button(gamepad.id, SETTINGS_BUTTON, true);
+        ride.button(gamepad.id, SETTINGS_BUTTON, false);
+        ride.go(0);
+    };
+    const auto f1 = [&] {
+        ride.tap(SETTINGS_KEY);
+        ride.go(0);
+    };
+    ride.go(0.3);
+    f1();
+    expect(isOpen(), "F1 opens the settings from the ride");
+    ride.go(0.2);
+    const std::uint32_t stopped = ride.world().step;
+    ride.go(0.5);
+    expect(ride.world().step == stopped, "which waits meanwhile");
+    ride.picture("settings_from_ride");
+    f1();
+    ride.go(0.5);
+    expect(ride.screen.menu() == nullptr && ride.world().step > stopped, "F1 closes them, and the ride goes on at once");
+    back(pad);
+    expect(isOpen(), "Back opens them too");
+    back(second_pad);
+    expect(isOpen(), "the other player's Back is ignored meanwhile");
+    ride.button(pad.id, SDL_GAMEPAD_BUTTON_EAST, true);
+    ride.button(pad.id, SDL_GAMEPAD_BUTTON_EAST, false);
+    ride.go(0);
+    expect(ride.screen.menu() == nullptr, "B closes them, and there is no other menu below");
+    back(second_pad);
+    expect(isOpen(), "his own opens them for him");
+    back(second_pad);
+    expect(ride.screen.menu() == nullptr, "and closes them");
+
+    ride.tap(SDL_SCANCODE_ESCAPE);
+    ride.go(0);
+    f1();
+    expect(isOpen(), "from the pause menu");
+    f1();
+    expect(ride.screen.menu() != nullptr && !isOpen(), "and back to it");
+    ride.tap(SDL_SCANCODE_ESCAPE);
+    ride.go(0);
+    expect(ride.screen.menu() == nullptr, "which closes as ever");
+
+    for (const bool with_key : {true, false}) {
+        with_key ? f1() : back(pad);
+    }
+    expect(ride.screen.menu() == nullptr, "either closes what the other has opened");
+
+    // Whoever steers while he opens them changes nothing with that.
+    const auto steer = [&](float push) {
+        SDL_SetJoystickVirtualAxis(SDL_GetGamepadJoystick(SDL_GetGamepadFromID(pad.id)), SDL_GAMEPAD_AXIS_LEFTX, static_cast<Sint16>(push * SDL_JOYSTICK_AXIS_MAX));
+        SDL_UpdateGamepads();
+        ride.axis(pad.id, SDL_GAMEPAD_AXIS_LEFTX, push);
+        ride.go(0);
+    };
+    const bool opens_launcher = ride.settings.open_launcher;
+    steer(1);
+    back(pad);
+    steer(0.95f);
+    steer(0.8f);
+    expect(isOpen() && ride.settings.open_launcher == opens_launcher, "a stick that is still pushed from steering chooses nothing there");
+    steer(0);
+    steer(opens_launcher ? -1.0f : 1.0f);
+    expect(ride.settings.open_launcher != opens_launcher, "the next push does");
+    steer(0);
+    steer(opens_launcher ? 1.0f : -1.0f);
+    steer(0);
+    back(pad);
+    expect(ride.screen.menu() == nullptr && ride.settings.open_launcher == opens_launcher, "and back");
+
+    ride.race.stage = [](World& world) { world.race.phase = RacePhase::OVER; };
+    ride.go(1);
+    RaceMenu* const results = ride.screen.results();
+    expect(results != nullptr, "the race is over");
+    if (results != nullptr) {
+        f1();
+        expect(ride.screen.menu() == nullptr && results->settingsMenu().isOpen(), "F1 opens them over the results");
+        back(pad);
+        expect(!results->settingsMenu().isOpen() && ride.screen.results() == results && !ride.screen.isDone(), "and Back goes back to those");
+    }
 }
 
 // Hard hits all the time: only the gamepad that somebody rides with may shake.
@@ -3171,6 +3290,28 @@ void testSound(Drawing& drawing, const std::string& folder, const std::string& r
     sound.load(rom_path);
     sound.waitUntilLoaded();
     expect(sound.isLoaded(), "the ROM's sounds are there");
+    {
+        // On the first screen there is none, unless one chooses its volume there.
+        GameSound first(SoundDevice::NONE);
+        first.load(rom_path);
+        first.waitUntilLoaded();
+        Settings settings;
+        Uint64 now = SDL_NS_PER_SECOND;
+        const auto go = [&](std::optional<MusicLevel> tried) {
+            first.tryMusic(tried);
+            for (int i = 0; i < 90; i++) {
+                first.update(settings, now += SDL_NS_PER_SECOND / 60);
+            }
+            return first.music().is_playing ? first.music().volume : -1;
+        };
+        first.setMusicLevel(MusicLevel::OFF);
+        expect(go(std::nullopt) == -1, "nothing plays on the first screen");
+        const float race = go(MusicLevel::RACE), menu = go(MusicLevel::MENU);
+        expect(std::abs(race - 0.7f) < 0.001f && menu == 1, "but whoever chooses the volumes there hears them");
+        expect(go(std::nullopt) == -1 && first.mixer().playingCount() == 0, "and then it fades out again");
+        first.setMusicLevel(MusicLevel::INTRO);
+        expect(go(std::nullopt) == 1 && currentSong(first.music())->id == baseId(SONG_1), "the menus still begin with the first song");
+    }
     const FakeGamepad pad;
     RaceChoices choices = choose("base:track_milk_run");
     choices.players[0].device = pad.device();
@@ -3200,6 +3341,50 @@ void testSound(Drawing& drawing, const std::string& folder, const std::string& r
     const float on_its_way = volume();
     ride.go(1);
     expect(ride.screen.menu() == nullptr && on_its_way > 0 && on_its_way < 0.3f && std::abs(volume() - 0.4f) < 0.001f, "then the music fades in again");
+
+    // Whoever chooses a volume hears it, although the pause is silent.
+    start();
+    ride.go(0.3);
+    ride.tap(SETTINGS_KEY);
+    ride.go(1);
+    expect(volume() == 0, "in the settings it is still silent");
+    const auto toAudio = [&] {
+        SettingsMenu& menu = ride.screen.menu()->settingsMenu();
+        while (menu.tab() != TAB_AUDIO) {
+            ride.tap(SDL_SCANCODE_E);
+        }
+        return &menu;
+    };
+    const auto selectRow = [&](SettingsMenu& menu, const char* key) {
+        while (menu.selectedRow() != menu.findRow(langText(key))) {
+            ride.tap(SDL_SCANCODE_DOWN);
+        }
+        ride.go(1.5);
+    };
+    SettingsMenu& audio = *toAudio();
+    ride.go(1.5);
+    expect(std::abs(volume() - 0.4f) < 0.001f, "but not where its volume is chosen");
+    selectRow(audio, "settings.audio.music_race");
+    ride.tap(SDL_SCANCODE_RIGHT);
+    ride.tap(SDL_SCANCODE_RIGHT);
+    ride.go(1);
+    expect(ride.settings.music_volume_race == 6 && std::abs(volume() - 0.6f) < 0.001f, "there each step is heard");
+    ride.tap(SDL_SCANCODE_LEFT);
+    ride.tap(SDL_SCANCODE_LEFT);
+    selectRow(audio, "settings.audio.music_menu");
+    expect(volume() == 1, "and that of the menus on its own row");
+    ride.tap(SETTINGS_KEY);
+    ride.go(0.1);
+    expect(ride.screen.menu() != nullptr && volume() == 0, "back in the pause menu it is silent at once");
+    start();
+    ride.go(1.5);
+    expect(ride.screen.menu() == nullptr && std::abs(volume() - 0.4f) < 0.001f, "and on the ride it is as he chose");
+    ride.tap(SETTINGS_KEY);
+    toAudio();
+    ride.go(1);
+    ride.tap(SETTINGS_KEY);
+    ride.go(1);
+    expect(ride.screen.menu() == nullptr && std::abs(volume() - 0.4f) < 0.001f, "also straight from the settings");
 
     // The original forgets it where the camera is moved.
     for (const bool has_bug : {true, false}) {
@@ -3440,10 +3625,11 @@ void testSoundsEverywhere(Drawing& drawing, const std::string& folder) {
         sound.update(Hands::startSettings(), 0);
         const auto broken = std::ranges::count_if(samples, [](float sample) { return !(std::abs(sample) <= 1); });
         const float loudest = std::ranges::max(samples, {}, [](float sample) { return std::abs(sample); });
-        const bool is_right = broken == 0 && std::abs(loudest) > 0.05f && starts >= players && playingSounds(sound) == 0;
+        const int left = playingSounds(sound);
+        const bool is_right = broken == 0 && std::abs(loudest) > 0.05f && starts >= players && left == 0;
         wrong += is_right ? 0 : 1;
         std::printf("      %s, mode %d, %d players, %d riders: %zu sounds, %d at once, %.2f loud%s\n", track.text().c_str(), static_cast<int>(mode), players, choices.computer_riders.count,
-                    watch.played.size(), most, std::abs(loudest), is_right ? "" : "  WRONG");
+                    watch.played.size(), most, std::abs(loudest), is_right ? "" : std::format("  WRONG: {} broken, {} at the start, {} left", broken, starts, left).c_str());
     }
     expect(wrong == 0, "any track, mode, and number of players and riders can be heard, and ends in silence");
 }
@@ -3822,6 +4008,7 @@ int main(int argc, char** argv) {
         if (argc > 3 && std::string(argv[3]) == "rumble") {
             testRumble(*drawing, folder);
             testStickCamera(*drawing, folder);
+            testSettingsKey(*drawing, folder);
             testFourLayouts(*drawing, folder);
             stopWatchdog();
             expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
@@ -3911,6 +4098,8 @@ int main(int argc, char** argv) {
         testAttachmentsOnline(*drawing, folder);
         testMouseRide(*drawing, folder);
         testRumble(*drawing, folder);
+        testStickCamera(*drawing, folder);
+        testSettingsKey(*drawing, folder);
         testFourLayouts(*drawing, folder);
         testPoliceLights(*drawing, folder);
         testComputerRiders(*drawing, folder);

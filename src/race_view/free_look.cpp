@@ -15,8 +15,11 @@ constexpr float RAISE_SPEED = 1.8f;
 constexpr float LOWEST = -0.1f;      // the eye's angle above the bike, in radians
 constexpr float HIGHEST = 1.35f;
 constexpr float WAIT = 1.5f;         // seconds without the stick until it goes back
-constexpr float BACK_RATE = 3;       // of the angle, a second
-constexpr float QUICK_BACK_RATE = 14;
+constexpr float SPEED_UP_RATE = 7;   // of what is missing of the stick's speed, a second
+constexpr float SLOW_DOWN_RATE = 12;
+constexpr float NEAR_END_RATE = 8;   // of the way that is left to the highest or lowest place, a second: it comes to rest there
+constexpr float BACK_RATE = 4;       // the greater, the sooner it is back
+constexpr float QUICK_BACK_RATE = 16;
 constexpr float CLEARANCE = 0.4f;       // metres of the eye above the ground
 constexpr float LEAST_CLEARANCE = 0.1f;  // while it is still on the way up
 constexpr float QUICKEST = 40;           // metres a second that it moves out of the way of something
@@ -179,6 +182,22 @@ OpenWay findOpenWay(const Ground& ground, const Vec3f& from, const Vec3f& arm, f
 
 }  // namespace
 
+void FreeLook::Swing::follow(float wanted_speed, float seconds) {
+    const bool is_faster = std::fabs(wanted_speed) > std::fabs(speed) && wanted_speed * speed >= 0;
+    const float rate = is_faster ? SPEED_UP_RATE : SLOW_DOWN_RATE;
+    const float left = std::exp(-rate * seconds);
+    angle += wanted_speed * seconds + (speed - wanted_speed) * (1 - left) / rate;
+    speed = wanted_speed + (speed - wanted_speed) * left;
+}
+
+// As a spring that is damped just so much that it doesn't swing past the middle.
+void FreeLook::Swing::goHome(float rate, float seconds) {
+    const float pull = (speed + rate * angle) * seconds;
+    const float left = std::exp(-rate * seconds);
+    angle = (angle + pull) * left;
+    speed = (speed - rate * pull) * left;
+}
+
 void FreeLook::turn(const StickPush& push, const CameraPlace& usual, const Ground& ground, float seconds, bool is_riding) {
     if (!push.is_on) {
         reset();
@@ -187,19 +206,32 @@ void FreeLook::turn(const StickPush& push, const CameraPlace& usual, const Groun
     const bool is_pushed = push.turn != 0 || push.raise != 0;
     m_idle = is_pushed ? 0 : m_idle + seconds;
     if (is_pushed) {
-        m_yaw = RR_angleWrap(m_yaw - push.turn * TURN_SPEED * seconds);
-        m_pitch = raiseBy(RR_vec3Sub(usual.eye, usual.middle), m_pitch + push.raise * RAISE_SPEED * seconds);
         m_is_used = true;
         m_goes_back = false;
+        // On its way back it may be much faster, but now it is the stick's again.
+        m_yaw.limitSpeed(-TURN_SPEED, TURN_SPEED);
+        m_pitch.limitSpeed(-RAISE_SPEED, RAISE_SPEED);
     }
     m_goes_back = m_goes_back || push.goes_back;  // a short press is enough
-    const float rate = m_goes_back ? QUICK_BACK_RATE : m_idle > WAIT && is_riding ? BACK_RATE : 0;
-    m_yaw *= std::exp(-rate * seconds);
-    m_pitch *= std::exp(-rate * seconds);
-    constexpr float NOTHING = 0.002f;
-    if (rate > 0 && std::fabs(m_yaw) + std::fabs(m_pitch) < NOTHING) {
-        reset();
+    const Vec3f arm = RR_vec3Sub(usual.eye, usual.middle);
+    if (m_goes_back || (m_idle > WAIT && is_riding)) {
+        const float rate = m_goes_back ? QUICK_BACK_RATE : BACK_RATE;
+        m_yaw.goHome(rate, seconds);
+        m_pitch.goHome(rate, seconds);
+        constexpr float NOTHING = 0.002f;
+        if (std::fabs(m_yaw.angle) + std::fabs(m_pitch.angle) < NOTHING && std::fabs(m_yaw.speed) + std::fabs(m_pitch.speed) < NOTHING * rate) {
+            reset();
+        }
+    } else {
+        m_yaw.follow(-push.turn * TURN_SPEED, seconds);
+        // The less room there is, the more slowly it goes up or down, and may be wanted to.
+        const float quickest_down = std::min((raiseBy(arm, -PI) - m_pitch.angle) * NEAR_END_RATE, 0.0f);
+        const float quickest_up = std::max((raiseBy(arm, PI) - m_pitch.angle) * NEAR_END_RATE, 0.0f);
+        m_pitch.limitSpeed(quickest_down, quickest_up);
+        m_pitch.follow(RR_clampF(push.raise * RAISE_SPEED, quickest_down, quickest_up), seconds);
     }
+    m_yaw.angle = RR_angleWrap(m_yaw.angle);
+    m_pitch.angle = raiseBy(arm, m_pitch.angle);
     if (m_is_used) {
         findChange(usual, ground, seconds);
     }
@@ -231,13 +263,13 @@ void FreeLook::makeRoom(const Ground& ground, const Vec3f& from, const Vec3f& ar
 }
 
 void FreeLook::findChange(const CameraPlace& usual, const Ground& ground, float seconds) {
-    const auto turned = [&](const Vec3f& v) { return RR_vec3RotateAxis(v, STRAIGHT_UP, m_yaw); };
+    const auto turned = [&](const Vec3f& v) { return RR_vec3RotateAxis(v, STRAIGHT_UP, m_yaw.angle); };
     Vec3f arm = turned(RR_vec3Sub(usual.eye, usual.middle));
     Vec3f ahead = turned(RR_vec3Sub(usual.target, usual.middle));
     Vec3f outward = {arm.x, arm.y, 0};
     if (RR_vec3Normalize(outward) > 0.01f) {
         const Vec3f axis = RR_vec3Cross(outward, STRAIGHT_UP);
-        const float pitch = raiseBy(arm, m_pitch);
+        const float pitch = raiseBy(arm, m_pitch.angle);
         arm = RR_vec3RotateAxis(arm, axis, pitch);
         ahead = RR_vec3RotateAxis(ahead, axis, pitch);
     }
@@ -249,6 +281,7 @@ void FreeLook::findChange(const CameraPlace& usual, const Ground& ground, float 
     m_sunk = RR_clampF(height ? std::max(*height + CLEARANCE - from.z, 0.0f) : 0, m_sunk - most, m_sunk + most);
     from.z += m_sunk;
     makeRoom(ground, from, arm, seconds);
+    const CameraPlace turned_place = {RR_vec3Add(usual.middle, arm), RR_vec3Add(usual.middle, ahead), turned(usual.up), usual.middle};
 
     // With hardly any room beside the bike it looks down from above him.
     constexpr float CLOSE = 0.35f, ABOVE = 2;
@@ -266,12 +299,14 @@ void FreeLook::findChange(const CameraPlace& usual, const Ground& ground, float 
     Vec3f eye = RR_vec3Add(from, RR_vec3Scale(arm, m_reach));
     eye.z += m_lift + m_above;
 
-    // Near the usual place it goes over into that one.
+    // Only turned it would be right at the usual place to begin with. What is in its way counts little by little, as the usual
+    // camera doesn't care about that.
     constexpr float FULL_FROM = 0.15f;
-    const float part = std::min((std::fabs(m_yaw) + std::fabs(m_pitch)) / FULL_FROM, 1.0f);
-    m_change.eye = RR_vec3Scale(RR_vec3Sub(eye, usual.eye), part);
-    m_change.target = RR_vec3Scale(RR_vec3Sub(RR_vec3Add(usual.middle, ahead), usual.target), part);
-    m_change.up = RR_vec3Scale(RR_vec3Sub(turned(usual.up), usual.up), part);
+    const float near = std::min((std::fabs(m_yaw.angle) + std::fabs(m_pitch.angle)) / FULL_FROM, 1.0f);
+    const float part = near * near * (3 - 2 * near);
+    m_change.eye = RR_vec3Sub(RR_vec3Lerp(turned_place.eye, eye, part), usual.eye);
+    m_change.target = RR_vec3Sub(RR_vec3Lerp(turned_place.target, RR_vec3Add(usual.middle, ahead), part), usual.target);
+    m_change.up = RR_vec3Sub(turned_place.up, usual.up);
 }
 
 CameraPlace FreeLook::placeFor(const CameraPlace& usual) const {

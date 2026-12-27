@@ -14,6 +14,8 @@ struct MenuPress {
 // when keys or a gamepad take over, and returns with the mouse.
 class MenuInput {
 public:
+    MenuInput() { ignorePushedSticks(); }
+
     MenuPress read(const SDL_Event& event);
 
     // What the menu was used with last: a gamepad or KEYS_AND_MOUSE. read() notices that, too.
@@ -23,6 +25,8 @@ public:
 
     // Ignores this push of the left stick, until it comes back to the middle.
     void ignorePush(SDL_GamepadAxis axis);
+    // The same for each that is pushed now: whoever opens a menu while he steers doesn't change anything in it with that.
+    void ignorePushedSticks();
 
 private:
     MenuAction readStick(const SDL_GamepadAxisEvent& axis);

@@ -51,6 +51,7 @@ public:
     SDL_FRect closeRect() const { return m_menu.closeRect(); }
     std::optional<SDL_FRect> hintRect(bool is_back) { return m_menu.hintRect(is_back); }
     std::string openId() { return m_menu.openId(); }  // of the menu that is shown
+    std::string selectedKey() const { return m_ui.scripts().openMenus().empty() ? "" : m_ui.scripts().openMenus().back().selected; }  // its row
 
 private:
     struct TrackChoice {

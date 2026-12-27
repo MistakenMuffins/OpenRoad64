@@ -76,17 +76,7 @@ void GameSound::update(const Settings& settings, Uint64 now_ns) {
 
     m_music.race_volume = settings.music_volume_race;
     m_music.menu_volume = settings.music_volume_menu;
-    if (m_wants_music && m_assets) {
-        RR_musicPlay(m_music);
-    }
-    const SoundId song = m_music.handle;
-    RR_musicUpdate(m_music, m_mixer, seconds);
-    if (m_music.handle != song) {
-        LOG_INFO("sound", "the music plays {}", currentSong(m_music)->id.text());
-    }
-    if (m_wants_shuffle && m_music.is_playing) {  // after the first song has begun, as in the original: that is always the same
-        RR_musicShuffleOnce(m_music, [this](int count) { return RR_randI(m_picker.random(), count); });
-    }
+    updateMusic(seconds);
 
     if (m_output) {
         m_output->update({settings.speakers, static_cast<SpeakerSetup>(settings.speaker_setup)}, now_ns);
@@ -101,6 +91,33 @@ void GameSound::update(const Settings& settings, Uint64 now_ns) {
         }
     }
     m_last_ns = now_ns;
+}
+
+void GameSound::updateMusic(float seconds) {
+    if ((m_wants_music || m_tried) && m_assets) {
+        RR_musicPlay(m_music);
+    }
+    const SoundId song = m_music.handle;
+    const MusicLevel level = m_music.level;
+    const int muted = m_music.muted;
+    if (m_tried) {
+        m_music.level = *m_tried;
+        m_music.muted = 0;
+    }
+    RR_musicUpdate(m_music, m_mixer, seconds);
+    m_music.level = level;
+    m_music.muted = muted;
+    if (m_music.handle != song) {
+        LOG_INFO("sound", "the music plays {}", currentSong(m_music)->id.text());
+    }
+    if (m_music.is_playing && !m_wants_music && !m_tried && m_music.volume == 0) {
+        // It was only tried, and has faded out. The game's own menus still begin with the first song.
+        RR_musicStop(m_music, m_mixer);
+        m_music.current = m_music.songs.empty() ? 0 : m_music.songs.size() - 1;
+    }
+    if (m_wants_shuffle && m_music.is_playing) {  // after the first song has begun, as in the original: that is always the same
+        RR_musicShuffleOnce(m_music, [this](int count) { return RR_randI(m_picker.random(), count); });
+    }
 }
 
 SoundId GameSound::play(const TextId& sound, PlayOptions options) {

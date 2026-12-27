@@ -151,6 +151,7 @@ In a race:
 | A vehicle's sound may begin one step earlier | The same: it brakes or drives on at the end of a step |
 | Sounds with a delay come on time | The original looks for them once in each picture, and only has room for five |
 | A pause drops those that still wait | The original plays them behind its menu |
+| The music comes back on the settings' Audio page | The pause is silent as in the original, but whoever chooses a volume has to hear it. On the rows In game and Elsewhere it is as loud as it would be there. The same in the launcher and in the menus' options |
 | Vehicles that leave the race stop | In the original one's engine could go on |
 | Nobody shouts who isn't one of the police | The original asks for a sound that it doesn't have |
 | Weapons that players at other PCs choose aren't heard | It would be in the middle and loud. The original has no other PCs |

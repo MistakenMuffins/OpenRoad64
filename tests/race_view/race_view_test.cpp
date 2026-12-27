@@ -207,7 +207,9 @@ bool isSamePlace(const CameraPlace& a, const CameraPlace& b, float most = 0) {
 
 void testLookRound() {
     constexpr StickPush NOTHING = {.is_on = true}, RIGHT = {.is_on = true, .turn = 1}, UP = {.is_on = true, .raise = 1}, DOWN = {.is_on = true, .raise = -1};
-    constexpr float QUARTER = PI / 2 / 3.2f;  // seconds
+    constexpr float BEGINNING = 1.0f / 7;  // seconds that it loses until it moves as fast as the stick wants
+    constexpr float QUARTER = PI / 2 / 3.2f + BEGINNING;
+    constexpr float REST = 0.6f;  // until it stands still again
     const WorldMap flat = makeGorge(false, false);
     {
         Looking still{flat};
@@ -222,7 +224,7 @@ void testLookRound() {
         expect(isNear(RR_vec3Distance(place.eye, USUAL.middle), RR_vec3Distance(USUAL.eye, USUAL.middle), 0.02f), "as far away as before");
         bool is_there_all_round = true;
         for (int i = 0; i < 16; i++) {
-            const CameraPlace next = right.push(RIGHT, QUARTER / 2);
+            const CameraPlace next = right.push(RIGHT, PI / 4 / 3.2f);
             is_there_all_round = is_there_all_round && isNear(RR_vec3Distance(next.eye, USUAL.middle), RR_vec3Distance(USUAL.eye, USUAL.middle), 0.3f);
         }
         expect(is_there_all_round, "it can go round and round");
@@ -238,23 +240,100 @@ void testLookRound() {
     }
     {
         Looking back{flat};
-        const CameraPlace turned = back.push(RIGHT, 0.5f);
-        expect(isSamePlace(back.push(NOTHING, 1.4f), turned, 0.001f), "let go it stays for a while");
+        back.push(RIGHT, 0.5f);
+        const CameraPlace turned = back.push(NOTHING, REST);
+        expect(isSamePlace(back.push(NOTHING, 1.4f - REST), turned, 0.01f), "let go it stays for a while");
         const CameraPlace later = back.push(NOTHING, 0.4f);
         expect(!isSamePlace(later, turned, 1) && !isSamePlace(later, USUAL, 1), "then it goes back slowly");
         expect(isSamePlace(back.push(NOTHING, 4), USUAL), "to the usual place, in every bit");
-        const CameraPlace standing = back.push(RIGHT, 0.5f);
-        expect(isSamePlace(back.push(NOTHING, 20, false), standing, 0.001f), "but it stays while the bike stands");
+        back.push(RIGHT, 0.5f);
+        const CameraPlace standing = back.push(NOTHING, REST, false);
+        expect(isSamePlace(back.push(NOTHING, 20, false), standing, 0.01f), "but it stays while the bike stands");
         expect(isSamePlace(back.push({.is_on = true, .goes_back = true}, 0.7f, false), USUAL), "the press brings it back at once");
         back.push(RIGHT, 0.5f);
         back.push({.is_on = true, .goes_back = true}, 1.0f / 60, false);
         expect(isSamePlace(back.push(NOTHING, 0.7f, false), USUAL), "also a short one, of a single picture");
         back.push(RIGHT, 0.5f);
         back.push({.is_on = true, .goes_back = true}, 1.0f / 60, false);
-        const CameraPlace again = back.push(RIGHT, 0.5f);
-        expect(isSamePlace(back.push(NOTHING, 1, false), again, 0.001f), "and who pushes the stick again looks round again");
+        back.push(RIGHT, 0.5f);
+        const CameraPlace again = back.push(NOTHING, REST, false);
+        expect(isSamePlace(back.push(NOTHING, 1, false), again, 0.01f) && !isSamePlace(again, USUAL, 1), "and who pushes the stick again looks round again");
         back.push(RIGHT, 0.5f);
         expect(isSamePlace(back.push({}, 0.01f), USUAL), "and so does the setting");
+    }
+    {
+        // Softly: how fast it turns around the bike, picture by picture.
+        constexpr float PICTURE = 1.0f / 60;
+        Looking soft{flat};
+        float angle = 0, speed = 0, sharpest = 0;
+        const auto look = [&](const StickPush& stick, float seconds) {
+            std::vector<float> speeds;
+            for (float time = 0; time < seconds - PICTURE / 2; time += PICTURE) {
+                const Vec3f arm = RR_vec3Sub(soft.push(stick, PICTURE).eye, USUAL.middle);
+                const float next = std::atan2(-arm.x, -arm.y);  // 0 behind the bike
+                speeds.push_back(RR_angleWrap(next - angle) / PICTURE);
+                sharpest = std::max(sharpest, std::fabs(speeds.back() - speed));
+                speed = speeds.back();
+                angle = next;
+            }
+            return speeds;
+        };
+        const std::vector<float> begins = look(RIGHT, 0.6f);
+        const float let_go_at = angle;
+        const std::vector<float> rests = look(NOTHING, REST);
+        const float glide = angle - let_go_at, there = angle;
+        look(NOTHING, 1);
+        float beyond = 0;
+        for (int i = 0; i < 180; i++) {
+            look(NOTHING, PICTURE);
+            beyond = std::min(beyond, angle);
+        }
+        std::printf("      soft: %.2f, %.2f, %.2f radians a second in pictures 1, 6 and 30; %.2f more once let go; at most %.2f from one picture to the next\n", begins[0],
+                    begins[5], begins[29], glide, sharpest);
+        expect(begins[0] < 0.4f && begins[5] > 1 && begins[5] < 2.4f && begins[29] > 3, "it begins to turn softly, but is as fast as the stick wants before long");
+        expect(std::ranges::is_sorted(begins, std::less{}, [](float s) { return std::round(s * 100); }), "faster and faster");
+        expect(glide > 0.05f && glide < 0.35f && std::fabs(rests.back()) < 0.02f, "let go it runs out a little, and soon stands");
+        expect(there > 1 && angle == 0 && beyond > -0.001f, "and back it doesn't swing past the middle");
+        expect(sharpest < 0.75f, "it never starts or stops with a jerk");
+        for (const float picture : {1.0f / 20, 1.0f / 60, 1.0f / 200}) {
+            // Up to the highest place and down to the lowest: it slows down before both.
+            Looking ends{flat};
+            float hardest = 0;
+            for (const StickPush& stick : {UP, DOWN}) {
+                const auto angleNow = [&] {
+                    const Vec3f arm = RR_vec3Sub(ends.look.placeFor(USUAL).eye, USUAL.middle);
+                    return std::atan2(arm.z, std::hypot(arm.x, arm.y));
+                };
+                float before = angleNow(), pace = 0;
+                for (float time = 0; time < 2.5f; time += picture) {
+                    ends.push(stick, picture, true, picture);
+                    const float next = angleNow(), now = std::fabs(next - before) / picture;
+                    hardest = std::max(hardest, now < 0.01f ? pace : 0);  // how fast it was in the picture before it stood
+                    pace = now;
+                    before = next;
+                }
+            }
+            std::printf("      at %.0f pictures a second the highest and lowest places are reached at %.2f radians a second\n", 1 / picture, hardest);
+            expect(hardest < 0.12f, "at the highest and the lowest place it comes to rest, too");
+        }
+        for (const float press : {0.05f, 0.1f}) {
+            // The stick turns it one way, the press begins to bring it back, and then he wants to go on.
+            Looking obeys{flat};
+            obeys.push(RIGHT, 0.7f);
+            obeys.push({.is_on = true, .goes_back = true}, press);
+            const auto angleNow = [&] {
+                const Vec3f arm = RR_vec3Sub(obeys.look.placeFor(USUAL).eye, USUAL.middle);
+                return std::atan2(-arm.x, -arm.y);
+            };
+            const float from = angleNow();
+            float least = from;
+            for (int i = 0; i < 30; i++) {
+                obeys.push(RIGHT, PICTURE);
+                least = std::min(least, angleNow());
+            }
+            std::printf("      against the way back it runs on %.2f radians\n", from - least);
+            expect(from - least < 0.2f && angleNow() > least + 0.2f, "the stick stops the way back soon");
+        }
     }
     {
         // The same way at any frame rate.
@@ -300,10 +379,12 @@ void testLookRound() {
             }
         }
         Looking beside{street};
-        const CameraPlace place = beside.push(RIGHT, QUARTER);
+        beside.push(RIGHT, QUARTER);
+        const CameraPlace place = beside.push(NOTHING, REST, false);
         const CameraPlace still = beside.push(NOTHING, 1, false);
         const float out = USUAL.middle.x - place.eye.x;
-        expect(out < 2.9f && out > 2 && isSamePlace(place, still, 0.001f), "it stays before the wall of a house too, and doesn't move there");
+        std::printf("      the wall of a house 3 m to the left: eye %.2f m to the left, moves %.4f m in a second there\n", out, RR_vec3Distance(place.eye, still.eye));
+        expect(out < 2.9f && out > 2 && isSamePlace(place, still, 0.01f), "it stays before the wall of a house too, and doesn't move there");
         const CameraPlace high = beside.push(UP, 3, false);
         expect(high.eye.z > 6, "and above it there is room");
         Looking other{street};

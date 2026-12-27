@@ -35,7 +35,7 @@ art, and the lettering is drawn by our own code. Players bring their own ROM; it
 | `menu_painter.cpp`, `menu_list.cpp` | Text, boxes, buttons and rows for all of them |
 | `menu_input.cpp` | Turns keys, gamepad and right click into menu actions |
 | `input_labels.cpp` | What keys and buttons are called |
-| `settings_menu.cpp` | The settings with their sections |
+| `settings_menu.cpp` | The settings with their sections. F1, and Back on a gamepad, open and close them anywhere, also during a race; nothing else can be put on those two |
 | `player_boxes.cpp` | The players on its Controls page, where they are added and removed |
 | `game_ui.cpp`, `script_menu.cpp` | The HUD and the menus that mods make with Lua; the base game's are in `mods/base/` |
 | `vector_font.cpp` | Our lettering |

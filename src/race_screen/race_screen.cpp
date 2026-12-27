@@ -351,10 +351,17 @@ void RaceScreen::takeStep(Uint64 now_ns) {
     m_part_of_step = 0;
 }
 
-// The original's race has its own volume, and once it is over that of the menus. Its pause menu is silent.
+// The original's race has its own volume, and once it is over that of the menus. Its pause menu is silent, but whoever chooses
+// a volume there has to hear it.
 void RaceScreen::hear(Uint64 now_ns) {
-    m_sound.setMusicLevel(showsResults() ? MusicLevel::MENU : MusicLevel::RACE);
-    if (isStopped()) {
+    const MusicLevel level = showsResults() ? MusicLevel::MENU : MusicLevel::RACE;
+    std::optional<MusicLevel> tried = m_menu ? m_menu->settingsMenu().musicToHear(level) : std::nullopt;
+    for (const auto& results : m_results) {
+        tried = tried ? tried : results->settingsMenu().musicToHear(level);
+    }
+    m_sound.setMusicLevel(level);
+    m_sound.tryMusic(tried);
+    if (isStopped() && !tried) {
         m_sound.muteMusic();
     }
     std::vector<Listener> listeners;
@@ -449,17 +456,54 @@ bool RaceScreen::isTyping() const {
     return m_menu && !m_menu->settingsMenu().isOpen() && !open.empty() && open.back().id == TYPING_MENU;
 }
 
-void RaceScreen::openMenu(int player, const char* id) {
+void RaceScreen::placeMenu(int player) {
     m_menu_player = std::clamp(player, 0, static_cast<int>(m_views.size()) - 1);
     RaceView& view = m_views[static_cast<std::size_t>(m_menu_player)];
     m_menu = makeMenu(*m_windows[static_cast<std::size_t>(view.part.window)]);
     m_moves_camera = false;
     m_actions.player = m_menu_player + 1;
-    m_ui.scripts().open(id);
-    m_menu->listenForText();
     if (isStopped()) {
         m_sound.stopEffects();
     }
+}
+
+void RaceScreen::openMenu(int player, const char* id) {
+    placeMenu(player);
+    m_ui.scripts().open(id);
+    m_menu->listenForText();
+}
+
+// From anywhere, with their own key or button. Over the ride there is no other menu below them, so it goes on when they close.
+// Returns whether the event was for that.
+bool RaceScreen::openSettings(const SDL_Event& event, const RaceWindow* window) {
+    if (!opensSettings(event)) {
+        return false;
+    }
+    const bool is_button = event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+    const SDL_JoystickID device = is_button ? event.gbutton.which : KEYS_AND_MOUSE;
+    if (m_menu && !isForOpenMenu(event, window)) {
+        return true;
+    }
+    if (!m_menu && m_results.empty()) {
+        placeMenu(is_button ? m_input.whoHas(device) : m_input.whoHasKeys());
+    }
+    RaceMenu& menu = m_menu ? *m_menu : resultsFor(event, window);
+    if (menu.settingsMenu().isOpen()) {
+        return false;  // they close by themselves, or wait for a key or button
+    }
+    menu.openSettings(device);
+    m_input.ignorePress(event);
+    return true;
+}
+
+// The results are the same in every window, but the settings are open in only one. The mouse uses the window that it is in.
+RaceMenu& RaceScreen::resultsFor(const SDL_Event& event, const RaceWindow* window) {
+    const bool is_mouse = event.type >= SDL_EVENT_MOUSE_MOTION && event.type <= SDL_EVENT_MOUSE_WHEEL;
+    auto shown = is_mouse ? m_results.end() : std::ranges::find_if(m_results, [](const auto& results) { return results->settingsMenu().isOpen(); });
+    if (shown == m_results.end()) {
+        shown = std::ranges::find_if(m_results, [window](const auto& results) { return &results->place() == window; });
+    }
+    return shown != m_results.end() ? **shown : *m_results[0];
 }
 
 // Behind it the race may have ended meanwhile. Then the results come instead of the menu, but not of the settings.
@@ -616,11 +660,13 @@ void RaceScreen::handleEvent(const SDL_Event& event) {
         m_mouse_ns = m_last_ns;
     }
     RaceWindow* const window = windowOf(event);
+    if (openSettings(event, window)) {
+        return;
+    }
     if (m_menu) {
         handleOpenMenuEvent(event, window);
     } else if (!m_results.empty()) {
-        const auto shown = std::ranges::find_if(m_results, [window](const auto& results) { return &results->place() == window; });
-        handleMenuEvent(shown != m_results.end() ? **shown : *m_results[0], event);
+        handleMenuEvent(resultsFor(event, window), event);
     } else {
         handleRideEvent(event, window);
     }

@@ -202,6 +202,9 @@ float RaceInput::strengthOf(int player, int input, bool with_keys) const {
     if (pad.button != SDL_GAMEPAD_BUTTON_INVALID) {
         return gamepad->second.buttons[pad.button].counts() ? 1.0f : 0.0f;
     }
+    if (!pad.exists()) {
+        return 0;
+    }
     const float value = gamepad->second.axes[pad.axis].value() * static_cast<float>(pad.direction);
     return value > 0 ? withoutMiddle(value) : 0;
 }
@@ -261,24 +264,25 @@ int RaceInput::whoHas(SDL_JoystickID gamepad) const {
     return found == m_devices.end() ? -1 : static_cast<int>(found - m_devices.begin());
 }
 
+int RaceInput::whoHasKeys() const {
+    const auto has_keys = [](const PlayerDevices& devices) { return std::ranges::any_of(devices.keys, [](bool has_set) { return has_set; }); };
+    const auto found = std::ranges::find_if(m_devices, has_keys);
+    return found == m_devices.end() ? 0 : static_cast<int>(found - m_devices.begin());
+}
+
 int RaceInput::whoTalks(const SDL_Event& event) const {
     constexpr SDL_Scancode KEY = SDL_SCANCODE_T;
     if (event.type != SDL_EVENT_KEY_DOWN || event.key.repeat || event.key.scancode != KEY) {
         return -1;
     }
-    int first = 0;  // who has the keyboard, or just the first player
-    for (std::size_t player = m_devices.size(); player-- > 0;) {
+    for (const PlayerDevices& devices : m_devices) {
         for (int set = 0; set < MAX_SCREEN_PLAYERS; set++) {
-            if (!m_devices[player].keys[set]) {
-                continue;
-            }
-            if (std::ranges::find(m_controls.players[set].keys, KEY) != m_controls.players[set].keys.end()) {
+            if (devices.keys[set] && std::ranges::find(m_controls.players[set].keys, KEY) != m_controls.players[set].keys.end()) {
                 return -1;
             }
-            first = static_cast<int>(player);
         }
     }
-    return first;
+    return whoHasKeys();
 }
 
 int RaceInput::whoPauses(const SDL_Event& event) const {

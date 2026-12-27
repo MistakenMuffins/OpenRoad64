@@ -214,7 +214,14 @@ void hearLauncher(Launcher& launcher, GameSound& sound) {
         sound.load(launcher.settings().rom_path);
     }
     const std::string menu = launcher.racePage().isOpen() ? launcher.racePage().openId() : "";
-    sound.setMusicLevel(menu.empty() ? MusicLevel::OFF : menu == "base:main" || menu == "base:options" ? MusicLevel::INTRO : MusicLevel::MENU);
+    const MusicLevel level = menu.empty() ? MusicLevel::OFF : menu == "base:main" || menu == "base:options" ? MusicLevel::INTRO : MusicLevel::MENU;
+    sound.setMusicLevel(level);
+    // Whoever chooses how loud it is in a race hears that.
+    std::optional<MusicLevel> tried = launcher.settingsMenu().musicToHear(level == MusicLevel::OFF ? MusicLevel::MENU : level);
+    if (!launcher.settingsMenu().isOpen() && menu == "base:options" && launcher.racePage().selectedKey() == "music_race") {
+        tried = MusicLevel::RACE;
+    }
+    sound.tryMusic(tried);
     if (menu == "base:main") {
         sound.shuffleMusic();
     }

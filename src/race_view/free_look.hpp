@@ -3,6 +3,7 @@
 // changes, never the race.
 #pragma once
 
+#include "game/core/numbers.hpp"
 #include "race_camera.hpp"
 
 // What the player does with the stick now.
@@ -23,11 +24,20 @@ public:
     CameraPlace placeFor(const CameraPlace& usual) const;
 
 private:
+    // An angle on its way. It begins to move and comes to rest softly, the same at any picture rate.
+    struct Swing {
+        float angle = 0;
+        float speed = 0;  // radians a second
+        void follow(float wanted_speed, float seconds);
+        void limitSpeed(float least, float most) { speed = RR_clampF(speed, least, most); }
+        void goHome(float rate, float seconds);
+    };
+
     void makeRoom(const Ground& ground, const Vec3f& from, const Vec3f& arm, float seconds);
     void findChange(const CameraPlace& usual, const Ground& ground, float seconds);
 
-    float m_yaw = 0;    // radians, to the left
-    float m_pitch = 0;  // up
+    Swing m_yaw;        // to the left
+    Swing m_pitch;      // up
     float m_idle = 0;   // seconds since he let go
     float m_reach = 1;  // how much of the distance there is room for
     float m_lift = 0;   // metres, to be above the ground there

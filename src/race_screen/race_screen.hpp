@@ -54,6 +54,7 @@ public:
     Frame frame(std::size_t window, int width = 0, int height = 0);  // stays right until the next one
     std::span<const std::unique_ptr<RaceWindow>> windows() const { return m_windows; }
     RaceMenu* menu() { return m_menu.get(); }  // not the results
+    RaceMenu* results(std::size_t window = 0) { return window < m_results.size() ? m_results[window].get() : nullptr; }
     const RaceDriver& driver() const { return m_driver; }
     bool showsResults() const;
     static SDL_FRect pauseButtonRect(float width);
@@ -79,6 +80,9 @@ private:
     void setActions();  // what the menus' scripts can do here
     std::unique_ptr<RaceMenu> makeMenu(RaceWindow& window);
     void openMenu(int player, const char* id = "base:pause");
+    void placeMenu(int player);  // empty so far
+    bool openSettings(const SDL_Event& event, const RaceWindow* window);
+    RaceMenu& resultsFor(const SDL_Event& event, const RaceWindow* window);
     bool isTyping() const;  // to the others: then the player rides on, but without the keyboard
     void closeMenu(bool brings_music_back = true);
     void openResults();

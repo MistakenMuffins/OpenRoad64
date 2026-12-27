@@ -1,5 +1,5 @@
 // A menu over a race, in one of its windows: the script's that is open (mods/base/menus/pause.lua and results.lua), or the
-// settings over that.
+// settings, over that or alone.
 #pragma once
 
 #include <map>
@@ -16,7 +16,8 @@ public:
     RaceMenu(MenuPlace& place, GameUi& ui, Settings& settings, std::string settings_path, RaceChoices& choices, std::map<std::string, std::vector<MenuRow>> fallback);
 
     bool isOpen() const { return m_settings_menu.isOpen() || m_menu.isOpen(); }
-    void openSettings() { m_settings_menu.open(m_menu.deviceInUse(), true); }
+    void openSettings() { openSettings(m_menu.deviceInUse()); }
+    void openSettings(SDL_JoystickID device) { m_settings_menu.open(device, true); }  // with that one
     void listenForText() { m_menu.listenForText(); }
     void setTime(Uint64 now_ns) { m_menu.setTime(now_ns); }
     void handleEvent(const SDL_Event& event);

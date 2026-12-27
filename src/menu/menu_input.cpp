@@ -93,6 +93,20 @@ void MenuInput::ignorePush(SDL_GamepadAxis axis) {
     }
 }
 
+void MenuInput::ignorePushedSticks() {
+    int count = 0;
+    SDL_JoystickID* const gamepads = SDL_GetGamepads(&count);
+    for (int i = 0; i < count; i++) {
+        SDL_Gamepad* const gamepad = SDL_GetGamepadFromID(gamepads[i]);  // null if nobody uses it
+        for (const SDL_GamepadAxis axis : {SDL_GAMEPAD_AXIS_LEFTX, SDL_GAMEPAD_AXIS_LEFTY}) {
+            if (gamepad != nullptr && std::abs(static_cast<int>(SDL_GetGamepadAxis(gamepad, axis))) >= STICK_RELEASED) {
+                ignorePush(axis);
+            }
+        }
+    }
+    SDL_free(gamepads);
+}
+
 void MenuInput::noticeDevice(const SDL_Event& event) {
     switch (event.type) {
     case SDL_EVENT_KEY_DOWN:

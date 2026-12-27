@@ -115,6 +115,9 @@ std::string keyLabel(SDL_Scancode key) {
 }
 
 std::string padLabel(PadInput pad) {
+    if (!pad.exists()) {
+        return langText("keys.none");
+    }
     const bool negative = pad.direction < 0;
     switch (pad.axis) {
     case SDL_GAMEPAD_AXIS_LEFTX: return langText(negative ? "gamepad.left_stick_left" : "gamepad.left_stick_right");

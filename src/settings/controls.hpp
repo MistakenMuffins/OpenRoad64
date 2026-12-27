@@ -27,18 +27,24 @@ enum N64Input : int {
     N64_INPUT_COUNT,
 };
 
-// A gamepad button, or a stick or trigger pushed one way.
+// A gamepad button, or a stick or trigger pushed one way. As it begins it is nothing at all.
 struct PadInput {
     SDL_GamepadButton button = SDL_GAMEPAD_BUTTON_INVALID;
     SDL_GamepadAxis axis = SDL_GAMEPAD_AXIS_INVALID;
     int direction = 0;  // of the axis: -1 or 1
 
+    bool exists() const { return button != SDL_GAMEPAD_BUTTON_INVALID || axis != SDL_GAMEPAD_AXIS_INVALID; }
     bool operator==(const PadInput&) const = default;
 };
 
 constexpr int MAX_SCREEN_PLAYERS = 4;  // at one PC: as many as a split screen has parts
 
 constexpr SDL_JoystickID KEYS_AND_MOUSE = 0;  // the device in use, if it is no gamepad: none has that number
+
+// These open the settings and close them again, everywhere. So nothing else can be put on them.
+constexpr SDL_Scancode SETTINGS_KEY = SDL_SCANCODE_F1;
+constexpr SDL_GamepadButton SETTINGS_BUTTON = SDL_GAMEPAD_BUTTON_BACK;
+bool opensSettings(const SDL_Event& event);
 
 // What a player chose to ride with. Gamepads count from DEVICE_GAMEPAD on, in the order in which they were plugged in.
 enum RideDevice : int { DEVICE_AUTOMATIC, DEVICE_KEYS, DEVICE_MOUSE, DEVICE_GAMEPAD };
@@ -59,7 +65,9 @@ using PadSet = std::array<PadInput, N64_INPUT_COUNT>;
 struct PlayerControls {
     KeySet keys = {};
     PadSet pad;         // while the right stick fights, as the C buttons do
-    PadSet camera_pad;  // while it is for the camera, and never has anything on it: the C buttons are X, Y, A and B, which lie as they do
+    // While it is for the camera, and never has anything on it: the C buttons are X, Y, A and B, which lie as they do. The N64's
+    // B is on nothing then: it is a second brake.
+    PadSet camera_pad;
     int rumble = RUMBLE_FULL;
     int right_stick = RIGHT_STICK_FIGHTS;
 
@@ -81,14 +89,20 @@ constexpr bool isRightStick(const PadInput& pad) { return pad.axis == SDL_GAMEPA
 // The gamepad's layout that counts now.
 inline const PadSet& padsInUse(const PlayerControls& controls) { return controls.right_stick == RIGHT_STICK_FIGHTS ? controls.pad : controls.camera_pad; }
 
-// If something else already uses it, the two trade places, so nothing is left without one.
+// If something else already uses it, the two trade places.
 struct KeyTrade {
     int player = -1;          // another one who had the key
-    bool is_refused = false;  // he keeps it, because there was none to give him for it
+    bool is_refused = false;  // he keeps it, because there was none to give him for it; or it is SETTINGS_KEY
+    int left_without = -1;    // the player's own input that had it and now has none, as there was none to give for it
 };
 KeyTrade bindKey(Controls& controls, int player, int input, SDL_Scancode key);
-// Into the layout that counts now. False, and nothing changes, for the right stick while it is for the camera.
-bool bindPad(PlayerControls& controls, int input, PadInput pad);
+// Into the layout that counts now. Refused, and nothing changes, for the right stick while it is for the camera, and for
+// SETTINGS_BUTTON.
+struct PadTrade {
+    bool is_refused = false;
+    int left_without = -1;  // as with a key
+};
+PadTrade bindPad(PlayerControls& controls, int input, PadInput pad);
 
 // This player's defaults, but not the keys that another one uses by now. False if there were some. With `takes_back` he gets
 // those back for which the other one gets his own back.

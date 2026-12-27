@@ -1,9 +1,11 @@
 #pragma once
 #include <SDL3/SDL.h>
 
+#include <optional>
 #include <string>
 #include <vector>
 
+#include "audio/music.hpp"
 #include "menu_input.hpp"
 #include "menu_list.hpp"
 #include "menu_painter.hpp"
@@ -18,7 +20,7 @@ enum SettingsTab : int { TAB_GAMEPLAY, TAB_GRAPHICS, TAB_CONTROLS, TAB_BUGS, TAB
 //
 // It draws over whatever is behind it, so the launcher and a race can both open it. The caller keeps the Settings and the
 // RaceChoices, of which the players and their devices are shown here, too. While isOpen() he passes every event to
-// handleEvent() and calls draw() last.
+// handleEvent() and calls draw() last. What opensSettings() closes it, but he opens it with that himself.
 class SettingsMenu {
 public:
     SettingsMenu(MenuPlace& place, Settings& settings, std::string settings_path, RaceChoices& choices);
@@ -30,6 +32,10 @@ public:
     bool isOpen() const { return m_open; }
     bool wantsQuit() const { return m_wants_quit; }
     bool isListening() const { return m_listening != Listening::NOTHING; }  // for a new key, button or device
+
+    // While its sound is being chosen, the music has to be heard even where there is none now: of a race or of the menus, if the
+    // row for that one is selected, else as loud as it would be `here`.
+    std::optional<MusicLevel> musicToHear(MusicLevel here);
 
     void handleEvent(const SDL_Event& event);
     void draw(MenuPainter& painter);

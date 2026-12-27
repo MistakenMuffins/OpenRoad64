@@ -363,6 +363,23 @@ void testLimit() {
     expect(std::abs(render(mixer, SECOND).highest(SECOND / 2, SECOND, 0) - 16000.0f / 32768 * MIDDLE) < 0.003f, "and it comes back afterwards");
 }
 
+// By so little that it could be taken for nothing.
+void testHardlyTooLoud() {
+    constexpr float A_LITTLE = 1.00005f;
+    const Sound tone = makeTone(1000, 10, true);
+    const auto highestAt = [&](float loudness) {
+        Mixer mixer;
+        mixer.setLoudness(loudness);
+        render(mixer, SECOND);
+        mixer.play(tone, {.volume = VOLUME_FULL});
+        return render(mixer, SECOND).highest(0, SECOND, 0);
+    };
+    const float usual = highestAt(1);
+    const float highest = highestAt(A_LITTLE / usual);
+    std::printf("      %.6f loud where it would be %.6f\n", highest, A_LITTLE);
+    expect(usual > 0 && usual < 1 && highest <= 1 && highest > 0.99f, "not even a little too much gets through");
+}
+
 // So much of one processor it takes to mix 200 sounds.
 void testCost() {
     using Clock = std::chrono::steady_clock;
@@ -499,6 +516,7 @@ int main() {
     testPlaces();
     testHeadphones();
     testLimit();
+    testHardlyTooLoud();
     testLists();
     testMusic();
     testCost();

@@ -1,6 +1,7 @@
 #include "controls.hpp"
 
 #include <algorithm>
+#include <optional>
 #include <utility>
 
 namespace {
@@ -17,8 +18,7 @@ struct InputInfo {
     const char* file_name;
     SDL_Scancode default_keys[2];  // of the first two players
     PadInput default_pad;
-    // While the right stick is for the camera, if that is another one.
-    SDL_GamepadButton camera_button = SDL_GAMEPAD_BUTTON_INVALID;
+    std::optional<PadInput> camera_pad = {};  // while the right stick is for the camera, if that is another one
 };
 
 // In N64Input's order.
@@ -27,16 +27,16 @@ constexpr InputInfo INPUTS[] = {
     {"stick_down", {SDL_SCANCODE_F, SDL_SCANCODE_PAGEDOWN}, padAxis(SDL_GAMEPAD_AXIS_LEFTY, 1)},
     {"stick_left", {SDL_SCANCODE_A, SDL_SCANCODE_LEFT}, padAxis(SDL_GAMEPAD_AXIS_LEFTX, -1)},
     {"stick_right", {SDL_SCANCODE_D, SDL_SCANCODE_RIGHT}, padAxis(SDL_GAMEPAD_AXIS_LEFTX, 1)},
-    {"a", {SDL_SCANCODE_SPACE, SDL_SCANCODE_RCTRL}, padButton(SDL_GAMEPAD_BUTTON_SOUTH), SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER},
-    {"b", {SDL_SCANCODE_B, SDL_SCANCODE_RSHIFT}, padButton(SDL_GAMEPAD_BUTTON_EAST), SDL_GAMEPAD_BUTTON_BACK},
+    {"a", {SDL_SCANCODE_SPACE, SDL_SCANCODE_RCTRL}, padButton(SDL_GAMEPAD_BUTTON_SOUTH), padButton(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)},
+    {"b", {SDL_SCANCODE_B, SDL_SCANCODE_RSHIFT}, padButton(SDL_GAMEPAD_BUTTON_EAST), PadInput{}},
     {"z", {SDL_SCANCODE_W, SDL_SCANCODE_UP}, padAxis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 1)},
     {"start", {SDL_SCANCODE_P, SDL_SCANCODE_RETURN}, padButton(SDL_GAMEPAD_BUTTON_START)},
     {"l", {SDL_SCANCODE_Q, SDL_SCANCODE_I}, padButton(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)},
     {"r", {SDL_SCANCODE_S, SDL_SCANCODE_DOWN}, padAxis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER, 1)},
-    {"c_up", {SDL_SCANCODE_E, SDL_SCANCODE_O}, padAxis(SDL_GAMEPAD_AXIS_RIGHTY, -1), SDL_GAMEPAD_BUTTON_NORTH},
-    {"c_down", {SDL_SCANCODE_C, SDL_SCANCODE_K}, padAxis(SDL_GAMEPAD_AXIS_RIGHTY, 1), SDL_GAMEPAD_BUTTON_SOUTH},
-    {"c_left", {SDL_SCANCODE_X, SDL_SCANCODE_J}, padAxis(SDL_GAMEPAD_AXIS_RIGHTX, -1), SDL_GAMEPAD_BUTTON_WEST},
-    {"c_right", {SDL_SCANCODE_V, SDL_SCANCODE_L}, padAxis(SDL_GAMEPAD_AXIS_RIGHTX, 1), SDL_GAMEPAD_BUTTON_EAST},
+    {"c_up", {SDL_SCANCODE_E, SDL_SCANCODE_O}, padAxis(SDL_GAMEPAD_AXIS_RIGHTY, -1), padButton(SDL_GAMEPAD_BUTTON_NORTH)},
+    {"c_down", {SDL_SCANCODE_C, SDL_SCANCODE_K}, padAxis(SDL_GAMEPAD_AXIS_RIGHTY, 1), padButton(SDL_GAMEPAD_BUTTON_SOUTH)},
+    {"c_left", {SDL_SCANCODE_X, SDL_SCANCODE_J}, padAxis(SDL_GAMEPAD_AXIS_RIGHTX, -1), padButton(SDL_GAMEPAD_BUTTON_WEST)},
+    {"c_right", {SDL_SCANCODE_V, SDL_SCANCODE_L}, padAxis(SDL_GAMEPAD_AXIS_RIGHTX, 1), padButton(SDL_GAMEPAD_BUTTON_EAST)},
     {"dpad_up", {SDL_SCANCODE_1, SDL_SCANCODE_KP_8}, padButton(SDL_GAMEPAD_BUTTON_DPAD_UP)},
     {"dpad_down", {SDL_SCANCODE_2, SDL_SCANCODE_KP_2}, padButton(SDL_GAMEPAD_BUTTON_DPAD_DOWN)},
     {"dpad_left", {SDL_SCANCODE_3, SDL_SCANCODE_KP_4}, padButton(SDL_GAMEPAD_BUTTON_DPAD_LEFT)},
@@ -52,12 +52,19 @@ PlayerControls defaultControls(int player) {
         }
         const InputInfo& info = INPUTS[input];
         controls.pad[input] = info.default_pad;
-        controls.camera_pad[input] = info.camera_button != SDL_GAMEPAD_BUTTON_INVALID ? padButton(info.camera_button) : info.default_pad;
+        controls.camera_pad[input] = info.camera_pad.value_or(info.default_pad);
     }
     return controls;
 }
 
 bool hasKey(const PlayerControls& controls, SDL_Scancode key) { return std::ranges::find(controls.keys, key) != controls.keys.end(); }
+
+// The first that has it, or -1.
+template <class Set, class Input>
+int inputWith(const Set& set, const Input& wanted) {
+    const auto found = std::ranges::find(set, wanted);
+    return found == set.end() ? -1 : static_cast<int>(found - set.begin());
+}
 
 // Another player who has it, or -1.
 int whoElseHas(const Controls& controls, int player, SDL_Scancode key) {
@@ -69,8 +76,11 @@ int whoElseHas(const Controls& controls, int player, SDL_Scancode key) {
     return -1;
 }
 
-// "a", "leftshoulder"; a stick or trigger ends in its direction: "leftx-".
+// "a", "leftshoulder"; a stick or trigger ends in its direction: "leftx-". Nothing at all is "".
 std::string padToText(PadInput pad) {
+    if (!pad.exists()) {
+        return "";
+    }
     if (pad.button != SDL_GAMEPAD_BUTTON_INVALID) {
         return SDL_GetGamepadStringForButton(pad.button);
     }
@@ -79,17 +89,24 @@ std::string padToText(PadInput pad) {
 
 // Changes nothing if there is no such thing.
 void padFromText(const std::string& text, PadInput& pad) {
-    if (text.ends_with('-') || text.ends_with('+')) {
+    if (text.empty()) {
+        pad = {};
+    } else if (text.ends_with('-') || text.ends_with('+')) {
         const SDL_GamepadAxis axis = SDL_GetGamepadAxisFromString(text.substr(0, text.size() - 1).c_str());
         if (axis != SDL_GAMEPAD_AXIS_INVALID) {
             pad = padAxis(axis, text.back() == '-' ? -1 : 1);
         }
     } else if (const SDL_GamepadButton button = SDL_GetGamepadButtonFromString(text.c_str()); button != SDL_GAMEPAD_BUTTON_INVALID) {
-        pad = padButton(button);
+        pad = button != SETTINGS_BUTTON ? padButton(button) : PadInput{};
     }
 }
 
 }  // namespace
+
+bool opensSettings(const SDL_Event& event) {
+    return (event.type == SDL_EVENT_KEY_DOWN && event.key.scancode == SETTINGS_KEY && !event.key.repeat) ||
+           (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && event.gbutton.button == SETTINGS_BUTTON);
+}
 
 Uint16 rumbleStrength(int rumble) {
     switch (rumble) {
@@ -111,29 +128,35 @@ bool hasKeys(const PlayerControls& controls) {
 }
 
 KeyTrade bindKey(Controls& controls, int player, int input, SDL_Scancode key) {
+    if (key == SETTINGS_KEY) {
+        return {.is_refused = true};
+    }
     KeySet& own = controls.players[player].keys;
     const SDL_Scancode before = own[input];
     const int other = whoElseHas(controls, player, key);
     if (other >= 0) {
         if (before == SDL_SCANCODE_UNKNOWN) {
-            return {other, true};
+            return {.player = other, .is_refused = true};
         }
         std::ranges::replace(controls.players[other].keys, key, before);
     }
+    const int left_without = before == SDL_SCANCODE_UNKNOWN ? inputWith(own, key) : -1;
     std::ranges::replace(own, key, before);
     own[input] = key;
-    return {other, false};
+    return {other, false, left_without};
 }
 
-bool bindPad(PlayerControls& controls, int input, PadInput pad) {
+PadTrade bindPad(PlayerControls& controls, int input, PadInput pad) {
     const bool is_for_camera = controls.right_stick != RIGHT_STICK_FIGHTS;
-    if (is_for_camera && isRightStick(pad)) {
-        return false;
+    if ((is_for_camera && isRightStick(pad)) || pad.button == SETTINGS_BUTTON) {
+        return {.is_refused = true};
     }
     PadSet& pads = is_for_camera ? controls.camera_pad : controls.pad;
-    std::ranges::replace(pads, pad, PadInput(pads[input]));
+    const PadInput before = pads[input];
+    const int left_without = !before.exists() ? inputWith(pads, pad) : -1;
+    std::ranges::replace(pads, pad, before);
     pads[input] = pad;
-    return true;
+    return {false, left_without};
 }
 
 bool resetControls(Controls& controls, int player, bool takes_back) {
@@ -185,7 +208,7 @@ void readControl(Controls& controls, const std::string& name, const std::string&
             if (name == "key" + input_name) {
                 const SDL_Scancode key = SDL_GetScancodeFromName(value.c_str());
                 if (key != SDL_SCANCODE_UNKNOWN || value.empty()) {
-                    own.keys[input] = key;
+                    own.keys[input] = key != SETTINGS_KEY ? key : SDL_SCANCODE_UNKNOWN;
                 }
             } else if (name == "pad" + input_name) {
                 padFromText(value, own.pad[input]);

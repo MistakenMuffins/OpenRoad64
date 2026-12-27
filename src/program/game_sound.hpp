@@ -62,6 +62,9 @@ public:
     // --- Music ---
     // Where the player is. The first time that this isn't OFF the music begins.
     void setMusicLevel(MusicLevel level);
+    // Heard as if he were there, also where it is silent or hasn't begun: for whoever chooses its volume. Until it is called
+    // with nothing; then all is as it would have been.
+    void tryMusic(std::optional<MusicLevel> level) { m_tried = level; }
     void shuffleMusic();  // only once: as the original, when its main menu is opened for the first time
     void muteMusic() { RR_musicMute(m_music); }  // at once, until fadeInMusic()
     void fadeOutMusic() { RR_musicFadeOut(m_music); }
@@ -79,6 +82,7 @@ public:
 
 private:
     void takeLoaded();
+    void updateMusic(float seconds);
 
     Mixer m_mixer;
     Music m_music;
@@ -89,6 +93,7 @@ private:
     std::optional<SoundAssets> m_assets;
     TextId m_wanted_song;
     bool m_wants_music = false, m_wants_shuffle = false;
+    std::optional<MusicLevel> m_tried;
     bool m_varies = true;
     Uint64 m_last_ns = 0;
 };

@@ -299,6 +299,9 @@ void Launcher::handleEvent(const SDL_Event& event) {
         if (m_settings_menu.wantsQuit()) {
             m_result = LauncherResult::EXIT;
         }
+    } else if (opensSettings(event)) {
+        m_input.noticeDevice(event);
+        m_settings_menu.open(m_input.deviceInUse());
     } else if (m_race_page.isOpen()) {
         m_race_page.handleEvent(event);
         startIfWanted();

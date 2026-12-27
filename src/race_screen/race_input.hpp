@@ -47,6 +47,8 @@ public:
     int whoPauses(const SDL_Event& event) const;
     // Who wants to type something to the others, or -1: the key is T, unless somebody rides with it.
     int whoTalks(const SDL_Event& event) const;
+    // Who rides with keys, or just the first player.
+    int whoHasKeys() const;
     // Whose gamepad it is, or -1.
     int whoHas(SDL_JoystickID gamepad) const;
 

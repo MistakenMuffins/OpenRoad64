@@ -143,6 +143,7 @@ void SettingsMenu::open(SDL_JoystickID device, bool is_in_race) {
     m_open = true;
     m_is_in_race = is_in_race;
     m_input.useDevice(device);
+    m_input.ignorePushedSticks();
     openTab(TAB_GAMEPLAY);
 }
 
@@ -486,6 +487,15 @@ MenuRow SettingsMenu::volumeRow(const char* label_key, int& setting, const char*
     row.level = setting;
     row.set_level = [&setting](int level) { setting = level; };
     return row;
+}
+
+std::optional<MusicLevel> SettingsMenu::musicToHear(MusicLevel here) {
+    if (!m_open || m_tab != TAB_AUDIO) {
+        return std::nullopt;
+    }
+    const std::vector<MenuRow> shown = audioRows();
+    const auto isSelected = [&](const char* label_key) { return m_row != ON_TABS && m_row == ::findRow(shown, langText(label_key)); };
+    return isSelected("settings.audio.music_race") ? MusicLevel::RACE : isSelected("settings.audio.music_menu") ? MusicLevel::MENU : here;
 }
 
 MenuRow SettingsMenu::speakersRow() {
@@ -839,20 +849,24 @@ void SettingsMenu::listenForDevice(const SDL_Event& event) {
 void SettingsMenu::takeKey(SDL_Scancode key) {
     const KeyTrade trade = bindKey(m_settings.controls, m_player, rows()[m_row].input, key);
     if (trade.is_refused) {
-        m_message = langText("settings.controls.key_refused", {{"key", keyLabel(key)}, {"player", playerName(trade.player)}});
+        m_message = key == SETTINGS_KEY ? langText("settings.controls.for_settings", {{"input", keyLabel(key)}})
+                                        : langText("settings.controls.key_refused", {{"key", keyLabel(key)}, {"player", playerName(trade.player)}});
         return;  // he can press another one
     }
-    m_message = trade.player < 0 ? "" : langText("settings.controls.key_traded", {{"player", playerName(trade.player)}});
+    m_message = trade.left_without >= 0 ? langText("settings.controls.without_key", {{"input", inputLabel(trade.left_without)}})
+                : trade.player < 0      ? ""
+                                        : langText("settings.controls.key_traded", {{"player", playerName(trade.player)}});
     m_listening = Listening::NOTHING;
     save();
 }
 
 void SettingsMenu::takePad(PadInput pad) {
-    if (!bindPad(shownControls(), rows()[m_row].input, pad)) {
-        m_message = langText("settings.controls.right_stick.taken");
+    const PadTrade trade = bindPad(shownControls(), rows()[m_row].input, pad);
+    if (trade.is_refused) {
+        m_message = pad.button == SETTINGS_BUTTON ? langText("settings.controls.for_settings", {{"input", padLabel(pad)}}) : langText("settings.controls.right_stick.taken");
         return;  // he can press another one
     }
-    m_message.clear();
+    m_message = trade.left_without >= 0 ? langText("settings.controls.without_button", {{"input", inputLabel(trade.left_without)}}) : "";
     m_listening = Listening::NOTHING;
     save();
 }
@@ -938,6 +952,10 @@ bool SettingsMenu::isRemoval(const SDL_Event& event) const {
 
 void SettingsMenu::handleEvent(const SDL_Event& event) {
     if (isListening() && listen(event)) {
+        return;
+    }
+    if (opensSettings(event)) {
+        close();
         return;
     }
     const MenuPress press = m_input.read(event);
