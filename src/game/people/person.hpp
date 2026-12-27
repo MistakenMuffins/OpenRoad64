@@ -26,6 +26,7 @@ struct Person {
     float stand_timer = 0;  // and to stand
     float state_time = 1;   // how long they do it
     float anim_time = 0;    // 0 to 1
+    bool is_kept = false;    // stays however far away the players are, and doesn't count for the limit: see addPerson
     bool off_world = false;  // no ground under them; they are taken out of the race at once
     float health = 100;      // 0 once they have been knocked over, for good
     float height = 1.8f;

@@ -23,6 +23,9 @@ struct ModeRules {
     bool first_finish_ends = false;  // nobody else gets to finish
     bool scores_downs = false;  // a point for each rider that somebody brings down
     bool scores_laps = false;   // and one for each round
+    bool scores_people = false;  // and one for each of the people at the road that somebody knocks over
+    int people_at_start = 0;    // so many stand there from the beginning
+    int people_at_finish = 0;   // and at the finish
     bool is_tag = false;        // one is it, and everybody hits with QUAD_DAMAGE
     bool player_is_cop = false;  // the first player busts the others, and isn't one of the racers
     bool keeps_health = true;   // false: whoever crashes gets a bike in full health, so nobody is ever wrecked
@@ -35,7 +38,8 @@ constexpr std::array<ModeRules, GAME_MODE_COUNT> MODE_RULES = {{
     {.mode = GameMode::ONE_LAP, .is_circuit = true},
     {.mode = GameMode::THREE_LAPS, .laps_after_first = 2, .is_circuit = true},
     {.mode = GameMode::SEVEN_LAPS, .laps_after_first = 6, .is_circuit = true},
-    {.mode = GameMode::PED_HUNT, .has_score = true, .first_finish_ends = true, .keeps_health = false, .has_repairs = false},
+    {.mode = GameMode::PED_HUNT, .has_score = true, .first_finish_ends = true, .scores_people = true, .people_at_start = 4,
+     .people_at_finish = 4, .keeps_health = false, .has_repairs = false},
     {.mode = GameMode::DEATHMATCH, .is_circuit = true, .has_finish = false, .has_score = true, .goal_score = 7, .scores_downs = true,
      .scores_laps = true, .keeps_health = false, .has_repairs = false, .first_weapon = Weapon::PIPE_WRENCH},
     {.mode = GameMode::TAG, .is_circuit = true, .has_finish = false, .has_score = true, .goal_score = 3, .is_tag = true,

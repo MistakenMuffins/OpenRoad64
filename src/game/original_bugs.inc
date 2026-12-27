@@ -49,6 +49,9 @@ ORIGINAL_BUG(STRONG_RACES_PUSH_AS_USUAL, IN_RACE, RACE, true)
 // In deathmatch and tag the race only ends if somebody has exactly the winning score. Who gets two points at once
 // can jump over it, and then it never ends.
 ORIGINAL_BUG(EXACT_SCORE_ENDS_RACE, IN_RACE, RACE, true)
+// The people at the finish of a ped hunt come with the first rider. If no player is near then, they are gone again before
+// anybody has seen them.
+ORIGINAL_BUG(FINISH_PEOPLE_COME_EARLY, IN_RACE, RACE, true)
 // Now and then a police car is among the ordinary traffic that only drives along and is after nobody.
 ORIGINAL_BUG(POLICE_CARS_JUST_DRIVE, IN_RACE, RACE, true)
 // A bike that stands on a vehicle with its front end doesn't feel how high the vehicle is there.

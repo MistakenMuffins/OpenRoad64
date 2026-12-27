@@ -8,18 +8,21 @@ local thrash = {}
 
 -- --- The kind of race ---
 
-local RACING, LAPS, TAG, DEATHMATCH = "thrash.racing", "thrash.laps", "thrash.tag", "thrash.deathmatch"
+local RACING, PED_HUNT, LAPS, TAG, DEATHMATCH = "thrash.racing", "thrash.ped_hunt", "thrash.laps", "thrash.tag", "thrash.deathmatch"
 local TYPE_HELP = {
-    [RACING] = "thrash.racing.help", [LAPS] = "thrash.laps.help", [TAG] = "thrash.tag.help", [DEATHMATCH] = "thrash.deathmatch.help",
+    [RACING] = "thrash.racing.help", [PED_HUNT] = "thrash.ped_hunt.help", [LAPS] = "thrash.laps.help", [TAG] = "thrash.tag.help", [DEATHMATCH] = "thrash.deathmatch.help",
 }
-local TYPES = { RACING, LAPS, TAG, DEATHMATCH }
-local FIRST_MODE = { [RACING] = GameMode.THRASH, [LAPS] = GameMode.THREE_LAPS, [TAG] = GameMode.TAG, [DEATHMATCH] = GameMode.DEATHMATCH }
+local TYPES = { RACING, PED_HUNT, LAPS, TAG, DEATHMATCH }
+local FIRST_MODE = {
+    [RACING] = GameMode.THRASH, [PED_HUNT] = GameMode.PED_HUNT, [LAPS] = GameMode.THREE_LAPS, [TAG] = GameMode.TAG, [DEATHMATCH] = GameMode.DEATHMATCH,
+}
+local IS_ON_ROADS = { [RACING] = true, [PED_HUNT] = true }  -- the others are for the arenas
 
 local GREEN = color(0.5, 1, 0.5)
 local SHADE = color(0, 0, 0, 0.3)
 
 local function typeOf(race)
-    for _, kind in ipairs({ RACING, TAG, DEATHMATCH }) do
+    for _, kind in ipairs({ RACING, PED_HUNT, TAG, DEATHMATCH }) do
         if race.mode == FIRST_MODE[kind] then
             return kind
         end
@@ -28,7 +31,7 @@ local function typeOf(race)
 end
 
 local function tracksFor(kind, level)
-    if kind == RACING then
+    if IS_ON_ROADS[kind] then
         return setup.tracksOf(level)
     end
     local arenas = {}
@@ -66,6 +69,9 @@ local function chooseRace(kind, level)
     end
     if kind ~= typeOf(setup.race()) then
         setup.setMode(FIRST_MODE[kind])
+        -- Only a race to the finish lets one choose these, and a number from there would stay without being seen.
+        setup.setVehicles(nil)
+        setup.setPeople(nil)
     end
     setup.setLevel(level)
     giveBikes(level)
@@ -96,10 +102,11 @@ end
 local are_options_open = false
 
 local FEW_RIDERS, SOME_RIDERS, LOTS_OF_RIDERS = 4, 7, 10
-local FEW, SOME, LOTS = 1.5, 5, 9  -- vehicles for each kilometre
+local VEHICLES, PEOPLE = choices.VEHICLES, choices.PEOPLE
 
 local RIDER_KEYS = { [0] = "thrash.opponents.none", [FEW_RIDERS] = "thrash.opponents.few", [SOME_RIDERS] = "thrash.opponents.some", [LOTS_OF_RIDERS] = "thrash.opponents.lots" }
-local TRAFFIC_KEYS = { [0] = "thrash.traffic.none", [FEW] = "thrash.traffic.few", [SOME] = "thrash.traffic.some", [LOTS] = "thrash.traffic.lots" }
+local TRAFFIC_KEYS = { [0] = "thrash.traffic.none", [VEHICLES.FEW] = "thrash.traffic.few", [VEHICLES.SOME] = "thrash.traffic.some", [VEHICLES.LOTS] = "thrash.traffic.lots" }
+local PEOPLE_KEYS = { [0] = "thrash.people.none", [PEOPLE.FEW] = "thrash.people.few", [PEOPLE.SOME] = "thrash.people.some", [PEOPLE.LOTS] = "thrash.people.lots" }
 local SKILL_KEYS = { [0] = "thrash.skill.easiest", [25] = "thrash.skill.easy", [50] = "thrash.skill.average", [75] = "thrash.skill.tougher", [100] = "thrash.skill.toughest" }
 
 -- One of a list with an end, which has no bracket there. Something else, from the page with all settings, has both.
@@ -109,6 +116,28 @@ local function optionRow(key, list, now, text, set)
         kind = Row.CHOICE, key = key, value = text, size = 9, indent = 4, has_left = place ~= 1, has_right = place ~= #list,
         on_change = function(direction) set(nextOf(list, now, direction)) end,
     }
+end
+
+local function amountRow(key, amounts, now, keys, set)
+    local text = keys[now] and langText(keys[now]) or langText("thrash." .. key .. ".number", { n = string.format("%g", now) })
+    return optionRow(key, { 0, amounts.FEW, amounts.SOME, amounts.LOTS }, now, text, set)
+end
+
+-- As on the N64, lots of vehicles and lots of people don't go together here: what wasn't changed last drops to some. The page
+-- with all settings has no such rule.
+local function addWhatComes(rows, race)
+    table.insert(rows, amountRow("traffic", VEHICLES, race.vehicles_per_km, TRAFFIC_KEYS, function(number)
+        setup.setVehicles(number)
+        if number == VEHICLES.LOTS and race.people_per_km == PEOPLE.LOTS then
+            setup.setPeople(PEOPLE.SOME)
+        end
+    end))
+    table.insert(rows, amountRow("people", PEOPLE, race.people_per_km, PEOPLE_KEYS, function(number)
+        setup.setPeople(number)
+        if number == PEOPLE.LOTS and race.vehicles_per_km == VEHICLES.LOTS then
+            setup.setVehicles(VEHICLES.SOME)
+        end
+    end))
 end
 
 local function addOptions(rows)
@@ -124,9 +153,7 @@ local function addOptions(rows)
     table.insert(rows, optionRow("opponents", { 0, FEW_RIDERS, SOME_RIDERS, LOTS_OF_RIDERS }, riders,
         RIDER_KEYS[riders] and langText(RIDER_KEYS[riders]) or langText("thrash.opponents.number", { n = riders }), setup.setComputerRiders))
     if typeOf(race) == RACING then
-        local per_km = race.vehicles_per_km
-        table.insert(rows, optionRow("traffic", { 0, FEW, SOME, LOTS }, per_km,
-            TRAFFIC_KEYS[per_km] and langText(TRAFFIC_KEYS[per_km]) or langText("thrash.traffic.number", { n = string.format("%g", per_km) }), setup.setVehicles))
+        addWhatComes(rows, race)
     end
     table.insert(rows, { kind = Row.ACTION, key = "more", label_key = "thrash.more", size = 9, indent = 4, on_use = function() menu.open("base:race") end })
 end
@@ -164,7 +191,7 @@ local function drawTrack(view)
         draw.picture(track.id, left + 209 - width / 2, 118 - height / 2)
     end
     local kind = typeOf(race)
-    local line = kind == RACING and langText("thrash.length", { km = choices.kilometres(track) })
+    local line = IS_ON_ROADS[kind] and langText("thrash.length", { km = choices.kilometres(track) })
         or langText(kind == LAPS and choices.MODES[race.mode] or kind == TAG and "thrash.tag.goal" or "thrash.deathmatch.goal")
     local look = { size = 8, font = Font.GAME, shadow = true, color = color(0.7, 0.7, 0.7) }
     draw.text(langText(kind), left + 40, 34, { size = 8, font = Font.GAME, shadow = true, color = GREEN })

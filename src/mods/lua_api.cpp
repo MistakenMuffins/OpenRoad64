@@ -4,6 +4,7 @@
 #include <bit>
 #include <cmath>
 #include <format>
+#include <functional>
 #include <initializer_list>
 #include <optional>
 #include <variant>
@@ -268,13 +269,18 @@ int raceCountdown(ScriptState& state, const Args& args) {
     return giveBack(args, sol::lua_nil);
 }
 
-// Who has finished comes first, by time; then the others as they are on the road, and last who is out.
+// Who has finished comes first, by time; then the others as they are on the road, and last who is out. Where points decide,
+// only they count.
 int raceResults(ScriptState& state, const Args& args) {
     const World& world = raceFor(state, args.call());
     args.expectCount(0);
     std::vector<RiderId> ids;
     for (const auto [id, rider] : world.riders) {
         ids.push_back(id);
+    }
+    if (hasScore(world.rules.mode)) {
+        std::ranges::stable_sort(ids, std::greater(), [&world](RiderId id) { return world.riders.find(id)->score; });
+        return giveBack(args, ridersForLua(state, ids));
     }
     std::ranges::stable_sort(ids, {}, [&world](RiderId id) {
         const Rider& rider = *world.riders.find(id);

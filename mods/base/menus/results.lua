@@ -1,6 +1,11 @@
--- Everybody's place and time, once the race is over.
+-- Everybody's place and time, or their points where those decide, once the race is over.
+
+local racers = require("hud/racers")
 
 local function resultText(rider)
+    if racers.hasScore(race) then
+        return langText("race.hud.points", { n = rider.score() })
+    end
     if rider.isFinished() then
         return race.timeText(rider.time())
     end

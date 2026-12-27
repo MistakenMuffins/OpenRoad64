@@ -94,6 +94,9 @@ float originalVehicles(const RaceChoices& choices) {
 }
 
 float originalPeople(const RaceChoices& choices) {
+    if (choices.mode == GameMode::PED_HUNT) {
+        return 6;
+    }
     return choices.mode == GameMode::THRASH && choices.player_count == 1 && !choices.is_count_fixed ? 1.0f : 0.0f;
 }
 

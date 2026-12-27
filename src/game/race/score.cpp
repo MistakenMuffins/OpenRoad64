@@ -40,7 +40,7 @@ void RR_scoreKnockout(Ride& ride, Rider& hitter, Rider& victim) { scoreDowned(ri
 void RR_scoreCrash(Ride& ride, Rider& hitter, Rider& victim) { scoreDowned(ride, hitter, victim); }
 
 void RR_scorePedHit(const Ride& ride, Rider& hitter) {
-    if (!ride.world.race.is_over && ride.world.rules.mode == GameMode::PED_HUNT) {
+    if (!ride.world.race.is_over && modeRules(ride.world).scores_people) {
         hitter.score++;
     }
 }

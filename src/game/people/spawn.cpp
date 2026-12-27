@@ -30,6 +30,14 @@ BodyParams personBody() {
 // The original has room for 20. Here the same for each player.
 int mostPeople(const World& world) { return 20 * std::max(playerCount(world), 1); }
 
+int spawnedPeople(const World& world) {
+    int count = 0;
+    for (const auto [id, person] : world.people) {
+        count += person.is_kept ? 0 : 1;
+    }
+    return count;
+}
+
 }  // namespace
 
 void RR_propPlace(Ride& ride, Person& person, float dist) {
@@ -55,7 +63,7 @@ void RR_propPlace(Ride& ride, Person& person, float dist) {
 
 void RR_propSpawn(Ride& ride, float dist) {
     World& world = ride.world;
-    if (static_cast<int>(world.people.size()) >= mostPeople(world)) {
+    if (spawnedPeople(world) >= mostPeople(world)) {
         return;
     }
     Person person;
@@ -72,6 +80,37 @@ void planPeople(Ride& ride) {
     ride.world.race.people_plan = spreadOver(length, count, 350, 150, ride.world.random);
 }
 
+void placeFirstPeople(Ride& ride) {
+    constexpr float AHEAD = 20;  // of the end of the path's first piece, and a metre between two
+    const int count = modeRules(ride.world).people_at_start;
+    if (count == 0 || ride.path.nodes.empty()) {
+        return;
+    }
+    const float first_length = RR_bezier2LengthRough(ride.path.nodeCurve(0));
+    for (int i = 0; i < count; i++) {
+        RR_propSpawn(ride, first_length + AHEAD + static_cast<float>(i));
+    }
+}
+
+void spawnPeopleAtFinish(Ride& ride, float front_dist, float leader_dist) {
+    constexpr float NEAR = 400;
+    RaceState& race = ride.world.race;
+    const int count = modeRules(ride.world).people_at_finish;
+    if (count == 0 || race.has_finish_people || race.phase != RacePhase::RACING) {
+        return;
+    }
+    // ORIGINAL BUG: they come with the first rider, whoever that is. Far from every player they are taken out again at once,
+    // so players who are behind find nobody at the finish.
+    const float dist = ride.has(OriginalBug::FINISH_PEOPLE_COME_EARLY) ? front_dist : leader_dist;
+    if (!(finishDist(ride.path, ride.world.rules.mode) - NEAR < dist)) {
+        return;
+    }
+    race.has_finish_people = true;
+    for (int i = 0; i < count; i++) {
+        RR_propSpawn(ride, ride.path.path_length);
+    }
+}
+
 void spawnPeople(Ride& ride, float leader_dist) {
     constexpr float AHEAD = 350;
     RR_eventRepeat(ride.world.race.people_plan, leader_dist, [&] { RR_propSpawn(ride, AHEAD + leader_dist); });
@@ -84,8 +123,25 @@ void leaveFarPeople(Ride& ride) {
     }
     const NearCells near(ride);
     for (const auto [id, person] : people) {
-        if (!near.has(person.body.pos)) {
+        if (!person.is_kept && !near.has(person.body.pos)) {
             people.remove(id);
         }
     }
 }
+
+PersonId addPerson(World& world, const Vec3f& place, float heading, int skin) {
+    if (skin < FIRST_PERSON_SKIN || skin >= FIRST_PERSON_SKIN + PERSON_SKIN_COUNT) {
+        return {};
+    }
+    Person person;
+    person.number = world.race.people_spawned++;
+    person.is_kept = true;
+    person.skin = skin;
+    person.body.params = personBody();
+    person.body.pos = {place.x, place.y, place.z + person.height * 0.5f};
+    person.body.euler.z = RR_angleWrap(heading);
+    person.body.quat = RR_eulerToQuat(person.body.euler);
+    return putNumbered(world.people, person);
+}
+
+void removePerson(World& world, PersonId id) { world.people.remove(id); }

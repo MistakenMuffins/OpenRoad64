@@ -9,7 +9,6 @@ local PLAY = { HERE, HOST, JOIN }
 local PLAY_HELP = { [HERE] = "race.play.here.help", [HOST] = "race.play.host.help", [JOIN] = "race.play.join.help" }
 
 local MODES = choices.MODES
-local CIRCUIT_MODES = { GameMode.ONE_LAP, GameMode.THREE_LAPS, GameMode.SEVEN_LAPS, GameMode.TAG, GameMode.DEATHMATCH }
 
 -- false is automatic.
 local LEVELS = { false, RaceLevel.LEVEL_1, RaceLevel.LEVEL_2, RaceLevel.LEVEL_3, RaceLevel.LEVEL_4, RaceLevel.LEVEL_5, RaceLevel.SCOOTER, RaceLevel.INSANITY }
@@ -19,10 +18,14 @@ local HANDLINGS = { [Handling.ORIGINAL] = "race.handling.original", [Handling.QU
 -- The original's few, some and lots are 4, 7 and 10. More was too much for it.
 local COMPUTER_RIDERS = { 0, 1, 2, 4, 7, 10, 13, 20, 30, 50, 75, 100, 150, 200 }
 -- Vehicles for each kilometre. False is as many as the original has in such a race.
-local VEHICLES = { false, 0, 1.5, 5, 9 }
-local VEHICLE_KEYS = { [0] = "race.amount.none", [1.5] = "race.amount.few", [5] = "race.amount.some", [9] = "race.amount.lots" }
-local PEOPLE = { false, 0, 1, 2.5, 3 }
-local PEOPLE_KEYS = { [0] = "race.amount.none", [1] = "race.amount.few", [2.5] = "race.amount.some", [3] = "race.amount.lots" }
+local function amountsOf(original)
+    return { false, 0, original.FEW, original.SOME, original.LOTS },
+        { [0] = "race.amount.none", [original.FEW] = "race.amount.few", [original.SOME] = "race.amount.some", [original.LOTS] = "race.amount.lots" }
+end
+local VEHICLES, VEHICLE_KEYS = amountsOf(choices.VEHICLES)
+local PEOPLE, PEOPLE_KEYS = amountsOf(choices.PEOPLE)
+-- Six are the original's ped hunt. Then more than it ever had.
+table.move({ 6, 12, 25 }, 1, 3, #PEOPLE + 1, PEOPLE)
 local SKILLS, SKILL_KEYS = choices.SKILLS, choices.SKILL_KEYS
 
 local play = HERE
@@ -89,9 +92,9 @@ local function addRace(rows)
         on_change = function(direction) setup.setTrack(nextOf(setup.tracks(), track, direction, function(other) return other.id == track.id end).id) end,
     })
     table.insert(rows, {
-        kind = Row.CHOICE, key = "mode", label_key = "race.mode", value_key = MODES[race.mode], is_enabled = track.is_circuit,
-        help_key = track.is_circuit and "race.mode.help" or "race.mode.no_laps",
-        on_change = function(direction) setup.setMode(nextOf(CIRCUIT_MODES, race.mode, direction)) end,
+        kind = Row.CHOICE, key = "mode", label_key = "race.mode", value_key = MODES[race.mode],
+        help_key = race.mode == GameMode.PED_HUNT and "race.mode.ped_hunt.help" or track.is_circuit and "race.mode.help" or "race.mode.no_laps",
+        on_change = function(direction) setup.setMode(nextOf(track.is_circuit and choices.CIRCUIT_MODES or choices.ROAD_MODES, race.mode, direction)) end,
     })
     local level = levelText(race.level)
     table.insert(rows, {

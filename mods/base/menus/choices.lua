@@ -7,16 +7,24 @@ choices.LEVELS = { RaceLevel.LEVEL_1, RaceLevel.LEVEL_2, RaceLevel.LEVEL_3, Race
 
 choices.MODES = {
     [GameMode.THRASH] = "race.mode.thrash",
+    [GameMode.PED_HUNT] = "race.mode.ped_hunt",
     [GameMode.ONE_LAP] = "race.mode.one_lap",
     [GameMode.THREE_LAPS] = "race.mode.three_laps",
     [GameMode.SEVEN_LAPS] = "race.mode.seven_laps",
     [GameMode.TAG] = "race.mode.tag",
     [GameMode.DEATHMATCH] = "race.mode.deathmatch",
 }
+-- What fits a road to a finish, and what fits a circuit.
+choices.ROAD_MODES = { GameMode.THRASH, GameMode.PED_HUNT }
+choices.CIRCUIT_MODES = { GameMode.ONE_LAP, GameMode.THREE_LAPS, GameMode.SEVEN_LAPS, GameMode.TAG, GameMode.DEATHMATCH }
 choices.LAP_MODES = { GameMode.ONE_LAP, GameMode.THREE_LAPS, GameMode.SEVEN_LAPS }
 
 choices.SKILLS = { 0, 25, 50, 75, 100 }
 choices.SKILL_KEYS = { [0] = "race.skill.easiest", [25] = "race.skill.easy", [50] = "race.skill.average", [75] = "race.skill.tougher", [100] = "race.skill.toughest" }
+
+-- The original's few, some and lots, for each kilometre.
+choices.VEHICLES = { FEW = 1.5, SOME = 5, LOTS = 9 }
+choices.PEOPLE = { FEW = 1, SOME = 2.5, LOTS = 3 }
 
 -- Where `now` is in the list, or nil.
 function choices.placeOf(list, now)

@@ -292,9 +292,10 @@ void listMembers(Data& data, T& vehicle) {
 }
 template <typename Data, Is<Person> T>
 void listMembers(Data& data, T& person) {
-    auto& [number, skin, state, new_state, walk_kind, walk_timer, stand_timer, state_time, anim_time, off_world, health, height, body, depth,
-           obj] = person;
-    data(number, skin, state, new_state, walk_kind, walk_timer, stand_timer, state_time, anim_time, off_world, health, height, body, depth, obj);
+    auto& [number, skin, state, new_state, walk_kind, walk_timer, stand_timer, state_time, anim_time, is_kept, off_world, health, height, body,
+           depth, obj] = person;
+    data(number, skin, state, new_state, walk_kind, walk_timer, stand_timer, state_time, anim_time, is_kept, off_world, health, height, body,
+         depth, obj);
 }
 template <typename Data, Is<SpawnPlan> T>
 void listMembers(Data& data, T& plan) {
@@ -309,11 +310,11 @@ void listMembers(Data& data, T& pickup) {
 template <typename Data, Is<RaceState> T>
 void listMembers(Data& data, T& race) {
     auto& [phase, is_set_up, ends_phase, clock, time, is_over, over_time, last_finish_time, order, front, leader, mean_player, best_score,
-           everybodys_power, pickups, obstacles, most_pickups, pickup_plan, police_plan, people_plan, vehicle_plan, people_spawned, traffic, vehicles_spawned,
-           police_car_share, can_put_back] = race;
+           everybodys_power, pickups, obstacles, most_pickups, pickup_plan, police_plan, people_plan, vehicle_plan, people_spawned, has_finish_people,
+           traffic, vehicles_spawned, police_car_share, can_put_back] = race;
     data(phase, is_set_up, ends_phase, clock, time, is_over, over_time, last_finish_time, order, front, leader, mean_player, best_score,
-         everybodys_power, pickups, obstacles, most_pickups, pickup_plan, police_plan, people_plan, vehicle_plan, people_spawned, traffic, vehicles_spawned,
-         police_car_share, can_put_back);
+         everybodys_power, pickups, obstacles, most_pickups, pickup_plan, police_plan, people_plan, vehicle_plan, people_spawned, has_finish_people,
+         traffic, vehicles_spawned, police_car_share, can_put_back);
 }
 template <typename Data, Is<RaceRules> T>
 void listMembers(Data& data, T& rules) {

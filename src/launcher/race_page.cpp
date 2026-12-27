@@ -8,6 +8,7 @@
 #include "core/lang.hpp"
 #include "debug/log.hpp"
 #include "game/race/race_content.hpp"
+#include "game/race/rules.hpp"
 #include "game/race/track_path.hpp"
 #include "online/online_ui.hpp"
 
@@ -131,10 +132,8 @@ void RacePage::handleEvent(const SDL_Event& event) {
 void RacePage::chooseTrack(std::size_t number) {
     m_track = number;
     m_choices.track = track().id;
-    if (!track().is_circuit) {
-        m_choices.mode = GameMode::THRASH;
-    } else if (m_choices.mode == GameMode::THRASH) {
-        m_choices.mode = GameMode::THREE_LAPS;
+    if (isCircuit(m_choices.mode) != track().is_circuit) {
+        m_choices.mode = track().is_circuit ? GameMode::THREE_LAPS : GameMode::THRASH;
     }
 }
 
@@ -195,8 +194,10 @@ void RacePage::addSetupFunctions() {
     command("setTrack", [this](const UiArgs& args) { chooseTrack(choiceArg(args, 0, m_tracks, "track")); });
     command("setMode", [this](const UiArgs& args) {
         const GameMode mode = enumArg<GameMode>(args, "GameMode");
-        const bool is_for_circuits = mode == GameMode::ONE_LAP || mode == GameMode::THREE_LAPS || mode == GameMode::SEVEN_LAPS || mode == GameMode::TAG || mode == GameMode::DEATHMATCH;
-        if (track().is_circuit ? !is_for_circuits : mode != GameMode::THRASH) {
+        if (mode == GameMode::COP) {
+            args.fail("nobody can be the police yet");
+        }
+        if (isCircuit(mode) != track().is_circuit) {
             args.fail(track().is_circuit ? "this doesn't work on a circuit" : "this only works on a circuit");
         }
         m_choices.mode = mode;

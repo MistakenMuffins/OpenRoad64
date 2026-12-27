@@ -4,6 +4,7 @@
 
 #include "game/core/angles.hpp"
 #include "game/core/numbers.hpp"
+#include "game/people/spawn.hpp"
 #include "game/physics/rider_step.hpp"
 #include "game/physics/weapons.hpp"
 #include "game/race/pickups.hpp"
@@ -12,7 +13,6 @@
 #include "game/race/spawn_plan.hpp"
 #include "game/riders/cpu_rider.hpp"
 #include "game/traffic/spawn.hpp"
-#include "game/people/spawn.hpp"
 #include "game/traffic/traffic.hpp"
 
 namespace {
@@ -134,12 +134,14 @@ GridPlace gridPlace(const TrackPath& path, int slot) {
 void RR_raceGridSetup(Ride& ride) {
     constexpr int FROM_BACK = 5;  // so many begin at the back, the others in front of them
     World& world = ride.world;
-    // Vehicles that are already on the road stay there: see addVehicle.
+    // Vehicles and people who are already there stay: see addVehicle and addPerson.
     std::vector<VehicleId> traffic = std::move(world.race.traffic);
     const int vehicles_spawned = world.race.vehicles_spawned;
+    const int people_spawned = world.race.people_spawned;
     world.race = {};
     world.race.traffic = std::move(traffic);
     world.race.vehicles_spawned = vehicles_spawned;
+    world.race.people_spawned = people_spawned;
     world.race.is_set_up = true;
     for (auto [id, rider] : world.riders) {
         resetStanding(ride, rider);
@@ -175,6 +177,7 @@ void RR_raceGridSetup(Ride& ride) {
         placeRider(ride, rider, grid.place, grid.heading, 0);
         rider.machine.engine_off = true;
     }
+    placeFirstPeople(ride);
 }
 
 namespace {
@@ -347,6 +350,7 @@ public:
         sortByDist();
         if (!m_race.order.empty()) {
             const float leader_dist = m_race.order[static_cast<std::size_t>(m_race.leader)].dist;
+            spawnPeopleAtFinish(m_ride, firstRacerDist(), leader_dist);
             spawnPickups(m_ride, leader_dist);
             spawnPeople(m_ride, leader_dist);
             spawnTraffic(m_ride, leader_dist);
@@ -363,6 +367,11 @@ private:
     Rider& at(int number) { return at(m_race.order[static_cast<std::size_t>(number)]); }
     float distAt(int number) const { return m_race.order[static_cast<std::size_t>(number)].dist; }
     int count() const { return static_cast<int>(m_race.order.size()); }
+    // Of the first who isn't the police, also if they have finished.
+    float firstRacerDist() {
+        const auto first = std::ranges::find_if(m_race.order, [&](const TrackPos& place) { return !at(place).info.is_cop; });
+        return first != m_race.order.end() ? first->dist : -NO_GAP;
+    }
 
     // The first in front; those who have finished keep their place. Neighbours change places until nobody has to,
     // as only that gives the original's order around those who don't move.
