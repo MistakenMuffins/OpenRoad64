@@ -13,7 +13,8 @@
 
 namespace {
 
-constexpr const char* PAGE = "base:race";
+constexpr const char* PAGE = "base:main";
+constexpr const char* LOBBY = "base:lobby";
 constexpr std::size_t LONGEST_TEXT = 24;  // of names and addresses, in letters
 
 // The police's own bikes come with the police.
@@ -73,16 +74,17 @@ std::optional<Assets> readAssets(const std::string& rom_path) {
 
 }  // namespace
 
-RacePage::RacePage(MenuPlace& place, GameUi& ui, Settings& settings, std::string settings_path, RaceChoices& choices)
-    : m_ui(ui), m_settings(settings), m_settings_path(std::move(settings_path)), m_choices(choices), m_menu(ui, place, {}) {
+RacePage::RacePage(MenuPlace& place, GameUi& ui, MenuArt& art, Settings& settings, std::string settings_path, RaceChoices& choices)
+    : m_ui(ui), m_art(art), m_settings(settings), m_settings_path(std::move(settings_path)), m_choices(choices), m_menu(ui, place, {}, &art) {
     addSetupFunctions();
     addPlayerFunctions();
     addOnlineFunctions();
+    addSettingFunctions();
 }
 
 bool RacePage::open(const std::string& rom_path) {
     if (m_tracks.empty() || rom_path != m_rom_path) {
-        const std::optional<Assets> assets = readAssets(rom_path);
+        std::optional<Assets> assets = readAssets(rom_path);
         if (!assets) {
             return false;
         }
@@ -95,7 +97,8 @@ bool RacePage::open(const std::string& rom_path) {
         }
         for (const auto& [id, kind] : content.bikes) {
             if (!isPoliceBike(id)) {
-                m_bikes.push_back({id, kind.name_key, kind.tuning.is_cruiser});
+                const BikeStats* const stats = assets->bike_stats.find(id);
+                m_bikes.push_back({id, kind.name_key, kind.tuning.is_cruiser, stats != nullptr ? *stats : BikeStats{}});
             }
         }
         if (m_tracks.empty() || m_bikes.empty()) {
@@ -104,6 +107,7 @@ bool RacePage::open(const std::string& rom_path) {
             return false;
         }
         m_rom_path = rom_path;
+        m_art.takePictures(std::move(*assets), content);
         for (int i = 0; i < MAX_SCREEN_PLAYERS; i++) {
             m_choices.players[i] = {m_bikes[0].id, i, m_choices.players[i].device, ""};
         }
@@ -160,6 +164,19 @@ void RacePage::addSetupFunctions() {
         }
         return UiValue(std::move(list));
     });
+    ask("tracksOf", [this](const UiArgs& args) {
+        std::vector<TextId> roads;
+        for (const TrackChoice& track : m_tracks) {
+            if (!track.is_circuit) {
+                roads.push_back(track.id);
+            }
+        }
+        UiValue::List list;
+        for (const TextId& id : levelTracks(enumArg<RaceLevel>(args, "RaceLevel"), roads)) {
+            list.push_back(id.text());
+        }
+        return UiValue(std::move(list));
+    });
     ask("physicsChoices", [](const UiArgs&) {
         UiValue::List list;
         for (const PhysicsChoice& choice : PHYSICS_CHOICES) {
@@ -177,9 +194,9 @@ void RacePage::addSetupFunctions() {
     command("setTrack", [this](const UiArgs& args) { chooseTrack(choiceArg(args, 0, m_tracks, "track")); });
     command("setMode", [this](const UiArgs& args) {
         const GameMode mode = enumArg<GameMode>(args, "GameMode");
-        const bool has_laps = mode == GameMode::ONE_LAP || mode == GameMode::THREE_LAPS || mode == GameMode::SEVEN_LAPS;
-        if (track().is_circuit ? !has_laps : mode != GameMode::THRASH) {
-            args.fail(track().is_circuit ? "a circuit needs laps" : "only circuits have laps");
+        const bool is_for_circuits = mode == GameMode::ONE_LAP || mode == GameMode::THREE_LAPS || mode == GameMode::SEVEN_LAPS || mode == GameMode::TAG || mode == GameMode::DEATHMATCH;
+        if (track().is_circuit ? !is_for_circuits : mode != GameMode::THRASH) {
+            args.fail(track().is_circuit ? "this doesn't work on a circuit" : "this only works on a circuit");
         }
         m_choices.mode = mode;
     });
@@ -232,7 +249,8 @@ void RacePage::addPlayerFunctions() {
     ask("bikes", [this](const UiArgs&) {
         UiValue::List list;
         for (const BikeChoice& bike : m_bikes) {
-            list.push_back(UiValue::Fields{{"id", bike.id.text()}, {"name_key", bike.name_key}, {"is_cruiser", bike.is_cruiser}});
+            list.push_back(UiValue::Fields{{"id", bike.id.text()}, {"name_key", bike.name_key}, {"is_cruiser", bike.is_cruiser}, {"level", scriptText(shopLevel(bike.id))},
+                                             {"acceleration", bike.stats.acceleration}, {"handling", bike.stats.handling}, {"durability", bike.stats.durability}});
         }
         return UiValue(std::move(list));
     });
@@ -333,10 +351,24 @@ std::string RacePage::goOnline(bool as_host) {
 
 void RacePage::leaveOnline() {
     m_online.reset();
-    if (isOpen()) {
-        m_ui.scripts().open(PAGE);  // it is below the lobby
-    }
+    // What was below the lobby.
+    std::vector<UiScripts::OpenMenu>& open = m_ui.scripts().openMenus();
+    const auto lobby = std::ranges::find(open, LOBBY, &UiScripts::OpenMenu::id);
+    open.erase(lobby, open.end());
     m_menu.select("play");
+}
+
+void RacePage::addSettingFunctions() {
+    m_ui.scripts().addFunction({"settings", "fillsWindow", UiUse::QUESTION, [this](const UiArgs&) { return UiValue(m_settings.aspect_ratio == 1); }});
+    const auto command = [this](const char* name, int Settings::*setting) {
+        m_ui.scripts().addFunction({"settings", name, UiUse::COMMAND, [this, setting](const UiArgs& args) {
+            m_settings.*setting = args.boolean() ? 1 : 0;
+            m_is_unsaved = !saveSettings(m_settings_path, m_settings);
+            return UiValue();
+        }});
+    };
+    command("setFillsWindow", &Settings::aspect_ratio);
+    command("setNewGraphics", &Settings::graphics_style);
 }
 
 void RacePage::close() {

@@ -1,9 +1,9 @@
 -- What the players of an online game see of each other: the lobby, where they wait for the race; the same during a race;
 -- and the line in which one types while riding.
 
+local choices = require("menus/choices")
 local wrap = require("menus/wrap")
 
-local MEN = 10  -- the first riders; as many women follow
 local LONGEST_LINE = 200  -- in letters
 local VALUE_LEFT = 84
 local CHAT_WIDTH, CHAT_LOOK = 165, { size = 6 }
@@ -51,7 +51,7 @@ local function riderText(player)
     if not player.rider then
         return bike
     end
-    return bike .. ", " .. langText(player.rider > MEN and "race.rider.woman" or "race.rider.man", { n = (player.rider - 1) % MEN + 1 })
+    return bike .. ", " .. choices.riderText(player.rider)
 end
 
 local function stateText(player)
@@ -123,16 +123,17 @@ end
 
 local function leaveOnline()
     online.leave()
-    menu.open("base:race")  -- that is below
+    menu.close()
     menu.select("play")
 end
 
 -- --- The lobby ---
 
 menu.add("base:lobby", {
-    look = Look.PAGE,
+    look = Look.GAME,
+    background = "base:sprite_multiplayer_backdrop",
     title_key = "race.lobby.title",
-    value_left = VALUE_LEFT,
+    value_left = VALUE_LEFT, size = 10,
     status = function() return online.isRaceOn() and not online.isHost() and langText("race.lobby.race_on") or online.status() end,
 
     rows = function()

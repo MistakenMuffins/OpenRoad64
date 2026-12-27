@@ -1,16 +1,18 @@
-// The page before a race, as the program sees it: what is chosen there, and the online game. How it looks and which rows it
-// has is in mods/base/menus/race.lua, which gets at all of this with setup.* and online.*. It is drawn over the launcher's
-// scene, like the settings.
+// The main game's menus, as the program sees them: what is chosen there for the next race, and the online game. The pages
+// themselves are in mods/base/menus, which get at all of this with setup.*, online.* and settings.*.
 #pragma once
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "assets/ride_tuning.hpp"
 #include "game/world.hpp"
 #include "menu/game_ui.hpp"
+#include "menu/menu_art.hpp"
 #include "menu/menu_painter.hpp"
 #include "menu/script_menu.hpp"
 #include "online/online_game.hpp"
@@ -21,7 +23,7 @@ class RacePage {
 public:
     // Before `ui` loads its scripts. Has the settings, because it remembers names and addresses there.
     // The choices are also the settings menu's, which shows and changes the players and their devices, too.
-    RacePage(MenuPlace& place, GameUi& ui, Settings& settings, std::string settings_path, RaceChoices& choices);
+    RacePage(MenuPlace& place, GameUi& ui, MenuArt& art, Settings& settings, std::string settings_path, RaceChoices& choices);
 
     // Reads the tracks and bikes from the ROM the first time. False if that can't be done.
     bool open(const std::string& rom_path);
@@ -46,6 +48,8 @@ public:
     SDL_FRect rowRect(int row) { return m_menu.rowRect(row); }
     SDL_FRect valueRect(int row) { return m_menu.valueRect(row); }
     SDL_FRect closeRect() const { return m_menu.closeRect(); }
+    std::optional<SDL_FRect> hintRect(bool is_back) { return m_menu.hintRect(is_back); }
+    std::string openId() { return m_menu.openId(); }  // of the menu that is shown
 
 private:
     struct TrackChoice {
@@ -58,11 +62,13 @@ private:
         TextId id;
         std::string name_key;
         bool is_cruiser = false;
+        BikeStats stats;
     };
 
     void addSetupFunctions();
     void addPlayerFunctions();
     void addOnlineFunctions();
+    void addSettingFunctions();
     void add(const char* module, const char* name, UiUse use, std::function<UiValue(const UiArgs&)> run);
     void savePlayers();                     // how many they are, and their devices
     PlayerChoice& playerOf(const UiArgs& args);  // the first argument, which counts from 1
@@ -72,6 +78,7 @@ private:
     void chooseTrack(std::size_t track);
 
     GameUi& m_ui;
+    MenuArt& m_art;
     Settings& m_settings;
     std::string m_settings_path;
     std::unique_ptr<OnlineGame> m_online;

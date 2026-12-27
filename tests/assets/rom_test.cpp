@@ -218,6 +218,9 @@ void testContents(const Assets& assets) {
     expect(first_bike != nullptr && first_bike->bike.max_rpm == 8250 && first_bike->bike.max_gear == 5 && first_bike->bike.max_slide_time == 1.1f &&
                first_bike->body.mass == 175 && first_bike->body.friction_kind == FrictionKind::MACHINE && first_bike->body.sphere_count == 3,
            "the DuMoto 500's numbers are at their places");
+    const BikeStats* const first_stats = assets.bike_stats.find(*TextId::parse("base:bike_dumoto_500"));
+    expect(assets.bike_stats.size() == 29 && first_stats != nullptr && first_stats->acceleration == 3 && first_stats->handling == 20 && first_stats->durability == 40,
+           "and so are the shop's ratings");
     expect(assets.sprites.size() == 212, "212 sprites (216 numbers, 4 of them empty)");
     const auto bones = [&](AnimNumber number) {
         const Animation* const animation = assets.animations.find(baseId(number));

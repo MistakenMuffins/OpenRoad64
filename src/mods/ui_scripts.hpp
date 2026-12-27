@@ -54,6 +54,10 @@ struct UiRow {
     float number = 0, least = 0, most = 1;  // of a SLIDER
     std::string text;                       // of a TEXT
     int max_length = 0;
+    // Only a GAME menu looks at these:
+    bool has_left = true, has_right = true;  // whether a CHOICE goes on to that side, and has its bracket there
+    std::optional<float> size;               // how high its capital letters are
+    float indent = 0, gap = 0;               // room before it, and above it
     // What the script does with it; empty if it does nothing. They stay usable as long as somebody has them.
     std::function<void()> use;
     std::function<void(int direction)> change;
@@ -61,9 +65,10 @@ struct UiRow {
     std::function<void(const std::string& text)> type_text;
 };
 
-// PAGE fills the window, PANEL is a box in the middle, BOTTOM leaves the view free.
-enum class MenuLook { PAGE, PANEL, BOTTOM };
-constexpr int MENU_LOOK_COUNT = 3;
+// PAGE fills the window, PANEL is a box in the middle, BOTTOM leaves the view free. GAME is a page of the main game: a
+// picture behind it, a heading in the picture's box and rows with [ ].
+enum class MenuLook { PAGE, PANEL, BOTTOM, GAME };
+constexpr int MENU_LOOK_COUNT = 4;
 
 struct UiMenu {
     MenuLook look = MenuLook::PANEL;
@@ -73,6 +78,14 @@ struct UiMenu {
     std::optional<float> width;       // in units
     std::optional<float> value_left;  // where the values begin
     std::optional<float> top;         // of a PANEL, instead of the middle
+    // Only of a GAME menu; x counts from the left end of the original's screen, which is 320 wide and in the middle.
+    std::string background;           // a picture's ID
+    std::optional<float> left;        // of the rows
+    std::optional<float> bottom;      // rows that don't fit above it scroll
+    std::optional<float> size;        // of the rows' letters
+    std::optional<float> row_height;
+    std::string confirm, back;        // what the buttons do, for the hints; empty: as usual
+    bool has_confirm = true;          // whether there is a hint for it at all
     float wait = 0;                   // so many seconds nothing in it can be used, against accidents
     bool has_wheel = false;           // it uses the wheel itself
     bool has_click = false;           // it wants the clicks beside all rows, and Enter where no row can be selected

@@ -4,6 +4,7 @@
 #include <cmath>
 #include <sstream>
 
+#include "menu_art.hpp"
 #include "menu_style.hpp"
 
 namespace {
@@ -113,6 +114,10 @@ TextStyle sharpStyle(const TextLook& look) {
 
 void MenuPainter::originalText(const DrawnText& drawn) { text(drawn.text, drawn.x, drawn.y, sharpStyle(drawn.look)); }
 
+void MenuPainter::gameText(const DrawnText& drawn) { text(drawn.text, drawn.x, drawn.y, sharpStyle(drawn.look)); }
+
+void MenuPainter::backdrop(const TextId& /*picture*/, float width) { box({0, 0, width, SCREEN_HEIGHT}, PLATE_DARK); }
+
 void MenuPainter::drawList(const DrawList& list, const SDL_FRect& area) {
     const float scale = area.h / VIEW_HEIGHT;
     const auto toLayout = [&](const DrawRect& rect) {
@@ -131,6 +136,8 @@ void MenuPainter::drawList(const DrawList& list, const SDL_FRect& area) {
             drawn.look.size *= scale;
             if (drawn.look.font == DrawFont::SHARP) {
                 text(drawn.text, drawn.x, drawn.y, sharpStyle(drawn.look));
+            } else if (drawn.look.font == DrawFont::GAME) {
+                gameText(drawn);
             } else {
                 originalText(drawn);
             }
@@ -217,15 +224,61 @@ void ScreenPainter::clipTo(const SDL_FRect& rect) {
 }
 
 void ScreenPainter::triangles(const DrawnTriangles& triangles) {
-    if (triangles.picture) {
-        return;  // it comes from the ROM
+    SDL_Texture* const texture = triangles.picture && m_art != nullptr ? m_art->picture(*triangles.picture) : nullptr;
+    if (triangles.picture && texture == nullptr) {
+        return;
     }
     std::vector<SDL_Vertex> corners;
     for (const DrawnCorner& corner : triangles.corners) {
         const DrawColor& color = corner.color;
-        corners.push_back({{corner.x * m_scale, corner.y * m_scale}, {color.red, color.green, color.blue, color.alpha}, {}});
+        corners.push_back({{corner.x * m_scale, corner.y * m_scale}, {color.red, color.green, color.blue, color.alpha}, {corner.u, corner.v}});
     }
-    SDL_RenderGeometry(m_renderer, nullptr, corners.data(), static_cast<int>(corners.size()), nullptr, 0);
+    SDL_RenderGeometry(m_renderer, texture, corners.data(), static_cast<int>(corners.size()), nullptr, 0);
+}
+
+void ScreenPainter::picture(const DrawnPicture& drawn) {
+    SDL_Texture* const texture = m_art != nullptr ? m_art->picture(drawn.picture) : nullptr;
+    if (texture == nullptr) {
+        return;
+    }
+    const float middle_x = (drawn.rect.x + drawn.rect.width / 2) * m_scale;
+    const float middle_y = (drawn.rect.y + drawn.rect.height / 2) * m_scale;
+    const float right = drawn.rect.width / 2 * m_scale;
+    const float down = drawn.rect.height / 2 * m_scale;
+    const float cosine = std::cos(drawn.turn);
+    const float sine = std::sin(drawn.turn);
+    const auto corner = [&](float x, float y, float u, float v) {
+        const DrawColor& color = drawn.color;
+        return SDL_Vertex{{middle_x + x * cosine - y * sine, middle_y + x * sine + y * cosine}, {color.red, color.green, color.blue, color.alpha}, {u, v}};
+    };
+    const SDL_Vertex corners[] = {corner(-right, -down, drawn.left, drawn.top), corner(right, -down, drawn.right, drawn.top),
+                                  corner(right, down, drawn.right, drawn.bottom), corner(-right, down, drawn.left, drawn.bottom)};
+    constexpr int ORDER[] = {0, 1, 2, 0, 2, 3};
+    SDL_RenderGeometry(m_renderer, texture, corners, 4, ORDER, 6);
+}
+
+void ScreenPainter::gameText(const DrawnText& drawn) {
+    constexpr float SHADOW = SCREEN_HEIGHT / VIEW_HEIGHT;  // one of the original's pixels, whatever the text's size
+    if (m_art == nullptr || !m_art->font().isThere()) {
+        MenuPainter::gameText(drawn);
+        return;
+    }
+    const auto draw = [&](float shift, const DrawColor& color) {
+        m_art->font().draw(m_renderer, drawn.text, (drawn.x + shift) * m_scale, (drawn.y + shift) * m_scale, drawn.look.size * m_scale,
+                           {color.red, color.green, color.blue, color.alpha});
+    };
+    tellTextWatcher(drawn.text, {drawn.x, drawn.y, m_art->font().width(drawn.text, drawn.look.size), drawn.look.size});
+    if (drawn.look.has_shadow) {
+        draw(SHADOW, {0, 0, 0, drawn.look.color.alpha});
+    }
+    draw(0, drawn.look.color);
+}
+
+void ScreenPainter::backdrop(const TextId& picture, float width) {
+    MenuPainter::backdrop(picture, width);
+    if (m_art != nullptr) {
+        m_art->drawBackdrop(picture, width, m_scale);
+    }
 }
 
 float WindowPlace::width() const {

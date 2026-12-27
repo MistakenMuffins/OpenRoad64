@@ -381,6 +381,7 @@ private:
             const TextId id = bikeId(kind);
             if (!id.empty()) {
                 attempt(id.text(), [&] { m_assets.bike_tunings.add(id, convertBikeTuning(m_rom, kind)); });
+                attempt(id.text(), [&] { m_assets.bike_stats.add(id, convertBikeStats(m_rom, kind)); });
             }
         }
     }

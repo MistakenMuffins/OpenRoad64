@@ -222,7 +222,7 @@ void testDrawing() {
     TestUi launcher("hud.add('test_mod:piece', function(view) assert(not draw.hasPictures()) draw.picture('base:sprite_test', 0, 0) end)");
     launcher.knowledge.has_pictures = false;
     launcher.draw();
-    expectText(logged(), "the pictures come from the ROM, and only a race has them ready", "no pictures on the launcher, and it says so");
+    expectText(logged(), "the pictures come from the ROM and aren't ready yet", "no pictures on the launcher, and it says so");
 }
 
 void testPieces() {
@@ -269,6 +269,28 @@ void testBroken() {
         expect(slow.text() == "fine\n", "the other piece goes on");
     }
     expect(countLogged("slow_mod:slow used too much time or memory 3 times: it is off") == 1, "a slow piece is switched off");
+}
+
+void testGameMenu() {
+    std::puts("A page of the main game:");
+    TestUi test("menu.add('test_mod:page', { look = Look.GAME, background = 'base:sprite_test', left = 20, top = 30, bottom = 170, size = 12, row_height = 15,\n"
+                "  confirm_key = 'test_mod.go', back_key = 'test_mod.leave', has_confirm = false, rows = function() return {\n"
+                "    { kind = Row.CHOICE, label = 'A', value = 'x', has_left = false, size = 9, indent = 4, gap = 3, on_change = function() end },\n"
+                "    { kind = Row.ACTION, label = 'B' } } end })\n"
+                "menu.add('test_mod:broken', { look = Look.GAME, rows = function() return { { kind = Row.ACTION, label = 'A', size = -1 } } end })\n"
+                "menu.add('test_mod:panel', { rows = function() return { { kind = Row.INFO, label = 'A' } } end })");
+    const std::optional<UiMenu> page = test.ui->menu("test_mod:page");
+    expect(page && page->look == MenuLook::GAME && page->background == "base:sprite_test" && page->left == 20.0f && page->top == 30.0f && page->bottom == 170.0f &&
+               page->size == 12.0f && page->row_height == 15.0f && !page->has_confirm && !page->confirm.empty() && !page->back.empty(),
+           "it has its options");
+    const std::vector<UiRow> rows = test.ui->rows("test_mod:page").value_or(std::vector<UiRow>());
+    expect(rows.size() == 2 && !rows[0].has_left && rows[0].has_right && rows[0].size == 9.0f && rows[0].indent == 4 && rows[0].gap == 3, "and so has a row");
+    expect(rows.size() == 2 && rows[1].has_left && rows[1].has_right && !rows[1].size && rows[1].indent == 0 && rows[1].gap == 0, "which are as usual without them");
+    const std::optional<UiMenu> panel = test.ui->menu("test_mod:panel");
+    expect(panel && panel->look == MenuLook::PANEL && panel->background.empty() && panel->has_confirm && !panel->left, "as are other menus");
+    expectText(logged(), "", "no error");
+    test.ui->rows("test_mod:broken");
+    expectText(logged(), "size", "letters of no size are an error");
 }
 
 void testEvents() {
@@ -565,6 +587,7 @@ int main() {
     testDrawing();
     testPieces();
     testBroken();
+    testGameMenu();
     testEvents();
     testGuide();
     testBaseHud();

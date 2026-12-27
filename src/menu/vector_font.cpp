@@ -240,11 +240,13 @@ void watchDrawnText(TextWatcher watcher) {
     s_watcher = watcher;
 }
 
-void tellTextWatcher(std::string_view text, float x, float y, const TextStyle& style) {
+void tellTextWatcher(std::string_view text, const SDL_FRect& place) {
     if (s_watcher != nullptr) {
-        s_watcher(text, {x, y, textWidth(text, style), style.height});
+        s_watcher(text, place);
     }
 }
+
+void tellTextWatcher(std::string_view text, float x, float y, const TextStyle& style) { tellTextWatcher(text, {x, y, textWidth(text, style), style.height}); }
 
 std::string_view allLetters() {
     static const std::string s_letters = [] {

@@ -1,17 +1,15 @@
--- The page before a race: which track, how many laps, who rides what with which controls. Also where one hosts or joins a
--- race; then the lobby opens over it (online.lua). setup.* has what is chosen, online.* the game with others.
+-- All settings of a race on one page: more than the original's menus have, such as the physics and hundreds of riders. Also
+-- where one hosts or joins a race; then the lobby opens over it (online.lua). setup.* has what is chosen, online.* the game with others.
+
+local choices = require("menus/choices")
+local nextOf, entryOf, levelText = choices.nextOf, choices.entryOf, choices.levelText
 
 local HERE, HOST, JOIN = "race.play.here", "race.play.host", "race.play.join"
 local PLAY = { HERE, HOST, JOIN }
 local PLAY_HELP = { [HERE] = "race.play.here.help", [HOST] = "race.play.host.help", [JOIN] = "race.play.join.help" }
 
-local MODES = {
-    [GameMode.THRASH] = "race.mode.thrash",
-    [GameMode.ONE_LAP] = "race.mode.one_lap",
-    [GameMode.THREE_LAPS] = "race.mode.three_laps",
-    [GameMode.SEVEN_LAPS] = "race.mode.seven_laps",
-}
-local LAP_MODES = { GameMode.ONE_LAP, GameMode.THREE_LAPS, GameMode.SEVEN_LAPS }
+local MODES = choices.MODES
+local CIRCUIT_MODES = { GameMode.ONE_LAP, GameMode.THREE_LAPS, GameMode.SEVEN_LAPS, GameMode.TAG, GameMode.DEATHMATCH }
 
 -- false is automatic.
 local LEVELS = { false, RaceLevel.LEVEL_1, RaceLevel.LEVEL_2, RaceLevel.LEVEL_3, RaceLevel.LEVEL_4, RaceLevel.LEVEL_5, RaceLevel.SCOOTER, RaceLevel.INSANITY }
@@ -23,40 +21,11 @@ local COMPUTER_RIDERS = { 0, 1, 2, 4, 7, 10, 13, 20, 30, 50, 75, 100, 150, 200 }
 -- Vehicles for each kilometre. False is as many as the original has in such a race.
 local VEHICLES = { false, 0, 1.5, 5, 9 }
 local VEHICLE_KEYS = { [0] = "race.amount.none", [1.5] = "race.amount.few", [5] = "race.amount.some", [9] = "race.amount.lots" }
-local SKILLS = { 0, 25, 50, 75, 100 }
-local SKILL_KEYS = { [0] = "race.skill.easiest", [25] = "race.skill.easy", [50] = "race.skill.average", [75] = "race.skill.tougher", [100] = "race.skill.toughest" }
-local MEN = 10  -- the first riders; as many women follow
+local SKILLS, SKILL_KEYS = choices.SKILLS, choices.SKILL_KEYS
 
 local play = HERE
 local shown_player = 1
 local port_text = nil  -- as it is typed
-
--- The entry beside `now` in the list, round from one end to the other. The first one if `now` isn't in it.
-local function nextOf(list, now, direction, isSame)
-    for i, entry in ipairs(list) do
-        if entry == now or (isSame and isSame(entry)) then
-            return list[(i - 1 + direction) % #list + 1]
-        end
-    end
-    return list[1]
-end
-
-local function entryOf(list, id)
-    for _, entry in ipairs(list) do
-        if entry.id == id then
-            return entry
-        end
-    end
-end
-
-local function levelText(level)
-    if level == RaceLevel.SCOOTER then
-        return langText("race.level.scooter")
-    elseif level == RaceLevel.INSANITY then
-        return langText("race.level.insanity")
-    end
-    return langText("race.level.number", { n = level:match("%d+$") or level })
-end
 
 local function physicsText(race)
     return langText(race.has_n64_jumps and "race.physics.n64_jumps" or "race.physics.rate", { n = race.steps_per_second })
@@ -113,13 +82,13 @@ local function addRace(rows)
     local track = entryOf(setup.tracks(), race.track)
     table.insert(rows, {
         kind = Row.CHOICE, key = "track", label_key = "race.track", value_key = track.name_key,
-        help = langText(track.is_circuit and "race.track.circuit" or "race.track.help", { km = string.format("%.1f", track.metres / 1000) }),
+        help = langText(track.is_circuit and "race.track.circuit" or "race.track.help", { km = choices.kilometres(track) }),
         on_change = function(direction) setup.setTrack(nextOf(setup.tracks(), track, direction, function(other) return other.id == track.id end).id) end,
     })
     table.insert(rows, {
         kind = Row.CHOICE, key = "mode", label_key = "race.mode", value_key = MODES[race.mode], is_enabled = track.is_circuit,
         help_key = track.is_circuit and "race.mode.help" or "race.mode.no_laps",
-        on_change = function(direction) setup.setMode(nextOf(LAP_MODES, race.mode, direction)) end,
+        on_change = function(direction) setup.setMode(nextOf(CIRCUIT_MODES, race.mode, direction)) end,
     })
     local level = levelText(race.level)
     table.insert(rows, {
@@ -194,10 +163,9 @@ local function addPlayers(rows)
             setup.setBike(shown_player, nextOf(setup.bikes(), bike, direction, function(other) return other.id == bike.id end).id)
         end,
     })
-    local is_woman = player.rider > MEN
     table.insert(rows, {
         kind = Row.CHOICE, key = "rider", label_key = "race.rider", help_key = "race.rider.help",
-        value = langText(is_woman and "race.rider.woman" or "race.rider.man", { n = (player.rider - 1) % MEN + 1 }),
+        value = choices.riderText(player.rider),
         on_change = function(direction) setup.setRider(shown_player, (player.rider - 1 + direction) % setup.riderCount() + 1) end,
     })
     table.insert(rows, {
@@ -250,8 +218,10 @@ end
 -- --- The page ---
 
 menu.add("base:race", {
-    look = Look.PAGE,
+    look = Look.GAME,
+    background = "base:sprite_thrash_backdrop",
     title_key = "race.title",
+    size = 11,
     status = function() return online.status() end,
 
     rows = function()

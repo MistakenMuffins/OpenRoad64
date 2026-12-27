@@ -1,6 +1,9 @@
 -- The base game's menus and HUD. Each menu and each piece has a name, so that a mod can replace or change it. How this
 -- works is in docs/modding.md, in the chapter "HUD and menus".
 
+require("menus/main")
+require("menus/multiplayer")
+require("menus/thrash")
 require("menus/race")
 require("menus/pause")
 require("menus/results")

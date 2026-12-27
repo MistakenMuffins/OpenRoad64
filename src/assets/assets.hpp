@@ -31,6 +31,7 @@ struct Assets {
     ContentList<Track> tracks;
     ContentList<Animation> animations;  // of riders, pedestrians and weapons
     ContentList<BikeTuning> bike_tunings;  // by bike: "base:bike_dumoto_500"
+    ContentList<BikeStats> bike_stats;     // the same
     RideTuning ride_tuning;                // for all of them
     RiderTables riders;                    // of the computer
     // Later: sounds and songs. Each gets a list here, its own pair of files like

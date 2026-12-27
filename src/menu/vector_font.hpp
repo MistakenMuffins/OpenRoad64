@@ -33,4 +33,5 @@ void drawLetter(SDL_Renderer* renderer, char letter, float x, float y, const Tex
 // For the test: gets every text that is drawn, and where, in layout units. Null: nobody does.
 using TextWatcher = void (*)(std::string_view text, const SDL_FRect& place);
 void watchDrawnText(TextWatcher watcher);
+void tellTextWatcher(std::string_view text, const SDL_FRect& place);
 void tellTextWatcher(std::string_view text, float x, float y, const TextStyle& style);  // from whoever draws text

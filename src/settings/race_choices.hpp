@@ -59,6 +59,9 @@ void putPlayersInto(Settings& settings, const RaceChoices& choices);
 
 // The level in whose shop the original has that bike. The tires, the lean springs and the grip follow from it.
 RaceLevel shopLevel(const TextId& bike);
+// The tracks of that level's races in Thrash, in their order. Tracks that the original doesn't have come after its own, on
+// every level from 1 to 5. Not the arenas.
+std::vector<TextId> levelTracks(RaceLevel level, std::span<const TextId> roads);
 // The level chosen, or else that of the players' fastest bike.
 RaceLevel raceLevel(const RaceChoices& choices);
 std::string levelLabel(RaceLevel level);

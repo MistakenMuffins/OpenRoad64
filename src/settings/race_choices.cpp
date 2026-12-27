@@ -1,8 +1,10 @@
 #include "race_choices.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <utility>
 
+#include "assets/asset_names.hpp"
 #include "core/lang.hpp"
 #include "game/riders/figure.hpp"
 
@@ -26,11 +28,40 @@ constexpr ShopBike SHOP_BIKES[] = {
     {"base:bike_hammerhead", RaceLevel::INSANITY},
 };
 
+// g_career_races, g_scooter_tracks, g_insanity_tracks and g_cop_mode_tracks.
+constexpr int LEVEL_BEGINS[] = {0, 6, 14, 22, 30, 38};
+constexpr int SCOOTER_TRACKS[] = {49, 50, 51, 52, 53, 55, 56, 57, 46};
+constexpr int INSANITY_TRACKS[] = {43, 44, 45, 47, 48, 54, 37, 46};
+constexpr int COP_TRACKS[] = {31, 23, 15, 7, 1};
+
 }  // namespace
 
 RaceLevel shopLevel(const TextId& bike) {
     const auto found = std::ranges::find_if(SHOP_BIKES, [&](const ShopBike& entry) { return bike.text() == entry.bike; });
     return found == std::end(SHOP_BIKES) ? RaceLevel::LEVEL_5 : found->level;
+}
+
+std::vector<TextId> levelTracks(RaceLevel level, std::span<const TextId> roads) {
+    std::vector<TextId> tracks;
+    const auto add = [&](std::span<const int> numbers) {
+        for (const int number : numbers) {
+            if (const TextId id = baseId(AssetKind::TRACK, number); std::ranges::find(roads, id) != roads.end()) {
+                tracks.push_back(id);
+            }
+        }
+    };
+    switch (level) {
+        case RaceLevel::SCOOTER: add(SCOOTER_TRACKS); return tracks;
+        case RaceLevel::INSANITY: add(INSANITY_TRACKS); return tracks;
+        case RaceLevel::COP: add(COP_TRACKS); return tracks;
+        default: break;
+    }
+    const auto number = static_cast<std::size_t>(level);
+    for (int track = LEVEL_BEGINS[number]; track < LEVEL_BEGINS[number + 1]; track++) {
+        add({&track, 1});
+    }
+    std::ranges::copy_if(roads, std::back_inserter(tracks), [](const TextId& id) { return !id.text().starts_with("base:"); });
+    return tracks;
 }
 
 RaceLevel raceLevel(const RaceChoices& choices) {

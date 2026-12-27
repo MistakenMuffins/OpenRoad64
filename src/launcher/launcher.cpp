@@ -88,8 +88,12 @@ Launcher::Launcher(SDL_Window* window, SDL_Renderer* renderer, std::string setti
       m_settings_path(std::move(settings_path)),
       m_settings(loadSettings(m_settings_path)),
       m_settings_menu(m_place, m_settings, m_settings_path, m_race_choices),
+      m_menu_art(art_folder, m_settings),
       m_ui(m_settings),
-      m_race_page(m_place, m_ui, m_settings, m_settings_path, m_race_choices) {
+      m_race_page(m_place, m_ui, m_menu_art, m_settings, m_settings_path, m_race_choices) {
+    m_menu_art.useRenderer(renderer);
+    m_ui.setLauncherKnowledge(m_menu_art);
+    m_ui.setOpenSettings([this] { m_settings_menu.open(m_input.deviceInUse()); });
     if (m_settings.language != currentLanguage()) {
         useLanguage(m_settings.language);
     }
@@ -140,6 +144,7 @@ void Launcher::dropRenderer() {
     for (SDL_Texture* const texture : {m_title, m_scene.pole, m_scene.rocks_2, m_scene.rocks_1, m_scene.background, m_canvas}) {
         SDL_DestroyTexture(texture);
     }
+    m_menu_art.dropRenderer();
     m_title = nullptr;
     m_scene = {};
     m_canvas = nullptr;
@@ -150,6 +155,7 @@ void Launcher::dropRenderer() {
 void Launcher::useRenderer(SDL_Renderer* renderer) {
     m_renderer = renderer;
     m_place.useRenderer(renderer);
+    m_menu_art.useRenderer(renderer);
     m_place.setVsync(m_settings.vsync);
     loadPictures();
 }
@@ -423,7 +429,7 @@ void Launcher::drawContents(float width, float scale, float seconds) {
     SDL_RenderClear(m_renderer);
     SDL_SetRenderDrawBlendMode(m_renderer, SDL_BLENDMODE_BLEND);
     drawBackground(width, scale, seconds);
-    ScreenPainter painter(m_renderer, scale);
+    ScreenPainter painter(m_renderer, scale, &m_menu_art);
     if (m_settings_menu.isOpen()) {
         m_settings_menu.draw(painter);
     } else if (m_race_page.isOpen()) {

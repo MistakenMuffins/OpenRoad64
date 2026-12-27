@@ -49,6 +49,7 @@ struct NumberSetting {
 constexpr NumberSetting NUMBERS[] = {
     {"save_slots", &Settings::save_slots, 1, SAVE_SLOTS_MAX},
     {"hud", &Settings::hud, 0, 1},
+    {"graphics_style", &Settings::graphics_style, 0, GRAPHICS_STYLE_COUNT - 1},
     {"window_width", &Settings::window_width, 640, 16384},
     {"window_height", &Settings::window_height, 480, 16384},
     {"internal_resolution", &Settings::internal_resolution, 0, 8},

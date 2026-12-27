@@ -46,6 +46,11 @@ target_link_libraries(launcher_test PRIVATE launcher)
 target_compile_definitions(launcher_test PRIVATE LANG_FOLDER="${CMAKE_CURRENT_SOURCE_DIR}/lang"
                                                  OR64_MODDING_GUIDE="${CMAKE_CURRENT_SOURCE_DIR}/docs/modding.md")
 
+# The main game's menus, with pictures of them. It opens no window.
+add_executable(menu_test tests/menu_test.cpp)
+target_link_libraries(menu_test PRIVATE launcher)
+target_compile_definitions(menu_test PRIVATE LANG_FOLDER="${CMAKE_CURRENT_SOURCE_DIR}/lang")
+
 # Rides whole races. Only on a desktop that nobody looks at: it opens windows.
 add_executable(ride_test tests/race_screen/ride_test.cpp)
 target_link_libraries(ride_test PRIVATE race_screen)
@@ -62,7 +67,7 @@ if(OR64_DEV_TOOLS)
 endif()
 
 if(MSVC)
-    foreach(target OpenRoad64 launcher_test ride_test)
+    foreach(target OpenRoad64 launcher_test menu_test ride_test)
         target_compile_options(${target} PRIVATE /W4 /utf-8)
     endforeach()
 endif()

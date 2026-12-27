@@ -8,6 +8,10 @@
 constexpr int VOLUME_MAX = 10;
 constexpr int SAVE_SLOTS_MAX = 10;
 
+// Whose pictures are shown, wherever there are new ones: art/new_graphics.json lists them. What has none stays the original's.
+enum class GraphicsStyle { ORIGINAL, NEW };
+constexpr int GRAPHICS_STYLE_COUNT = 2;
+
 // What the player chose, kept in a small text file of `name=value` lines.
 struct Settings {
     std::string rom_path;  // UTF-8
@@ -21,6 +25,7 @@ struct Settings {
     int hud = 0;  // 0 like the N64's, 1 plain; the HUD's scripts ask for it
 
     // Graphics
+    int graphics_style = 0;  // a GraphicsStyle
     int window_width = 1280;
     int window_height = 720;
     bool fullscreen = false;

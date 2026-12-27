@@ -1,0 +1,50 @@
+{
+    "pictures": {
+    },
+    "backdrops": {
+        "base:sprite_main_menu": {
+            "layers": [
+                { "file": "Menu/menu_backgroundSwirl.png" },
+                { "file": "Menu/menu_sideMetal_menu.png" },
+                { "file": "Menu/OpenRoad64_Logo_InGame.png", "place": [84, 14, 160, 56] }
+            ],
+            "marks_selected": true
+        },
+        "base:sprite_big_game_backdrop": {
+            "layers": [
+                { "file": "Menu/menu_backgroundSwirl.png" },
+                { "file": "Menu/menu_sideMetal_noBolts.png" },
+                { "file": "Menu/menuOverlay.png", "squeeze": true }
+            ],
+            "heading": [187, 21, 146, 28],
+            "hints": [237, 194, 112, 36]
+        },
+        "base:sprite_multiplayer_backdrop": {
+            "layers": [
+                { "file": "Menu/menu_background_1.png" },
+                { "file": "Menu/menu_sideMetal_noBolts.png" },
+                { "file": "Menu/menuOverlay.png", "squeeze": true }
+            ],
+            "heading": [187, 21, 146, 28],
+            "hints": [237, 194, 112, 36]
+        },
+        "base:sprite_thrash_backdrop": {
+            "layers": [
+                { "file": "Menu/menu_background_2.png" },
+                { "file": "Menu/menu_sideMetal_noBolts.png" },
+                { "file": "Menu/menuOverlay.png", "squeeze": true }
+            ],
+            "heading": [187, 21, 146, 28],
+            "hints": [237, 194, 112, 36]
+        },
+        "base:sprite_options_backdrop": {
+            "layers": [
+                { "file": "Menu/menu_background_options.png" },
+                { "file": "Menu/menu_sideMetal_noBolts.png" },
+                { "file": "Menu/menuOverlay.png", "squeeze": true }
+            ],
+            "heading": [187, 21, 146, 28],
+            "hints": [237, 194, 112, 36]
+        }
+    }
+}

@@ -24,8 +24,10 @@ std::filesystem::path programFolder() {
 
 GameUi::GameUi(const Settings& settings, std::filesystem::path folder)
     : m_settings(settings), m_folder(folder.empty() ? programFolder() : std::move(folder)), m_scripts(makeUiScripts()) {
-    m_scripts->setKnowledge(&m_launcher_knowledge);
+    m_scripts->setKnowledge(m_launcher_knowledge);
     m_scripts->addFunction({"settings", "hud", UiUse::QUESTION, [this](const UiArgs&) { return UiValue(scriptText(static_cast<HudStyle>(m_settings.hud))); }});
+    m_scripts->addFunction({"settings", "hasNewGraphics", UiUse::QUESTION,
+                            [this](const UiArgs&) { return UiValue(static_cast<GraphicsStyle>(m_settings.graphics_style) == GraphicsStyle::NEW); }});
     addRaceFunctions();
     addLobbyFunctions(*m_scripts, [this] { return m_online_game ? m_online_game() : nullptr; });
 }
@@ -55,7 +57,13 @@ void GameUi::addRaceFunctions() {
     addAction("game", "restart", &RaceActions::restart);
     addAction("game", "leave", &RaceActions::leave);
     addAction("game", "quit", &RaceActions::quit);
-    addAction("game", "openSettings", &RaceActions::open_settings);
+    m_scripts->addFunction({"game", "openSettings", UiUse::COMMAND, [this](const UiArgs& args) {
+        if (m_race_actions == nullptr && !m_open_settings) {
+            args.fail("there are no settings here");
+        }
+        m_race_actions != nullptr ? m_race_actions->open_settings() : m_open_settings();
+        return UiValue();
+    }});
     add("game", "canStop", UiUse::QUESTION, [](const RaceActions& actions, const UiArgs&) { return UiValue(actions.can_stop); });
     add("game", "canRestart", UiUse::QUESTION, [](const RaceActions& actions, const UiArgs&) { return UiValue(actions.can_restart); });
     add("game", "player", UiUse::QUESTION, [](const RaceActions& actions, const UiArgs&) { return UiValue(actions.player); });
@@ -122,6 +130,13 @@ void GameUi::drawHud(MenuPainter& painter, UiView view, const SDL_FRect& area, b
     painter.drawList(m_scripts->drawHud(view, is_whole_window), area);
 }
 
+void GameUi::setLauncherKnowledge(const DrawKnowledge& knowledge) {
+    m_launcher_knowledge = &knowledge;
+    if (!m_is_in_race) {
+        m_scripts->setKnowledge(m_launcher_knowledge);
+    }
+}
+
 void GameUi::enterRace(const DrawKnowledge& knowledge) {
     load();
     m_is_in_race = true;
@@ -134,5 +149,5 @@ void GameUi::leaveRace() {
     m_race_actions = nullptr;
     m_scripts->openMenus() = std::move(m_menus_before);
     m_scripts->setRace(nullptr, {});
-    m_scripts->setKnowledge(&m_launcher_knowledge);
+    m_scripts->setKnowledge(m_launcher_knowledge);
 }

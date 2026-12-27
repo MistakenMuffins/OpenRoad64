@@ -64,13 +64,17 @@ BitmapFont bitmapFont(const Font& font, const Assets& assets, const UploadedAsse
 
 }  // namespace
 
-UploadedAssets uploadAssets(Renderer& renderer, const Assets& assets) {
+UploadedAssets uploadAssets(Renderer& renderer, const Assets& assets, const ContentList<Texture>& instead) {
     UploadedAssets uploaded;
+    const auto chosen = [&instead](const TextId& id, const Texture& texture) -> const Texture& {
+        const Texture* const other = instead.find(id);
+        return other != nullptr ? *other : texture;
+    };
     for (const auto& [id, texture] : assets.textures) {
-        uploaded.textures.emplace(id, renderer.addTexture(texture, id.text()));
+        uploaded.textures.emplace(id, renderer.addTexture(chosen(id, texture), id.text()));
     }
     for (const auto& [id, sprite] : assets.sprites) {
-        uploaded.sprites.emplace(id, renderer.addTexture(sprite, id.text()));
+        uploaded.sprites.emplace(id, renderer.addTexture(chosen(id, sprite), id.text()));
     }
 
     for (const auto& [id, font] : assets.fonts) {

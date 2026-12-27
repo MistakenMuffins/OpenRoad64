@@ -6,6 +6,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "menu_input.hpp"
@@ -39,15 +40,29 @@ struct MenuRow {
     std::vector<std::string> choices = {};      // all of a CHOICE, if one can choose among them directly
     int chosen = 0;                             // of them
     int input = 0;                              // of a CONTROL: its N64Input
+    bool has_left = true, has_right = true;     // whether a CHOICE goes on to that side
 };
 
 inline bool canBeSelected(const MenuRow& row) { return row.kind != RowKind::HEADING && row.kind != RowKind::INFO && row.kind != RowKind::SPACE; }
 
 // A value's arrows are this wide, and so is the place for a click on the left one.
 constexpr float MENU_ARROW_WIDTH = 50;
+constexpr float MENU_SCROLL_BAR_WIDTH = 14;
+
+// The bar of a SLIDER, within the row's value.
+SDL_FRect sliderRect(const SDL_FRect& value);
+// The end of a text that is being typed, as much of it as fits.
+std::string endThatFits(const std::string& text, float width, const std::function<float(const std::string&)>& widthOf);
 
 // One row with its value, arrows and note, as all menus show them. `value` is the part of `rect` with the value.
 void drawMenuRow(MenuPainter& painter, const MenuRow& row, const SDL_FRect& rect, const SDL_FRect& value, bool is_selected, TextStyle style);
+
+// Where a row is if they aren't all alike: from the end of the one before it, and from the list's left end.
+struct RowPlace {
+    float gap = 0, height = 0;
+    float left = 0, value_left = 0;
+    float text_size = 0;  // only for whoever draws it
+};
 
 struct ListPlace {
     float left = 0, top = 0;
@@ -56,11 +71,13 @@ struct ListPlace {
     float value_left = 0;  // from `left`
     float height = 1e9f;   // of all of it; more rows than fit in there scroll
     TextStyle style = {27.0f, 4.4f};
+    std::vector<RowPlace> rows = {};  // empty: all are alike
 };
 
 class MenuList {
 public:
-    void place(const ListPlace& place) { m_place = place; }
+    void place(ListPlace place) { m_place = std::move(place); }
+    const ListPlace& placing() const { return m_place; }
     void select(int row) { m_selected = row; }
     int selected() const { return m_selected; }
     // Only one thing is highlighted at a time: not the selected row while the mouse is on something beside the rows. It is
@@ -78,6 +95,7 @@ public:
     void letGo() { m_held = Held::NOTHING; }
 
     void draw(MenuPainter& painter, const std::vector<MenuRow>& rows) const;
+    void drawScrollBar(MenuPainter& painter, const std::vector<MenuRow>& rows) const;  // if there is one
 
     // So many rows down; less than 0: up. False if they all fit.
     bool scroll(const std::vector<MenuRow>& rows, int count);
@@ -95,8 +113,9 @@ public:
 private:
     enum class Held { NOTHING, SLIDER, SCROLL_BAR };
     void move(const std::vector<MenuRow>& rows, int direction);
-    int shownRows() const;  // how many fit
-    int scrollEnd(const std::vector<MenuRow>& rows) const { return std::max(static_cast<int>(rows.size()) - shownRows(), 0); }
+    float heightOf(int row) const;  // with the gap above it
+    int shownRows() const;          // how many fit from the first one that is shown
+    int scrollEnd(const std::vector<MenuRow>& rows) const;
     void scrollWithMouse(const std::vector<MenuRow>& rows, SDL_FPoint mouse);
 
     ListPlace m_place;

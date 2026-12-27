@@ -296,17 +296,18 @@ Pieces are not drawn while a menu covers their window. Nothing is ever drawn out
 | `hud.move(id, right, down)` | Loading, menu | |
 | `hud.remove(id)` | Loading, menu | |
 | `hud.names()` | Always | A list of all IDs, as they are drawn |
-| `draw.text(text, x, y, { size =, color =, align =, font =, shadow = })` | Drawing | `x`, `y` is the top left corner of its capital letters, and `size` how high those are (10 without it); of the N64's fonts both count the empty row of pixels above the letters. With `Align.RIGHT` or `Align.CENTER`, `x` is its right end or its middle. `Font.SHARP` is the launcher's lettering; `Font.ORIGINAL_SMALL`, `ORIGINAL_MEDIUM` and `ORIGINAL_LARGE` are the N64's, and `Font.ORIGINAL` is the one of them that fits the size best. `shadow = true` puts a black copy one N64 pixel further down and right, under the N64's letters |
+| `draw.text(text, x, y, { size =, color =, align =, font =, shadow = })` | Drawing | `x`, `y` is the top left corner of its capital letters, and `size` how high those are (10 without it); of the N64's fonts both count the empty row of pixels above the letters. With `Align.RIGHT` or `Align.CENTER`, `x` is its right end or its middle. `Font.SHARP` is the launcher's lettering, `Font.GAME` that of the main game's menus (the same as `SHARP` during a race); `Font.ORIGINAL_SMALL`, `ORIGINAL_MEDIUM` and `ORIGINAL_LARGE` are the N64's, and `Font.ORIGINAL` is the one of them that fits the size best. `shadow = true` puts a black copy one N64 pixel further down and right, under the N64's letters |
 | `draw.textWidth(text, { ... })` | Always | With the same options |
 | `draw.fontSize(font)` | Always | How high the letters of an N64 font are without being made larger, with the empty row above them. 0 for `Font.SHARP` |
 | `draw.box(x, y, width, height, color)` | Drawing | |
-| `draw.picture(id, x, y, { width =, height =, turn =, color =, left =, top =, right =, bottom =, mirror = })` | Drawing | A sprite or texture of the game: `base:sprite_countdown_3`. `turn` in degrees, clockwise, around its middle. `left` to `bottom`, from 0 to 1, choose a part of it. `color` is multiplied with the picture's own |
+| `draw.picture(id, x, y, { width =, height =, turn =, color =, left =, top =, right =, bottom =, mirror = })` | Drawing | A sprite or texture of the game: `base:sprite_countdown_3`. `turn` in degrees, clockwise, around its middle. `left` to `bottom`, from 0 to 1, choose a part of it. `color` is multiplied with the picture's own. In the menus before a race a bike's or a road's ID works too: `base:bike_dumoto_500` gives the bike, turning, and `base:track_milk_run` the island with the way on it |
 | `draw.pictureSize(id)` | Always | Two values, width and height, in the N64's pixels |
-| `draw.hasPictures()` | Always | The pictures come from the ROM and are only ready during a race. On the launcher this is `false`, and `draw.picture` is an error |
+| `draw.hasPictures()` | Always | The pictures come from the ROM. Until the main menu has been open once this is `false`, and `draw.picture` is an error |
 | `draw.triangles(corners, { color =, picture = })` | Drawing | `corners` is a list, three for each triangle: `{ x, y, color =, u =, v = }`. `u` and `v` are the place in the picture, from 0 to 1 |
 | `draw.clip(x, y, width, height, function() end)` | Drawing | What the function draws is cut off outside of this box |
 | `color(red, green, blue, alpha)` | Always | Each from 0 to 1; `alpha` is how solid it is. There are also `Color.WHITE`, `BLACK`, `CREAM`, `RED`, `DIM`, `EDGE` and `PANEL`, as the menus have them |
 | `settings.hud()` | Always | What the player chose in the settings: `HudStyle.N64` or `HudStyle.PLAIN` |
+| `settings.hasNewGraphics()` | Always | Whether the player wants Open Road 64's new pictures instead of the original's. `draw.picture` follows that by itself |
 
 *Drawing*: only in a piece of the HUD, or in the `draw` of a menu.
 
@@ -347,12 +348,23 @@ Only there can a script also change anything outside of itself, such as `game.le
 |---|---|
 | `rows` | A function that returns a list of rows. `false` in the list is no row: `can_restart and { ... }` |
 | `title_key` or `title`, `status` | `status` is a line below the title. Each is a text or a function that returns one |
-| `look` | `Look.PANEL`, a box in the middle, `Look.BOTTOM`, which leaves the view free, or `Look.PAGE`, the whole window |
+| `look` | `Look.PANEL`, a box in the middle, `Look.BOTTOM`, which leaves the view free, `Look.PAGE`, the whole window, or `Look.GAME`, a page of the main game: see below |
 | `width`, `value_left`, `top` | How wide it is, where the values begin, and where a `Look.PANEL` begins instead of being in the middle |
 | `wait` | So many seconds nothing can be used after it has opened |
 | `on_back` | Instead of closing, when the player goes back |
 | `on_wheel(direction)`, `on_click(x, y)` | The mouse wheel, instead of scrolling; a click beside all rows |
 | `draw(view)` | Draws below the rows. `view` is the whole window |
+
+A page with `Look.GAME` has the original's picture behind it, its heading in the box that belongs to the picture, green `[ ]` beside
+the value of the selected row and hints for the buttons, which can be clicked. Its places count from the left end of the
+original's screen, which is 320 wide and in the middle of the window. In `draw(view)` that is `view.width / 2 - 160`.
+
+| Option of a `Look.GAME` menu | |
+|---|---|
+| `background` | A picture's ID: `base:sprite_main_menu`, `sprite_options_backdrop`, `sprite_multiplayer_backdrop`, `sprite_thrash_backdrop` or `sprite_big_game_backdrop`; the painted words are taken out. Any other picture works too |
+| `left`, `top`, `bottom`, `width` | Where the rows are. Those that don't fit above `bottom` scroll |
+| `size`, `row_height` | How high the capital letters are, and the rows |
+| `confirm_key`, `back_key`, `has_confirm` | What the hints say instead of "OK" and "Back". Without `has_confirm` there is only one for going back |
 
 | Row option | |
 |---|---|
@@ -366,9 +378,13 @@ Only there can a script also change anything outside of itself, such as `game.le
 | `on_use()` | Enter, a click or A |
 | `on_change(direction)` | Of a `CHOICE`: -1 or 1. Of a `SLIDER`: the new number |
 | `min`, `max`, `step`, `shown` | Of a `SLIDER`, whose `value` is a number. `shown` is what is written beside it |
+| `has_left`, `has_right` | Of a `CHOICE` in a `Look.GAME` menu: `false` at the end of a list. There is no bracket on that side, and the keys stop. A click on the last choice still calls `on_change(1)`, so that the mouse gets back to the first |
+| `size`, `indent`, `gap` | In a `Look.GAME` menu: the letters' height, and room before and above the row |
 | `text`, `max_length`, `on_text(text)` | Of a `TEXT`: what is typed so far, how many letters it can have, and what gets every change |
 
-The base game's menus are `base:race`, the page before a race; `base:pause` and `base:camera`, which it opens; and `base:results`.
+The base game's menus are `base:main`, the main menu; `base:options`; `base:multiplayer`; `base:thrash`, the page with the level and the
+track, and `base:bikes`, which it opens; `base:race`, all settings of a race on one page; `base:pause` and `base:camera`, which it
+opens; and `base:results`. A row of your own on the main menu: `menu.addRow("base:main", ...)`.
 Online there are `base:lobby`, `base:phrases`, `base:remove`, `base:talk` for the same during a race, and `base:say`, in which one
 types after pressing T: the race and the player go on behind that one.
 They are in `mods/base/menus`, where you also find their rows' keys. Once `base:results` closes, the race is left. If `base:pause`
@@ -380,22 +396,23 @@ can't be shown, the player gets a small one of the program's own.
 |---|---|---|
 | `game.resume()` | Menu | Closes all menus |
 | `game.restart()`, `game.leave()`, `game.quit()` | Menu | The race begins anew; back to the page before it; ends the program |
-| `game.openSettings()` | Menu | |
+| `game.openSettings()` | Menu | Also without a race |
 | `game.player()` | Always | Which player at this PC opened the menu, from 1 |
 | `game.canStop()`, `game.canRestart()` | Always | Online the race goes on behind the menu, and only the host can restart it |
 | `camera.tilt(direction)`, `camera.zoom(direction)` | Menu | The camera of the player who opened the menu. 1 is up and farther away, -1 down and closer |
 | `camera.reset()` | Menu | |
 
-These need a race. The following ones are what the page before it chooses. The players at this PC count from 1.
+These need a race. The following ones are what the pages before it choose. The players at this PC count from 1.
 
 | Function | When | What |
 |---|---|---|
 | `setup.tracks()` | Always | A list of `{ id, name_key, is_circuit, metres }`. `langText(name_key)` is its name |
-| `setup.bikes()` | Always | A list of `{ id, name_key, is_cruiser }`, without the police's |
+| `setup.tracksOf(level)` | Always | The IDs of the tracks of that `RaceLevel`'s races, in their order. Tracks of mods come last on every level from 1 to 5. The arenas aren't in it |
+| `setup.bikes()` | Always | A list of `{ id, name_key, is_cruiser, level, acceleration, handling, durability }`, without the police's. `level` is the one whose shop has it; the last three are the shop's ratings, 0 to 100 |
 | `setup.physicsChoices()` | Always | A list of `{ steps_per_second, has_n64_jumps }` |
 | `setup.race()` | Always | `{ track, mode, level, is_level_automatic, steps_per_second, has_n64_jumps, handling, computer_riders, computer_skill, vehicles_per_km, is_traffic_automatic }` of the next race |
 | `setup.setTrack(id)` | Menu | |
-| `setup.setMode(mode)` | Menu | A `GameMode`. Only circuits have laps |
+| `setup.setMode(mode)` | Menu | A `GameMode`. Laps, Tag and Deathmatch need a circuit, and a road only has `THRASH` |
 | `setup.setLevel(level)` | Menu | A `RaceLevel`, or `nil` for the one that fits the fastest bike |
 | `setup.setPhysics(steps_per_second, has_n64_jumps)` | Menu | One of `setup.physicsChoices()` |
 | `setup.setHandling(handling)` | Menu | `Handling.ORIGINAL` or `Handling.QUICK` |
@@ -411,6 +428,8 @@ These need a race. The following ones are what the page before it chooses. The p
 | `setup.setName(number, name)`, `setup.setBike(number, id)`, `setup.setRider(number, rider)` | Menu | |
 | `setup.changeDevice(number, direction)` | Menu | The next or the previous one |
 | `setup.start()` | Menu | Off to the race. Online only for the host |
+| `settings.fillsWindow()` | Always | `false`: the race is shown in 4:3 |
+| `settings.setFillsWindow(true)`, `settings.setNewGraphics(true)` | Menu | |
 | `online.isOnline()`, `online.isHost()`, `online.isConnected()` | Always | |
 | `online.status()` | Always | A line on what is going on |
 | `online.host()`, `online.join()` | Menu | Give back what is wrong, or `nil` |
@@ -454,6 +473,13 @@ blow hits a wall or a tree), `STUNNED` and `BLINDED` (for `strength` seconds), `
 A mod whose `ui.lua` fails while it loads is left out, with all that it changed; the others go on. A piece that fails isn't
 drawn in that picture, not even half, and the log says why. One that takes more than a million Lua instructions or a quarter
 of a second three times is off until the mods load again.
+
+### New graphics
+
+`art/new_graphics.json` beside the program lists Open Road 64's own pictures. The player switches between them and the
+original's in the settings (Graphics), and it goes for menus and races alike. `"pictures"` has one file for each picture of the
+original that is replaced; it is shown at the original's size, however many pixels it has. `"backdrops"` has the pages of the
+main game, made of layers. What isn't in there, or whose file is missing, stays the original's.
 
 ## Limits
 

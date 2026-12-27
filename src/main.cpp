@@ -60,6 +60,9 @@ void forgetInput() { SDL_FlushEvents(SDL_EVENT_KEY_DOWN, SDL_EVENT_MOUSE_WHEEL);
 // `drawing` may be there already; what remains of it is for the next race. `renderer` is another one afterwards.
 bool runRaceInWindow(Launcher& launcher, SDL_Window* window, SDL_Renderer*& renderer, const std::string& settings_path, std::unique_ptr<Drawing>& drawing) {
     std::string problem;
+    if (drawing && drawing->graphics_style != launcher.settings().graphics_style) {
+        drawing.reset();  // it has the other pictures
+    }
     if (!drawing) {
         // That takes a second or two.
         launcher.showMessage(langText("race.loading"));

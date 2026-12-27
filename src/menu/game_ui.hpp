@@ -37,6 +37,8 @@ public:
     void useOwnMods();
 
     UiScripts& scripts() { return *m_scripts; }
+    // What scripts can ask about while no race is shown. It has to stay.
+    void setLauncherKnowledge(const DrawKnowledge& knowledge);
 
     void drawHud(MenuPainter& painter, UiView view, const SDL_FRect& area, bool is_whole_window);
     // From here on a race is shown, until leaveRace(). The menus that are open now stay so below it.
@@ -45,6 +47,8 @@ public:
     // Null: game.* and camera.* are errors. They have to stay.
     bool isInRace() const { return m_is_in_race; }
     void setRaceActions(const RaceActions* actions) { m_race_actions = actions; }
+    // What game.openSettings() does without a race.
+    void setOpenSettings(std::function<void()> open) { m_open_settings = std::move(open); }
     // Where online.* finds the game that is played online, or null while there is none.
     void setOnlineGame(std::function<OnlineGame*()> game) { m_online_game = std::move(game); }
 
@@ -55,7 +59,8 @@ private:
     const Settings& m_settings;
     std::filesystem::path m_folder;
     std::unique_ptr<UiScripts> m_scripts;
-    ScreenKnowledge m_launcher_knowledge;
+    ScreenKnowledge m_own_knowledge;
+    const DrawKnowledge* m_launcher_knowledge = &m_own_knowledge;
     std::vector<Mod> m_own_mods;
     std::optional<std::vector<Mod>> m_host_mods;
     std::vector<ModInfo> m_used;
@@ -63,5 +68,6 @@ private:
     bool m_is_in_race = false;
     const RaceActions* m_race_actions = nullptr;
     std::function<OnlineGame*()> m_online_game;
+    std::function<void()> m_open_settings;
     std::vector<UiScripts::OpenMenu> m_menus_before;  // the launcher's, during a race
 };

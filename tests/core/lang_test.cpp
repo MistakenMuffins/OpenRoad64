@@ -175,7 +175,7 @@ void testKeysInSource() {
             const std::size_t dot = text.find('.');
             const bool looks_like_key = dot != std::string::npos && groups.contains(text.substr(0, dot + 1)) &&
                                         text.find_first_not_of(KEY_LETTERS) == std::string::npos &&
-                                        text != "settings.txt" && text != "ui.lua" && text != BUG_KEYS;
+                                        text != "settings.txt" && !text.ends_with(".lua") && text != BUG_KEYS;
             if (const auto key = used.find(text); key != used.end()) {
                 key->second = true;
             } else if (looks_like_key || (literal.in_lang_text && !text.empty())) {

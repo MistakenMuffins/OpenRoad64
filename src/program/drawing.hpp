@@ -15,6 +15,7 @@ struct Drawing {
     Assets assets;
     std::unique_ptr<Renderer> renderer;
     UploadedAssets uploaded;
+    int graphics_style = 0;  // whose pictures were uploaded: Settings::graphics_style
 };
 
 // Loads the ROM and starts Vulkan, which takes a moment. Null if that can't work here; `problem` then

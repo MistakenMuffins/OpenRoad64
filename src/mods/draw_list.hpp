@@ -23,10 +23,10 @@ struct DrawRect {
     bool operator==(const DrawRect&) const = default;
 };
 
-// SHARP is the launcher's own lettering. The others are the original's, from the player's ROM; ORIGINAL is the one of them
-// that comes nearest to the size wanted.
-enum class DrawFont { SHARP, ORIGINAL, ORIGINAL_SMALL, ORIGINAL_MEDIUM, ORIGINAL_LARGE };
-constexpr int DRAW_FONT_COUNT = 5;
+// SHARP is the launcher's own lettering, GAME that of the main game's menus (SHARP during a race). The others are the
+// original's, from the player's ROM; ORIGINAL is the one of them that comes nearest to the size wanted.
+enum class DrawFont { SHARP, GAME, ORIGINAL, ORIGINAL_SMALL, ORIGINAL_MEDIUM, ORIGINAL_LARGE };
+constexpr int DRAW_FONT_COUNT = 6;
 
 struct TextLook {
     float size = 10;  // how high a capital letter is
@@ -74,7 +74,7 @@ public:
     virtual float textWidth(const std::string& text, const TextLook& look) const = 0;
     // How high a font's capital letters are in the original's pixels. SHARP has no size of its own: 0.
     virtual float fontSize(DrawFont font) const = 0;
-    // The pictures come from the ROM, and only a race has them ready.
+    // The pictures come from the ROM: there are none before the main menu has been open.
     virtual bool hasPictures() const = 0;
     struct Size {
         float width = 0, height = 0;

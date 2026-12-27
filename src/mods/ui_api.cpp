@@ -20,7 +20,7 @@ template <>
 struct EnumNames<MenuLook> {
     static constexpr const char* NAME = "Look";
     static constexpr int COUNT = MENU_LOOK_COUNT;
-    static constexpr std::pair<const char*, MenuLook> VALUES[] = {{"PAGE", MenuLook::PAGE}, {"PANEL", MenuLook::PANEL}, {"BOTTOM", MenuLook::BOTTOM}};
+    static constexpr std::pair<const char*, MenuLook> VALUES[] = {{"PAGE", MenuLook::PAGE}, {"PANEL", MenuLook::PANEL}, {"BOTTOM", MenuLook::BOTTOM}, {"GAME", MenuLook::GAME}};
 };
 
 template <>
@@ -28,6 +28,7 @@ struct EnumNames<DrawFont> {
     static constexpr const char* NAME = "Font";
     static constexpr int COUNT = DRAW_FONT_COUNT;
     static constexpr std::pair<const char*, DrawFont> VALUES[] = {{"SHARP", DrawFont::SHARP},
+                                                                  {"GAME", DrawFont::GAME},
                                                                   {"ORIGINAL", DrawFont::ORIGINAL},
                                                                   {"ORIGINAL_SMALL", DrawFont::ORIGINAL_SMALL},
                                                                   {"ORIGINAL_MEDIUM", DrawFont::ORIGINAL_MEDIUM},
@@ -185,7 +186,7 @@ int drawBox(ScriptState& state, const Args& args) {
 
 DrawKnowledge::Size sizeOf(const UiState& state, const CallName& call, const TextId& picture) {
     if (!state.knowledge->hasPictures()) {
-        fail("{}: the pictures come from the ROM, and only a race has them ready; ask draw.hasPictures() first", call.text());
+        fail("{}: the pictures come from the ROM and aren't ready yet; ask draw.hasPictures() first", call.text());
     }
     const std::optional<DrawKnowledge::Size> size = state.knowledge->pictureSize(picture);
     if (!size) {
@@ -438,7 +439,8 @@ std::string menuId(const UiState& state, const Args& args) {
 }
 
 MenuEntry menuEntry(const ScriptState& state, const Args& args) {
-    const Options options(args, 1, {"title", "title_key", "status", "help", "help_key", "rows", "look", "width", "value_left", "top", "wait", "on_back", "on_wheel", "on_click", "draw"});
+    const Options options(args, 1, {"title", "title_key", "status", "help", "help_key", "rows", "look", "width", "value_left", "top", "wait", "on_back", "on_wheel", "on_click", "draw",
+                                    "background", "left", "bottom", "size", "row_height", "confirm_key", "back_key", "has_confirm"});
     for (const char* const name : {"rows", "on_back", "on_wheel", "on_click", "draw"}) {
         if (options.has(name)) {
             expectFunction(options.placeOf(name), options.get(name));
@@ -822,7 +824,7 @@ UiRow readRow(ScriptMod& mod, const sol::object& given, const CallScript& call) 
     const CallName name = {"", "a menu's row"};
     const Options options(name, given,
                           {"kind", "key", "label", "label_key", "value", "value_key", "right", "note", "note_key", "help", "help_key", "is_enabled", "color", "on_use",
-                           "on_change", "on_text", "min", "max", "step", "shown", "text", "max_length"});
+                           "on_change", "on_text", "min", "max", "step", "shown", "text", "max_length", "has_left", "has_right", "size", "indent", "gap"});
     UiRow row;
     row.type = toEnum<RowType>(options.placeOf("kind"), options.get("kind"));
     row.label = rowText(options, "label", "label_key");
@@ -835,6 +837,23 @@ UiRow readRow(ScriptMod& mod, const sol::object& given, const CallScript& call) 
     }
     if (options.has("color")) {
         row.color = toColor(options.placeOf("color"), options.get("color"));
+    }
+    const auto readBool = [&options](const char* name, bool& value) {
+        if (options.has(name)) {
+            value = toBool(options.placeOf(name), "true or false", options.get(name));
+        }
+    };
+    const auto readNumber = [&options](const char* name, float& value) {
+        if (options.has(name)) {
+            value = toFloat(options.placeOf(name), "a number", options.get(name));
+        }
+    };
+    readBool("has_left", row.has_left);
+    readBool("has_right", row.has_right);
+    readNumber("indent", row.indent);
+    readNumber("gap", row.gap);
+    if (options.has("size")) {
+        options.readPositive("size", row.size.emplace());
     }
     // Without its function a row can be chosen, but does nothing.
     const auto function = [&](const char* option) -> std::optional<ScriptCall> {
@@ -909,14 +928,29 @@ UiMenu readMenu(const std::string& id, const MenuEntry& entry, const std::functi
     if (has("help_key") || has("help")) {
         menu.help = has("help_key") ? langText(text("help_key")) : text("help");
     }
-    if (has("width")) {
-        menu.width = toFloat(place("width"), "a number", get("width"));
+    const auto readNumber = [&](const char* name, std::optional<float>& value) {
+        if (has(name)) {
+            value = toFloat(place(name), "a number", get(name));
+        }
+    };
+    readNumber("width", menu.width);
+    readNumber("value_left", menu.value_left);
+    readNumber("top", menu.top);
+    readNumber("left", menu.left);
+    readNumber("bottom", menu.bottom);
+    readNumber("size", menu.size);
+    readNumber("row_height", menu.row_height);
+    if (has("background")) {
+        menu.background = toId(place("background"), "a picture's ID", get("background")).text();
     }
-    if (has("value_left")) {
-        menu.value_left = toFloat(place("value_left"), "a number", get("value_left"));
+    if (has("confirm_key")) {
+        menu.confirm = langText(text("confirm_key"));
     }
-    if (has("top")) {
-        menu.top = toFloat(place("top"), "a number", get("top"));
+    if (has("back_key")) {
+        menu.back = langText(text("back_key"));
+    }
+    if (has("has_confirm")) {
+        menu.has_confirm = toBool(place("has_confirm"), "true or false", get("has_confirm"));
     }
     if (has("wait")) {
         menu.wait = toFloat(place("wait"), "a number of seconds", get("wait"));

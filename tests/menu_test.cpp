@@ -1,0 +1,324 @@
+// The main game's menus without a visible window: goes through all pages by mouse and keys, checks what they choose, and saves
+// pictures of them in both styles and several window shapes. Needs no network, so it can run beside other tests.
+//
+//   menu_test <your ROM> <empty folder for pictures and test files> <art folder>
+
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_main.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "core/lang.hpp"
+#include "debug/log.hpp"
+#include "launcher/launcher.hpp"
+#include "program/crash_message.hpp"
+#include "program/languages.hpp"
+
+namespace {
+
+int s_failures = 0;
+std::vector<std::string> s_warnings;  // from the log
+
+void check(bool passed, const std::string& what) {
+    std::printf("%s  %s\n", passed ? "ok  " : "FAIL", what.c_str());
+    s_failures += passed ? 0 : 1;
+}
+
+class MenuTest {
+public:
+    MenuTest(SDL_Window* window, SDL_Renderer* renderer, const std::string& settings, std::string folder, const std::string& art)
+        : m_window(window), m_renderer(renderer), m_folder(std::move(folder)), m_launcher(window, renderer, settings, art), m_page(m_launcher.racePage()) {}
+
+    void run() {
+        mouse(Launcher::rowRect(0), 0.25f, SDL_BUTTON_LEFT);
+        check(m_page.isOpen() && m_page.openId() == "base:main", "Start opens the main menu");
+        testMain();
+        testOptions();
+        testMultiplayer();
+        testThrash();
+        testBikes();
+        testAllTracks();
+        testLobby();
+        testBack();
+        check(s_warnings.empty(), "nothing went wrong on the way" + (s_warnings.empty() ? "" : ": " + s_warnings.front()));
+    }
+
+private:
+    void key(SDL_Keycode code) {
+        SDL_Event event = {};
+        event.type = SDL_EVENT_KEY_DOWN;
+        event.key.key = code;
+        event.key.scancode = SDL_GetScancodeFromKey(code, nullptr);
+        m_launcher.handleEvent(event);
+    }
+    // `across`: 0 is the left end, 1 the right one. Button 0 only moves there.
+    void mouse(const SDL_FRect& rect, float across, Uint8 button) {
+        int height = 0;
+        SDL_GetWindowSize(m_window, nullptr, &height);
+        const float x = (rect.x + rect.w * across) * static_cast<float>(height) / 1080;
+        const float y = (rect.y + rect.h / 2) * static_cast<float>(height) / 1080;
+        SDL_Event event = {};
+        event.type = button == 0 ? SDL_EVENT_MOUSE_MOTION : SDL_EVENT_MOUSE_BUTTON_DOWN;
+        if (button == 0) {
+            event.motion.x = x;
+            event.motion.y = y;
+        } else {
+            event.button.button = button;
+            event.button.x = x;
+            event.button.y = y;
+        }
+        m_launcher.handleEvent(event);
+    }
+    int rowOf(const std::string& name) {
+        const std::vector<MenuRow> rows = m_page.rows();
+        const auto found = std::ranges::find(rows, name, &MenuRow::key);
+        return found == rows.end() ? -1 : static_cast<int>(found - rows.begin());
+    }
+    MenuRow row(const std::string& name) {
+        const int number = rowOf(name);
+        check(number >= 0, "there is a row '" + name + "'");
+        return number >= 0 ? m_page.rows()[static_cast<std::size_t>(number)] : MenuRow{};
+    }
+    void click(const std::string& name) { mouse(m_page.rowRect(rowOf(name)), 0.2f, SDL_BUTTON_LEFT); }
+    void clickValue(const std::string& name, float across = 0.5f) { mouse(m_page.valueRect(rowOf(name)), across, SDL_BUTTON_LEFT); }
+    bool isAt(const std::string& id) { return m_page.openId() == id; }
+
+    void picture(const std::string& name) {
+        struct Shape {
+            int width, height;
+            const char* name;
+        };
+        for (const Shape shape : {Shape{960, 720, "4x3"}, {1280, 720, "16x9"}, {1680, 720, "21x9"}}) {
+            for (const int style : {0, 1}) {
+                m_launcher.settings().graphics_style = style;
+                SDL_SetWindowSize(m_window, shape.width, shape.height);
+                SDL_SyncWindow(m_window);
+                SDL_PumpEvents();
+                m_launcher.draw(1.3f);
+                SDL_Surface* const drawn = SDL_RenderReadPixels(m_renderer, nullptr);
+                const std::string path = m_folder + "/" + name + "_" + shape.name + (style == 0 ? "_original.png" : "_new.png");
+                if (drawn == nullptr || !SDL_SavePNG(drawn, path.c_str())) {
+                    check(false, path);
+                }
+                SDL_DestroySurface(drawn);
+            }
+        }
+        m_launcher.settings().graphics_style = 0;
+        SDL_SetWindowSize(m_window, 1280, 720);
+        SDL_SyncWindow(m_window);
+    }
+    // Rows that have just opened slide in from the left.
+    void settle(Uint64 milliseconds = 1400) {
+        const Uint64 end = SDL_GetTicks() + milliseconds;
+        while (SDL_GetTicks() < end) {
+            m_launcher.draw(1);
+        }
+    }
+
+    void testMain() {
+        check(row("big_game").kind == RowKind::UNUSABLE, "the Big Game can't be chosen yet");
+        settle();
+        mouse(m_page.rowRect(rowOf("multiplayer")), 0.2f, 0);
+        check(m_page.selectedRow() == rowOf("multiplayer"), "the row under the mouse is selected");
+        picture("main");
+    }
+
+    void testOptions() {
+        click("options");
+        check(isAt("base:options"), "a click opens the options");
+        settle();
+        picture("options");
+        const int before = m_launcher.settings().aspect_ratio;
+        clickValue("resolution");
+        check(m_launcher.settings().aspect_ratio != before, "the resolution changes");
+        clickValue("resolution");
+        clickValue("graphics");
+        check(m_launcher.settings().graphics_style == 1 && row("graphics").value == langText("settings.graphics.style.new"), "and the graphics");
+        clickValue("graphics", 0.02f);
+        check(m_launcher.settings().graphics_style == 0, "also back again");
+        click("settings");
+        check(m_launcher.settingsMenu().isOpen(), "the settings open from here");
+        m_launcher.settingsMenu().close();
+        const std::optional<SDL_FRect> back = m_page.hintRect(true);
+        check(back.has_value(), "there is a hint for going back");
+        mouse(back.value_or(SDL_FRect{}), 0.5f, SDL_BUTTON_LEFT);
+        check(isAt("base:main"), "and a click on it does");
+    }
+
+    void testMultiplayer() {
+        click("multiplayer");
+        check(isAt("base:multiplayer") && rowOf("address") < 0 && rowOf("port") < 0, "local play needs no address");
+        settle();
+        picture("multiplayer");
+        clickValue("players");
+        check(m_launcher.raceChoices().player_count == 2, "two players");
+        clickValue("players", 0.01f);
+        check(m_launcher.raceChoices().player_count == 1, "one again with the left bracket");
+        clickValue("play");
+        check(rowOf("port") >= 0 && rowOf("type") >= 0, "a host has a port and chooses the race");
+        settle();
+        picture("multiplayer_host");
+        clickValue("online");
+        check(rowOf("address") >= 0 && rowOf("type") < 0, "who joins has an address and doesn't");
+        picture("multiplayer_join");
+        clickValue("online");
+        clickValue("play");
+        for (const GameMode mode : {GameMode::THREE_LAPS, GameMode::TAG, GameMode::DEATHMATCH, GameMode::THRASH}) {
+            clickValue("type");
+            check(m_launcher.raceChoices().mode == mode, "each kind of race can be chosen");
+        }
+    }
+
+    void testThrash() {
+        click("go_on");
+        check(isAt("base:thrash"), "Continue opens the track's page");
+        settle(2500);
+        picture("thrash");
+        click("options");
+        check(rowOf("opponents") >= 0 && rowOf("bikes") < 0, "the options open below their row");
+        mouse(m_page.rowRect(rowOf("opponents")), 0.2f, 0);
+        settle(300);
+        picture("thrash_options");
+        std::set<int> opponents;
+        for (int i = 0; i < 4; i++) {
+            opponents.insert(m_launcher.raceChoices().computer_riders.count);
+            clickValue("opponents");
+        }
+        check(opponents.size() == 4, "a click goes through all of them");
+        while (row("opponents").has_left) {
+            key(SDLK_LEFT);
+        }
+        check(m_launcher.raceChoices().computer_riders.count == 0, "keys stop at the first one");
+        key(SDLK_LEFT);
+        check(m_launcher.raceChoices().computer_riders.count == 0 && row("opponents").has_right, "and don't go on to the last");
+        for (int i = 0; i < 3; i++) {
+            key(SDLK_RIGHT);
+        }
+        click("more");
+        check(isAt("base:race"), "all settings are one page further");
+        settle();
+        picture("more");
+        key(SDLK_ESCAPE);
+        key(SDLK_ESCAPE);
+        check(isAt("base:thrash") && m_page.selectedRow() == rowOf("options"), "Escape closes the options first");
+    }
+
+    void testBikes() {
+        click("bikes");
+        check(isAt("base:bikes"), "the bikes have a page of their own");
+        settle(600);
+        picture("bikes");
+        std::set<std::string> bikes;
+        for (int i = 0; i < 12; i++) {
+            bikes.insert(m_launcher.raceChoices().players[0].bike.text());
+            clickValue("bike");
+        }
+        check(bikes.size() == 4, "level 1 has four bikes");
+        for (int i = 0; i < 2; i++) {
+            clickValue("bike");
+        }
+        picture("bikes_cruiser");
+        key(SDLK_ESCAPE);
+    }
+
+    void testAllTracks() {
+        std::set<std::string> tracks;
+        std::set<std::string> levels;
+        for (int level = 0; level < 7; level++) {
+            levels.insert(row("level").value);
+            const std::string first = m_launcher.raceChoices().track.text();
+            do {
+                tracks.insert(m_launcher.raceChoices().track.text());
+                clickValue("race");
+            } while (m_launcher.raceChoices().track.text() != first && tracks.size() < 100);
+            check(shopLevel(m_launcher.raceChoices().players[0].bike) == raceLevel(m_launcher.raceChoices()), "the bike is one of the level's");
+            clickValue("level");
+        }
+        check(levels.size() == 7 && tracks.size() == 53, "seven levels with 53 roads: all but the arenas");
+        key(SDLK_ESCAPE);
+        clickValue("type");
+        click("go_on");
+        std::set<std::string> arenas;
+        for (int i = 0; i < 5; i++) {
+            arenas.insert(m_launcher.raceChoices().track.text());
+            clickValue("race");
+        }
+        check(arenas.size() == 5, "and five arenas");
+        settle(600);
+        picture("arena");
+        m_launcher.reopen();
+        click("start");
+        check(m_launcher.result() == LauncherResult::START_GAME, "Go race! starts the race");
+        m_launcher.reopen();
+        key(SDLK_ESCAPE);
+    }
+
+    void testLobby() {
+        m_launcher.settings().host_for_network = false;
+        m_launcher.settings().host_port = 18799;
+        clickValue("play");
+        click("go_on");
+        check(isAt("base:lobby") && m_page.online() != nullptr, "hosting opens the lobby");
+        settle(600);
+        picture("lobby");
+        click("leave");
+        check(isAt("base:multiplayer") && m_page.online() == nullptr, "leaving goes back to where it was opened");
+        clickValue("play");
+    }
+
+    void testBack() {
+        mouse(m_page.rowRect(1), 0.2f, SDL_BUTTON_RIGHT);
+        check(isAt("base:main"), "a right click goes back");
+        key(SDLK_ESCAPE);
+        check(!m_page.isOpen() && m_launcher.result() == LauncherResult::OPEN, "and Escape to the launcher");
+    }
+
+    SDL_Window* m_window;
+    SDL_Renderer* m_renderer;
+    std::string m_folder;
+    Launcher m_launcher;
+    RacePage& m_page;
+};
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);  // so that a crash hides nothing
+    if (argc != 4) {
+        std::printf("usage: menu_test <your ROM> <empty folder> <art folder>\n");
+        return 2;
+    }
+    SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
+    SDL_SetHint(SDL_HINT_RENDER_DRIVER, "software");
+    SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
+    SDL_Window* window = nullptr;
+    SDL_Renderer* renderer = nullptr;
+    if (!SDL_Init(SDL_INIT_VIDEO) || !SDL_CreateWindowAndRenderer("test", 1280, 720, 0, &window, &renderer)) {
+        std::printf("FAIL  SDL: %s\n", SDL_GetError());
+        return 1;
+    }
+    addLogListener([](const LogRecord& record) {
+        if (record.level >= LOG_LEVEL_WARNING) {
+            s_warnings.emplace_back(record.message);
+        }
+    });
+    check(loadLanguages(LANG_FOLDER).empty(), "the shipped languages load");
+    {
+        const std::string settings_path = std::string(argv[2]) + "/settings.txt";
+        SDL_RemovePath(settings_path.c_str());
+        Settings settings;
+        settings.rom_path = argv[1];
+        saveSettings(settings_path, settings);
+        MenuTest(window, renderer, settings_path, argv[2], argv[3]).run();
+        SDL_RemovePath(settings_path.c_str());
+    }
+    SDL_DestroyRenderer(renderer);
+    SDL_DestroyWindow(window);
+    SDL_Quit();
+    std::printf("%d failed\n", s_failures);
+    return s_failures == 0 ? 0 : 1;
+}

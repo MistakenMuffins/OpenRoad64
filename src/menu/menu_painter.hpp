@@ -27,10 +27,13 @@ public:
     virtual void clipTo(const SDL_FRect& rect) = 0;
     virtual void clipToAll() = 0;
     virtual void triangles(const DrawnTriangles& triangles) = 0;
-    // What comes from the ROM is only there during a race. Without it there is no picture, and our own letters stand in for
-    // the original's.
+    // Without the ROM's pictures there is none, and our own letters stand in for the original's.
     virtual void picture(const DrawnPicture& /*picture*/) {}
     virtual void originalText(const DrawnText& drawn);
+    // The letters of the main game's menus, with a shadow if wanted. Its size and place are in layout units.
+    virtual void gameText(const DrawnText& drawn);
+    // The picture behind a page of the main game. Without pictures the page is just dark.
+    virtual void backdrop(const TextId& picture, float width);
 
     // --- Made of these ---
     // What a script drew, for a view that fills `area`.
@@ -72,19 +75,25 @@ TextStyle styleThatFits(const std::string& text, float width, TextStyle style);
 // Cuts off the end of a text that is too long, such as a sound device's name.
 std::string fitText(std::string text, float width, const TextStyle& style);
 
-// With SDL's own drawing. `scale` turns layout units into pixels.
+class MenuArt;
+
+// With SDL's own drawing. `scale` turns layout units into pixels. Without `art` there are no pictures.
 class ScreenPainter : public MenuPainter {
 public:
-    ScreenPainter(SDL_Renderer* renderer, float scale) : m_renderer(renderer), m_scale(scale) {}
+    ScreenPainter(SDL_Renderer* renderer, float scale, MenuArt* art = nullptr) : m_renderer(renderer), m_scale(scale), m_art(art) {}
     void box(const SDL_FRect& rect, SDL_FColor color) override;
     void text(const std::string& text, float x, float y, const TextStyle& style) override;
     void clipTo(const SDL_FRect& rect) override;
     void clipToAll() override { SDL_SetRenderClipRect(m_renderer, nullptr); }
     void triangles(const DrawnTriangles& triangles) override;
+    void picture(const DrawnPicture& picture) override;
+    void gameText(const DrawnText& drawn) override;
+    void backdrop(const TextId& picture, float width) override;
 
 private:
     SDL_Renderer* m_renderer;
     float m_scale;
+    MenuArt* m_art;
 };
 
 // Where a menu is shown.

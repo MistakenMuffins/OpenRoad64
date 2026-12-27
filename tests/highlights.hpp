@@ -5,8 +5,8 @@
 #include <string>
 #include <vector>
 
-#include "launcher/race_page.hpp"
 #include "menu/menu_style.hpp"
+#include "menu/script_menu.hpp"
 #include "menu/settings_menu.hpp"
 
 class BoxRecorder : public MenuPainter {
@@ -59,13 +59,15 @@ inline std::vector<std::string> highlightsOf(SettingsMenu& menu) {
     return found;
 }
 
-inline std::vector<std::string> highlightsOf(RacePage& page) {
+inline std::vector<std::string> highlightsOf(ScriptMenu& page) {
     BoxRecorder drawn;
     page.draw(drawn);
     const SDL_FColor color = {RED.r, RED.g, RED.b, 0.24f};
     std::vector<std::string> found;
     for (int row = 0; row < static_cast<int>(page.rows().size()); row++) {
-        if (drawn.has(page.rowRect(row), color)) {
+        const SDL_FRect rect = page.rowRect(row);
+        const SDL_FRect narrower = {rect.x, rect.y, rect.w - MENU_SCROLL_BAR_WIDTH, rect.h};
+        if (drawn.has(rect, color) || drawn.has(narrower, color)) {
             found.push_back("row " + std::to_string(row));
         }
     }

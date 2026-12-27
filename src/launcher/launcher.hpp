@@ -5,6 +5,7 @@
 
 #include "debug/log.hpp"
 #include "menu/game_ui.hpp"
+#include "menu/menu_art.hpp"
 #include "menu/menu_input.hpp"
 #include "menu/menu_painter.hpp"
 #include "menu/settings_menu.hpp"
@@ -96,6 +97,7 @@ private:
     Settings m_settings;
     RaceChoices m_race_choices;
     SettingsMenu m_settings_menu;
+    MenuArt m_menu_art;
     GameUi m_ui;
     RacePage m_race_page;
     MenuInput m_input;

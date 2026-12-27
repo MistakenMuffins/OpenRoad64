@@ -20,7 +20,7 @@ public:
         BitmapFont letters;
         float capital_top = 0, capital_height = 1;  // in the original's pixels
     };
-    const OriginalFont& font(const TextLook& look) const;  // not for SHARP
+    const OriginalFont& font(const TextLook& look) const;  // not for SHARP or GAME
 
 private:
     const Drawing& m_drawing;

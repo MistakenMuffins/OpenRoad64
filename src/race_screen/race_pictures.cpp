@@ -39,7 +39,7 @@ const RacePictures::OriginalFont& RacePictures::font(const TextLook& look) const
 }
 
 float RacePictures::textWidth(const std::string& text, const TextLook& look) const {
-    if (look.font == DrawFont::SHARP) {
+    if (look.font == DrawFont::SHARP || look.font == DrawFont::GAME) {
         return ScreenKnowledge::textWidth(text, look);
     }
     const OriginalFont& used = font(look);
@@ -49,7 +49,7 @@ float RacePictures::textWidth(const std::string& text, const TextLook& look) con
 float RacePictures::fontSize(DrawFont wanted) const {
     TextLook look;
     look.font = wanted;
-    return wanted == DrawFont::SHARP ? 0 : font(look).capital_height;
+    return wanted == DrawFont::SHARP || wanted == DrawFont::GAME ? 0 : font(look).capital_height;
 }
 
 std::optional<DrawKnowledge::Size> RacePictures::pictureSize(const TextId& picture) const {

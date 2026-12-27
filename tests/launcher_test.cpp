@@ -88,6 +88,22 @@ void mouseToRow(Launcher& launcher, SDL_Window* window, int row, Uint8 button) {
     mouseTo(launcher, window, launcher.rowRect(row), 0.25f, button);
 }
 
+// Start opens the main menu. This goes on to the page with all of a race's settings.
+void openAllSettings(Launcher& launcher, SDL_Window* window) {
+    mouseToRow(launcher, window, 0, SDL_BUTTON_LEFT);
+    launcher.ui().scripts().open("base:race");
+}
+
+// With the keys, so that rows that are out of sight get into it.
+void clickRow(Launcher& launcher, SDL_Window* window, const char* key, float across) {
+    RacePage& page = launcher.racePage();
+    const int row = findRow(page.rows(), langText(key));
+    for (int i = 0; i < 100 && page.selectedRow() != row; i++) {
+        pressKey(launcher, SDLK_DOWN);
+    }
+    mouseTo(launcher, window, page.valueRect(row), across, SDL_BUTTON_LEFT);
+}
+
 void dropFile(Launcher& launcher, const std::string& path) {
     SDL_Event event = {};
     event.type = SDL_EVENT_DROP_FILE;
@@ -255,7 +271,13 @@ void testRacePage(Launcher& launcher, SDL_Window* window, SDL_Renderer* renderer
     RacePage& page = launcher.racePage();
     const RaceChoices& choices = launcher.raceChoices();
     const auto rowOf = [&](const char* key) { return findRow(page.rows(), langText(key)); };
-    const auto click = [&](const char* key, float across) { mouseTo(launcher, window, page.valueRect(rowOf(key)), across, SDL_BUTTON_LEFT); };
+    const auto click = [&](const char* key, float across) { clickRow(launcher, window, key, across); };
+    const auto selectRow = [&](const char* key) {
+        for (int i = 0; i < 100 && page.selectedRow() != rowOf(key); i++) {
+            pressKey(launcher, SDLK_DOWN);
+        }
+    };
+    launcher.ui().scripts().open("base:race");
     const auto savePage = [&](const std::string& name) {
         for (const SDL_Point size : {SDL_Point{1280, 720}, SDL_Point{1024, 768}, SDL_Point{1920, 1080}, SDL_Point{3840, 2160}}) {
             savePicture(launcher, window, renderer, size.x, size.y, folder + "/" + name + "_" + std::to_string(size.x) + ".png");
@@ -288,7 +310,7 @@ void testRacePage(Launcher& launcher, SDL_Window* window, SDL_Renderer* renderer
     click("race.track", 0.01f);
     check(choices.track.text() == "base:track_terminal_ride", "the left arrow goes back, round to the last");
 
-    mouseTo(launcher, window, page.rowRect(rowOf("race.bike")), 0.2f, 0);
+    selectRow("race.bike");
     std::set<std::string> bikes;
     for (int i = 0; i < 40; i++) {
         bikes.insert(choices.players[0].bike.text());
@@ -351,7 +373,7 @@ void testRacePage(Launcher& launcher, SDL_Window* window, SDL_Renderer* renderer
     check(choices.handling == Handling::QUICK, "or quickly");
     savePage("race_page_handling");
     click("race.handling", 0.5f);
-    mouseTo(launcher, window, page.rowRect(rowOf("race.bike")), 0.2f, 0);
+    selectRow("race.bike");
 
     pressGamepad(launcher, SDL_GAMEPAD_BUTTON_DPAD_UP);
     check(page.selectedRow() == rowOf("race.players"), "the gamepad moves too");
@@ -366,29 +388,16 @@ void testRacePage(Launcher& launcher, SDL_Window* window, SDL_Renderer* renderer
     check(choices.players[1].device == DEVICE_COUNT - 1 && choices.players[1].rider == 2 && choices.players[0].rider == 0, "each player has choices of his own");
     savePage("race_page_players");
     click("race.device", 0.3f);
-    const auto isLit = [&](const std::string& name) { return highlightsOf(page) == std::vector{name}; };
-    const std::string shown_row = "row " + std::to_string(rowOf("race.rider"));
-    mouseTo(launcher, window, page.rowRect(rowOf("race.rider")), 0.2f, 0);
-    check(isLit(shown_row), "the row under the mouse is highlighted");
-    mouseTo(launcher, window, page.closeRect(), 0.5f, 0);
-    check(isLit("close"), "on the cross only that is, and no row");
-    mouseTo(launcher, window, {0, 0, 2, 2}, 0.5f, 0);
-    check(highlightsOf(page).empty(), "beside it nothing");
-    pressKey(launcher, SDLK_DOWN);
-    check(isLit(shown_row), "then a key shows again where one was");
-    mouseTo(launcher, window, page.closeRect(), 0.5f, 0);
-    mouseTo(launcher, window, page.rowRect(rowOf("race.rider")), 0.2f, 0);
-    check(isLit(shown_row), "and back on the row it is highlighted alone");
-    mouseTo(launcher, window, page.closeRect(), 0.5f, SDL_BUTTON_LEFT);
-    check(!page.isOpen(), "the cross closes the page");
-    mouseToRow(launcher, window, 0, SDL_BUTTON_LEFT);
-    mouseTo(launcher, window, page.rowRect(2), 0.5f, SDL_BUTTON_RIGHT);
-    check(!page.isOpen(), "and right click");
-    mouseToRow(launcher, window, 0, SDL_BUTTON_LEFT);
+    pressKey(launcher, SDLK_ESCAPE);
+    check(page.openId() == "base:main", "Escape goes back to the main menu");
+    pressKey(launcher, SDLK_ESCAPE);
+    check(!page.isOpen(), "and once more to the first screen");
+    openAllSettings(launcher, window);
     check(choices.player_count == 3, "the choices are still there");
-    mouseTo(launcher, window, page.rowRect(rowOf("race.start")), 0.2f, SDL_BUTTON_LEFT);
+    click("race.start", 0.2f);
     check(launcher.result() == LauncherResult::START_GAME, "Ride starts the race");
     launcher.reopen();
+    pressKey(launcher, SDLK_ESCAPE);
     pressKey(launcher, SDLK_ESCAPE);
     check(!page.isOpen() && launcher.result() == LauncherResult::OPEN, "Escape goes back to the first screen");
 }
@@ -417,7 +426,7 @@ void testOnlinePage(Launcher& launcher, SDL_Window* window, SDL_Renderer* render
         SDL_SetWindowSize(window, 1280, 720);
         SDL_SyncWindow(window);
     };
-    pressKey(launcher, SDLK_RETURN);
+    openAllSettings(launcher, window);
     check(page.isOpen() && page.online() == nullptr && rowOf(page, "race.host") < 0, "at first everybody plays on this PC, without a network");
     while (launcher.raceChoices().player_count != 1) {
         click("race.players", 0.5f);
@@ -459,8 +468,11 @@ void testOnlinePage(Launcher& launcher, SDL_Window* window, SDL_Renderer* render
     WindowPlace place(window, renderer);
     GameUi other_ui(other_settings);
     RaceChoices other_choices;
-    RacePage other(place, other_ui, other_settings, folder + "/other_settings.txt", other_choices);
+    MenuArt other_art(folder + "/no_art", other_settings);
+    other_art.useRenderer(renderer);
+    RacePage other(place, other_ui, other_art, other_settings, folder + "/other_settings.txt", other_choices);
     other.open(launcher.settings().rom_path);
+    other_ui.scripts().open("base:race");
     const auto wait = [&](const auto& is_done) {
         for (int i = 0; i < 800 && !is_done(); i++) {
             page.update(SDL_GetTicksNS());
@@ -469,7 +481,15 @@ void testOnlinePage(Launcher& launcher, SDL_Window* window, SDL_Renderer* render
         }
         return is_done();
     };
-    const auto change = [](RacePage& of, const char* key, int direction) { of.rows()[findRow(of.rows(), langText(key))].change(direction); };
+    const auto change = [](RacePage& of, const char* key, int direction) {
+        const std::vector<MenuRow> rows = of.rows();
+        const int row = findRow(rows, langText(key));
+        if (row >= 0) {
+            rows[row].change(direction);
+        } else {
+            check(false, (std::string("there is a row ") + key).c_str());
+        }
+    };
     change(other, "race.play", -1);
     change(other, "race.join", 1);
     check(wait([&] { return page.online()->client().players().size() == 2 && other.online() != nullptr && other.online()->client().players().size() == 2; }),
@@ -546,7 +566,12 @@ void testOnlinePage(Launcher& launcher, SDL_Window* window, SDL_Renderer* render
     other.online()->kick(there[0].number);
     game.kick(game.lobby().players[0].number);
     check(!wait([&] { return game.lobby().players.size() < 2; }), "nobody can remove the host");
-    const auto clickBob = [&] { mouseTo(launcher, window, page.rowRect(rowWith(page, "Bob")), 0.2f, SDL_BUTTON_LEFT); };
+    const auto clickBob = [&] {
+        for (int i = 0; i < 100 && page.selectedRow() != rowWith(page, "Bob"); i++) {
+            pressKey(launcher, SDLK_DOWN);  // until he is in sight
+        }
+        mouseTo(launcher, window, page.rowRect(rowWith(page, "Bob")), 0.2f, SDL_BUTTON_LEFT);
+    };
     clickBob();
     check(rowOf(page, "race.lobby.remove.yes") >= 0 && page.selectedRow() == rowOf(page, "race.lobby.remove.no"), "the lobby asks before it removes somebody");
     draw("online_remove");
@@ -572,7 +597,8 @@ void testOnlinePage(Launcher& launcher, SDL_Window* window, SDL_Renderer* render
     check(page.online() == nullptr, "a wrong address is told at once");
     draw("online_wrong_address");
     pressKey(launcher, SDLK_ESCAPE);
-    check(!page.isOpen() && !SDL_TextInputActive(window), "Escape closes the page");
+    check(page.openId() == "base:main" && !SDL_TextInputActive(window), "Escape closes the page");
+    pressKey(launcher, SDLK_ESCAPE);
 }
 
 // Every function that the program gives to scripts is in the guide. Is it also there for them? The guide's table says so.
@@ -689,6 +715,16 @@ void testScriptMenu(SDL_Window* window, SDL_Renderer* renderer, const std::strin
 
     ui.scripts().open("test:long");
     check(menu.selectedRow() == 2, "the first row that can be used is selected");
+    const auto pointAt = [&](const SDL_FRect& rect) { mouseEvent(SDL_EVENT_MOUSE_MOTION, rect.x + rect.w / 2, rect.y + rect.h / 2); };
+    pointAt(menu.rowRect(4));
+    check(highlightsOf(menu) == std::vector<std::string>{"row 4"}, "the row under the mouse is highlighted");
+    pointAt(menu.closeRect());
+    check(highlightsOf(menu) == std::vector<std::string>{"close"}, "on the cross only that is, and no row");
+    pointAt({0, 0, 2, 2});
+    check(highlightsOf(menu).empty(), "beside it nothing");
+    key(SDLK_DOWN);
+    check(highlightsOf(menu) == std::vector<std::string>{"row 4"}, "then a key shows again where one was");
+    pointAt(menu.rowRect(2));
     key(SDLK_RETURN);
     check(status().starts_with("first"), "Enter uses it");
     key(SDLK_DOWN);
@@ -1127,11 +1163,11 @@ void testControls(Launcher& launcher, SDL_Window* window, const std::function<vo
 
 // Both show and change the same.
 void testPlayersAgree(Launcher& launcher, SDL_Window* window, const std::string& settings) {
-    constexpr int MAIN_START = 0, MAIN_SETTINGS = 2;
+    constexpr int MAIN_SETTINGS = 2;
     RacePage& page = launcher.racePage();
     const RaceChoices& choices = launcher.raceChoices();
     const auto rowOf = [&](const char* key) { return findRow(page.rows(), langText(key)); };
-    const auto click = [&](const char* key) { mouseTo(launcher, window, page.valueRect(rowOf(key)), 0.5f, SDL_BUTTON_LEFT); };
+    const auto click = [&](const char* key) { clickRow(launcher, window, key, 0.5f); };
     const auto valueOf = [&](const char* key) { return page.rows()[rowOf(key)].value; };
     const int device_before = choices.players[1].device;
 
@@ -1142,7 +1178,7 @@ void testPlayersAgree(Launcher& launcher, SDL_Window* window, const std::string&
         clickChoice(launcher, window, "Rides with", ">");
     }
     launcher.settingsMenu().close();
-    mouseToRow(launcher, window, MAIN_START, SDL_BUTTON_LEFT);
+    openAllSettings(launcher, window);
     while (valueOf("race.player_shown") != "Player 2") {
         click("race.player_shown");
     }
@@ -1152,6 +1188,8 @@ void testPlayersAgree(Launcher& launcher, SDL_Window* window, const std::string&
         click("race.players");
     }
     pressKey(launcher, SDLK_ESCAPE);
+    pressKey(launcher, SDLK_ESCAPE);
+    check(!page.isOpen(), "two Escapes lead back to the first screen");
     mouseToRow(launcher, window, MAIN_SETTINGS, SDL_BUTTON_LEFT);
     openPlayer(launcher, window, 1);
     SettingsMenu& menu = launcher.settingsMenu();
@@ -1165,7 +1203,7 @@ void testPlayersAgree(Launcher& launcher, SDL_Window* window, const std::string&
 
 // How many there are and what each rides with are still known when the program is opened again.
 void testPlayersRemembered(SDL_Window* window, SDL_Renderer* renderer, const std::string& rom, const std::string& folder) {
-    constexpr int MAIN_START = 0, MAIN_SETTINGS = 2;
+    constexpr int MAIN_SETTINGS = 2;
     const std::string file = folder + "/players.txt";
     Settings before;
     before.rom_path = rom;
@@ -1194,9 +1232,8 @@ void testPlayersRemembered(SDL_Window* window, SDL_Renderer* renderer, const std
         const RaceChoices& choices = launcher.raceChoices();
         check(choices.player_count == 3 && choices.players[1].device == DEVICE_MOUSE && choices.players[2].device == DEVICE_AUTOMATIC,
               "the next start has the same players and devices");
-        RacePage& page = launcher.racePage();
-        const auto click = [&](const char* key) { mouseTo(launcher, window, page.valueRect(findRow(page.rows(), langText(key))), 0.5f, SDL_BUTTON_LEFT); };
-        mouseToRow(launcher, window, MAIN_START, SDL_BUTTON_LEFT);
+        const auto click = [&](const char* key) { clickRow(launcher, window, key, 0.5f); };
+        openAllSettings(launcher, window);
         check(choices.player_count == 3 && choices.players[1].device == DEVICE_MOUSE, "opening the race's page keeps them");
         click("race.player_shown");
         click("race.device");
@@ -1797,15 +1834,13 @@ void testLettering() {
     check(same, "in English every key has the name it always had");
 }
 
-void run(SDL_Window* window, SDL_Renderer* renderer, const std::string& rom, const std::string& folder,
-         const char* art) {
-    const std::string settings = folder + "/settings.txt";
-    SDL_RemovePath(settings.c_str());
 #if OR64_DEV_TOOLS
-    enum { START, ROM, SETTINGS, VIEWER, EXIT };
+enum { START, ROM, SETTINGS, VIEWER, EXIT };
 #else
-    enum { START, ROM, SETTINGS, EXIT };
+enum { START, ROM, SETTINGS, EXIT };
 #endif
+
+void testFirstScreen(SDL_Window* window, SDL_Renderer* renderer, const std::string& rom, const std::string& settings, const std::string& folder) {
     {
         Launcher launcher(window, renderer, settings, folder + "/no_art");
         check(launcher.romStatus() == RomStatus::MISSING && launcher.selectedRow() == ROM, "first run asks for the ROM");
@@ -1868,9 +1903,7 @@ void run(SDL_Window* window, SDL_Renderer* renderer, const std::string& rom, con
         mouseToRow(launcher, window, START, SDL_BUTTON_LEFT);
         check(launcher.racePage().isOpen(), "clicking Start game opens the race's page");
         testRacePage(launcher, window, renderer, folder);
-        testOnlinePage(launcher, window, renderer, folder);
         testGuide(launcher);
-        testTwoPrograms(folder);
         testOldControls(folder);
         testPlayersAgree(launcher, window, settings);
 #if OR64_DEV_TOOLS
@@ -1884,17 +1917,39 @@ void run(SDL_Window* window, SDL_Renderer* renderer, const std::string& rom, con
         pressGamepad(launcher, SDL_GAMEPAD_BUTTON_SOUTH);
         check(launcher.result() == LauncherResult::EXIT, "gamepad A on Exit leaves");
     }
-    testPlayersRemembered(window, renderer, rom, folder);
-    testSettings(window, renderer, settings, folder, art != nullptr ? art : folder + "/no_art");
-    testOwnArt(window, renderer, settings, folder);
-    testScriptMenu(window, renderer, folder);
-    testLettering();
-    testUnsavedSettings(window, renderer, folder);
-    testVersion(window, renderer, settings, folder);
-    testOverlaps(window, renderer, settings, folder);
-    testLanguages(window, renderer, settings, folder);
-    if (art != nullptr) {
-        testScene(window, renderer, settings, folder, art);
+}
+
+// The parts need nothing of each other, so they can run at the same time, each with a folder of its own.
+// Only the second one uses the network, whose port is always the same.
+constexpr int PART_COUNT = 4;
+
+void run(SDL_Window* window, SDL_Renderer* renderer, const std::string& rom, const std::string& folder, const char* art, int part) {
+    const std::string settings = folder + "/settings.txt";
+    SDL_RemovePath(settings.c_str());
+    if (part == 1) {
+        testFirstScreen(window, renderer, rom, settings, folder);
+        SDL_RemovePath(settings.c_str());
+        return;
+    }
+    dropFile(*std::make_unique<Launcher>(window, renderer, settings, folder + "/no_art"), rom);
+    if (part == 2) {
+        Launcher launcher(window, renderer, settings, folder + "/no_art");
+        testOnlinePage(launcher, window, renderer, folder);
+        testTwoPrograms(folder);
+    } else if (part == 3) {
+        testPlayersRemembered(window, renderer, rom, folder);
+        testSettings(window, renderer, settings, folder, art != nullptr ? art : folder + "/no_art");
+        testOwnArt(window, renderer, settings, folder);
+        testScriptMenu(window, renderer, folder);
+        testLettering();
+        testUnsavedSettings(window, renderer, folder);
+        testVersion(window, renderer, settings, folder);
+    } else {
+        testOverlaps(window, renderer, settings, folder);
+        testLanguages(window, renderer, settings, folder);
+        if (art != nullptr) {
+            testScene(window, renderer, settings, folder, art);
+        }
     }
     SDL_RemovePath(settings.c_str());
 }
@@ -1903,8 +1958,13 @@ void run(SDL_Window* window, SDL_Renderer* renderer, const std::string& rom, con
 
 int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);  // so that a crash hides nothing
-    if (argc != 3 && argc != 4) {
-        std::printf("usage: launcher_test <your ROM> <empty folder> [art folder]\n");
+    int only_part = 0;
+    if (const std::string_view last = argv[argc - 1]; last.starts_with("part=")) {
+        only_part = std::atoi(last.data() + 5);
+        argc--;
+    }
+    if ((argc != 3 && argc != 4) || only_part < 0 || only_part > PART_COUNT) {
+        std::printf("usage: launcher_test <your ROM> <empty folder> [art folder] [part=1 to part=%d]\n", PART_COUNT);
         return 2;
     }
     SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
@@ -1922,7 +1982,11 @@ int main(int argc, char** argv) {
         }
     });
     check(loadLanguages(LANG_FOLDER).empty(), "the shipped languages load");
-    run(window, renderer, argv[1], argv[2], argc == 4 ? argv[3] : nullptr);
+    for (int part = 1; part <= PART_COUNT; part++) {
+        if (only_part == 0 || part == only_part) {
+            run(window, renderer, argv[1], argv[2], argc == 4 ? argv[3] : nullptr, part);
+        }
+    }
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);
     SDL_Quit();

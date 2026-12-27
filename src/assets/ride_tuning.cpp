@@ -7,6 +7,7 @@ namespace {
 // The tables of the decomp's src/physics/body.c, bike.c and attack.c, src/ai/route.c and draft.c and src/race/race_setup.c. They are loaded to
 // the memory address that is this much higher than their place in the ROM.
 constexpr std::int64_t DATA_ADDRESS = 0x7FFFF400;
+constexpr std::int64_t BIKE_STATS = 0x8009DE30 - DATA_ADDRESS;          // s_bike_stats
 constexpr std::int64_t PHYSICS = 0x8009F260 - DATA_ADDRESS;             // g_physics
 constexpr std::int64_t SURFACES = 0x8009F2B0 - DATA_ADDRESS;            // g_surface_props
 constexpr std::int64_t BIKE_HEALTH = 0x8009F500 - DATA_ADDRESS;         // s_bike_max_health
@@ -170,6 +171,16 @@ BikeTuning convertBikeTuning(RomBytes rom, int kind) {
     // As in RR_raceSetupSingle (GANG_BY_BIKE).
     tuning.gang = kind < CRUISERS ? Gang::SOLO_THRASHER_BIKE : kind < SPECIAL_BIKES ? Gang::SOLO_RUMBLER_BIKE : Gang::NONE;
     return tuning;
+}
+
+BikeStats convertBikeStats(RomBytes rom, int kind) {
+    constexpr int SIZE = 3;
+    RomReader reader(rom, BIKE_STATS + kind * SIZE);
+    BikeStats stats;
+    stats.acceleration = reader.u8();
+    stats.handling = reader.u8();
+    stats.durability = reader.u8();
+    return stats;
 }
 
 RideTuning convertRideTuning(RomBytes rom) {

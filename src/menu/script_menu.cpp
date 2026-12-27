@@ -52,6 +52,8 @@ MenuRow toMenuRow(const UiRow& row) {
     result.note = row.note;
     result.key = row.key;
     result.right = row.right;
+    result.has_left = row.has_left;
+    result.has_right = row.has_right;
     if (row.color) {
         result.color = SDL_FColor{row.color->red, row.color->green, row.color->blue, row.color->alpha};
     }
@@ -123,7 +125,7 @@ ScriptMenu::Shown ScriptMenu::look() {
         m_number = open.number;
         m_opened_ns = m_now_ns;
         m_message.clear();
-        m_points_at_close = false;
+        m_points_at_close = m_points_at_back = m_points_at_confirm = false;
         m_list.light();
         m_list.letGo();
         m_list.scrollToTop();
@@ -163,6 +165,10 @@ void ScriptMenu::tellSelected(const Shown& shown) {
 float ScriptMenu::inset() const { return std::max((m_place.width() - PAGE_WIDTH) / 2, 0.0f); }
 
 void ScriptMenu::placeList(const Shown& shown) {
+    if (shown.menu.look == MenuLook::GAME) {
+        m_list.place(GameLook(shown.menu, m_art, m_place.width()).place(shown.rows, shown.script_rows));
+        return;
+    }
     const auto count = static_cast<float>(std::max<std::size_t>(shown.rows.size(), 1));
     const bool is_page = shown.menu.look == MenuLook::PAGE;
     const bool has_wide_values = std::ranges::any_of(shown.rows, [](const MenuRow& row) { return row.kind == RowKind::SLIDER || row.kind == RowKind::TEXT; });
@@ -206,6 +212,15 @@ SDL_FRect ScriptMenu::valueRect(int row) {
 SDL_FRect ScriptMenu::closeRect() const {
     constexpr float SIZE = 72;
     return {inset() + std::min(PAGE_WIDTH, m_place.width()) - SIZE, TITLE_TOP - (SIZE - TITLE_TEXT.height) / 2, SIZE, SIZE};
+}
+
+std::optional<SDL_FRect> ScriptMenu::hintRect(bool is_back) {
+    const Shown shown = look();
+    if (shown.menu.look != MenuLook::GAME) {
+        return std::nullopt;
+    }
+    const GameLook game(shown.menu, m_art, m_place.width());
+    return is_back ? game.backHint() : game.confirmHint();
 }
 
 // --- Typing ---
@@ -293,6 +308,30 @@ bool ScriptMenu::pointAtClose(const Shown& shown, SDL_FPoint mouse) {
     return m_points_at_close;
 }
 
+// Whether it is on what goes back or confirms. The row that is meant stays highlighted.
+bool ScriptMenu::pointAtHints(const Shown& shown, SDL_FPoint mouse) {
+    m_points_at_back = m_points_at_confirm = false;
+    if (shown.menu.look == MenuLook::GAME) {
+        const GameLook game(shown.menu, m_art, m_place.width());
+        const auto isOn = [&mouse](const std::optional<SDL_FRect>& hint) { return hint && SDL_PointInRectFloat(&mouse, &*hint); };
+        m_points_at_back = isOn(game.backHint());
+        m_points_at_confirm = isOn(game.confirmHint());
+    }
+    return m_points_at_back || m_points_at_confirm;
+}
+
+// As Enter does it.
+void ScriptMenu::confirm(const Shown& shown) {
+    const auto row = static_cast<std::size_t>(m_list.selected());
+    if (row < shown.script_rows.size() && shown.rows[row].kind == RowKind::TEXT) {
+        if (shown.script_rows[row].use) {
+            shown.script_rows[row].use();
+        }
+    } else if (!m_list.act(shown.rows, {MenuAction::CONFIRM}) && shown.menu.has_click) {
+        m_ui.scripts().click(shown.id, 0, 0);
+    }
+}
+
 // After the mouse was on the cross the first press only shows again which row is selected, but Enter and A use the cross.
 // Returns whether that was all.
 bool ScriptMenu::goOnFromMouse(const Shown& shown, const MenuPress& press, const SDL_Event& event) {
@@ -330,14 +369,16 @@ void ScriptMenu::handleMouse(const Shown& shown, const SDL_Event& event) {
         }
     } else if (event.type == SDL_EVENT_MOUSE_MOTION) {
         const SDL_FPoint mouse = m_place.toLayout(event.motion.x, event.motion.y);
-        if (!m_list.drag(shown.rows, mouse) && !pointAtClose(shown, mouse)) {
+        if (!m_list.drag(shown.rows, mouse) && !pointAtClose(shown, mouse) && !pointAtHints(shown, mouse)) {
             m_list.pointAt(shown.rows, mouse);
         }
     } else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_LEFT) {
         const SDL_FPoint mouse = m_place.toLayout(event.button.x, event.button.y);
         m_message.clear();
-        if (pointAtClose(shown, mouse)) {
+        if (pointAtClose(shown, mouse) || (pointAtHints(shown, mouse) && m_points_at_back)) {
             goBack(shown.id);
+        } else if (m_points_at_confirm) {
+            confirm(shown);
         } else if (m_list.pointAt(shown.rows, mouse)) {
             tellSelected(shown);  // the script may ask which one it is
             m_list.click(shown.rows, mouse);
@@ -385,9 +426,32 @@ void ScriptMenu::handleEvent(const SDL_Event& event) {
 
 // --- Drawing ---
 
+// What there is to say, or the help.
+std::string ScriptMenu::shownText(const Shown& shown) const {
+    const std::string own_help = shown.rows.empty() || !m_list.isLit() ? "" : shown.rows[m_list.selected()].help;
+    return !m_message.empty() ? m_message : !own_help.empty() ? own_help : shown.menu.help;
+}
+
+void ScriptMenu::drawGame(MenuPainter& painter, const Shown& shown) {
+    constexpr double SECOND = 1e9;
+    const float width = m_place.width();
+    const GameLook game(shown.menu, m_art, width);
+    game.drawBackdrop(painter);
+    UiView view;
+    view.width = width / UNITS;
+    view.seconds = static_cast<double>(m_now_ns - m_opened_ns) / SECOND;
+    painter.drawList(m_ui.scripts().drawMenu(shown.id, view), {0, 0, width, SCREEN_HEIGHT});
+    game.draw(painter, m_list, shown.rows,
+              {view.seconds, static_cast<double>(m_now_ns) / SECOND, shownText(shown), !m_message.empty(), m_points_at_back, m_points_at_confirm});
+}
+
 void ScriptMenu::draw(MenuPainter& painter) {
     const Shown shown = look();
     if (!isOpen()) {
+        return;
+    }
+    if (shown.menu.look == MenuLook::GAME) {
+        drawGame(painter, shown);
         return;
     }
     const UiMenu& menu = shown.menu;
@@ -417,8 +481,7 @@ void ScriptMenu::draw(MenuPainter& painter) {
     m_list.draw(painter, shown.rows);
 
     // The help, or what there is to say.
-    const std::string own_help = shown.rows.empty() || !m_list.isLit() ? "" : shown.rows[m_list.selected()].help;
-    const std::string& text = !m_message.empty() ? m_message : !own_help.empty() ? own_help : menu.help;
+    const std::string text = shownText(shown);
     if (text.empty()) {
         return;
     }

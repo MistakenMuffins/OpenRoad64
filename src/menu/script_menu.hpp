@@ -3,11 +3,14 @@
 #pragma once
 
 #include <map>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "game_look.hpp"
 #include "game_ui.hpp"
+#include "menu_art.hpp"
 #include "menu_input.hpp"
 #include "menu_list.hpp"
 #include "menu_painter.hpp"
@@ -15,8 +18,9 @@
 class ScriptMenu {
 public:
     // `fallback`: rows for a menu whose script fails, by its ID. Any other gets one that goes back.
-    ScriptMenu(GameUi& ui, MenuPlace& place, std::map<std::string, std::vector<MenuRow>> fallback)
-        : m_ui(ui), m_place(place), m_fallback(std::move(fallback)) {}
+    // Menus with Look.GAME get their pictures and letters from `art`, if there is one.
+    ScriptMenu(GameUi& ui, MenuPlace& place, std::map<std::string, std::vector<MenuRow>> fallback, const MenuArt* art = nullptr)
+        : m_ui(ui), m_place(place), m_fallback(std::move(fallback)), m_art(art) {}
     ~ScriptMenu();
     ScriptMenu(const ScriptMenu&) = delete;
     ScriptMenu& operator=(const ScriptMenu&) = delete;
@@ -39,6 +43,8 @@ public:
     SDL_FRect rowRect(int row);
     SDL_FRect valueRect(int row);
     SDL_FRect closeRect() const;  // of a page
+    std::optional<SDL_FRect> hintRect(bool is_back);  // of a GAME menu: what goes back, or confirms
+    std::string openId() { return look().id; }
 
 private:
     // The open menu as its script has it right now.
@@ -59,15 +65,21 @@ private:
     bool isWaiting(const UiMenu& menu) const;
     void handleMouse(const Shown& shown, const SDL_Event& event);
     bool pointAtClose(const Shown& shown, SDL_FPoint mouse);
+    bool pointAtHints(const Shown& shown, SDL_FPoint mouse);
+    void confirm(const Shown& shown);
+    std::string shownText(const Shown& shown) const;
+    void drawGame(MenuPainter& painter, const Shown& shown);
     bool goOnFromMouse(const Shown& shown, const MenuPress& press, const SDL_Event& event);
 
     GameUi& m_ui;
     MenuPlace& m_place;
     std::map<std::string, std::vector<MenuRow>> m_fallback;
+    const MenuArt* m_art;
     MenuList m_list;
     MenuInput m_input;
     int m_number = 0;     // UiScripts::OpenMenu::number of the one that was shown last
     Uint64 m_now_ns = 0, m_opened_ns = 0;
     std::string m_message;
     bool m_points_at_close = false;
+    bool m_points_at_back = false, m_points_at_confirm = false;  // the hints of a GAME menu
 };

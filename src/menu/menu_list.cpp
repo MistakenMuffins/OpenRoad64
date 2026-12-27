@@ -7,25 +7,23 @@
 namespace {
 
 constexpr float TEXT_INSET = 34;
-constexpr float SCROLL_BAR_WIDTH = 14;
 constexpr float SLIDER_WIDTH = 300, SLIDER_NUMBER_WIDTH = 150;
 
-// Within the row's value, with room for the number after it.
+}  // namespace
+
 SDL_FRect sliderRect(const SDL_FRect& value) {
+    // With room for the number after it.
     const float width = std::clamp(value.w - MENU_ARROW_WIDTH - SLIDER_NUMBER_WIDTH, 40.0f, SLIDER_WIDTH);
     return {value.x + MENU_ARROW_WIDTH, value.y + value.h / 2 - 9, width, 18};
 }
 
-// Of what is being typed one has to see the end.
-std::string endThatFits(const std::string& text, float width, const TextStyle& style) {
+std::string endThatFits(const std::string& text, float width, const std::function<float(const std::string&)>& widthOf) {
     const char* begin = text.c_str();
-    while (*begin != '\0' && textWidth(begin, style) > width) {
+    while (*begin != '\0' && widthOf(begin) > width) {
         SDL_StepUTF8(&begin, nullptr);
     }
     return begin;
 }
-
-}  // namespace
 
 void drawMenuRow(MenuPainter& painter, const MenuRow& row, const SDL_FRect& rect, const SDL_FRect& value, bool is_selected, TextStyle style) {
     constexpr float NOTE_SIZE = 0.62f;
@@ -56,7 +54,7 @@ void drawMenuRow(MenuPainter& painter, const MenuRow& row, const SDL_FRect& rect
     }
     const float arrows = row.kind == RowKind::INFO || row.kind == RowKind::ACTION ? MENU_ARROW_WIDTH : MENU_ARROW_WIDTH * 2;
     const float room = right - value.x - arrows + NOTE_INSET;
-    const std::string text = is_selected && row.kind == RowKind::TEXT ? endThatFits(row.value, room, style) : fitText(row.value, room, style);
+    const std::string text = is_selected && row.kind == RowKind::TEXT ? endThatFits(row.value, room, [&style](const std::string& end) { return textWidth(end, style); }) : fitText(row.value, room, style);
     if (!text.empty()) {
         painter.text(text, value.x + MENU_ARROW_WIDTH, text_top, style);
     }
@@ -82,13 +80,28 @@ int findRow(const std::vector<MenuRow>& rows, const std::string& label) {
     return -1;
 }
 
+float MenuList::heightOf(int row) const {
+    const auto number = static_cast<std::size_t>(row);
+    return number < m_place.rows.size() ? m_place.rows[number].gap + m_place.rows[number].height : m_place.row_height;
+}
+
 SDL_FRect MenuList::rowRect(int row) const {
+    if (const auto number = static_cast<std::size_t>(row); row >= 0 && number < m_place.rows.size()) {
+        float top = m_place.top;
+        for (int above = std::min(m_scroll, row); above < std::max(m_scroll, row); above++) {
+            top += row > m_scroll ? heightOf(above) : -heightOf(above);
+        }
+        const RowPlace& own = m_place.rows[number];
+        return {m_place.left + own.left, top + own.gap, m_place.width - own.left, own.height};
+    }
     return {m_place.left, m_place.top + static_cast<float>(row - m_scroll) * m_place.row_height, m_place.width, m_place.row_height};
 }
 
 SDL_FRect MenuList::valueRect(int row) const {
     const SDL_FRect rect = rowRect(row);
-    return {rect.x + m_place.value_left, rect.y, rect.w - m_place.value_left, rect.h};
+    const auto number = static_cast<std::size_t>(row);
+    const float left = row >= 0 && number < m_place.rows.size() ? m_place.rows[number].value_left : m_place.value_left;
+    return {rect.x + left, rect.y, rect.w - left, rect.h};
 }
 
 SDL_FRect MenuList::noteRect(int row) const {
@@ -97,16 +110,49 @@ SDL_FRect MenuList::noteRect(int row) const {
     return {rect.x + rect.w - WIDTH, rect.y, WIDTH, rect.h};
 }
 
-int MenuList::shownRows() const { return std::max(static_cast<int>(m_place.height / m_place.row_height + 0.01f), 1); }
+int MenuList::shownRows() const {
+    if (m_place.rows.empty()) {
+        return std::max(static_cast<int>(m_place.height / m_place.row_height + 0.01f), 1);
+    }
+    constexpr float ROUNDING = 0.01f;
+    float height = 0;
+    int count = 0;
+    for (int row = m_scroll; row < static_cast<int>(m_place.rows.size()) && height + heightOf(row) <= m_place.height + ROUNDING; row++) {
+        height += heightOf(row);
+        count++;
+    }
+    return std::max(count, 1);
+}
+
+// The first of the rows that are shown when it is scrolled as far as it goes.
+int MenuList::scrollEnd(const std::vector<MenuRow>& rows) const {
+    const int count = static_cast<int>(rows.size());
+    if (m_place.rows.empty()) {
+        return std::max(count - shownRows(), 0);
+    }
+    constexpr float ROUNDING = 0.01f;
+    float height = 0;
+    int first = count;
+    while (first > 0 && height + heightOf(first - 1) <= m_place.height + ROUNDING) {
+        first--;
+        height += heightOf(first);
+    }
+    return std::min(first, std::max(count - 1, 0));
+}
 
 bool MenuList::isShown(int row) const { return row >= m_scroll && row < m_scroll + shownRows(); }
 
 SDL_FRect MenuList::listRect(const std::vector<MenuRow>& rows) const {
+    if (!m_place.rows.empty()) {
+        const SDL_FRect last = rowRect(std::min(m_scroll + shownRows(), static_cast<int>(rows.size())) - 1);
+        return {m_place.left, m_place.top, m_place.width, last.y + last.h - m_place.top};
+    }
     return {m_place.left, m_place.top, m_place.width, static_cast<float>(std::min(shownRows(), static_cast<int>(rows.size()))) * m_place.row_height};
 }
 
 SDL_FRect MenuList::scrollBarRect() const {
-    return {m_place.left + m_place.width - SCROLL_BAR_WIDTH, m_place.top, SCROLL_BAR_WIDTH, static_cast<float>(shownRows()) * m_place.row_height};
+    const float height = m_place.rows.empty() ? static_cast<float>(shownRows()) * m_place.row_height : m_place.height;
+    return {m_place.left + m_place.width - MENU_SCROLL_BAR_WIDTH, m_place.top, MENU_SCROLL_BAR_WIDTH, height};
 }
 
 bool MenuList::scroll(const std::vector<MenuRow>& rows, int count) {
@@ -116,7 +162,10 @@ bool MenuList::scroll(const std::vector<MenuRow>& rows, int count) {
 
 // With the row before it, which can be a heading.
 void MenuList::scrollToSelected(const std::vector<MenuRow>& rows) {
-    m_scroll = std::clamp(m_scroll, m_selected - shownRows() + 1, std::max(m_selected - 1, 0));
+    m_scroll = std::min(m_scroll, std::max(m_selected - 1, 0));
+    while (m_scroll < m_selected && !isShown(m_selected)) {
+        m_scroll++;
+    }
     m_scroll = std::clamp(m_scroll, 0, scrollEnd(rows));
 }
 
@@ -161,7 +210,7 @@ bool MenuList::act(const std::vector<MenuRow>& rows, const MenuPress& press) {
         case MenuAction::DOWN: move(rows, 1); return true;
         case MenuAction::LEFT:
         case MenuAction::RIGHT:
-            if ((row.kind == RowKind::CHOICE || row.kind == RowKind::SLIDER) && row.change) {
+            if ((row.kind == RowKind::CHOICE || row.kind == RowKind::SLIDER) && row.change && (press.action == MenuAction::LEFT ? row.has_left : row.has_right)) {
                 row.change(press.action == MenuAction::LEFT ? -1 : 1);
             }
             return true;
@@ -194,7 +243,7 @@ bool MenuList::drag(const std::vector<MenuRow>& rows, SDL_FPoint mouse) {
         scrollWithMouse(rows, mouse);
     } else if (m_held == Held::SLIDER && m_selected < static_cast<int>(rows.size()) && rows[m_selected].slide) {
         SDL_FRect value = valueRect(m_selected);
-        value.w -= scrollEnd(rows) > 0 ? SCROLL_BAR_WIDTH : 0;
+        value.w -= scrollEnd(rows) > 0 ? MENU_SCROLL_BAR_WIDTH : 0;
         const SDL_FRect bar = sliderRect(value);
         rows[m_selected].slide(std::clamp((mouse.x - bar.x) / bar.w, 0.0f, 1.0f));
     }
@@ -220,7 +269,8 @@ bool MenuList::click(const std::vector<MenuRow>& rows, SDL_FPoint mouse) {
     }
     const bool on_left_arrow = row.kind == RowKind::CHOICE && mouse.x >= value_left && mouse.x < value_left + MENU_ARROW_WIDTH;
     const bool is_text = row.kind == RowKind::TEXT && mouse.x < noteRect(m_selected).x;
-    if (row.change && !is_text) {
+    // At its last choice a click goes round to the first, so that the mouse gets at all of them.
+    if (row.change && !is_text && (!on_left_arrow || row.has_left)) {
         row.change(on_left_arrow ? -1 : 1);
     }
     return true;
@@ -228,7 +278,7 @@ bool MenuList::click(const std::vector<MenuRow>& rows, SDL_FPoint mouse) {
 
 void MenuList::draw(MenuPainter& painter, const std::vector<MenuRow>& rows) const {
     const bool has_scroll_bar = scrollEnd(rows) > 0;
-    const float bar_width = has_scroll_bar ? SCROLL_BAR_WIDTH : 0;
+    const float bar_width = has_scroll_bar ? MENU_SCROLL_BAR_WIDTH : 0;
     for (int row = 0; row < static_cast<int>(rows.size()); row++) {
         if (isShown(row)) {
             SDL_FRect rect = rowRect(row);
@@ -238,7 +288,11 @@ void MenuList::draw(MenuPainter& painter, const std::vector<MenuRow>& rows) cons
             drawMenuRow(painter, rows[row], rect, value, row == m_selected && isLit() && canBeSelected(rows[row]), m_place.style);
         }
     }
-    if (has_scroll_bar) {
+    drawScrollBar(painter, rows);
+}
+
+void MenuList::drawScrollBar(MenuPainter& painter, const std::vector<MenuRow>& rows) const {
+    if (scrollEnd(rows) > 0) {
         const SDL_FRect bar = scrollBarRect();
         const float row_height = bar.h / static_cast<float>(rows.size());
         painter.box(bar, {DIM.r, DIM.g, DIM.b, 0.25f});

@@ -29,4 +29,5 @@ private:
     }
 };
 
-UploadedAssets uploadAssets(Renderer& renderer, const Assets& assets);
+// `instead` has pictures that are drawn in place of the assets' own ones with the same names.
+UploadedAssets uploadAssets(Renderer& renderer, const Assets& assets, const ContentList<Texture>& instead = {});
