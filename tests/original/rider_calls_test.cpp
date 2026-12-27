@@ -42,7 +42,7 @@ void changeRider(Call& call, RiderBody& rider, Random& random) {
     const Vec3f step = {RR_randF(random, 2 * distance) - distance, RR_randF(random, 2 * distance) - distance, RR_randF(random, 1.5f) - 0.75f};
     rider.body.pos = RR_vec3Add(rider.body.pos, step);
     rider.body.pos_next = RR_vec3Add(rider.body.pos_next, step);
-    for (int i = 0; i < static_cast<int>(RIDER_END_COUNT); i++) {
+    for (int i = 0; i < static_cast<int>(BODY_END_COUNT); i++) {
         rider.depth.values[i] = RR_randF(random, 0.8f) - 0.5f;
         rider.obj.values[i].now.surface = static_cast<Surface>(RR_randI(random, SURFACE_COUNT));
     }

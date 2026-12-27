@@ -20,6 +20,11 @@ void blowsBetween(Ride& ride, Rider& a, Rider& b);
 // A short kick pushes the bike over, and a weapon can jam its front wheel.
 void blowOnBike(Ride& ride, Rider& attacker, Rider& victim);
 
+// Whether a blow of theirs would hurt somebody now.
+bool canStrike(const Ride& ride, const Rider& attacker);
+// On somebody on foot. Only if canStrike().
+void strikePerson(Ride& ride, Rider& attacker, PersonId id);
+
 // --- Parts of it ---
 
 // Takes health, or stuns or blinds the victim for so many seconds.

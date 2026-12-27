@@ -3,6 +3,8 @@
 #include <algorithm>
 
 #include "game/core/float_mode.hpp"
+#include "game/people/people.hpp"
+#include "game/people/spawn.hpp"
 #include "game/physics/bike_step.hpp"
 #include "game/physics/collisions.hpp"
 #include "game/physics/forces.hpp"
@@ -30,7 +32,7 @@ bool startRace(World& world, const TextId& track, std::span<const NewRider> ride
     return true;
 }
 
-// From RR_raceUpdate in the decomp's src/race/race_frame.c. Props, once they are here, move before the vehicles.
+// From RR_raceUpdate in the decomp's src/race/race_frame.c.
 void stepRace(World& world, const WorldMap& map, std::span<const RiderInput> inputs, std::vector<RideEvent>& events) {
     const ConsoleFloats float_mode;
     Ride ride(world, map, makeStepLength(world.rules.stepSeconds()), events);
@@ -43,6 +45,8 @@ void stepRace(World& world, const WorldMap& map, std::span<const RiderInput> inp
         }
     }
     moveRiders(ride);
+    movePeople(ride);
+    leaveFarPeople(ride);
     moveTraffic(ride);
     leaveFarTraffic(ride);
     endRaceStep(ride);

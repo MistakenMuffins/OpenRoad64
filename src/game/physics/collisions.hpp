@@ -24,6 +24,10 @@ void RR_collideMovingAll(Ride& ride);
 void RR_collideBikeBike(Ride& ride, Rider& a, Rider& b);
 void RR_collideBikeRider(Ride& ride, Rider& biker, Rider& rider);  // the bike of one, the body and the blow of the other
 void RR_collideRiderRider(Ride& ride, Rider& a, Rider& b);
+void RR_collideBikeProp(Ride& ride, Bike& bike, PersonId id);
+void RR_collideRiderProp(Ride& ride, Rider& rider, PersonId id);  // a blow, and the body
+void RR_collidePropProp(Person& a, Person& b);
+void RR_collidePropTraffic(Ride& ride, PersonId id, VehicleId vehicle);
 // Nothing moves a vehicle.
 void RR_collideBikeTraffic(Ride& ride, Bike& bike, VehicleId id);
 void RR_collideRiderTraffic(Ride& ride, Rider& rider, VehicleId id);  // on the bike or not, and their blow

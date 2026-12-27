@@ -1,5 +1,5 @@
 // A race as bytes. A World without its Content is cut into parts: the race itself, what stands around it, and one part for
-// each rider, each vehicle and each shared value. A part holds everything that carries over from one step to the next, to the last bit:
+// each rider, each vehicle, each person and each shared value. A part holds everything that carries over from one step to the next, to the last bit:
 // whoever has the parts and rides on from there gets the very same race.
 //
 // The host compares the parts after a step with those before the next one. So scripts, the console and players who come and
@@ -16,11 +16,11 @@
 #include "game/world.hpp"
 #include "net/bytes.hpp"
 
-enum class PartKind : std::uint8_t { RACE, OBJECTS, RIDER, VALUE, VEHICLE };
+enum class PartKind : std::uint8_t { RACE, OBJECTS, RIDER, VALUE, VEHICLE, PERSON };
 
 struct PartKey {
     PartKind kind = PartKind::RACE;
-    std::uint32_t slot = 0;  // of a RIDER or a VEHICLE
+    std::uint32_t slot = 0;  // of a RIDER, a VEHICLE or a PERSON
     TextId name = {};        // of a VALUE
     auto operator<=>(const PartKey&) const = default;
 };

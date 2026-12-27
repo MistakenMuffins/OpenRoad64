@@ -46,6 +46,8 @@ void collideAndPush(Ride& ride);                    // collisions, the help for 
 void driveRider(Ride& ride, Rider& rider, const RiderInput& input);  // each active one: his place and his controls
 void moveRiders(Ride& ride);                        // bikes and riders move, and some are put back on the road
 void countDazes(Ride& ride);                        // the end of moveRiders: how long they have been stunned or blinded
+// movePeople(ride);                                // people/people.hpp: those on foot
+// leaveFarPeople(ride);                            // people/spawn.hpp
 // moveTraffic(ride);                               // traffic/traffic.hpp: the vehicles
 // leaveFarTraffic(ride);                           // traffic/spawn.hpp
 // endRaceStep(ride);

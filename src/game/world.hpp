@@ -36,6 +36,7 @@
 #include "game/riders/figure.hpp"
 #include "game/riders/styles.hpp"
 #include "game/traffic/vehicle.hpp"
+#include "game/people/person.hpp"
 
 // Both are sent to every player.
 constexpr std::size_t MAX_RIDER_NAME = 64;          // bytes
@@ -98,6 +99,7 @@ struct Rider {
     int finish_pose = -1;           // how he celebrates, 0 to 5; -1: not at all
     bool is_out = false;            // of the race: busted or wrecked
     std::uint32_t score = 0;
+    int people_hit = 0;  // people on foot whom they knocked down or ran over in this race
     int order = 0;  // how many are ahead of him now, the police included
     bool is_active = true;  // false: a policeman who isn't out yet; nothing moves or touches him
 
@@ -205,6 +207,7 @@ struct World {
     std::uint32_t phase_steps = 0;
     SlotList<Rider> riders;
     SlotList<Vehicle> vehicles;
+    SlotList<Person> people;
     RaceState race;
     std::vector<PlacedObject> placed_objects;
     Sky sky;

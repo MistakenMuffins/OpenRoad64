@@ -6,6 +6,7 @@
 #include "game/core/angles.hpp"
 #include "game/core/numbers.hpp"
 #include "game/race/racer_info.hpp"
+#include "game/race/spawn_plan.hpp"
 #include "game/traffic/spawn.hpp"
 
 namespace {
@@ -380,16 +381,6 @@ void RR_trafficUpdate(Ride& ride, Vehicle& car) {
     }
 }
 
-std::vector<VehicleId> vehiclesByAge(const World& world) {
-    std::vector<VehicleId> all;
-    all.reserve(world.vehicles.size());
-    for (const auto [id, vehicle] : world.vehicles) {
-        all.push_back(id);
-    }
-    std::ranges::sort(all, {}, [&](VehicleId id) { return world.vehicles.find(id)->number; });
-    return all;
-}
-
 // Neighbours change places until nobody has to, as only that gives the original's order around those at the same place.
 void RR_trafficSort(World& world) {
     std::vector<VehicleId>& order = world.race.traffic;
@@ -417,7 +408,7 @@ void moveTraffic(Ride& ride) {
     if (ride.path.nodes.empty()) {
         return;
     }
-    for (const VehicleId id : vehiclesByAge(world)) {
+    for (const VehicleId id : byAge(world.vehicles)) {
         Vehicle& vehicle = *world.vehicles.find(id);
         RR_trafficUpdate(ride, vehicle);
         if (!vehicle.is_driving) {

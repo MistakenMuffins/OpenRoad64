@@ -1,0 +1,41 @@
+// Somebody on foot at the road, who stands, walks and is knocked over. Plain data in World. From Prop in the decomp's
+// src/world/road.h; the functions are in people.hpp and spawn.hpp.
+#pragma once
+
+#include <cstdint>
+
+#include "game/person_id.hpp"
+#include "game/physics/body.hpp"
+#include "game/physics/body_end.hpp"
+#include "game/physics/ground.hpp"
+
+// The numbers are the original's.
+enum class PersonState : std::uint8_t { STANDING = 1, DOWN, WALKING, AIR };
+constexpr int PERSON_STATE_COUNT = 4;  // from 1 on
+
+enum class WalkKind : std::uint8_t { NONE, RUN, WALK };
+constexpr int WALK_KIND_COUNT = 3;
+
+struct Person {
+    int number = 0;  // counts up with each one of the race
+    int skin = 47;   // how they look: from FIRST_PERSON_SKIN on
+    PersonState state = PersonState::STANDING;
+    PersonState new_state = PersonState::STANDING;  // for the next step
+    WalkKind walk_kind = WalkKind::NONE;
+    float walk_timer = 0;   // seconds since they began to walk
+    float stand_timer = 0;  // and to stand
+    float state_time = 1;   // how long they do it
+    float anim_time = 0;    // 0 to 1
+    bool off_world = false;  // no ground under them; they are taken out of the race at once
+    float health = 100;      // 0 once they have been knocked over, for good
+    float height = 1.8f;
+    Body body;
+    BodyEnds<float> depth;  // how deep in the ground
+    BodyEnds<GroundPoint> obj;
+
+    bool isUpright() const { return state == PersonState::STANDING || state == PersonState::WALKING; }
+};
+
+// The original's people have the skins from there on.
+constexpr int FIRST_PERSON_SKIN = 47;
+constexpr int PERSON_SKIN_COUNT = 21;

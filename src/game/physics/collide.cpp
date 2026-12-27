@@ -378,6 +378,14 @@ float RR_sphereSweepTime(const Vec3f& from_a, const Vec3f& to_a, float radius_a,
                      RR_vec3LengthSq(offset) - (radius_a + radius_b) * (radius_a + radius_b));
 }
 
+// The same seen from above.
+float RR_circleSweepTime(const Vec2f& from_a, const Vec2f& to_a, float radius_a, const Vec2f& from_b, const Vec2f& to_b, float radius_b) {
+    const Vec2f offset = RR_vec2Sub(from_a, from_b);
+    const Vec2f motion = RR_vec2Sub(RR_vec2Add(to_a, from_b), RR_vec2Add(from_a, to_b));
+    return firstRoot(RR_vec2Dot(motion, motion), RR_vec2Dot(offset, motion) * 2,
+                     RR_vec2Dot(offset, offset) + -(radius_a + radius_b) * (radius_a + radius_b));
+}
+
 float RR_circlePointSweepTime(const Vec2f& from, const Vec2f& to, float radius, const Vec2f& middle, float middle_radius) {
     const Vec2f motion = RR_vec2Sub(to, from);
     const Vec2f offset = RR_vec2Sub(from, middle);
@@ -575,6 +583,13 @@ bool RR_bikeNearBike(const Body& a, const Body& b, const Vec3f& way, float dista
 
 bool RR_bikeNearRider(const Body& bike, const Body& rider, const Vec3f& way, float distance) {
     return !(bikeReach(bike, way) + rider.params.max_radius + relativeStep(bike, rider) < distance);
+}
+
+bool RR_bikeNearProp(const Body& bike, const Body& person, const Vec3f& way, float distance) {
+    Vec3f step = RR_vec3Sub(bike.step, person.step);
+    step.z = 0;
+    const float reach = bike.params.radius + std::fabs(RR_vec3Dot(bike.axes.x, way)) * (bike.params.max_radius - bike.params.radius);
+    return !(reach + person.params.radius + RR_vec3Length(step) < distance);
 }
 
 // --- The pushes ---
@@ -796,6 +811,71 @@ Touch RR_bikeHitBody(Bike& bike, Body& other) {
             touch.is_hop = true;
             touch.add(impulse, *hit);
         }
+    }
+    return touch;
+}
+
+namespace {
+
+// As findPostHit, for somebody on their feet. `foot` is where they stand.
+std::optional<Hit> findPersonHit(const Body& body, int i, const Person& person) {
+    const Vec3f half = {0, 0, person.height * 0.5f};
+    const Vec3f foot = RR_vec3Sub(person.body.pos, half);
+    const Vec3f foot_next = RR_vec3Sub(person.body.pos_next, half);
+    const float person_radius = person.body.params.radius;
+    const Vec3f& now = body.spheres_now[i];
+    const Vec3f& next = body.spheres_next[i];
+    const float radius = body.params.spheres[i].radius;
+    const auto is_beside = [&](float z, float foot_z) { return foot_z <= z && z <= foot_z + person.height; };
+    const float distance = RR_vec2Distance(RR_vec3ToVec2(now), RR_vec3ToVec2(foot));
+    Hit hit;
+    if (is_beside(now.z, foot.z) && distance < radius + person_radius) {
+        hit.depth = radius + person_radius - distance;
+    } else {
+        hit.time = RR_circleSweepTime(RR_vec3ToVec2(now), RR_vec3ToVec2(next), radius, RR_vec3ToVec2(foot), RR_vec3ToVec2(foot_next), person_radius);
+    }
+    if (!isTouch(hit.time)) {
+        return std::nullopt;
+    }
+    const Vec3f middle = hit.depth > 0 ? now : placeAt(now, next, hit.time);
+    const Vec3f foot_then = hit.depth > 0 ? foot : placeAt(foot, foot_next, hit.time);
+    if (!is_beside(middle.z, foot_then.z)) {
+        return std::nullopt;
+    }
+    hit.sphere = i;
+    hit.normal = {middle.x - foot_then.x, middle.y - foot_then.y, 0};
+    RR_vec3Normalize(hit.normal);
+    hit.place = {foot_then.x + hit.normal.x * person_radius, foot_then.y + hit.normal.y * person_radius, middle.z};
+    return hit;
+}
+
+}  // namespace
+
+// Left as it is: a bike hops over somebody much weaker than over anything else, as its mass doesn't count for the least
+// speed, and even down if it already moves away from them.
+Touch RR_bikeHitProp(Bike& bike, Person& person) {
+    Body& body = bike.body;
+    needSpheres(body);
+    Touch touch;
+    for (int i = 0; i < body.params.sphere_count && bike.hop_step == 0; i++) {
+        const std::optional<Hit> hit = findPersonHit(body, i, person);
+        if (!hit) {
+            continue;
+        }
+        if (!RR_bikeCanHopOver(bike)) {
+            touch.add(RR_bodyPairImpulse(body, person.body, *hit), *hit);
+            continue;
+        }
+        float impulse = RR_vec3Dot(person.body.vel_next, hit->normal) - RR_vec3Dot(body.vel_next, hit->normal);
+        impulse /= 1 / body.params.mass + 1 / person.body.params.mass;
+        impulse += HOP_MIN_SPEED;
+        impulse *= 2 * HOP_SPEED_FACTOR;
+        body.impulse = RR_vec3AddMaxLength(body.impulse, RR_vec3Scale(steepUp(hit->normal), impulse));
+        person.body.impulse = RR_vec3AddMaxLength(person.body.impulse, RR_vec3Scale(hit->normal, -impulse));
+        bike.hop_step = 1;
+        standOn(bike, BikePoint::REAR_WHEEL, person.body.pos.z + person.height * 0.5f);
+        touch.is_hop = true;
+        touch.add(impulse, *hit);
     }
     return touch;
 }

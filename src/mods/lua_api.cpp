@@ -1100,6 +1100,7 @@ int riderPosition(const World&, const Rider& rider, const Args& args) {
     return 3;
 }
 int riderScore(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.score); }
+int riderPeopleHit(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.people_hit); }
 // The race counts places from its first step on; before that, as they stand on the grid.
 int riderPlace(const World& world, const Rider& rider, const Args& args) {
     return rider.place != 0           ? giveBack(args, rider.place)
@@ -1244,6 +1245,7 @@ constexpr RiderFunction RIDER_FUNCTIONS[] = {
     {"isIt", riderIsIt},
     {"position", riderPosition},
     {"score", riderScore},
+    {"peopleHit", riderPeopleHit},
     {"place", riderPlace},
     {"lap", riderLap},
     {"laps", riderLaps},

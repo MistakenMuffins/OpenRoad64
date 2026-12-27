@@ -5,6 +5,7 @@
 
 #include "game/core/angles.hpp"
 #include "game/core/numbers.hpp"
+#include "game/race/near_cells.hpp"
 #include "game/race/racer_info.hpp"
 #include "game/race/rules.hpp"
 #include "game/race/spawn_plan.hpp"
@@ -46,18 +47,6 @@ int pickModel(Ride& ride) {
         model = POLICE_CAR - 1 - RR_randI(random, 6);
     }
     return model;
-}
-
-// The slot of an ID counts for nothing in the race, but every PC has to give the same one, also a PC that joined later:
-// so the first free slot, and as the generation the vehicle's number, which never comes again.
-VehicleId insert(World& world, const Vehicle& car) {
-    std::uint32_t slot = 0;
-    while (world.vehicles.idAt(slot)) {
-        slot++;
-    }
-    const VehicleId id = {slot, static_cast<std::uint32_t>(car.number) + 1};
-    world.vehicles.put(id, car);
-    return id;
 }
 
 // RR_trafficPlaceAt: at that place, driving along `dir`, which is 1 long. Its height only comes with the ground.
@@ -110,7 +99,7 @@ void placeOnPath(Vehicle& car, const TrackPath& path, const RoadSpot& spot, floa
 VehicleId enter(World& world, Vehicle& car) {
     std::vector<VehicleId>& order = world.race.traffic;
     car.order = static_cast<int>(order.size());
-    const VehicleId id = insert(world, car);
+    const VehicleId id = putNumbered(world.vehicles, car);
     order.push_back(id);
     return id;
 }
@@ -225,69 +214,15 @@ void removeVehicle(World& world, VehicleId id) {
     }
 }
 
-// --- Too far away ---
-
-namespace {
-
-// Which cells of the map are there for a player: from RR_worldUpdate in the decomp's src/world/world.c, for one view. It
-// goes by where the camera looks; here by where the road goes, as every PC has to come to the same.
-struct NearCells {
-    int x = 0, y = 0;  // the player's
-    int min_x = 0, max_x = 0, min_y = 0, max_y = 0;
-
-    bool has(int cell_x, int cell_y) const {
-        return x + min_x <= cell_x && cell_x <= x + max_x && y + min_y <= cell_y && cell_y <= y + max_y;
-    }
-};
-
-struct Cell {
-    int x = 0, y = 0;
-};
-Cell cellAt(const WorldMap& map, const Vec3f& place) {
-    const auto half = static_cast<float>(map.width * map.cell_size >> 1);
-    const auto number = [&](float at) { return wholePart((at * GROUND_UNITS_PER_METRE + half) / static_cast<float>(map.cell_size)); };
-    return {number(place.x), number(place.y)};
-}
-
-NearCells nearCells(const Ride& ride, const Rider& player) {
-    constexpr int AHEAD = 3;
-    constexpr int BEHIND = 1;
-    constexpr int BESIDE = 2;
-    constexpr float SLANTED = 0.38268343f;  // the sine of 22.5 degrees
-    const Vec2f way = RR_bezier2Tangent(ride.path.nodeCurve(player.info.node), RR_clampF(player.info.t, 0, 1));
-    const Cell cell = cellAt(ride.ground.map, player.machine.body.pos);
-    NearCells near{.x = cell.x, .y = cell.y};
-    const bool is_slanted = std::fabs(way.x) > SLANTED && std::fabs(way.y) > SLANTED;
-    const auto range = [&](float part, bool is_along, int& low, int& high) {
-        const int ahead = is_slanted ? AHEAD - 1 : is_along ? AHEAD : BESIDE;
-        const int behind = is_slanted || is_along ? BEHIND : BESIDE;
-        low = part < 0 ? -ahead : -behind;
-        high = part < 0 ? behind : ahead;
-    };
-    const bool is_along_x = std::fabs(way.x) > std::fabs(way.y);
-    range(way.x, is_along_x, near.min_x, near.max_x);
-    range(way.y, !is_along_x, near.min_y, near.max_y);
-    return near;
-}
-
-}  // namespace
-
 void leaveFarTraffic(Ride& ride) {
     if (ride.path.nodes.empty() || ride.world.vehicles.empty()) {
         return;
     }
-    std::vector<NearCells> all;
-    const bool has_players = playerCount(ride.world) > 0;  // without any, all riders count
-    for (const auto [id, rider] : ride.world.riders) {
-        if (rider.control == RiderControl::PLAYER || !has_players) {
-            all.push_back(nearCells(ride, rider));
-        }
-    }
+    const NearCells near(ride);
     const std::vector<VehicleId> traffic = ride.world.race.traffic;
     for (const VehicleId id : traffic) {
         const Vehicle& vehicle = *ride.world.vehicles.find(id);
-        const Cell cell = cellAt(ride.ground.map, vehicle.body.pos_next);
-        if (!vehicle.is_kept && std::ranges::none_of(all, [&](const NearCells& near) { return near.has(cell.x, cell.y); })) {
+        if (!vehicle.is_kept && !near.has(vehicle.body.pos_next)) {
             removeVehicle(ride.world, id);
         }
     }

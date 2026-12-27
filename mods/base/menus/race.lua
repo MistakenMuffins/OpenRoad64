@@ -21,6 +21,8 @@ local COMPUTER_RIDERS = { 0, 1, 2, 4, 7, 10, 13, 20, 30, 50, 75, 100, 150, 200 }
 -- Vehicles for each kilometre. False is as many as the original has in such a race.
 local VEHICLES = { false, 0, 1.5, 5, 9 }
 local VEHICLE_KEYS = { [0] = "race.amount.none", [1.5] = "race.amount.few", [5] = "race.amount.some", [9] = "race.amount.lots" }
+local PEOPLE = { false, 0, 1, 2.5, 3 }
+local PEOPLE_KEYS = { [0] = "race.amount.none", [1] = "race.amount.few", [2.5] = "race.amount.some", [3] = "race.amount.lots" }
 local SKILLS, SKILL_KEYS = choices.SKILLS, choices.SKILL_KEYS
 
 local play = HERE
@@ -75,6 +77,7 @@ local function addHostsRace(rows)
         show("skill", "race.skill", skillText(race))
     end
     show("traffic", "race.traffic", amountText(race.vehicles_per_km, VEHICLE_KEYS))
+    show("people", "race.people", amountText(race.people_per_km, PEOPLE_KEYS))
 end
 
 local function addRace(rows)
@@ -123,6 +126,11 @@ local function addRace(rows)
         kind = Row.CHOICE, key = "traffic", label_key = "race.traffic", help_key = "race.traffic.help",
         value = amountText(race.vehicles_per_km, VEHICLE_KEYS, race.is_traffic_automatic),
         on_change = function(direction) setup.setVehicles(nextOf(VEHICLES, not race.is_traffic_automatic and race.vehicles_per_km, direction) or nil) end,
+    })
+    table.insert(rows, {
+        kind = Row.CHOICE, key = "people", label_key = "race.people", help_key = "race.people.help",
+        value = amountText(race.people_per_km, PEOPLE_KEYS, race.is_people_automatic),
+        on_change = function(direction) setup.setPeople(nextOf(PEOPLE, not race.is_people_automatic and race.people_per_km, direction) or nil) end,
     })
 end
 

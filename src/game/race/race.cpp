@@ -12,6 +12,7 @@
 #include "game/race/spawn_plan.hpp"
 #include "game/riders/cpu_rider.hpp"
 #include "game/traffic/spawn.hpp"
+#include "game/people/spawn.hpp"
 #include "game/traffic/traffic.hpp"
 
 namespace {
@@ -57,6 +58,7 @@ void resetStanding(const Ride& ride, Rider& rider) {
     rider.info.racing = !is_cop;
     rider.path = {};
     rider.score = 0;
+    rider.people_hit = 0;
     rider.finish_step = 0;
     rider.finish_pose = -1;
     rider.is_out = false;
@@ -307,9 +309,9 @@ void RR_raceStart(Ride& ride) {
     }
     World& world = ride.world;
     const float length = ride.path.path_length;
-    const auto count_of = [&](float per_km) { return static_cast<unsigned>(wholePart(length * 0.001f * per_km)); };
-    world.race.police_plan = spreadOver(length, count_of(world.rules.police_per_km), 333, 150, world.random);
-    world.race.people_plan = spreadOver(length, count_of(world.rules.people_per_km), 350, 150, world.random);
+    const auto police_count = static_cast<unsigned>(wholePart(length * 0.001f * world.rules.police_per_km));
+    world.race.police_plan = spreadOver(length, police_count, 333, 150, world.random);
+    planPeople(ride);
     planPickups(ride);
     planTraffic(ride);
 }
@@ -346,11 +348,10 @@ public:
         if (!m_race.order.empty()) {
             const float leader_dist = m_race.order[static_cast<std::size_t>(m_race.leader)].dist;
             spawnPickups(m_ride, leader_dist);
-            // There are no people and no police yet, so nobody comes. But what is planned passes by as in the original.
-            const auto nobody = [] {};
-            RR_eventRepeat(m_race.people_plan, leader_dist, nobody);
+            spawnPeople(m_ride, leader_dist);
             spawnTraffic(m_ride, leader_dist);
-            RR_eventRepeat(m_race.police_plan, leader_dist, nobody);
+            // There are no police yet, so nobody comes. But what is planned passes by as in the original.
+            RR_eventRepeat(m_race.police_plan, leader_dist, [] {});
         }
         updateArrows();
         updatePlaces();

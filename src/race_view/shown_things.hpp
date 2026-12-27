@@ -1,0 +1,52 @@
+// The vehicles and the people at the road as a picture shows them, between two steps of the race. As rider_sight.hpp, with
+// far less to know.
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <span>
+#include <vector>
+
+#include "assets/asset_names.hpp"
+#include "game/world.hpp"
+#include "rider_sight.hpp"
+
+struct ThingPlace {
+    Vec3f place;
+    Quat rotation;
+};
+
+struct ShownThing {
+    ThingPlace before;  // a step ago
+    ThingPlace now;
+    std::array<std::uint8_t, 3> color{};  // of the ground below, which lights it
+    CatchUp catch_up;
+    ThingPlace gap;
+
+    // `part` of the way from `before` (0) to `now` (1).
+    ThingPlace placeAt(float part) const;
+};
+
+struct ShownVehicle : ShownThing {  // its place is on the ground, in the middle
+    VehicleId id;
+    int object_kind = 0;  // in WorldMap::object_kinds: its model
+};
+
+struct ShownPerson : ShownThing {
+    PersonId id;
+    int skin = 0;
+    // Whoever has fallen keeps the pose of that moment.
+    AnimNumber animation = ANIM_PEDESTRIAN_STAND;
+    float anim_before = 0;  // 0 to 1; more than `anim_now` if it began again since
+    float anim_now = 0;
+
+    float animAt(float part) const;
+};
+
+// Moves on by one step: what was now becomes before.
+void updateShownVehicles(std::vector<ShownVehicle>& vehicles, const World& world);
+void updateShownPeople(std::vector<ShownPerson>& people, const World& world);
+// The last step was done again. `before`: as they were before the update for that step. `part`: of the last picture, from
+// which they glide on.
+void redoShownVehicles(std::vector<ShownVehicle>& vehicles, std::span<const ShownVehicle> before, const World& world, float part);
+void redoShownPeople(std::vector<ShownPerson>& people, std::span<const ShownPerson> before, const World& world, float part);

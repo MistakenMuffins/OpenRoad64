@@ -38,7 +38,9 @@ struct RaceChoices {
     Handling handling = Handling::ORIGINAL;
     int wheelie_steps = 60;  // see RaceRules: the N64 throws off whoever holds a wheelie
     ComputerRiders computer_riders = {10};
-    std::optional<float> vehicles_per_km;  // nothing: as many as the original has, see originalVehicles()
+    // How many come for each kilometre. Nothing: as many as the original has, see originalVehicles() and originalPeople().
+    std::optional<float> vehicles_per_km;
+    std::optional<float> people_per_km;
     std::optional<RaceLevel> level;  // nothing: that of the fastest bike, see raceLevel()
     int player_count = 1;
     bool is_count_fixed = false;  // the host of an online game has been told
@@ -70,6 +72,8 @@ std::string levelLabel(RaceLevel level);
 // 0, 1.5, 5 and 9; several have the only number that they can choose besides none, which is less with more views. Its
 // circuits have none. Online counts as two players, as every PC has few views to draw.
 float originalVehicles(const RaceChoices& choices);
+// The same for the people at the road: 1 for one player, who can choose 0, 1, 2.5 and 3. Nobody else has any.
+float originalPeople(const RaceChoices& choices);
 
 RaceRules rulesOf(const RaceChoices& choices);
 RiderFigure figureOf(const PlayerChoice& choice, const Content& content);

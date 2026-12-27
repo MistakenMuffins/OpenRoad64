@@ -433,6 +433,13 @@ local function tellRider(key)
     end
 end
 
+local function tellPerson(key)
+    return function(event)
+        tell("did", event.rider, key)
+        tell("suffered", event.rider, "race.message.people_total", { n = event.rider.peopleHit() })
+    end
+end
+
 local TELL = {
     [RideEvent.BLOW] = function(event)
         tellBoth(event, "race.message.hit", (WEAPONS[event.weapon] or WEAPONS[Weapon.HANDS]).hit_by)
@@ -441,6 +448,9 @@ local TELL = {
     [RideEvent.STUNNED] = tellRider("race.message.stunned_by"),
     [RideEvent.BLINDED] = tellRider("race.message.blinded_by"),
     [RideEvent.BUSTED] = tellRider("race.message.busted_by"),
+    [RideEvent.ROADKILL] = function(event) tell("suffered", event.rider, "race.message.roadkill") end,
+    [RideEvent.PERSON_KNOCKED_DOWN] = tellPerson("race.message.person_knocked_down"),
+    [RideEvent.PERSON_RUN_OVER] = tellPerson("race.message.person_run_over"),
     [RideEvent.WEAPON_STOLEN] = function(event)
         if event.other then
             tell("suffered", event.other, "race.message.stole_weapon", { name = event.rider.name() })

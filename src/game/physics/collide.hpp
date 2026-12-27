@@ -3,14 +3,13 @@
 //
 // A body is up to three spheres. Each is swept from where it is (Body::spheres_now) to where it will be
 // after this step (spheres_next). Every touch gives an impulse; the body itself only moves later.
-//
-// Not here yet, as they come with the people on the road: the functions for props.
 #pragma once
 
 #include "assets/world_map.hpp"  // for Wall
 #include "game/core/vec.hpp"
 #include "game/physics/bike.hpp"
 #include "game/physics/body.hpp"
+#include "game/people/person.hpp"
 #include "game/physics/ride.hpp"
 
 // Which of a bike's spheres is which. Only RR_bikeHitWall knows the last two; they have no place in Body.
@@ -87,6 +86,7 @@ BoxSweep RR_sphereBoxSweepTime(const Ride& ride, const Vec3f& from, const Vec3f&
 bool RR_bodyNearBody(const Body& a, const Body& b, float distance);
 bool RR_bikeNearBike(const Body& a, const Body& b, const Vec3f& way, float distance);
 bool RR_bikeNearRider(const Body& bike, const Body& rider, const Vec3f& way, float distance);
+bool RR_bikeNearProp(const Body& bike, const Body& person, const Vec3f& way, float distance);  // seen from above
 
 // --- The pushes ---
 // Both return how hard it was. They only add to the bodies' impulses.
@@ -115,3 +115,5 @@ Touch RR_bikeHitWall(Bike& bike, const Wall& sheet);
 Touch RR_bikeHitWallBox(const Ride& ride, Bike& bike, const Wall& box);  // a wall with thickness
 Touch RR_bikeHitBox(const Ride& ride, Bike& bike, const Wall& box);      // scenery
 Touch RR_bikeHitVehicle(const Ride& ride, Bike& bike, VehicleId id);
+// Somebody on their feet: they count as a post that moves.
+Touch RR_bikeHitProp(Bike& bike, Person& person);

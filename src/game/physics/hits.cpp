@@ -2,6 +2,7 @@
 
 #include "game/physics/attack.hpp"
 #include "game/physics/bike_step.hpp"
+#include "game/people/people.hpp"
 #include "game/physics/collide.hpp"
 #include "game/physics/weapons.hpp"
 #include "game/race/grudges.hpp"
@@ -196,7 +197,7 @@ void strike(Ride& ride, Rider& attacker, Rider& victim) {
     RiderAttack& attack = attacker.body.attack;
     RiderBody& body = victim.body;
     Hit hit;
-    if (!canHit(attack) || !ride.tuning().attack_moves[attacker.body.seat][attack.timing].hits_rider || !findBlow(attacker.body, body.body, hit)) {
+    if (!canStrike(ride, attacker) || !findBlow(attacker.body, body.body, hit)) {
         return;
     }
     const float health_before = body.health;
@@ -215,6 +216,26 @@ void strike(Ride& ride, Rider& attacker, Rider& victim) {
 }
 
 }  // namespace
+
+bool canStrike(const Ride& ride, const Rider& attacker) {
+    const RiderAttack& attack = attacker.body.attack;
+    return canHit(attack) && ride.tuning().attack_moves[attacker.body.seat][attack.timing].hits_rider;
+}
+
+void strikePerson(Ride& ride, Rider& attacker, PersonId id) {
+    Person& person = *ride.world.people.find(id);
+    RiderAttack& attack = attacker.body.attack;
+    Hit hit;
+    if (!findBlow(attacker.body, person.body, hit)) {
+        return;
+    }
+    RR_bodyPairImpulse(attack.body, person.body, hit);
+    RR_attackPushBody(ride, attacker.body, person.body, hit);
+    ride.send({.kind = RideEventKind::PERSON_STRUCK, .rider = attacker.machine.racer, .person = id, .place = hit.place, .normal = hit.normal,
+               .strength = attack.damage, .weapon = attack.weapon, .move = attack.move});
+    RR_attackHitProp(ride, attacker, id, attack.damage);
+    attack.has_hit = true;
+}
 
 void blowsBetween(Ride& ride, Rider& a, Rider& b) {
     takeWeapons(ride, a, b);

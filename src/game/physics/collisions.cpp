@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "game/core/numbers.hpp"
+#include "game/people/people.hpp"
 #include "game/physics/collide.hpp"
 #include "game/physics/draft.hpp"
 #include "game/physics/hits.hpp"
@@ -14,6 +15,7 @@
 #include "game/physics/weapons.hpp"
 #include "game/race/grudges.hpp"
 #include "game/race/score.hpp"
+#include "game/race/spawn_plan.hpp"
 #include "game/traffic/traffic.hpp"
 
 namespace {
@@ -41,11 +43,12 @@ constexpr float YOUNG_TREE_HARDNESS = 0.33f;
 
 // --- The grids ---
 
-// A bike, a rider's body, which is there even while they are on the bike, or a vehicle.
+// A bike, a rider's body, which is there even while they are on the bike, somebody on foot or a vehicle.
 struct Member {
-    enum class Kind : std::uint8_t { BIKE, BODY, VEHICLE };
+    enum class Kind : std::uint8_t { BIKE, BODY, PERSON, VEHICLE };
     Kind kind;
     Rider* rider = nullptr;
+    PersonId person = {};
     VehicleId vehicle = {};
 };
 
@@ -163,8 +166,10 @@ void collideSquare(Ride& ride, const SquareGrid::Square& square, int object_kind
     forEachMember(square, [&](const Member& member) {
         if (member.kind == Member::Kind::BIKE) {
             bikeHitsThing(ride, member.rider->machine, test_bike(member.rider->machine), {object_kind});
-        } else {
+        } else if (member.kind == Member::Kind::BODY) {
             riderHitsThing(ride, member.rider->body, {object_kind}, test_body);
+        } else {
+            test_body(ride.world.people.find(member.person)->body);
         }
     });
 }
@@ -355,10 +360,19 @@ void collidePair(Ride& ride, const Member& a, const Member& b) {
         switch (b.kind) {
             case BIKE: RR_collideBikeBike(ride, *a.rider, *b.rider); break;
             case BODY: RR_collideBikeRider(ride, *a.rider, *b.rider); break;
+            case PERSON: RR_collideBikeProp(ride, a.rider->machine, b.person); break;
             case VEHICLE: RR_collideBikeTraffic(ride, a.rider->machine, b.vehicle); break;
         }
     } else if (a.kind == BODY) {
-        b.kind == BODY ? RR_collideRiderRider(ride, *a.rider, *b.rider) : RR_collideRiderTraffic(ride, *a.rider, b.vehicle);
+        switch (b.kind) {
+            case BODY: RR_collideRiderRider(ride, *a.rider, *b.rider); break;
+            case PERSON: RR_collideRiderProp(ride, *a.rider, b.person); break;
+            case VEHICLE: RR_collideRiderTraffic(ride, *a.rider, b.vehicle); break;
+            case BIKE: break;
+        }
+    } else if (a.kind == PERSON) {
+        SlotList<Person>& people = ride.world.people;
+        b.kind == PERSON ? RR_collidePropProp(*people.find(a.person), *people.find(b.person)) : RR_collidePropTraffic(ride, a.person, b.vehicle);
     }
     // Vehicles don't collide: they keep out of each other's way (RR_trafficUpdate).
 }
@@ -525,7 +539,85 @@ void RR_collideBikeTraffic(Ride& ride, Bike& bike, VehicleId id) {
 
 void RR_collideRiderTraffic(Ride& ride, Rider& rider, VehicleId id) {
     const Vehicle& vehicle = *ride.world.vehicles.find(id);
+    const auto first_event = ride.events.size();
     riderHitsThing(ride, rider.body, thingOf(ride.world, id), [&](Body& body) { return RR_bodyHitVehicle(ride, body, vehicle); });
+    if (!rider.body.on_bike && first_event < ride.events.size()) {
+        const RideEvent touch = ride.events[first_event];
+        if (touch.kind == RideEventKind::RIDER_HIT_VEHICLE && touch.strength > HARD_HIT) {
+            RideEvent roadkill = touch;
+            roadkill.kind = RideEventKind::ROADKILL;
+            ride.send(roadkill);
+        }
+    }
+}
+
+// --- People on foot ---
+
+// Whoever is hit harder than they weigh falls. If the bike has crashed, it counts for whoever is to blame for that.
+void RR_collideBikeProp(Ride& ride, Bike& bike, PersonId id) {
+    Person& person = *ride.world.people.find(id);
+    Vec3f way = RR_vec3Sub(bike.body.pos, person.body.pos);
+    way.z = 0;
+    const float distance = RR_vec3Normalize(way);
+    if (!RR_bikeNearProp(bike.body, person.body, way, distance)) {
+        return;
+    }
+    const bool is_upright = person.isUpright();
+    const Touch touch = is_upright ? RR_bikeHitProp(bike, person) : RR_bikeHitBody(bike, person.body);
+    sendHop(ride, bike, RiderId(), touch);
+    if (is_upright && touch.impulse > 0) {
+        RideEvent hit = touchEvent(RideEventKind::HIT_PERSON, bike.body, bike.racer, RiderId(), touch);
+        hit.person = id;
+        ride.send(hit);
+    }
+    if (touch.impulse > person.body.params.mass) {
+        if (Rider* const rider = ride.world.riders.find(bike.tumbling ? bike.blame.racer : bike.racer)) {
+            RR_racerRunOverProp(ride, *rider, id, touch.impulse);
+        }
+    }
+}
+
+// A blow, and then their bodies. Left as it is: while a blow can hit, the bodies count as near by where the weapon is.
+void RR_collideRiderProp(Ride& ride, Rider& rider, PersonId id) {
+    Person& person = *ride.world.people.find(id);
+    Body& body = rider.body.body;
+    float distance = RR_vec3Distance(body.pos, person.body.pos);
+    if (canStrike(ride, rider)) {
+        distance = RR_vec3Distance(rider.body.attack.body.pos, person.body.pos);
+        strikePerson(ride, rider, id);
+    }
+    if (!RR_bodyNearBody(body, person.body, distance)) {
+        return;
+    }
+    if (const Touch touch = RR_bodyHitBody(body, person.body); touch.impulse > person.body.params.mass) {
+        RR_racerRunOverProp(ride, rider, id, touch.impulse);
+    }
+}
+
+void RR_collidePropProp(Person& a, Person& b) {
+    const bool both_stand = a.state == PersonState::STANDING && b.state == PersonState::STANDING;
+    if (!both_stand && RR_bodyNearBody(a.body, b.body, RR_vec3Distance(a.body.pos, b.body.pos))) {
+        RR_bodyHitBody(a.body, b.body);
+    }
+}
+
+// Nobody gets points for it.
+void RR_collidePropTraffic(Ride& ride, PersonId id, VehicleId vehicle_id) {
+    Person& person = *ride.world.people.find(id);
+    const Vehicle& vehicle = *ride.world.vehicles.find(vehicle_id);
+    const Touch touch = RR_bodyHitVehicle(ride, person.body, vehicle);
+    if (!(touch.impulse > person.body.params.mass)) {
+        return;
+    }
+    if (person.health > 0) {
+        RideEvent hit = touchEvent(RideEventKind::PERSON_HIT_BY_VEHICLE, person.body, RiderId(), RiderId(), touch);
+        hit.person = id;
+        hit.vehicle = vehicle_id;
+        hit.object_kind = vehicle.object_kind;
+        ride.send(hit);
+    }
+    person.health = 0;
+    person.new_state = PersonState::DOWN;
 }
 
 // --- A step ---
@@ -560,6 +652,12 @@ void RR_collideStaticAll(Ride& ride) {
         grid.add({Member::Kind::BIKE, &rider}, bike.body.pos_next);
         grid.add({Member::Kind::BODY, &rider}, rider.body.body.pos_next);
     }
+    for (const PersonId id : byAge(ride.world.people)) {
+        const Person& person = *ride.world.people.find(id);
+        if (!person.isUpright()) {
+            grid.add({.kind = Member::Kind::PERSON, .person = id}, person.body.pos_next);
+        }
+    }
     RR_collideStaticRun(ride, grid);
 }
 
@@ -579,7 +677,11 @@ void RR_collideMovingAll(Ride& ride) {
             grid.add(squareAt(body.x), squareAt(body.y), {Member::Kind::BODY, &rider});
         }
     }
-    for (const VehicleId id : vehiclesByAge(ride.world)) {
+    for (const PersonId id : byAge(ride.world.people)) {
+        const Vec3f& body = ride.world.people.find(id)->body.pos_next;
+        grid.add(squareAt(body.x), squareAt(body.y), {.kind = Member::Kind::PERSON, .person = id});
+    }
+    for (const VehicleId id : byAge(ride.world.vehicles)) {
         const Vehicle& vehicle = *ride.world.vehicles.find(id);
         if (vehicle.is_driving) {
             grid.add(squareAt(vehicle.body.pos.x), squareAt(vehicle.body.pos.y), {.kind = Member::Kind::VEHICLE, .vehicle = id});

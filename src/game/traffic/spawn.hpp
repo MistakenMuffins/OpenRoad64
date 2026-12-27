@@ -23,10 +23,6 @@ void removeVehicle(World& world, VehicleId id);
 // path or there is no such model.
 VehicleId addVehicle(World& world, const TrackPath& path, int model, float dist, float dir);
 
-// No limit of the game's design. It stops a bad packet from filling the memory.
-constexpr std::uint32_t MAX_VEHICLES = 10000;
-constexpr float MAX_PER_KM = 1000;
-
 // --- Parts of it ---
 
 struct RoadSpot {

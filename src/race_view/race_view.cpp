@@ -244,6 +244,8 @@ void RaceShow::step(const World& world, std::span<const RiderCorrection> correct
     updateShownRiders(riders, world, corrections);
     m_vehicles_before = vehicles;
     updateShownVehicles(vehicles, world);
+    m_people_before = people;
+    updateShownPeople(people, world);
     stepMarks();
     noteWorld(world);
 }
@@ -252,6 +254,7 @@ void RaceShow::redo(const World& world, float part_of_step, std::span<const Ride
     m_marks.takeBack();
     redoShownRiders(riders, m_riders_before, world, part_of_step, corrections);
     redoShownVehicles(vehicles, m_vehicles_before, world, part_of_step);
+    redoShownPeople(people, m_people_before, world, part_of_step);
     stepMarks();
     noteWorld(world);
 }
@@ -437,13 +440,36 @@ void RaceShow::addAttachments(RaceView& view, const ShownRider& rider, AttachTo 
 // As in the original: one model each, whose wheels don't turn and which has no shadow.
 void RaceShow::addVehicles(RaceView& view, float part_of_step, const RaceLook& look) const {
     for (const ShownVehicle& vehicle : vehicles) {
-        const VehiclePlace shown = placeBetween(vehicle, part_of_step);
+        const ThingPlace shown = vehicle.placeAt(part_of_step);
         Instance& instance = view.m_scene.instances.emplace_back();
         instance.model = m_uploaded.model(m_assets.world.object_kinds[static_cast<std::size_t>(vehicle.object_kind)].model);
         instance.position = preciseOf(shown.place);
         instance.rotation = shown.rotation;
         instance.light = lightOf(vehicle.color);
         instance.textures_stand_still = look.bugs.has(OriginalBug::POLICE_LIGHTS_FROZEN);
+    }
+}
+
+// They have no shadow in the original either.
+void RaceShow::addPeople(RaceView& view, float part_of_step, const RaceLook& look) const {
+    constexpr float NEAR = 30;  // further away the original has another model
+    const Models models = find(baseId(MODEL_PEDESTRIAN));
+    if (models.model == nullptr) {
+        return;
+    }
+    for (const ShownPerson& person : people) {
+        const ThingPlace shown = person.placeAt(part_of_step);
+        std::array<BonePose, RIDER_BONE_COUNT> bones;
+        RR_animPose(m_animations[person.animation], person.animAt(part_of_step), bones);
+        const std::uint32_t first_pose = addPoses(view.m_scene, *models.model, bones);
+        Instance& instance = view.m_scene.instances.emplace_back();
+        instance.model = models.uploaded;
+        instance.position = preciseOf(shown.place);
+        instance.rotation = shown.rotation;
+        instance.light = lightOf(person.color);
+        instance.level = RR_vec3Distance(shown.place, view.m_shown.eye) < NEAR * look.detail_distance ? 0 : 1;
+        instance.first_pose = firstPoseOf(*models.model, first_pose, instance.level);
+        instance.textures = m_uploaded.skins[static_cast<std::size_t>(person.skin)];
     }
 }
 
@@ -568,6 +594,7 @@ void RaceShow::draw(float part_of_step, float seconds, const RaceLook& look, std
             addRider(view, riders[i], m_states[i], m_figures[riders[i].id.index], look);
         }
         addVehicles(view, part_of_step, look);
+        addPeople(view, part_of_step, look);
         addMarks(view, part_of_step, look);
         addSprites(view, from_weapons);
     }

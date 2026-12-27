@@ -14,9 +14,6 @@
 // All of them, at the end of a step. Those that had left the world before are gone then.
 void moveTraffic(Ride& ride);
 
-// Oldest first: the order in which they move and collide. The numbers of the slots say nothing about that.
-std::vector<VehicleId> vehiclesByAge(const World& world);
-
 // --- Parts of it ---
 
 void RR_trafficUpdate(Ride& ride, Vehicle& car);

@@ -647,7 +647,7 @@ void exchangeRiderBody(Exchange& x, RiderBody& rider, u32 attack_moves) {
     x(at::Rider::new_state, rider.new_state);
     x.part(at::Rider::body, [&] { exchangeBody(x, rider.body); });
     x(at::Rider::ground_normal, rider.ground_normal);
-    for (int i = 0; i < static_cast<int>(RIDER_END_COUNT); i++) {
+    for (int i = 0; i < static_cast<int>(BODY_END_COUNT); i++) {
         x.item<f32>(at::Rider::depth, i, rider.depth.values[i]);
         x.part(at::Rider::obj, [&] { exchangePoint(x, rider.obj.values[i]); }, i, at::Obj::SIZE);
     }

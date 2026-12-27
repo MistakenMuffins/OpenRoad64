@@ -10,6 +10,7 @@
 #include "game/core/vec.hpp"
 #include "game/physics/blame.hpp"
 #include "game/physics/body.hpp"
+#include "game/physics/body_end.hpp"
 #include "game/physics/ground.hpp"
 #include "game/ride_buttons.hpp"
 
@@ -18,9 +19,6 @@ enum class RiderState : std::uint8_t { GROUND, AIR };
 
 // Off the bike. The three SLIDING ones pick an animation.
 enum class FallPose : std::uint8_t { FLYING, SLIDING_1, SLIDING_2, SLIDING_3, AT_REST };
-
-enum class RiderEnd : std::uint8_t { FEET, HEAD };
-constexpr std::size_t RIDER_END_COUNT = 2;
 
 // What he fights with and the move he is making. A move is a windup, which may last as long as the button is held, and
 // then the blow, which can hit something (blow_live) for a part of its time. See attack.hpp.
@@ -65,8 +63,8 @@ struct RiderBody {
     RiderState new_state = RiderState::AIR;
     Body body;
     Vec3f ground_normal = {0, 0, 1};
-    EnumArray<float, RiderEnd, RIDER_END_COUNT> depth;  // how deep in the ground; below 0: above it
-    EnumArray<GroundPoint, RiderEnd, RIDER_END_COUNT> obj;
+    BodyEnds<float> depth;  // how deep in the ground; below 0: above it
+    BodyEnds<GroundPoint> obj;
     bool off_world = false;  // no ground found
 
     float max_health = 0;

@@ -9,67 +9,22 @@
 #include "game/physics/bike_contacts.hpp"
 #include "game/physics/bike_parts.hpp"
 #include "game/physics/forces.hpp"
+#include "game/physics/lying.hpp"
 
 namespace {
 
 constexpr float RIDER_HEALTH = 1100;
-// Where the ground is looked for: below his feet and his head, this far from his middle.
-constexpr float END_OFFSET = 0.6f;
-constexpr float END_RADIUS = 0.3f;
+constexpr float END_OFFSET = 0.6f;  // his feet and his head from his middle, see lying.hpp
 
-constexpr RiderEnd ENDS[] = {RiderEnd::FEET, RiderEnd::HEAD};
-
-float endOffset(RiderEnd end) { return end == RiderEnd::FEET ? -END_OFFSET : END_OFFSET; }
-
-// Looks for the ground below one end of a rider who is at `pos`. False if there is none.
-bool findGround(const Ride& ride, RiderBody& rider, RiderEnd end, const Vec3f& place) {
-    GroundPoint& obj = rider.obj[end];
-    obj.x = place.x * METRES_TO_GROUND;
-    obj.y = place.y * METRES_TO_GROUND;
-    obj.z = (place.z + rider.body.params.max_radius) * METRES_TO_GROUND;
-    return RR_objUpdateGround(ride.ground, obj);
-}
-
-// Without ground, height 0 counts as the ground.
-float depthAt(const GroundPoint& obj, bool found, const Vec3f& place) {
-    return depthBelow(found ? obj.z * GROUND_TO_METRES : 0, place, END_RADIUS);
-}
-
-// From his middle to the ground below one end.
-Vec3f groundArm(const RiderBody& rider, RiderEnd end) {
-    const GroundPoint& obj = rider.obj[end];
-    const Vec3f& pos = rider.body.pos_next;
-    return {obj.x * GROUND_TO_METRES - pos.x, obj.y * GROUND_TO_METRES - pos.y, obj.z * GROUND_TO_METRES - pos.z};
-}
-
-float bodyFriction(const Ride& ride, const Body& body) { return ride.tuning().friction[body.params.friction_kind].slide; }
-
-float frictionAt(const Ride& ride, const RiderBody& rider, RiderEnd end) {
-    return ride.ground.surfaces[rider.obj[end].now.surface].friction.slide * bodyFriction(ride, rider.body);
-}
+LyingBody lyingOf(const Ride& ride, RiderBody& rider) { return {ride, rider.body, rider.depth, rider.obj}; }
 
 // For the friction of the weight that lies on one end.
-float loadFriction(const Ride& ride, const RiderBody& rider, RiderEnd end) {
-    if (ride.has(OriginalBug::RIDERS_SLIDE_AS_ON_ROAD)) {
+float loadFriction(const LyingBody& lying, BodyEnd end) {
+    if (lying.ride.has(OriginalBug::RIDERS_SLIDE_AS_ON_ROAD)) {
         // ORIGINAL BUG, kept: without the surface's part. Too much on dirt and grass, too little in water.
-        return bodyFriction(ride, rider.body);
+        return lying.bodyFriction();
     }
-    return frictionAt(ride, rider, end);
-}
-
-// The spring that brings an end to the ground's height, with its friction.
-void addEndSpring(const Ride& ride, RiderBody& rider, RiderEnd end) {
-    if (!(rider.depth[end] > GROUND_DEPTH_AIR)) {
-        return;
-    }
-    Body& body = rider.body;
-    const Vec3f arm = groundArm(rider, end);
-    const Vec3f& normal = rider.obj[end].now.normal;
-    const float spring = RR_groundSpringForce(ride, rider.depth[end], normal, body.params.mass);
-    addForceAt(body, arm, RR_vec3Scale(normal, spring));
-    if (spring > 0) {
-        addForceAt(body, arm, RR_vec3Scale(slideDirection(body, arm, normal), -(frictionAt(ride, rider, end) * spring)));
-    }
+    return lying.frictionAt(end);
 }
 
 void slowDown(Body& body, float part) {
@@ -169,7 +124,7 @@ void turnFlat(RiderBody& self) {
     constexpr float BACK_TORQUE = 72;
     constexpr float FRONT_TORQUE = -64;
     Body& body = self.body;
-    const Vec3f& normal = self.obj[RiderEnd::HEAD].now.normal;
+    const Vec3f& normal = self.obj[BodyEnd::HEAD].now.normal;
     const float up = RR_vec3Dot(normal, body.axes_next.x);
     float torque;
     if (up > 0) {
@@ -267,7 +222,7 @@ void RR_riderReset(RiderBody& rider) {
     rider.new_state = RiderState::AIR;
     RR_riderBodyReset(rider.body, rider.seat);
     rider.ground_normal = STRAIGHT_UP;
-    for (const RiderEnd end : ENDS) {
+    for (const BodyEnd end : BODY_ENDS) {
         rider.depth[end] = 0;
         RR_objInit(rider.obj[end]);
     }
@@ -313,19 +268,18 @@ void RR_riderGroundContacts(Ride& ride, RiderBody& rider) {
     constexpr float FAR_BELOW = 10;        // one end deeper than this, the other one not even NEAR_BELOW
     constexpr float NEAR_BELOW = 8;
     Body& body = rider.body;
-    const auto end_place = [&](RiderEnd end) { return RR_vec3Add(body.pos, RR_vec3Scale(body.axes.z, endOffset(end))); };
-    const Vec3f feet = end_place(RiderEnd::FEET);
-    const Vec3f head = end_place(RiderEnd::HEAD);
-    const bool feet_found = findGround(ride, rider, RiderEnd::FEET, feet);
-    const bool head_found = findGround(ride, rider, RiderEnd::HEAD, head);
+    const Vec3f feet = endPlace(body.pos, body.axes, BodyEnd::FEET);
+    const Vec3f head = endPlace(body.pos, body.axes, BodyEnd::HEAD);
+    const bool feet_found = findGroundBelow(ride, body, rider.obj[BodyEnd::FEET], feet);
+    const bool head_found = findGroundBelow(ride, body, rider.obj[BodyEnd::HEAD], head);
     rider.off_world = !feet_found && !head_found;
     // If only one end has ground, the other one counts as just touching it.
-    float feet_depth = feet_found || rider.off_world ? depthAt(rider.obj[RiderEnd::FEET], feet_found, feet) : 0;
-    float head_depth = head_found || rider.off_world ? depthAt(rider.obj[RiderEnd::HEAD], head_found, head) : 0;
+    float feet_depth = feet_found || rider.off_world ? endDepth(rider.obj[BodyEnd::FEET], feet_found, feet) : 0;
+    float head_depth = head_found || rider.off_world ? endDepth(rider.obj[BodyEnd::HEAD], head_found, head) : 0;
 
     float max_impulse = 0;
     Vec3f max_place;
-    const auto push_off = [&](RiderEnd end, const Vec3f& place) {
+    const auto push_off = [&](BodyEnd end, const Vec3f& place) {
         const GroundFind& ground = rider.obj[end].now;
         const Vec3f arm = RR_vec3Sub(place, body.pos);
         const float impulse = RR_bodyContactImpulse(body, ground.normal, arm, BOUNCE, false);
@@ -340,10 +294,10 @@ void RR_riderGroundContacts(Ride& ride, RiderBody& rider) {
                    .surface = ground.surface, .strength = impulse});
     };
     if (feet_depth > GROUND_DEPTH_MAX) {
-        push_off(RiderEnd::FEET, feet);
+        push_off(BodyEnd::FEET, feet);
     }
     if (head_depth > GROUND_DEPTH_MAX) {
-        push_off(RiderEnd::HEAD, head);
+        push_off(BodyEnd::HEAD, head);
         rider.lying = true;
         RR_riderSpheresLying(body);
     }
@@ -370,14 +324,14 @@ void RR_riderGroundContacts(Ride& ride, RiderBody& rider) {
 void RR_riderGroundHeights(const Ride& ride, RiderBody& rider) {
     constexpr float ABOVE_HIM = 8;  // the ground that one end found, if the other one is less than NEAR in it
     constexpr float NEAR = 2;
-    for (const RiderEnd end : ENDS) {
-        const Vec3f place = RR_vec3Add(rider.body.pos_next, RR_vec3Scale(rider.body.axes_next.z, endOffset(end)));
-        findGround(ride, rider, end, place);
-        rider.depth[end] = depthAt(rider.obj[end], true, place);
+    for (const BodyEnd end : BODY_ENDS) {
+        const Vec3f place = endPlace(rider.body.pos_next, rider.body.axes_next, end);
+        findGroundBelow(ride, rider.body, rider.obj[end], place);
+        rider.depth[end] = endDepth(rider.obj[end], true, place);
     }
-    rider.ground_normal = rider.obj[RiderEnd::FEET].now.normal;
-    float& feet_depth = rider.depth[RiderEnd::FEET];
-    float& head_depth = rider.depth[RiderEnd::HEAD];
+    rider.ground_normal = rider.obj[BodyEnd::FEET].now.normal;
+    float& feet_depth = rider.depth[BodyEnd::FEET];
+    float& head_depth = rider.depth[BodyEnd::HEAD];
     if (feet_depth > ABOVE_HIM && head_depth < NEAR) {
         head_depth = feet_depth;
     } else if (head_depth > ABOVE_HIM && feet_depth < NEAR) {
@@ -390,47 +344,24 @@ void RR_riderGroundHeights(const Ride& ride, RiderBody& rider) {
     }
 }
 
-// With at most one end near the ground. At his deeper end comes the force that, with its friction and the
-// turning it causes, just cancels what pushes that end down; it never pulls.
+// With at most one end near the ground.
 void RR_riderGroundForcesOneEnd(const Ride& ride, RiderBody& rider) {
-    Body& body = rider.body;
-    const RiderEnd end = rider.depth[RiderEnd::FEET] > rider.depth[RiderEnd::HEAD] ? RiderEnd::FEET : RiderEnd::HEAD;
-    const Vec3f normal = rider.obj[end].now.normal;
-    const Vec3f arm = groundArm(rider, end);
-    const float friction = frictionAt(ride, rider, end);
-    const Vec3f slide = slideDirection(body, arm, normal);
-    const Vec3f torque_x_arm = RR_vec3Cross(body.torque, arm);
-
-    const float mass_per_inertia = body.params.mass * body.params.inv_inertia.y;
-    const float arm_sq = mass_per_inertia * RR_vec3Dot(arm, arm);
-    const float normal_arm = RR_vec3Dot(normal, arm);
-    const float slide_arm = RR_vec3Dot(slide, arm);
-    const float down_by_load = normal.z - friction * slide.z + arm_sq * normal.z - mass_per_inertia * normal_arm * arm.z -
-                               arm_sq * friction * slide.z + mass_per_inertia * friction * slide_arm * arm.z;
-    float load = -body.force.z - mass_per_inertia * torque_x_arm.z;
-    if (down_by_load != 0) {
-        load /= down_by_load;
-    }
-    if (load < 0) {
-        load = 0;
-    }
-    addForceAt(body, arm, RR_vec3Scale(normal, load));
-    addForceAt(body, arm, RR_vec3Scale(slide, -(loadFriction(ride, rider, end) * load)));
-    addEndSpring(ride, rider, RiderEnd::FEET);
-    addEndSpring(ride, rider, RiderEnd::HEAD);
+    LyingBody lying = lyingOf(ride, rider);
+    lying.addForcesOfOneEnd(loadFriction(lying, lying.deeperEnd()));
 }
 
 // With both ends near the ground they share the weight: two equations, for the sum of the loads and for the
 // torque with which they pitch him.
 void RR_riderGroundForces(const Ride& ride, RiderBody& rider) {
     constexpr float NEAR = -0.15f;
-    if (rider.depth[RiderEnd::FEET] < NEAR || rider.depth[RiderEnd::HEAD] < NEAR) {
+    if (rider.depth[BodyEnd::FEET] < NEAR || rider.depth[BodyEnd::HEAD] < NEAR) {
         RR_riderGroundForcesOneEnd(ride, rider);
         return;
     }
+    LyingBody lying = lyingOf(ride, rider);
     Body& body = rider.body;
-    const Vec3f& feet_normal = rider.obj[RiderEnd::FEET].now.normal;
-    const Vec3f& head_normal = rider.obj[RiderEnd::HEAD].now.normal;
+    const Vec3f& feet_normal = rider.obj[BodyEnd::FEET].now.normal;
+    const Vec3f& head_normal = rider.obj[BodyEnd::HEAD].now.normal;
     Vec3f up = RR_vec3Add(feet_normal, head_normal);
     RR_vec3Normalize(up);
     const Vec3f side = RR_vec3Cross(up, body.axes_next.z);
@@ -447,26 +378,26 @@ void RR_riderGroundForces(const Ride& ride, RiderBody& rider) {
         pitch_torque = -pitch_torque;
     }
 
-    EnumArray<float, RiderEnd, RIDER_END_COUNT> load;
+    BodyEnds<float> load;
     const float det = pitch_by_head - pitch_by_feet;
     if (det != 0) {
         const float inv_det = 1 / det;
-        load[RiderEnd::FEET] = (pitch_by_head * total_load - pitch_torque) * inv_det;
-        load[RiderEnd::HEAD] = (pitch_torque - pitch_by_feet * total_load) * inv_det;
+        load[BodyEnd::FEET] = (pitch_by_head * total_load - pitch_torque) * inv_det;
+        load[BodyEnd::HEAD] = (pitch_torque - pitch_by_feet * total_load) * inv_det;
     } else {
-        load[RiderEnd::FEET] = load[RiderEnd::HEAD] = total_load * 0.5f;
+        load[BodyEnd::FEET] = load[BodyEnd::HEAD] = total_load * 0.5f;
     }
-    for (const RiderEnd end : ENDS) {
+    for (const BodyEnd end : BODY_ENDS) {
         if (load[end] < 0) {
             load[end] = 0;
         }
         const Vec3f& normal = rider.obj[end].now.normal;
-        const Vec3f arm = groundArm(rider, end);
+        const Vec3f arm = lying.groundArm(end);
         addForceAt(body, arm, RR_vec3Scale(normal, load[end]));
-        addForceAt(body, arm, RR_vec3Scale(slideDirection(body, arm, normal), -(loadFriction(ride, rider, end) * load[end])));
+        addForceAt(body, arm, RR_vec3Scale(slideDirection(body, arm, normal), -(loadFriction(lying, end) * load[end])));
     }
-    addEndSpring(ride, rider, RiderEnd::FEET);
-    addEndSpring(ride, rider, RiderEnd::HEAD);
+    lying.addEndSpring(BodyEnd::FEET);
+    lying.addEndSpring(BodyEnd::HEAD);
 }
 
 void RR_riderGravityDrag(const Ride& ride, RiderBody& rider) {

@@ -188,6 +188,7 @@ void RacePage::addSetupFunctions() {
         UiValue::Fields fields = raceFields(m_choices.track, rulesOf(m_choices));
         fields["is_level_automatic"] = !m_choices.level;
         fields["is_traffic_automatic"] = !m_choices.vehicles_per_km;
+        fields["is_people_automatic"] = !m_choices.people_per_km;
         return UiValue(std::move(fields));
     });
 
@@ -218,6 +219,7 @@ void RacePage::addSetupFunctions() {
     command("setComputerRiders", [this](const UiArgs& args) { m_choices.computer_riders.count = args.whole(0, 0, MOST_COMPUTER_RIDERS); });
     command("setComputerSkill", [this](const UiArgs& args) { m_choices.computer_riders.skill = static_cast<float>(args.whole(0, 0, 100)) / 100; });
     command("setVehicles", [this](const UiArgs& args) { m_choices.vehicles_per_km = perKmArg(args); });
+    command("setPeople", [this](const UiArgs& args) { m_choices.people_per_km = perKmArg(args); });
     command("start", [this](const UiArgs& args) {
         if (!m_online) {
             m_wants_start = true;

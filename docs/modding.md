@@ -118,6 +118,7 @@ draws random numbers, only works in `main.lua`. A dot and a colon both work:
 | `rider.position()` | Race | Three values: x, y and z in metres; z is up |
 | `rider.score()` | Race | |
 | `rider.addScore(amount)` | Race | Less than 0 takes score away; it stops at 0 |
+| `rider.peopleHit()` | Race | How many people on foot they have knocked down or run over in this race |
 | `rider.place()` | Race | From 1, or `nil` as long as there is none |
 | `rider.lap()` | Race | The lap he is in, from 1 |
 | `rider.laps()` | Race | The same as `race.laps()` |
@@ -527,7 +528,7 @@ These need a race. The following ones are what the pages before it choose. The p
 | `setup.tracksOf(level)` | Always | The IDs of the tracks of that `RaceLevel`'s races, in their order. Tracks of mods come last on every level from 1 to 5. The arenas aren't in it |
 | `setup.bikes()` | Always | A list of `{ id, name_key, is_cruiser, level, acceleration, handling, durability }`, without the police's. `level` is the one whose shop has it; the last three are the shop's ratings, 0 to 100 |
 | `setup.physicsChoices()` | Always | A list of `{ steps_per_second, has_n64_jumps }` |
-| `setup.race()` | Always | `{ track, mode, level, is_level_automatic, steps_per_second, has_n64_jumps, handling, computer_riders, computer_skill, vehicles_per_km, is_traffic_automatic }` of the next race |
+| `setup.race()` | Always | `{ track, mode, level, is_level_automatic, steps_per_second, has_n64_jumps, handling, computer_riders, computer_skill, vehicles_per_km, people_per_km, is_people_automatic, is_traffic_automatic }` of the next race |
 | `setup.setTrack(id)` | Menu | |
 | `setup.setMode(mode)` | Menu | A `GameMode`. Laps, Tag and Deathmatch need a circuit, and a road only has `THRASH` |
 | `setup.setLevel(level)` | Menu | A `RaceLevel`, or `nil` for the one that fits the fastest bike |
@@ -535,6 +536,7 @@ These need a race. The following ones are what the pages before it choose. The p
 | `setup.setHandling(handling)` | Menu | `Handling.ORIGINAL` or `Handling.QUICK` |
 | `setup.setComputerRiders(count)` | Menu | How many riders the computer brings, 0 to 200 |
 | `setup.setComputerSkill(percent)` | Menu | How good most of them are: 0, the original's "easiest", to 100, its "toughest" |
+| `setup.setPeople(per_km)` | Menu | The same for the people at the road |
 | `setup.setVehicles(per_km)` | Menu | 0 to 1000, or `nil` for as many as the original has in such a race |
 | `setup.playerCount()`, `setup.mostPlayers()` | Always | |
 | `setup.setPlayerCount(count)` | Menu | Not while online |
@@ -576,7 +578,8 @@ These need a race. The following ones are what the pages before it choose. The p
 `event.kind` is one of `RideEvent.CRASH`, `KNOCKED_OUT`, `RIDER_THROWN_OFF`, `WHEELIE`, `ROTATION`, `ENDO`, `BARREL_ROLL` (their
 `event.strength` is the angle in degrees), `SLIDE_START`, `SLIDE_SAVED`, `TAKE_OFF`, `LAND` (seconds in the air), `HIT_GROUND`,
 `HIT_WALL`, `HIT_OBJECT`, `HIT_RIDER`, `BIKES_TOUCH`, `RIDERS_TOUCH`, `RIDER_HIT_WALL`, `RIDER_HIT_OBJECT`, `RIDER_IMPACT` (how hard),
-`HIT_VEHICLE`, `RIDER_HIT_VEHICLE` (how hard),
+`HIT_VEHICLE`, `RIDER_HIT_VEHICLE`, `ROADKILL`, `HIT_PERSON` (how hard), `PERSON_RUN_OVER`, `PERSON_KNOCKED_DOWN` (once for each person),
+`PERSON_STRUCK`,
 `HOP`, `SHORTCUT` (the part of the race that he has skipped), `PUT_BACK`, `FINISH`, `DRAMATIC_FINISH`, `WRECKED`, and for sparks and
 dust `HIT_DEBRIS`, `SCRAPE`, `WHEELS_LAND`, `TIRE_SMOKE`, `WHEEL_SPRAY`, `RIDER_SPRAY`, `WALL_SPARKS`. `event.rider` is who it happened to,
 `event.other` who else was in it, or `nil`. `event.x`, `y` and `z` are where.

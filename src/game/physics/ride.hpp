@@ -39,7 +39,14 @@ enum class RideEventKind : std::uint8_t {
     RIDER_HIT_WALL,  // his body, also while he is on the bike
     RIDER_HIT_OBJECT,
     HIT_VEHICLE,   // a bike, a car or another `vehicle`
-    RIDER_HIT_VEHICLE,  // their body. In the original it is roadkill from HARD_HIT on, if they are off the bike
+    RIDER_HIT_VEHICLE,  // their body
+    ROADKILL,      // the same harder than HARD_HIT, and they are off the bike
+    // People on foot: `person`. Whoever falls stays down, so only one of the last three comes for each, and only once.
+    HIT_PERSON,    // a bike, somebody who stands or walks: in every step in which the two touch
+    PERSON_STRUCK,        // `rider`'s blow lands on them, also if they lie there already; `strength` is its damage
+    PERSON_KNOCKED_DOWN,  // that blow, or an earlier one, threw them down
+    PERSON_RUN_OVER,      // `rider` did it: with their body, or a bike did that they ride or, by crashing it, are to blame for
+    PERSON_HIT_BY_VEHICLE,  // nobody's fault: `rider` is empty
     RIDERS_TOUCH,
     KNOCKED_OUT,   // he has no health left: `other` hit him, or rode the bike that landed on him
     CRASH,         // `other` is to blame, if anyone
@@ -69,12 +76,13 @@ enum class RideEventKind : std::uint8_t {
     BUSTED,        // by `other`: he is out of the race
     TAGGED,        // he is it now
 };
-constexpr int RIDE_EVENT_KIND_COUNT = 48;
+constexpr int RIDE_EVENT_KIND_COUNT = 54;
 
 struct RideEvent {
     RideEventKind kind;
     RiderId rider = {};
     RiderId other = {};
+    PersonId person = {};
     Vec3f place = {};
     Vec3f velocity = {};
     Vec3f normal = {};  // of the ground there, or of what was hit: towards `rider`

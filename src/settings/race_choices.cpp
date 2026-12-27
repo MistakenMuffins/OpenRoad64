@@ -93,6 +93,10 @@ float originalVehicles(const RaceChoices& choices) {
     return players == 1 ? 1.5f : players == 2 ? 2.0f : 1.0f;
 }
 
+float originalPeople(const RaceChoices& choices) {
+    return choices.mode == GameMode::THRASH && choices.player_count == 1 && !choices.is_count_fixed ? 1.0f : 0.0f;
+}
+
 RaceRules rulesOf(const RaceChoices& choices) {
     RaceRules rules;
     rules.mode = choices.mode;
@@ -103,6 +107,7 @@ RaceRules rulesOf(const RaceChoices& choices) {
     rules.handling = choices.handling;
     rules.computer_riders = choices.computer_riders;
     rules.vehicles_per_km = choices.vehicles_per_km.value_or(originalVehicles(choices));
+    rules.people_per_km = choices.people_per_km.value_or(originalPeople(choices));
     return rules;
 }
 

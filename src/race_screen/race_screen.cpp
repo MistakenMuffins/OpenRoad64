@@ -234,8 +234,9 @@ void RaceScreen::feel(const std::vector<RideEvent>& events) {
                             event.kind == RideEventKind::HIT_GROUND;
         const bool is_daze = event.kind == RideEventKind::STUNNED || event.kind == RideEventKind::BLINDED;
         const bool is_blow = is_daze || event.kind == RideEventKind::BLOW || event.kind == RideEventKind::BIKE_KICKED || event.kind == RideEventKind::WHEEL_JAMMED;
+        const bool is_person = event.kind == RideEventKind::HIT_PERSON;
         const auto view = std::ranges::find(m_views, event.rider, &RaceView::rider);
-        if ((is_hit && event.strength >= HARD_HIT) || is_blow || event.kind == RideEventKind::CRASH) {
+        if ((is_hit && event.strength >= HARD_HIT) || is_blow || is_person || event.kind == RideEventKind::CRASH) {
             if (view == m_views.end()) {
                 continue;
             }

@@ -130,7 +130,7 @@ GroundPoint& Call::point(int argument) {
             return riderOf(id).machine.obj.values[i];
         }
     }
-    for (u32 i = 0; i < RIDER_END_COUNT; i++) {
+    for (u32 i = 0; i < BODY_END_COUNT; i++) {
         if (const RiderId id = m_memory.riderOfBody(address - at::Rider::obj.offset - i * at::Obj::SIZE)) {
             return riderOf(id).body.obj.values[i];
         }

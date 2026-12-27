@@ -39,6 +39,12 @@ void scoreDowned(Ride& ride, Rider& hitter, Rider& victim) {
 void RR_scoreKnockout(Ride& ride, Rider& hitter, Rider& victim) { scoreDowned(ride, hitter, victim); }
 void RR_scoreCrash(Ride& ride, Rider& hitter, Rider& victim) { scoreDowned(ride, hitter, victim); }
 
+void RR_scorePedHit(const Ride& ride, Rider& hitter) {
+    if (!ride.world.race.is_over && ride.world.rules.mode == GameMode::PED_HUNT) {
+        hitter.score++;
+    }
+}
+
 void RR_tagPass(Ride& ride, Rider& from, Rider& to) {
     if (!ride.world.race.is_over && modeRules(ride.world).is_tag && from.info.is_it) {
         passTag(ride, from, to);

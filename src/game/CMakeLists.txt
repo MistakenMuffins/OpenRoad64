@@ -17,11 +17,15 @@ add_library(game STATIC
     physics/ground.cpp
     physics/handling.cpp
     physics/hits.cpp
+    people/people.cpp
+    people/spawn.cpp
+    physics/lying.cpp
     physics/rider_step.cpp
     physics/weapons.cpp
     physics/wheel_forces.cpp
     race/bezier2.cpp
     race/grudges.cpp
+    race/near_cells.cpp
     race/pickups.cpp
     race/put_back.cpp
     race/race.cpp

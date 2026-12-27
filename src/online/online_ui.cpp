@@ -44,7 +44,8 @@ UiValue::Fields raceFields(const TextId& track, const RaceRules& rules) {
             {"handling", scriptText(rules.handling)},
             {"computer_riders", rules.computer_riders.count},
             {"computer_skill", static_cast<int>(std::lround(rules.computer_riders.skill * 100))},
-            {"vehicles_per_km", rules.vehicles_per_km}};
+            {"vehicles_per_km", rules.vehicles_per_km},
+            {"people_per_km", rules.people_per_km}};
 }
 
 void addLobbyFunctions(UiScripts& scripts, std::function<OnlineGame*()> game) {

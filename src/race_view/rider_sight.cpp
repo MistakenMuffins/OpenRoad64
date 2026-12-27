@@ -170,7 +170,7 @@ RiderSight riderSightOf(const World& world, const Rider& rider) {
     look.crash_time = bike.crash_timer;
     look.fall_pose = body.fall_pose;
 
-    const GroundPoint& feet = body.obj[RiderEnd::FEET];
+    const GroundPoint& feet = body.obj[BodyEnd::FEET];
     state.bike_color = bike.obj[BikePoint::FRONT_WHEEL].color;
     state.rider_color = bike.rider_on ? state.bike_color : feet.color;
 

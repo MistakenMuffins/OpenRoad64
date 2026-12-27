@@ -6,7 +6,7 @@
 #include <type_traits>
 
 #include "game/race/track_path.hpp"
-#include "game/traffic/spawn.hpp"
+#include "game/race/spawn_plan.hpp"
 
 namespace {
 
@@ -22,6 +22,7 @@ template <> constexpr int COUNT_OF<FrictionKind> = static_cast<int>(FRICTION_KIN
 template <> constexpr int COUNT_OF<GameMode> = 8;
 template <> constexpr int COUNT_OF<Gang> = GANG_COUNT;
 template <> constexpr int COUNT_OF<Handling> = 2;
+template <> constexpr int COUNT_OF<PersonState> = PERSON_STATE_COUNT + 1;
 template <> constexpr int COUNT_OF<PickupKind> = PICKUP_KIND_COUNT + 1;
 template <> constexpr int COUNT_OF<PowerUp> = POWER_UP_COUNT;
 template <> constexpr int COUNT_OF<RaceLevel> = static_cast<int>(RACE_LEVEL_COUNT);
@@ -31,6 +32,7 @@ template <> constexpr int COUNT_OF<RiderState> = 2;
 template <> constexpr int COUNT_OF<SeatKind> = 2;
 template <> constexpr int COUNT_OF<Surface> = SURFACE_COUNT;
 template <> constexpr int COUNT_OF<VehicleKind> = VEHICLE_KIND_COUNT + 1;
+template <> constexpr int COUNT_OF<WalkKind> = WALK_KIND_COUNT;
 template <> constexpr int COUNT_OF<Weapon> = WEAPON_COUNT;
 template <> constexpr int COUNT_OF<WheelState> = 4;
 
@@ -263,9 +265,9 @@ void listMembers(Data& data, T& deeds) {
 }
 template <typename Data, Is<Rider> T>
 void listMembers(Data& data, T& rider) {
-    auto& [name, bike, figure, attachments, control, player, finish_step, place, finish_pose, is_out, score, order, is_active, machine, body, buttons_before,
+    auto& [name, bike, figure, attachments, control, player, finish_step, place, finish_pose, is_out, score, people_hit, order, is_active, machine, body, buttons_before,
            controls_filter, info, path, gang, first_weapon, deeds, random, character, cpu] = rider;
-    data(name, bike, figure, attachments, control, player, finish_step, place, finish_pose, is_out, score, order, is_active, machine, body, buttons_before,
+    data(name, bike, figure, attachments, control, player, finish_step, place, finish_pose, is_out, score, people_hit, order, is_active, machine, body, buttons_before,
          controls_filter, info, path, gang, first_weapon, deeds, random, character, cpu);
 }
 
@@ -288,6 +290,12 @@ void listMembers(Data& data, T& vehicle) {
          wheelbase, height, width, length, mode, new_mode, target_speed, accel, chase_time, body, obj, ground_normal, level_side,
          pass_dist_sq);
 }
+template <typename Data, Is<Person> T>
+void listMembers(Data& data, T& person) {
+    auto& [number, skin, state, new_state, walk_kind, walk_timer, stand_timer, state_time, anim_time, off_world, health, height, body, depth,
+           obj] = person;
+    data(number, skin, state, new_state, walk_kind, walk_timer, stand_timer, state_time, anim_time, off_world, health, height, body, depth, obj);
+}
 template <typename Data, Is<SpawnPlan> T>
 void listMembers(Data& data, T& plan) {
     auto& [step, next] = plan;
@@ -301,10 +309,10 @@ void listMembers(Data& data, T& pickup) {
 template <typename Data, Is<RaceState> T>
 void listMembers(Data& data, T& race) {
     auto& [phase, is_set_up, ends_phase, clock, time, is_over, over_time, last_finish_time, order, front, leader, mean_player, best_score,
-           everybodys_power, pickups, obstacles, most_pickups, pickup_plan, police_plan, people_plan, vehicle_plan, traffic, vehicles_spawned,
+           everybodys_power, pickups, obstacles, most_pickups, pickup_plan, police_plan, people_plan, vehicle_plan, people_spawned, traffic, vehicles_spawned,
            police_car_share, can_put_back] = race;
     data(phase, is_set_up, ends_phase, clock, time, is_over, over_time, last_finish_time, order, front, leader, mean_player, best_score,
-         everybodys_power, pickups, obstacles, most_pickups, pickup_plan, police_plan, people_plan, vehicle_plan, traffic, vehicles_spawned,
+         everybodys_power, pickups, obstacles, most_pickups, pickup_plan, police_plan, people_plan, vehicle_plan, people_spawned, traffic, vehicles_spawned,
          police_car_share, can_put_back);
 }
 template <typename Data, Is<RaceRules> T>
@@ -329,11 +337,11 @@ void listMembers(Data& data, T& sky) {
     auto& [weather, sun_height] = sky;
     data(weather, sun_height);
 }
-// The part RACE. Riders, vehicles, objects and shared values are parts of their own; the content is the same on every PC, and a
+// The part RACE. Riders, vehicles, people, objects and shared values are parts of their own; the content is the same on every PC, and a
 // request is only for the host.
 template <typename Data, Is<World> T>
 void listMembers(Data& data, T& world) {
-    auto& [content, track, rules, bugs, is_running, step, phase_seconds, phase_steps, riders, vehicles, race, placed_objects, sky, shared_values,
+    auto& [content, track, rules, bugs, is_running, step, phase_seconds, phase_steps, riders, vehicles, people, race, placed_objects, sky, shared_values,
            request, random] = world;
     data(track, rules, bugs, is_running, step, phase_seconds, phase_steps, race, sky, random);
 }
@@ -543,7 +551,7 @@ Bytes bytesOf(const T& thing) {
     return writer.bytes();
 }
 
-// A rider or a vehicle with its ID.
+// A rider, a vehicle or a person with their ID.
 template <typename T>
 Bytes entryPart(Id<T> id, const T& entry) {
     PartWriter writer;
@@ -609,22 +617,24 @@ bool setRider(World& world, std::uint32_t slot, const Bytes& part) {
     return true;
 }
 
-bool setVehicle(World& world, std::uint32_t slot, const Bytes& part) {
-    if (slot >= MAX_VEHICLES) {
+// A vehicle or a person.
+template <typename T>
+bool setEntry(SlotList<T>& list, std::uint32_t slot, const Bytes& part) {
+    if (slot >= MAX_ON_ROAD) {
         return false;
     }
     if (part.empty()) {
-        world.vehicles.remove(world.vehicles.idAt(slot));
+        list.remove(list.idAt(slot));
         return true;
     }
     std::uint32_t generation = 0;
-    Vehicle vehicle;
+    T entry;
     PartReader reader(part);
-    reader(generation, vehicle);
+    reader(generation, entry);
     if (!reader.isFinished() || generation == 0) {
         return false;
     }
-    world.vehicles.put({slot, generation}, vehicle);
+    list.put({slot, generation}, entry);
     return true;
 }
 
@@ -672,6 +682,13 @@ bool isWhole(const Vehicle& vehicle, const TrackPath& path, const WorldMap& map)
            vehicle.body.params.sphere_count == 0 && std::ranges::all_of(vehicle.obj, has_ground);
 }
 
+bool isWhole(const Person& person, const WorldMap& map) {
+    const auto has_ground = [&](const GroundPoint& point) { return isFound(point.now.triangle, map) && isFound(point.before.triangle, map); };
+    return person.number >= 0 && isWithin(person.skin, FIRST_PERSON_SKIN, FIRST_PERSON_SKIN + PERSON_SKIN_COUNT - 1) &&
+           person.state >= PersonState::STANDING && person.new_state >= PersonState::STANDING &&
+           isWithin(person.body.params.sphere_count, 0, BodyParams::MAX_SPHERES) && std::ranges::all_of(person.obj, has_ground);
+}
+
 // Each vehicle is in the order once, at the place that it knows.
 bool isTrafficWhole(const World& world, const TrackPath& path, const WorldMap& map) {
     const std::vector<VehicleId>& order = world.race.traffic;
@@ -701,6 +718,9 @@ WorldParts partsOf(const World& world) {
     for (const auto [id, vehicle] : world.vehicles) {
         parts[{PartKind::VEHICLE, id.index}] = entryPart(id, vehicle);
     }
+    for (const auto [id, person] : world.people) {
+        parts[{PartKind::PERSON, id.index}] = entryPart(id, person);
+    }
     for (const auto& [name, value] : world.shared_values) {
         parts[{PartKind::VALUE, 0, name}] = valuePart(value);
     }
@@ -713,6 +733,7 @@ Bytes partOf(const World& world, const PartKey& key) {
         case PartKind::OBJECTS: return bytesOf(world.placed_objects);
         case PartKind::RIDER: return entryPart(world.riders, key.slot);
         case PartKind::VEHICLE: return entryPart(world.vehicles, key.slot);
+        case PartKind::PERSON: return entryPart(world.people, key.slot);
         case PartKind::VALUE: {
             const auto value = world.shared_values.find(key.name);
             return value != world.shared_values.end() ? valuePart(value->second) : Bytes{};
@@ -734,7 +755,8 @@ bool setPart(World& world, const PartKey& key, const Bytes& part) {
             return reader.isFinished();
         }
         case PartKind::RIDER: return setRider(world, key.slot, part);
-        case PartKind::VEHICLE: return setVehicle(world, key.slot, part);
+        case PartKind::VEHICLE: return setEntry(world.vehicles, key.slot, part);
+        case PartKind::PERSON: return setEntry(world.people, key.slot, part);
         case PartKind::VALUE: {
             if (part.empty()) {
                 world.shared_values.erase(key.name);
@@ -783,6 +805,11 @@ bool isWhole(const World& world, const WorldMap& map) {
     // Going backwards, a plan would never be done (RR_eventRepeat).
     for (const SpawnPlan& plan : {race.pickup_plan, race.people_plan, race.vehicle_plan, race.police_plan}) {
         if (!(plan.step >= 0)) {
+            return false;
+        }
+    }
+    for (const auto [id, person] : world.people) {
+        if (!isWhole(person, map)) {
             return false;
         }
     }
