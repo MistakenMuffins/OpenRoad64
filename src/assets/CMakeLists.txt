@@ -1,6 +1,6 @@
 # Turns the player's ROM into models, textures and tracks for the PC. Needs no launcher and no SDL.
 add_library(assets STATIC 
-    animation.cpp asset_names.cpp assets.cpp font.cpp glb.cpp inflated_size.cpp mod_assets.cpp model.cpp model_places.cpp ride_tuning.cpp rider_tables.cpp rom_data.cpp texture.cpp new_pictures.cpp track.cpp world_map.cpp)
+    animation.cpp asset_names.cpp assets.cpp font.cpp glb.cpp inflated_size.cpp mod_assets.cpp model.cpp model_places.cpp ride_tuning.cpp rider_tables.cpp rom_data.cpp sound.cpp texture.cpp new_pictures.cpp track.cpp world_map.cpp)
 target_include_directories(assets PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
 target_link_libraries(assets PUBLIC core debug_tools game)
 if(MSVC)

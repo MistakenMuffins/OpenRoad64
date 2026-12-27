@@ -14,6 +14,8 @@ constexpr AssetName ASSET_NAMES[] = {
 #define FONT(number, name, original_name) {AssetKind::FONT, number, #name, original_name},
 #define TRACK(number, name, original_name) {AssetKind::TRACK, number, #name, original_name},
 #define ANIM(number, name, original_name) {AssetKind::ANIM, number, #name, original_name},
+#define SOUND(number, name, original_name) {AssetKind::SOUND, number, #name, original_name},
+#define SONG(number, name, original_name) {AssetKind::SONG, number, #name, original_name},
 #include "asset_names.inc"
 #undef MODEL
 #undef TEXTURE
@@ -21,6 +23,8 @@ constexpr AssetName ASSET_NAMES[] = {
 #undef FONT
 #undef TRACK
 #undef ANIM
+#undef SOUND
+#undef SONG
 };
 
 // "base:model_blimp" from "MODEL_BLIMP".
@@ -40,6 +44,8 @@ std::string_view firstWord(AssetKind kind) {
         case AssetKind::FONT: return "FONT";
         case AssetKind::TRACK: return "TRACK";
         case AssetKind::ANIM: return "ANIM";
+        case AssetKind::SOUND: return "SOUND";
+        case AssetKind::SONG: return "SONG";
     }
     return "";
 }
