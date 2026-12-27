@@ -13,6 +13,12 @@
 
 constexpr std::uint32_t INPUT_HISTORY = 256;  // steps of input kept on each side: at least 4 seconds
 
+// A client rides at most this far ahead of the last step that it has heard of from the host: more is only guesswork, so
+// then its picture waits. The host keeps no input for later than that. As it has done that last step already, no honest
+// client's input is too early for it.
+constexpr double LONGEST_AHEAD_SECONDS = 1.5;
+inline std::uint32_t mostStepsAhead(double step_seconds) { return static_cast<std::uint32_t>(LONGEST_AHEAD_SECONDS / step_seconds); }
+
 // No limits of the game's design. They stop one bad packet from filling the memory.
 constexpr std::size_t MAX_PLAYERS_PER_CLIENT = 16;  // on one connection
 constexpr std::uint32_t MAX_SENT_MODS = 1024;

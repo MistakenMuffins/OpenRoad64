@@ -1771,6 +1771,23 @@ void testOnline(Drawing& drawing, const std::string& folder) {
     const std::uint32_t number = rides[0]->raceNumber();
     rides[0]->restart();
     go(2);
+    const auto printState = [&] {
+        for (int i = 0; i < 2; i++) {
+            const World& world = rides[i]->world();
+            const ClientStats& stats = games[i]->client().race().stats();
+            std::printf("      window %d: race %u (%u before), phase %d, step %u, clock %.1f, %u steps confirmed, %u whole Worlds, %u disagreements\n", i, rides[i]->raceNumber(), number,
+                        static_cast<int>(world.race.phase), world.step, static_cast<double>(world.race.clock), static_cast<unsigned>(stats.steps_confirmed),
+                        static_cast<unsigned>(stats.whole_worlds), static_cast<unsigned>(stats.disagreements));
+            for (const auto [id, rider] : world.riders) {
+                const Vec3f& pos = rider.machine.body.pos;
+                std::printf("        rider %u at %.1f %.1f %.1f, %.1f m/s, node %d, %.0f m ridden, tumbling %d, finished %d\n", id.index, static_cast<double>(pos.x), static_cast<double>(pos.y), static_cast<double>(pos.z),
+                            static_cast<double>(rider.machine.body.speed), rider.info.node, static_cast<double>(rider.machine.odometer), rider.machine.tumbling, rider.info.finished);
+            }
+        }
+    };
+    if (rides[1]->raceNumber() == number || rides[1]->world().race.phase != RacePhase::COUNTDOWN) {
+        printState();
+    }
     expect(rides[1]->raceNumber() != number && rides[1]->world().race.phase == RacePhase::COUNTDOWN, "the host begins anew, for both");
 
     float farthest = 0;  // between what both show for the same rider at the same step
@@ -1786,6 +1803,9 @@ void testOnline(Drawing& drawing, const std::string& folder) {
                 farthest = std::max(farthest, RR_vec3Distance(known->second, rider->machine.body.pos));
             }
         }
+    }
+    if (!screens[0]->showsResults() || !screens[1]->showsResults()) {
+        printState();
     }
     expect(screens[0]->showsResults() && screens[1]->showsResults(), "both see the results");
     for (int i = 0; i < 2; i++) {

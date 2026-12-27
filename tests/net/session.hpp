@@ -72,6 +72,9 @@ public:
     // Another place on the same network.
     std::unique_ptr<BadNetwork> open(BadNetworkSettings settings, std::uint32_t seed);
 
+    // The host's program gets no time meanwhile, as on a busy PC.
+    void stallHost(double seconds, const Steering& steering);
+
     Host& host() { return *m_host; }
     BadNetwork& hostNetwork() { return *m_host_network; }
     std::vector<std::unique_ptr<TestClient>>& clients() { return m_clients; }
@@ -90,6 +93,7 @@ private:
     std::vector<RideEvent> m_events;
     std::map<std::uint32_t, std::uint32_t> m_truth;  // the host's World after each of the last steps
     double m_now = 0;
+    bool m_is_host_stalled = false;
 };
 
 RiderInput botInput(TestClient& test_client, std::size_t player);

@@ -168,6 +168,10 @@ public:
                 std::vector<Bytes> messages;
                 std::span<const std::uint8_t> body;
                 m_link->receive(reader, m_session.now(), messages, body);
+                ByteReader body_reader(body);
+                if (static_cast<BodyKind>(body_reader.readU8()) == BodyKind::STEPS) {
+                    m_echo = readStepsStart(body_reader);
+                }
             }
         }
         if (m_link) {
@@ -198,8 +202,16 @@ public:
         message.writeU8(is_ready);
         m_link->sendReliable(message);
     }
+    // One button in each of the last steps up to `newest`.
+    void press(std::uint32_t newest, RideButton button) {
+        RiderInput input;
+        input.buttons.set(button, true);
+        const InputPacket packet = {newest, m_session.host().step(), std::vector<std::vector<RiderInput>>(5, {input})};
+        m_link->sendBody(writeInputPacket(packet), m_session.now());
+    }
     Link& link() { return *m_link; }
     Address address() const { return m_transport->address(); }
+    const StepsStart& echo() const { return m_echo; }  // what the host says of the input it had
     bool isOut() const { return m_is_out; }
 
 private:
@@ -216,8 +228,54 @@ private:
     Session& m_session;
     std::unique_ptr<BadNetwork> m_transport;
     std::unique_ptr<Link> m_link;
+    StepsStart m_echo;
     bool m_is_out = false;
 };
+
+// The host hears of it, so that an honest client's clock could learn from it, but keeps nothing for so late.
+void testEarlyInput() {
+    std::printf("A player who sends input for much later\n");
+    Session session(raceSettings(), GOOD_NETWORK);
+    session.joinAll({"Ann", "Bob"});
+    HostileClient mallory(session, 5);
+    mallory.enter(checksumOf(session.host().world().content));
+    mallory.run(1);
+    const auto wasPressed = [&](RideButton button, std::uint32_t steps) {
+        bool was_pressed = false;
+        for (const std::uint32_t end = session.host().step() + steps; session.host().step() < end;) {
+            mallory.run(FRAME_SECONDS);
+            for (const auto [id, rider] : session.host().world().riders) {
+                was_pressed = was_pressed || (rider.name == "Mallory" && rider.buttons_before.has(button));
+            }
+        }
+        return was_pressed;
+    };
+    const std::uint32_t most_ahead = mostStepsAhead(session.host().world().rules.stepSeconds());
+    mallory.press(session.host().step() + most_ahead, RideButton::KICK);
+    check(wasPressed(RideButton::KICK, most_ahead + 2), std::format("what he presses {} steps ahead is done when it is time", most_ahead));
+    mallory.press(session.host().step() + 1, RideButton::PUNCH);
+    mallory.run(0.2);
+
+    const std::uint32_t late = session.host().step() + INPUT_HISTORY - 10;
+    mallory.press(late, RideButton::KICK);
+    mallory.run(0.2);
+    check(mallory.echo().newest_input == late, "the host has heard of what he sends for much later");
+    check(!wasPressed(RideButton::KICK, INPUT_HISTORY), "but it is never done");
+    const std::uint32_t latest = session.host().step() + (3u << 30);  // too far away for a signed number
+    mallory.press(latest, RideButton::KICK);
+    mallory.run(0.2);
+    check(mallory.echo().newest_input == latest && mallory.echo().input_lead > 100, "and years away still counts as early, not as late");
+    for (int i = 0; i < 20000; i++) {
+        mallory.press(randomNumber(), RideButton::KICK);
+        mallory.press(oddNumber(), RideButton::KICK);
+        if (i % 50 == 0) {
+            mallory.run(FRAME_SECONDS);
+        }
+    }
+    mallory.run(1);
+    check(isPlaying(session.client(0)) && isPlaying(session.client(1)) && !mallory.isOut(), "whatever steps he names, the others race on");
+    session.checkAgreement();
+}
 
 void testHostileLobby() {
     std::printf("A player who sends nonsense to the lobby\n");
@@ -682,6 +740,7 @@ int main(int count, char** arguments) {
     g_random.seed = 77 + g_seed;
     testStrangers();
     testBadPlayer();
+    testEarlyInput();
     testHostileLobby();
     testHostileRace();
     testHostileMods();

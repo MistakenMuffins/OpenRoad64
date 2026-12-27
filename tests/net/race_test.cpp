@@ -81,6 +81,144 @@ void testSilentPlayer() {
     session.checkAgreement();
 }
 
+// The host loses time then, and its clients have ridden on: they have to come back to its clock.
+void testStalledHost(const char* title, BadNetworkSettings network, float most_missing) {
+    std::printf("The host's PC stalls, %s\n", title);
+    for (const double seconds : {0.5, 1.0, 1.3, 1.6, 3.0}) {
+        Session session(raceSettings(), network);
+        session.joinAll({"Ann", "Bob"});
+        session.race(5);
+        session.stallHost(seconds, botInput);
+        session.race(5);
+        const std::uint64_t missing_before = session.host().stats().inputs_missing;
+        const std::uint32_t step_before = session.host().step();
+        session.race(10);
+        const auto missing = static_cast<float>(session.host().stats().inputs_missing - missing_before);
+        const auto inputs = static_cast<float>((session.host().step() - step_before) * 2);
+        std::uint32_t most_ahead = 0;
+        for (const auto& test_client : session.clients()) {
+            most_ahead = std::max(most_ahead, test_client->client->race().step() - session.host().step());
+        }
+        check(missing < most_missing * inputs, std::format("after {} s their input comes again: {:.0f} of {:.0f} missing", seconds, missing, inputs));
+        check(most_ahead * session.host().world().rules.stepSeconds() < 0.5f, std::format("and they are {} steps ahead", most_ahead));
+        session.checkAgreement();
+    }
+}
+
+// How far the clients' clocks get ahead of the host's, at worst, and how much of their input it misses.
+struct ClockCheck {
+    double most_ahead = 0;  // seconds
+    float missing = 0;      // of all inputs
+};
+ClockCheck watchClocks(Session& session, double seconds) {
+    ClockCheck result;
+    const std::uint64_t missing_before = session.host().stats().inputs_missing;
+    const std::uint32_t step_before = session.host().step();
+    for (const double end = session.now() + seconds; session.now() < end;) {
+        session.race(FRAME_SECONDS);
+        for (const auto& test_client : session.clients()) {
+            const auto ahead = static_cast<std::int32_t>(test_client->client->race().step() - session.host().step());
+            result.most_ahead = std::max(result.most_ahead, ahead * static_cast<double>(session.host().world().rules.stepSeconds()));
+        }
+    }
+    const auto inputs = static_cast<float>((session.host().step() - step_before) * session.clients().size());
+    result.missing = static_cast<float>(session.host().stats().inputs_missing - missing_before) / inputs;
+    return result;
+}
+
+// Up to the moment at which new input of the first client waits at the host to be read.
+void waitForInput(Session& session) {
+    const std::uint32_t before = session.client(0).race().step();
+    while (session.client(0).race().step() == before) {
+        session.race(FRAME_SECONDS);
+    }
+}
+
+// The host's clock begins anew with a race. Input that waits just then must not tell the clients that they are late.
+void testNewRaces() {
+    std::printf("New races while input waits at the host\n");
+    HostSettings settings = raceSettings();
+    const RaceSetup race = settings.race;
+    settings.race = {};  // no race yet
+    Session session(std::move(settings), GOOD_NETWORK);
+    for (const char* const name : {"Ann", "Bob"}) {
+        JoinSettings joined;
+        joined.names = {name};
+        session.join(std::move(joined));
+    }
+    while (!session.client(0).race().hasWorld() || !session.client(1).race().hasWorld()) {
+        session.idle(FRAME_SECONDS);
+    }
+    // First right after joining, when every sample counts for a clock. Then so often that it can't leave them all out.
+    ClockCheck worst;
+    for (int i = 0; i < 6; i++) {
+        waitForInput(session);
+        session.host().startRace(race);
+        const ClockCheck clocks = watchClocks(session, i == 0 ? 3 : 0.3);
+        worst.most_ahead = std::max(worst.most_ahead, clocks.most_ahead);
+    }
+    check(worst.most_ahead < 0.2, std::format("the clients are never more than {:.2f} s ahead", worst.most_ahead));
+    const ClockCheck after = watchClocks(session, 5);
+    check(after.missing < 0.01f, std::format("and {:.1f} % of their input is missing", after.missing * 100));
+    session.checkAgreement();
+}
+
+// Host and clients count in steps, and those are of another length then.
+void testOtherRates(const char* title, BadNetworkSettings network, float most_missing, double most_seconds) {
+    std::printf("Other steps per second in the next race, %s\n", title);
+    for (const auto& [before, after] : {std::pair{60, 17}, {17, 60}, {25, 60}, {60, 25}}) {
+        HostSettings settings = raceSettings();
+        settings.race.rules.steps_per_second = before;
+        RaceSetup next = settings.race;
+        next.rules.steps_per_second = after;
+        Session session(std::move(settings), network);
+        session.joinAll({"Ann", "Bob"});
+        // The clients are as far ahead as they can get, in steps of the old length.
+        session.stallHost(3, botInput);
+        session.host().startRace(next);
+        // From now on both hold a button: input from before the change has none.
+        const double start = session.now();
+        const auto hasHeard = [&] {
+            return std::ranges::all_of(session.clients(), [&](const auto& test_client) {
+                const Rider* const rider = session.host().world().riders.find(test_client->client->localRiders()[0]);
+                return rider != nullptr && rider->buttons_before.has(RideButton::KICK);
+            });
+        };
+        while (!hasHeard() && session.now() < start + 10) {
+            session.run(FRAME_SECONDS, [](TestClient&, std::size_t) {
+                RiderInput input;
+                input.buttons.set(RideButton::KICK, true);
+                return input;
+            });
+        }
+        const double heard_after = session.now() - start;
+        check(heard_after < most_seconds, std::format("{} to {}: the host hears what they press {:.2f} s after the change", before, after, heard_after));
+        session.race(4);
+        const ClockCheck clocks = watchClocks(session, 5);
+        check(clocks.missing < most_missing && clocks.most_ahead < 0.5, std::format("then {:.1f} % of their input is missing, and they are {:.2f} s ahead", clocks.missing * 100, clocks.most_ahead));
+        session.checkAgreement();
+    }
+}
+
+// The host has already answered input for far later when the steps get longer, and the new numbers begin below that.
+void testRateAfterEarlyInput() {
+    std::printf("Fewer steps per second while the clients ride far ahead, 100 ms each way, 10%% lost\n");
+    HostSettings settings = raceSettings();
+    settings.race.rules.steps_per_second = 60;
+    RaceSetup next = settings.race;
+    next.rules.steps_per_second = 17;
+    Session session(std::move(settings), WORSE_NETWORK);
+    session.joinAll({"Ann", "Bob"});
+    session.stallHost(3, botInput);
+    session.race(0.7);
+    const std::uint32_t ahead = session.client(0).race().step() - session.host().step();
+    session.host().startRace(next);
+    session.race(2);
+    const ClockCheck clocks = watchClocks(session, 3);
+    check(ahead > 60 && clocks.missing < 0.1f, std::format("they were {} steps ahead, and 2 s later {:.1f} % of their input is missing", ahead, clocks.missing * 100));
+    session.checkAgreement();
+}
+
 void testFinish() {
     std::printf("To the finish, 100 ms\n");
     auto plan = std::make_shared<ScriptPlan>();
@@ -265,6 +403,12 @@ int main(int count, char** arguments) {
     testRace("Race, 100 ms each way +-30 ms, 10% lost, 5% twice, 5% out of order", WORSE_NETWORK, 0.06f);
     testEvents();
     testSilentPlayer();
+    testStalledHost("no lag", GOOD_NETWORK, 0.01f);
+    testStalledHost("100 ms each way, 10% lost", WORSE_NETWORK, 0.06f);
+    testNewRaces();
+    testOtherRates("no lag", GOOD_NETWORK, 0.01f, 0.3);
+    testOtherRates("100 ms each way, 10% lost", WORSE_NETWORK, 0.06f, 1.5);  // the news of the change get lost too
+    testRateAfterEarlyInput();
     testFinish();
     testContact(25);
     testContact(50);

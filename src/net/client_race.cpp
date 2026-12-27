@@ -11,7 +11,6 @@ constexpr std::uint32_t MAX_STEP = 1u << 30;  // over a year; keeps sums of step
 constexpr double OWN_LEAD_SECONDS = 0.04;     // how early input should reach the host; a second copy is on its way by then
 constexpr double CLOCK_JUMP_SECONDS = 0.4;
 constexpr double CLOCK_GAIN = 0.05;           // the clock runs at most this much fast or slow
-constexpr double LONGEST_AHEAD_SECONDS = 1.5;  // more is only guesswork: then the picture waits for the host
 constexpr std::size_t INPUTS_PER_PACKET = 10;
 constexpr std::uint32_t MOST_NEWS_AHEAD = 4 * INPUT_HISTORY;  // steps; a host that is right stays below
 constexpr double SAME_EVENT_SECONDS = 0.4;    // a crash that the host sees a little earlier or later is the same crash
@@ -395,6 +394,7 @@ void ClientRace::catchUp(double now) {
         m_step = m_confirmed_step;
         m_clock = {};
         m_samples.clear();
+        m_newest_echo = 0;  // the host forgets the old input too
         m_own_steps.assign(INPUT_HISTORY, {});
         m_is_assumed_right = false;
     }
@@ -424,7 +424,7 @@ bool ClientRace::step(double now, std::span<const RiderInput> inputs, std::vecto
     if (!m_has_world || m_step == 0) {
         return false;
     }
-    const auto furthest = m_confirmed_step + static_cast<std::uint32_t>(LONGEST_AHEAD_SECONDS / stepSeconds());
+    const auto furthest = m_confirmed_step + mostStepsAhead(stepSeconds());
     // After a pause of the whole program, or a jump of the clock, the steps between are left out.
     const auto due = static_cast<std::int64_t>((now + m_clock.offset) / stepSeconds());
     if (due - static_cast<std::int64_t>(m_step) > static_cast<std::int64_t>(CLOCK_JUMP_SECONDS / stepSeconds())) {
