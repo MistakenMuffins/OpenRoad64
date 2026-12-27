@@ -57,8 +57,11 @@ and who listens. So a step that is done again is heard once, as it was in the en
   pause menu.
 - **Who listens** is a list of riders, those of the players at this PC. Their own sounds are loud and in the middle; everybody
   else's come from where they are, down to nothing at 130 metres. It may change at any time.
-- The pause menu, a restart, the end of the race and leaving it stop everything. After the pause the lasting ones are
-  there again with the next step.
+- The pause menu, a restart and leaving the race stop everything. After the pause the lasting ones are there again with the
+  next step.
+- Behind the results the race goes on and is heard, as in the original. Only a player alone who was wrecked or busted sees
+  another page there: it stops everything and has a sound of its own. The same goes for several players if all were wrecked
+  before anybody finished: the original goes straight to its statistics, which are silent.
 - `World` is only read. What goes on from step to step (what plays, since when) is in `RaceSfx`, never in the World and never sent.
 
 A new sound: one function in `sfx`, and one line in `RaceSounds::tellEvent`, or in `RR_bikeSoundsUpdate` if it lasts.
@@ -165,8 +168,8 @@ Bugs of the original that can be heard, each with its switch, on by default:
 
 | | |
 |---|---|
-| `tests/original/sound_calls_test` | The original's machine code, with its sound chip's program, against ours, sample by sample: all effects, volumes, pitch, four at once, all songs' beginnings and one whole, the music player over 20,000 pictures, and all lists |
-| `tests/original/race_sounds_test` | The original's machine code against `sfx`: 43 functions with 8,000 calls each, every bit the same with varied sounds off and the bugs on; and ten whole races, picture by picture. What may differ there is at its top |
+| `tests/original/sound_calls_test` | The original's machine code, with its sound chip's program, against ours, sample by sample: all effects, volumes, pitch, four at once, all seven songs from beginning to end, the music player over 20,000 pictures, and all lists |
+| `tests/original/race_sounds_test` | The original's machine code against `sfx`: 43 functions with 8,000 calls each, every bit the same with varied sounds off and the bugs on; and eleven whole races, one of them also behind its results, picture by picture. What may differ there is at its top |
 | `tests/race_sound/race_sound_test` | Without a ROM: what comes, goes and stops when, who hears whom, the switches, the end of a race |
 | `tests/audio/mixer_test` | Clicks, times, importance, speakers, headphones, too much at once, what 200 sounds cost |
 | `tests/audio/sound_rom_test` | All of the ROM's sounds as numbers; loops; damaged ROMs. With a folder it writes examples as WAV files, to listen to |

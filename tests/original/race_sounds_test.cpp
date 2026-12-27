@@ -631,7 +631,7 @@ constexpr const char* SOUND_FUNCTIONS[] = {
 };
 
 struct RaceTally {
-    int frames = 0, asked = 0, different = 0, too_quiet = 0, skids = 0, skids_different = 0, vehicles_different = 0;
+    int frames = 0, frames_after = 0 /* the finish */, asked = 0, different = 0, too_quiet = 0, skids = 0, skids_different = 0, vehicles_different = 0;
     int most_volume = 0;                  // the greatest difference
     std::map<std::string, int> heard;     // how often each kind began
     std::set<int> sounds;
@@ -672,8 +672,10 @@ public:
             });
         }
         m_cpu.setProbe(m_memory.global("RR_raceUpdate"), [this] { beginFrame(); });
-        m_cpu.setProbe(m_memory.global("RR_racePost"), [this] { doStep(); });
-        m_race.drive = [this] { return m_driver.drive(m_copy.world, m_frame, m_race.setup().frames_per_second); };
+        for (const char* const after_step : {"RR_racePost", "RR_raceResultsPost"}) {
+            m_cpu.setProbe(m_memory.global(after_step), [this] { doStep(); });
+        }
+        m_race.drive = [this] { return m_is_over ? Controller{} : m_driver.drive(m_copy.world, m_frame, m_race.setup().frames_per_second); };
     }
 
     RaceTally run() {
@@ -694,6 +696,10 @@ public:
             }
             if (m_frame % fps == 0 && m_tally.frames > 0) {
                 arm(m_race, m_copy.world, m_random);
+            }
+            if (m_race.setup().shows_results && m_frame == 50 * fps) {
+                m_cpu.write16(m_memory.global("g_race") + at::RaceState::is_over.offset, 1);  // all are in the goal
+                m_is_over = true;
             }
             m_frame++;
             m_original.voices.asked.clear();
@@ -804,6 +810,7 @@ private:
             m_copy.world.step++;
             const RiderId listener = {0, 1};
             const u32 frame = m_sounds.sfx().frame;
+            m_tally.frames_after += m_copy.world.race.phase == RacePhase::OVER;
             m_sounds.tell(m_copy.world, events, {std::span(&listener, 1), OriginalBugs::defaults(BugScope::LOOK_ONLY), false});
             for (Asked& asked : m_recorder.voices.asked) {
                 asked.is_lasting = asked.frame != frame;
@@ -967,6 +974,7 @@ private:
     int m_depth = 0;
     int m_frame = 0;
     bool m_has_step = false;
+    bool m_is_over = false;
     bool m_has_put_back = false;
 };
 
@@ -984,6 +992,7 @@ bool testRaces(const OriginalGame& game) {
         {.name = "insanity", .track = 35, .level = RaceLevel::INSANITY, .bike = 25, .traffic_per_km = 6, .seed = 16},
         {.name = "in the country", .track = 16, .level = RaceLevel::LEVEL_4, .bike = 14, .traffic_per_km = 4, .seed = 17},
         {.name = "in the hills", .track = 21, .level = RaceLevel::LEVEL_4, .bike = 6, .seed = 18},
+        {.name = "behind the results", .track = 1, .level = RaceLevel::LEVEL_1, .bike = 1, .traffic_per_km = 9, .seed = 21, .shows_results = true},
     };
     std::atomic<bool> are_right = true;
     std::map<std::string, int> heard;
@@ -998,13 +1007,14 @@ bool testRaces(const OriginalGame& game) {
         try {
             const RaceTally tally = RaceComparer(game, setup, is_visitor).run();
             const std::scoped_lock lock(s_printing);
-            std::printf("  race \"%s\": %d frames, %d things asked for, %d frames with other sounds; others' volumes differ by %d at most, %d hardly loud enough on one side only; %d times skids, %d different; %d frames with other vehicles\n",
-                        setup.name.c_str(), tally.frames, tally.asked, tally.different, tally.most_volume, tally.too_quiet, tally.skids, tally.skids_different, tally.vehicles_different);
+            std::printf("  race \"%s\": %d frames, %d after the finish, %d things asked for, %d frames with other sounds; others' volumes differ by %d at most, %d hardly loud enough on one side only; %d times skids, %d different; %d frames with other vehicles\n",
+                        setup.name.c_str(), tally.frames, tally.frames_after, tally.asked, tally.different, tally.most_volume, tally.too_quiet, tally.skids, tally.skids_different, tally.vehicles_different);
             for (const auto& [kind, count] : tally.heard) {
                 heard[kind] += count;
             }
             sounds.insert(tally.sounds.begin(), tally.sounds.end());
-            are_right = are_right && tally.different == 0 && tally.skids_different * RARE < tally.skids && tally.vehicles_different * RARE < tally.frames && tally.frames > 0;
+            are_right = are_right && tally.different == 0 && tally.skids_different * RARE < tally.skids && tally.vehicles_different * RARE < tally.frames && tally.frames > 0 &&
+                        (!setup.shows_results || tally.frames_after > setup.frames_per_second * 30);
         } catch (const std::exception& stopped) {
             const std::scoped_lock lock(s_printing);
             std::printf("  \"%s\" stopped: %s\n", setup.name.c_str(), stopped.what());

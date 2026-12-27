@@ -49,10 +49,13 @@ private:
     void updateLasting(bool has_moved);
     void endRace();
 
+    // What the player looks at. Behind the results the race goes on, behind another page nothing is heard of it.
+    enum class Page { RACE, RESULTS, ANOTHER };
+
     RaceSfx m_sfx;
     std::uint32_t m_step = 0;  // the last one that was told
     bool m_is_first = true;    // nothing has moved yet
-    bool m_is_over = false;    // its end was heard
+    Page m_page = Page::RACE;
     // How somebody left the race: by which policeman, or with a wrecked bike.
     std::map<std::uint64_t, std::optional<CopPicture>> m_out;
 };

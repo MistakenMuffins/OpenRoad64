@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "game/physics/collisions.hpp"
+#include "game/race/rules.hpp"
 
 namespace {
 
@@ -23,7 +24,7 @@ void RaceSounds::begin() {
     m_sfx = std::move(fresh);
     m_out.clear();
     m_step = 0;
-    m_is_over = false;
+    m_page = Page::RACE;
     m_is_first = true;
 }
 
@@ -37,9 +38,12 @@ void RaceSounds::tell(const World& world, std::span<const RideEvent> events, con
     const bool has_moved = world.step != m_step;
     m_step = world.step;
     std::ranges::for_each(events, [this](const RideEvent& event) { noteOut(event); });
-    if (world.race.phase == RacePhase::OVER) {
+    if (world.race.phase != RacePhase::OVER) {
+        m_page = Page::RACE;
+    } else if (m_page == Page::RACE) {
         endRace();
-    } else {
+    }
+    if (m_page != Page::ANOTHER) {
         std::ranges::for_each(events, [this](const RideEvent& event) { tellEvent(event); });
         updateLasting(has_moved);
     }
@@ -164,18 +168,24 @@ void RaceSounds::noteOut(const RideEvent& event) {
     }
 }
 
-// The original shows other pages from here on, and the first thing that each of them does is to stop all sounds. Whoever rode
-// alone and didn't get to the finish hears why.
+// After a finish the original shows the results over the race, which goes on and is heard until the player leaves them. Two
+// other pages come instead of them, and those stop all sounds first: a card for a player alone who was wrecked or busted, and
+// the statistics when all of several players were wrecked before anybody finished.
 void RaceSounds::endRace() {
-    if (m_is_over) {
-        return;
+    const World& world = *m_sfx.world;
+    const int players = playerCount(world);
+    int wrecked = 0;
+    for (const auto [id, rider] : world.riders) {
+        wrecked += rider.control == RiderControl::PLAYER && rider.info.wrecked ? 1 : 0;
     }
-    m_is_over = true;
-    m_sfx.player->stopEffects();
-    if (m_sfx.listeners.size() != 1) {
-        return;
+    const auto out = players == 1 && m_sfx.listeners.size() == 1 ? m_out.find(RaceSfx::keyOf(m_sfx.listeners[0])) : m_out.end();
+    const bool shows_card = out != m_out.end();
+    const bool shows_statistics = players > 1 && wrecked == players && finishedCount(world) == 0;
+    m_page = shows_card || shows_statistics ? Page::ANOTHER : Page::RESULTS;
+    if (m_page == Page::ANOTHER) {
+        m_sfx.player->stopEffects();
     }
-    if (const auto out = m_out.find(RaceSfx::keyOf(m_sfx.listeners[0])); out != m_out.end()) {
+    if (shows_card) {
         out->second ? RR_sfxBusted(m_sfx, *out->second) : RR_sfxWrecked(m_sfx);
     }
 }

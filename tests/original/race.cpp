@@ -127,7 +127,8 @@ bool OriginalRace::step() {
     m_frame++;
     runFrame();
     const u32 state = m_console.cpu.read32(m_memory.global("g_state"));
-    const bool is_racing = state == original::GAME_STATE_SINGLE_COUNTDOWN || state == original::GAME_STATE_SINGLE_RACE;
+    const bool is_racing = state == original::GAME_STATE_SINGLE_COUNTDOWN || state == original::GAME_STATE_SINGLE_RACE ||
+                           (m_setup.shows_results && state == original::GAME_STATE_SINGLE_FINISH);
     return is_racing && static_cast<float>(m_frame) < (m_setup.seconds + 3) * static_cast<float>(m_setup.frames_per_second);
 }
 

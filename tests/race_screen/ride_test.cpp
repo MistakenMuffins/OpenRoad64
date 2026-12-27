@@ -2847,8 +2847,10 @@ void testRaceSounds(Drawing& drawing, const std::string& folder, const std::stri
         ride.go(0.2);
         watch.played.clear();
         ride.go(3);
-        expect(ride.screen.showsResults() && playing() == 0 && watch.played.empty(), "with the results the race can't be heard any more");
+        expect(ride.screen.showsResults() && playing() > 0 && !watch.played.empty(), "with the results the race goes on behind them, and is heard");
     }
+    sound.update(Hands::startSettings(), 0);
+    expect(playing() == 0, "until the player leaves them");
     for (const RideEventKind kind : {RideEventKind::WRECKED, RideEventKind::BUSTED}) {
         SoundWatch watch(sound);
         Hands ride(drawing, chooseLively("base:track_milk_run"), folder);
@@ -2860,8 +2862,9 @@ void testRaceSounds(Drawing& drawing, const std::string& folder, const std::stri
         ride.race.stage = [](World& world) { world.race.phase = RacePhase::OVER; };
         ride.go(0.3);
         const bool is_busted = kind == RideEventKind::BUSTED;
-        expect(watch.count({is_busted ? SoundList::BUSTED : SoundList::WRECKED}) == 1,
-               is_busted ? "somebody who was busted hears it at the end" : "somebody whose bike was wrecked hears it at the end");
+        ride.go(5);
+        expect(watch.count({is_busted ? SoundList::BUSTED : SoundList::WRECKED}) == 1 && playing() == 0,
+               is_busted ? "somebody who was busted hears that at the end, and then nothing" : "somebody whose bike was wrecked hears that at the end, and then nothing");
     }
     {
         Hands ride(drawing, chooseLively("base:track_milk_run"), folder);
