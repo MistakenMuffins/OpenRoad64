@@ -1,6 +1,10 @@
 cmake_minimum_required(VERSION 3.20)
+# SDL's package for Visual Studio needs C to find out what processor this is for. With clang-cl for C++ it has to be clang-cl too.
+if(NOT CMAKE_C_COMPILER AND CMAKE_CXX_COMPILER MATCHES "clang-cl")
+    set(CMAKE_C_COMPILER ${CMAKE_CXX_COMPILER})
+endif()
 # The version is shown in the launcher and written in logs and crash reports.
-project(OpenRoad64 VERSION 0.1 LANGUAGES CXX)
+project(OpenRoad64 VERSION 0.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

@@ -65,7 +65,6 @@ art, and the lettering is drawn by our own code. Players bring their own ROM; it
 | `lang/` | Every word the player sees, one file per language |
 | `art/` | The launcher's own pictures (see `art/README.txt`) |
 | `icon/` | The program's icon. After changing `icon.png`, run `python icon/make_icon.py` |
-| `.github/workflows/build.yml` | GitHub builds everything and runs the tests that need no ROM and no graphics card |
 | `tests/launcher_test.cpp` | Sends it input without a window, saves pictures |
 | `tests/race_screen/ride_test.cpp` | Rides races with made-up input, alone and with up to four players |
 | `tests/viewer/viewer_test.cpp` | Uses the whole viewer like a player; opens real windows |

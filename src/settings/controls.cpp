@@ -154,7 +154,9 @@ PadTrade bindPad(PlayerControls& controls, int input, PadInput pad) {
     PadSet& pads = is_for_camera ? controls.camera_pad : controls.pad;
     const PadInput before = pads[input];
     const int left_without = !before.exists() ? inputWith(pads, pad) : -1;
-    std::ranges::replace(pads, pad, before);
+    for (PadInput& one : pads) {  // Visual Studio 18's std::ranges::replace doesn't compile for three numbers in one
+        one = one == pad ? before : one;
+    }
     pads[input] = pad;
     return {false, left_without};
 }
