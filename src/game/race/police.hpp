@@ -30,7 +30,8 @@ bool isPoliceBike(const TextId& bike);
 
 // --- Every step ---
 
-// After everybody has moved: who has chased long enough, whose siren is on, and who is close enough to shout.
+// After everybody has moved: who has chased long enough, whose siren is on, who is close enough to shout, and that no police and
+// nobody whom they have busted decide a game of tag or a deathmatch.
 void stepPolice(Ride& ride);
 // A player who is the police does. Their siren is then heard for a while.
 void copShouts(Ride& ride, Rider& cop);

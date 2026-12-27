@@ -104,6 +104,13 @@ inline int finishedCount(const World& world) {
     }
     return count;
 }
+inline int bustedCount(const World& world) {
+    int count = 0;
+    for (const auto [id, rider] : world.riders) {
+        count += rider.info.busted ? 1 : 0;
+    }
+    return count;
+}
 // Without the police who haven't come yet.
 inline int activeCount(const World& world) {
     int count = 0;

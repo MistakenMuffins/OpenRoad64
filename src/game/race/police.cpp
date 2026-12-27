@@ -11,6 +11,7 @@
 #include "game/race/race.hpp"
 #include "game/race/racer_info.hpp"
 #include "game/race/rules.hpp"
+#include "game/race/score.hpp"
 #include "game/race/spawn_plan.hpp"
 #include "game/riders/cpu_rider.hpp"
 #include "game/riders/pick.hpp"
@@ -181,6 +182,34 @@ void chaseOn(Ride& ride, Rider& cop) {
     }
 }
 
+// The next one in the race, before or behind them.
+Rider* nextRacer(World& world, const Rider& rider) {
+    const std::vector<TrackPos>& order = world.race.order;
+    const int count = static_cast<int>(order.size());
+    for (int away = 1; away < count; away++) {
+        for (const int place : {rider.order - away, rider.order + away}) {
+            Rider* const other = place >= 0 && place < count ? world.riders.find(order[static_cast<std::size_t>(place)].rider) : nullptr;
+            if (other != nullptr && other->info.racing) {
+                return other;
+            }
+        }
+    }
+    return nullptr;
+}
+
+// The original has no police where points or a game of tag decide. Here they don't play along: their points would end the race,
+// and nobody could get at one of them who is it but not out yet. Nor at somebody whom they have busted.
+void keepOutOfGame(Ride& ride, Rider& rider) {
+    if (isComputersPolice(rider)) {
+        rider.score = 0;
+    }
+    if (rider.info.is_it && !rider.info.racing && !ride.world.race.is_over) {
+        if (Rider* const next = nextRacer(ride.world, rider)) {
+            passTag(ride, rider, *next);
+        }
+    }
+}
+
 }  // namespace
 
 void stepPolice(Ride& ride) {
@@ -190,6 +219,7 @@ void stepPolice(Ride& ride) {
             tellIfNear(ride, rider);
         }
         updateSiren(ride, rider);
+        keepOutOfGame(ride, rider);
     }
 }
 

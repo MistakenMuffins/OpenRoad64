@@ -144,13 +144,14 @@ void RR_attackHitRacer(Ride& ride, Rider& attacker, Rider& victim, float damage)
     }
     const RiderId attacker_id = attacker.machine.racer;
     if (body.health == 0) {
+        // Before the bust, as in the original: the last message is the one that stays.
+        ride.send(blowEvent(RideEventKind::KNOCKED_OUT, attacker, victim, body.body.pos, damage));
         RR_scoreKnockout(ride, attacker, victim);
         RR_grudgeKnockout(ride, attacker, victim);
         if (attacker.gang == Gang::COPS) {
             bustRider(ride, victim, attacker);
         }
         setBlame(victim, attacker_id, 0);
-        ride.send(blowEvent(RideEventKind::KNOCKED_OUT, attacker, victim, body.body.pos, damage));
     } else {
         RR_grudgeHit(ride, attacker, victim);
         setBlameTime(victim);
