@@ -117,7 +117,8 @@ A vehicle follows the road by itself and never minds a bike; nothing that hits i
   too: an empty hand that punches a weapon takes it, and that uses up both blows.
 - The `BLOW` event comes before what it leads to (`STUNNED`, `KNOCKED_OUT`, `TAGGED` ...).
 - Everything a player sees and hears of it is an event: `ATTACK_SWING` when he strikes, `BLOW`, `BIKE_KICKED` and
-  `WHEEL_JAMMED` where the original plays its sounds, with who, whom, the weapon, how hard and where.
+  `WHEEL_JAMMED` where the original plays its sounds, with who, whom, the weapon, how hard and where. `is_silent` marks one
+  that the original doesn't sound for.
 
 ## The original's bugs
 

@@ -16,6 +16,8 @@ worked out from the data and from what the original's machine code sends to the 
 | `src/audio/music` | The original's music player: `src/audio/music.c` of the decomp |
 | `src/audio/sound_lists` | Which sounds belong together: the original's `src/audio/sound_util.c` |
 | `src/audio/sound_output` | The device, with SDL |
+| `src/race_sound/sfx` | The sounds of a race, one function each, as the original's `src/audio/sfx.c`: which one, how loud, how high, how often |
+| `src/race_sound/race_sounds` | When they are called: it is told each step of a race once, with its events |
 | `src/program/game_sound` | All of it together, for the whole program. This is what the game calls |
 
 ```cpp
@@ -38,8 +40,33 @@ sound.chooseSong(baseId(SONG_3));                        // over and over, for a
 - The device can go away at any time. Then it goes on with the default one, and without any device time
   goes by all the same, so nothing waits for a sound that never ends.
 
-Not here yet: the sounds of a race. There are no zones with an echo of their own either, but all sounds go
-through `Mixer::renderPart`, one after the other and each with its place: there a zone would take its share.
+Not here yet: zones with an echo of their own. All sounds go through `Mixer::renderPart`, one after the other and each
+with its place: there a zone would take its share.
+
+## A race
+
+`RaceScreen` tells `RaceSounds` of each step once nothing can change it any more, with the events that it sent (`RideEvent`)
+and who listens. So a step that is done again is heard once, as it was in the end.
+
+- **Events** are heard once: crashes, blows, swings, cries, weapons, wheels that land. `RideEvent::is_silent` marks those few that
+  the original has no sound for although it has one for others of their kind.
+- **Lasting sounds** follow from the World itself, in each step: engine, tires, a fallen bike that slides, sirens, vehicles.
+  Whatever nobody asks for in two steps stops. So a wrong guess online can't leave a siren behind, and they
+  stop while the host is silent, when somebody leaves, and when whoever watches takes another rider.
+- **How often**: of each kind (`SfxKind`) every rider has one in so many seconds, by the race's own clock, which stands still in the
+  pause menu.
+- **Who listens** is a list of riders, those of the players at this PC. Their own sounds are loud and in the middle; everybody
+  else's come from where they are, down to nothing at 130 metres. It may change at any time.
+- The pause menu, a restart, the end of the race and leaving it stop everything. After the pause the lasting ones are
+  there again with the next step.
+- `World` is only read. What goes on from step to step (what plays, since when) is in `RaceSfx`, never in the World and never sent.
+
+A new sound: one function in `sfx`, and one line in `RaceSounds::tellEvent`, or in `RR_bikeSoundsUpdate` if it lasts.
+
+A mod's bike sounds like the one that it looks like (`BikeKind::looks_like`).
+
+The race's statistics, "won", "qualified", "lost" and "game over" have their functions (`RR_sfxRaceWon`, `RR_sfxStatBatteries` ...),
+but their pages aren't in the program yet, so nobody calls them.
 
 ## The data in the ROM
 
@@ -113,17 +140,40 @@ one note. So the seven songs are effects of one to two minutes.
 A sound with a direction still has the original's volume: as far away as it is from the nearest listener's bike, over the
 ground, down to nothing at 130 metres.
 
-One bug of the original can be heard, and has its switch: `NO_MUSIC_AFTER_CAMERA`.
+In a race:
+
+| | Why |
+|---|---|
+| What others do can be up to 4 of 255 louder or quieter, and skids come one step later | The original works them out in the middle of a step, we at its end, when it is certain. One skid in some hundred, that is over within its step, isn't heard at all |
+| A vehicle's sound may begin one step earlier | The same: it brakes or drives on at the end of a step |
+| Sounds with a delay come on time | The original looks for them once in each picture, and only has room for five |
+| A pause drops those that still wait | The original plays them behind its menu |
+| Vehicles that leave the race stop | In the original one's engine could go on |
+| Nobody shouts who isn't one of the police | The original asks for a sound that it doesn't have |
+| Weapons that players at other PCs choose aren't heard | It would be in the middle and loud. The original has no other PCs |
+
+Bugs of the original that can be heard, each with its switch, on by default:
+
+| | |
+|---|---|
+| `NO_MUSIC_AFTER_CAMERA` | Music stays away after the pause menu's camera page |
+| `ONLY_FIRST_PLAYER_HEARS` | On a split screen everybody only hears what is near the first player |
+| `LIGHT_FALLS_EQUALLY_LOUD` | A factor that is too small makes all light falls equally loud |
+| `SILENT_BLOWS_ON_THINGS` | A blow on a house or wall sounds by how hard the rider's body hits it, not the weapon |
 
 ## Tests
 
 | | |
 |---|---|
 | `tests/original/sound_calls_test` | The original's machine code, with its sound chip's program, against ours, sample by sample: all effects, volumes, pitch, four at once, all songs' beginnings and one whole, the music player over 20,000 pictures, and all lists |
+| `tests/original/race_sounds_test` | The original's machine code against `sfx`: 43 functions with 8,000 calls each, every bit the same with varied sounds off and the bugs on; and ten whole races, picture by picture. What may differ there is at its top |
+| `tests/race_sound/race_sound_test` | Without a ROM: what comes, goes and stops when, who hears whom, the switches, the end of a race |
 | `tests/audio/mixer_test` | Clicks, times, importance, speakers, headphones, too much at once, what 200 sounds cost |
 | `tests/audio/sound_rom_test` | All of the ROM's sounds as numbers; loops; damaged ROMs. With a folder it writes examples as WAV files, to listen to |
 | `tests/audio/sound_output_test` | Devices that come and go, with SDL's dummy |
-| `ride_test ... sound` | The music in a race and in its pause menu; what the settings do |
+| `ride_test ... sound` | The music in a race and in its pause menu; what the settings do; which sounds a race full of fights and vehicles asks for; pause, restart, results; steps done again are heard once |
+| `ride_test ... online` | Two PCs' worth of windows: both hear their engines, also after the host begins anew, and nothing once it is over |
+| `ride_test ... listen` | No test: writes a minute of a race and each of its sounds as WAV files, to listen to. They are the ROM's: never into git |
 
 `tests/original/rsp` runs the program of the console's sound chip, which is in the ROM too. It was written from what is
 known about the chip, only does what these tests need, and is never part of the game.

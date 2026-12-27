@@ -12,9 +12,8 @@ itself, and out of my own desire to delve deep into its code and understand how 
 ## About
 
 The launcher is done as a first version, and a race can be ridden: alone, or with up to four players on
-one PC, or online with others. The music plays.
-Computer riders who fight, people beside the road, the police, the sounds of a race and some of the game's own menus are not in here yet. The
-game comes from the matching decomp.
+one PC, or online with others, against computer riders and with vehicles on the road. The music plays, and the race is heard.
+People beside the road, the police and some of the game's own menus are not in here yet. The game comes from the matching decomp.
 
 The launcher is the first screen, drawn with SDL. What comes after it draws with Vulkan in windows
 of its own, and the launcher comes back when they are closed: a race, or the viewer.
@@ -55,6 +54,7 @@ art, and the lettering is drawn by our own code. Players bring their own ROM; it
 | `src/core/`, `src/debug/` | Parts for the whole game: lists, JSON, texts; log, crash handler, watchdog |
 | `src/assets/` | Models, textures, animations, tracks, the world, sounds and songs from the ROM. `asset_names.inc` names them all. Also reads the `.glb` models of mods, and finds the places on bikes and riders where things can hang (`model_places.hpp`) |
 | `src/audio/` | Mixes sounds and music for any speakers (see `docs/sound.md`) |
+| `src/race_sound/` | What is heard of a race, and when (see `docs/sound.md`) |
 | `src/animation/` | Which pose riders, weapons and wheels have |
 | `src/race_screen/` | A race in its windows: the players' controls, the steps, what is written over the picture, the pause menu |
 | `src/net/` | Races over the network: host, clients, prediction (see `docs/online.md`) |
