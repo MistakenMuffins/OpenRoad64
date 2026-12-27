@@ -151,6 +151,11 @@ GroundPoint& Call::point(int argument) {
             return car->obj[i];
         }
     }
+    for (u32 i = 0; i < BODY_END_COUNT; i++) {
+        if (Person* const person = m_world.people.find(m_memory.personAt(m_world, address - at::Prop::obj.offset - i * at::Obj::SIZE))) {
+            return person->obj.values[i];
+        }
+    }
     return looseAt(m_points, address, argument, [&](GroundPoint& point) { m_memory.readPoint(address, point); });
 }
 

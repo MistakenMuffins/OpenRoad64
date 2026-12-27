@@ -1460,7 +1460,7 @@ void GameMemory::exchangePeople(Exchange& x, World& world) {
         }
         const std::uint32_t number = cpu.read32(address + at::Prop::number.offset);
         if (x.way() == Way::READ) {
-Person person;
+            Person person;
             person.number = static_cast<int>(number);
             world.people.put({static_cast<std::uint32_t>(count), number + 1}, person);
         }
@@ -1719,6 +1719,11 @@ void GameMemory::readPlacedObjects(World& world) {
                                         .position = load<Vec3f>(cpu, link + at::Link::pos.offset),
                                         .rotation = xform == 0 ? Quat() : load<Quat>(cpu, xform + at::Xform::rot.offset)});
     }
+}
+
+bool GameMemory::isCellLoaded(std::size_t cell) const {
+    const u32 cells = m_console.cpu.read32(m_grid_cells);
+    return cells != 0 && m_console.cpu.read8(cells + static_cast<u32>(cell) * at::GridCell::SIZE + at::GridCell::type.offset) == original::LOAD_STATE_LOADED;
 }
 
 const WorldMap& GameMemory::map() {

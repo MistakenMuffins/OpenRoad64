@@ -376,7 +376,12 @@ int main() {
         racerCheck("RR_racerRubberBand", rubberBand, changeForRubberBand, 4, 23),
         raceCheck("RR_raceTick", tickWithoutTraffic, changeRace, 12, 4),
         raceCheck("RR_racePost", [](Call& call) { RR_racePost(call.ride()); }, changeAndSort, 8, 4),
-        {.function = "RR_raceStart", .ours = [](Call& call) { RR_raceStart(call.ride()); }},
+        {.function = "RR_raceStart",
+         .ours = [](Call& call) {
+             // Only here does the original plan who comes at the finish. Before, its empty list looks as if they had come.
+             call.ride().world.race.has_finish_people = false;
+             RR_raceStart(call.ride());
+         }},
         raceCheck("RR_raceIsOver", [](Call& call) { call.result(RR_raceIsOver(call.ride())); }, changeAndSort, 8, 4),
     };
     std::vector<RaceSetup> races(standardRaces().begin(), standardRaces().end());

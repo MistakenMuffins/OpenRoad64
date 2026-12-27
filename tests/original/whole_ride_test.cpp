@@ -89,6 +89,28 @@ public:
             m_can_load[view] = m_cpu.read16(m_memory.global("g_cells_load_ran") + 2 * view) == 0;
         }
     }
+    // To make room for the ground of a player who is put back, the original throws out other cells, in the middle of the step.
+    // Whoever stands there is gone at once.
+    void watchLoading() {
+        probe("RR_worldLoadAround", [this] {
+            m_is_loaded.resize(m_memory.game().map.cells.size());
+            for (std::size_t i = 0; i < m_is_loaded.size(); i++) {
+                m_is_loaded[i] = m_memory.isCellLoaded(i);
+            }
+        });
+        // It calls this between throwing out and loading, and nobody else does.
+        probe("RR_cellTexturesFree", [this] {
+            for (std::size_t i = 0; i < m_is_loaded.size(); i++) {
+                if (m_is_loaded[i] && !m_memory.isCellLoaded(i)) {
+                    m_dropped.push_back(i);
+                }
+            }
+        });
+    }
+    void beginUpdate() {
+        m_dropped.clear();
+        noteMap();
+    }
     // The cells that the original has now; those that it loads for somebody who is put back come later.
     void noteMap() {
         m_map = &m_memory.map();
@@ -229,8 +251,11 @@ private:
     }
     bool isLoadedAt(const Vec3f& place) const { return m_map->cell(cellColumn(place.x), cellColumn(place.y)).exists; }
 
-    // The cell there and those around it, as RR_worldLoadAround does.
+    // The cell there and those around it, as RR_worldLoadAround does, and without those that it throws out.
     void load(WorldMap& map, const Vec3f& place) const {
+        for (const std::size_t cell : m_dropped) {
+            map.cells[cell].exists = false;
+        }
         for (int x = cellColumn(place.x) - 1; x <= cellColumn(place.x) + 1; x++) {
             for (int y = cellColumn(place.y) - 1; y <= cellColumn(place.y) + 1; y++) {
                 const std::size_t number = static_cast<std::size_t>(x * map.width + y);
@@ -312,6 +337,8 @@ private:
     Cpu& m_cpu;
     const WorldMap* m_map = nullptr;
     std::array<bool, MAX_PLAYERS> m_can_load{};
+    std::vector<bool> m_is_loaded;       // before RR_worldLoadAround
+    std::vector<std::size_t> m_dropped;  // by it, in this step
     std::vector<bool> m_was_loaded;
     std::vector<bool> m_was_thrown_out;
 
@@ -474,6 +501,7 @@ bool compareRide(const OriginalGame& game, RideSetup setup, std::vector<SceneryH
     int frame = 0;
     Follower follower(race);
     follower.takeThoseWhoLeave();
+    follower.watchLoading();
     follower.probe("RR_raceGridSetup", [&] {
         constexpr u32 PORT = 0x4, VIEW = 0x8, UPDATE = 0x108;
         cpu.write32(memory.global("g_player_count"), static_cast<u32>(setup.players));
@@ -514,7 +542,7 @@ bool compareRide(const OriginalGame& game, RideSetup setup, std::vector<SceneryH
     });
     follower.probe("RR_raceUpdate", [&] {
         is_in_step = true;
-        follower.noteMap();
+        follower.beginUpdate();
         if (is_riding) {
             follower.forgetLostTriangles();
         }

@@ -73,6 +73,7 @@ public:
     // Everything of the world map that the original has loaded right now. In the original there is no
     // ground elsewhere.
     const WorldMap& map();
+    bool isCellLoaded(std::size_t cell) const;  // now, by its place in the map
 
     // --- Single things, by their address ---
 
