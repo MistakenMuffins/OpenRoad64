@@ -2875,6 +2875,48 @@ void testRaceSounds(Drawing& drawing, const std::string& folder, const std::stri
     expect(playing() == 0, "and no more once it is left");
 }
 
+// All modes, one to four players, few and many riders, on tracks from all over the list.
+void testSoundsEverywhere(Drawing& drawing, const std::string& folder) {
+    GameSound& sound = silentSound();
+    std::vector<TextId> tracks;
+    for (const auto& entry : drawing.assets.tracks) {
+        tracks.push_back(entry.id);
+    }
+    constexpr int RACES = 24;
+    int wrong = 0;
+    for (int number = 0; number < RACES; number++) {
+        const auto mode = static_cast<GameMode>(number % GAME_MODE_COUNT);
+        const int players = 1 + (number / GAME_MODE_COUNT + number) % MAX_SCREEN_PLAYERS;
+        const TextId& track = tracks[static_cast<std::size_t>(number) * tracks.size() / RACES];
+        RaceChoices choices = choose(track.text().c_str(), players, mode);
+        choices.computer_riders.count = number % 6 == 5 ? MOST_COMPUTER_RIDERS : 3 + number;
+        choices.vehicles_per_km = 9;
+        SoundWatch watch(sound);
+        std::vector<float> samples;
+        int most = 0, starts = 0;
+        {
+            Hands ride(drawing, choices, folder, 30);
+            ride.settings.music_volume_race = ride.settings.music_volume_menu = 0;
+            beLively(ride);
+            sound.recording = &samples;
+            for (int second = 0; second < 15; second++) {
+                ride.go(1);
+                starts = second == 0 ? static_cast<int>(std::ranges::count_if(watch.played, [](const auto& one) { return !one.options.place; })) : starts;
+                most = std::max(most, playingSounds(sound));
+            }
+            sound.recording = nullptr;
+        }
+        sound.update(Hands::startSettings(), 0);
+        const auto broken = std::ranges::count_if(samples, [](float sample) { return !(std::abs(sample) <= 1); });
+        const float loudest = std::ranges::max(samples, {}, [](float sample) { return std::abs(sample); });
+        const bool is_right = broken == 0 && std::abs(loudest) > 0.05f && starts >= players && playingSounds(sound) == 0;
+        wrong += is_right ? 0 : 1;
+        std::printf("      %s, mode %d, %d players, %d riders: %zu sounds, %d at once, %.2f loud%s\n", track.text().c_str(), static_cast<int>(mode), players, choices.computer_riders.count,
+                    watch.played.size(), most, std::abs(loudest), is_right ? "" : "  WRONG");
+    }
+    expect(wrong == 0, "any track, mode, and number of players and riders can be heard, and ends in silence");
+}
+
 // The same hands for a race whose steps are done again, and for one whose steps are done once: each sound is heard once.
 void testSoundsOnce(Drawing& drawing, const std::string& folder) {
     GameSound& sound = silentSound();
@@ -3256,6 +3298,7 @@ int main(int argc, char** argv) {
             testSound(*drawing, folder, argv[1]);
             testRaceSounds(*drawing, folder, argv[1]);
             testSoundsOnce(*drawing, folder);
+            testSoundsEverywhere(*drawing, folder);
             stopWatchdog();
             expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
             return finishTest("ride_test");
@@ -3329,6 +3372,7 @@ int main(int argc, char** argv) {
         testSound(*drawing, folder, argv[1]);
         testRaceSounds(*drawing, folder, argv[1]);
         testSoundsOnce(*drawing, folder);
+        testSoundsEverywhere(*drawing, folder);
         testTracks(*drawing, folder);
         testMemory(*drawing, folder, argc > 3 && !is_part ? std::atoi(argv[3]) : 16);
         std::printf("      %d messages of the validation layer\n", drawing->renderer->stats().validation_messages);

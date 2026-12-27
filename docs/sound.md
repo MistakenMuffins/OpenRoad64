@@ -174,7 +174,7 @@ Bugs of the original that can be heard, each with its switch, on by default:
 | `tests/audio/mixer_test` | Clicks, times, importance, speakers, headphones, too much at once, what 200 sounds cost |
 | `tests/audio/sound_rom_test` | All of the ROM's sounds as numbers; loops; damaged ROMs. With a folder it writes examples as WAV files, to listen to |
 | `tests/audio/sound_output_test` | Devices that come and go, with SDL's dummy |
-| `ride_test ... sound` | The music in a race and in its pause menu; what the settings do; which sounds a race full of fights and vehicles asks for; pause, restart, results; steps done again are heard once |
+| `ride_test ... sound` | The music in a race and in its pause menu; what the settings do; which sounds a race full of fights and vehicles asks for; pause, restart, results; steps done again are heard once; 24 races through all modes, one to four players, up to 200 riders, tracks from all over |
 | `ride_test ... online` | Two PCs' worth of windows: both hear their engines, also after the host begins anew, and nothing once it is over |
 | `ride_test ... listen` | No test: writes a minute of a race and each of its sounds as WAV files, to listen to. They are the ROM's: never into git |
 
