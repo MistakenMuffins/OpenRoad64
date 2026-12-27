@@ -282,7 +282,7 @@ void testMix(const OriginalGame& game, const SoundAssets& assets) {
            "and end together: the original's at once, ours within 5 milliseconds");
 }
 
-// The start of each song, and all of the shortest one.
+// Each song from its beginning to its end: a wrong speed would add up.
 void testSongs(const OriginalGame& game, const SoundAssets& assets) {
     constexpr int VOLUME = 105;
     std::array<Comparison, 7> results;
@@ -295,19 +295,15 @@ void testSongs(const OriginalGame& game, const SoundAssets& assets) {
         original.call("MusHandleSetVolume", handle, VOLUME);
         ours.mixer.play(sound, {.volume = VOLUME});
         const int ends = framesOf(sound);
-        const bool is_whole = i == 6;
-        const int frames = is_whole ? ends : 300;
-        ours.run(frames);
+        ours.run(ends);
         int original_end = 0;
-        for (int frame = 1; frame <= frames + 8; frame++) {
+        for (int frame = 1; frame <= ends + 8; frame++) {
             original.run(1);
             original_end = original_end == 0 && original.call("MusHandleAsk", handle) == 0 ? frame : original_end;
         }
-        wrong_ends += is_whole ? std::abs(original_end - ends) > 2 : original_end != 0;
-        if (is_whole) {
-            std::printf("      the shortest song: %.1f s, %d frames, the original's %d\n", sound.seconds, ends, original_end);
-        }
-        results[static_cast<std::size_t>(i)] = compare(original.heard, ours.heard, lastSample(sound, frames), SONG_SIDES);
+        wrong_ends += std::abs(original_end - ends) > 2;
+        std::printf("      song %d: %.1f s, %d frames, the original's %d\n", i + 1, sound.seconds, ends, original_end);
+        results[static_cast<std::size_t>(i)] = compare(original.heard, ours.heard, lastSample(sound, ends), SONG_SIDES);
     });
     float worst = 0;
     for (const Comparison& result : results) {
