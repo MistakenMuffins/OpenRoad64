@@ -15,8 +15,8 @@ namespace {
 enum Column : int { COLUMN_KEY, COLUMN_GAMEPAD, COLUMN_COUNT };
 
 constexpr const char* TAB_KEYS[TAB_COUNT] = {"settings.tabs.gameplay", "settings.tabs.graphics", "settings.tabs.controls",
-                                             "settings.tabs.bugs",     "settings.tabs.audio",    "settings.tabs.mods",
-                                             "settings.tabs.about"};
+                                             "settings.tabs.bugs",     "settings.tabs.audio",    "settings.tabs.online",
+                                             "settings.tabs.mods",     "settings.tabs.about"};
 constexpr const char* COLUMN_KEYS[COLUMN_COUNT] = {"settings.controls.keys", "settings.controls.gamepad"};
 constexpr const char* BUG_GROUP_KEYS[BUG_GROUP_COUNT] = {"settings.bugs.tires", "settings.bugs.crashes", "settings.bugs.walls",
                                                          "settings.bugs.race",  "settings.bugs.camera",  "settings.bugs.looks", "settings.bugs.sound"};
@@ -151,6 +151,7 @@ void SettingsMenu::close() {
     if (m_open) {
         SDL_QuitSubSystem(SDL_INIT_AUDIO);
     }
+    endTyping();
     m_open = false;
     m_listening = Listening::NOTHING;
     m_dragging_volume = false;
@@ -178,6 +179,8 @@ std::vector<MenuRow> SettingsMenu::rows() {
         return bugRows();
     case TAB_AUDIO:
         return audioRows();
+    case TAB_ONLINE:
+        return onlineRows();
     case TAB_ABOUT:
         return {};
     default:
@@ -238,6 +241,40 @@ std::vector<MenuRow> SettingsMenu::gameplayRows() {
         {RowKind::ACTION, langText("settings.gameplay.quit"), "", langText("settings.gameplay.quit.help"),
          [this](int) { m_wants_quit = true; }},
     };
+}
+
+MenuRow SettingsMenu::textRow(const std::string& label, const std::string& value, bool is_number, const char* help_key,
+                              std::function<void(const std::string& text)> set) {
+    MenuRow row = {RowKind::TEXT, label, value, langText(help_key), [this, value](int) {
+                       m_listening = Listening::TEXT;
+                       m_typed = value;
+                       SDL_StartTextInput(m_window);
+                   }};
+    row.set_text = [is_number, set = std::move(set)](const std::string& text) {
+        std::string clean = text;
+        if (is_number) {
+            std::erase_if(clean, [](char letter) { return letter < '0' || letter > '9'; });
+        }
+        set(clean);
+    };
+    return row;
+}
+
+std::vector<MenuRow> SettingsMenu::onlineRows() {
+    std::vector<MenuRow> rows = {headingRow("settings.online.names_heading")};
+    for (int player = 0; player < m_choices.player_count; player++) {
+        const auto number = static_cast<std::size_t>(player);
+        rows.push_back(textRow(m_choices.player_count == 1 ? langText("race.name") : playerName(player), m_settings.player_names[number], false, "race.name.help",
+                               [this, number](const std::string& text) { m_settings.player_names[number] = m_choices.players[number].name = text; }));
+    }
+    rows.push_back(headingRow("settings.online.network_heading"));
+    rows.push_back(textRow(langText("race.port"), std::to_string(m_settings.host_port), true, "race.port.help",
+                           [this](const std::string& text) { m_settings.host_port = std::clamp(SDL_atoi(text.c_str()), 1, 65535); }));
+    MenuRow open_to = onOffRow("race.open_to", m_settings.host_for_network, m_settings.host_for_network ? "race.open_to.network.help" : "race.open_to.this_pc.help");
+    open_to.choices = {langText("race.open_to.this_pc"), langText("race.open_to.network")};
+    open_to.value = open_to.choices[static_cast<std::size_t>(open_to.chosen)];
+    rows.push_back(std::move(open_to));
+    return rows;
 }
 
 // Every file in lang/ is a choice. With English alone there is nothing to choose.
@@ -611,6 +648,9 @@ void SettingsMenu::removePlayer(int player) {
         return;
     }
     ::removePlayer(m_choices, m_settings.controls, player);
+    for (std::size_t i = 0; i < m_choices.players.size(); i++) {
+        m_settings.player_names[i] = m_choices.players[i].name;
+    }
     m_boxes.select({PlayerBoxes::Part::BOX, std::min(player, m_choices.player_count - 1)});
     m_pointed = Pointed::NOTHING;
     m_message = m_is_in_race ? langText("settings.controls.next_race") : "";
@@ -726,6 +766,7 @@ void SettingsMenu::moveAcross(int direction, bool repeat) {
 void SettingsMenu::goBack() {
     m_message.clear();
     if (isListening()) {
+        endTyping();
         m_listening = Listening::NOTHING;
     } else if (m_tab == TAB_CONTROLS && !showsBoxes()) {
         openBoxes(m_player);
@@ -780,8 +821,67 @@ bool SettingsMenu::goOnFromMouse(const MenuPress& press) {
 
 // ---- Waiting for a key, button or device ----
 
+void SettingsMenu::setTyped(std::string text) {
+    constexpr std::size_t LONGEST = 24;  // in letters
+    std::erase_if(text, [](char letter) { return static_cast<unsigned char>(letter) < ' '; });
+    while (SDL_utf8strlen(text.c_str()) > LONGEST) {
+        const char* end = text.c_str() + text.size();
+        SDL_StepBackUTF8(text.c_str(), &end);  // a letter can be several bytes
+        text.resize(static_cast<std::size_t>(end - text.c_str()));
+    }
+    m_typed = std::move(text);
+    rows()[m_row].set_text(m_typed);
+}
+
+void SettingsMenu::endTyping() {
+    if (m_listening == Listening::TEXT) {
+        m_listening = Listening::NOTHING;
+        SDL_StopTextInput(m_window);
+        save();
+    }
+}
+
+// Whatever isn't for the text ends it, and then does what it always does.
+bool SettingsMenu::type(const SDL_Event& event) {
+    switch (event.type) {
+    case SDL_EVENT_TEXT_INPUT: setTyped(m_typed + event.text.text); return true;
+    case SDL_EVENT_KEY_DOWN:
+        if (event.key.key == SDLK_BACKSPACE) {
+            const char* end = m_typed.c_str() + m_typed.size();
+            SDL_StepBackUTF8(m_typed.c_str(), &end);
+            setTyped(m_typed.substr(0, static_cast<std::size_t>(end - m_typed.c_str())));
+            return true;
+        }
+        if (event.key.key == SDLK_V && (event.key.mod & SDL_KMOD_CTRL) != 0) {
+            char* const pasted = SDL_GetClipboardText();
+            setTyped(m_typed + pasted);
+            SDL_free(pasted);
+            return true;
+        }
+        if (event.key.key == SDLK_RETURN || event.key.key == SDLK_KP_ENTER || event.key.key == SDLK_ESCAPE) {
+            endTyping();
+            return true;
+        }
+        if (event.key.key != SDLK_UP && event.key.key != SDLK_DOWN && !opensSettings(event)) {
+            return true;  // a letter: it comes as text, too
+        }
+        endTyping();
+        return false;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        endTyping();
+        return event.button.button == SDL_BUTTON_RIGHT;
+    case SDL_EVENT_GAMEPAD_BUTTON_DOWN: endTyping(); return true;
+    case SDL_EVENT_MOUSE_MOTION:
+    case SDL_EVENT_MOUSE_WHEEL: return true;
+    default: return false;
+    }
+}
+
 // Whether the event was used up.
 bool SettingsMenu::listen(const SDL_Event& event) {
+    if (m_listening == Listening::TEXT) {
+        return type(event);
+    }
     switch (event.type) {
     case SDL_EVENT_KEY_DOWN:
         if (event.key.repeat) {
@@ -1278,6 +1378,9 @@ std::string SettingsMenu::helpText(const std::vector<MenuRow>& all_rows) const {
     if (m_listening == Listening::INPUT) {
         return langText(m_column == COLUMN_KEY ? "settings.controls.press_key" : "settings.controls.press_button");
     }
+    if (m_listening == Listening::TEXT) {
+        return langText("settings.online.type");
+    }
     if (!isSelectedLit() && !showsBoxes()) {
         return "";
     }
@@ -1345,6 +1448,9 @@ const char* SettingsMenu::confirmText(const std::vector<MenuRow>& all_rows) cons
 }
 
 std::vector<Hint> SettingsMenu::hints(const std::vector<MenuRow>& all_rows) const {
+    if (m_listening == Listening::TEXT) {
+        return {{{langText("keys.return")}, langText("settings.hints.typed")}};
+    }
     if (isListening()) {
         return {{{langText("keys.escape")}, langText("settings.hints.cancel")}};
     }
@@ -1416,6 +1522,12 @@ void SettingsMenu::drawRow(MenuPainter& painter, const MenuRow& row, int index) 
     } else if (row.kind == RowKind::CONTROL) {
         drawControl(painter, row, index);
         label_right = controlRect(index, COLUMN_KEY).x;
+    } else if (row.kind == RowKind::TEXT) {
+        const SDL_FRect field = {label_right - ARROWS_MOST_WIDTH, rect.y + 4.0f, ARROWS_MOST_WIDTH, rect.h - 8.0f};
+        const bool is_typing = is_selected && m_listening == Listening::TEXT;
+        painter.choiceButton(is_typing ? m_typed + "_" : row.value.empty() ? langText("settings.online.no_name") : row.value, field,
+                             is_typing ? ButtonLook::WAITING : is_selected ? ButtonLook::POINTED : ButtonLook::PLAIN);
+        label_right = field.x;
     } else if (!row.value.empty()) {
         painter.textRight(row.value, label_right - 14.0f, text_top, style);
         label_right -= 14.0f + textWidth(row.value, style);

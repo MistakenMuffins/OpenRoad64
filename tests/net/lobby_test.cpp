@@ -5,6 +5,7 @@
 #include <format>
 
 #include "game/race/race_step.hpp"
+#include "net/game_search.hpp"
 
 namespace {
 
@@ -313,6 +314,69 @@ void testLimits() {
     check(findPlayer(session.client(0), "Ann (2)") != nullptr, "so nobody can look like somebody else that way");
 }
 
+// The host has chosen the race, and it begins once everybody is ready with his bike.
+void testPicking() {
+    std::printf("Picking bikes before a race, 100 ms each way +-30 ms, 10%% lost\n");
+    HostSettings settings = lobbySettings();
+    settings.late_players_ride = false;
+    Session session(settings, WORSE_NETWORK);
+    session.joinAll({"Ann", "Bob"});
+    Client& ann = session.client(0);
+    Client& bob = session.client(1);
+    RaceSetup next;
+    next.track = SHORT_TRACK;
+    bob.setReady(0, true);
+    session.idle(3);
+    check(session.host().letPick(next), "the host has chosen");
+    session.idle(3);
+    check(ann.lobby().is_picking && bob.lobby().is_picking && !findPlayer(ann, "Bob")->is_ready, "all pick a bike, and nobody is ready yet");
+    ann.setReady(0, true);
+    session.idle(3);
+    check(findPlayer(bob, "Ann")->is_ready && !bob.lobby().is_race_on, "the race waits for Bob");
+    session.host().stopPicking();
+    session.idle(3);
+    check(!ann.lobby().is_picking && !bob.lobby().is_picking && !ann.lobby().is_race_on, "the host can go back to choosing");
+    session.host().letPick(next);
+    session.idle(3);
+    ann.setReady(0, true);
+    bob.setReady(0, true);
+    session.idle(3);
+    check(ann.lobby().is_race_on && bob.lobby().is_race_on && !ann.lobby().is_picking, "the race begins once both are ready");
+    session.joinAll({"Cy"});
+    session.idle(3);
+    const Client& cy = session.client(2);
+    check(cy.state() == ClientState::PLAYING && cy.world().is_running && cy.world().riders.find(cy.localRiders()[0]) == nullptr, "who comes too late watches");
+    session.host().world().request = RaceRequest{};
+    session.idle(3);
+    session.host().startRace(next);
+    session.idle(3);
+    check(cy.world().riders.find(cy.localRiders()[0]) != nullptr, "and rides in the next one");
+}
+
+void testSearch() {
+    std::printf("Looking for games nearby\n");
+    Session session(lobbySettings(), GOOD_NETWORK);
+    session.joinAll({"Ann", "Bob"});
+    session.idle(1);
+    GameSearch search(session.open(GOOD_NETWORK, 77), {session.address()});
+    const auto look = [&](double seconds) {
+        for (double passed = 0; passed < seconds; passed += 0.1) {
+            search.update(session.now());
+            session.idle(0.1);
+        }
+        search.update(session.now());
+    };
+    look(2);
+    check(search.games().size() == 1 && search.games()[0].players == 2 && !search.games()[0].is_race_on && !search.games()[0].is_other_version, "one is found, with two players");
+    RaceSetup next;
+    next.track = SHORT_TRACK;
+    session.host().startRace(next);
+    look(2);
+    check(search.games().size() == 1 && search.games()[0].is_race_on && search.games()[0].track == SHORT_TRACK, "and what they ride");
+    search.update(session.now() + 60);
+    check(search.games().empty(), "one that doesn't answer any more is gone");
+}
+
 }  // namespace
 
 int main(int count, char** arguments) {
@@ -327,5 +391,7 @@ int main(int count, char** arguments) {
     testHostsOwn();
     testSameRace();
     testLimits();
+    testPicking();
+    testSearch();
     return finishTest("lobby_test");
 }

@@ -60,8 +60,8 @@ struct Settings {
     bool background_sound = true;
     bool vary_sounds = true;  // of several for the same thing never the same twice in a row, and each a little different
 
-    // Online: what the race's page had last
-    std::string player_name;
+    // Online
+    std::array<std::string, MAX_SCREEN_PLAYERS> player_names;  // which the others see
     std::string join_address = "127.0.0.1";
     int host_port = 7764;
     bool host_for_network = true;

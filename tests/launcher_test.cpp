@@ -333,14 +333,6 @@ void testRacePage(Launcher& launcher, SDL_Window* window, SDL_Renderer* renderer
     click("race.track", 0.01f);
     check(choices.track.text() == "base:track_terminal_ride", "the left arrow goes back, round to the last");
 
-    selectRow("race.bike");
-    std::set<std::string> bikes;
-    for (int i = 0; i < 40; i++) {
-        bikes.insert(choices.players[0].bike.text());
-        pressKey(launcher, SDLK_RIGHT);
-    }
-    check(bikes.size() == 24, "24 bikes, none of the police's");
-
     RaceChoices bikes_only;
     bikes_only.players[0].bike = *TextId::parse("base:bike_dumoto_500");
     bikes_only.players[1].bike = *TextId::parse("base:bike_hammerhead");
@@ -405,7 +397,7 @@ void testRacePage(Launcher& launcher, SDL_Window* window, SDL_Renderer* renderer
     check(choices.handling == Handling::QUICK, "or quickly");
     savePage("race_page_handling");
     click("race.handling", 0.5f);
-    selectRow("race.bike");
+    selectRow("race.device");
 
     pressGamepad(launcher, SDL_GAMEPAD_BUTTON_DPAD_UP);
     check(page.selectedRow() == rowOf("race.players"), "the gamepad moves too");
@@ -416,8 +408,7 @@ void testRacePage(Launcher& launcher, SDL_Window* window, SDL_Renderer* renderer
     check(choices.has_own_windows, "a window for each");
     click("race.player_shown", 0.3f);
     click("race.device", 0.01f);
-    click("race.rider", 0.3f);
-    check(choices.players[1].device == DEVICE_COUNT - 1 && choices.players[1].rider == 2 && choices.players[0].rider == 0, "each player has choices of his own");
+    check(choices.players[1].device == DEVICE_COUNT - 1 && choices.players[0].device != DEVICE_COUNT - 1, "each player has choices of his own");
     savePage("race_page_players");
     click("race.device", 0.3f);
     pressKey(launcher, SDLK_ESCAPE);
@@ -458,45 +449,55 @@ void testOnlinePage(Launcher& launcher, SDL_Window* window, SDL_Renderer* render
         SDL_SetWindowSize(window, 1280, 720);
         SDL_SyncWindow(window);
     };
-    openAllSettings(launcher, window);
-    check(page.isOpen() && page.online() == nullptr && rowOf(page, "race.host") < 0, "at first everybody plays on this PC, without a network");
-    while (launcher.raceChoices().player_count != 1) {
-        click("race.players", 0.5f);
-    }
-    click("race.play", 0.5f);
-    draw("online_host");
+    // His name, in the settings.
+    SettingsMenu& menu = launcher.settingsMenu();
+    launcher.raceChoices().player_count = 1;
+    menu.open(0);
+    mouseTo(launcher, window, menu.tabRect(TAB_ONLINE), 0.5f, SDL_BUTTON_LEFT);
+    draw("tab_online");
     check(!SDL_TextInputActive(window), "nobody types yet");
-    click("race.name", 0.3f);
+    const auto clickSetting = [&](const char* key) { mouseTo(launcher, window, menu.rowRect(menu.findRow(langText(key))), 0.3f, SDL_BUTTON_LEFT); };
+    clickSetting("race.name");
     check(SDL_TextInputActive(window), "one types when a text's row is chosen");
-    pressKey(launcher, SDLK_W);  // moves in menus, but not here
-    type("w");
+    pressKey(launcher, SDLK_Q);  // else the section before this one
+    type("q");
     type("Ann\xC3\xA9");
+    draw("tab_online_typing");
     pressKey(launcher, SDLK_BACKSPACE);
-    check(launcher.raceChoices().players[0].name == "wAnn" && page.selectedRow() == rowOf(page, "race.name"), "a name is typed, and Backspace takes a whole letter");
-    SDL_SetClipboardText("  Annabel\n");
-    mouseTo(launcher, window, page.rowRect(rowOf(page, "race.name")), 0.97f, SDL_BUTTON_LEFT);
-    check(launcher.raceChoices().players[0].name == "Annabel", "a click on Paste takes the clipboard");
-    SDL_SetClipboardText("18764");
-    click("race.port", 0.3f);
+    check(launcher.raceChoices().players[0].name == "qAnn" && launcher.settings().player_names[0] == "qAnn" && menu.tab() == TAB_ONLINE, "a name is typed, and Backspace takes a whole letter");
+    for (int i = 0; i < 6; i++) {
+        pressKey(launcher, SDLK_BACKSPACE);
+    }
+    type("Annabel");
+    clickSetting("race.port");
+    check(launcher.raceChoices().players[0].name == "Annabel" && SDL_TextInputActive(window), "a click on another text goes on there");
+    for (int i = 0; i < 6; i++) {
+        pressKey(launcher, SDLK_BACKSPACE);
+    }
+    SDL_SetClipboardText("port 18764");
     SDL_Event paste = {};
     paste.type = SDL_EVENT_KEY_DOWN;
     paste.key.key = SDLK_V;
     paste.key.mod = SDL_KMOD_LCTRL;
     launcher.handleEvent(paste);
-    check(launcher.settings().host_port == 18764, "so does Ctrl+V");
-    pressKey(launcher, SDLK_DOWN);
-    check(!SDL_TextInputActive(window) && page.selectedRow() == rowOf(page, "race.open_to"), "the arrows leave the text");
-    if (launcher.settings().host_for_network) {
-        click("race.open_to", 0.3f);  // or Windows' firewall would ask
-    }
-    check(!launcher.settings().host_for_network, "only for this PC");
-    click("race.host", 0.1f);
-    check(page.online() != nullptr && page.online()->isHost(), "the game is open");
+    check(launcher.settings().host_port == 18764, "Ctrl+V takes the clipboard, and a port only has digits");
+    pressKey(launcher, SDLK_ESCAPE);
+    check(!SDL_TextInputActive(window) && menu.isOpen(), "Escape leaves the text");
+    menu.close();
+    launcher.settings().host_for_network = false;  // or Windows' firewall would ask
+
+    openAllSettings(launcher, window);
+    launcher.ui().scripts().open("base:multiplayer");
+    check(page.isOpen() && page.online() == nullptr && rowOf(page, "multiplayer.host") < 0, "at first everybody plays on this PC, without a network");
+    click("race.play", 0.5f);
+    click("multiplayer.host", 0.1f);
+    check(page.online() != nullptr && page.online()->isHost() && page.openId() == "base:hosting", "the game is open");
 
     // The other window.
     Settings other_settings;
-    other_settings.player_name = "Bob";
-    other_settings.join_address = "127.0.0.1:18764";
+    other_settings.player_names[0] = "Bob";
+    other_settings.host_port = 18764;  // where he looks, too
+    other_settings.host_for_network = false;
     WindowPlace place(window, renderer);
     GameUi other_ui(other_settings);
     RaceChoices other_choices;
@@ -504,7 +505,8 @@ void testOnlinePage(Launcher& launcher, SDL_Window* window, SDL_Renderer* render
     other_art.useRenderer(renderer);
     RacePage other(place, other_ui, other_art, other_settings, folder + "/other_settings.txt", other_choices);
     other.open(launcher.settings().rom_path);
-    other_ui.scripts().open("base:race");
+    other_ui.scripts().open("base:main");
+    other_ui.scripts().open("base:join");
     const auto wait = [&](const auto& is_done) {
         for (int i = 0; i < 800 && !is_done(); i++) {
             page.update(SDL_GetTicksNS());
@@ -522,82 +524,72 @@ void testOnlinePage(Launcher& launcher, SDL_Window* window, SDL_Renderer* render
             check(false, (std::string("there is a row ") + key).c_str());
         }
     };
-    change(other, "race.play", -1);
-    change(other, "race.join", 1);
+    const auto rowWith = [](RacePage& of, const std::string& label) { return findRow(of.rows(), label); };
+    const auto joinFound = [&] {
+        const bool is_found = wait([&] { return rowWith(other, "Annabel") >= 0; });
+        if (is_found) {
+            other.rows()[static_cast<std::size_t>(rowWith(other, "Annabel"))].change(1);
+        }
+        return is_found;
+    };
+    check(joinFound() && other_settings.join_address == Settings().join_address, "the other finds the game by itself, and joins with a click");
     check(wait([&] { return page.online()->client().players().size() == 2 && other.online() != nullptr && other.online()->client().players().size() == 2; }),
           "both see each other's names");
-    draw("online_lobby");
+    draw("online_waiting");
     OnlineGame& game = *page.online();
-    const auto rowWith = [](RacePage& of, const std::string& label) { return findRow(of.rows(), label); };
-    check(rowOf(page, "race.start") >= 0 && rowOf(page, "race.stop_hosting") >= 0 && rowOf(other, "race.start") < 0 && rowOf(other, "race.leave") >= 0,
-          "the lobby is open for both, and only the host can start");
-    check(page.rows()[rowWith(page, "Bob")].kind == RowKind::ACTION && page.rows()[rowWith(page, "Annabel")].kind == RowKind::INFO && other.rows()[rowWith(other, "Annabel")].kind == RowKind::INFO,
-          "it shows everybody, and the host can choose the others");
-    const auto ridesOf = [&](const char* name) { return page.rows()[rowWith(page, name)].value; };
-    check(ridesOf("Bob").starts_with(langText("bike.dumoto_500")) && ridesOf("Annabel").find("base:") == std::string::npos, "with what they ride");
-    check(page.rows()[rowOf(page, "race.start")].help.find("Bob") != std::string::npos, "and sees who isn't ready");
-    change(other, "race.ready", 1);
-    check(other.online()->say("Hello!") && !game.say(" "), "one can write to the others");
-    check(wait([&] { return game.lobby().chat.size() == 1 && std::ranges::count(game.lobby().players, true, &LobbyPlayer::is_ready) == 1; }) &&
-              game.lobby().chat[0].name == "Bob" && game.lobby().chat[0].text == "Hello!",
-          "the host sees who is ready, and the chat");
-    check(page.rows()[rowOf(page, "race.start")].help.find("Bob") == std::string::npos && page.rows()[rowWith(page, "Bob")].right.starts_with(langText("race.lobby.is_ready")) &&
-              other.rows()[rowOf(other, "race.ready")].value == langText("race.ready.yes"),
-          "the lobby shows that he is ready");
-    const auto saysInLobby = [&](RacePage& of, const std::string& text) { return std::ranges::any_of(of.rows(), [&](const MenuRow& row) { return row.kind == RowKind::INFO && row.value == text; }); };
-    check(saysInLobby(page, "Hello!") && saysInLobby(other, "Hello!"), "and what he wrote");
-    click("race.say", 0.2f);
-    type("Hi Bob");
-    pressKey(launcher, SDLK_RETURN);
-    check(wait([&] { return saysInLobby(other, "Hi Bob"); }) && page.rows()[rowOf(page, "race.say")].value.empty(), "the host answers by typing");
-    pressKey(launcher, SDLK_DOWN);
-    pressKey(launcher, SDLK_RETURN);
-    draw("online_phrases");
-    pressKey(launcher, SDLK_RETURN);
-    check(wait([&] { return saysInLobby(other, langText("race.phrase.hello")); }) && rowOf(page, "race.phrases") >= 0, "or without a keyboard");
-    std::string long_line;
-    for (int i = 0; i < 28; i++) {
-        long_line += "again ";
-    }
-    check(other.online()->say(long_line) && wait([&] { return game.lobby().chat.size() == 4; }), "a long line arrives");
-    int again = 0;
-    for (const MenuRow& row : page.rows()) {
-        for (std::size_t at = row.value.find("again"); at != std::string::npos; at = row.value.find("again", at + 1)) {
-            again++;
-        }
-    }
-    check(again == 28, "and takes several rows");
-    draw("online_lobby_chat");
-    const auto& there = other.online()->lobby().players;
-    check(there.size() == 2 && there[0].is_host && !there[0].is_own && !there[1].is_host && there[1].is_own, "the other sees who the host is");
-    click("race.choose.host", 0.1f);
-    check(rowOf(page, "race.track") >= 0 && page.selectedRow() == rowOf(page, "race.track"), "from there one goes to the race, bike and rider");
-    draw("online_race_page");
-    change(other, "race.choose", 1);
-    click("race.track", 0.5f);
+    check(rowOf(page, "multiplayer.start_now") >= 0 && rowOf(page, "race.stop_hosting") >= 0 && other.openId() == "base:watch" && rowOf(other, "multiplayer.exit") >= 0,
+          "the host can start, the other only leave");
+    check(page.rows()[rowWith(page, "Bob")].kind == RowKind::ACTION && page.rows()[rowWith(page, "Annabel")].kind == RowKind::INFO, "the host can choose the others");
+    check(other.online()->say("Hello!") && !game.say(" ") && wait([&] { return game.lobby().chat.size() == 1; }) && game.lobby().chat[0].name == "Bob", "one can write to the others");
+    click("race.lobby.chat", 0.2f);
+    check(page.openId() == "base:talk" && std::ranges::any_of(page.rows(), [](const MenuRow& row) { return row.value == "Hello!"; }), "and see it on the chat's page");
+    draw("online_chat");
+    pressKey(launcher, SDLK_ESCAPE);
+
+    click("multiplayer.start_now", 0.1f);
+    click("multiplayer.go_on", 0.1f);
+    check(page.openId() == "base:thrash", "the host chooses the race as always");
+    click("thrash.race", 0.5f);
     const TextId track = launcher.raceChoices().track;
-    check(wait([&] { return other.online()->client().world().track == track; }) && other.rows()[findRow(other.rows(), langText("race.track"))].kind == RowKind::UNUSABLE,
-          "the other sees the track, and can't change it");
-    pressKey(launcher, SDLK_ESCAPE);
-    check(page.online() != nullptr && rowOf(page, "race.stop_hosting") >= 0, "Escape goes back to the lobby");
-    pressKey(launcher, SDLK_ESCAPE);
-    check(page.online() != nullptr && page.selectedRow() == rowOf(page, "race.stop_hosting"), "and then only to the row that leaves");
-    click("race.start", 0.1f);
+    check(wait([&] { return other.online()->client().world().track == track; }), "the other sees the track");
+    const std::vector<MenuRow> watched = other.rows();
+    check(std::ranges::all_of(watched, [](const MenuRow& row) { return row.kind != RowKind::CHOICE; }) && watched[findRow(watched, langText("thrash.race"))].value == page.rows()[rowOf(page, "thrash.race")].value,
+          "and the same settings, and can't change them");
+    const auto drawOther = [&](const std::string& name) {
+        other.rows();
+        std::swap(launcher.ui().scripts().openMenus(), other_ui.scripts().openMenus());
+        draw(name);
+        std::swap(launcher.ui().scripts().openMenus(), other_ui.scripts().openMenus());
+    };
+    drawOther("online_watch");
+
+    click("thrash.go", 0.1f);
+    check(wait([&] { return page.openId() == "base:pick" && other.openId() == "base:pick"; }), "then both pick a bike");
+    check(other_choices.track == track && other_choices.mode == launcher.raceChoices().mode && raceLevel(other_choices) == raceLevel(launcher.raceChoices()), "for the same race");
+    draw("online_pick");
+    change(other, "race.ready", 1);
+    check(wait([&] { return std::ranges::count(game.lobby().players, true, &LobbyPlayer::is_ready) == 1; }) && !game.wantsRace(), "the race waits for the host");
+    check(wait([&] { return rowOf(other, "race.ready.change") >= 0; }) && other.rows()[rowOf(other, "race.bike")].kind == RowKind::UNUSABLE, "who is ready keeps his bike");
+    click("race.ready", 0.1f);
     bool host_starts = false, other_starts = false;
     check(wait([&] {
               host_starts |= page.takeStart();
               other_starts |= other.takeStart();
               return host_starts && other_starts;
           }),
-          "Ride starts the race for both");
+          "once both are ready, the race starts");
     check(page.online()->client().localRiders()[0] != other.online()->client().localRiders()[0], "each with a rider of his own");
     page.raceLeft(nullptr);
-    check(wait([&] { return !other.online()->client().world().is_running; }) && other.online()->isConnected(), "the host ends the race, and all are back on the page");
+    check(wait([&] { return !other.online()->client().world().is_running && other.openId() == "base:watch"; }) && other.online()->isConnected() && page.openId() == "base:thrash",
+          "the host ends the race, and all are still together");
     page.takeStart();
     other.takeStart();
-    other.online()->kick(there[0].number);
+    other.online()->kick(other.online()->lobby().players[0].number);
     game.kick(game.lobby().players[0].number);
     check(!wait([&] { return game.lobby().players.size() < 2; }), "nobody can remove the host");
+    pressKey(launcher, SDLK_ESCAPE);
+    pressKey(launcher, SDLK_ESCAPE);
+    check(page.openId() == "base:hosting", "Escape goes back to the players");
     const auto clickBob = [&] {
         for (int i = 0; i < 100 && page.selectedRow() != rowWith(page, "Bob"); i++) {
             pressKey(launcher, SDLK_DOWN);  // until he is in sight
@@ -605,32 +597,35 @@ void testOnlinePage(Launcher& launcher, SDL_Window* window, SDL_Renderer* render
         mouseTo(launcher, window, page.rowRect(rowWith(page, "Bob")), 0.2f, SDL_BUTTON_LEFT);
     };
     clickBob();
-    check(rowOf(page, "race.lobby.remove.yes") >= 0 && page.selectedRow() == rowOf(page, "race.lobby.remove.no"), "the lobby asks before it removes somebody");
+    check(rowOf(page, "race.lobby.remove.yes") >= 0 && page.selectedRow() == rowOf(page, "race.lobby.remove.no"), "the page asks before it removes somebody");
     draw("online_remove");
     pressKey(launcher, SDLK_RETURN);
     check(rowWith(page, "Bob") >= 0 && game.lobby().players.size() == 2, "No keeps him");
     clickBob();
     click("race.lobby.remove.yes", 0.1f);
     check(wait([&] { return other.online() == nullptr && page.online()->lobby().players.size() == 1; }) && other.isOpen(), "the host removes the other");
-    change(other, "race.join", 1);
-    check(wait([&] { return other.online() == nullptr; }), "who can't come back");
+    check(other.openId() == "base:join" && !joinFound(), "who doesn't see the game any more");
+    other_ui.scripts().open("base:main");
+    other_settings.join_address = "127.0.0.1:18764";
+    other_ui.scripts().open("base:join");
+    change(other, "multiplayer.join_address", 1);
+    check(wait([&] { return other.online() == nullptr; }), "and can't come back");
     pressKey(launcher, SDLK_ESCAPE);
     pressKey(launcher, SDLK_ESCAPE);
-    check(page.online() == nullptr && page.isOpen() && rowOf(page, "race.host") >= 0, "Escape on that row ends it, and one is back on the race's page");
-    launcher.reopen();
-    click("race.play", 0.5f);
+    check(wait([&] { return page.online() == nullptr && page.openId() == "base:multiplayer"; }), "Escape on that row ends it, and one is back where it began");
+    click("multiplayer.join", 0.1f);
     draw("online_join");
     click("race.address", 0.3f);
-    for (int i = 0; i < 30; i++) {
-        pressKey(launcher, SDLK_BACKSPACE);
-    }
     type("nowhere");
-    click("race.join", 0.1f);
+    click("multiplayer.join_address", 0.1f);
     check(page.online() == nullptr, "a wrong address is told at once");
     draw("online_wrong_address");
     pressKey(launcher, SDLK_ESCAPE);
-    check(page.openId() == "base:main" && !SDL_TextInputActive(window), "Escape closes the page");
-    pressKey(launcher, SDLK_ESCAPE);
+    check(page.openId() == "base:multiplayer" && !SDL_TextInputActive(window), "Escape closes the page");
+    click("race.play", 0.5f);
+    for (int i = 0; i < 4 && page.isOpen(); i++) {
+        pressKey(launcher, SDLK_ESCAPE);
+    }
 }
 
 // Every function that the program gives to scripts is in the guide. Is it also there for them? The guide's table says so.
@@ -862,7 +857,7 @@ void testTwoPrograms(const std::string& folder) {
     Settings second = loadSettings(same_file);
     second.volume = 3;
     saveSettings(same_file, second);
-    first.player_name = "Ann";
+    first.player_names[0] = "Ann";
     saveSettings(file, first);
     second.controls.players[2].rumble = RUMBLE_LIGHT;
     saveSettings(same_file, second);
@@ -871,7 +866,7 @@ void testTwoPrograms(const std::string& folder) {
     second.devices[1] = DEVICE_MOUSE;
     saveSettings(same_file, second);
     const Settings both = loadSettings(file);
-    check(both.volume == 3 && both.player_name == "Ann" && both.controls.players[2].rumble == RUMBLE_LIGHT &&
+    check(both.volume == 3 && both.player_names[0] == "Ann" && both.controls.players[2].rumble == RUMBLE_LIGHT &&
               both.player_count == 3 && both.devices[1] == DEVICE_MOUSE,
           "two programs keep each other's settings");
     SDL_RemovePath(file.c_str());

@@ -46,6 +46,7 @@ struct LobbyState {
     // While is_race_on, that race. Else what the host has chosen for the next one.
     RaceSetup race;
     bool is_race_on = false;
+    bool is_picking = false;  // the race is chosen, and begins once everybody is ready with his bike
 };
 
 // How often one connection may write: some lines at once, then one each second. The client keeps to a little less than

@@ -64,6 +64,8 @@ public:
     // Instead of the last step(), after RaceShow::redo. `part_of_step`: of the last picture.
     void redo(const RaceShow& show, float race_seconds, const Ground& ground, const OriginalBugs& bugs, float step_seconds, float part_of_step);
 
+    void watch(RiderId who);  // from the next step on; the camera jumps there
+
     // Before each RaceShow::draw, with the same `part_of_step`, for a player who can look round with a stick.
     void lookAround(const StickPush& push, const Ground& ground, float seconds, float part_of_step);
 

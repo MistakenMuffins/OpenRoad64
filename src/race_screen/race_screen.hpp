@@ -70,6 +70,9 @@ private:
     void rideOn(Uint64 now_ns);
     void takeStep(Uint64 now_ns);
     void step();
+    RiderId riderFor(std::size_t player);  // whom his view shows
+    bool isWatching(std::size_t player) const;
+    void watchNext(std::size_t player, int direction);
     void redoIfChanged();  // the last step, if a player does something else by now
     std::vector<RiderInput> inputs() const;
     float raceSeconds() const;
@@ -127,6 +130,13 @@ private:
     std::optional<ModModels> m_mod_models;  // from the first race here that has some; the mods stay the same
     std::optional<RaceShow> m_show;
     std::vector<RaceView> m_views;  // by player
+    // Whoever is wrecked or busted online, or has come too late, watches the others.
+    struct Watch {
+        std::optional<RiderId> rider;  // nothing: his own
+        float seconds_out = 0;         // since the shown one can't ride any more
+        int steer = 0;                 // of the last step: -1 left, 1 right
+    };
+    std::vector<Watch> m_watches;  // by player
     Scene m_around;                 // the world that stands around the race
     RaceActions m_actions;
     Wish m_wish = Wish::NONE;  // what a script wants; done when it has ended

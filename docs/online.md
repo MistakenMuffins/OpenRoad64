@@ -2,7 +2,7 @@
 
 `src/net` lets any number of riders share a race. `src/online/online_game` opens and joins games for the
 program, `src/race_screen/net_race` rides in them. Nothing listens or connects before the player
-chooses Host or Join on the race page.
+chooses Host or Join in the multiplayer menu.
 
 ## The idea
 
@@ -84,7 +84,7 @@ ready, who hosts, each one's ping, the chat, and the race that the host has chos
 during and after a race. Players' marks, pings and chat aren't in the `World`, so a race with chat is the same as one
 without, bit for bit. The next race is: while none is on, the host changes the `World`'s track and rules, as before.
 
-What the players look at is Lua: `mods/base/menus/online.lua` has the lobby's page and what replaces it during a race, and
+What the players look at is Lua: `mods/base/menus/online.lua` has the pages before a race and what replaces them during one, and
 `mods/base/hud/chat.lua` shows new lines while one rides. They use `online.*`, which `src/online/online_ui.cpp` makes from
 `OnlineGame`; docs/modding.md has its list. During a race T opens the line to type in, unless somebody at this PC rides with
 that key. Whoever types rides on, with a gamepad or the mouse; the keys only write until then.
@@ -92,7 +92,13 @@ that key. Whoever types rides on, with a gamepad or the mouse; the keys only wri
 **Who is there.** The whole list goes out again when something in it has changed, but at most ten times a second. The pings
 follow every 2 seconds. The host measures them, and the time that a program needs to answer, about one picture, is in them.
 
-**Ready** is only a mark for the others: the host starts when he likes. Every start of a race takes all marks away.
+**Picking bikes.** Once the host has decided on a race (`Host::letPick`), everybody picks a bike and says that he is ready.
+The race begins when all are, or when the host starts it anyway. Whoever isn't heard of any more isn't waited for. The host can
+also go back (`stopPicking`). Letting them pick and every start of a race take all marks away.
+
+**Watching.** In the program's games whoever comes during a race watches it, and rides in the next one
+(`HostSettings::late_players_ride`). So does whoever is wrecked or busted: `RaceScreen` then shows somebody else, the players
+first. Nobody has to leave for that, and the race goes on until the host or its end ends it.
 
 **Chat.** The host gives each line a number and keeps the last 50. A client gets all those that it hasn't got yet, so who
 comes late or was away for a moment needs nothing special. Texts are cleaned like names: only proper UTF-8, no control
@@ -114,6 +120,13 @@ he can't simply make up, as the host's answers have to reach him. Still, this is
 - After the host has stopped and hosts again, everybody can join.
 
 A name says nothing about who somebody is. The host only sees to it that no two are the same.
+
+## Finding games
+
+While the page for joining is open, `GameSearch` asks in the PC's own networks once a second whether somebody hosts, by
+broadcast to the usual port and the player's own. A host answers with his name, how many are there, the track, and whether a
+race is on. He only answers addresses nearby, and never with more bytes than he was asked with, so nobody can use him to flood
+somebody else. Games on the internet can't be found like this: for those one types the host's address.
 
 ## One PC without a network
 

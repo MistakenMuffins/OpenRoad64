@@ -10,6 +10,7 @@
 #include "game/race/race_step.hpp"
 #include "game/race/track_path.hpp"
 #include "game/riders/pick.hpp"
+#include "net/game_search.hpp"
 
 namespace {
 
@@ -100,6 +101,7 @@ Host::Host(std::unique_ptr<Transport> transport, HostSettings settings)
     m_world.random.seed = m_settings.seed;
     m_secret[0] = randomU64();
     m_secret[1] = randomU64();
+    m_game_number = randomU64();
 }
 
 Host::~Host() {
@@ -163,6 +165,10 @@ void Host::receivePacket(Address from, std::span<const std::uint8_t> packet, dou
         receiveHello(from, reader, now);
         return;
     }
+    if (kind == PacketKind::FIND) {
+        answerSearch(from, reader);
+        return;
+    }
     const std::uint64_t session = reader.readU64();
     Client* client = findClient(from, session);
     if (kind == PacketKind::DATA && std::ranges::any_of(m_removed, [&](const Removed& removed) { return removed.address == from && removed.session == session; })) {
@@ -210,6 +216,34 @@ void Host::refuse(Address from, std::uint64_t salt, RefusedReason reason) {
     packet.writeU64(salt);
     packet.writeU8(static_cast<std::uint8_t>(reason));
     m_transport->send(from, packet.bytes());
+}
+
+// Only for those nearby, and never with more bytes than were asked with: so nobody can use this against others.
+void Host::answerSearch(Address from, ByteReader& reader) {
+    reader.readU16();  // its version: it sees from ours whether they fit
+    const std::uint64_t number = reader.readU64();
+    if (!reader.isOk() || reader.left() < FIND_BYTES - 15 || !isNearby(from) || isRemoved(from)) {
+        return;
+    }
+    std::uint32_t players = 0;
+    std::string name;
+    for (const auto& client : m_clients) {
+        if (client->is_in_game) {
+            players += static_cast<std::uint32_t>(client->players.size());
+            name = name.empty() && isOwn(client->link.address()) ? client->players[0].wish.name : name;
+        }
+    }
+    ByteWriter answer = beginPacket(PacketKind::GAME);
+    answer.writeU16(PROTOCOL_VERSION);
+    answer.writeU64(number);
+    answer.writeU64(m_game_number);
+    answer.writeText(name);
+    answer.writeVar(players);
+    answer.writeU8(m_world.is_running ? GAME_HAS_RACE : 0);
+    answer.writeText(m_world.track.text());
+    if (answer.size() <= FIND_BYTES) {
+        m_transport->send(from, answer.bytes());
+    }
 }
 
 // Nothing is kept of a stranger until an answered challenge has shown that the address is theirs.
@@ -469,7 +503,7 @@ void Host::admitClient(Client& client, ByteReader& reader) {
     for (Player& player : client.players) {
         LOG_INFO("net", "{} joined", player.wish.name);
         // In a race that is over nobody can join any more.
-        if (m_world.riders.find(player.rider) == nullptr && m_world.is_running && m_world.race.phase != RacePhase::OVER) {
+        if (m_settings.late_players_ride && m_world.riders.find(player.rider) == nullptr && m_world.is_running && m_world.race.phase != RacePhase::OVER) {
             placeRider(player, RiderControl::PLAYER);
         }
     }
@@ -531,6 +565,57 @@ void Host::takeReady(Client& client, ByteReader& reader) {
     }
 }
 
+void Host::clearReady() {
+    for (const auto& client : m_clients) {
+        for (Player& player : client->players) {
+            player.is_ready = false;
+        }
+    }
+    m_is_list_stale = true;
+}
+
+bool Host::letPick(const RaceSetup& setup) {
+    const TrackKind* const track = m_world.content.tracks.find(setup.track);
+    if (track == nullptr || !track->path) {
+        return false;
+    }
+    if (m_world.is_running) {  // somebody may still look at the results
+        m_world.request = RaceRequest{};
+        applyRaceRequest(m_world);
+        beginRace();
+    }
+    showNextRace(setup);
+    m_is_picking = true;
+    clearReady();
+    return true;
+}
+
+void Host::stopPicking() {
+    if (m_is_picking) {
+        m_is_picking = false;
+        clearReady();
+    }
+}
+
+// Nobody waits for a PC that is silent, or that still gets its mods: who comes later than the start watches.
+void Host::startIfAllAreReady() {
+    if (!m_is_picking) {
+        return;
+    }
+    std::size_t here = 0;
+    for (const auto& client : m_clients) {
+        if (client->is_in_game && !client->is_silent) {
+            here++;
+            if (!std::ranges::all_of(client->players, &Player::is_ready)) {
+                return;
+            }
+        }
+    }
+    if (here > 0) {
+        startRace({m_world.track, m_world.rules, m_world.bugs});
+    }
+}
+
 // Who speaks follows from the connection, so nobody can speak for somebody at another PC.
 void Host::takeChat(Client& client, ByteReader& reader) {
     const std::size_t player = reader.readU8();
@@ -563,6 +648,7 @@ void Host::tellLobby(double now) {
 
 void Host::tellPlayers() {
     ByteWriter message = beginMessage(HostMessage::PLAYERS);
+    message.writeU8(m_is_picking);
     for (const auto& client : m_clients) {
         if (!client->is_in_game) {
             continue;
@@ -670,6 +756,7 @@ bool Host::startRace(const RaceSetup& setup) {
 // After startRace() or the end of a race: the old riders are gone, and everyone here gets a new one.
 void Host::beginRace() {
     m_next_step = -1;  // perhaps there are more steps a second now
+    m_is_picking = false;
     if (!m_world.is_running) {
         LOG_INFO("net", "no race");
         return;
@@ -981,6 +1068,10 @@ void Host::update(double now) {
     Bytes packet;
     for (int i = 0; i < MAX_PACKETS_PER_UPDATE && m_transport->receive(from, packet); i++) {
         receivePacket(from, packet, now);
+    }
+    startIfAllAreReady();
+    if (m_next_step < 0) {
+        m_next_step = now;
     }
     while (m_next_step <= now) {
         m_next_step += stepSeconds();

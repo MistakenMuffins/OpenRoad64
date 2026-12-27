@@ -96,6 +96,8 @@ std::unique_ptr<Transport> openUdp(std::uint16_t port, bool open_to_network) {
     BOOL report_resets = FALSE;
     DWORD unused = 0;
     WSAIoctl(handle, REPORT_RESETS, &report_resets, sizeof(report_resets), nullptr, 0, &unused, nullptr, nullptr);
+    const BOOL may_broadcast = TRUE;  // for GameSearch
+    setsockopt(handle, SOL_SOCKET, SO_BROADCAST, reinterpret_cast<const char*>(&may_broadcast), sizeof(may_broadcast));
     const int buffer = SOCKET_BUFFER_BYTES;
     setsockopt(handle, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&buffer), sizeof(buffer));
     setsockopt(handle, SOL_SOCKET, SO_SNDBUF, reinterpret_cast<const char*>(&buffer), sizeof(buffer));
@@ -148,6 +150,32 @@ std::vector<Address> ownAddresses() {
     }
     freeaddrinfo(found);
     return addresses;
+}
+
+std::vector<Address> broadcastAddresses() {
+    std::vector<Address> addresses;
+    const SOCKET handle = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    if (handle == INVALID_SOCKET) {
+        return addresses;
+    }
+    std::vector<INTERFACE_INFO> networks(64);
+    DWORD size = 0;
+    if (WSAIoctl(handle, SIO_GET_INTERFACE_LIST, nullptr, 0, networks.data(), static_cast<DWORD>(networks.size() * sizeof(INTERFACE_INFO)), &size, nullptr, nullptr) == 0) {
+        networks.resize(size / sizeof(INTERFACE_INFO));
+        for (const INTERFACE_INFO& network : networks) {
+            if ((network.iiFlags & IFF_UP) != 0 && (network.iiFlags & IFF_BROADCAST) != 0) {
+                const std::uint32_t mask = ntohl(network.iiNetmask.AddressIn.sin_addr.s_addr);
+                addresses.push_back({fromSocketAddress(network.iiAddress.AddressIn).ip | ~mask, 0});
+            }
+        }
+    }
+    closesocket(handle);
+    return addresses;
+}
+
+bool isNearby(Address address) {
+    const std::uint32_t first = address.ip >> 24, two = address.ip >> 16;
+    return address.ip == 0 || first == 127 || first == 10 || (two >> 4) == 0xAC1 || two == 0xC0A8 || two == 0xA9FE;
 }
 
 struct MemoryNetwork::Queues {

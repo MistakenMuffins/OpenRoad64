@@ -103,6 +103,15 @@ RaceView::RaceView(RiderId whose, const ScreenPart& screen_part) : rider(whose),
     m_progress.random.seed = whose.index + 1;
 }
 
+void RaceView::watch(RiderId who) {
+    if (who != rider) {
+        rider = who;
+        const Random random = m_progress.random;
+        m_progress = {};
+        m_progress.random = random;
+    }
+}
+
 // In the original, whatever happens to the rider sets the mode.
 void RaceView::chooseMode(const ShownRider& shown) {
     const RiderSight& now = shown.now;

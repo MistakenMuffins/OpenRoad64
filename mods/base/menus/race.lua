@@ -1,12 +1,8 @@
 -- All settings of a race on one page: more than the original's menus have, such as the physics and hundreds of riders. Also
--- where one hosts or joins a race; then the lobby opens over it (online.lua). setup.* has what is chosen, online.* the game with others.
+-- who rides with what. setup.* has what is chosen.
 
 local choices = require("menus/choices")
 local nextOf, entryOf, levelText = choices.nextOf, choices.entryOf, choices.levelText
-
-local HERE, HOST, JOIN = "race.play.here", "race.play.host", "race.play.join"
-local PLAY = { HERE, HOST, JOIN }
-local PLAY_HELP = { [HERE] = "race.play.here.help", [HOST] = "race.play.host.help", [JOIN] = "race.play.join.help" }
 
 local MODES = choices.MODES
 
@@ -34,9 +30,7 @@ local POLICE_KEYS = {
 local POLICE = { false, 0, 1, 2, 3, 5, 8, 15, 30 }  -- from five on more than the original had
 local SKILLS, SKILL_KEYS = choices.SKILLS, choices.SKILL_KEYS
 
-local play = HERE
 local shown_player = 1
-local port_text = nil  -- as it is typed
 
 local function physicsText(race)
     return langText(race.has_n64_jumps and "race.physics.n64_jumps" or "race.physics.rate", { n = race.steps_per_second })
@@ -63,38 +57,7 @@ local function policeText(race)
     return race.is_police_automatic and langText("race.amount.original", { amount = text }) or text
 end
 
-local function whereWePlay()
-    if online.isOnline() then
-        play = online.isHost() and HOST or JOIN
-    end
-    return play
-end
-
 -- --- The race itself ---
-
--- What the host chose, for whoever has joined him.
-local function addHostsRace(rows)
-    local race = online.race()
-    local track = race and entryOf(setup.tracks(), race.track)
-    if not track then
-        return
-    end
-    local function show(key, label_key, value)
-        table.insert(rows, { kind = Row.CHOICE, key = key, label_key = label_key, value = value, is_enabled = false, help_key = "race.host_decides" })
-    end
-    show("track", "race.track", langText(track.name_key))
-    show("mode", "race.mode", langText(MODES[race.mode] or MODES[GameMode.THRASH]))
-    show("level", "race.level", levelText(race.level))
-    show("physics", "race.physics", physicsText(race))
-    show("handling", "race.handling", langText(HANDLINGS[race.handling]))
-    show("computer_riders", "race.computer_riders", computerRidersText(race))
-    if race.computer_riders > 0 then
-        show("skill", "race.skill", skillText(race))
-    end
-    show("traffic", "race.traffic", amountText(race.vehicles_per_km, VEHICLE_KEYS))
-    show("people", "race.people", amountText(race.people_per_km, PEOPLE_KEYS))
-    show("police", "race.police", policeText(race))
-end
 
 local function addRace(rows)
     local race = setup.race()
@@ -178,69 +141,11 @@ local function addPlayers(rows)
     end
 
     local player = setup.player(shown_player)
-    if whereWePlay() ~= HERE and not online.isOnline() then
-        table.insert(rows, {
-            kind = Row.TEXT, key = "name", label_key = "race.name", text = player.name, max_length = 24, note_key = "race.paste", help_key = "race.name.help",
-            value = player.name == "" and langText("online.nameless") or player.name, on_text = function(text) setup.setName(shown_player, text) end,
-        })
-    end
-    local bike = entryOf(setup.bikes(), player.bike)
-    table.insert(rows, {
-        kind = Row.CHOICE, key = "bike", label_key = "race.bike", value_key = bike.name_key, help_key = bike.is_cruiser and "race.bike.cruiser" or "race.bike.sport",
-        on_change = function(direction)
-            setup.setBike(shown_player, nextOf(setup.bikes(), bike, direction, function(other) return other.id == bike.id end).id)
-        end,
-    })
-    table.insert(rows, {
-        kind = Row.CHOICE, key = "rider", label_key = "race.rider", help_key = "race.rider.help",
-        value = choices.riderText(player.rider, setup.race().mode),
-        on_change = function(direction) setup.setRider(shown_player, choices.nextRider(player.rider, direction)) end,
-    })
     table.insert(rows, {
         kind = Row.CHOICE, key = "device", label_key = "race.device", value = player.device,
         help = player.rides_with == "" and langText("race.device.none") or langText("race.device.help", { devices = player.rides_with }),
         on_change = function(direction) setup.changeDevice(shown_player, direction) end,
     })
-end
-
--- --- Online ---
-
--- Opens or joins the game; the message says why if that can't be.
-local function goOnline()
-    local problem = play == HOST and online.host() or play == JOIN and online.join()
-    if problem then
-        menu.showMessage(problem)
-    end
-    if online.isOnline() then
-        menu.select(play == HOST and "track" or "bike")  -- for when he comes back here
-        menu.open("base:lobby")
-    end
-end
-
-local function addWayOnline(rows)
-    if play == HOST then
-        table.insert(rows, {
-            kind = Row.TEXT, key = "port", label_key = "race.port", text = port_text or tostring(online.port()), max_length = 5,
-            note_key = "race.paste", help_key = "race.port.help",
-            on_text = function(text)
-                port_text = text:gsub("%D", "")
-                online.setPort(math.max(1, math.min(tonumber(port_text) or 1, 65535)))
-            end,
-        })
-        local to_network = online.isOpenToNetwork()
-        table.insert(rows, {
-            kind = Row.CHOICE, key = "open_to", label_key = "race.open_to",
-            value_key = to_network and "race.open_to.network" or "race.open_to.this_pc", help_key = to_network and "race.open_to.network.help" or "race.open_to.this_pc.help",
-            on_change = function() online.setOpenToNetwork(not to_network) end,
-        })
-        table.insert(rows, { kind = Row.ACTION, key = "host", label_key = "race.host", help_key = "race.host.help", on_use = goOnline })
-    else
-        table.insert(rows, {
-            kind = Row.TEXT, key = "address", label_key = "race.address", text = online.address(), max_length = 24, note_key = "race.paste",
-            help_key = "race.address.help", on_text = online.setAddress,
-        })
-        table.insert(rows, { kind = Row.ACTION, key = "join", label_key = "race.join", help_key = "race.join.help", on_use = goOnline })
-    end
 end
 
 -- --- The page ---
@@ -250,42 +155,13 @@ menu.add("base:race", {
     background = "base:sprite_thrash_backdrop",
     title_key = "race.title",
     size = 11,
-    status = function() return online.status() end,
-
     rows = function()
-        local where = whereWePlay()
         local rows = {}
-        if online.isOnline() then
-            table.insert(rows, { kind = Row.CHOICE, key = "play", label_key = "race.play", value_key = where, help_key = "race.play.online", is_enabled = false })
-        else
-            table.insert(rows, {
-                kind = Row.CHOICE, key = "play", label_key = "race.play", value_key = where, help_key = PLAY_HELP[where],
-                on_change = function(direction) play = nextOf(PLAY, play, direction) end,
-            })
-        end
-        if where == JOIN then
-            addHostsRace(rows)
-        else
-            addRace(rows)
-        end
+        addRace(rows)
         addPlayers(rows)
-        if where == HERE then
+        if not online.isOnline() then
             table.insert(rows, { kind = Row.ACTION, key = "start", label_key = "race.start", help_key = "race.start.help", on_use = setup.start })
-        elseif online.isOnline() then
-            table.insert(rows, { kind = Row.ACTION, key = "lobby", label_key = "race.to_lobby", help_key = "race.to_lobby.help",
-                                 on_use = function() menu.open("base:lobby") end })
-        else
-            addWayOnline(rows)
         end
         return rows
-    end,
-
-    -- The online game goes on until somebody leaves it in the lobby.
-    on_back = function()
-        if online.isOnline() then
-            menu.open("base:lobby")
-        else
-            menu.close()
-        end
     end,
 })

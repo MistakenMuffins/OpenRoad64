@@ -66,12 +66,15 @@ public:
     void kick(std::uint32_t player);
     // What the next race will be. The others see it while they wait.
     void showNextRace(const RaceChoices& choices, const OriginalBugs& bugs);
-    void startRace(const RaceChoices& choices, const OriginalBugs& bugs);
+    // That race it is: everybody picks his bike, and it begins once all are ready.
+    void letPick(const RaceChoices& choices, const OriginalBugs& bugs);
+    void stopPicking();
+    void startRace(const RaceChoices& choices, const OriginalBugs& bugs);  // at once, whoever is ready
     void restartRace();
     void setBugs(const OriginalBugs& bugs);
 
     // --- The race ---
-    // One goes on that these players haven't left yet.
+    // One goes on that these players haven't left yet. Whoever came too late for it watches.
     bool wantsRace() const;
     // They left its picture. Before its end that ends it for everybody if they are the host's, else for them alone.
     void leaveRace();

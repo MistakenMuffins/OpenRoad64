@@ -29,6 +29,7 @@ struct HostSettings {
     // For sending mods, to all clients together. More than the host's line can take would slow the race.
     double mod_bytes_per_second = 500000;
     std::uint32_t seed = 1;                  // of the race's random numbers
+    bool late_players_ride = true;           // false: whoever comes during a race watches it, and rides in the next one
 };
 
 struct HostStats {
@@ -60,6 +61,10 @@ public:
     bool startRace(const RaceSetup& setup);
     // Without a race, what the next one would be: for the players who wait.
     void showNextRace(const RaceSetup& setup);
+    // The race is decided, and everybody picks his bike. It begins by itself once all who are here are ready. False, and no
+    // change, if there is no such track.
+    bool letPick(const RaceSetup& setup);
+    void stopPicking();  // back to choosing the race
 
     // Takes this player out, with all others at his PC, and lets nobody in from that address any more, except those who are
     // here already. Only this program can do it: there is no message for it.
@@ -134,6 +139,7 @@ private:
     void receivePacket(Address from, std::span<const std::uint8_t> packet, double now);
     void receiveHello(Address from, ByteReader& reader, double now);
     void refuse(Address from, std::uint64_t salt, RefusedReason reason);
+    void answerSearch(Address from, ByteReader& reader);
     void takeOver(Client& client, std::size_t player_count, std::vector<std::unique_ptr<Client>>::iterator old);
     void sendWelcome(Client& client);
     void receiveMessage(Client& client, const Bytes& message);
@@ -158,6 +164,8 @@ private:
     void takeReady(Client& client, ByteReader& reader);
     void takeChat(Client& client, ByteReader& reader);
     void tellLobby(double now);
+    void clearReady();
+    void startIfAllAreReady();
     void tellPlayers();
     void tellPings();
     void tellChat(Client& client);
@@ -196,12 +204,14 @@ private:
     std::deque<ChatLine> m_chat;
     std::uint32_t m_next_line = 1;
     std::vector<Removed> m_removed;
+    bool m_is_picking = false;
     bool m_is_list_stale = false;    // something in the list of players has changed since it was sent
     double m_players_told_at = -1;
     double m_pings_told_at = -1;
     HostStats m_stats;
 
     std::uint64_t m_secret[2] = {};
+    std::uint64_t m_game_number = 0;  // for GameSearch, which may reach this game in several ways
     double m_next_step = -1;
     double m_last_update = -1;
     double m_now = 0;  // of this update

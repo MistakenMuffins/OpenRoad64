@@ -41,6 +41,7 @@ struct MenuRow {
     int chosen = 0;                             // of them
     int level = 0;                              // of a VOLUME
     std::function<void(int level)> set_level = {};
+    std::function<void(const std::string& text)> set_text = {};  // of a TEXT in the settings, with each letter
     int input = 0;                              // of a CONTROL: its N64Input
     bool has_left = true, has_right = true;     // whether a CHOICE goes on to that side
 };

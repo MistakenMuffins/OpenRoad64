@@ -13,7 +13,7 @@
 #include "settings/race_choices.hpp"
 #include "settings/settings.hpp"
 
-enum SettingsTab : int { TAB_GAMEPLAY, TAB_GRAPHICS, TAB_CONTROLS, TAB_BUGS, TAB_AUDIO, TAB_MODS, TAB_ABOUT, TAB_COUNT };
+enum SettingsTab : int { TAB_GAMEPLAY, TAB_GRAPHICS, TAB_CONTROLS, TAB_BUGS, TAB_AUDIO, TAB_ONLINE, TAB_MODS, TAB_ABOUT, TAB_COUNT };
 
 // The settings: their sections on the left, the rows of one in the middle, and help for the row in use on the right. The
 // Controls need more room and have their help on top: first a box for each player, then the rows of the one that was opened.
@@ -31,7 +31,7 @@ public:
     void close();
     bool isOpen() const { return m_open; }
     bool wantsQuit() const { return m_wants_quit; }
-    bool isListening() const { return m_listening != Listening::NOTHING; }  // for a new key, button or device
+    bool isListening() const { return m_listening != Listening::NOTHING; }  // for a new key, button, device or text
 
     // While its sound is being chosen, the music has to be heard even where there is none now: of a race or of the menus, if the
     // row for that one is selected, else as loud as it would be `here`.
@@ -62,7 +62,7 @@ public:
     SDL_FRect controlRect(int row, int column) const;
 
 private:
-    enum class Listening { NOTHING, INPUT, DEVICE };
+    enum class Listening { NOTHING, INPUT, DEVICE, TEXT };
     // What the mouse is on, if that is something else than what is selected. Only one thing is highlighted at a time: this,
     // or if it is NOTHING, what is selected. BESIDE: the mouse has left one of the others for where there is nothing.
     enum class Pointed { NOTHING, TAB, CLOSE, BACK, CROSS, SCROLL_BAR, BESIDE };
@@ -73,6 +73,7 @@ private:
     std::vector<MenuRow> playerRows();
     std::vector<MenuRow> bugRows();
     std::vector<MenuRow> audioRows();
+    std::vector<MenuRow> onlineRows();
 
     struct Choice {
         int value;
@@ -87,6 +88,8 @@ private:
     MenuRow volumeRow(const char* label_key, int& setting, const char* help_key);
     MenuRow speakersRow();
     MenuRow deviceRow();
+    // Whoever chooses it can type. Only digits, or anything.
+    MenuRow textRow(const std::string& label, const std::string& value, bool is_number, const char* help_key, std::function<void(const std::string& text)> set);
     MenuRow controlRow(int input, const PlayerDevices& devices);
 
     void openTab(int tab);
@@ -107,6 +110,9 @@ private:
     bool listen(const SDL_Event& event);
     void listenForInput(const SDL_Event& event);
     void listenForDevice(const SDL_Event& event);
+    bool type(const SDL_Event& event);
+    void setTyped(std::string text);
+    void endTyping();
     void takeKey(SDL_Scancode key);
     void takePad(PadInput pad);
     void takeDevice(int device);
@@ -180,6 +186,7 @@ private:
     int m_pointed_number = 0;  // of the TAB, or the player whose CROSS it is
     int m_pointed_choice = -1; // under the mouse, in the selected row
     Listening m_listening = Listening::NOTHING;
+    std::string m_typed;
     bool m_dragging_volume = false;
     bool m_dragging_scroll_bar = false;
     std::string m_message;

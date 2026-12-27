@@ -6,6 +6,8 @@
 //   REFUSED    client's salt u64, RefusedReason u8
 //   BYE        session u64, ByeReason u8
 //   DATA       session u64, what has arrived, reliable messages, then one body: input or steps
+//   FIND       protocol u16, number u64, then nothing up to FIND_BYTES: see game_search.hpp
+//   GAME       protocol u16, the FIND's number u64, the game's own number u64, the host's name, players var, GameFlags u8, track
 //
 // Bodies are never sent again: whoever sends them repeats what the other side may lack. Everything else that must
 // arrive is a reliable message, sent again until the other side has it, and handed over in order.
@@ -17,7 +19,7 @@
 #include "net/transport.hpp"
 
 constexpr std::uint32_t PACKET_MARK = 0x34365252;  // "RR64"
-constexpr std::uint16_t PROTOCOL_VERSION = 17;
+constexpr std::uint16_t PROTOCOL_VERSION = 18;
 constexpr std::size_t MAX_PACKET = 1200;       // fits every normal network without being split on the way
 constexpr std::size_t PACKET_OVERHEAD = 28;    // IP and UDP headers, counted in TrafficCount
 constexpr std::size_t MAX_PIECE = 1024;        // of a reliable message in one packet
@@ -25,7 +27,7 @@ constexpr std::size_t MAX_MESSAGE = 1024 * 1024 + 256;  // a reliable message; l
 constexpr std::size_t MAX_CLIENT_MESSAGE = 16 * 1024;   // the same for one from a client
 constexpr double TIMEOUT_SECONDS = 5;
 
-enum class PacketKind : std::uint8_t { HELLO, CHALLENGE, REFUSED, BYE, DATA };
+enum class PacketKind : std::uint8_t { HELLO, CHALLENGE, REFUSED, BYE, DATA, FIND, GAME };
 enum class RefusedReason : std::uint8_t { OTHER_VERSION, FULL, REMOVED };
 enum class ByeReason : std::uint8_t {
     LEFT,

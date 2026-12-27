@@ -1,7 +1,9 @@
--- What the players of an online game see of each other: the lobby, where they wait for the race; the same during a race;
--- and the line in which one types while riding.
+-- An online game before its races: the host waits for the others, who look for his game, then see what he chooses; and all pick
+-- their bikes. Also what the players see of each other, and the line in which one types while riding.
 
 local choices = require("menus/choices")
+local players_box = require("menus/players_box")
+local thrash = require("menus/thrash")
 local wrap = require("menus/wrap")
 
 local LONGEST_LINE = 200  -- in letters
@@ -112,31 +114,128 @@ local function areWeReady()
     return false
 end
 
-local function namesNotReady()
-    local names = {}
+local function areAllReady()
     for _, player in ipairs(online.players()) do
-        if not player.is_ready and not player.is_host then
-            table.insert(names, player.name)
+        if not player.is_ready and not player.is_away then
+            return false
         end
     end
-    return table.concat(names, ", ")
+    return true
 end
 
-local function leaveOnline()
-    online.leave()
-    menu.close()
-    menu.select("play")
+local function chatRow()
+    return { kind = Row.ACTION, key = "talk", label_key = "race.lobby.chat", help_key = "race.talk.help", on_use = function() menu.open("base:talk") end }
 end
 
--- --- The lobby ---
+local function exitRow()
+    local is_host = online.isHost()
+    return {
+        kind = Row.ACTION, key = "leave", on_use = online.leave,
+        label_key = is_host and "race.stop_hosting" or "multiplayer.exit", help_key = is_host and "race.stop_hosting.help" or "race.leave.help",
+    }
+end
 
-menu.add("base:lobby", {
+-- Escape only goes to the row that leaves the online game at first, so that nobody does by accident.
+local function goToExit()
+    if menu.selected() ~= "leave" then
+        menu.select("leave")
+    else
+        online.leave()
+    end
+end
+
+-- --- The host waits for the others ---
+
+menu.add("base:hosting", {
     look = Look.GAME,
     background = "base:sprite_multiplayer_backdrop",
-    title_key = "race.lobby.title",
+    title_key = "multiplayer.waiting",
     value_left = VALUE_LEFT, size = 10,
-    status = function() return online.isRaceOn() and not online.isHost() and langText("race.lobby.race_on") or online.status() end,
+    status = function() return online.status() end,
+    rows = function()
+        local rows = {
+            {
+                kind = Row.ACTION, key = "start", label_key = "multiplayer.start_now", help_key = "multiplayer.start_now.help", is_enabled = online.isConnected(),
+                on_use = function()
+                    thrash.prepare()
+                    menu.open("base:online_race")
+                end,
+            },
+        }
+        if online.isConnected() then
+            table.insert(rows, chatRow())
+        end
+        table.insert(rows, exitRow())
+        if online.isConnected() then
+            addPlayers(rows)
+        end
+        return rows
+    end,
+    on_back = goToExit,
+})
 
+-- --- Finding a game ---
+
+local function join(address)
+    local problem = online.join(address)
+    if problem then
+        menu.showMessage(problem)
+    end
+    if online.isOnline() then
+        menu.open("base:watch")
+    end
+end
+
+local function gameRow(game)
+    local track = choices.entryOf(setup.tracks(), game.track)
+    local name = game.name == "" and langText("online.nameless") or game.name
+    return {
+        kind = Row.ACTION, key = "game_" .. game.address, is_enabled = not game.is_other_version,
+        label = game.is_other_version and game.address or name,
+        value = game.is_other_version and langText("multiplayer.game.other_version") or track and langText(track.name_key) or "",
+        right = not game.is_other_version and langText(game.is_race_on and "multiplayer.game.racing" or "multiplayer.game.players", { n = game.players }) or nil,
+        help_key = game.is_race_on and "multiplayer.game.racing.help" or "multiplayer.game.help",
+        on_use = function() join(game.address) end,
+    }
+end
+
+menu.add("base:join", {
+    look = Look.GAME,
+    background = "base:sprite_multiplayer_backdrop",
+    title_key = "multiplayer.looking",
+    value_left = VALUE_LEFT, size = 10,
+    rows = function()
+        local rows = {}
+        local games = online.games()
+        for _, game in ipairs(games) do
+            table.insert(rows, gameRow(game))
+        end
+        if #games == 0 then
+            table.insert(rows, { kind = Row.INFO, key = "none", label_key = "multiplayer.nobody_yet" })
+        end
+        table.insert(rows, {
+            kind = Row.TEXT, key = "address", label_key = "race.address", text = online.address(), max_length = 24, gap = 6,
+            note_key = "race.paste", help_key = "race.address.help", on_text = online.setAddress, on_use = function() join(online.address()) end,
+        })
+        table.insert(rows, { kind = Row.ACTION, key = "join", label_key = "multiplayer.join_address", help_key = "race.join.help", on_use = function() join(online.address()) end })
+        return rows
+    end,
+})
+
+-- --- Whoever has joined sees what the host chooses ---
+
+menu.add("base:watch", {
+    look = Look.GAME,
+    background = "base:sprite_thrash_backdrop",
+    title_key = "thrash.title",
+    top = 62, bottom = 170, width = 130, value_left = 60, size = 8,
+    draw = function(view)
+        local race = online.race()
+        if race then
+            thrash.drawTrack(view, race)
+        end
+        players_box(view)
+    end,
     rows = function()
         local rows = {}
         local missing = online.missingMods()
@@ -146,44 +245,62 @@ menu.add("base:lobby", {
                 on_use = online.getMods,
             })
         end
-        local is_connected, is_host = online.isConnected(), online.isHost()
-        if is_connected and is_host then
-            local not_ready = namesNotReady()
-            table.insert(rows, {
-                kind = Row.ACTION, key = "start", label_key = "race.start", on_use = setup.start,
-                help = not_ready == "" and langText("race.start_online.help") or langText("race.start_online.not_ready", { names = not_ready }),
-            })
-        elseif is_connected then
-            local is_ready = areWeReady()
-            local function change() online.setReady(not is_ready) end
-            table.insert(rows, {
-                kind = Row.CHOICE, key = "ready", label_key = "race.ready", help_key = "race.ready.help",
-                value_key = is_ready and "race.ready.yes" or "race.ready.no", on_change = change,
-            })
+        local race = online.race()
+        if race then
+            thrash.addRaceInfo(rows, race)
+            table.insert(rows, chatRow())
+        elseif #missing == 0 then
+            table.insert(rows, { kind = Row.INFO, key = "status", label = online.status() })
         end
-        if is_connected then
-            table.insert(rows, { kind = Row.ACTION, key = "choose", label_key = is_host and "race.choose.host" or "race.choose", help_key = "race.choose.help",
-                                 on_use = function() menu.open("base:race") end })
-            table.insert(rows, sayRow())
-            table.insert(rows, phrasesRow())
-        end
-        table.insert(rows, {
-            kind = Row.ACTION, key = "leave", on_use = leaveOnline,
-            label_key = is_host and "race.stop_hosting" or "race.leave", help_key = is_host and "race.stop_hosting.help" or "race.leave.help",
-        })
-        if is_connected then
-            addPlayers(rows)
-            addChat(rows)
+        table.insert(rows, exitRow())
+        for _, row in ipairs(rows) do
+            row.help_key = nil  -- the track's name and the players are there
         end
         return rows
     end,
+    on_back = goToExit,
+})
 
-    -- It first only goes to the row that leaves, so that nobody does by accident.
-    on_back = function()
-        if menu.selected() ~= "leave" then
-            menu.select("leave")
+-- --- Everybody picks a bike ---
+
+-- The program opens it for all once the host has decided on a race, and closes it again.
+menu.add("base:pick", {
+    look = Look.GAME,
+    background = "base:sprite_thrash_backdrop",
+    title_key = "thrash.bikes",
+    top = 42, bottom = 97, size = 8,
+    has_confirm = false,
+    draw = function(view)
+        thrash.drawShownBike(view)
+        players_box(view)
+    end,
+    rows = function()
+        local is_ready = areWeReady()
+        local rows = thrash.bikeRows()
+        for _, row in ipairs(rows) do
+            row.is_enabled = not is_ready
+        end
+        table.insert(rows, {
+            kind = Row.ACTION, key = "ready", label_key = is_ready and "race.ready.change" or "race.ready", help_key = "race.ready.help",
+            on_use = function() online.setReady(not is_ready) end,
+        })
+        if online.isHost() then
+            if is_ready and not areAllReady() then
+                table.insert(rows, { kind = Row.ACTION, key = "start", label_key = "race.start_anyway", help_key = "race.start_anyway.help", on_use = setup.start })
+            end
+            table.insert(rows, { kind = Row.ACTION, key = "back", label_key = "race.other_race", on_use = online.stopPicking })
         else
-            leaveOnline()
+            table.insert(rows, exitRow())
+        end
+        return rows
+    end,
+    on_back = function()
+        if areWeReady() then
+            online.setReady(false)
+        elseif online.isHost() then
+            online.stopPicking()
+        else
+            goToExit()
         end
     end,
 })

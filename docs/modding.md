@@ -510,8 +510,10 @@ track, and `base:bikes`, which it opens; `base:race`, all settings of a race on 
 opens; and `base:results`, which goes on to `base:statistics`. The program begins with `base:intro` and `base:title`; `base:demo` is what is
 drawn over the race behind the title, and `base:credits` and `base:big_game_won` are the pages with those names. A player
 alone who is out gets no results: the race is left, and `base:wrecked` or `base:busted` opens, or in the Big Game `base:big_game_result`. A row of your own on the main menu: `menu.addRow("base:main", ...)`.
-Online there are `base:lobby`, `base:phrases`, `base:remove`, `base:talk` for the same during a race, and `base:say`, in which one
-types after pressing T: the race and the player go on behind that one.
+Online the host has `base:hosting`, where he waits for the others, `base:remove`, and `base:online_race`, which leads to `base:thrash`.
+The others have `base:join`, with the games found, and `base:watch`, where they see what the host chooses. `base:pick` is for the
+bikes of all: the program opens and closes it. `base:talk` has the players and the chat, `base:phrases` lines for whoever has no
+keyboard, and `base:say` the line in which one types after pressing T: the race and the player go on behind that one.
 They are in `mods/base/menus`, where you also find their rows' keys. Once `base:results` or `base:statistics` calls `game.leave`, the race is left. If `base:pause`
 can't be shown, the player gets a small one of the program's own.
 
@@ -564,6 +566,7 @@ These need a race. The following ones are what the pages before it choose. The p
 | `setup.setVehicles(per_km)` | Menu | 0 to 1000, or `nil` for as many as the original has in such a race |
 | `setup.setPeople(per_km)` | Menu | The same for the people at the road. The original doesn't let heavy traffic and lots of people go together; only the game's own Thrash options hold to that |
 | `setup.setPolice(riders, per_km)` | Menu | How many of the computer's police can be out at once, 0 to 50, and how often one comes, for each kilometre. `nil` leaves it to the mode. The original has 0, 1, 2 or 3 with 0, 0.2, 0.25 or 1, and no lots of opponents together with the most police; only the game's own Thrash options hold to that. In Tag and Deathmatch, where the original has none, they get no points and are never "it"; if they bust who is "it", the next one in the race is |
+| `setup.giveBikes(level)` | Menu | Everybody at this PC gets a bike of that `RaceLevel`'s shop: his own if it is there, else the first of the same kind |
 | `setup.playerCount()`, `setup.mostPlayers()` | Always | |
 | `setup.setPlayerCount(count)` | Menu | Not while online |
 | `setup.hasOwnWindows()` | Always | Instead of a split screen |
@@ -572,14 +575,18 @@ These need a race. The following ones are what the pages before it choose. The p
 | `setup.riderCount()` | Always | How many riders there are to choose from: first the men, then as many women |
 | `setup.setName(number, name)`, `setup.setBike(number, id)`, `setup.setRider(number, rider)` | Menu | |
 | `setup.changeDevice(number, direction)` | Menu | The next or the previous one |
-| `setup.start()` | Menu | Off to the race. Online only for the host |
+| `setup.start()` | Menu | Off to the race. Online only for the host, and at once, whoever is ready |
 | `settings.fillsWindow()` | Always | `false`: the race is shown in 4:3 |
 | `settings.setFillsWindow(true)`, `settings.setNewGraphics(true)` | Menu | |
 | `settings.raceMusicVolume()`, `settings.menuMusicVolume()` | Always | How loud the music is in a race and elsewhere, 0 to 10 |
 | `settings.setRaceMusicVolume(7)`, `settings.setMenuMusicVolume(10)` | Menu | |
 | `online.isOnline()`, `online.isHost()`, `online.isConnected()` | Always | |
 | `online.status()` | Always | A line on what is going on |
-| `online.host()`, `online.join()` | Menu | Give back what is wrong, or `nil` |
+| `online.host()`, `online.join(address)` | Menu | Give back what is wrong, or `nil`. Without an address it is `online.address()` |
+| `online.games()` | Always | The games found nearby: `{ address, name, players, track, is_race_on, is_other_version }`. They are only looked for while `base:join` is open |
+| `online.letPick()` | Menu | Only for the host: it is this race, and everybody picks a bike. `base:pick` opens for all, and the race begins once all are ready |
+| `online.stopPicking()` | Menu | Only for the host: back to choosing the race |
+| `online.isPicking()` | Always | |
 | `online.leave()` | Menu | Not during a race: there it is `game.leave()` |
 | `online.race()` | Always | What the host has chosen, like `setup.race()`; `nil` if not connected |
 | `online.missingMods()` | Always | The IDs of the host's mods that this PC doesn't have |

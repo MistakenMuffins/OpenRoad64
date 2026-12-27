@@ -132,6 +132,7 @@ void RaceScreen::begin() {
     }
     m_show.emplace(m_drawing.assets, m_drawing.uploaded, m_mod_models ? &m_mod_models->models() : nullptr);
     const std::vector<RaceView> before = std::exchange(m_views, {});
+    m_watches.assign(m_driver.ownRiders().size(), {});
     const std::span<const RiderId> riders = m_driver.ownRiders();
     const std::vector<ScreenPart> parts = splitScreen(static_cast<int>(riders.size()));
     for (std::size_t i = 0; i < riders.size(); i++) {
@@ -172,13 +173,70 @@ void RaceScreen::step() {
     const World& world = m_driver.world();
     const Ground ground = {m_drawing.assets.world, world.content.ride_tuning.surfaces};
     m_show->step(world, m_driver.corrections());
-    const std::span<const RiderId> riders = m_driver.ownRiders();
     for (std::size_t i = 0; i < m_views.size(); i++) {
         RaceView& view = m_views[i];
-        view.rider = i < riders.size() ? riders[i] : RiderId();  // online somebody can get another during the race
+        view.watch(riderFor(i));  // online somebody can get another during the race
         view.is_race_over = world.race.phase == RacePhase::OVER;
         view.step(*m_show, raceSeconds(), ground, m_settings.bugs, world.rules.stepSeconds());
     }
+}
+
+// --- Watching the others ---
+
+namespace {
+
+bool canRide(const Rider* rider) { return rider != nullptr && !rider->info.wrecked && !rider->info.busted; }
+
+// Players come before the computer's riders, each kind by place.
+std::vector<RiderId> ridersToWatch(const World& world) {
+    std::vector<RiderId> riders;
+    for (const TrackPos& place : world.race.order) {
+        const Rider* const rider = world.riders.find(place.rider);
+        if (canRide(rider) && rider->is_active && (rider->player != 0 || !rider->info.is_cop)) {
+            riders.push_back(place.rider);
+        }
+    }
+    std::ranges::stable_partition(riders, [&](RiderId id) { return world.riders.find(id)->player != 0; });
+    return riders;
+}
+
+}  // namespace
+
+bool RaceScreen::isWatching(std::size_t player) const { return player < m_watches.size() && m_watches[player].rider.has_value(); }
+
+void RaceScreen::watchNext(std::size_t player, int direction) {
+    const std::vector<RiderId> riders = ridersToWatch(m_driver.world());
+    if (riders.empty()) {
+        return;  // the last one stays in sight
+    }
+    Watch& watch = m_watches[player];
+    const auto count = std::ssize(riders);
+    const auto now = watch.rider ? std::ranges::find(riders, *watch.rider) - riders.begin() : count;
+    watch.rider = riders[static_cast<std::size_t>(now == count ? 0 : (now + direction + count) % count)];
+    watch.seconds_out = 0;
+}
+
+// A wreck is seen to its end before the view goes on to somebody else. Left and right choose another one.
+RiderId RaceScreen::riderFor(std::size_t player) {
+    constexpr float SHOWN_OUT = 4;  // seconds
+    constexpr int STEERED = 64;     // of 127
+    const World& world = m_driver.world();
+    const std::span<const RiderId> own = m_driver.ownRiders();
+    const RiderId rider = player < own.size() ? own[player] : RiderId();
+    Watch& watch = m_watches[player];
+    if (!m_driver.hasOthers() || canRide(world.riders.find(rider))) {
+        watch = {};
+        return rider;
+    }
+    const int steer = m_inputs[player].steer >= STEERED ? 1 : m_inputs[player].steer <= -STEERED ? -1 : 0;
+    const bool wants_other = watch.rider && steer != 0 && steer != watch.steer;
+    watch.steer = steer;
+    const Rider* const shown = world.riders.find(watch.rider.value_or(rider));
+    watch.seconds_out = canRide(shown) ? 0 : watch.seconds_out + world.rules.stepSeconds();
+    if (wants_other || shown == nullptr || (watch.seconds_out > SHOWN_OUT && !showsResults())) {
+        watchNext(player, wants_other ? steer : 1);
+    }
+    return watch.rider.value_or(rider);
 }
 
 void RaceScreen::redoIfChanged() {
@@ -797,7 +855,7 @@ void RaceScreen::handleRideEvent(const SDL_Event& event, RaceWindow* window) {
         openMenu(player);
         return;
     }
-    if (const int player = m_driver.hasChat() ? m_input.whoTalks(event) : -1; player >= 0) {
+    if (const int player = m_driver.hasOthers() ? m_input.whoTalks(event) : -1; player >= 0) {
         openMenu(player, TYPING_MENU);
         return;
     }
@@ -819,9 +877,18 @@ void RaceScreen::clickRide(const SDL_MouseButtonEvent& click, RaceWindow& window
         const auto number = std::ranges::find(m_windows, &window, &std::unique_ptr<RaceWindow>::get) - m_windows.begin();
         m_click_ns = 0;
         openMenu(m_choices.has_own_windows ? static_cast<int>(number) : 0);
-    } else if (!rides_with_mouse) {
+        return;
+    }
+    if (!rides_with_mouse) {
         m_click_ns = m_last_ns;
         SDL_ShowCursor();
+    }
+    for (std::size_t player = 0; player < m_views.size() && click.button == SDL_BUTTON_LEFT; player++) {
+        const ScreenPart& part = m_views[player].part;
+        const SDL_FRect area = {part.left * window.width(), part.top * SCREEN_HEIGHT, (part.right - part.left) * window.width(), (part.bottom - part.top) * SCREEN_HEIGHT};
+        if (isWatching(player) && m_windows[static_cast<std::size_t>(part.window)].get() == &window && SDL_PointInRectFloat(&mouse, &area)) {
+            watchNext(player, 1);
+        }
     }
 }
 
@@ -847,6 +914,16 @@ void RaceScreen::drawHud(std::size_t window, float width, OverlayPainter& painte
         }
     }
     m_ui.drawHud(painter, whole, {0, 0, width, SCREEN_HEIGHT}, true);
+    for (std::size_t player = 0; player < m_views.size(); player++) {
+        const RaceView& view = m_views[player];
+        const Rider* const rider = m_driver.world().riders.find(view.rider);
+        if (isHere(view) && isWatching(player) && rider != nullptr && m_results.empty()) {
+            constexpr float ABOVE_END = 90, LINE = 40;
+            const SDL_FRect line = {view.part.left * width, view.part.bottom * SCREEN_HEIGHT - ABOVE_END, (view.part.right - view.part.left) * width, LINE};
+            painter.textCentered(langText("race.watching", {{"name", rider->name}}), line, {30, 4.8f, 0, CREAM});
+            painter.textCentered(langText("race.watching.help"), {line.x, line.y + LINE, line.w, LINE}, {19, 3.1f, 0, CREAM});
+        }
+    }
 }
 
 void RaceScreen::drawOver(RaceWindow& window, std::size_t number, OverlayPainter& painter) {

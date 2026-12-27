@@ -24,7 +24,7 @@ ByteWriter beginPacket(PacketKind kind) {
 bool readPacketStart(ByteReader& reader, PacketKind& kind) {
     const std::uint32_t mark = reader.readU32();
     kind = static_cast<PacketKind>(reader.readU8());
-    return reader.isOk() && mark == PACKET_MARK && kind <= PacketKind::DATA;
+    return reader.isOk() && mark == PACKET_MARK && kind <= PacketKind::GAME;
 }
 
 ByteWriter Link::beginData() const {

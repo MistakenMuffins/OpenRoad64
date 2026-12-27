@@ -23,6 +23,10 @@ std::optional<Address> parseAddress(const std::string& text, std::uint16_t defau
 std::string addressText(Address address);
 // Of this PC in its own networks, for friends to type. Asks only Windows, nobody outside.
 std::vector<Address> ownAddresses();
+// What reaches every PC in one of this PC's own networks, for each of them. Without a port.
+std::vector<Address> broadcastAddresses();
+// Whether it can only be a PC nearby: this one, or one behind the same router.
+bool isNearby(Address address);
 
 class Transport {
 public:

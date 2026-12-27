@@ -40,8 +40,8 @@ public:
     // Those that the race is ridden with, for the models that they bring along.
     virtual std::vector<Mod> mods() const { return {}; }
 
-    // Others are there to talk to.
-    virtual bool hasChat() const { return false; }
+    // Others are there to talk to, and to watch once one can't ride any more: the race goes on without him.
+    virtual bool hasOthers() const { return false; }
     // Whether the race stands still while somebody has the menu open, and may begin again. Online it doesn't.
     virtual bool canStop() const = 0;
     // From the countdown on, with the same riders; their IDs may be others. Only the host can.

@@ -71,6 +71,7 @@ void addLobbyFunctions(UiScripts& scripts, std::function<OnlineGame*()> game) {
     ask("isHost", false, [](const OnlineGame& online, const UiArgs&) { return online.isHost(); });
     ask("isConnected", false, [](const OnlineGame& online, const UiArgs&) { return online.isConnected(); });
     ask("isRaceOn", false, [](const OnlineGame& online, const UiArgs&) { return online.lobby().is_race_on; });
+    ask("isPicking", false, [](const OnlineGame& online, const UiArgs&) { return online.lobby().is_picking; });
     ask("status", "", [](const OnlineGame& online, const UiArgs&) { return online.statusText(); });
     // The race that the host has chosen.
     ask("race", UiValue(), [](const OnlineGame& online, const UiArgs&) {

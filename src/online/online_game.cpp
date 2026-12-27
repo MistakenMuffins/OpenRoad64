@@ -53,6 +53,7 @@ std::unique_ptr<OnlineGame> OnlineGame::host(GameData data, const RaceChoices& c
     settings.mods = game->m_mods;
     settings.make_scripts = makeLuaScripts;
     settings.own_client = own_transport->address();
+    settings.late_players_ride = false;
     settings.seed = static_cast<std::uint32_t>(SDL_GetPerformanceCounter());
     game->m_host = std::make_unique<HostThread>(std::move(transport), std::move(settings));
     game->connect(std::move(own_transport), *parseAddress("127.0.0.1", port), choices);
@@ -163,6 +164,20 @@ void OnlineGame::showNextRace(const RaceChoices& choices, const OriginalBugs& bu
     m_host->run([setup](Host& host) { host.showNextRace(setup); });
 }
 
+void OnlineGame::letPick(const RaceChoices& choices, const OriginalBugs& bugs) {
+    if (m_host) {
+        m_setup = setupOf(choices, bugs);
+        m_ends_at_ns.reset();
+        m_host->run([setup = *m_setup](Host& host) { host.letPick(setup); });
+    }
+}
+
+void OnlineGame::stopPicking() {
+    if (m_host) {
+        m_host->run([](Host& host) { host.stopPicking(); });
+    }
+}
+
 void OnlineGame::startRace(const RaceChoices& choices, const OriginalBugs& bugs) {
     if (m_host) {
         m_setup = setupOf(choices, bugs);
@@ -189,10 +204,7 @@ void OnlineGame::setBugs(const OriginalBugs& bugs) {
 
 bool OnlineGame::wantsRace() const {
     const World& world = m_client->world();
-    if (!isConnected() || !world.is_running || world.race.phase == RacePhase::OVER || m_client->race().raceNumber() == m_race_left) {
-        return false;
-    }
-    return std::ranges::all_of(m_client->localRiders(), [&](RiderId id) { return world.riders.find(id) != nullptr; });
+    return isConnected() && world.is_running && world.race.phase != RacePhase::OVER && m_client->race().raceNumber() != m_race_left;
 }
 
 void OnlineGame::leaveRace() {

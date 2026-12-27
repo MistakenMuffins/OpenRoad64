@@ -20,7 +20,6 @@ constexpr TextSetting TEXTS[] = {
     {"rom", &Settings::rom_path},
     {"speakers", &Settings::speakers},
     {"language", &Settings::language},
-    {"player_name", &Settings::player_name},
     {"join_address", &Settings::join_address},
 };
 
@@ -80,12 +79,16 @@ std::optional<int> numberIn(const std::string& text, int lowest, int highest) {
 }
 
 std::string deviceName(std::size_t player) { return "device" + std::to_string(player + 1); }  // "device1=0"
+std::string nameName(std::size_t player) { return player == 0 ? "player_name" : "player_name" + std::to_string(player + 1); }
 
 void readPlayers(Settings& settings, const std::string& name, const std::string& value) {
     if (name == PLAYER_COUNT) {
         settings.player_count = numberIn(value, 1, MAX_SCREEN_PLAYERS).value_or(settings.player_count);
     }
     for (std::size_t i = 0; i < settings.devices.size(); i++) {
+        if (name == nameName(i)) {
+            settings.player_names[i] = value;
+        }
         if (name == deviceName(i)) {
             settings.devices[i] = numberIn(value, DEVICE_AUTOMATIC, DEVICE_COUNT - 1).value_or(settings.devices[i]);
         }
@@ -168,6 +171,7 @@ std::string textOf(const Settings& settings) {
     lines << PLAYER_COUNT << '=' << settings.player_count << '\n';
     for (std::size_t i = 0; i < settings.devices.size(); i++) {
         lines << deviceName(i) << '=' << settings.devices[i] << '\n';
+        lines << nameName(i) << '=' << settings.player_names[i] << '\n';
     }
     lines << writeControls(settings.controls);
     return lines.str();

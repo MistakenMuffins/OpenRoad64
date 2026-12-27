@@ -169,6 +169,7 @@ bool Client::receiveMessage(const Bytes& message) {
 }
 
 bool Client::receivePlayers(ByteReader& reader) {
+    m_lobby.is_picking = reader.readU8() != 0;
     m_lobby.players.clear();
     while (reader.isOk() && reader.left() > 0 && m_lobby.players.size() < MAX_LISTED_PLAYERS) {
         const std::uint8_t flags = reader.readU8();

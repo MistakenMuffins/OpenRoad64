@@ -2,6 +2,7 @@
 -- What is chosen is in setup.*; these pages only remember what they show.
 
 local choices = require("menus/choices")
+local players_box = require("menus/players_box")
 local nextOf, entryOf, placeOf = choices.nextOf, choices.entryOf, choices.placeOf
 
 local thrash = {}
@@ -67,22 +68,6 @@ local function tracksFor(kind, level)
     return arenas
 end
 
--- In Thrash everybody rides what the level's shop has: the same bike if it is there, or the first one of its kind.
-local function giveBikes(level)
-    for number = 1, setup.mostPlayers() do
-        local now = entryOf(setup.bikes(), setup.player(number).bike)
-        local found
-        for _, bike in ipairs(setup.bikes()) do
-            if bike.level == level and (bike.id == now.id or not found or (found.id ~= now.id and found.is_cruiser ~= now.is_cruiser and bike.is_cruiser == now.is_cruiser)) then
-                found = bike
-            end
-        end
-        if found and now.level ~= level then
-            setup.setBike(number, found.id)
-        end
-    end
-end
-
 -- The race of that kind and level that has the same number, or the first one.
 local function chooseRace(kind, level)
     local race = setup.race()
@@ -105,7 +90,7 @@ local function chooseRace(kind, level)
         choices.setPolice(nil)
     end
     setup.setLevel(level)
-    giveBikes(level)
+    setup.giveBikes(level)
 end
 
 -- Whatever was chosen elsewhere becomes something that these pages can show.
@@ -233,12 +218,15 @@ local function drawArena(picture, x, y)
     draw.picture(picture, x - width / 2, y - height / 2)
 end
 
-local function drawTrack(view)
+-- `race`: as setup.race() or online.race() give it.
+function thrash.drawTrack(view, race)
     if not draw.hasPictures() then
         return
     end
-    local race = setup.race()
     local track = entryOf(setup.tracks(), race.track)
+    if not track then
+        return
+    end
     local left = view.width / 2 - 160
     if track.is_circuit then
         if ARENA_PICTURES[track.id] then
@@ -258,19 +246,45 @@ local function drawTrack(view)
     draw.text(line, left + 45, 189, look)
 end
 
+local function levelValue(race) return race.level:match("%d+$") or choices.levelText(race.level) end
+
+local function amountText(amount, keys, number_key) return keys[amount] and langText(keys[amount]) or langText(number_key, { n = string.format("%g", amount) }) end
+
+-- What somebody else has chosen, only to look at.
+function thrash.addRaceInfo(rows, race)
+    local kind = typeOf(race)
+    local function show(key, label_key, value)
+        table.insert(rows, { kind = Row.INFO, key = key, label = label_key and langText(label_key) or value, value = label_key and value or nil })
+    end
+    show("level", "race.level", levelValue(race))
+    show("race", "thrash.race", placeOf(tracksFor(kind, race.level), race.track) or "")
+    show("opponents", nil, amountText(race.computer_riders, RIDER_KEYS, "thrash.opponents.number"))
+    if race.computer_riders > 0 then
+        show("skill", nil, amountText(race.computer_skill, SKILL_KEYS, "thrash.skill.percent"))
+    end
+    if IS_ON_ROADS[kind] then
+        show("police", nil, amountText(race.police_riders, POLICE_KEYS, "thrash.police.number"))
+        show("traffic", nil, amountText(race.vehicles_per_km, TRAFFIC_KEYS, "thrash.traffic.number"))
+        show("people", nil, amountText(race.people_per_km, PEOPLE_KEYS, "thrash.people.number"))
+    end
+end
+
 menu.add("base:thrash", {
     look = Look.GAME,
     background = "base:sprite_thrash_backdrop",
     title_key = "thrash.title",
     top = 46, bottom = 170, width = 118, size = 14,
-    draw = drawTrack,
+    draw = function(view)
+        thrash.drawTrack(view, setup.race())
+        players_box(view)
+    end,
     rows = function()
         local race = setup.race()
         local kind = typeOf(race)
         local tracks = tracksFor(kind, race.level)
         local rows = {
             {
-                kind = Row.CHOICE, key = "level", label_key = "race.level", value = race.level:match("%d+$") or choices.levelText(race.level),
+                kind = Row.CHOICE, key = "level", label_key = "race.level", value = levelValue(race),
                 on_change = function(direction) chooseRace(kind, nextOf(levelsFor(kind), race.level, direction)) end,
             },
             {
@@ -278,11 +292,8 @@ menu.add("base:thrash", {
                 on_change = function(direction) setup.setTrack(nextOf(tracks, race.track, direction)) end,
             },
         }
-        if online.isOnline() then
-            table.insert(rows, { kind = Row.ACTION, key = "lobby", label_key = "race.to_lobby", on_use = function() menu.open("base:lobby") end })
-        else
-            table.insert(rows, { kind = Row.ACTION, key = "start", label_key = "thrash.go", on_use = setup.start })
-        end
+        -- Online everybody picks a bike then, and the race waits for that.
+        table.insert(rows, { kind = Row.ACTION, key = "start", label_key = "thrash.go", on_use = online.isOnline() and online.letPick or setup.start })
         table.insert(rows, { kind = Row.ACTION, key = "options", label_key = "main.options", on_use = function() are_options_open = not are_options_open end })
         if are_options_open then
             for _, row in ipairs(rows) do
@@ -290,8 +301,10 @@ menu.add("base:thrash", {
             end
             addOptions(rows)
         else
-            table.insert(rows, { kind = Row.ACTION, key = "bikes", label_key = "thrash.bikes", size = 10, on_use = function() menu.open("base:bikes") end })
-            table.insert(rows, { kind = Row.ACTION, key = "quit", label_key = "thrash.quit", size = 10, on_use = menu.close })
+            if not online.isOnline() then
+                table.insert(rows, { kind = Row.ACTION, key = "bikes", label_key = "thrash.bikes", size = 10, on_use = function() menu.open("base:bikes") end })
+                table.insert(rows, { kind = Row.ACTION, key = "quit", label_key = "thrash.quit", size = 10, on_use = menu.close })
+            end
         end
         return rows
     end,
@@ -329,45 +342,50 @@ function thrash.drawBike(view, id, rider)
     end
 end
 
+function thrash.drawShownBike(view)
+    local player = setup.player(math.min(shown_player, setup.playerCount()))
+    thrash.drawBike(view, player.bike, player.rider)
+end
+
+function thrash.bikeRows()
+    local count = setup.playerCount()
+    shown_player = math.min(shown_player, count)
+    local player = setup.player(shown_player)
+    local bike = entryOf(setup.bikes(), player.bike)
+    local offered = {}
+    for _, other in ipairs(setup.bikes()) do
+        if other.level == setup.race().level then
+            table.insert(offered, other)
+        end
+    end
+    local rows = {}
+    if count > 1 then
+        table.insert(rows, {
+            kind = Row.CHOICE, key = "player_shown", label_key = "bikes.player", value = shown_player,
+            on_change = function(direction) shown_player = (shown_player - 1 + direction) % count + 1 end,
+        })
+    end
+    table.insert(rows, {
+        kind = Row.CHOICE, key = "bike", label_key = "race.bike", value_key = bike.name_key,
+        on_change = function(direction)
+            setup.setBike(shown_player, nextOf(offered, nil, direction, function(other) return other.id == bike.id end).id)
+        end,
+    })
+    table.insert(rows, {
+        kind = Row.CHOICE, key = "rider", label_key = "race.rider", value = choices.riderText(player.rider, setup.race().mode),
+        on_change = function(direction) setup.setRider(shown_player, choices.nextRider(player.rider, direction)) end,
+    })
+    return rows
+end
+
 menu.add("base:bikes", {
     look = Look.GAME,
     background = "base:sprite_thrash_backdrop",
     title_key = "thrash.bikes",
     top = 50, bottom = 94, size = 11,
-    draw = function(view)
-        local player = setup.player(shown_player)
-        thrash.drawBike(view, player.bike, player.rider)
-    end,
+    draw = thrash.drawShownBike,
     has_confirm = false,
-    rows = function()
-        local count = setup.playerCount()
-        shown_player = math.min(shown_player, count)
-        local player = setup.player(shown_player)
-        local bike = entryOf(setup.bikes(), player.bike)
-        -- Online the host's race isn't ours to go by.
-        local offered = {}
-        for _, other in ipairs(setup.bikes()) do
-            if online.isOnline() or other.level == setup.race().level then
-                table.insert(offered, other)
-            end
-        end
-        return {
-            count > 1 and {
-                kind = Row.CHOICE, key = "player_shown", label_key = "bikes.player", value = shown_player,
-                on_change = function(direction) shown_player = (shown_player - 1 + direction) % count + 1 end,
-            },
-            {
-                kind = Row.CHOICE, key = "bike", label_key = "race.bike", value_key = bike.name_key,
-                on_change = function(direction)
-                    setup.setBike(shown_player, nextOf(offered, nil, direction, function(other) return other.id == bike.id end).id)
-                end,
-            },
-            {
-                kind = Row.CHOICE, key = "rider", label_key = "race.rider", value = choices.riderText(player.rider, setup.race().mode),
-                on_change = function(direction) setup.setRider(shown_player, choices.nextRider(player.rider, direction)) end,
-            },
-        }
-    end,
+    rows = thrash.bikeRows,
 })
 
 return thrash

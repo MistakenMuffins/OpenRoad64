@@ -49,7 +49,7 @@ public:
         testThrash();
         testBikes();
         testAllTracks();
-        testLobby();
+        testOnline();
         testBack();
         check(s_warnings.empty(), "nothing went wrong on the way" + (s_warnings.empty() ? "" : ": " + s_warnings.front()));
     }
@@ -372,7 +372,7 @@ private:
 
     void testMultiplayer() {
         click("multiplayer");
-        check(isAt("base:multiplayer") && rowOf("address") < 0 && rowOf("port") < 0, "local play needs no address");
+        check(isAt("base:multiplayer") && rowOf("host") < 0 && rowOf("type") >= 0, "local play has the kind of race at once");
         settle();
         picture("multiplayer");
         clickValue("players");
@@ -380,13 +380,9 @@ private:
         clickValue("players", 0.01f);
         check(m_launcher.raceChoices().player_count == 1, "one again with the left bracket");
         clickValue("play");
-        check(rowOf("port") >= 0 && rowOf("type") >= 0, "a host has a port and chooses the race");
+        check(rowOf("host") >= 0 && rowOf("join") >= 0 && rowOf("type") < 0, "online there are Host and Join");
         settle();
-        picture("multiplayer_host");
-        clickValue("online");
-        check(rowOf("address") >= 0 && rowOf("type") < 0, "who joins has an address and doesn't");
-        picture("multiplayer_join");
-        clickValue("online");
+        picture("multiplayer_online");
         clickValue("play");
         for (const GameMode mode : {GameMode::PED_HUNT, GameMode::THREE_LAPS, GameMode::TAG, GameMode::DEATHMATCH, GameMode::THRASH}) {
             clickValue("type");
@@ -602,16 +598,60 @@ private:
         key(SDLK_ESCAPE);
     }
 
-    void testLobby() {
+    template <typename Condition>
+    bool wait(const Condition& is_done) {
+        bool is_now = is_done();
+        for (int i = 0; i < 1000 && !is_now; i++) {
+            m_page.update(SDL_GetTicksNS());
+            SDL_Delay(5);
+            is_now = is_done();
+        }
+        return is_now;
+    }
+
+    // Alone, from the first page to the race and back.
+    void testOnline() {
         m_launcher.settings().host_for_network = false;
         m_launcher.settings().host_port = 18799;
         clickValue("play");
-        click("go_on");
-        check(isAt("base:lobby") && m_page.online() != nullptr, "hosting opens the lobby");
+        click("join");
+        wait([&] { return isAt("base:join"); });
+        check(isAt("base:join") && rowOf("address") >= 0 && rowOf("none") >= 0, "Join looks for games, and has a place for an address");
         settle(600);
-        picture("lobby");
-        click("leave");
-        check(isAt("base:multiplayer") && m_page.online() == nullptr, "leaving goes back to where it was opened");
+        picture("online_join");
+        key(SDLK_ESCAPE);
+        click("host");
+        check(isAt("base:hosting") && m_page.online() != nullptr, "Host waits for players");
+        check(wait([&] { return row("start").kind == RowKind::ACTION; }) && m_page.selectedRow() == rowOf("start"), "and can start now");
+        settle(600);
+        picture("online_waiting");
+        click("start");
+        check(isAt("base:online_race"), "then comes the kind of race");
+        settle();
+        picture("online_race");
+        click("go_on");
+        check(isAt("base:thrash") && rowOf("bikes") < 0, "and the track, without the bikes");
+        settle(2500);
+        picture("online_thrash");
+        click("start");
+        check(wait([&] { return isAt("base:pick"); }) && rowOf("ready") >= 0, "then everybody picks a bike");
+        settle();
+        picture("online_pick");
+        key(SDLK_ESCAPE);
+        check(wait([&] { return isAt("base:thrash"); }), "the host can still go back");
+        click("start");
+        wait([&] { return isAt("base:pick"); });
+        click("ready");
+        check(wait([&] { return m_page.takeStart(); }), "once all are ready the race begins");
+        m_page.raceLeft(nullptr);
+        check(wait([&] { return !m_page.online()->client().world().is_running && isAt("base:thrash"); }), "after it the host chooses the next one");
+        key(SDLK_ESCAPE);
+        key(SDLK_ESCAPE);
+        check(isAt("base:hosting"), "back to where one waits");
+        key(SDLK_ESCAPE);
+        check(m_page.online() != nullptr && m_page.selectedRow() == rowOf("leave"), "from there Escape only goes to the row that ends it");
+        key(SDLK_ESCAPE);
+        check(wait([&] { return isAt("base:multiplayer"); }) && m_page.online() == nullptr, "and then ends it");
         clickValue("play");
     }
 

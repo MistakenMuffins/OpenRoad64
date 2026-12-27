@@ -2,6 +2,7 @@
 add_library(net STATIC
     client.cpp
     client_race.cpp
+    game_search.cpp
     host.cpp
     host_thread.cpp
     link.cpp

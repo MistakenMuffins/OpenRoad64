@@ -2639,8 +2639,26 @@ void testAttachmentsOnline(Drawing& drawing, const std::string& folder) {
 }
 
 // Two players at the host's PC, who share a window and chat with each other.
+// Whose first player is wrecked at once, as far as the screen knows.
+class WreckedRace : public NetRace {
+public:
+    using NetRace::NetRace;
+    const World& world() const override {
+        m_shown = NetRace::world();
+        if (is_wrecked) {
+            m_shown.riders.find(ownRiders()[0])->info.wrecked = true;
+        }
+        return m_shown;
+    }
+    bool is_wrecked = false;
+
+private:
+    mutable World m_shown;
+};
+
 void testOnlineSplit(Drawing& drawing, const std::string& folder) {
     RaceChoices choices = choose("base:track_milk_run", 2);
+    choices.computer_riders.count = 3;
     Settings settings = Hands::startSettings();
     std::string problem;
     std::unique_ptr<OnlineGame> game;
@@ -2661,7 +2679,7 @@ void testOnlineSplit(Drawing& drawing, const std::string& folder) {
     expect(game->say("From before the race") && waitFor([&] { return game->lobby().chat.size() == 1; }), "one writes in the lobby");
     game->startRace(choices, settings.bugs);
     expect(waitFor([&] { return game->wantsRace(); }), "the race begins");
-    NetRace race(*game);
+    WreckedRace race(*game);
     GameUi ui(settings);
     ui.setOnlineGame([&] { return game.get(); });
     RaceScreen screen(drawing, race, ui, settings, folder + "/settings.txt", choices, nullptr, silentSound());
@@ -2695,6 +2713,65 @@ void testOnlineSplit(Drawing& drawing, const std::string& folder) {
     screen.frame(0, 1280, 720);
     watchDrawnText(nullptr);
     expect(!s_drawn.empty() && !isShown("I am right"), "and only for some seconds");
+
+    const auto isWatching = [&] {
+        s_drawn.clear();
+        watchDrawnText(onDrawnText);
+        screen.frame(0, 1280, 720);
+        watchDrawnText(nullptr);
+        return isShown(langText("race.watching.help").c_str());
+    };
+    expect(!isWatching(), "who rides watches nobody");
+    race.is_wrecked = true;
+    go(2);
+    expect(!isWatching(), "whoever is wrecked sees it");
+    go(4);
+    expect(isWatching() && isShown(langText("race.watching", {{"name", race.world().riders.find(race.ownRiders()[1])->name}}).c_str()), "and then watches the other player");
+    const ImageId image = drawing.renderer->addImage(1280, 720);
+    Frame frame = screen.frame(0, 1280, 720);
+    frame.window = {};
+    frame.image = image;
+    expect(drawing.renderer->draw({&frame, 1}) == DrawResult::DRAWN, "which can be drawn");
+    savePicture(drawing.renderer->readImage(image), folder + "/online_watching.ppm");
+    drawing.renderer->remove(image);
+    SDL_Event click = {};
+    click.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+    click.button.button = SDL_BUTTON_LEFT;
+    click.button.windowID = SDL_GetWindowID(screen.windows()[0]->window());
+    int width = 0;
+    int height = 0;
+    SDL_GetWindowSize(screen.windows()[0]->window(), &width, &height);
+    click.button.x = static_cast<float>(width) / 2;
+    click.button.y = static_cast<float>(height) / 4;
+    screen.handleEvent(click);
+    go(0.2);
+    expect(isWatching() && !isShown(langText("race.watching", {{"name", race.world().riders.find(race.ownRiders()[1])->name}}).c_str()), "a click goes on to somebody else");
+
+    // Somebody comes while they ride.
+    RaceChoices late_choices = choose("base:track_bayside");
+    const std::unique_ptr<OnlineGame> late = OnlineGame::join({drawing.assets.world, raceContent(drawing.assets), fs::path(folder) / "no_mods_here"}, late_choices, game->address(), problem);
+    expect(late != nullptr && waitFor([&] {
+               late->update(SDL_GetTicksNS());
+               return late->wantsRace();
+           }),
+           "whoever joins during a race goes there at once");
+    NetRace late_race(*late);
+    GameUi late_ui(settings);
+    late_ui.setOnlineGame([&] { return late.get(); });
+    RaceScreen late_screen(drawing, late_race, late_ui, settings, folder + "/settings.txt", late_choices, nullptr, silentSound());
+    for (const Uint64 end = SDL_GetTicksNS() + 3 * SDL_NS_PER_SECOND; SDL_GetTicksNS() < end;) {
+        reportAlive();
+        SDL_PumpEvents();
+        screen.draw(SDL_GetTicksNS());
+        late_screen.draw(SDL_GetTicksNS());
+    }
+    s_drawn.clear();
+    watchDrawnText(onDrawnText);
+    late_screen.frame(0, 1280, 720);
+    watchDrawnText(nullptr);
+    expect(isShown(langText("race.watching.help").c_str()) && late_race.world().riders.find(late_race.ownRiders()[0]) == nullptr, "and watches the others");
+    const std::string wrong = late_ui.scripts().takeMessage();
+    expect(wrong.empty(), ("without anything going wrong " + wrong).c_str());
 }
 
 void testPlayers(Drawing& drawing, const std::string& folder) {

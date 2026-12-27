@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <iterator>
 #include <optional>
+#include <set>
 #include <utility>
 
 #include "assets/assets.hpp"
@@ -20,7 +21,9 @@ namespace {
 constexpr const char* PAGE = "base:main";
 constexpr const char* TITLE = "base:title";
 constexpr const char* INTRO = "base:intro";
-constexpr const char* LOBBY = "base:lobby";
+constexpr const char* JOIN = "base:join";
+constexpr const char* PICK = "base:pick";
+constexpr const char* PAGES_OF_GAME[] = {"base:hosting", "base:watch"};  // with all that is opened over them
 constexpr std::size_t LONGEST_TEXT = 24;  // of names and addresses, in letters
 
 std::string shortText(const UiArgs& args, std::size_t number) {
@@ -117,9 +120,8 @@ bool RacePage::open(const std::string& rom_path) {
         m_big_game.take(content);
         m_art.takePictures(std::move(*assets), content);
         for (int i = 0; i < MAX_SCREEN_PLAYERS; i++) {
-            m_choices.players[i] = {m_bikes[0].id, i, m_choices.players[i].device, ""};
+            m_choices.players[i] = {m_bikes[0].id, i, m_choices.players[i].device, m_settings.player_names[static_cast<std::size_t>(i)]};
         }
-        m_choices.players[0].name = m_settings.player_name;
         m_choices.mode = GameMode::THRASH;
         chooseTrack(0);
     }
@@ -175,6 +177,24 @@ void RacePage::chooseMode(GameMode mode) {
     }
     if (!is_police && m_choices.level == RaceLevel::COP) {
         m_choices.level.reset();
+    }
+}
+
+// Everybody rides what that level's shop has: the same bike if it is there, or else the first one of its kind.
+void RacePage::giveBikes(RaceLevel level) {
+    for (PlayerChoice& player : m_choices.players) {
+        const auto now = std::ranges::find(m_bikes, player.bike, &BikeChoice::id);
+        if (shopLevel(player.bike) == level || now == m_bikes.end()) {
+            continue;
+        }
+        const BikeChoice* found = nullptr;
+        for (const BikeChoice& bike : m_bikes) {
+            const bool fits_better = found == nullptr || (found->is_cruiser != now->is_cruiser && bike.is_cruiser == now->is_cruiser);
+            if (isOffered(bike) && shopLevel(bike.id) == level && fits_better) {
+                found = &bike;
+            }
+        }
+        player.bike = found != nullptr ? found->id : player.bike;
     }
 }
 
@@ -333,8 +353,9 @@ void RacePage::addPlayerFunctions() {
     });
     command("setOwnWindows", [this](const UiArgs& args) { m_choices.has_own_windows = args.boolean(); });
     command("setName", [this](const UiArgs& args) {
-        playerOf(args).name = shortText(args, 1);
-        m_settings.player_name = m_choices.players[0].name;
+        PlayerChoice& player = playerOf(args);
+        player.name = shortText(args, 1);
+        m_settings.player_names[static_cast<std::size_t>(&player - m_choices.players.data())] = player.name;
     });
     command("setBike", [this](const UiArgs& args) {
         const BikeChoice& bike = m_bikes[choiceArg(args, 1, m_bikes, "bike")];
@@ -343,6 +364,7 @@ void RacePage::addPlayerFunctions() {
         }
         playerOf(args).bike = bike.id;
     });
+    command("giveBikes", [this](const UiArgs& args) { giveBikes(enumArg<RaceLevel>(args, "RaceLevel")); });
     command("setRider", [this](const UiArgs& args) { playerOf(args).rider = args.whole(1, 1, RIDER_CHOICES) - 1; });
     command("changeDevice", [this](const UiArgs& args) {
         PlayerChoice& player = playerOf(args);
@@ -360,7 +382,7 @@ void RacePage::addOnlineFunctions() {
         if (m_online || m_ui.isInRace()) {
             args.fail(m_online ? "leave the online game first" : "this doesn't work during a race");
         }
-        const std::string problem = goOnline(as_host);
+        const std::string problem = goOnline(as_host, args.isNil() ? m_settings.join_address : args.text(0));
         return problem.empty() ? UiValue() : UiValue(problem);
     };
     ask("address", [this](const UiArgs&) { return UiValue(m_settings.join_address); });
@@ -372,7 +394,30 @@ void RacePage::addOnlineFunctions() {
         if (m_ui.isInRace()) {
             args.fail("use game.leave() during a race");
         }
-        m_online.reset();
+        m_online.reset();  // the next update() closes its pages
+        return UiValue();
+    });
+    ask("games", [this](const UiArgs&) {
+        UiValue::List games;
+        for (const FoundGame& game : m_search ? m_search->games() : std::vector<FoundGame>()) {
+            games.push_back(UiValue::Fields{{"address", addressText(game.address)}, {"name", game.name}, {"players", game.players}, {"track", game.track.text()},
+                                            {"is_race_on", game.is_race_on}, {"is_other_version", game.is_other_version}});
+        }
+        return UiValue(std::move(games));
+    });
+    const auto asHost = [this](const UiArgs& args) -> OnlineGame& {
+        if (!m_online || !m_online->isHost() || !m_online->isConnected()) {
+            args.fail("only the host can do this");
+        }
+        return *m_online;
+    };
+    command("letPick", [this, asHost](const UiArgs& args) {
+        m_choices.level = raceLevel(m_choices);  // from now on it doesn't follow the bikes
+        asHost(args).letPick(m_choices, m_settings.bugs);
+        return UiValue();
+    });
+    command("stopPicking", [asHost](const UiArgs& args) {
+        asHost(args).stopPicking();
         return UiValue();
     });
     command("setAddress", [this](const UiArgs& args) {
@@ -391,7 +436,7 @@ void RacePage::addOnlineFunctions() {
 
 // --- Online ---
 
-std::string RacePage::goOnline(bool as_host) {
+std::string RacePage::goOnline(bool as_host, const std::string& address) {
     std::string problem;
     if (!saveSettings(m_settings_path, m_settings)) {
         problem = langText("settings.not_saved");
@@ -404,17 +449,67 @@ std::string RacePage::goOnline(bool as_host) {
     const std::string folder_text = folder != nullptr ? folder : "";
     GameData data = {assets->world, raceContent(*assets), std::u8string(folder_text.begin(), folder_text.end())};
     m_online = as_host ? OnlineGame::host(std::move(data), m_choices, m_settings.bugs, {m_settings.host_port, m_settings.host_for_network}, problem)
-                       : OnlineGame::join(std::move(data), m_choices, m_settings.join_address, problem);
+                       : OnlineGame::join(std::move(data), m_choices, address, problem);
     return problem;
 }
 
 void RacePage::leaveOnline() {
     m_online.reset();
-    // What was below the lobby.
+    openPagesOfGame();
+}
+
+// Only in the player's own networks, or on this PC alone if he wants no others.
+void RacePage::searchGames(Uint64 now_ns) {
+    const bool is_searching = !m_online && m_menu.openId() == JOIN;
+    if (is_searching && !m_is_searching) {
+        std::vector<Address> where = m_settings.host_for_network ? broadcastAddresses() : std::vector<Address>();
+        where.push_back(*parseAddress("127.0.0.1", 0));
+        std::vector<Address> places;
+        for (const int port : std::set{DEFAULT_PORT, m_settings.host_port}) {
+            for (const Address& address : where) {
+                places.push_back({address.ip, static_cast<std::uint16_t>(port)});
+            }
+        }
+        if (auto transport = openUdp(0, m_settings.host_for_network)) {
+            m_search = std::make_unique<GameSearch>(std::move(transport), std::move(places));
+        }
+    } else if (!is_searching) {
+        m_search.reset();
+    }
+    m_is_searching = is_searching;
+    if (m_search) {
+        m_search->update(static_cast<double>(now_ns) / 1e9);
+    }
+}
+
+// So that these players choose among the bikes and riders of that race.
+void RacePage::takeHostsRace() {
+    const World& world = m_online->client().world();
+    const auto found = std::ranges::find(m_tracks, world.track, &TrackChoice::id);
+    if (found != m_tracks.end()) {
+        chooseTrack(static_cast<std::size_t>(found - m_tracks.begin()));
+        chooseMode(world.rules.mode);
+        m_choices.level = world.rules.level;
+        giveBikes(world.rules.level);
+    }
+}
+
+void RacePage::openPagesOfGame() {
     std::vector<UiScripts::OpenMenu>& open = m_ui.scripts().openMenus();
-    const auto lobby = std::ranges::find(open, LOBBY, &UiScripts::OpenMenu::id);
-    open.erase(lobby, open.end());
-    m_menu.select("play");
+    if (!m_online) {
+        open.erase(std::ranges::find_first_of(open, PAGES_OF_GAME, {}, &UiScripts::OpenMenu::id), open.end());
+        return;
+    }
+    const auto pick = std::ranges::find(open, PICK, &UiScripts::OpenMenu::id);
+    const bool is_picking = m_online->isConnected() && m_online->lobby().is_picking;
+    if (is_picking && pick == open.end()) {
+        if (!m_online->isHost()) {
+            takeHostsRace();
+        }
+        m_ui.scripts().open(PICK);
+    } else if (!is_picking) {
+        open.erase(pick, open.end());
+    }
 }
 
 void RacePage::addSettingFunctions() {
@@ -516,9 +611,12 @@ void RacePage::update(Uint64 now_ns, bool is_seen) {
     if (m_online) {
         m_online->update(now_ns);
         if (m_online->isOver()) {
+            const bool did_he = m_online->client().endReason().key == END_LEFT;
             const std::string reason = m_online->endText();
             leaveOnline();
-            showMessage(reason);
+            if (!did_he) {
+                showMessage(reason);
+            }
         }
     }
     const bool wants_hosts_mods = m_online && !m_online->isHost() && m_online->isConnected();
@@ -526,6 +624,8 @@ void RacePage::update(Uint64 now_ns, bool is_seen) {
         m_has_hosts_mods = wants_hosts_mods;
         wants_hosts_mods ? m_ui.useHostMods(m_online->client().mods()) : m_ui.useOwnMods();
     }
+    openPagesOfGame();
+    searchGames(now_ns);
     if (m_online) {
         m_online->setPlayers(m_choices);
         m_online->showNextRace(m_choices, m_settings.bugs);

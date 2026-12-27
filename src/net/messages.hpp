@@ -30,7 +30,7 @@ enum class HostMessage : std::uint8_t {
     WELCOME,    // rejoin key u64, one player u32 for each at that PC, number of mods var
     MOD_ENTRY,  // ID, version u32, size u32, hash
     MOD_DATA,   // mod var, the next piece of it
-    PLAYERS,    // everybody who is there. For each PC: PcFlags u8, ping in ms var, number of players u8, then for each of those
+    PLAYERS,    // whether they pick their bikes now u8, then everybody who is there. For each PC: PcFlags u8, ping in ms var, number of players u8, then for each of those
                 // player u32, is ready u8, wish
     PINGS,      // for each PC: its first player u32, ping in ms var
     CHAT,       // a line: number u32, player u32, name, text

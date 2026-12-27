@@ -17,6 +17,7 @@
 #include "menu/menu_art.hpp"
 #include "menu/menu_painter.hpp"
 #include "menu/script_menu.hpp"
+#include "net/game_search.hpp"
 #include "online/online_game.hpp"
 #include "settings/race_choices.hpp"
 #include "settings/settings.hpp"
@@ -81,18 +82,24 @@ private:
     void savePlayers();                     // how many they are, and their devices
     PlayerChoice& playerOf(const UiArgs& args);  // the first argument, which counts from 1
 
-    std::string goOnline(bool as_host);  // the problem, if there is one
+    std::string goOnline(bool as_host, const std::string& address);  // the problem, if there is one
+    void searchGames(Uint64 now_ns);  // while the page for that is open
+    void openPagesOfGame();           // and closes those that no longer fit what goes on in the online game
+    void takeHostsRace();
     const TrackChoice& track() const { return m_tracks[m_track]; }
     void chooseTrack(std::size_t track);
     // Also the bikes: where players are the police they ride theirs, and afterwards those from before.
     void chooseMode(GameMode mode);
     bool isOffered(const BikeChoice& bike) const;
+    void giveBikes(RaceLevel level);
 
     GameUi& m_ui;
     MenuArt& m_art;
     Settings& m_settings;
     std::string m_settings_path;
     std::unique_ptr<OnlineGame> m_online;
+    std::unique_ptr<GameSearch> m_search;
+    bool m_is_searching = false;
     bool m_has_hosts_mods = false;  // in m_ui
     std::string m_rom_path;         // of the lists
     std::vector<TrackChoice> m_tracks;
