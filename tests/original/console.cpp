@@ -349,6 +349,8 @@ void Console::installHooks() {
         raise(m_events[OS_EVENT_SP]);
         if (cpu.read32(cpu.arg(0)) == M_GFXTASK) {
             raise(m_events[OS_EVENT_DP]);
+        } else if (on_sound_task) {
+            on_sound_task(cpu.arg(0));
         }
         cpu.returnFromHook();
         afterSystemCall();
@@ -364,7 +366,12 @@ void Console::installHooks() {
     });
     hookReturning("osAiGetStatus", 0);
     hookReturning("osAiGetLength", 0);
-    hookReturning("osAiSetNextBuffer", 0);
+    hook("osAiSetNextBuffer", [this] {          // (sound, bytes)
+        if (on_sound) {
+            on_sound(cpu.arg(0), cpu.arg(1));
+        }
+        cpu.returnFromHook(0);
+    });
     hook("osAiSetFrequency", [this] {           // the rate the console can really play
         u32 divisor = (u32)((f32)AUDIO_CLOCK_NTSC / (f32)cpu.arg(0) + 0.5f);
         cpu.returnFromHook(AUDIO_CLOCK_NTSC / divisor);

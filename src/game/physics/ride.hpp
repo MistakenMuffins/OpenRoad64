@@ -99,6 +99,8 @@ struct RideEvent {
     AttackMove move = AttackMove::NONE;
     bool knocks_out = false;
     std::optional<PickupKind> pickup = {};
+    bool is_silent = false;   // the original has a sound for this kind of event, but not for this one
+    float body_strength = 0;  // BLOW_ON_THING: what `strength` is for the weapon, for the rider's own body
 };
 
 struct Ride {

@@ -2,6 +2,7 @@
 #include <array>
 #include <string>
 
+#include "audio/speakers.hpp"
 #include "controls.hpp"
 #include "game/original_bugs.hpp"
 
@@ -52,8 +53,12 @@ struct Settings {
 
     // Audio
     int volume = VOLUME_MAX;  // 0 is silent
+    int music_volume_race = 7;   // the original's two, which start like this
+    int music_volume_menu = VOLUME_MAX;
     std::string speakers;     // the device's name; empty is the system's default
+    int speaker_setup = 0;    // a SpeakerSetup
     bool background_sound = true;
+    bool vary_sounds = true;  // of several for the same thing never the same twice in a row, and each a little different
 
     // Online: what the race's page had last
     std::string player_name;

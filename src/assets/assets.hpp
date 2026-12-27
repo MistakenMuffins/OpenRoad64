@@ -3,7 +3,7 @@
 //
 //     const Model* blimp = assets.models.find(baseId(MODEL_BLIMP));
 //
-// Mods add theirs to the same lists, as "my_mod:model_chopper".
+// Mods add theirs to the same lists, as "my_mod:model_chopper". Sounds and songs are apart: see sound.hpp.
 #pragma once
 
 #include <cstdint>
@@ -34,8 +34,6 @@ struct Assets {
     ContentList<BikeStats> bike_stats;     // the same
     RideTuning ride_tuning;                // for all of them
     RiderTables riders;                    // of the computer
-    // Later: sounds and songs. Each gets a list here, its own pair of files like
-    // model.cpp, and a function in assets.cpp.
 
     int left_out = 0;  // damaged ones; the log says which
 };

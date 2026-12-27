@@ -212,6 +212,8 @@ CameraPlace RaceView::pathPlace(float part_of_step) const {
             RR_vec3Lerp(m_before.middle, now.middle, part_of_step)};
 }
 
+CameraPlace RaceView::shownPlace(float part_of_step) const { return m_free_look.placeFor(place(part_of_step)); }
+
 CameraPlace RaceView::place(float part_of_step) const {
     CameraPlace shown = pathPlace(part_of_step);
     if (const float left = m_catch_up.left(part_of_step); left > 0) {
@@ -574,7 +576,7 @@ void RaceShow::draw(float part_of_step, float seconds, const RaceLook& look, std
     });
     int view_count = 1;
     for (RaceView& view : views) {
-        view.m_shown = view.m_free_look.placeFor(view.place(part_of_step));
+        view.m_shown = view.shownPlace(part_of_step);
         view.m_scene.instances.clear();
         view.m_scene.poses.clear();
         view.m_scene.sprites.clear();

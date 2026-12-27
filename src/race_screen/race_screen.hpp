@@ -6,7 +6,7 @@
 // time was over, so the race goes exactly as if each step had been done once.
 //
 //     LocalRace race(drawing->assets, choices, settings.bugs);
-//     RaceEnd end = runRace(*drawing, race, ui, settings, settings_path, choices, window);
+//     RaceEnd end = runRace(*drawing, race, ui, settings, settings_path, choices, window, sound);
 #pragma once
 
 #include <SDL3/SDL.h>
@@ -20,11 +20,13 @@
 #include "letter_pictures.hpp"
 #include "menu/game_ui.hpp"
 #include "program/drawing.hpp"
+#include "program/game_sound.hpp"
 #include "program/mod_models.hpp"
 #include "race_driver.hpp"
 #include "race_input.hpp"
 #include "race_menu.hpp"
 #include "race_pictures.hpp"
+#include "race_sound/race_sounds.hpp"
 #include "race_view/race_view.hpp"
 #include "race_window.hpp"
 #include "settings/race_choices.hpp"
@@ -34,7 +36,7 @@ public:
     // The first player rides in `window`, in which nothing else may draw meanwhile. If each has a window, the others get new
     // ones on the same screen. Without `window` all are new. All of these have to stay. What the players change in `choices`
     // counts for the next race, but their devices also for this one.
-    RaceScreen(Drawing& drawing, RaceDriver& driver, GameUi& ui, Settings& settings, std::string settings_path, RaceChoices& choices, SDL_Window* window);
+    RaceScreen(Drawing& drawing, RaceDriver& driver, GameUi& ui, Settings& settings, std::string settings_path, RaceChoices& choices, SDL_Window* window, GameSound& sound);
     ~RaceScreen();
     RaceScreen(const RaceScreen&) = delete;
     RaceScreen& operator=(const RaceScreen&) = delete;
@@ -78,7 +80,7 @@ private:
     std::unique_ptr<RaceMenu> makeMenu(RaceWindow& window);
     void openMenu(int player, const char* id = "base:pause");
     bool isTyping() const;  // to the others: then the player rides on, but without the keyboard
-    void closeMenu();
+    void closeMenu(bool brings_music_back = true);
     void openResults();
     bool handleSystemEvent(const SDL_Event& event);
     void closeGamepad(SDL_JoystickID gamepad);
@@ -94,12 +96,14 @@ private:
     void moveCamera(void (*move)(RaceCamera& camera, int direction), int direction);
     RaceWindow* windowOf(const SDL_Event& event);
     bool isStopped() const { return m_menu && m_driver.canStop(); }
+    void hear(Uint64 now_ns);  // the music, from where the players listen, and from where the sounds come
     void drawOver(RaceWindow& window, std::size_t number, OverlayPainter& painter);
     void drawHud(std::size_t window, float width, OverlayPainter& painter);
 
     Drawing& m_drawing;
     RaceDriver& m_driver;
     GameUi& m_ui;
+    GameSound& m_sound;
     Settings& m_settings;
     const std::string m_settings_path;
     RaceChoices& m_next_choices;
@@ -120,6 +124,7 @@ private:
     int m_menu_player = 0;
     bool m_moves_camera = false;                       // the player does, in the menu
     std::vector<std::unique_ptr<RaceMenu>> m_results;  // the same in every window, once the race is over
+    RaceSounds m_race_sounds;
     std::vector<RideEvent> m_events;     // of the last step
     std::vector<RiderInput> m_inputs;    // that it was done with
     bool m_can_change = false;           // its time isn't over
@@ -149,4 +154,5 @@ enum class RaceEnd {
 };
 
 // Shows it until the player leaves.
-RaceEnd runRace(Drawing& drawing, RaceDriver& driver, GameUi& ui, Settings& settings, const std::string& settings_path, RaceChoices& choices, SDL_Window* window);
+RaceEnd runRace(Drawing& drawing, RaceDriver& driver, GameUi& ui, Settings& settings, const std::string& settings_path, RaceChoices& choices, SDL_Window* window,
+                GameSound& sound);

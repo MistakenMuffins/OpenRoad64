@@ -22,8 +22,8 @@ enum class OriginalBug : std::uint8_t {
 
 enum class BugScope : std::uint8_t { IN_RACE, LOOK_ONLY };
 // The headings in the settings, in this order.
-enum class BugGroup : std::uint8_t { TIRES, CRASHES, WALLS, RACE, CAMERA, LOOKS };
-constexpr int BUG_GROUP_COUNT = 6;
+enum class BugGroup : std::uint8_t { TIRES, CRASHES, WALLS, RACE, CAMERA, LOOKS, SOUND };
+constexpr int BUG_GROUP_COUNT = 7;
 
 struct OriginalBugInfo {
     OriginalBug bug;

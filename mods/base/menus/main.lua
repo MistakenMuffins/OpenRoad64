@@ -14,11 +14,21 @@ menu.add("base:main", {
     end,
 })
 
+local LOUDEST = 10
+
+-- One of the two volumes of the music. As in the original it goes on from the loudest to silent, and back.
+local function volumeRow(key, label_key, help_key, volume, setVolume)
+    return {
+        kind = Row.CHOICE, key = key, label_key = label_key, help_key = help_key, value = volume,
+        on_change = function(direction) setVolume((volume + direction) % (LOUDEST + 1)) end,
+    }
+end
+
 menu.add("base:options", {
     look = Look.GAME,
     background = "base:sprite_options_backdrop",
     title_key = "main.options",
-    top = 60,
+    top = 60, size = 12.5, row_height = 15,
     has_confirm = false,
     rows = function()
         local fills_window, has_new_graphics = settings.fillsWindow(), settings.hasNewGraphics()
@@ -33,7 +43,10 @@ menu.add("base:options", {
                 value_key = has_new_graphics and "settings.graphics.style.new" or "settings.graphics.style.original",
                 on_change = function() settings.setNewGraphics(not has_new_graphics) end,
             },
-            { kind = Row.ACTION, key = "settings", label_key = "options.settings", help_key = "options.settings.help", gap = 8, on_use = game.openSettings },
+            { kind = Row.HEADING, label_key = "options.music" },
+            volumeRow("music_race", "settings.audio.music_race", "settings.audio.music_race.help", settings.raceMusicVolume(), settings.setRaceMusicVolume),
+            volumeRow("music_menu", "settings.audio.music_menu", "settings.audio.music_menu.help", settings.menuMusicVolume(), settings.setMenuMusicVolume),
+            { kind = Row.ACTION, key = "settings", label_key = "options.settings", help_key = "options.settings.help", gap = 6, on_use = game.openSettings },
         }
     end,
 })

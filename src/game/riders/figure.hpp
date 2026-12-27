@@ -28,3 +28,13 @@ constexpr RiderFigure originalFigure(int number) {
     };
     return FIGURES[std::clamp(number, 0, ORIGINAL_SKIN_COUNT - 1)];
 }
+
+// The other way round; -1 for somebody whom the original doesn't have.
+constexpr int originalNumber(const RiderFigure& figure) {
+    for (int number = 0; number < ORIGINAL_SKIN_COUNT; number++) {
+        if (originalFigure(number) == figure) {
+            return number;
+        }
+    }
+    return -1;
+}

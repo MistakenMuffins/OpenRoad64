@@ -19,7 +19,7 @@ constexpr const char* TAB_KEYS[TAB_COUNT] = {"settings.tabs.gameplay", "settings
                                              "settings.tabs.about"};
 constexpr const char* COLUMN_KEYS[COLUMN_COUNT] = {"settings.controls.keys", "settings.controls.gamepad"};
 constexpr const char* BUG_GROUP_KEYS[BUG_GROUP_COUNT] = {"settings.bugs.tires", "settings.bugs.crashes", "settings.bugs.walls",
-                                                         "settings.bugs.race",  "settings.bugs.camera",  "settings.bugs.looks"};
+                                                         "settings.bugs.race",  "settings.bugs.camera",  "settings.bugs.looks", "settings.bugs.sound"};
 
 struct InputGroup {
     const char* heading_key;
@@ -463,11 +463,29 @@ std::vector<MenuRow> SettingsMenu::bugRows() {
 std::vector<MenuRow> SettingsMenu::audioRows() {
     return {
         headingRow("settings.audio.heading"),
-        {RowKind::VOLUME, langText("settings.audio.volume"), "", langText("settings.audio.volume.help"),
-         [this](int direction) { m_settings.volume = std::clamp(m_settings.volume + direction, 0, VOLUME_MAX); }},
+        volumeRow("settings.audio.volume", m_settings.volume, "settings.audio.volume.help"),
         speakersRow(),
+        choiceRow("settings.audio.setup", m_settings.speaker_setup,
+                  {{static_cast<int>(SpeakerSetup::AUTO), langText("settings.audio.setup.auto")},
+                   {static_cast<int>(SpeakerSetup::STEREO), langText("settings.audio.setup.stereo")},
+                   {static_cast<int>(SpeakerSetup::HEADPHONES), langText("settings.audio.setup.headphones")},
+                   {static_cast<int>(SpeakerSetup::SURROUND_5_1), langText("settings.audio.setup.5_1")},
+                   {static_cast<int>(SpeakerSetup::SURROUND_7_1), langText("settings.audio.setup.7_1")}},
+                  "settings.audio.setup.help"),
         onOffRow("settings.audio.background_sound", m_settings.background_sound, "settings.audio.background_sound.help"),
+        headingRow("settings.audio.music_heading"),
+        volumeRow("settings.audio.music_race", m_settings.music_volume_race, "settings.audio.music_race.help"),
+        volumeRow("settings.audio.music_menu", m_settings.music_volume_menu, "settings.audio.music_menu.help"),
+        headingRow("settings.audio.effects_heading"),
+        onOffRow("settings.audio.variety", m_settings.vary_sounds, "settings.audio.variety.help"),
     };
+}
+
+MenuRow SettingsMenu::volumeRow(const char* label_key, int& setting, const char* help_key) {
+    MenuRow row = {RowKind::VOLUME, langText(label_key), "", langText(help_key), [&setting](int direction) { setting = std::clamp(setting + direction, 0, VOLUME_MAX); }};
+    row.level = setting;
+    row.set_level = [&setting](int level) { setting = level; };
+    return row;
 }
 
 MenuRow SettingsMenu::speakersRow() {
@@ -1051,8 +1069,8 @@ void SettingsMenu::clickRow(SDL_FPoint mouse) {
 void SettingsMenu::setVolumeWithMouse(SDL_FPoint mouse) {
     const float across = (mouse.x - volumeRect(m_row).x) / VOLUME_STEP - 1.0f;
     const int volume = std::clamp(static_cast<int>(std::ceil(across)), 0, VOLUME_MAX);
-    if (volume != m_settings.volume) {
-        m_settings.volume = volume;
+    if (const MenuRow volume_row = row(m_row); volume_row.kind == RowKind::VOLUME && volume != volume_row.level) {
+        volume_row.set_level(volume);
         save();
     }
 }
@@ -1375,7 +1393,7 @@ void SettingsMenu::drawRow(MenuPainter& painter, const MenuRow& row, int index) 
         drawChoices(painter, row, index);
         label_right = choiceRectsOf(row, index)[0].x - (row.note.empty() ? 0.0f : NOTE_WIDTH);
     } else if (row.kind == RowKind::VOLUME) {
-        drawVolume(painter, index);
+        drawVolume(painter, row, index);
         label_right = volumeRect(index).x;
     } else if (row.kind == RowKind::CONTROL) {
         drawControl(painter, row, index);
@@ -1408,14 +1426,14 @@ void SettingsMenu::drawChoices(MenuPainter& painter, const MenuRow& row, int ind
 }
 
 // Ten bars, taller to the right.
-void SettingsMenu::drawVolume(MenuPainter& painter, int index) {
+void SettingsMenu::drawVolume(MenuPainter& painter, const MenuRow& row, int index) {
     constexpr float BAR_WIDTH = 28.0f;
     const SDL_FRect area = volumeRect(index);
     const float bottom = area.y + area.h / 2.0f + 17.0f;
     for (int i = 0; i < VOLUME_MAX; i++) {
         const float height = 12.0f + 22.0f * (i + 1) / VOLUME_MAX;
         const float left = area.x + (i + 2) * VOLUME_STEP - BAR_WIDTH;
-        painter.box({left, bottom - height, BAR_WIDTH, height}, i < m_settings.volume ? CREAM : BUTTON_POINTED);
+        painter.box({left, bottom - height, BAR_WIDTH, height}, i < row.level ? CREAM : BUTTON_POINTED);
     }
 }
 

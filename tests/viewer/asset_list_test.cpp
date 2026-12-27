@@ -71,7 +71,7 @@ void testLines() {
     expect(readListLine("TEXTURE(1, TEXTURE_B, \"\")  // likely")->mark == NameMark::LIKELY, "and its mark");
     bool is_nothing = true;
     for (const char* const line : {"", "// MODEL(1, MODEL_A, \"\")", "MODEL", "MODEL(", "MODEL(1)", "MODEL(x, MODEL_A, \"\")", "MODEL(1, MODEL_A)",
-                                   "SOUND(1, SOUND_A, \"\")", "MODEL(1, MODEL_A, \")", "\")(MODEL,"}) {
+                                   "NOISE(1, NOISE_A, \"\")", "MODEL(1, MODEL_A, \")", "\")(MODEL,"}) {
         is_nothing &= !readListLine(line);
     }
     expect(is_nothing, "anything else isn't an asset");

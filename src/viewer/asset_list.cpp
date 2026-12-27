@@ -26,6 +26,7 @@ constexpr KindName KINDS[] = {
     {AssetKind::MODEL, "MODEL", "MODEL_"},   {AssetKind::TEXTURE, "TEXTURE", "TEXTURE_"},
     {AssetKind::SPRITE, "SPRITE", "SPRITE_"}, {AssetKind::FONT, "FONT", "FONT_"},
     {AssetKind::TRACK, "TRACK", "TRACK_"},   {AssetKind::ANIM, "ANIM", "ANIM_"},
+    {AssetKind::SOUND, "SOUND", "SOUND_"},   {AssetKind::SONG, "SONG", "SONG_"},
 };
 
 struct MarkText {

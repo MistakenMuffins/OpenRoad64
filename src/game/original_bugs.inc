@@ -122,3 +122,11 @@ ORIGINAL_BUG(RIDER_SHADOW_NOT_TURNED, LOOK_ONLY, LOOKS, true)
 ORIGINAL_BUG(CAMERA_RAISED_TWICE, LOOK_ONLY, CAMERA, true)
 // Putting the camera back to normal in the pause menu leaves it looking too high or too low.
 ORIGINAL_BUG(CAMERA_RESET_KEEPS_TILT, LOOK_ONLY, CAMERA, true)
+// Whoever leaves the pause menu with the pause button while moving the camera has no music any more, until they pause again.
+ORIGINAL_BUG(NO_MUSIC_AFTER_CAMERA, LOOK_ONLY, SOUND, true)
+// On a split screen everybody hears only what is near the first player. Without this also what is near the others.
+ORIGINAL_BUG(ONLY_FIRST_PLAYER_HEARS, LOOK_ONLY, SOUND, true)
+// A rider's body that only falls lightly always makes the same quiet thud. Without this a harder fall is louder.
+ORIGINAL_BUG(LIGHT_FALLS_EQUALLY_LOUD, LOOK_ONLY, SOUND, true)
+// A blow that hits a house or a fence is only heard if the rider bumps into it as well.
+ORIGINAL_BUG(SILENT_BLOWS_ON_THINGS, LOOK_ONLY, SOUND, true)

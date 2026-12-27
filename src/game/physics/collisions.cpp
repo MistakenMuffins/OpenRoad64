@@ -109,6 +109,7 @@ void sendHop(Ride& ride, const Bike& bike, RiderId other, const Touch& touch) {
 struct Thing {
     int object_kind = -1;
     VehicleId vehicle = {};
+    bool rings = false;  // a blow on it can be heard: in the original only on boxes and triangles
 };
 
 RideEvent touchEvent(RideEventKind kind, const Body& body, RiderId rider, const Thing& thing, const Touch& touch) {
@@ -144,7 +145,9 @@ void riderHitsThing(Ride& ride, RiderBody& body, const Thing& thing, BodyTest te
         const RideEventKind kind = thing.vehicle           ? RideEventKind::RIDER_HIT_VEHICLE
                                    : thing.object_kind < 0 ? RideEventKind::RIDER_HIT_WALL
                                                            : RideEventKind::RIDER_HIT_OBJECT;
-        ride.send(touchEvent(kind, body.body, body.racer, thing, touch));
+        RideEvent hit = touchEvent(kind, body.body, body.racer, thing, touch);
+        hit.is_silent = body.on_bike || !thing.vehicle;
+        ride.send(hit);
     }
     // A blow that touches something is used up.
     RiderAttack& attack = body.attack;
@@ -155,6 +158,8 @@ void riderHitsThing(Ride& ride, RiderBody& body, const Thing& thing, BodyTest te
             RideEvent hit = touchEvent(RideEventKind::BLOW_ON_THING, attack.body, body.racer, thing, stopped);
             hit.weapon = attack.weapon;
             hit.move = attack.move;
+            hit.is_silent = !thing.rings;
+            hit.body_strength = touch.impulse;
             ride.send(hit);
         }
     }
@@ -162,12 +167,12 @@ void riderHitsThing(Ride& ride, RiderBody& body, const Thing& thing, BodyTest te
 
 // Everybody in the square against one thing.
 template <class BikeTest, class BodyTest>
-void collideSquare(Ride& ride, const SquareGrid::Square& square, int object_kind, BikeTest test_bike, BodyTest test_body) {
+void collideSquare(Ride& ride, const SquareGrid::Square& square, const Thing& thing, BikeTest test_bike, BodyTest test_body) {
     forEachMember(square, [&](const Member& member) {
         if (member.kind == Member::Kind::BIKE) {
-            bikeHitsThing(ride, member.rider->machine, test_bike(member.rider->machine), {object_kind});
+            bikeHitsThing(ride, member.rider->machine, test_bike(member.rider->machine), thing);
         } else if (member.kind == Member::Kind::BODY) {
-            riderHitsThing(ride, member.rider->body, {object_kind}, test_body);
+            riderHitsThing(ride, member.rider->body, thing, test_body);
         } else {
             test_body(ride.world.people.find(member.person)->body);
         }
@@ -188,12 +193,12 @@ Wall boxOf(const ObjectKind& kind, const Vec3f& position, const Quat& rotation) 
 }
 
 void collideWithBox(Ride& ride, const SquareGrid::Square& square, int object_kind, const Wall& box) {
-    collideSquare(ride, square, object_kind, [&](Bike& bike) { return RR_bikeHitBox(ride, bike, box); },
+    collideSquare(ride, square, {.object_kind = object_kind, .rings = true}, [&](Bike& bike) { return RR_bikeHitBox(ride, bike, box); },
                   [&](Body& body) { return RR_bodyHitBox(ride, body, box); });
 }
 
 void collideWithPost(Ride& ride, const SquareGrid::Square& square, int object_kind, const Post& post) {
-    collideSquare(ride, square, object_kind, [&](Bike& bike) { return RR_bikeHitPost(bike, post); },
+    collideSquare(ride, square, {.object_kind = object_kind}, [&](Bike& bike) { return RR_bikeHitPost(bike, post); },
                   [&](Body& body) { return RR_bodyHitPost(body, post); });
 }
 
@@ -212,18 +217,17 @@ void collideWithScenery(Ride& ride, const SquareGrid::Square& square, const Scen
 }
 
 void collideWithWall(Ride& ride, const SquareGrid::Square& square, const Wall& wall) {
-    constexpr int NO_OBJECT = -1;
     switch (wall.kind) {
         case WallKind::SHEET:
-            collideSquare(ride, square, NO_OBJECT, [&](Bike& bike) { return RR_bikeHitWall(bike, wall); },
+            collideSquare(ride, square, {}, [&](Bike& bike) { return RR_bikeHitWall(bike, wall); },
                           [&](Body& body) { return RR_bodyHitWall(body, wall); });
             break;
         case WallKind::BOX:
-            collideSquare(ride, square, NO_OBJECT, [&](Bike& bike) { return RR_bikeHitWallBox(ride, bike, wall); },
+            collideSquare(ride, square, {.rings = true}, [&](Bike& bike) { return RR_bikeHitWallBox(ride, bike, wall); },
                           [&](Body& body) { return RR_bodyHitBox(ride, body, wall); });
             break;
         case WallKind::TRIANGLE:
-            collideSquare(ride, square, NO_OBJECT, [&](Bike& bike) { return RR_bodyHitTri(ride, bike.body, wall); },
+            collideSquare(ride, square, {.rings = true}, [&](Bike& bike) { return RR_bodyHitTri(ride, bike.body, wall); },
                           [&](Body& body) { return RR_bodyHitTri(ride, body, wall); });
             break;
     }

@@ -37,6 +37,8 @@ struct RaceSetup {
     // 0, or how many players: then the original's setup for several does it. They all hold the same controller.
     int multi_players = 0;
     std::vector<std::string> left_out = {};     // functions of the original that do nothing in this race
+    bool shows_results = false;                 // the race goes on behind them, until its time is over
+    bool has_sounds = false;                    // the original also works out its sounds, with numbers from the race's row
 };
 
 class OriginalRace {
@@ -44,7 +46,7 @@ public:
     OriginalRace(const OriginalGame& game, RaceSetup setup);
 
     void start();  // up to the countdown, where all bikes stand in their places
-    bool step();   // one frame; false once the time is over or the race has ended
+    bool step();   // one frame; false once the time is over or the race is left
 
     // Everything at this moment, to go on from there again and again.
     ConsoleState save() const { return m_console.save(); }

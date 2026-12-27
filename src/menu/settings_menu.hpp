@@ -78,6 +78,7 @@ private:
     MenuRow choiceRow(const char* label_key, int& setting, const std::vector<Choice>& choices, const char* help_key);
     MenuRow languageRow();
     MenuRow windowSizeRow();
+    MenuRow volumeRow(const char* label_key, int& setting, const char* help_key);
     MenuRow speakersRow();
     MenuRow deviceRow();
     MenuRow controlRow(int input, const PlayerDevices& devices);
@@ -148,7 +149,7 @@ private:
     void drawAbout(MenuPainter& painter);
     void drawRow(MenuPainter& painter, const MenuRow& row, int index);
     void drawChoices(MenuPainter& painter, const MenuRow& row, int index);
-    void drawVolume(MenuPainter& painter, int index);
+    void drawVolume(MenuPainter& painter, const MenuRow& row, int index);
     void drawControl(MenuPainter& painter, const MenuRow& row, int index);
     void drawScrollBar(MenuPainter& painter, int scroll_end);
 

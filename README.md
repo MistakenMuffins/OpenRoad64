@@ -13,7 +13,8 @@ itself, and out of my own desire to delve deep into its code and understand how 
 
 The launcher is done as a first version, and a race can be ridden: alone, or with up to four players on
 one PC, or online with others. Computer riders fight, people walk beside the road, and the
-police chase everybody, or are the players themselves. Sound is not in here yet. The game comes from the matching decomp.
+police chase everybody, or are the players themselves. The music plays, and the race is heard. The Big Game is not in here
+yet. The game comes from the matching decomp.
 
 The launcher is the first screen, drawn with SDL. What comes after it draws with Vulkan in windows
 of its own, and the launcher comes back when they are closed: a race, or the viewer.
@@ -45,13 +46,16 @@ art, and the lettering is drawn by our own code. Players bring their own ROM; it
 | `languages.cpp` | Reads the language files, changes the language |
 | `crash_message.cpp` | What the player sees after a crash, in their language |
 | `drawing.cpp` | Loads the ROM and starts Vulkan with the player's settings; chooses which part of the world is drawn |
+| `game_sound.cpp` | All that can be heard, for as long as the program runs: sounds, music, the device (see `docs/sound.md`) |
 | **`src/settings/`** | **What the program remembers** |
 | `settings.cpp` | `settings.txt`, kept beside the program |
 | `controls.cpp` | Which key and gamepad button stands for each N64 button, how strong the rumble is and what the right stick does, for each player |
 | `race_choices.cpp` | The next race and who rides in it |
 | **Other folders** | |
 | `src/core/`, `src/debug/` | Parts for the whole game: lists, JSON, texts; log, crash handler, watchdog |
-| `src/assets/` | Models, textures, animations, tracks and the world from the ROM. `asset_names.inc` names them all. Also reads the `.glb` models of mods, and finds the places on bikes and riders where things can hang (`model_places.hpp`) |
+| `src/assets/` | Models, textures, animations, tracks, the world, sounds and songs from the ROM. `asset_names.inc` names them all. Also reads the `.glb` models of mods, and finds the places on bikes and riders where things can hang (`model_places.hpp`) |
+| `src/audio/` | Mixes sounds and music for any speakers (see `docs/sound.md`) |
+| `src/race_sound/` | What is heard of a race, and when (see `docs/sound.md`) |
 | `src/animation/` | Which pose riders, weapons and wheels have |
 | `src/race_screen/` | A race in its windows: the players' controls, the steps, what is written over the picture, the pause menu |
 | `src/net/` | Races over the network: host, clients, prediction (see `docs/online.md`) |

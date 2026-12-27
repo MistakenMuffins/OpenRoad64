@@ -233,7 +233,12 @@ void testContents(const Assets& assets) {
 
     int missing = 0;
     int other_name = 0;
+    std::size_t names = 0;
     for (const AssetName& asset : assetNames()) {
+        if (asset.kind == AssetKind::SOUND || asset.kind == AssetKind::SONG) {
+            continue;  // tests/audio/sound_rom_test.cpp
+        }
+        names++;
         const TextId id = baseId(asset.kind, asset.number);
         if (asset.kind == AssetKind::MODEL) {
             const Model* const model = assets.models.find(id);
@@ -254,7 +259,7 @@ void testContents(const Assets& assets) {
             other_name += texture != nullptr && texture->original_name != asset.original_name;
         }
     }
-    expect(missing == 0 && assetNames().size() == assets.models.size() + assets.textures.size() + assets.sprites.size() + assets.fonts.size() + assets.tracks.size() + assets.animations.size(),
+    expect(missing == 0 && names == assets.models.size() + assets.textures.size() + assets.sprites.size() + assets.fonts.size() + assets.tracks.size() + assets.animations.size(),
            "every asset has its line in the list of names, and every line its asset");
     expect(other_name == 0, "the original's names are those in the list");
 

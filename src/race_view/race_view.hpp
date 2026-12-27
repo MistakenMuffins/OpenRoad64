@@ -79,6 +79,8 @@ public:
 
     // Where the camera is, `part_of_step` of the way from the last step to this one. Without looking round.
     CameraPlace place(float part_of_step) const;
+    // The same with it, as in the picture.
+    CameraPlace shownPlace(float part_of_step) const;
 
 private:
     friend class RaceShow;
