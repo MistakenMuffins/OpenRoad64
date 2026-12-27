@@ -237,7 +237,7 @@ void ScreenPainter::triangles(const DrawnTriangles& triangles) {
 }
 
 void ScreenPainter::picture(const DrawnPicture& drawn) {
-    SDL_Texture* const texture = m_art != nullptr ? m_art->picture(drawn.picture) : nullptr;
+    SDL_Texture* const texture = m_art != nullptr ? m_art->picture(drawn.picture, drawn.rider) : nullptr;
     if (texture == nullptr) {
         return;
     }

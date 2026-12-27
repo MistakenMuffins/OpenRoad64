@@ -197,7 +197,7 @@ void testDrawing() {
                 "  draw.text('abc', 100, 20, { size = 10, align = Align.RIGHT, color = color(1, 0, 0, 0.5), font = Font.ORIGINAL_SMALL, shadow = true })\n"
                 "  draw.box(1, 2, 3, 4, Color.WHITE)\n"
                 "  draw.clip(10, 10, 100, 100, function()\n"
-                "    draw.picture('base:sprite_test', 5, 6, { turn = 90, left = 0.5, mirror = true })\n"
+                "    draw.picture('base:sprite_test', 5, 6, { turn = 90, left = 0.5, mirror = true, rider = 3 })\n"
                 "    draw.clip(50, 50, 100, 100, function() draw.text(7, 0, 0) end)\n"
                 "  end)\n"
                 "  draw.triangles({ { 0, 0, color = Color.RED }, { 1, 0 }, { 0, 1, u = 1, v = 0.5 } }, { color = Color.BLACK })\n"
@@ -210,7 +210,7 @@ void testDrawing() {
         expect(text.x == 70 && text.look.has_shadow && text.look.color.red == 1 && std::abs(text.look.color.alpha - 0.5f) < 0.01f &&
                    text.look.font == DrawFont::ORIGINAL_SMALL, "text, to the right");
         const auto& picture = std::get<DrawnPicture>(list[3]);
-        expect(picture.rect == DrawRect{5, 6, 20, 20} && picture.left == 1 && picture.right == 0.5f && std::abs(picture.turn - 1.5708f) < 0.001f, "a mirrored part of a picture");
+        expect(picture.rect == DrawRect{5, 6, 20, 20} && picture.left == 1 && picture.right == 0.5f && std::abs(picture.turn - 1.5708f) < 0.001f && picture.rider == 3, "a mirrored part of a picture");
         expect(std::get<DrawnClip>(list[4]).rect == DrawRect{50, 50, 60, 60} && std::get<DrawnClip>(list[6]).rect == DrawRect{10, 10, 100, 100} &&
                    !std::get<DrawnClip>(list[7]).rect, "a clip in a clip, and back");
         const auto& triangles = std::get<DrawnTriangles>(list[8]);
@@ -220,6 +220,7 @@ void testDrawing() {
     expectInHud("local w, h = draw.pictureSize('base:sprite_test') assert(w == 40 and h == 20 and draw.hasPictures() and draw.fontSize(Font.ORIGINAL_LARGE) == 11)", "");
     expectInHud("assert(draw.textWidth('abcd', { size = 5 }) == 20)", "");
     expectInHud("draw.picture('base:sprite_tset', 0, 0)", "there is no picture 'base:sprite_tset'");
+    expectInHud("draw.picture('base:sprite_test', 0, 0, { rider = 0 })", "needs a whole number from 1 to 20");
     expectInHud("draw.text('a', 0)", "draw.text takes 3 to 4 values, got 2");
     expectInHud("draw.text(nil, 0, 0)", "draw.text needs a text, got nil");
     expectInHud("draw.text('a', 0, 0, { colour = Color.RED })", "draw.text has no option 'colour'");

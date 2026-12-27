@@ -311,8 +311,8 @@ local shown_player = 1
 
 local STATS = { { "acceleration", "bikes.acceleration" }, { "handling", "bikes.handling" }, { "durability", "bikes.durability" } }
 
--- Also for the Big Game's shop.
-function thrash.drawBike(view, id)
+-- With its rider, who counts from 1. Also for the Big Game's shop.
+function thrash.drawBike(view, id, rider)
     local bike = entryOf(setup.bikes(), id)
     local left = view.width / 2 - 160
     local BAR = color(0.8, 0.7, 0.2)
@@ -325,7 +325,7 @@ function thrash.drawBike(view, id)
     end
     if draw.hasPictures() then
         local width, height = draw.pictureSize(bike.id)
-        draw.picture(bike.id, left + 205 - width / 2, 138 - height / 2)
+        draw.picture(bike.id, left + 205 - width / 2, 120 - height / 2, { rider = rider })
     end
 end
 
@@ -334,7 +334,10 @@ menu.add("base:bikes", {
     background = "base:sprite_thrash_backdrop",
     title_key = "thrash.bikes",
     top = 50, bottom = 94, size = 11,
-    draw = function(view) thrash.drawBike(view, setup.player(shown_player).bike) end,
+    draw = function(view)
+        local player = setup.player(shown_player)
+        thrash.drawBike(view, player.bike, player.rider)
+    end,
     has_confirm = false,
     rows = function()
         local count = setup.playerCount()

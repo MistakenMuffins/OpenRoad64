@@ -125,24 +125,29 @@ bool RR_racerPlaceRoadside(Ride& ride, Rider& rider, float dist) {
 
 bool isPoliceBike(const TextId& bike) { return bike.text().starts_with("base:bike_police"); }
 
-void dressPolice(const World& world, Rider& rider) {
-    static const TextId SPORTS_BIKE = *TextId::parse("base:bike_police_sport");
+RiderFigure policeFigure(const RiderFigure& figure) {
     constexpr int MEN = 2;
     constexpr int WOMEN = 3;
+    int number = 0;
+    while (number < ORIGINAL_SKIN_COUNT - 1 && !(originalFigure(number) == figure)) {
+        number++;
+    }
+    if (number >= FIRST_POLICE_SKIN) {
+        return figure;
+    }
+    const int within = number % SKINS_PER_RANGE;
+    return originalFigure(FIRST_POLICE_SKIN + (figure.is_woman ? MEN + within % WOMEN : within % MEN));
+}
+
+void dressPolice(const World& world, Rider& rider) {
+    static const TextId SPORTS_BIKE = *TextId::parse("base:bike_police_sport");
     if (!modeRules(world).player_is_cop) {
         return;
     }
     if (!isPoliceBike(rider.bike) && world.content.bikes.find(SPORTS_BIKE) != nullptr) {
         rider.bike = SPORTS_BIKE;
     }
-    int number = 0;
-    while (number < ORIGINAL_SKIN_COUNT - 1 && !(originalFigure(number) == rider.figure)) {
-        number++;
-    }
-    if (number < FIRST_POLICE_SKIN) {
-        const int within = number % SKINS_PER_RANGE;
-        rider.figure = originalFigure(FIRST_POLICE_SKIN + (rider.figure.is_woman ? MEN + within % WOMEN : within % MEN));
-    }
+    rider.figure = policeFigure(rider.figure);
 }
 
 // --- Every step ---

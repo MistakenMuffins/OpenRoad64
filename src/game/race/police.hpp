@@ -26,6 +26,8 @@ void spawnPolice(Ride& ride, float leader_dist);
 // Where players are the police, whoever isn't on one of their bikes gets the sports bike, which is the original's only one for
 // them, and everybody one of their uniforms. Others stay as they are.
 void dressPolice(const World& world, Rider& rider);
+// What somebody with these clothes wears as the police.
+RiderFigure policeFigure(const RiderFigure& figure);
 bool isPoliceBike(const TextId& bike);
 
 // --- Every step ---

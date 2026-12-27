@@ -52,7 +52,8 @@ public:
 
     // --- For the painter ---
     GameFont& font() { return m_font; }
-    SDL_Texture* picture(const TextId& id);  // null if there is none
+    // Null if there is none. `rider` sits on it if it is a bike; see DrawnPicture.
+    SDL_Texture* picture(const TextId& id, int rider = 0);
     void drawBackdrop(const TextId& id, float width, float scale);  // layout units, and pixels for each of them
     BackdropPlaces places(const TextId& id, float width) const;
 
@@ -72,7 +73,7 @@ private:
     void loadAhead(const std::string& file);
     SDL_Texture* file(const std::string& name);
     SDL_Texture* original(const TextId& id);
-    SDL_Texture* model(const TextId& id);
+    SDL_Texture* model(const TextId& id, int rider);
     void drawOriginalBackdrop(const TextId& id, float width, float scale);
     void drawNewBackdrop(const NewBackdrop& backdrop, float width, float scale);
 

@@ -7,7 +7,9 @@
 
 #include "assets/asset_names.hpp"
 #include "game/race/bezier2.hpp"
+#include "game/race/police.hpp"
 #include "game/race/track_path.hpp"
+#include "settings/race_choices.hpp"
 
 namespace {
 
@@ -19,8 +21,38 @@ constexpr float ISLAND_HALF_VIEW = 0.43f;  // from farther away than the origina
 constexpr Vec3f BIKE_EYE = {5, 0, 0};
 constexpr double BIKE_TURN = 0.3;  // radians a second: 0.01 in each of the original's pictures
 
+constexpr float BIKE_HEIGHT = -1;  // with a rider: so far below the picture's middle, as in the original
+// How much higher than BikeParams::rider_height the menus' riders are. From RR_bikeLineupDraw.
+constexpr float SPORT_RIDER_UP = 0.14f;
+constexpr float CRUISER_RIDER_UP = 0.23f;
+
 constexpr ModelPicture::Color YELLOW = {255, 225, 26};
 constexpr ModelPicture::Color EDGE = {40, 30, 0};
+
+// Its place in the file doesn't count: the original puts the whole model where it wants it.
+Model fromItsMiddle(Model model) {
+    Bone& whole = model.levels.front().bones.front();
+    whole.position = {};
+    whole.rotation = {};
+    measureModel(model);
+    return model;
+}
+
+// From RR_instAddMenuRider.
+ModelNumber menuRiderModel(const RiderFigure& figure, bool is_cruiser) {
+    // s_skin_menu_models: which of the two models for sports bikes. The police have the second one.
+    constexpr bool IS_FIRST[] = {true,  false, false, true,  true,  true,  false, false, false, true,
+                                 false, true,  true,  false, false, false, false, true,  false, false};
+    if (is_cruiser) {
+        return figure.is_woman ? MODEL_RIDER_CRUISER_WOMAN_MENU : MODEL_RIDER_CRUISER_MAN_MENU;
+    }
+    const int number = originalNumber(figure);
+    const bool is_first = number >= 0 && number < static_cast<int>(std::size(IS_FIRST)) && IS_FIRST[number];
+    if (figure.is_woman) {
+        return is_first ? MODEL_RIDER_SPORT_WOMAN_MENU_1 : MODEL_RIDER_SPORT_WOMAN_MENU_2;
+    }
+    return is_first ? MODEL_RIDER_SPORT_MAN_MENU_1 : MODEL_RIDER_SPORT_MAN_MENU_2;
+}
 
 }  // namespace
 
@@ -44,10 +76,13 @@ void MenuModels::take(Assets& assets, const Content& content) {
         name.insert(name.find(':') + 1, "model_");
         const Model* const fine = find(name + "_menu");
         if (const Model* const model = fine != nullptr ? fine : find(name)) {
-            m_bikes.emplace(id, *model);
+            const BikeParams& params = kind.tuning.bike;
+            const float up = kind.tuning.is_cruiser ? CRUISER_RIDER_UP : SPORT_RIDER_UP;
+            m_bikes.emplace(id, Bike{fromItsMiddle(*model), kind.tuning.is_cruiser, isPoliceBike(id), {params.rider_x, 0, params.rider_height + up}});
             takeTextures(*model);
         }
     }
+    takeRiders(assets);
     if (const Model* const island = assets.models.find(baseId(MODEL_TRACK_MAP)); island != nullptr && !island->levels.empty()) {
         m_island = *island;
         takeTextures(*island);
@@ -83,14 +118,31 @@ void MenuModels::take(Assets& assets, const Content& content) {
     }
 }
 
-const ModelPicture& MenuModels::draw(const TextId& id, double seconds) {
+void MenuModels::takeRiders(Assets& assets) {
+    for (const ModelNumber number : {MODEL_RIDER_SPORT_MAN_MENU_1, MODEL_RIDER_SPORT_MAN_MENU_2, MODEL_RIDER_SPORT_WOMAN_MENU_1,
+                                     MODEL_RIDER_SPORT_WOMAN_MENU_2, MODEL_RIDER_CRUISER_MAN_MENU, MODEL_RIDER_CRUISER_WOMAN_MENU}) {
+        if (const Model* const model = assets.models.find(baseId(number)); model != nullptr && !model->levels.empty()) {
+            m_riders.emplace(number, fromItsMiddle(*model));
+        }
+    }
+    for (int number = 0; number < ORIGINAL_SKIN_COUNT; number++) {
+        for (const SkinPicture picture : {SkinPicture::HEAD, SkinPicture::TORSO}) {
+            const TextId id = skinTexture(originalFigure(number).skin, picture);
+            if (const Texture* const texture = assets.textures.find(id)) {
+                m_textures.emplace(id, *texture);
+            }
+        }
+    }
+}
+
+const ModelPicture& MenuModels::draw(const TextId& id, int rider, double seconds) {
     if (id != m_shown) {
         m_shown = id;
         m_shown_since = seconds;
     }
     m_picture.clear();
     if (const auto bike = m_bikes.find(id); bike != m_bikes.end()) {
-        drawBike(bike->second, seconds);
+        drawBike(bike->second, rider, seconds);
     } else if (const auto way = m_ways.find(id); way != m_ways.end() && m_island) {
         drawWay(way->second, seconds);
     }
@@ -130,11 +182,35 @@ std::optional<Vec3f> MenuModels::onIsland(const Vec2f& place) const {
     return found;
 }
 
-void MenuModels::drawBike(const Model& bike, double seconds) {
+// In the clothes that he will wear in the race. Null for nobody.
+const Model* MenuModels::riderOn(const Bike& bike, int rider) {
+    if (rider < 1 || rider > RIDER_CHOICES) {
+        return nullptr;
+    }
+    RiderFigure figure = originalFigure(rider - 1 + (bike.is_cruiser ? RIDER_CHOICES : 0));
+    if (bike.is_police) {
+        figure = policeFigure(figure);
+    }
+    const auto found = m_riders.find(menuRiderModel(figure, bike.is_cruiser));
+    if (found == m_riders.end()) {
+        return nullptr;
+    }
+    for (ModelPart& part : found->second.levels.front().parts) {
+        part.texture = skinTexture(figure.skin, part.skin);
+    }
+    return &found->second;
+}
+
+void MenuModels::drawBike(const Bike& bike, int rider, double seconds) {
+    const auto texture = [this](const TextId& id) { return m_textures.contains(id) ? &m_textures.at(id) : nullptr; };
+    const Quat turn = RR_quatFromAxisAngle({0, 0, 1}, static_cast<float>(std::fmod(seconds * BIKE_TURN, 2 * std::numbers::pi)));
+    const Model* const person = riderOn(bike, rider);
+    const Vec3f place = {0, 0, person != nullptr ? BIKE_HEIGHT : -(bike.model.lowest.z + bike.model.highest.z) / 2};
     m_picture.look(BIKE_EYE, HALF_VIEW);
-    const float height = (bike.lowest.z + bike.highest.z) / 2;
-    m_picture.draw(bike, [this](const TextId& id) { return m_textures.contains(id) ? &m_textures.at(id) : nullptr; },
-                   RR_quatFromAxisAngle({0, 0, 1}, static_cast<float>(std::fmod(seconds * BIKE_TURN, 2 * std::numbers::pi))), {0, 0, -height});
+    m_picture.draw(bike.model, texture, turn, place);
+    if (person != nullptr) {
+        m_picture.draw(*person, texture, turn, RR_vec3Add(place, RR_quatRotate(turn, bike.seat)));
+    }
 }
 
 void MenuModels::drawWay(const Way& way, double seconds) {

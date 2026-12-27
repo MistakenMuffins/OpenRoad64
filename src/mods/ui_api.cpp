@@ -214,12 +214,13 @@ int drawPictureSize(ScriptState& state, const Args& args) {
 }
 
 int drawPicture(ScriptState& state, const Args& args) {
+    constexpr int MOST_RIDERS = 20;  // setup.riderCount()
     expectCount(args, 3, 4);
     DrawnPicture drawn;
     drawn.picture = toId(args.call(), "a picture's ID", args[0]);
     const DrawKnowledge::Size size = sizeOf(uiOf(state), args.call(), drawn.picture);
     if (args.count() == 4) {
-        const Options options(args, 3, {"width", "height", "turn", "color", "left", "top", "right", "bottom", "mirror"});
+        const Options options(args, 3, {"width", "height", "turn", "color", "left", "top", "right", "bottom", "mirror", "rider"});
         const auto read = [&options](const char* name, float& value) {
             if (options.has(name)) {
                 value = toFloat(options.placeOf(name), "a number", options.get(name));
@@ -240,6 +241,13 @@ int drawPicture(ScriptState& state, const Args& args) {
         }
         if (options.has("mirror") && toBool(options.placeOf("mirror"), "true or false", options.get("mirror"))) {
             std::swap(drawn.left, drawn.right);
+        }
+        if (options.has("rider")) {
+            const float rider = toFloat(options.placeOf("rider"), "a rider's number", options.get("rider"));
+            if (rider < 1 || rider > MOST_RIDERS || rider != std::floor(rider)) {
+                fail("{}: needs a whole number from 1 to {}", options.placeOf("rider").text(), MOST_RIDERS);
+            }
+            drawn.rider = static_cast<int>(rider);
         }
     } else {
         drawn.rect.width = size.width;

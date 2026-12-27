@@ -246,7 +246,7 @@ menu.add("base:big_game_shop", {
         if not bike then
             return
         end
-        drawBike(view, bike.id)
+        drawBike(view, bike.id, shown_rider or bike.rider)
         local left = view.width / 2 - 160
         draw.text(langText("big_game.you_have_money", { money = money(big_game.player().money) }), left + 40, 168, { size = 8, font = Font.GAME, shadow = true, color = MONEY })
         if not bike.can_pay then

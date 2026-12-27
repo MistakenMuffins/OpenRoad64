@@ -50,6 +50,7 @@ struct DrawnPicture {
     float turn = 0;                                  // around its middle, in radians, clockwise
     float left = 0, top = 0, right = 1, bottom = 1;  // the part of the picture; swapped ones mirror it
     DrawColor color;                                 // times the picture's
+    int rider = 0;                                   // who sits on it, if it is a bike: from 1, as in the menus; 0: nobody
 };
 struct DrawnCorner {
     float x = 0, y = 0;

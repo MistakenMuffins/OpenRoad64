@@ -294,9 +294,9 @@ SDL_Texture* MenuArt::original(const TextId& id) {
 }
 
 // Drawn anew each time, as it turns.
-SDL_Texture* MenuArt::model(const TextId& id) {
+SDL_Texture* MenuArt::model(const TextId& id, int rider) {
     constexpr double SECOND = 1e9;
-    const ModelPicture& picture = m_models.draw(id, static_cast<double>(SDL_GetTicksNS()) / SECOND);
+    const ModelPicture& picture = m_models.draw(id, rider, static_cast<double>(SDL_GetTicksNS()) / SECOND);
     if (m_model == nullptr) {
         m_model = SDL_CreateTexture(m_renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, picture.size(), picture.size());
         SDL_SetTextureBlendMode(m_model, SDL_BLENDMODE_BLEND);
@@ -305,9 +305,9 @@ SDL_Texture* MenuArt::model(const TextId& id) {
     return m_model;
 }
 
-SDL_Texture* MenuArt::picture(const TextId& id) {
+SDL_Texture* MenuArt::picture(const TextId& id, int rider) {
     if (m_models.has(id)) {
-        return model(id);
+        return model(id, rider);
     }
     if (const auto found = m_new_pictures.find(id); isNew() && found != m_new_pictures.end()) {
         if (SDL_Texture* const texture = file(found->second)) {
