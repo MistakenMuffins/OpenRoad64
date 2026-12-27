@@ -167,7 +167,7 @@ private:
         picture("multiplayer_join");
         clickValue("online");
         clickValue("play");
-        for (const GameMode mode : {GameMode::THREE_LAPS, GameMode::TAG, GameMode::DEATHMATCH, GameMode::THRASH}) {
+        for (const GameMode mode : {GameMode::PED_HUNT, GameMode::THREE_LAPS, GameMode::TAG, GameMode::DEATHMATCH, GameMode::THRASH}) {
             clickValue("type");
             check(m_launcher.raceChoices().mode == mode, "each kind of race can be chosen");
         }
@@ -198,6 +198,7 @@ private:
         for (int i = 0; i < 3; i++) {
             key(SDLK_RIGHT);
         }
+        testAmounts();
         click("more");
         check(isAt("base:race"), "all settings are one page further");
         settle();
@@ -225,6 +226,51 @@ private:
         key(SDLK_ESCAPE);
     }
 
+    void testAmounts() {
+        const auto vehicles = [&] { return rulesOf(m_launcher.raceChoices()).vehicles_per_km; };
+        const auto people = [&] { return rulesOf(m_launcher.raceChoices()).people_per_km; };
+        check(vehicles() == 1.5f && people() == 1, "a few vehicles and people at first");
+        std::set<float> amounts;
+        for (int i = 0; i < 4; i++) {
+            clickValue("traffic");
+            amounts.insert(vehicles());
+        }
+        check(amounts == std::set<float>{0, 1.5f, 5, 9}, "none, a few, some or heavy traffic");
+        amounts.clear();
+        for (int i = 0; i < 4; i++) {
+            clickValue("people");
+            amounts.insert(people());
+        }
+        check(amounts == std::set<float>{0, 1, 2.5f, 3}, "no, a few, some or lots of people");
+        clickValue("traffic");
+        clickValue("traffic");
+        clickValue("people");
+        check(vehicles() == 9 && people() == 2.5f, "heavy traffic with some people");
+        clickValue("people");
+        check(vehicles() == 5 && people() == 3, "lots of people make it some traffic");
+        settle(300);
+        picture("thrash_amounts");
+        clickValue("traffic");
+        check(vehicles() == 9 && people() == 2.5f, "and heavy traffic some people, as on the N64");
+    }
+
+    // On the first page, with a race to the finish chosen; leaves the ped hunt chosen.
+    void testPedHunt() {
+        key(SDLK_ESCAPE);
+        clickValue("type");
+        const RaceRules rules = rulesOf(m_launcher.raceChoices());
+        check(rules.mode == GameMode::PED_HUNT && rules.people_per_km == 6 && rules.vehicles_per_km == 0, "a ped hunt has its own crowd and no traffic");
+        settle();
+        picture("ped_hunt_type");
+        click("go_on");
+        settle(600);
+        picture("ped_hunt");
+        click("options");
+        check(rowOf("traffic") < 0 && rowOf("people") < 0 && rowOf("opponents") >= 0, "and no choice of them on the game's own pages");
+        key(SDLK_ESCAPE);
+        key(SDLK_ESCAPE);
+    }
+
     void testAllTracks() {
         std::set<std::string> tracks;
         std::set<std::string> levels;
@@ -239,7 +285,7 @@ private:
             clickValue("level");
         }
         check(levels.size() == 7 && tracks.size() == 53, "seven levels with 53 roads: all but the arenas");
-        key(SDLK_ESCAPE);
+        testPedHunt();
         clickValue("type");
         click("go_on");
         std::set<std::string> arenas;

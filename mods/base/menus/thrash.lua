@@ -100,6 +100,8 @@ end
 -- --- The options, below their row ---
 
 local are_options_open = false
+-- With these all options fit above the track's name. The rows over them are smaller too while they are open.
+local OPTION_SIZE, SIZE_WITH_OPTIONS = 8, 12
 
 local FEW_RIDERS, SOME_RIDERS, LOTS_OF_RIDERS = 4, 7, 10
 local VEHICLES, PEOPLE = choices.VEHICLES, choices.PEOPLE
@@ -113,7 +115,7 @@ local SKILL_KEYS = { [0] = "thrash.skill.easiest", [25] = "thrash.skill.easy", [
 local function optionRow(key, list, now, text, set)
     local place = placeOf(list, now)
     return {
-        kind = Row.CHOICE, key = key, value = text, size = 9, indent = 4, has_left = place ~= 1, has_right = place ~= #list,
+        kind = Row.CHOICE, key = key, value = text, size = OPTION_SIZE, indent = 4, has_left = place ~= 1, has_right = place ~= #list,
         on_change = function(direction) set(nextOf(list, now, direction)) end,
     }
 end
@@ -155,7 +157,7 @@ local function addOptions(rows)
     if typeOf(race) == RACING then
         addWhatComes(rows, race)
     end
-    table.insert(rows, { kind = Row.ACTION, key = "more", label_key = "thrash.more", size = 9, indent = 4, on_use = function() menu.open("base:race") end })
+    table.insert(rows, { kind = Row.ACTION, key = "more", label_key = "thrash.more", size = OPTION_SIZE, indent = 4, on_use = function() menu.open("base:race") end })
 end
 
 -- --- The page with the track ---
@@ -227,6 +229,9 @@ menu.add("base:thrash", {
         end
         table.insert(rows, { kind = Row.ACTION, key = "options", label_key = "main.options", on_use = function() are_options_open = not are_options_open end })
         if are_options_open then
+            for _, row in ipairs(rows) do
+                row.size = SIZE_WITH_OPTIONS
+            end
             addOptions(rows)
         else
             table.insert(rows, { kind = Row.ACTION, key = "bikes", label_key = "thrash.bikes", size = 10, on_use = function() menu.open("base:bikes") end })

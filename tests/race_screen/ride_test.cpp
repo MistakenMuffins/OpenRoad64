@@ -67,6 +67,7 @@ RaceChoices choose(const char* track, int players = 1, GameMode mode = GameMode:
     choices.has_own_windows = own_windows;
     choices.computer_riders.count = 0;
     choices.vehicles_per_km = 0;
+    choices.people_per_km = 0;
     for (int i = 0; i < MAX_SCREEN_PLAYERS; i++) {
         choices.players[i] = {idOf(BIKES[i]), i * 6, DEVICE_AUTOMATIC, ""};
     }

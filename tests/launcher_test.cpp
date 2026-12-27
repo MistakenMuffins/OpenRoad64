@@ -27,6 +27,7 @@
 #include "menu/input_labels.hpp"
 #include "program/crash_message.hpp"
 #include "program/languages.hpp"
+#include "game/race/rules.hpp"
 
 namespace {
 
@@ -286,11 +287,19 @@ void testRacePage(Launcher& launcher, SDL_Window* window, SDL_Renderer* renderer
         SDL_SyncWindow(window);
     };
     check(choices.track.text() == "base:track_milk_run" && choices.player_count == 1, "it begins with the first track, alone");
-    check(page.rows()[rowOf("race.mode")].kind == RowKind::UNUSABLE, "a road has no laps");
+    click("race.mode", 0.5f);
+    check(choices.mode == GameMode::PED_HUNT && rulesOf(choices).people_per_km == 6 && rulesOf(choices).vehicles_per_km == 0, "a road has a ped hunt, with its own crowd and no traffic");
+    savePage("race_page_ped_hunt");
+    click("race.track", 0.5f);
+    check(choices.mode == GameMode::PED_HUNT && !isCircuit(choices.mode), "which stays on the next road");
+    click("race.track", 0.01f);
+    click("race.mode", 0.5f);
+    check(choices.mode == GameMode::THRASH, "but no laps");
     savePage("race_page");
 
     std::set<std::string> tracks;
     std::set<std::string> untranslated;
+    const std::vector<std::string> CIRCUITS = {"base:track_double_eight", "base:track_pit_of_despair", "base:track_sewers", "base:track_figure_eight", "base:track_gravel_pit"};
     int circuits = 0;
     do {
         tracks.insert(choices.track.text());
@@ -298,9 +307,9 @@ void testRacePage(Launcher& launcher, SDL_Window* window, SDL_Renderer* renderer
         if (row.value.starts_with("track.")) {
             untranslated.insert(row.value);
         }
-        if (page.rows()[rowOf("race.mode")].kind == RowKind::CHOICE) {
+        if (std::ranges::count(CIRCUITS, choices.track.text()) == 1) {
             circuits++;
-            check(choices.mode != GameMode::THRASH, "a circuit has laps");
+            check(isCircuit(choices.mode), "a circuit has laps");
         } else if (choices.mode != GameMode::THRASH) {
             check(false, "a road goes to the finish");
         }
@@ -356,6 +365,15 @@ void testRacePage(Launcher& launcher, SDL_Window* window, SDL_Renderer* renderer
         click("race.traffic", 0.5f);
     }
     check(traffic.size() == 5 && !choices.vehicles_per_km, "as on the N64 and four amounts of traffic to choose from");
+    std::set<std::string> people;
+    std::set<float> amounts;
+    check(!choices.people_per_km && rulesOf(choices).people_per_km == 1, "few people at first, as on the N64");
+    for (int i = 0; i < 8; i++) {
+        people.insert(page.rows()[rowOf("race.people")].value);
+        amounts.insert(rulesOf(choices).people_per_km);
+        click("race.people", 0.5f);
+    }
+    check(people.size() == 8 && amounts == std::set<float>{0, 1, 2.5f, 3, 6, 12, 25} && !choices.people_per_km, "as on the N64, its four amounts of people and three more to choose from");
     savePage("race_page_riders");
     check(choices.physics == PhysicsChoice{25}, "25 steps a second at first");
     bool are_in_order = true;
