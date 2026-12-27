@@ -101,6 +101,8 @@ ORIGINAL_BUG(WHEELS_SWAPPED, LOOK_ONLY, LOOKS, true)
 // After the finish, a rider who rolls on without a pose of his own jumps back to an old one when he
 // comes nearer to the camera or goes further away.
 ORIGINAL_BUG(OLD_POSE_AFTER_FINISH, LOOK_ONLY, LOOKS, true)
+// A player who is the police has a place among the racers: 7/6, if there are six and all are ahead.
+ORIGINAL_BUG(POLICE_HAVE_A_PLACE, LOOK_ONLY, LOOKS, true)
 // In split screen everybody's wheels turn and riders move once more for each view: with two players
 // three times as fast.
 ORIGINAL_BUG(FAST_WHEELS_IN_SPLIT_SCREEN, LOOK_ONLY, LOOKS, true)

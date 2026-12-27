@@ -1,5 +1,5 @@
 -- The HUD as the N64 has it. All places and sizes are its own: pixels of a screen 320 wide and 240 high, and in a split screen
--- of each player's part of it, 320x120 or 160x120. What it shows about the police comes when the race has them.
+-- of each player's part of it, 320x120 or 160x120.
 
 local racers = require("hud/racers")
 
@@ -191,7 +191,7 @@ end
 function pieces.speedometer(view)
     local layout = layoutOf(view)
     local mph = shownSpeed(view)
-    if not racers.isInRace(view.rider) then
+    if not racers.isShown(view.rider) then
         return
     end
     if layout.dial then
@@ -224,7 +224,7 @@ end
 -- The rider's own above, his bike's below.
 function pieces.health(view)
     local place, rider = layoutOf(view).bars, view.rider
-    if not place or not racers.isInRace(rider) then
+    if not place or not racers.isShown(rider) then
         return
     end
     local x, y = leftOf(view, place[1], LEFT), place[2]
@@ -258,7 +258,7 @@ local POWER_UP_BLINKS_FROM = 5  -- seconds before it ends
 -- The one in his hand, how many of it he carries, and over it what makes his blows harder.
 function pieces.weapon(view)
     local place, rider = layoutOf(view).bars, view.rider
-    if not place or not racers.isInRace(rider) then
+    if not place or not racers.isShown(rider) then
         return
     end
     local x, y = leftOf(view, place[1] + 32, LEFT), place[2]
@@ -279,17 +279,17 @@ end
 -- --- Place, laps and points ---
 
 function pieces.place(view)
-    local place = view.rider.place()
+    local place = racers.placeOf(view.rider)
     if not place or view.race.mode() == GameMode.TAG then
         return
     end
     local layout = layoutOf(view)
-    local at = racers.isInRace(view.rider) and layout.place or layout.place_when_out
+    local at = racers.isShown(view.rider) and layout.place or layout.place_when_out
     write(view, place .. "/" .. racers.count(view.race), leftOf(view, at[1], LEFT), at[2], { font = LARGE, color = GOLD, shadow = true })
 end
 
 function pieces.lap(view)
-    if racers.hasScore(view.race) or view.race.laps() <= 1 or not racers.isInRace(view.rider) then
+    if racers.hasScore(view.race) or view.race.laps() <= 1 or not racers.isShown(view.rider) then
         return
     end
     local place = layoutOf(view).lap
@@ -302,8 +302,11 @@ function pieces.score(view)
         return
     end
     local place = layoutOf(view).score
-    write(view, langText("race.hud.points", { n = view.rider.score() }), leftOf(view, place[1], RIGHT), place[2],
-          { font = SMALL, color = ORANGE, shadow = true })
+    local text, x = langText("race.hud.points", { n = view.rider.score() }), place[1]
+    if view.race.mode() == GameMode.COP and view.players == 1 then
+        text, x = langText("race.hud.at_large", { n = racers.countAtLarge(view.race) }), x - 8
+    end
+    write(view, text, leftOf(view, x, RIGHT), place[2], { font = SMALL, color = ORANGE, shadow = true })
 end
 
 -- --- In the middle: what is wrong, the way to go, or how far it still is. Only the first of these ---
@@ -314,18 +317,20 @@ local FINISH_SHOWN_FROM = 750
 
 local function statusOf(view)
     local rider = view.rider
-    if rider.isWrecked() or rider.isBusted() then
+    if rider.isWrecked() then
         return langText("race.hud.wrecked")
+    elseif rider.isBusted() and #view.race.ownRiders() > 1 then
+        return langText("race.hud.busted")  -- alone the message says it, and the race is over soon
     elseif rider.waterDepth() > DROWNING_DEPTH then
         return langText("race.hud.in_water")
-    elseif #view.race.ownRiders() > 1 and not view.race.isCircuit() and racers.isInRace(rider) and (rider.metresBehindLeader() or 0) > CATCH_UP_GAP then
+    elseif #view.race.ownRiders() > 1 and not view.race.isCircuit() and racers.isShown(rider) and not rider.isPolice() and (rider.metresBehindLeader() or 0) > CATCH_UP_GAP then
         return langText("race.hud.catch_up")
     end
 end
 
 -- A junction's sign blinks, twice a second. The way back to the track stays.
 local function signOf(view)
-    if not racers.isInRace(view.rider) then
+    if not racers.isShown(view.rider) then
         return nil
     end
     local turn, is_way_back = view.rider.sign()
@@ -371,7 +376,7 @@ end
 
 function pieces.finish_distance(view)
     local place, rider = layoutOf(view).finish, view.rider
-    if not place or racers.hasScore(view.race) or not racers.isInRace(rider) then
+    if not place or racers.hasScore(view.race) or not racers.isShown(rider) then
         return
     end
     local metres = rider.distanceLeft()
@@ -385,7 +390,7 @@ end
 
 function pieces.gap(view)
     local place = layoutOf(view).gap
-    if not place or not racers.isInRace(view.rider) or view.race.mode() == GameMode.TAG then
+    if not place or not racers.isShown(view.rider) or view.race.mode() == GameMode.TAG then
         return
     end
     local other, metres = view.rider.nearest()
@@ -482,7 +487,7 @@ local TELL = {
 
 local function drawMessage(view, line, box_red, box_green)
     local place, message = layoutOf(view)[line], messages[line][view.rider]
-    if not place or not message or not racers.isInRace(view.rider) then
+    if not place or not message or not racers.isShown(view.rider) then
         return
     end
     local alpha = MESSAGE_START - math.max(view.race.clock() - message.time, 0) * MESSAGE_FADE

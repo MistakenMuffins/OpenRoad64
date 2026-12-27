@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -259,6 +260,76 @@ private:
             clickValue("traffic");
         }
         check(vehicles() == 9 && people() == 2.5f, "also when there were more than lots of people");
+        testPolice();
+    }
+
+    // The original's amounts, and that lots of police and lots of opponents don't go together.
+    void testPolice() {
+        const auto police = [&] { return rulesOf(m_launcher.raceChoices()).police; };
+        const auto opponents = [&] { return m_launcher.raceChoices().computer_riders.count; };
+        check(police().most_riders == 1 && police().per_km == 0.2f && opponents() == 10, "a few cops at first, with lots of opponents");
+        std::map<int, float> amounts;
+        for (int i = 0; i < 4; i++) {
+            clickValue("police");
+            amounts[police().most_riders] = police().per_km;
+        }
+        check(amounts == std::map<int, float>{{0, 0.0f}, {1, 0.2f}, {2, 0.25f}, {3, 1.0f}}, "no, a few, some or too many cops");
+        check(opponents() == 7, "too many cops make it some opponents");
+        clickValue("opponents");
+        check(opponents() == 10 && police().most_riders == 1, "a few cops go with lots of opponents");
+        clickValue("police");
+        clickValue("police");
+        check(opponents() == 7 && police().most_riders == 3, "too many don't");
+        settle(300);
+        picture("thrash_police");
+        clickValue("opponents");
+        check(opponents() == 10 && police().most_riders == 2, "and lots of opponents make it some cops, as on the N64");
+    }
+
+    // On the first page, with a race to the finish chosen, and back to it.
+    void testCopMode() {
+        key(SDLK_ESCAPE);
+        const std::string bike = m_launcher.raceChoices().players[0].bike.text();
+        clickValue("style");
+        clickValue("style");
+        const RaceRules rules = rulesOf(m_launcher.raceChoices());
+        check(rules.mode == GameMode::COP && rules.level == RaceLevel::COP, "the third style is Cop mode, with its own level");
+        check(m_launcher.raceChoices().players[0].bike.text() == "base:bike_police_sport", "there one rides the police's sports bike");
+        settle();
+        picture("cop_mode_type");
+        click("go_on");
+        std::set<std::string> tracks;
+        for (int i = 0; i < 8; i++) {
+            tracks.insert(m_launcher.raceChoices().track.text());
+            clickValue("race");
+        }
+        check(tracks.size() == 5, "on five roads");
+        settle(600);
+        picture("cop_mode");
+        click("options");
+        std::set<int> opponents;
+        for (int i = 0; i < 4; i++) {
+            opponents.insert(m_launcher.raceChoices().computer_riders.count);
+            clickValue("opponents");
+        }
+        check(opponents == std::set<int>{4, 7, 10}, "never without opponents");
+        key(SDLK_ESCAPE);
+        click("bikes");
+        std::set<std::string> riders;
+        for (int i = 0; i < 7; i++) {
+            riders.insert(row("rider").value);
+            clickValue("rider");
+        }
+        check(riders.size() == 5, "two men and three women have a uniform");
+        clickValue("bike");
+        check(m_launcher.raceChoices().players[0].bike.text() == "base:bike_police_sport", "and there is one bike");
+        settle(600);
+        picture("cop_mode_bikes");
+        key(SDLK_ESCAPE);
+        clickValue("level");
+        const RaceRules normal = rulesOf(m_launcher.raceChoices());
+        check(normal.mode == GameMode::THRASH && normal.level == RaceLevel::LEVEL_1, "another level is a race again");
+        check(m_launcher.raceChoices().players[0].bike.text() == bike, "with the bike from before");
     }
 
     // On the first page, with a race to the finish chosen; leaves the ped hunt chosen.
@@ -273,7 +344,7 @@ private:
         settle(600);
         picture("ped_hunt");
         click("options");
-        check(rowOf("traffic") < 0 && rowOf("people") < 0 && rowOf("opponents") >= 0, "and no choice of them on the game's own pages");
+        check(rowOf("traffic") < 0 && rowOf("people") < 0 && rowOf("police") < 0 && rowOf("opponents") >= 0, "and no choice of them on the game's own pages");
         key(SDLK_ESCAPE);
         key(SDLK_ESCAPE);
     }
@@ -281,7 +352,7 @@ private:
     void testAllTracks() {
         std::set<std::string> tracks;
         std::set<std::string> levels;
-        for (int level = 0; level < 7; level++) {
+        for (int level = 0; level < 8; level++) {
             levels.insert(row("level").value);
             const std::string first = m_launcher.raceChoices().track.text();
             do {
@@ -291,7 +362,8 @@ private:
             check(shopLevel(m_launcher.raceChoices().players[0].bike) == raceLevel(m_launcher.raceChoices()), "the bike is one of the level's");
             clickValue("level");
         }
-        check(levels.size() == 7 && tracks.size() == 53, "seven levels with 53 roads: all but the arenas");
+        check(levels.size() == 8 && tracks.size() == 53, "seven levels and Cop mode with 53 roads: all but the arenas");
+        testCopMode();
         testPedHunt();
         clickValue("type");
         click("go_on");

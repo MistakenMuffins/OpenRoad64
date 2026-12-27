@@ -12,6 +12,8 @@ local MODES = choices.MODES
 
 -- false is automatic.
 local LEVELS = { false, RaceLevel.LEVEL_1, RaceLevel.LEVEL_2, RaceLevel.LEVEL_3, RaceLevel.LEVEL_4, RaceLevel.LEVEL_5, RaceLevel.SCOOTER, RaceLevel.INSANITY }
+local POLICE_LEVELS = table.move(LEVELS, 1, #LEVELS, 1, {})
+table.insert(POLICE_LEVELS, RaceLevel.COP)
 
 local HANDLINGS = { [Handling.ORIGINAL] = "race.handling.original", [Handling.QUICK] = "race.handling.quick" }
 
@@ -26,6 +28,10 @@ local VEHICLES, VEHICLE_KEYS = amountsOf(choices.VEHICLES)
 local PEOPLE, PEOPLE_KEYS = amountsOf(choices.PEOPLE)
 -- Six are the original's ped hunt. Then more than it ever had.
 table.move({ 6, 12, 25 }, 1, 3, #PEOPLE + 1, PEOPLE)
+local POLICE_KEYS = {
+    [0] = "race.amount.none", [choices.POLICE.FEW] = "race.amount.few", [choices.POLICE.SOME] = "race.amount.some", [choices.POLICE.LOTS] = "race.amount.lots",
+}
+local POLICE = { false, 0, 1, 2, 3, 5, 8, 15, 30 }  -- from five on more than the original had
 local SKILLS, SKILL_KEYS = choices.SKILLS, choices.SKILL_KEYS
 
 local play = HERE
@@ -49,6 +55,12 @@ end
 local function amountText(per_km, keys, is_original)
     local text = keys[per_km] and langText(keys[per_km]) or langText("race.amount.per_km", { n = string.format("%g", per_km) })
     return is_original and langText("race.amount.original", { amount = text }) or text
+end
+
+local function policeText(race)
+    local riders = race.police_riders
+    local text = POLICE_KEYS[riders] and langText(POLICE_KEYS[riders]) or langText("race.police.number", { n = riders })
+    return race.is_police_automatic and langText("race.amount.original", { amount = text }) or text
 end
 
 local function whereWePlay()
@@ -81,6 +93,7 @@ local function addHostsRace(rows)
     end
     show("traffic", "race.traffic", amountText(race.vehicles_per_km, VEHICLE_KEYS))
     show("people", "race.people", amountText(race.people_per_km, PEOPLE_KEYS))
+    show("police", "race.police", policeText(race))
 end
 
 local function addRace(rows)
@@ -93,14 +106,14 @@ local function addRace(rows)
     })
     table.insert(rows, {
         kind = Row.CHOICE, key = "mode", label_key = "race.mode", value_key = MODES[race.mode],
-        help_key = race.mode == GameMode.PED_HUNT and "race.mode.ped_hunt.help" or track.is_circuit and "race.mode.help" or "race.mode.no_laps",
+        help_key = race.mode == GameMode.PED_HUNT and "race.mode.ped_hunt.help" or race.mode == GameMode.COP and "race.mode.cop.help" or track.is_circuit and "race.mode.help" or "race.mode.no_laps",
         on_change = function(direction) setup.setMode(nextOf(track.is_circuit and choices.CIRCUIT_MODES or choices.ROAD_MODES, race.mode, direction)) end,
     })
     local level = levelText(race.level)
     table.insert(rows, {
         kind = Row.CHOICE, key = "level", label_key = "race.level", help_key = "race.level.help",
         value = race.is_level_automatic and langText("race.level.automatic", { level = level }) or level,
-        on_change = function(direction) setup.setLevel(nextOf(LEVELS, not race.is_level_automatic and race.level, direction) or nil) end,
+        on_change = function(direction) setup.setLevel(nextOf(race.mode == GameMode.COP and POLICE_LEVELS or LEVELS, not race.is_level_automatic and race.level, direction) or nil) end,
     })
     local function isChosen(choice)
         return choice.steps_per_second == race.steps_per_second and choice.has_n64_jumps == race.has_n64_jumps
@@ -134,6 +147,10 @@ local function addRace(rows)
         kind = Row.CHOICE, key = "people", label_key = "race.people", help_key = "race.people.help",
         value = amountText(race.people_per_km, PEOPLE_KEYS, race.is_people_automatic),
         on_change = function(direction) setup.setPeople(nextOf(PEOPLE, not race.is_people_automatic and race.people_per_km, direction) or nil) end,
+    })
+    table.insert(rows, {
+        kind = Row.CHOICE, key = "police", label_key = "race.police", help_key = "race.police.help", value = policeText(race),
+        on_change = function(direction) choices.setPolice(nextOf(POLICE, not race.is_police_automatic and race.police_riders, direction) or nil) end,
     })
 end
 
@@ -177,7 +194,7 @@ local function addPlayers(rows)
     table.insert(rows, {
         kind = Row.CHOICE, key = "rider", label_key = "race.rider", help_key = "race.rider.help",
         value = choices.riderText(player.rider),
-        on_change = function(direction) setup.setRider(shown_player, (player.rider - 1 + direction) % setup.riderCount() + 1) end,
+        on_change = function(direction) setup.setRider(shown_player, choices.nextRider(player.rider, direction)) end,
     })
     table.insert(rows, {
         kind = Row.CHOICE, key = "device", label_key = "race.device", value = player.device,

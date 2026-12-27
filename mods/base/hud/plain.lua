@@ -12,7 +12,7 @@ local function scaleOf(view)
 end
 
 function pieces.place(view)
-    local place = view.rider.place()
+    local place = racers.placeOf(view.rider)
     if place then
         local scale = scaleOf(view)
         draw.text(place .. "/" .. racers.count(view.race), MARGIN * scale, MARGIN * scale, { size = 11.5 * scale, color = Color.CREAM })
@@ -104,7 +104,8 @@ function pieces.status(view)
     if racers.isInRace(view.rider) or view.race.phase() ~= RacePhase.RACING then
         return
     end
-    local text = langText(view.rider.isFinished() and "race.hud.finished" or "race.hud.wrecked")
+    local rider = view.rider
+    local text = langText(rider.isFinished() and "race.hud.finished" or rider.isBusted() and "race.hud.busted" or "race.hud.wrecked")
     draw.text(text, view.width / 2, view.height * 0.25, { size = 13.3 * scaleOf(view), color = Color.CREAM, align = Align.CENTER })
 end
 

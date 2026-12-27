@@ -26,6 +26,8 @@ GameUi::GameUi(const Settings& settings, std::filesystem::path folder)
     : m_settings(settings), m_folder(folder.empty() ? programFolder() : std::move(folder)), m_scripts(makeUiScripts()) {
     m_scripts->setKnowledge(m_launcher_knowledge);
     m_scripts->addFunction({"settings", "hud", UiUse::QUESTION, [this](const UiArgs&) { return UiValue(scriptText(static_cast<HudStyle>(m_settings.hud))); }});
+    m_scripts->addFunction({"settings", "showsPolicePlace", UiUse::QUESTION,
+                            [this](const UiArgs&) { return UiValue(m_settings.bugs.has(OriginalBug::POLICE_HAVE_A_PLACE)); }});
     m_scripts->addFunction({"settings", "hasNewGraphics", UiUse::QUESTION,
                             [this](const UiArgs&) { return UiValue(static_cast<GraphicsStyle>(m_settings.graphics_style) == GraphicsStyle::NEW); }});
     addRaceFunctions();

@@ -1,6 +1,7 @@
 -- What the pages before a race share: going through lists, and the names of what one chooses there.
 
 local MEN = 10  -- the first riders; as many women follow
+local POLICE_MEN, POLICE_WOMEN = 2, 3  -- so many uniforms there are
 local choices = {}
 
 choices.LEVELS = { RaceLevel.LEVEL_1, RaceLevel.LEVEL_2, RaceLevel.LEVEL_3, RaceLevel.LEVEL_4, RaceLevel.LEVEL_5, RaceLevel.INSANITY, RaceLevel.SCOOTER }
@@ -13,9 +14,10 @@ choices.MODES = {
     [GameMode.SEVEN_LAPS] = "race.mode.seven_laps",
     [GameMode.TAG] = "race.mode.tag",
     [GameMode.DEATHMATCH] = "race.mode.deathmatch",
+    [GameMode.COP] = "race.mode.cop",
 }
 -- What fits a road to a finish, and what fits a circuit.
-choices.ROAD_MODES = { GameMode.THRASH, GameMode.PED_HUNT }
+choices.ROAD_MODES = { GameMode.THRASH, GameMode.PED_HUNT, GameMode.COP }
 choices.CIRCUIT_MODES = { GameMode.ONE_LAP, GameMode.THREE_LAPS, GameMode.SEVEN_LAPS, GameMode.TAG, GameMode.DEATHMATCH }
 choices.LAP_MODES = { GameMode.ONE_LAP, GameMode.THREE_LAPS, GameMode.SEVEN_LAPS }
 
@@ -25,6 +27,13 @@ choices.SKILL_KEYS = { [0] = "race.skill.easiest", [25] = "race.skill.easy", [50
 -- The original's few, some and lots, for each kilometre.
 choices.VEHICLES = { FEW = 1.5, SOME = 5, LOTS = 9 }
 choices.PEOPLE = { FEW = 1, SOME = 2.5, LOTS = 3 }
+-- Of the police so many ride at once. How many come for each kilometre goes with that; more than three are ours.
+choices.POLICE = { FEW = 1, SOME = 2, LOTS = 3 }
+choices.POLICE_PER_KM = { [0] = 0, [1] = 0.2, [2] = 0.25, [3] = 1, [5] = 1.5, [8] = 2, [15] = 4, [30] = 8 }
+
+function choices.setPolice(number)
+    setup.setPolice(number, number and choices.POLICE_PER_KM[number])
+end
 
 -- Where `now` is in the list, or nil.
 function choices.placeOf(list, now)
@@ -58,13 +67,32 @@ function choices.levelText(level)
         return langText("race.level.scooter")
     elseif level == RaceLevel.INSANITY then
         return langText("race.level.insanity")
+    elseif level == RaceLevel.COP then
+        return langText("race.level.cop")
     end
     return langText("race.level.number", { n = level:match("%d+$") or level })
 end
 
--- They count from 1, as setup.player() gives them.
+-- Riders count from 1, as setup.player() gives them. The police has fewer: whoever was chosen before gets one of theirs.
+local function uniformOf(rider)
+    return rider > MEN and MEN + (rider - 1 - MEN) % POLICE_WOMEN + 1 or (rider - 1) % POLICE_MEN + 1
+end
+
 function choices.riderText(rider)
+    if setup.race().mode == GameMode.COP then
+        rider = uniformOf(rider)
+    end
     return langText(rider > MEN and "race.rider.woman" or "race.rider.man", { n = (rider - 1) % MEN + 1 })
+end
+
+function choices.nextRider(rider, direction)
+    local list, is_police = {}, setup.race().mode == GameMode.COP
+    for number = 1, setup.riderCount() do
+        if not is_police or uniformOf(number) == number then
+            table.insert(list, number)
+        end
+    end
+    return choices.nextOf(list, is_police and uniformOf(rider) or rider, direction)
 end
 
 function choices.kilometres(track)

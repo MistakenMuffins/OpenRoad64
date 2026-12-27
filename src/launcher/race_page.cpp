@@ -7,6 +7,7 @@
 #include "assets/assets.hpp"
 #include "core/lang.hpp"
 #include "debug/log.hpp"
+#include "game/race/police.hpp"
 #include "game/race/race_content.hpp"
 #include "game/race/rules.hpp"
 #include "game/race/track_path.hpp"
@@ -17,9 +18,6 @@ namespace {
 constexpr const char* PAGE = "base:main";
 constexpr const char* LOBBY = "base:lobby";
 constexpr std::size_t LONGEST_TEXT = 24;  // of names and addresses, in letters
-
-// The police's own bikes come with the police.
-bool isPoliceBike(const TextId& id) { return id.text().find("police") != std::string::npos; }
 
 std::string shortText(const UiArgs& args, std::size_t number) {
     std::string text = args.text(number);
@@ -50,12 +48,12 @@ std::size_t choiceArg(const UiArgs& args, std::size_t number, const std::vector<
 }
 
 // How many for each kilometre, or nil for as many as the original has.
-std::optional<float> perKmArg(const UiArgs& args) {
+std::optional<float> perKmArg(const UiArgs& args, std::size_t which = 0) {
     constexpr double MOST = 1000;
-    if (args.isNil()) {
+    if (args.isNil(which)) {
         return std::nullopt;
     }
-    const double number = args.number();
+    const double number = args.number(which);
     if (!(number >= 0 && number <= MOST)) {
         args.fail("needs a number from 0 to 1000");
     }
@@ -97,10 +95,8 @@ bool RacePage::open(const std::string& rom_path) {
             m_tracks.push_back({id, kind.name_key, is_circuit, is_circuit ? kind.path->lap_length : kind.path->path_length});
         }
         for (const auto& [id, kind] : content.bikes) {
-            if (!isPoliceBike(id)) {
-                const BikeStats* const stats = assets->bike_stats.find(id);
-                m_bikes.push_back({id, kind.name_key, kind.tuning.is_cruiser, stats != nullptr ? *stats : BikeStats{}});
-            }
+            const BikeStats* const stats = assets->bike_stats.find(id);
+            m_bikes.push_back({id, kind.name_key, kind.tuning.is_cruiser, stats != nullptr ? *stats : BikeStats{}});
         }
         if (m_tracks.empty() || m_bikes.empty()) {
             LOG_ERROR("race", "the ROM has {} tracks and {} bikes", m_tracks.size(), m_bikes.size());
@@ -113,6 +109,7 @@ bool RacePage::open(const std::string& rom_path) {
             m_choices.players[i] = {m_bikes[0].id, i, m_choices.players[i].device, ""};
         }
         m_choices.players[0].name = m_settings.player_name;
+        m_choices.mode = GameMode::THRASH;
         chooseTrack(0);
     }
     m_ui.load();
@@ -133,7 +130,30 @@ void RacePage::chooseTrack(std::size_t number) {
     m_track = number;
     m_choices.track = track().id;
     if (isCircuit(m_choices.mode) != track().is_circuit) {
-        m_choices.mode = track().is_circuit ? GameMode::THREE_LAPS : GameMode::THRASH;
+        chooseMode(track().is_circuit ? GameMode::THREE_LAPS : GameMode::THRASH);
+    }
+}
+
+bool RacePage::isOffered(const BikeChoice& bike) const { return isPoliceBike(bike.id) == modeRules(m_choices.mode).player_is_cop; }
+
+void RacePage::chooseMode(GameMode mode) {
+    const bool was_police = modeRules(m_choices.mode).player_is_cop;
+    const bool is_police = modeRules(mode).player_is_cop;
+    m_choices.mode = mode;
+    if (was_police == is_police) {
+        return;
+    }
+    const auto sports_bike = std::ranges::find_if(m_bikes, [](const BikeChoice& bike) { return shopLevel(bike.id) == RaceLevel::COP; });
+    for (std::size_t i = 0; i < m_usual_bikes.size(); i++) {
+        TextId& bike = m_choices.players[i].bike;
+        if (is_police && sports_bike != m_bikes.end()) {
+            m_usual_bikes[i] = std::exchange(bike, sports_bike->id);
+        } else if (!is_police && isPoliceBike(bike)) {
+            bike = m_usual_bikes[i].empty() ? m_bikes[0].id : m_usual_bikes[i];
+        }
+    }
+    if (!is_police && m_choices.level == RaceLevel::COP) {
+        m_choices.level.reset();
     }
 }
 
@@ -188,24 +208,22 @@ void RacePage::addSetupFunctions() {
         fields["is_level_automatic"] = !m_choices.level;
         fields["is_traffic_automatic"] = !m_choices.vehicles_per_km;
         fields["is_people_automatic"] = !m_choices.people_per_km;
+        fields["is_police_automatic"] = !m_choices.police;
         return UiValue(std::move(fields));
     });
 
     command("setTrack", [this](const UiArgs& args) { chooseTrack(choiceArg(args, 0, m_tracks, "track")); });
     command("setMode", [this](const UiArgs& args) {
         const GameMode mode = enumArg<GameMode>(args, "GameMode");
-        if (mode == GameMode::COP) {
-            args.fail("nobody can be the police yet");
-        }
         if (isCircuit(mode) != track().is_circuit) {
             args.fail(track().is_circuit ? "this doesn't work on a circuit" : "this only works on a circuit");
         }
-        m_choices.mode = mode;
+        chooseMode(mode);
     });
     command("setLevel", [this](const UiArgs& args) {
         const std::optional<RaceLevel> level = args.isNil() ? std::nullopt : std::optional(enumArg<RaceLevel>(args, "RaceLevel"));
-        if (level == RaceLevel::COP) {
-            args.fail("that level is only for the police");
+        if (level == RaceLevel::COP && m_choices.mode != GameMode::COP) {
+            args.fail("that level is only for the police: use setup.setMode(GameMode.COP) first");
         }
         m_choices.level = level;
     });
@@ -221,6 +239,14 @@ void RacePage::addSetupFunctions() {
     command("setComputerSkill", [this](const UiArgs& args) { m_choices.computer_riders.skill = static_cast<float>(args.whole(0, 0, 100)) / 100; });
     command("setVehicles", [this](const UiArgs& args) { m_choices.vehicles_per_km = perKmArg(args); });
     command("setPeople", [this](const UiArgs& args) { m_choices.people_per_km = perKmArg(args); });
+    command("setPolice", [this](const UiArgs& args) {
+        if (args.isNil()) {
+            m_choices.police.reset();
+            return;
+        }
+        const std::optional<float> per_km = perKmArg(args, 1);
+        m_choices.police = PoliceChoice{args.whole(0, 0, MOST_POLICE_RIDERS), per_km.value_or(0.0f)};
+    });
     command("start", [this](const UiArgs& args) {
         if (!m_online) {
             m_wants_start = true;
@@ -252,6 +278,9 @@ void RacePage::addPlayerFunctions() {
     ask("bikes", [this](const UiArgs&) {
         UiValue::List list;
         for (const BikeChoice& bike : m_bikes) {
+            if (!isOffered(bike)) {
+                continue;
+            }
             list.push_back(UiValue::Fields{{"id", bike.id.text()}, {"name_key", bike.name_key}, {"is_cruiser", bike.is_cruiser}, {"level", scriptText(shopLevel(bike.id))},
                                              {"acceleration", bike.stats.acceleration}, {"handling", bike.stats.handling}, {"durability", bike.stats.durability}});
         }
@@ -286,7 +315,13 @@ void RacePage::addPlayerFunctions() {
         playerOf(args).name = shortText(args, 1);
         m_settings.player_name = m_choices.players[0].name;
     });
-    command("setBike", [this](const UiArgs& args) { playerOf(args).bike = m_bikes[choiceArg(args, 1, m_bikes, "bike")].id; });
+    command("setBike", [this](const UiArgs& args) {
+        const BikeChoice& bike = m_bikes[choiceArg(args, 1, m_bikes, "bike")];
+        if (!isOffered(bike)) {
+            args.fail("the police's bikes are for the police, and only they ride them");
+        }
+        playerOf(args).bike = bike.id;
+    });
     command("setRider", [this](const UiArgs& args) { playerOf(args).rider = args.whole(1, 1, RIDER_CHOICES) - 1; });
     command("changeDevice", [this](const UiArgs& args) {
         PlayerChoice& player = playerOf(args);

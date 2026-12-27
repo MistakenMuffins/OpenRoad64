@@ -2,6 +2,7 @@
 // themselves are in mods/base/menus, which get at all of this with setup.*, online.* and settings.*.
 #pragma once
 
+#include <array>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -76,6 +77,9 @@ private:
     std::string goOnline(bool as_host);  // the problem, if there is one
     const TrackChoice& track() const { return m_tracks[m_track]; }
     void chooseTrack(std::size_t track);
+    // Also the bikes: where players are the police they ride theirs, and afterwards those from before.
+    void chooseMode(GameMode mode);
+    bool isOffered(const BikeChoice& bike) const;
 
     GameUi& m_ui;
     MenuArt& m_art;
@@ -85,7 +89,8 @@ private:
     bool m_has_hosts_mods = false;  // in m_ui
     std::string m_rom_path;         // of the lists
     std::vector<TrackChoice> m_tracks;
-    std::vector<BikeChoice> m_bikes;
+    std::vector<BikeChoice> m_bikes;  // of these isOffered() says which fit the mode
+    std::array<TextId, MAX_SCREEN_PLAYERS> m_usual_bikes;  // while they are the police
     RaceChoices& m_choices;
     std::size_t m_track = 0;
     ScriptMenu m_menu;
