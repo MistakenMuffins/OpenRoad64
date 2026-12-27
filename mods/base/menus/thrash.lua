@@ -130,13 +130,13 @@ end
 local function addWhatComes(rows, race)
     table.insert(rows, amountRow("traffic", VEHICLES, race.vehicles_per_km, TRAFFIC_KEYS, "thrash.traffic.number", function(number)
         setup.setVehicles(number)
-        if number == VEHICLES.LOTS and race.people_per_km == PEOPLE.LOTS then
+        if number >= VEHICLES.LOTS and race.people_per_km >= PEOPLE.LOTS then
             setup.setPeople(PEOPLE.SOME)
         end
     end))
     table.insert(rows, amountRow("people", PEOPLE, race.people_per_km, PEOPLE_KEYS, "thrash.people.number", function(number)
         setup.setPeople(number)
-        if number == PEOPLE.LOTS and race.vehicles_per_km == VEHICLES.LOTS then
+        if number >= PEOPLE.LOTS and race.vehicles_per_km >= VEHICLES.LOTS then
             setup.setVehicles(VEHICLES.SOME)
         end
     end))

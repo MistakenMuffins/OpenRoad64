@@ -536,8 +536,8 @@ These need a race. The following ones are what the pages before it choose. The p
 | `setup.setHandling(handling)` | Menu | `Handling.ORIGINAL` or `Handling.QUICK` |
 | `setup.setComputerRiders(count)` | Menu | How many riders the computer brings, 0 to 200 |
 | `setup.setComputerSkill(percent)` | Menu | How good most of them are: 0, the original's "easiest", to 100, its "toughest" |
-| `setup.setPeople(per_km)` | Menu | The same for the people at the road. The original doesn't let heavy traffic and lots of people go together; only the game's own Thrash options hold to that |
 | `setup.setVehicles(per_km)` | Menu | 0 to 1000, or `nil` for as many as the original has in such a race |
+| `setup.setPeople(per_km)` | Menu | The same for the people at the road. The original doesn't let heavy traffic and lots of people go together; only the game's own Thrash options hold to that |
 | `setup.playerCount()`, `setup.mostPlayers()` | Always | |
 | `setup.setPlayerCount(count)` | Menu | Not while online |
 | `setup.hasOwnWindows()` | Always | Instead of a split screen |

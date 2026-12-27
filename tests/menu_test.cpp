@@ -252,6 +252,13 @@ private:
         picture("thrash_amounts");
         clickValue("traffic");
         check(vehicles() == 9 && people() == 2.5f, "and heavy traffic some people, as on the N64");
+        // More than lots, from the page with all settings.
+        clickValue("traffic");
+        m_launcher.raceChoices().people_per_km = 25;
+        for (int i = 0; i < 3; i++) {
+            clickValue("traffic");
+        }
+        check(vehicles() == 9 && people() == 2.5f, "also when there were more than lots of people");
     }
 
     // On the first page, with a race to the finish chosen; leaves the ped hunt chosen.
