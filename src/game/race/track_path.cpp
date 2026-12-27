@@ -471,57 +471,49 @@ void RR_obstaclesBuild(TrackPath& path, const WorldMap& map) {
 
 // --- How high the road is ---
 
-// The ground below the curve from t = 0 to `t_end`, which begins at `height`.
-float followGround(const Ground& ground, const Bezier2& curve, float height, float t_end) {
-    constexpr float STEP = 2;        // metres
-    constexpr float MOST_STEP = 3;   // up or down in one of them: more is another ground, above or below the road
-    constexpr float LONGEST_GAP = 50;  // without the road's own ground; then what is below counts
+// How high the highest ground below `from_height` is; if there is none, the lowest. All in metres.
+std::optional<float> groundHeight(const Ground& ground, const Vec2f& place, float from_height) {
+    GroundPoint point;
+    point.x = place.x * GROUND_UNITS_PER_METRE;
+    point.y = place.y * GROUND_UNITS_PER_METRE;
+    point.z = from_height * GROUND_UNITS_PER_METRE;
+    if (!RR_objUpdateGround(ground, point)) {
+        return std::nullopt;
+    }
+    return point.z / GROUND_UNITS_PER_METRE;
+}
+
+// Follows the road from the curve's beginning, where it is at `level`, to `t_end`. Calls `at_step` with each place on the
+// way and the road's level there.
+template <typename AtStep>
+RoadLevel followRoad(const Ground& ground, const Bezier2& curve, RoadLevel level, float t_end, AtStep at_step) {
+    constexpr float STEP = 2;          // metres
+    constexpr float MOST_CHANGE = 3;   // up or down in one step; more is another ground, above or below the road
+    constexpr float LONGEST_GAP = 50;  // without the road's own ground; then the road goes on where there is some
     const int steps = std::max(1, static_cast<int>(std::ceil(RR_bezier2LengthRough(curve) * t_end / STEP)));
-    float gap = 0;
-    for (int i = 0; i <= steps; i++) {
+    for (int i = 1; i <= steps; i++) {
         const Vec2f place = RR_bezier2Point(curve, t_end * static_cast<float>(i) / static_cast<float>(steps));
-        GroundPoint point;
-        point.x = place.x * GROUND_UNITS_PER_METRE;
-        point.y = place.y * GROUND_UNITS_PER_METRE;
-        point.z = (height + MOST_STEP) * GROUND_UNITS_PER_METRE;
-        const bool is_found = RR_objUpdateGround(ground, point);
-        const float found = point.z / GROUND_UNITS_PER_METRE;
-        gap = is_found && std::fabs(found - height) <= MOST_STEP ? 0 : gap + STEP;
-        if (is_found && (gap == 0 || gap > LONGEST_GAP)) {
-            height = found;
-            gap = 0;
+        const std::optional<float> found = groundHeight(ground, place, level.height + MOST_CHANGE);
+        level.gap += STEP;
+        if (found && (std::fabs(*found - level.height) <= MOST_CHANGE || level.gap > LONGEST_GAP)) {
+            level = {.height = *found, .gap = 0};
         }
+        at_step(place, level);
     }
-    return height;
+    return level;
 }
 
-bool leadsOverLowerGround(const TrackPath& path, const Ground& ground, int node) {
+void findRoadLevels(TrackPath& path, const Ground& ground) {
     constexpr float FAR_BELOW = 5;  // metres; a road can lie a little above the ground it is built on
-    constexpr int PLACES = 40;
-    for (int i = 0; i <= PLACES; i++) {
-        const float t = static_cast<float>(i) / PLACES;
-        const Vec2f place = RR_bezier2Point(path.nodeCurve(node), t);
-        GroundPoint lowest;
-        lowest.x = place.x * GROUND_UNITS_PER_METRE;
-        lowest.y = place.y * GROUND_UNITS_PER_METRE;
-        lowest.z = SEARCH_FROM;
-        if (RR_objUpdateGround(ground, lowest) && lowest.z / GROUND_UNITS_PER_METRE < roadHeight(path, ground, node, t) - FAR_BELOW) {
-            return true;
-        }
-    }
-    return false;
-}
-
-void findRoadHeights(TrackPath& path, const Ground& ground) {
-    GroundPoint start;
-    start.x = path.nodes[0].pos.x * GROUND_UNITS_PER_METRE;
-    start.y = path.nodes[0].pos.y * GROUND_UNITS_PER_METRE;
-    start.z = SEARCH_FROM;  // the riders are put on the lowest ground there too
-    RR_objUpdateGround(ground, start);
-    path.road_heights = {start.z / GROUND_UNITS_PER_METRE};
+    // The riders start on the lowest ground too.
+    RoadLevel level = {.height = groundHeight(ground, path.nodes[0].pos, LOWEST_GROUND).value_or(0), .gap = 0};
     for (int node = 0; node <= path.lastCurve(); node += 2) {
-        path.road_heights.push_back(followGround(ground, path.nodeCurve(node), path.road_heights.back(), 1));
-        path.is_bridge.push_back(leadsOverLowerGround(path, ground, node) ? 1 : 0);
+        path.road_levels.push_back(level);
+        bool is_bridge = false;
+        level = followRoad(ground, path.nodeCurve(node), level, 1, [&](const Vec2f& place, const RoadLevel& road) {
+            is_bridge = is_bridge || (road.gap == 0 && groundHeight(ground, place, LOWEST_GROUND).value_or(road.height) < road.height - FAR_BELOW);
+        });
+        path.is_bridge.push_back(is_bridge ? 1 : 0);
     }
 }
 
@@ -540,7 +532,7 @@ std::shared_ptr<const TrackPath> buildTrackPath(const Track& track, const Ground
     }
     RR_obstaclesBuild(*path, ground.map);
     buildStartRows(*path, walk);
-    findRoadHeights(*path, ground);
+    findRoadLevels(*path, ground);
     return path;
 }
 
@@ -604,7 +596,13 @@ void RR_pathPlaceAt(const TrackPath& path, float dist, int from, int& node, floa
 }
 
 float roadHeight(const TrackPath& path, const Ground& ground, int node, float t) {
-    return followGround(ground, path.nodeCurve(node), path.road_heights[static_cast<std::size_t>(node / 2)], RR_clampF(t, 0, 1));
+    const RoadLevel& level = path.road_levels[static_cast<std::size_t>(node / 2)];
+    return t > 0 ? followRoad(ground, path.nodeCurve(node), level, RR_minF(t, 1), [](const Vec2f&, const RoadLevel&) {}).height : level.height;
+}
+
+float roadSearchHeight(const TrackPath& path, const Ground& ground, int node, float t) {
+    constexpr float ABOVE_ROAD = 2;
+    return path.is_bridge[static_cast<std::size_t>(node / 2)] != 0 ? roadHeight(path, ground, node, t) + ABOVE_ROAD : LOWEST_GROUND;
 }
 
 float RR_pathNodeT(const TrackPath& path, const TrackPlace& place, int node) {

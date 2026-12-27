@@ -200,6 +200,26 @@ void testBigBridge(const Content& content, const WorldMap& map) {
     }
 }
 
+// Somebody comes into the race while its only rider is on the big bridge.
+void testJoinOnBridge(const Content& content, const WorldMap& map) {
+    constexpr float ON_BRIDGE = 2100;  // metres from the start
+    constexpr float ROAD_ABOVE_WATER = 55;
+    World world;
+    world.content = content;
+    const TextId bike = *TextId::parse("base:bike_dumoto_500");
+    const NewRider rider = {"First", bike, RiderControl::PLAYER};
+    expect(startRace(world, baseId(TRACK_BRIDGE_TOLL), {&rider, 1}), "a race over the bridge");
+    constexpr int LONGEST = 200 * RATE;
+    for (int i = 0; i < LONGEST && (world.race.order.empty() || world.race.order[0].dist < ON_BRIDGE); i++) {
+        ride(world, map, 1);
+    }
+    const RiderId joined = addRider(world, "Second", bike, RiderControl::PLAYER);
+    ride(world, map, 3 * RATE);
+    const float height = world.riders.find(joined)->machine.body.pos.z;
+    std::printf("      joined behind %.0f m, and is at height %.1f three seconds later\n", ON_BRIDGE, height);
+    expect(height > ROAD_ABOVE_WATER, "who joins there rides on the bridge, not below it");
+}
+
 bool isSame(const Vec3f& a, const Vec3f& b) { return std::memcmp(&a, &b, sizeof(a)) == 0; }
 
 }  // namespace
@@ -246,6 +266,7 @@ int main(int argc, char** argv) {
     testJumps(content, assets->world);
     testRoadHeights(content, assets->world);
     testBigBridge(content, assets->world);
+    testJoinOnBridge(content, assets->world);
 
     // A copy rides on in the same way.
     World world;

@@ -241,8 +241,7 @@ bool RR_racerPutBack(Ride& ride, Rider& rider, float dist, float range, bool kee
     RR_riderReset(rider.body);
     RR_bikeReset(ride, bike, *kind);
     const float yaw = RR_angleWrap(RR_atan2Fast(tangent.y, tangent.x));
-    constexpr float ABOVE_ROAD = 2;
-    const float from_height = is_on_bridge ? roadHeight(path, ride.ground, node, t) + ABOVE_ROAD : LOWEST_GROUND;
+    const float from_height = is_on_bridge ? roadSearchHeight(path, ride.ground, node, t) : LOWEST_GROUND;
     RR_bikePlace(ride, bike, pos, yaw, RR_maxF(SLOWEST, RR_minF(put_back_speed, speed)), from_height);
     RR_bikeRiderGetOn(ride, rider);
     if (rider.control == RiderControl::COMPUTER) {

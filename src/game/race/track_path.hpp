@@ -65,6 +65,12 @@ struct TrackSign {
     Quat rotation;
 };
 
+// How high the road is at a place, in metres.
+struct RoadLevel {
+    float height = 0;
+    float gap = 0;  // how far the road has had no ground of its own up to here, as in a jump over a valley
+};
+
 struct TrackPath {
     static constexpr int NO_SEG = -1;
     static constexpr int ORIGINAL_ROWS = 5;     // of the grid: 14 riders, three in a row
@@ -73,9 +79,9 @@ struct TrackPath {
     std::vector<PathNode> nodes;
     // The last one runs straight on behind the end.
     std::vector<PathSeg> segs;
-    // How high the road is at each even node, by half its number. The roads of the original's map have no height of their
+    // Where each curve begins, by half the number of its first node. The roads of the original's map have no height of their
     // own; this is found by following the ground from the start, so it stays on a bridge and in a tunnel.
-    std::vector<float> road_heights;
+    std::vector<RoadLevel> road_levels;
     // Whether each curve, by half the number of its first node, leads over lower ground somewhere: 0 or 1.
     std::vector<std::uint8_t> is_bridge;
     // Where a circuit begins again: the node and the segment that are at the same place as number 0.
@@ -117,6 +123,8 @@ int RR_pathNodePrev(const TrackPath& path, int node);
 void RR_pathPlaceAt(const TrackPath& path, float dist, int from, int& node, float& t);
 // How high the road is there, also where there is other ground above or below it.
 float roadHeight(const TrackPath& path, const Ground& ground, int node, float t);
+// From how high to look down for the ground to put somebody on the road, also on a bridge: see RR_bikePlace.
+float roadSearchHeight(const TrackPath& path, const Ground& ground, int node, float t);
 // How far beside the place along the curve from that node: 0 to 1, also 1 if it isn't beside it.
 float RR_pathNodeT(const TrackPath& path, const TrackPlace& place, int node);
 
