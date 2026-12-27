@@ -2654,8 +2654,9 @@ void testSound(Drawing& drawing, const std::string& folder, const std::string& r
         ride.button(pad.id, SDL_GAMEPAD_BUTTON_START, false);
         ride.go(0);
     };
+    const bool is_first = !sound.music().is_playing;  // else a race before this one was heard already, and other songs may have come
     ride.go(2);
-    expect(sound.music().is_playing && currentSong(sound.music())->id == baseId(SONG_1) && std::abs(volume() - 0.7f) < 0.001f, "in a race the music comes, 7 of 10 loud");
+    expect(sound.music().is_playing && (!is_first || currentSong(sound.music())->id == baseId(SONG_1)) && std::abs(volume() - 0.7f) < 0.001f, "in a race the music comes, 7 of 10 loud");
     ride.settings.music_volume_race = 4;
     ride.go(1);
     expect(std::abs(volume() - 0.4f) < 0.001f, "the player's volume counts at once");
