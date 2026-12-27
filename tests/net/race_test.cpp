@@ -200,6 +200,25 @@ void testOtherRates(const char* title, BadNetworkSettings network, float most_mi
     }
 }
 
+// The host has already answered input for far later when the steps get longer, and the new numbers begin below that.
+void testRateAfterEarlyInput() {
+    std::printf("Fewer steps per second while the clients ride far ahead, 100 ms each way, 10%% lost\n");
+    HostSettings settings = raceSettings();
+    settings.race.rules.steps_per_second = 60;
+    RaceSetup next = settings.race;
+    next.rules.steps_per_second = 17;
+    Session session(std::move(settings), WORSE_NETWORK);
+    session.joinAll({"Ann", "Bob"});
+    session.stallHost(3, botInput);
+    session.race(0.7);
+    const std::uint32_t ahead = session.client(0).race().step() - session.host().step();
+    session.host().startRace(next);
+    session.race(2);
+    const ClockCheck clocks = watchClocks(session, 3);
+    check(ahead > 60 && clocks.missing < 0.1f, std::format("they were {} steps ahead, and 2 s later {:.1f} % of their input is missing", ahead, clocks.missing * 100));
+    session.checkAgreement();
+}
+
 void testFinish() {
     std::printf("To the finish, 100 ms\n");
     auto plan = std::make_shared<ScriptPlan>();
@@ -389,6 +408,7 @@ int main(int count, char** arguments) {
     testNewRaces();
     testOtherRates("no lag", GOOD_NETWORK, 0.01f, 0.3);
     testOtherRates("100 ms each way, 10% lost", WORSE_NETWORK, 0.06f, 1.5);  // the news of the change get lost too
+    testRateAfterEarlyInput();
     testFinish();
     testContact(25);
     testContact(50);

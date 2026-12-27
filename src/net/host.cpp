@@ -615,7 +615,7 @@ void Host::receiveInput(Client& client, ByteReader& reader) {
     // clock that is wrong would stay wrong. A client who lies here only deceives himself.
     if (packet->newest_step > client.newest_input) {
         client.newest_input = packet->newest_step;
-        const auto steps_until = static_cast<float>(static_cast<std::int32_t>(packet->newest_step - m_step) - 1);
+        const auto steps_until = static_cast<float>(static_cast<std::int64_t>(packet->newest_step) - m_step - 1);
         client.input_lead = steps_until + static_cast<float>((m_next_step - m_now) / stepSeconds());
     }
     for (std::uint32_t i = 0; i < packet->steps.size() && i < packet->newest_step; i++) {

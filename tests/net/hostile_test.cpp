@@ -170,7 +170,7 @@ public:
                 m_link->receive(reader, m_session.now(), messages, body);
                 ByteReader body_reader(body);
                 if (static_cast<BodyKind>(body_reader.readU8()) == BodyKind::STEPS) {
-                    m_newest_echo = readStepsStart(body_reader).newest_input;
+                    m_echo = readStepsStart(body_reader);
                 }
             }
         }
@@ -211,7 +211,7 @@ public:
     }
     Link& link() { return *m_link; }
     Address address() const { return m_transport->address(); }
-    std::uint32_t newestEcho() const { return m_newest_echo; }  // of the input that the host says it had
+    const StepsStart& echo() const { return m_echo; }  // what the host says of the input it had
     bool isOut() const { return m_is_out; }
 
 private:
@@ -228,7 +228,7 @@ private:
     Session& m_session;
     std::unique_ptr<BadNetwork> m_transport;
     std::unique_ptr<Link> m_link;
-    std::uint32_t m_newest_echo = 0;
+    StepsStart m_echo;
     bool m_is_out = false;
 };
 
@@ -259,8 +259,12 @@ void testEarlyInput() {
     const std::uint32_t late = session.host().step() + INPUT_HISTORY - 10;
     mallory.press(late, RideButton::KICK);
     mallory.run(0.2);
-    check(mallory.newestEcho() == late, "the host has heard of what he sends for much later");
+    check(mallory.echo().newest_input == late, "the host has heard of what he sends for much later");
     check(!wasPressed(RideButton::KICK, INPUT_HISTORY), "but it is never done");
+    const std::uint32_t latest = session.host().step() + (3u << 30);  // too far away for a signed number
+    mallory.press(latest, RideButton::KICK);
+    mallory.run(0.2);
+    check(mallory.echo().newest_input == latest && mallory.echo().input_lead > 100, "and years away still counts as early, not as late");
     for (int i = 0; i < 20000; i++) {
         mallory.press(randomNumber(), RideButton::KICK);
         mallory.press(oddNumber(), RideButton::KICK);
