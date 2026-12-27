@@ -290,8 +290,12 @@ void testOnline(const Content& content, const WorldMap& map, const char* title, 
     auto plan = std::make_shared<ScriptPlan>();
     std::set<std::pair<int, int>> people;  // of the first and the second race
     int races = 0;
+    bool begins_afresh = true;
     plan->on_step = [&](World& world) {
-        races += world.step == 1 ? 1 : 0;
+        if (world.step == 1) {
+            races++;
+            begins_afresh = begins_afresh && world.people.size() == 4 && world.race.people_spawned == 4;  // those at the start
+        }
         for (auto [id, rider] : world.riders) {
             rider.machine.health = rider.machine.max_health;  // crashes for ever
         }
@@ -353,6 +357,7 @@ void testOnline(const Content& content, const WorldMap& map, const char* title, 
     session.host().world().request = RaceRequest{baseId(TRACK_BAYSIDE)};
     ride(35);
     const auto of_race = [&](int race) { return std::ranges::count(people, race, &std::pair<int, int>::first); };
+    expect(begins_afresh, "each race begins with the four at the start and nobody from the one before");
     check(races == 2 && hits_before > 3 && hits() > hits_before && of_race(1) > 20 && of_race(2) > 10,
           std::format("{} and {} people in two races, {} and {} knocked over", of_race(1), of_race(2), hits_before, hits() - hits_before));
     session.checkAgreement();
