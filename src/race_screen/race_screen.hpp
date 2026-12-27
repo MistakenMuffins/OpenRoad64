@@ -96,6 +96,7 @@ private:
     bool isForOpenMenu(const SDL_Event& event, const RaceWindow* window) const;
     void handleOpenMenuEvent(const SDL_Event& event, const RaceWindow* window);
     void handleRideEvent(const SDL_Event& event, RaceWindow* window);
+    bool showsPauseButton() const;
     void clickRide(const SDL_MouseButtonEvent& click, RaceWindow& window);
     void handleMenuEvent(RaceMenu& menu, const SDL_Event& event);
     void applySettings();
@@ -144,7 +145,7 @@ private:
     Uint64 m_last_ns = 0;      // the last picture
     Uint64 m_next_step_ns = 0;
     float m_part_of_step = 1;  // how far the picture is between the last two steps
-    Uint64 m_mouse_ns = 0;     // when it was last moved
+    Uint64 m_click_ns = 0;     // when the ride was last clicked: that shows the cursor and the pause button
     bool m_lost_focus = false;
     bool m_vsync = true;
     bool m_has_windows = false;

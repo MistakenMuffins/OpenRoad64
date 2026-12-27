@@ -684,7 +684,14 @@ void testResultWindows(Drawing& drawing, const std::string& folder) {
     click.button.x = click.button.y = 100;
     expect(!screen.isDone(), "they stay");
     screen.handleEvent(click);
-    expect(screen.isDone(), "a click in it leaves the race");
+    expect(!screen.isDone(), "a click in it goes on to the statistics");
+    for (int i = 0; i < 15; i++) {
+        screen.moveOn(at(3.2 + i * 0.1));
+        screen.frame(0);
+        screen.frame(1);
+    }
+    screen.handleEvent(click);
+    expect(screen.isDone(), "and another one leaves the race");
 }
 
 // All that a script can draw, in one part of the window and in several. To look at.
@@ -2021,9 +2028,11 @@ void testRace(Drawing& drawing, const std::string& folder) {
     ride.go(0.5);
     expect(ride.screen.menu() == nullptr && ride.world().step > step, "Escape again goes on");
     ride.mouse({700, 600});
+    ride.click(RaceScreen::pauseButtonRect(ride.screen.windows()[0]->width()), 0.5f);
+    expect(ride.screen.menu() == nullptr, "moving the mouse shows no pause button");
     ride.picture("race_pause_button");
     ride.click(RaceScreen::pauseButtonRect(ride.screen.windows()[0]->width()), 0.5f);
-    expect(ride.screen.menu() != nullptr, "the mouse finds a pause button");
+    expect(ride.screen.menu() != nullptr, "a click does, and the next one on it pauses");
     ride.mouse({700, 600}, SDL_BUTTON_RIGHT);
     expect(ride.screen.menu() == nullptr, "right click goes on");
     ride.mouse({700, 600}, SDL_BUTTON_RIGHT);
@@ -2109,7 +2118,10 @@ void testFinish(Drawing& drawing, const std::string& folder) {
     ride.go(1.5);
     ride.picture("race_results");
     ride.tap(SDL_SCANCODE_RETURN);
-    expect(ride.screen.isDone(), "Enter leaves the results");
+    expect(!ride.screen.isDone() && ride.ui.scripts().openMenus().back().id == "base:statistics", "Enter goes on to the statistics");
+    ride.go(1.5);
+    ride.tap(SDL_SCANCODE_RETURN);
+    expect(ride.screen.isDone(), "and again leaves the race");
 }
 
 // A gamepad that only SDL knows, and that remembers how it is shaken.
@@ -2348,6 +2360,8 @@ void testOnline(Drawing& drawing, const std::string& folder) {
     }
     expect(rides[0]->world().riders.find(rides[1]->ownRiders()[0])->info.race_time == rides[1]->world().riders.find(rides[1]->ownRiders()[0])->info.race_time, "with the same times");
     go(1.5);
+    tap(0, SDL_SCANCODE_RETURN);
+    go(1.5);  // the statistics
     tap(0, SDL_SCANCODE_RETURN);
     expect(screens[0]->isDone(), "the host leaves the results");
     games[0]->leaveRace();
@@ -4136,6 +4150,13 @@ int main(int argc, char** argv) {
         if (argc > 3 && std::string(argv[3]) == "demo") {
             testDemo(*drawing, folder);
             expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
+            stopWatchdog();
+            return finishTest("ride_test");
+        }
+        if (argc > 3 && std::string(argv[3]) == "ends") {
+            testRace(*drawing, folder);
+            testResultWindows(*drawing, folder);
+            testFinish(*drawing, folder);
             stopWatchdog();
             return finishTest("ride_test");
         }

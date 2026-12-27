@@ -18,7 +18,7 @@ constexpr Uint64 LONGEST_WAIT_NS = SDL_NS_PER_SECOND / 4;  // after a longer one
 constexpr const char* TYPING_MENU = "base:say";
 constexpr const char* CAMERA_MENU = "base:camera";
 constexpr const char* DEMO_MENU = "base:demo";  // only drawn, in place of the HUD
-constexpr Uint64 CURSOR_NS = 2 * SDL_NS_PER_SECOND;        // it and the pause button go away that long after the last move
+constexpr Uint64 CURSOR_NS = 3 * SDL_NS_PER_SECOND;        // it and the pause button go away that long after the last click
 
 // Side by side, and two rows from three on.
 SDL_Rect placeOf(int number, int count, const Settings& settings, SDL_Window* existing) {
@@ -425,7 +425,7 @@ void RaceScreen::moveOn(Uint64 now_ns) {
     lookAround(seconds);
     m_show->draw(m_part_of_step, seconds, look, m_views);
     hear(now_ns);
-    if (!m_menu && m_results.empty() && now_ns > m_mouse_ns + CURSOR_NS && SDL_CursorVisible()) {
+    if (!m_menu && m_results.empty() && !showsPauseButton() && SDL_CursorVisible()) {
         SDL_HideCursor();
     }
 }
@@ -563,7 +563,6 @@ void RaceScreen::handleDemoEvent(const SDL_Event& event) {
             break;
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN: leaves = event.gbutton.button == SDL_GAMEPAD_BUTTON_START; break;
         case SDL_EVENT_MOUSE_BUTTON_DOWN: leaves = event.button.button == SDL_BUTTON_LEFT; break;
-        case SDL_EVENT_MOUSE_MOTION: SDL_ShowCursor(); return;
         default: return;
     }
     if (leaves) {
@@ -710,9 +709,6 @@ void RaceScreen::handleEvent(const SDL_Event& event) {
     if (handleSystemEvent(event)) {
         return;
     }
-    if (event.type == SDL_EVENT_MOUSE_MOTION) {
-        m_mouse_ns = m_last_ns;
-    }
     RaceWindow* const window = windowOf(event);
     if (openSettings(event, window)) {
         return;
@@ -805,22 +801,27 @@ void RaceScreen::handleRideEvent(const SDL_Event& event, RaceWindow* window) {
         openMenu(player, TYPING_MENU);
         return;
     }
-    if (event.type == SDL_EVENT_MOUSE_MOTION) {
-        SDL_ShowCursor();
-    } else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && window != nullptr) {
+    if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && window != nullptr) {
         clickRide(event.button, *window);
     }
 }
 
 // The pause button, or a right click anywhere if nobody rides with the mouse.
+bool RaceScreen::showsPauseButton() const { return m_click_ns != 0 && m_last_ns <= m_click_ns + CURSOR_NS; }
+
+// The first click shows the cursor and the pause button. Only moving the mouse doesn't, as it is easily bumped.
 void RaceScreen::clickRide(const SDL_MouseButtonEvent& click, RaceWindow& window) {
     const SDL_FPoint mouse = window.toLayout(click.x, click.y);
     const SDL_FRect button = pauseButtonRect(window.width());
-    const bool is_button = click.button == SDL_BUTTON_LEFT && SDL_PointInRectFloat(&mouse, &button);
+    const bool is_button = showsPauseButton() && click.button == SDL_BUTTON_LEFT && SDL_PointInRectFloat(&mouse, &button);
     const bool rides_with_mouse = std::ranges::any_of(m_input.devices(), &PlayerDevices::mouse);
     if (is_button || (click.button == SDL_BUTTON_RIGHT && !rides_with_mouse)) {
         const auto number = std::ranges::find(m_windows, &window, &std::unique_ptr<RaceWindow>::get) - m_windows.begin();
+        m_click_ns = 0;
         openMenu(m_choices.has_own_windows ? static_cast<int>(number) : 0);
+    } else if (!rides_with_mouse) {
+        m_click_ns = m_last_ns;
+        SDL_ShowCursor();
     }
 }
 
@@ -864,7 +865,7 @@ void RaceScreen::drawOver(RaceWindow& window, std::size_t number, OverlayPainter
     if (!m_results.empty()) {
         m_results[number]->draw(painter);
     } else if (!m_menu && !m_choices.demo) {
-        if (m_last_ns <= m_mouse_ns + CURSOR_NS && m_mouse_ns != 0) {
+        if (showsPauseButton()) {
             const SDL_FRect button = pauseButtonRect(width);
             painter.box(button, {0.03f, 0.015f, 0.015f, 0.80f});
             painter.textCentered(langText(m_driver.canStop() ? "race.pause.button" : "race.pause.no_stop"), button, {23, 4, 0, CREAM});
