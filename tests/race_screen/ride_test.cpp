@@ -1820,6 +1820,44 @@ void testFinish(Drawing& drawing, const std::string& folder) {
     expect(ride.screen.isDone(), "Enter leaves the results");
 }
 
+// A gamepad that only SDL knows, and that remembers how it is shaken.
+class FakeGamepad {
+public:
+    FakeGamepad() {
+        SDL_VirtualJoystickDesc wanted;
+        SDL_INIT_INTERFACE(&wanted);
+        wanted.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+        wanted.naxes = SDL_GAMEPAD_AXIS_COUNT;
+        wanted.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+        wanted.name = "ride_test";
+        wanted.userdata = this;
+        wanted.Rumble = [](void* self, Uint16 low, Uint16 high) {
+            static_cast<FakeGamepad*>(self)->is_shaking = low > 0 || high > 0;
+            if (low > 0) {
+                static_cast<FakeGamepad*>(self)->strength = low;
+            }
+            return true;
+        };
+        id = SDL_AttachVirtualJoystick(&wanted);
+        expect(id != 0 && SDL_OpenGamepad(id) != nullptr, "SDL has a gamepad for the test");
+    }
+    ~FakeGamepad() {
+        SDL_CloseGamepad(SDL_GetGamepadFromID(id));
+        SDL_DetachVirtualJoystick(id);
+    }
+    FakeGamepad(const FakeGamepad&) = delete;
+    FakeGamepad& operator=(const FakeGamepad&) = delete;
+
+    int device() const {
+        const std::vector<SDL_JoystickID> all = connectedGamepads();
+        return DEVICE_GAMEPAD + static_cast<int>(std::ranges::find(all, id) - all.begin());
+    }
+
+    SDL_JoystickID id = 0;
+    bool is_shaking = false;
+    Uint16 strength = 0;  // of the last time that it shook
+};
+
 // Rides along the road by itself, through the network inside this PC.
 class OnlineRide : public NetRace {
 public:
@@ -1837,6 +1875,7 @@ public:
 
 // A host and somebody who has joined, each with his window, until both see the results. In real time.
 void testOnline(Drawing& drawing, const std::string& folder) {
+    const FakeGamepad pad;
     RaceChoices choices[] = {choose("base:track_pit_of_despair", 1, GameMode::ONE_LAP), choose("base:track_milk_run")};
     Settings settings = Hands::startSettings();
     const auto data = [&] { return GameData{drawing.assets.world, raceContent(drawing.assets), fs::path(folder) / "no_mods_here"}; };
@@ -1927,6 +1966,11 @@ void testOnline(Drawing& drawing, const std::string& folder) {
     go(0.5);
     expect(rides[1]->steps > steps_before && rides[1]->wanted.throttle == 0 && rides[1]->wanted.steer == 0, "keys don't steer meanwhile, and the race goes on");
     savePictureOf(1, "online_typing");
+    // Unlike a gamepad, with which one can ride and write.
+    screens[1]->handleEvent(buttonEvent(pad.id, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, true, SDL_GetTicksNS()));
+    go(0.3);
+    expect(rides[1]->wanted.buttons == RideButtons{RideButton::TAUNT} && screens[1]->menu() != nullptr, "but a gamepad's buttons still count for the ride");
+    screens[1]->handleEvent(buttonEvent(pad.id, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, false, SDL_GetTicksNS()));
     screens[1]->handleEvent(keyEvent(SDL_SCANCODE_W, false, SDL_GetTicksNS()));
     screens[1]->handleEvent(keyEvent(SDL_SCANCODE_A, false, SDL_GetTicksNS()));
     tap(1, SDL_SCANCODE_RETURN);
@@ -2455,44 +2499,6 @@ void testMouseRide(Drawing& drawing, const std::string& folder) {
     std::printf("      turned by %.2f\n", turned);
     expect(turned > 0.03f || ride.rider().machine.tumbling, "the pointer steers");
 }
-
-// A gamepad that only SDL knows, and that remembers how it is shaken.
-class FakeGamepad {
-public:
-    FakeGamepad() {
-        SDL_VirtualJoystickDesc wanted;
-        SDL_INIT_INTERFACE(&wanted);
-        wanted.type = SDL_JOYSTICK_TYPE_GAMEPAD;
-        wanted.naxes = SDL_GAMEPAD_AXIS_COUNT;
-        wanted.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
-        wanted.name = "ride_test";
-        wanted.userdata = this;
-        wanted.Rumble = [](void* self, Uint16 low, Uint16 high) {
-            static_cast<FakeGamepad*>(self)->is_shaking = low > 0 || high > 0;
-            if (low > 0) {
-                static_cast<FakeGamepad*>(self)->strength = low;
-            }
-            return true;
-        };
-        id = SDL_AttachVirtualJoystick(&wanted);
-        expect(id != 0 && SDL_OpenGamepad(id) != nullptr, "SDL has a gamepad for the test");
-    }
-    ~FakeGamepad() {
-        SDL_CloseGamepad(SDL_GetGamepadFromID(id));
-        SDL_DetachVirtualJoystick(id);
-    }
-    FakeGamepad(const FakeGamepad&) = delete;
-    FakeGamepad& operator=(const FakeGamepad&) = delete;
-
-    int device() const {
-        const std::vector<SDL_JoystickID> all = connectedGamepads();
-        return DEVICE_GAMEPAD + static_cast<int>(std::ranges::find(all, id) - all.begin());
-    }
-
-    SDL_JoystickID id = 0;
-    bool is_shaking = false;
-    Uint16 strength = 0;  // of the last time that it shook
-};
 
 // Four gamepads with four layouts at once.
 void testFourLayouts(Drawing& drawing, const std::string& folder) {

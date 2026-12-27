@@ -306,6 +306,34 @@ void testLookRound() {
         Looking other{street};
         expect(other.push({.is_on = true, .turn = -1}, QUARTER).eye.x > USUAL.middle.x + 5, "as on the other side");
     }
+    for (const int turn : {0, 1, 2, 3}) {
+        // A thick house 3 m to the left, that turns its front, an end, its back and the other end to him.
+        constexpr float NEAR = 3, SIZE = 20;
+        const auto corner = [&](float x, float y) {  // from the house's middle, turned with it
+            const Vec3f place = RR_vec3RotateAxis({x, y, 0}, {0, 0, 1}, static_cast<float>(turn) * PI / 2);
+            return Vec3f{made_up::ROAD_X - NEAR - SIZE / 2 + place.x, LOOK_Y + place.y, 0};
+        };
+        Wall house = {.kind = WallKind::BOX, .a = corner(SIZE / 2, -SIZE / 2), .b = corner(SIZE / 2, SIZE / 2), .c = {}};
+        house.height = 8;
+        house.thickness = SIZE;
+        WorldMap street = makeGorge(false, false);
+        for (WorldCell& cell : street.cells) {
+            if (cell.exists) {
+                cell.wall_numbers = {0};
+                cell.walls = {house};
+                for (CellSquare& square : cell.squares) {
+                    square.walls = {0, 1};
+                }
+            }
+        }
+        Looking beside{street};
+        const float out = USUAL.middle.x - beside.push(RIGHT, QUARTER).eye.x;
+        std::printf("      a house 3 m to the left, side %d: eye %.1f m to the left\n", turn, out);
+        expect(out < 2.9f && out > 2, "all four sides of a house stop it");
+        Looking inside{street};
+        inside.move({-NEAR - SIZE / 2, 0, 0});
+        expect(inside.usual.middle.x - inside.push(RIGHT, QUARTER).eye.x > 5, "who is inside sees as far as ever");
+    }
     for (const float height : {2.5f, 20.0f}) {
         // A wall that begins beside the road, past which he rides at 180 km/h, looking from that side.
         constexpr float PICTURE = 1.0f / 60, SPEED = 50;

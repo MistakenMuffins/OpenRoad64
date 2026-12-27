@@ -65,6 +65,36 @@ float findTriangle(const Vec3f& from, const Vec3f& to, const Wall& wall) {
     const float part = RR_vec3Dot(second, other) / volume;
     return u >= 0 && v >= 0 && u + v <= 1 && part >= 0 && part <= 1 ? part : NO_WALL;
 }
+// From a to b is only its front: it goes back from there by its thickness, as in RR_sphereBoxSweepTime.
+float findBox(const Vec3f& from, const Vec3f& to, const Wall& box) {
+    Vec3f along = {box.a.x - box.b.x, box.a.y - box.b.y, 0};
+    const float length = RR_vec3Normalize(along);
+    const Vec3f front = RR_vec3Cross(STRAIGHT_UP, along);
+    const Vec3f begin = RR_vec3Sub(from, box.b), way = RR_vec3Sub(to, from);
+    float enters = -1, leaves = NO_WALL;
+    const auto cut = [&](float place, float speed, float low, float high) {
+        if (std::fabs(speed) < 1e-6f) {
+            leaves = place >= low && place <= high ? leaves : -1;
+            return;
+        }
+        const auto [first, last] = std::minmax({(low - place) / speed, (high - place) / speed});
+        enters = std::max(enters, first);
+        leaves = std::min(leaves, last);
+    };
+    cut(RR_vec3Dot(begin, along), RR_vec3Dot(way, along), 0, length);
+    cut(RR_vec3Dot(begin, front), RR_vec3Dot(way, front), -box.thickness, 0);
+    cut(from.z, way.z, box.a.z, box.a.z + box.height);
+    // Who is inside already has no wall before him.
+    return enters >= 0 && enters <= 1 && enters <= leaves ? enters : NO_WALL;
+}
+float findOneWall(const Vec3f& from, const Vec3f& to, const Wall& wall) {
+    switch (wall.kind) {
+        case WallKind::SHEET: return findSheet(from, to, wall);
+        case WallKind::BOX: return findBox(from, to, wall);
+        case WallKind::TRIANGLE: return findTriangle(from, to, wall);
+    }
+    return NO_WALL;
+}
 // The walls of tunnels, houses and rails are not in the ground's heights: their cells have lists of them for each square.
 float findWall(const WorldMap& map, const Vec3f& from, const Vec3f& to) {
     const float square_size = static_cast<float>(map.cell_size) / GROUND_UNITS_PER_METRE / WorldCell::SQUARES;
@@ -81,8 +111,7 @@ float findWall(const WorldMap& map, const Vec3f& from, const Vec3f& to) {
             }
             const ListPart list = cell.square(x % WorldCell::SQUARES, y % WorldCell::SQUARES).walls;
             for (std::uint32_t i = 0; i < list.count; i++) {
-                const Wall& wall = cell.walls[cell.wall_numbers[list.first + i]];
-                nearest = std::min(nearest, wall.kind == WallKind::TRIANGLE ? findTriangle(from, to, wall) : findSheet(from, to, wall));
+                nearest = std::min(nearest, findOneWall(from, to, cell.walls[cell.wall_numbers[list.first + i]]));
             }
         }
     }

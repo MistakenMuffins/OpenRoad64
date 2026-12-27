@@ -382,7 +382,7 @@ void RaceScreen::lookAround(float seconds) {
     const Ground ground = {m_drawing.assets.world, m_driver.world().content.ride_tuning.surfaces};
     for (std::size_t i = 0; i < m_views.size(); i++) {
         StickPush push = m_input.stickPushOf(static_cast<int>(i));
-        const bool is_in_menu = (m_menu && m_menu_player == static_cast<int>(i)) || !m_results.empty();
+        const bool is_in_menu = (m_menu && m_menu_player == static_cast<int>(i) && !isTyping()) || !m_results.empty();
         if (is_in_menu) {
             push = {.is_on = push.is_on};  // the stick may be for the menu
         }
@@ -485,8 +485,11 @@ void RaceScreen::closeMenu() {
 
 void RaceScreen::handleMenuEvent(RaceMenu& menu, const SDL_Event& event) {
     const bool is_result = &menu != m_menu.get();
+    const bool rides_on = isTyping();
     menu.handleEvent(event);
-    m_input.ignorePress(event);
+    if (!rides_on || !menu.isOpen()) {
+        m_input.ignorePress(event);
+    }
     applySettings();
     Wish wish = std::exchange(m_wish, Wish::NONE);
     if (menu.settingsMenu().wantsQuit()) {
