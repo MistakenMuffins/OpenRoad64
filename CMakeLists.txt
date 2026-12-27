@@ -14,6 +14,7 @@ add_subdirectory(src/assets)
 add_subdirectory(src/render)
 
 add_subdirectory(src/game)
+add_subdirectory(src/audio)
 add_subdirectory(src/mods)
 add_subdirectory(src/net)
 add_subdirectory(src/animation)

@@ -93,9 +93,12 @@ void SoundOutput::update(const OutputChoice& choice, Uint64 now_ns) {
     const Uint64 passed_ns = m_last_ns == 0 ? 0 : now_ns - m_last_ns;
     m_last_ns = now_ns;
     const bool devices_changed = m_devices_changed.exchange(false);
-    const bool is_changed = choice != m_choice || devices_changed;
-    m_choice = choice;
-    if (m_has_audio && (is_changed || (m_stream == nullptr && now_ns >= m_next_try_ns))) {
+    if (choice != m_choice) {
+        close();  // while it is open, a device can have the channels that we wanted instead of its own
+        m_next_try_ns = 0;
+        m_choice = choice;
+    }
+    if (m_has_audio && (devices_changed || (m_stream == nullptr && now_ns >= m_next_try_ns))) {
         const std::vector<OutputDevice> devices = m_list_devices();
         // The default one, if there is none of that name: headphones that were pulled out.
         const auto named = std::ranges::find(devices, m_choice.device, &OutputDevice::name);

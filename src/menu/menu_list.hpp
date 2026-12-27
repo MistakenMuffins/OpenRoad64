@@ -17,7 +17,7 @@ enum class RowKind {
     INFO,
     SPACE,
     CHOICE,    // on and off, or one of several
-    VOLUME,
+    VOLUME,    // `level` bars of VOLUME_MAX, set with the mouse by `set_level`
     SLIDER,    // `part` of the way, set with the mouse by `slide`
     CONTROL,   // an N64 input: its key is the value, its gamepad button is at the `right`
     ACTION,
@@ -39,6 +39,8 @@ struct MenuRow {
     std::function<void(float part)> slide = {};
     std::vector<std::string> choices = {};      // all of a CHOICE, if one can choose among them directly
     int chosen = 0;                             // of them
+    int level = 0;                              // of a VOLUME
+    std::function<void(int level)> set_level = {};
     int input = 0;                              // of a CONTROL: its N64Input
     bool has_left = true, has_right = true;     // whether a CHOICE goes on to that side
 };

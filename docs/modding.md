@@ -547,6 +547,8 @@ These need a race. The following ones are what the pages before it choose. The p
 | `setup.start()` | Menu | Off to the race. Online only for the host |
 | `settings.fillsWindow()` | Always | `false`: the race is shown in 4:3 |
 | `settings.setFillsWindow(true)`, `settings.setNewGraphics(true)` | Menu | |
+| `settings.raceMusicVolume()`, `settings.menuMusicVolume()` | Always | How loud the music is in a race and elsewhere, 0 to 10 |
+| `settings.setRaceMusicVolume(7)`, `settings.setMenuMusicVolume(10)` | Menu | |
 | `online.isOnline()`, `online.isHost()`, `online.isConnected()` | Always | |
 | `online.status()` | Always | A line on what is going on |
 | `online.host()`, `online.join()` | Menu | Give back what is wrong, or `nil` |

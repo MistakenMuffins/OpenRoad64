@@ -369,6 +369,16 @@ void RacePage::addSettingFunctions() {
     };
     command("setFillsWindow", &Settings::aspect_ratio);
     command("setNewGraphics", &Settings::graphics_style);
+    const auto volume = [this](const char* name, const char* command_name, int Settings::*setting) {
+        m_ui.scripts().addFunction({"settings", name, UiUse::QUESTION, [this, setting](const UiArgs&) { return UiValue(m_settings.*setting); }});
+        m_ui.scripts().addFunction({"settings", command_name, UiUse::COMMAND, [this, setting](const UiArgs& args) {
+            m_settings.*setting = args.whole(0, 0, VOLUME_MAX);
+            m_is_unsaved = !saveSettings(m_settings_path, m_settings);
+            return UiValue();
+        }});
+    };
+    volume("raceMusicVolume", "setRaceMusicVolume", &Settings::music_volume_race);
+    volume("menuMusicVolume", "setMenuMusicVolume", &Settings::music_volume_menu);
 }
 
 void RacePage::close() {

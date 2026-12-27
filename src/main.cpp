@@ -14,6 +14,7 @@
 #include "launcher/launcher.hpp"
 #include "program/crash_message.hpp"
 #include "program/drawing.hpp"
+#include "program/game_sound.hpp"
 #include "program/languages.hpp"
 #include "race_screen/net_race.hpp"
 #include "race_screen/race_screen.hpp"
@@ -58,7 +59,7 @@ void forgetInput() { SDL_FlushEvents(SDL_EVENT_KEY_DOWN, SDL_EVENT_MOUSE_WHEEL);
 
 // The race takes over the launcher's window, and gives it back at the end. Returns false if the whole program is to end.
 // `drawing` may be there already; what remains of it is for the next race. `renderer` is another one afterwards.
-bool runRaceInWindow(Launcher& launcher, SDL_Window* window, SDL_Renderer*& renderer, const std::string& settings_path, std::unique_ptr<Drawing>& drawing) {
+bool runRaceInWindow(Launcher& launcher, SDL_Window* window, SDL_Renderer*& renderer, const std::string& settings_path, std::unique_ptr<Drawing>& drawing, GameSound& sound) {
     std::string problem;
     if (drawing && drawing->graphics_style != launcher.settings().graphics_style) {
         drawing.reset();  // it has the other pictures
@@ -84,7 +85,7 @@ bool runRaceInWindow(Launcher& launcher, SDL_Window* window, SDL_Renderer*& rend
             launcher.dropRenderer();
             SDL_DestroyRenderer(renderer);
             renderer = nullptr;
-            end = runRace(*drawing, *race, launcher.ui(), launcher.settings(), settings_path, launcher.raceChoices(), window);
+            end = runRace(*drawing, *race, launcher.ui(), launcher.settings(), settings_path, launcher.raceChoices(), window, sound);
             problem = problemText(end == RaceEnd::NO_WINDOW, end == RaceEnd::LOST);
         }
         launcher.racePage().raceLeft();
@@ -180,10 +181,10 @@ void prepareOnlineRace(Launcher& launcher, std::unique_ptr<Drawing>& drawing) {
 
 // What the player has chosen to open instead of the launcher, if anything. Returns false if the whole program is to end.
 bool openChosen(Launcher& launcher, SDL_Window* window, SDL_Renderer*& renderer, const std::filesystem::path& folder, const std::string& settings_path,
-                std::unique_ptr<Drawing>& drawing) {
+                std::unique_ptr<Drawing>& drawing, GameSound& sound) {
     if (launcher.result() == LauncherResult::START_GAME) {
         launcher.reopen();
-        if (!runRaceInWindow(launcher, window, renderer, settings_path, drawing)) {
+        if (!runRaceInWindow(launcher, window, renderer, settings_path, drawing, sound)) {
             return false;
         }
     }
@@ -207,11 +208,25 @@ void showLauncher(Launcher& launcher, SDL_Window* window, SDL_Renderer* renderer
     }
 }
 
+// The first screen is silent, as it isn't the game's. The music begins with the game's own menus.
+void hearLauncher(Launcher& launcher, GameSound& sound) {
+    if (launcher.romStatus() == RomStatus::READY) {
+        sound.load(launcher.settings().rom_path);
+    }
+    const std::string menu = launcher.racePage().isOpen() ? launcher.racePage().openId() : "";
+    sound.setMusicLevel(menu.empty() ? MusicLevel::OFF : menu == "base:main" || menu == "base:options" ? MusicLevel::INTRO : MusicLevel::MENU);
+    if (menu == "base:main") {
+        sound.shuffleMusic();
+    }
+    sound.update(launcher.settings(), SDL_GetTicksNS());
+}
+
 // Until the player leaves the program. `renderer` may be another one afterwards.
 void runLauncher(Launcher& launcher, SDL_Window* window, SDL_Renderer*& renderer, const std::filesystem::path& folder, const std::string& settings_path) {
     SDL_AddEventWatch(onAnyEvent, nullptr);
     startWatchdog(FROZEN_SECONDS);
     std::unique_ptr<Drawing> drawing;
+    GameSound sound(SoundDevice::REAL);
     while (launcher.result() != LauncherResult::EXIT) {
         reportAlive();
         prepareOnlineRace(launcher, drawing);
@@ -219,9 +234,10 @@ void runLauncher(Launcher& launcher, SDL_Window* window, SDL_Renderer*& renderer
         while (SDL_PollEvent(&event)) {
             launcher.handleEvent(event);
         }
-        if (!openChosen(launcher, window, renderer, folder, settings_path, drawing)) {
+        if (!openChosen(launcher, window, renderer, folder, settings_path, drawing, sound)) {
             break;
         }
+        hearLauncher(launcher, sound);
         showLauncher(launcher, window, renderer);
     }
     stopWatchdog();

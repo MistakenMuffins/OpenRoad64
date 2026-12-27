@@ -114,3 +114,5 @@ ORIGINAL_BUG(RIDER_SHADOW_NOT_TURNED, LOOK_ONLY, LOOKS, true)
 ORIGINAL_BUG(CAMERA_RAISED_TWICE, LOOK_ONLY, CAMERA, true)
 // Putting the camera back to normal in the pause menu leaves it looking too high or too low.
 ORIGINAL_BUG(CAMERA_RESET_KEEPS_TILT, LOOK_ONLY, CAMERA, true)
+// Whoever leaves the pause menu with the pause button while moving the camera has no music any more, until they pause again.
+ORIGINAL_BUG(NO_MUSIC_AFTER_CAMERA, LOOK_ONLY, SOUND, true)

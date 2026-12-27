@@ -37,6 +37,7 @@ constexpr SwitchSetting SWITCHES[] = {
     {"show_frame_rate", &Settings::show_frame_rate},
     {"smooth_distance", &Settings::smooth_distance},
     {"background_sound", &Settings::background_sound},
+    {"vary_sounds", &Settings::vary_sounds},
     {"host_for_network", &Settings::host_for_network},
 };
 
@@ -60,6 +61,9 @@ constexpr NumberSetting NUMBERS[] = {
     {"detail_distance", &Settings::detail_distance, 0, 2},
     {"anisotropy", &Settings::anisotropy, 1, 16},
     {"volume", &Settings::volume, 0, VOLUME_MAX},
+    {"music_volume_race", &Settings::music_volume_race, 0, VOLUME_MAX},
+    {"music_volume_menu", &Settings::music_volume_menu, 0, VOLUME_MAX},
+    {"speaker_setup", &Settings::speaker_setup, 0, SPEAKER_SETUP_COUNT - 1},
     {"host_port", &Settings::host_port, 1, 65535},
 };
 

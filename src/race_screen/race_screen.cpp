@@ -15,6 +15,7 @@ namespace {
 
 constexpr Uint64 LONGEST_WAIT_NS = SDL_NS_PER_SECOND / 4;  // after a longer one the race goes on where it was
 constexpr const char* TYPING_MENU = "base:say";
+constexpr const char* CAMERA_MENU = "base:camera";
 constexpr Uint64 CURSOR_NS = 2 * SDL_NS_PER_SECOND;        // it and the pause button go away that long after the last move
 
 // Side by side, and two rows from three on.
@@ -35,10 +36,11 @@ SDL_Rect placeOf(int number, int count, const Settings& settings, SDL_Window* ex
 
 }  // namespace
 
-RaceScreen::RaceScreen(Drawing& drawing, RaceDriver& driver, GameUi& ui, Settings& settings, std::string settings_path, RaceChoices& choices, SDL_Window* window)
+RaceScreen::RaceScreen(Drawing& drawing, RaceDriver& driver, GameUi& ui, Settings& settings, std::string settings_path, RaceChoices& choices, SDL_Window* window, GameSound& sound)
     : m_drawing(drawing),
       m_driver(driver),
       m_ui(ui),
+      m_sound(sound),
       m_settings(settings),
       m_settings_path(std::move(settings_path)),
       m_next_choices(choices),
@@ -59,6 +61,7 @@ RaceScreen::RaceScreen(Drawing& drawing, RaceDriver& driver, GameUi& ui, Setting
 RaceScreen::~RaceScreen() {
     stopRumble(true);
     closeMenu();
+    m_sound.stopEffects();
     m_ui.leaveRace();
 }
 
@@ -341,6 +344,25 @@ void RaceScreen::takeStep(Uint64 now_ns) {
     m_part_of_step = 0;
 }
 
+// The original's race has its own volume, and once it is over that of the menus. Its pause menu is silent.
+void RaceScreen::hear(Uint64 now_ns) {
+    m_sound.setMusicLevel(showsResults() ? MusicLevel::MENU : MusicLevel::RACE);
+    if (isStopped()) {
+        m_sound.muteMusic();
+    }
+    std::vector<Listener> listeners;
+    for (const RaceView& view : m_views) {
+        if (const ShownRider* const rider = findRider(m_show->riders, view.rider)) {
+            const CameraPlace camera = view.place(m_part_of_step);
+            Vec2f ahead = RR_vec3ToVec2(RR_vec3Sub(camera.target, camera.eye));
+            RR_vec2Normalize(ahead);
+            listeners.push_back({sightBetween(*rider, m_part_of_step).bike_middle, {ahead.x, ahead.y, 0}});
+        }
+    }
+    m_sound.mixer().setListeners(listeners);
+    m_sound.update(m_settings, now_ns);
+}
+
 void RaceScreen::moveOn(Uint64 now_ns) {
     if (m_next_step_ns == 0) {
         startClock(now_ns);
@@ -370,6 +392,7 @@ void RaceScreen::moveOn(Uint64 now_ns) {
     look.bugs = m_settings.bugs.only(BugScope::LOOK_ONLY);
     look.detail_distance = m_drawing.renderer->settings().detail_distance;
     m_show->draw(m_part_of_step, seconds, look, m_views);
+    hear(now_ns);
     if (!m_menu && m_results.empty() && now_ns > m_mouse_ns + CURSOR_NS && SDL_CursorVisible()) {
         SDL_HideCursor();
     }
@@ -403,6 +426,9 @@ void RaceScreen::openMenu(int player, const char* id) {
     m_actions.player = m_menu_player + 1;
     m_ui.scripts().open(id);
     m_menu->listenForText();
+    if (isStopped()) {
+        m_sound.stopEffects();
+    }
 }
 
 // Behind it the race may have ended meanwhile. Then the results come instead of the menu, but not of the settings.
@@ -459,8 +485,11 @@ void RaceScreen::openMenuIfItStops(int player) {
     }
 }
 
-void RaceScreen::closeMenu() {
+void RaceScreen::closeMenu(bool brings_music_back) {
     if (m_menu) {
+        if (brings_music_back && isStopped()) {
+            m_sound.fadeInMusic();
+        }
         m_menu->settingsMenu().close();
         m_menu.reset();
         m_moves_camera = false;
@@ -622,7 +651,8 @@ void RaceScreen::handleOpenMenuEvent(const SDL_Event& event, const RaceWindow* w
     }
     // The player's pause button closes it again, but not while he gives that button something else to do.
     if (!m_menu->settingsMenu().isOpen() && event.type != SDL_EVENT_KEY_DOWN && m_input.whoPauses(event) == m_menu_player) {
-        closeMenu();
+        const bool is_at_camera = !m_ui.scripts().openMenus().empty() && m_ui.scripts().openMenus().back().id == CAMERA_MENU;
+        closeMenu(!is_at_camera || !m_settings.bugs.has(OriginalBug::NO_MUSIC_AFTER_CAMERA));
         return;
     }
     handleMenuEvent(*m_menu, event);
@@ -745,12 +775,13 @@ DrawResult RaceScreen::draw(Uint64 now_ns) {
     return m_drawing.renderer->draw(frames);
 }
 
-RaceEnd runRace(Drawing& drawing, RaceDriver& driver, GameUi& ui, Settings& settings, const std::string& settings_path, RaceChoices& choices, SDL_Window* window) {
+RaceEnd runRace(Drawing& drawing, RaceDriver& driver, GameUi& ui, Settings& settings, const std::string& settings_path, RaceChoices& choices, SDL_Window* window,
+                GameSound& sound) {
     // Closing a window goes back to the launcher if there are several; handleEvent() decides.
     SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0");
     RaceEnd end = RaceEnd::LEFT;
     {
-        RaceScreen screen(drawing, driver, ui, settings, settings_path, choices, window);
+        RaceScreen screen(drawing, driver, ui, settings, settings_path, choices, window, sound);
         if (!screen.hasWindows()) {
             end = RaceEnd::NO_WINDOW;
         }

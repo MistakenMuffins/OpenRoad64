@@ -1,8 +1,8 @@
 // Mixes everything that can be heard into one stream of samples. The game says what sounds, how loud and where; which speakers
 // that comes to is worked out here.
 //
-//     const SoundId horn = mixer.play(sound, {.volume = 100, .place = car.position});
-//     mixer.setPitch(horn, -3);
+//     const SoundId engine = mixer.play(sound, {.volume = 100, .place = car.position});
+//     mixer.setPitch(engine, -3);
 //
 // There is no limit to how many play at once. If there are more than can be mixed in time, the least important ones are
 // silent, but go on, and come back when there is room.
