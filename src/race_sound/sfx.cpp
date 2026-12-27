@@ -628,13 +628,13 @@ bool RR_sfxTraffic(RaceSfx& sfx, VehicleId id, const Vehicle& vehicle) {
 // --- Police ---
 
 void RR_sfxSiren(RaceSfx& sfx, const Rider& rider) {
-    constexpr float SECONDS_AFTER_SHOUT = 5;
     if (!isPoliceBike(*sfx.world, rider)) {
         return;
     }
     float volume = bikeLoudness(sfx, rider).volume;
-    if (rider.control == RiderControl::PLAYER) {
-        if (sfx.player_shout_time < sfx.clock - SECONDS_AFTER_SHOUT) {
+    if (isSomebodys(rider)) {
+        // For some seconds after a shout: see updateSiren in police.cpp. The original has one time for its only such player.
+        if (!(rider.police.siren_time > 0)) {
             return;
         }
         volume *= 0.7f;
@@ -658,7 +658,7 @@ void RR_sfxSiren(RaceSfx& sfx, const Rider& rider) {
 void RR_sfxCopShout(RaceSfx& sfx, const Rider& rider) {
     constexpr float GAP = 20;  // seconds, for all of them together
     constexpr float NEAR = 3;  // metres
-    if (!isPoliceBike(*sfx.world, rider) || sfx.clock - sfx.cop_shout.time < GAP) {
+    if (!isPoliceBike(*sfx.world, rider) || isSomebodys(rider) || sfx.clock - sfx.cop_shout.time < GAP) {
         return;
     }
     const Rider* const wanted = sfx.world->riders.find(rider.cpu.near_target);
@@ -683,10 +683,11 @@ void RR_sfxCopShout(RaceSfx& sfx, const Rider& rider) {
 
 void RR_sfxPlayerCopShout(RaceSfx& sfx, const Rider& rider) {
     constexpr float GAP = 3;  // seconds
-    if (sfx.clock - GAP < sfx.player_shout_time) {
+    float& last_time = sfx.slotsOf(rider.machine.racer)[SfxKind::SHOUT].time;
+    if (sfx.clock - GAP < last_time) {
         return;
     }
-    sfx.player_shout_time = sfx.clock;
+    last_time = sfx.clock;
     const float volume = riderLoudness(sfx, rider).volume;
     if (volume < VOLUME_LEAST) {
         return;

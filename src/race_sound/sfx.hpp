@@ -40,8 +40,9 @@ enum class SfxKind : std::uint8_t {
     PROP,  // a person beside the road
     BIKES,
     RIDER,
+    SHOUT,  // of a player who is the police
 };
-constexpr std::size_t SFX_KIND_COUNT = 9;
+constexpr std::size_t SFX_KIND_COUNT = 10;
 constexpr std::size_t LASTING_SFX_COUNT = 4;
 
 struct SfxSlot {
@@ -81,7 +82,6 @@ struct RaceSfx {
     SfxSlot siren;       // one for all police bikes: the loudest
     SfxSlot cop_shout;   // and one policeman at a time
     float siren_volume = 0;
-    float player_shout_time = -1000;
     // Who makes the sounds that play now, for their places.
     struct Playing {
         SoundId id;

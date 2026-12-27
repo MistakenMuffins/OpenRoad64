@@ -243,6 +243,7 @@ void testEnd() {
         }
         for (const RiderId id : race.listeners) {
             race.rider(id).info.wrecked = kind == RideEventKind::WRECKED;
+            race.rider(id).info.busted = kind == RideEventKind::BUSTED;
             race.rider(id).info.finished = kind == RideEventKind::FINISH;
         }
         race.addCar(5);
@@ -278,6 +279,7 @@ void testPeopleAndPolice() {
             race.rider(own).figure = originalFigure(40);
             race.rider(own).bike = bikeId(27);
         }
+        race.rider(own).police.siren_time = event.kind == RideEventKind::COP_SHOUT ? 5.0f : 0.0f;
         RideEvent mine = event;
         mine.rider = own;
         race.step({mine});
@@ -296,6 +298,29 @@ void testPeopleAndPolice() {
     expect(countOf(shout, {SoundList::SHOUT_COP_MALE, SoundList::SHOUT_COP_FEMALE}) == 1 && shout.isHeard(SOUND_POLICE_BIKE_SIREN),
            "a player who is the police shouts, and the siren goes on");
     expect(!heardOf({.kind = RideEventKind::ROADKILL}, true).isHeard(SOUND_POLICE_BIKE_SIREN), "but not before");
+
+    // Two of them, one far away.
+    Race race;
+    const RiderId own = race.addRider(0, RiderControl::PLAYER), far_away = race.addRider(5000, RiderControl::PLAYER);
+    race.listeners = {own};
+    for (const RiderId id : {own, far_away}) {
+        race.rider(id).figure = originalFigure(40);
+        race.rider(id).bike = bikeId(27);
+    }
+    const auto shouts = [&] { return countOf(race.player, {SoundList::SHOUT_COP_MALE}); };
+    race.rider(far_away).police.siren_time = 5;
+    race.step({{.kind = RideEventKind::COP_SHOUT, .rider = far_away}});
+    expect(shouts() == 0 && !race.player.isHeard(SOUND_POLICE_BIKE_SIREN), "a shout far away starts nobody else's siren");
+    race.rider(own).police.siren_time = 5;
+    race.step({{.kind = RideEventKind::COP_SHOUT, .rider = own}});
+    expect(shouts() == 1 && race.player.isHeard(SOUND_POLICE_BIKE_SIREN), "and keeps nobody else from shouting");
+    race.rider(own).police.siren_time = 0;
+    race.rider(own).control = RiderControl::COMPUTER;
+    race.rider(own).player = 1;
+    race.step();
+    race.step();
+    race.step();
+    expect(!race.player.isHeard(SOUND_POLICE_BIKE_SIREN), "for whom the computer rides meanwhile, the siren is off, too");
 }
 
 void testNewRace() {

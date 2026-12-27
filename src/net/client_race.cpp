@@ -20,9 +20,9 @@ constexpr float COUNTED_CORRECTION = 0.05f;
 
 Quat inverse(const Quat& q) { return {-q.x, -q.y, -q.z, q.w}; }
 
-// Only what makes sense as confirmed and nothing else: a rider can't finish and then not have finished.
+// The others only make sense once they are confirmed: a rider can't finish, or be out, and then not.
 bool canBeTakenBack(RideEventKind kind) {
-    return kind != RideEventKind::FINISH && kind != RideEventKind::DRAMATIC_FINISH && kind != RideEventKind::WRECKED;
+    return kind != RideEventKind::FINISH && kind != RideEventKind::DRAMATIC_FINISH && kind != RideEventKind::WRECKED && kind != RideEventKind::BUSTED;
 }
 
 }  // namespace

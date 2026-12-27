@@ -12,12 +12,12 @@
 // - So one that is hardly loud enough to be heard at all may be missing on one side, and any of the others' in a step in which
 //   somebody is put back on the road: at its end they are elsewhere.
 // - How much a tire slides is worked out in the middle of a step: the original hears it at once, ours at its end. So skids are
-//   one step late, and one in some hundred that is over within that step isn't heard. RARE is the limit.
+//   one step late, and one in some hundred that is over within that step isn't heard: at most 1 in 2 * RARE of all, and 2 in RARE in one race.
 // - A vehicle that has to brake or can go again does so at the end of a step, where ours hears it already, the original in the
-//   next one. So its sound may begin one step earlier; the same limit.
+//   next one. So its sound may begin one step earlier: at most in one step of RARE.
+// - In a step in which a policeman shouts, another sound of the same kind: the random numbers are taken in another order.
 // Never compared: what a policeman shouts who isn't one (the original asks for a sound that it doesn't have, ours for none).
-// Not in these races: people and policemen on bikes, whose sounds are only compared in the calls. In the calls all sounds that
-// are ours on purpose are off: variety, and what the switches of the original's bugs do.
+// People and policemen on bikes are in the races, too. In the calls all sounds that are ours on purpose are off: variety, and what the switches of the original's bugs do.
 //
 //     race_sounds_test [calls|races]
 #include <algorithm>
@@ -392,7 +392,7 @@ public:
             }
         }
         m_sfx.frame = 10;
-        m_cpu.writeFloat(m_memory.global("s_player_shout_time"), m_sfx.player_shout_time);
+        m_cpu.writeFloat(m_memory.global("s_player_shout_time"), -1000);
         m_cpu.write32(m_memory.global("s_rand_seed"), seed);
         m_sfx.picker = SoundPicker(seed);
     }
@@ -508,6 +508,12 @@ private:
         for (const int racer : {a, b}) {
             Rider& rider = riderAt(racer);
             rider.machine.obj[BikePoint::BODY].now.surface = static_cast<Surface>(m_cpu.read16(bikeOf(racer) + at::Bike::obj.offset + 2 * at::Obj::SIZE + at::Obj::surface.offset));
+        }
+        // The original has one time of a shout for its only player who is the police.
+        const float shout_time = m_cpu.readFloat(m_memory.global("s_player_shout_time"));
+        for (auto [id, rider] : m_copy.world.riders) {
+            m_sfx.slotsOf(id)[SfxKind::SHOUT].time = shout_time;
+            rider.police.siren_time = shout_time < m_sfx.clock - 5 ? 0.0f : 1.0f;
         }
         m_sfx.world = &m_copy.world;
         m_sfx.listeners = {{0, 1}};

@@ -180,7 +180,9 @@ void RaceSounds::endRace() {
     for (const auto [id, rider] : world.riders) {
         wrecked += rider.control == RiderControl::PLAYER && rider.info.wrecked ? 1 : 0;
     }
-    const auto out = players == 1 && m_sfx.listeners.size() == 1 ? m_out.find(RaceSfx::keyOf(m_sfx.listeners[0])) : m_out.end();
+    const Rider* const own = players == 1 && m_sfx.listeners.size() == 1 ? world.riders.find(m_sfx.listeners[0]) : nullptr;
+    const bool is_out = own != nullptr && (own->info.wrecked || own->info.busted);
+    const auto out = is_out ? m_out.find(RaceSfx::keyOf(m_sfx.listeners[0])) : m_out.end();
     const bool shows_card = out != m_out.end();
     const bool shows_statistics = players > 1 && wrecked == players && finishedCount(world) == 0;
     m_page = shows_card || shows_statistics ? Page::ANOTHER : Page::RESULTS;
