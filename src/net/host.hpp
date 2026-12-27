@@ -165,6 +165,7 @@ private:
     // The race
     void beginRace();
     void step(double now);
+    void forgetInputs();
     void takeInput(Client& client);
     void collectInputs();
     void runScripts(std::size_t first_event);
@@ -183,6 +184,8 @@ private:
     std::vector<std::unique_ptr<Client>> m_clients;
 
     std::uint32_t m_step = 0;
+    int m_rate = 0;                    // steps a second in the last step
+    std::uint32_t m_rate_step = 0;     // the first one with that
     WorldParts m_told;                 // the World as the clients know it after the last step
     std::vector<RiderInput> m_inputs;  // of that step, by slot
     std::vector<Bytes> m_packed_steps = std::vector<Bytes>(INPUT_HISTORY);  // the last ones, by step

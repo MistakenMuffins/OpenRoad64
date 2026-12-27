@@ -55,6 +55,12 @@ The clock runs so far ahead of the host that input arrives just in time. So the 
 next step, however far away the host is. When news comes and everybody did what was assumed, nothing has
 to be done again. Otherwise the shown World is made anew from the confirmed one.
 
+With every step the host tells how early the newest input came, and the clock learns only from that. So the
+host tells it of any input, however early or late, even if it keeps none for later than
+`LONGEST_AHEAD_SECONDS`. That is also the most that a client rides ahead of the last news. When the race has
+another number of steps a second, the host forgets the input for later steps, and takes new input only from a
+client that has heard of the change: before that, the numbers of its steps mean other moments.
+
 The others are shown at the same moment as the own bike, not in the past. That is why riders can push
 each other: both sit where the physics has them. The price is that somebody who suddenly steers was
 guessed wrongly for the time his input is under way.

@@ -17,7 +17,6 @@ constexpr int MAX_PACKETS_PER_UPDATE = 10000;    // so a flood can't stop the ra
 constexpr std::size_t MAX_BACKLOG = 20000;       // pieces of messages that one client may leave unanswered
 constexpr std::size_t MOD_BACKLOG = 128;         // pieces of mods under way to one client
 constexpr double MOD_BURST_SECONDS = 0.05;       // how much unused budget is saved up
-constexpr double LONGEST_AHEAD_SECONDS = 1;      // no honest client's input comes earlier
 constexpr int TIMES_SENT = 3;                    // each step goes out in so many packets, in case some get lost
 constexpr double CHECK_SECONDS = 1;              // from one checksum to the next
 constexpr double PLAYERS_SECONDS = 0.1;          // from one list of players to the next, however often they change something
@@ -605,11 +604,15 @@ void Host::tellChat(Client& client) {
 
 void Host::receiveInput(Client& client, ByteReader& reader) {
     const std::optional<InputPacket> packet = readInputPacket(reader, client.players.size());
-    const auto most_ahead = static_cast<std::uint32_t>(LONGEST_AHEAD_SECONDS / stepSeconds());
-    if (!packet || packet->newest_step > m_step + most_ahead || packet->confirmed > m_step) {
+    if (!packet || packet->confirmed > m_step) {
         return;
     }
     client.confirmed = std::max(client.confirmed, packet->confirmed);
+    if (packet->confirmed < m_rate_step) {
+        return;  // it hasn't heard yet that the steps have another length now, and its numbers mean other moments
+    }
+    // This also counts if the input itself is far too early. The client's clock learns from nothing else, so without it a
+    // clock that is wrong would stay wrong. A client who lies here only deceives himself.
     if (packet->newest_step > client.newest_input) {
         client.newest_input = packet->newest_step;
         const auto steps_until = static_cast<float>(static_cast<std::int32_t>(packet->newest_step - m_step) - 1);
@@ -617,6 +620,9 @@ void Host::receiveInput(Client& client, ByteReader& reader) {
     }
     for (std::uint32_t i = 0; i < packet->steps.size() && i < packet->newest_step; i++) {
         const std::uint32_t step = packet->newest_step - i;
+        if (step > m_step + mostStepsAhead(stepSeconds())) {
+            continue;
+        }
         StepInput& stored = client.inputs[step % INPUT_HISTORY];
         if (stored.step >= step) {
             continue;
@@ -678,6 +684,15 @@ void Host::beginRace() {
     m_is_list_stale = true;
     m_is_new_race = true;
     LOG_INFO("net", "a race on {} with {} riders, {} steps a second", m_world.track.text(), m_world.riders.size(), m_world.rules.steps_per_second);
+}
+
+// The steps have another length from this one on, so what the clients did ahead of it belongs to other moments.
+void Host::forgetInputs() {
+    m_rate_step = m_step;
+    for (const auto& client : m_clients) {
+        client->inputs.assign(INPUT_HISTORY, {});
+        client->newest_input = 0;
+    }
 }
 
 // Finds what the players of this client do in the step that is about to run.
@@ -858,6 +873,10 @@ void Host::step(double now) {
         }
     }
     tidyWorld();
+    if (m_world.rules.steps_per_second != m_rate) {
+        m_rate = m_world.rules.steps_per_second;
+        forgetInputs();
+    }
 
     // 1. What has changed since the last step, whoever did it.
     StepNews news;
@@ -935,16 +954,19 @@ void Host::sendSteps(Client& client, double now) {
 void Host::update(double now) {
     m_events.clear();
     m_now = now;
+    // Before the packets are read: how early their input is counts from the next step. If that were still the one from
+    // before a stall, or none at all as after startRace(), the clients would believe that they are seconds late, and ride
+    // on far ahead of everybody.
+    if (m_next_step < 0) {
+        m_next_step = now;
+    }
+    m_next_step = std::max(m_next_step, now - LONGEST_CATCH_UP_SECONDS);
     m_transport->update(now);
     Address from;
     Bytes packet;
     for (int i = 0; i < MAX_PACKETS_PER_UPDATE && m_transport->receive(from, packet); i++) {
         receivePacket(from, packet, now);
     }
-    if (m_next_step < 0) {
-        m_next_step = now;
-    }
-    m_next_step = std::max(m_next_step, now - LONGEST_CATCH_UP_SECONDS);
     while (m_next_step <= now) {
         m_next_step += stepSeconds();
         step(now);
