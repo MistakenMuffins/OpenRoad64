@@ -41,5 +41,6 @@ struct GapList {
 // Takes the strip out of all gaps.
 void RR_gapListCut(GapList& list, const Vec2f& strip);
 // The offset to ride at. `offset` is where they are, `wanted` where they would like to be; `clear_gaps` leave more room.
-float RR_cpuPickGap(CpuRider& self, float offset, float wanted, const GapList& gaps, const GapList& clear_gaps);
+// `last_strip` is what the last thing in the way takes up: it only counts if there is no gap at all.
+float RR_cpuPickGap(CpuRider& self, float offset, float wanted, const GapList& gaps, const GapList& clear_gaps, const Vec2f& last_strip);
 float RR_cpuAvoidTraffic(CpuRider& self, float offset, float wanted);
