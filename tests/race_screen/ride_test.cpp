@@ -2545,6 +2545,88 @@ void testOwnLayouts() {
            "the same button is something else for each of four players");
 }
 
+// The right stick fights, or it moves the camera and buttons fight.
+void testRightStick() {
+    RaceChoices choices;
+    choices.player_count = 1;
+    Controls controls;
+    PlayerControls& own = controls.players[0];
+    const PlayerControls before = own;
+    RaceInput input(controls);
+    input.setDevices(assignDevices(choices, controls, std::vector{PAD_1}));
+    Uint64 now = 10;
+    const auto send = [&](const SDL_Event& event) {
+        input.handleEvent(event);
+        now += 10;
+        input.advanceTo(now);
+        input.advanceTo(now);  // what was only touched is over
+    };
+    const auto push = [&](float x, float y) {
+        send(axisEvent(PAD_1, SDL_GAMEPAD_AXIS_RIGHTX, static_cast<int>(x * 32767), now));
+        send(axisEvent(PAD_1, SDL_GAMEPAD_AXIS_RIGHTY, static_cast<int>(y * 32767), now));
+    };
+    const auto buttons_with = [&](SDL_GamepadButton button) {
+        send(buttonEvent(PAD_1, button, true, now));
+        const RideButtons buttons = input.inputOf(0).buttons;
+        send(buttonEvent(PAD_1, button, false, now));
+        return buttons;
+    };
+    push(1, 0);
+    expect(input.inputOf(0).buttons == RideButtons{RideButton::PUNCH} && !input.stickPushOf(0).is_on, "at first the right stick fights");
+    expect(buttons_with(SDL_GAMEPAD_BUTTON_WEST) == RideButtons{RideButton::PUNCH}, "and X does nothing more");
+
+    own.right_stick = RIGHT_STICK_CAMERA;
+    StickPush camera = input.stickPushOf(0);
+    expect(input.inputOf(0) == RiderInput{} && camera.is_on && camera.turn > 0.99f && camera.raise == 0, "with the camera on it, it only turns that");
+    push(0, -1);
+    camera = input.stickPushOf(0);
+    expect(camera.raise < -0.99f && camera.turn == 0, "up looks up: the camera goes down");
+    own.right_stick = RIGHT_STICK_CAMERA_FLIPPED;
+    expect(input.stickPushOf(0).raise > 0.99f, "or the other way round");
+    push(0.05f, 0.05f);
+    camera = input.stickPushOf(0);
+    expect(camera.turn == 0 && camera.raise == 0, "a stick that isn't quite in the middle does nothing");
+    expect(!camera.goes_back, "nor does it go back by itself");
+    send(buttonEvent(PAD_1, SDL_GAMEPAD_BUTTON_RIGHT_STICK, true, now));
+    expect(input.stickPushOf(0).goes_back, "a press of the stick brings it back");
+    send(buttonEvent(PAD_1, SDL_GAMEPAD_BUTTON_RIGHT_STICK, false, now));
+    push(0, 0);
+    expect(buttons_with(SDL_GAMEPAD_BUTTON_WEST) == RideButtons{RideButton::KICK} && buttons_with(SDL_GAMEPAD_BUTTON_NORTH) == RideButtons{RideButton::NEXT_WEAPON} &&
+               buttons_with(SDL_GAMEPAD_BUTTON_SOUTH) == RideButtons{RideButton::BACKHAND} && buttons_with(SDL_GAMEPAD_BUTTON_EAST) == RideButtons{RideButton::PUNCH},
+           "X, Y, A and B fight instead, as the C buttons lie");
+    expect(buttons_with(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) == RideButtons{RideButton::WHEELIE}, "and the wheelie, which was on A, has a place too");
+
+    // Changing buttons meanwhile.
+    expect(!bindPad(own, N64_A, {SDL_GAMEPAD_BUTTON_INVALID, SDL_GAMEPAD_AXIS_RIGHTX, 1}), "nothing can be put on that stick");
+    bindPad(own, N64_A, {SDL_GAMEPAD_BUTTON_WEST});
+    expect(own.camera_pad[N64_A].button == SDL_GAMEPAD_BUTTON_WEST && own.camera_pad[N64_C_LEFT].button == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, "two trade places, as ever");
+    for (const PadSet& pads : {before.pad, before.camera_pad, own.camera_pad}) {
+        bool is_double = false;
+        for (int a = 0; a < N64_INPUT_COUNT; a++) {
+            is_double = is_double || std::ranges::count(pads, pads[a]) > 1;
+        }
+        expect(!is_double, "no button is there twice");
+    }
+    own.right_stick = RIGHT_STICK_FIGHTS;
+    expect(own.pad == before.pad, "and back on the stick all is as before");
+
+    // The settings file, also one that somebody has written by hand.
+    Controls read;
+    const std::string text = writeControls(controls);
+    for (std::size_t from = 0; from < text.size();) {
+        const std::size_t end = text.find('\n', from), equals = text.find('=', from);
+        readControl(read, text.substr(from, equals - from), text.substr(equals + 1, end - equals - 1));
+        from = end + 1;
+    }
+    expect(read == controls, "both layouts are saved");
+    readControl(controls, "camera_pad1_a", "rightx+");
+    expect(own.camera_pad[N64_A].button == SDL_GAMEPAD_BUTTON_WEST, "no file puts anything on the camera's stick");
+    readControl(controls, "right_stick2", "9");
+    readControl(controls, "right_stick3", "1");
+    expect(controls.players[1].right_stick == RIGHT_STICK_CAMERA_FLIPPED && controls.players[2].right_stick == RIGHT_STICK_CAMERA && writeControls(controls).find("right_stick3=1\n") != std::string::npos,
+           "each player's own is saved");
+}
+
 // Hard hits all the time: only the gamepad that somebody rides with may shake.
 void testRumble(Drawing& drawing, const std::string& folder) {
     FakeGamepad first, second;
@@ -2692,6 +2774,49 @@ void testRumble(Drawing& drawing, const std::string& folder) {
     SDL_FlushEvents(SDL_EVENT_JOYSTICK_AXIS_MOTION, SDL_EVENT_GAMEPAD_STEAM_HANDLE_UPDATED);
 }
 
+// Looking round while riding: pictures for us, and the race doesn't notice.
+void testStickCamera(Drawing& drawing, const std::string& folder) {
+    const FakeGamepad pad;
+    Controls controls;
+    controls.players[0].right_stick = RIGHT_STICK_CAMERA;
+    std::vector<Vec3f> places[2];
+    int different_pictures = 0;
+    for (const bool looks : {false, true}) {
+        RaceChoices choices = choose("base:track_bridge_toll");
+        choices.players[0].device = pad.device();
+        choices.vehicles_per_km = 10;
+        Hands ride(drawing, choices, folder, 60, {}, controls);
+        ride.race.hands = [&](const Rider& rider, std::size_t) { return roadInput(ride.race.world(), rider, 0); };
+        ride.go(9);
+        const Picture usual = ride.look(1280, 720);
+        const auto push = [&](float x, float y, double seconds, const char* name) {
+            ride.axis(pad.id, SDL_GAMEPAD_AXIS_RIGHTX, looks ? x : 0);
+            ride.axis(pad.id, SDL_GAMEPAD_AXIS_RIGHTY, looks ? y : 0);
+            ride.go(seconds);
+            places[looks].push_back(ride.race.world().riders.find(ride.race.ownRiders()[0])->machine.body.pos);
+            const Picture picture = ride.look(1280, 720);
+            different_pictures += looks && picture.pixels != usual.pixels ? 1 : 0;
+            if (looks) {
+                savePicture(picture, std::format("{}/stick_{}.ppm", folder, name));
+            }
+        };
+        push(1, 0, 0.5, "right");
+        push(1, 0, 0.5, "front");
+        push(0, 1, 0.5, "front_above");
+        push(1, 0, 0.5, "left");
+        push(0, -1, 1, "left_low");
+        push(0, 0, 1, "let_go");
+        push(0, 0, 3, "back");
+    }
+    bool is_same = places[0].size() == places[1].size();
+    for (std::size_t i = 0; is_same && i < places[0].size(); i++) {
+        is_same = RR_vec3Distance(places[0][i], places[1][i]) == 0;
+    }
+    expect(is_same && different_pictures > 0, "the camera turns with the right stick, and the race goes on in the same way");
+    SDL_PumpEvents();
+    SDL_FlushEvents(SDL_EVENT_JOYSTICK_AXIS_MOTION, SDL_EVENT_GAMEPAD_STEAM_HANDLE_UPDATED);
+}
+
 // The same race with blinking lights, once more with them, and with frozen ones.
 void testPoliceLights(Drawing& drawing, const std::string& folder) {
     int differences = 0;
@@ -2833,6 +2958,7 @@ int main(int argc, char** argv) {
     testInput();
     testDeviceInUse();
     testOwnLayouts();
+    testRightStick();
     {
         Settings settings = Hands::startSettings();
         settings.rom_path = argv[1];
@@ -2890,6 +3016,7 @@ int main(int argc, char** argv) {
         }
         if (argc > 3 && std::string(argv[3]) == "rumble") {
             testRumble(*drawing, folder);
+            testStickCamera(*drawing, folder);
             testFourLayouts(*drawing, folder);
             stopWatchdog();
             expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");

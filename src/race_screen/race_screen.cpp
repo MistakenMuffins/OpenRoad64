@@ -370,9 +370,23 @@ void RaceScreen::moveOn(Uint64 now_ns) {
     RaceLook look;
     look.bugs = m_settings.bugs.only(BugScope::LOOK_ONLY);
     look.detail_distance = m_drawing.renderer->settings().detail_distance;
+    lookAround(seconds);
     m_show->draw(m_part_of_step, seconds, look, m_views);
     if (!m_menu && m_results.empty() && now_ns > m_mouse_ns + CURSOR_NS && SDL_CursorVisible()) {
         SDL_HideCursor();
+    }
+}
+
+// With the right sticks of those who have the camera there.
+void RaceScreen::lookAround(float seconds) {
+    const Ground ground = {m_drawing.assets.world, m_driver.world().content.ride_tuning.surfaces};
+    for (std::size_t i = 0; i < m_views.size(); i++) {
+        StickPush push = m_input.stickPushOf(static_cast<int>(i));
+        const bool is_in_menu = (m_menu && m_menu_player == static_cast<int>(i)) || !m_results.empty();
+        if (is_in_menu) {
+            push = {.is_on = push.is_on};  // the stick may be for the menu
+        }
+        m_views[i].lookAround(push, ground, seconds, m_part_of_step);
     }
 }
 

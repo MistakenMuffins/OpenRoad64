@@ -10,6 +10,7 @@
 
 namespace {
 
+constexpr float RIDING_SPEED = 5;  // metres a second; slower, a camera that he has turned stays so
 constexpr float ORIGINAL_FRAMES_PER_SECOND = 30;
 
 // How far one sees, in metres.
@@ -168,8 +169,10 @@ void RaceView::step(const RaceShow& show, float race_seconds, const Ground& grou
     } else if (cuts) {
         putCameraBehind(camera, shown->now, shown->now.bike_euler.z);
         camera.mode = normal_mode;
+        m_free_look.reset();
     }
     m_progress.has_begun = true;
+    m_is_riding = shown->now.speed > RIDING_SPEED;
     chooseMode(*shown);
     cuts = cuts || camera.mode != mode_before;
 
@@ -198,14 +201,15 @@ void RaceView::redo(const RaceShow& show, float race_seconds, const Ground& grou
     step(show, race_seconds, ground, bugs, step_seconds);
     if (!m_has_cut && !had_cut) {
         const CameraPlace path = pathPlace(part_of_step);
-        m_gap = {RR_vec3Sub(last.eye, path.eye), RR_vec3Sub(last.target, path.target), RR_vec3Sub(last.up, path.up)};
+        m_gap = {RR_vec3Sub(last.eye, path.eye), RR_vec3Sub(last.target, path.target), RR_vec3Sub(last.up, path.up), RR_vec3Sub(last.middle, path.middle)};
         m_catch_up.begin = part_of_step;
     }
 }
 
 CameraPlace RaceView::pathPlace(float part_of_step) const {
     const CameraPlace& now = m_progress.now;
-    return {RR_vec3Lerp(m_before.eye, now.eye, part_of_step), RR_vec3Lerp(m_before.target, now.target, part_of_step), RR_vec3Lerp(m_before.up, now.up, part_of_step)};
+    return {RR_vec3Lerp(m_before.eye, now.eye, part_of_step), RR_vec3Lerp(m_before.target, now.target, part_of_step), RR_vec3Lerp(m_before.up, now.up, part_of_step),
+            RR_vec3Lerp(m_before.middle, now.middle, part_of_step)};
 }
 
 CameraPlace RaceView::place(float part_of_step) const {
@@ -214,8 +218,13 @@ CameraPlace RaceView::place(float part_of_step) const {
         shown.eye = RR_vec3Add(shown.eye, RR_vec3Scale(m_gap.eye, left));
         shown.target = RR_vec3Add(shown.target, RR_vec3Scale(m_gap.target, left));
         shown.up = RR_vec3Add(shown.up, RR_vec3Scale(m_gap.up, left));
+        shown.middle = RR_vec3Add(shown.middle, RR_vec3Scale(m_gap.middle, left));
     }
     return shown;
+}
+
+void RaceView::lookAround(const StickPush& push, const Ground& ground, float seconds, float part_of_step) {
+    m_free_look.turn(push, place(part_of_step), ground, seconds, m_is_riding);
 }
 
 View RaceView::toView(const Scene& world) const {
@@ -565,7 +574,7 @@ void RaceShow::draw(float part_of_step, float seconds, const RaceLook& look, std
     });
     int view_count = 1;
     for (RaceView& view : views) {
-        view.m_shown = view.place(part_of_step);
+        view.m_shown = view.m_free_look.placeFor(view.place(part_of_step));
         view.m_scene.instances.clear();
         view.m_scene.poses.clear();
         view.m_scene.sprites.clear();

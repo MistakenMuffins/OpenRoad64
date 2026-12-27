@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "game/world.hpp"
+#include "race_view/free_look.hpp"
 #include "settings/controls.hpp"
 #include "settings/race_choices.hpp"
 
@@ -35,6 +36,8 @@ public:
     // own advanceTo() still comes, with the same result as if nobody had looked.
     void lookAt(Uint64 time_ns);
     RiderInput inputOf(int player, bool with_keys = true) const;
+    // Of the gamepad that he rides with now, for a picture.
+    StickPush stickPushOf(int player) const;
     // As if everything had been let go: the window lost the keyboard.
     void releaseAll();
 

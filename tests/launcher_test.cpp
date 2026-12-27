@@ -1099,6 +1099,25 @@ void testControls(Launcher& launcher, SDL_Window* window, const std::function<vo
     clickChoice(launcher, window, "Rumble", "Light");
     check(controls.players[1].rumble == RUMBLE_LIGHT && controls.players[0].rumble == RUMBLE_FULL, "each has a strength of his own");
 
+    // The right stick.
+    const int punch = menu.findControl(N64_C_RIGHT);
+    const std::string on_stick = menu.row(punch).right;
+    clickChoice(launcher, window, "Right stick", "Camera");
+    check(controls.players[1].right_stick == RIGHT_STICK_CAMERA && controls.players[0].right_stick == RIGHT_STICK_FIGHTS, "the right stick moves one player's camera");
+    check(menu.row(punch).right != on_stick && menu.row(punch).right == padLabel({SDL_GAMEPAD_BUTTON_EAST}), "and the punch is shown on its new button");
+    savePage("tab_controls_stick");
+    clickControl(N64_L, GAMEPAD);
+    pushStick(launcher, 30000, SDL_GAMEPAD_AXIS_RIGHTX);
+    check(menu.isListening() && controls.players[1].camera_pad == Controls().players[1].camera_pad, "no move can be put on that stick now");
+    savePage("tab_controls_stick_taken");
+    pushStick(launcher, 0, SDL_GAMEPAD_AXIS_RIGHTX);
+    pressKey(launcher, SDLK_ESCAPE);
+    clickChoice(launcher, window, "Right stick", "Flipped");
+    check(controls.players[1].right_stick == RIGHT_STICK_CAMERA_FLIPPED, "or with up and down the other way");
+    clickChoice(launcher, window, "Right stick", "Fight");
+    check(controls.players[1] == [&] { PlayerControls same = Controls().players[1]; same.keys = controls.players[1].keys; same.rumble = RUMBLE_LIGHT; return same; }() && menu.row(punch).right == on_stick,
+          "back at Fight all is as before");
+
     // Keys of the first player.
     openPlayer(launcher, window, 0);
     clickControl(N64_A, KEY);

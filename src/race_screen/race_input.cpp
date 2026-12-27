@@ -186,7 +186,7 @@ float RaceInput::strengthOf(int player, int input, bool with_keys) const {
     if (gamepad == m_gamepads.end()) {
         return 0;
     }
-    const PadInput& pad = m_controls.players[static_cast<std::size_t>(player)].pad[input];
+    const PadInput& pad = padsInUse(m_controls.players[static_cast<std::size_t>(player)])[input];
     if (pad.button != SDL_GAMEPAD_BUTTON_INVALID) {
         return gamepad->second.buttons[pad.button].counts() ? 1.0f : 0.0f;
     }
@@ -218,6 +218,29 @@ RiderInput RaceInput::inputOf(int player, bool with_keys) const {
     input.buttons.set(RideButton::BACKHAND, is_held(N64_C_DOWN));
     input.buttons.set(RideButton::KICK, is_held(N64_C_LEFT));
     return input;
+}
+
+StickPush RaceInput::stickPushOf(int player) const {
+    const PlayerControls& controls = m_controls.players[static_cast<std::size_t>(player)];
+    StickPush push;
+    push.is_on = controls.right_stick != RIGHT_STICK_FIGHTS;
+    const auto gamepad = m_gamepads.find(deviceInUse(player));
+    if (!push.is_on || gamepad == m_gamepads.end()) {
+        return push;
+    }
+    const float x = gamepad->second.axes[SDL_GAMEPAD_AXIS_RIGHTX].now;
+    const float y = gamepad->second.axes[SDL_GAMEPAD_AXIS_RIGHTY].now;  // 1 is down
+    const float way = std::hypot(x, y);
+    if (const float strength = withoutMiddle(way); strength > 0) {
+        const float speed = strength * strength / way;  // finer near the middle
+        push.turn = x * speed;
+        // Usually the stick says where to look, and the camera goes down to look up.
+        push.raise = controls.right_stick == RIGHT_STICK_CAMERA ? y * speed : -y * speed;
+    }
+    constexpr PadInput PRESS = {SDL_GAMEPAD_BUTTON_RIGHT_STICK};
+    const bool is_press_free = std::ranges::find(controls.camera_pad, PRESS) == controls.camera_pad.end();
+    push.goes_back = is_press_free && gamepad->second.buttons[SDL_GAMEPAD_BUTTON_RIGHT_STICK].counts();
+    return push;
 }
 
 int RaceInput::whoHas(SDL_JoystickID gamepad) const {
@@ -265,7 +288,7 @@ int RaceInput::whoPauses(const SDL_Event& event) const {
     if (player < 0) {
         return -1;
     }
-    const PadInput& pad = m_controls.players[static_cast<std::size_t>(player)].pad[N64_START];
+    const PadInput& pad = padsInUse(m_controls.players[static_cast<std::size_t>(player)])[N64_START];
     const bool is_pause = is_button ? event.gbutton.button == pad.button
                                     : event.gaxis.axis == pad.axis && static_cast<float>(event.gaxis.value * pad.direction) > PRESSED * SDL_JOYSTICK_AXIS_MAX;
     return is_pause ? player : -1;

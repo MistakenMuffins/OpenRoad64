@@ -17,6 +17,8 @@ struct InputInfo {
     const char* file_name;
     SDL_Scancode default_keys[2];  // of the first two players
     PadInput default_pad;
+    // While the right stick is for the camera, if that is another one.
+    SDL_GamepadButton camera_button = SDL_GAMEPAD_BUTTON_INVALID;
 };
 
 // In N64Input's order.
@@ -25,16 +27,16 @@ constexpr InputInfo INPUTS[] = {
     {"stick_down", {SDL_SCANCODE_F, SDL_SCANCODE_PAGEDOWN}, padAxis(SDL_GAMEPAD_AXIS_LEFTY, 1)},
     {"stick_left", {SDL_SCANCODE_A, SDL_SCANCODE_LEFT}, padAxis(SDL_GAMEPAD_AXIS_LEFTX, -1)},
     {"stick_right", {SDL_SCANCODE_D, SDL_SCANCODE_RIGHT}, padAxis(SDL_GAMEPAD_AXIS_LEFTX, 1)},
-    {"a", {SDL_SCANCODE_SPACE, SDL_SCANCODE_RCTRL}, padButton(SDL_GAMEPAD_BUTTON_SOUTH)},
-    {"b", {SDL_SCANCODE_B, SDL_SCANCODE_RSHIFT}, padButton(SDL_GAMEPAD_BUTTON_EAST)},
+    {"a", {SDL_SCANCODE_SPACE, SDL_SCANCODE_RCTRL}, padButton(SDL_GAMEPAD_BUTTON_SOUTH), SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER},
+    {"b", {SDL_SCANCODE_B, SDL_SCANCODE_RSHIFT}, padButton(SDL_GAMEPAD_BUTTON_EAST), SDL_GAMEPAD_BUTTON_BACK},
     {"z", {SDL_SCANCODE_W, SDL_SCANCODE_UP}, padAxis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 1)},
     {"start", {SDL_SCANCODE_P, SDL_SCANCODE_RETURN}, padButton(SDL_GAMEPAD_BUTTON_START)},
     {"l", {SDL_SCANCODE_Q, SDL_SCANCODE_I}, padButton(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)},
     {"r", {SDL_SCANCODE_S, SDL_SCANCODE_DOWN}, padAxis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER, 1)},
-    {"c_up", {SDL_SCANCODE_E, SDL_SCANCODE_O}, padAxis(SDL_GAMEPAD_AXIS_RIGHTY, -1)},
-    {"c_down", {SDL_SCANCODE_C, SDL_SCANCODE_K}, padAxis(SDL_GAMEPAD_AXIS_RIGHTY, 1)},
-    {"c_left", {SDL_SCANCODE_X, SDL_SCANCODE_J}, padAxis(SDL_GAMEPAD_AXIS_RIGHTX, -1)},
-    {"c_right", {SDL_SCANCODE_V, SDL_SCANCODE_L}, padAxis(SDL_GAMEPAD_AXIS_RIGHTX, 1)},
+    {"c_up", {SDL_SCANCODE_E, SDL_SCANCODE_O}, padAxis(SDL_GAMEPAD_AXIS_RIGHTY, -1), SDL_GAMEPAD_BUTTON_NORTH},
+    {"c_down", {SDL_SCANCODE_C, SDL_SCANCODE_K}, padAxis(SDL_GAMEPAD_AXIS_RIGHTY, 1), SDL_GAMEPAD_BUTTON_SOUTH},
+    {"c_left", {SDL_SCANCODE_X, SDL_SCANCODE_J}, padAxis(SDL_GAMEPAD_AXIS_RIGHTX, -1), SDL_GAMEPAD_BUTTON_WEST},
+    {"c_right", {SDL_SCANCODE_V, SDL_SCANCODE_L}, padAxis(SDL_GAMEPAD_AXIS_RIGHTX, 1), SDL_GAMEPAD_BUTTON_EAST},
     {"dpad_up", {SDL_SCANCODE_1, SDL_SCANCODE_KP_8}, padButton(SDL_GAMEPAD_BUTTON_DPAD_UP)},
     {"dpad_down", {SDL_SCANCODE_2, SDL_SCANCODE_KP_2}, padButton(SDL_GAMEPAD_BUTTON_DPAD_DOWN)},
     {"dpad_left", {SDL_SCANCODE_3, SDL_SCANCODE_KP_4}, padButton(SDL_GAMEPAD_BUTTON_DPAD_LEFT)},
@@ -48,7 +50,9 @@ PlayerControls defaultControls(int player) {
         if (player < static_cast<int>(std::size(INPUTS[input].default_keys))) {
             controls.keys[input] = INPUTS[input].default_keys[player];
         }
-        controls.pad[input] = INPUTS[input].default_pad;
+        const InputInfo& info = INPUTS[input];
+        controls.pad[input] = info.default_pad;
+        controls.camera_pad[input] = info.camera_button != SDL_GAMEPAD_BUTTON_INVALID ? padButton(info.camera_button) : info.default_pad;
     }
     return controls;
 }
@@ -121,9 +125,15 @@ KeyTrade bindKey(Controls& controls, int player, int input, SDL_Scancode key) {
     return {other, false};
 }
 
-void bindPad(PlayerControls& controls, int input, PadInput pad) {
-    std::ranges::replace(controls.pad, pad, PadInput(controls.pad[input]));
-    controls.pad[input] = pad;
+bool bindPad(PlayerControls& controls, int input, PadInput pad) {
+    const bool is_for_camera = controls.right_stick != RIGHT_STICK_FIGHTS;
+    if (is_for_camera && isRightStick(pad)) {
+        return false;
+    }
+    PadSet& pads = is_for_camera ? controls.camera_pad : controls.pad;
+    std::ranges::replace(pads, pad, PadInput(pads[input]));
+    pads[input] = pad;
+    return true;
 }
 
 bool resetControls(Controls& controls, int player, bool takes_back) {
@@ -158,8 +168,10 @@ std::string writeControls(const Controls& controls) {
             const std::string name = number + "_" + INPUTS[input].file_name;
             text += "key" + name + "=" + SDL_GetScancodeName(own.keys[input]) + "\n";
             text += "pad" + name + "=" + padToText(own.pad[input]) + "\n";
+            text += "camera_pad" + name + "=" + padToText(own.camera_pad[input]) + "\n";
         }
         text += "rumble" + number + "=" + std::to_string(own.rumble) + "\n";
+        text += "right_stick" + number + "=" + std::to_string(own.right_stick) + "\n";
     }
     return text;
 }
@@ -177,10 +189,18 @@ void readControl(Controls& controls, const std::string& name, const std::string&
                 }
             } else if (name == "pad" + input_name) {
                 padFromText(value, own.pad[input]);
+            } else if (name == "camera_pad" + input_name) {
+                PadInput pad = own.camera_pad[input];
+                padFromText(value, pad);
+                if (!isRightStick(pad)) {
+                    own.camera_pad[input] = pad;
+                }
             }
         }
         if (name == "rumble" + number) {
             own.rumble = SDL_clamp(SDL_atoi(value.c_str()), int(RUMBLE_OFF), int(RUMBLE_FULL));
+        } else if (name == "right_stick" + number) {
+            own.right_stick = SDL_clamp(SDL_atoi(value.c_str()), int(RIGHT_STICK_FIGHTS), int(RIGHT_STICK_CAMERA_FLIPPED));
         }
     }
 }

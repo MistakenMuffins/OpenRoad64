@@ -226,6 +226,7 @@ CameraPlace RR_cameraUpdate(RaceCamera& camera, const CameraSight& sight, const 
     const bool shows_fallen = shown.rider.is_tumbling && camera.mode == CameraMode::RIDER_TO_BIKE;
     CameraPlace place;
     place.target = shows_fallen ? shown.body_place : shown.bike_middle;
+    place.middle = place.target;
     const float distance = std::min(camera.distance.back * camera.zoom, MOST_BACK);
     place.eye = EyePlacer(camera, ground, place.target, camera.eye_direction, distance, sight.frames).place(bugs);
 

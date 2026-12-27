@@ -45,16 +45,23 @@ enum RideDevice : int { DEVICE_AUTOMATIC, DEVICE_KEYS, DEVICE_MOUSE, DEVICE_GAME
 constexpr int DEVICE_COUNT = DEVICE_GAMEPAD + MAX_SCREEN_PLAYERS;
 
 enum Rumble : int { RUMBLE_OFF, RUMBLE_LIGHT, RUMBLE_MEDIUM, RUMBLE_FULL };
+// What a player's right stick is for. With the camera on it he has a layout of his own: see PlayerControls.
+enum RightStick : int { RIGHT_STICK_FIGHTS, RIGHT_STICK_CAMERA, RIGHT_STICK_CAMERA_FLIPPED };
+
 constexpr Uint32 RUMBLE_MS = 250;
 Uint16 rumbleStrength(int rumble);  // for SDL
 
 using KeySet = std::array<SDL_Scancode, N64_INPUT_COUNT>;  // SDL_SCANCODE_UNKNOWN where there is no key
 
-// Which keys and which gamepad input stand for each N64 input, and how strongly his gamepad shakes.
+using PadSet = std::array<PadInput, N64_INPUT_COUNT>;
+
+// Which keys and which gamepad input stand for each N64 input, how strongly his gamepad shakes, and what its right stick does.
 struct PlayerControls {
     KeySet keys = {};
-    std::array<PadInput, N64_INPUT_COUNT> pad;
+    PadSet pad;         // while the right stick fights, as the C buttons do
+    PadSet camera_pad;  // while it is for the camera, and never has anything on it: the C buttons are X, Y, A and B, which lie as they do
     int rumble = RUMBLE_FULL;
+    int right_stick = RIGHT_STICK_FIGHTS;
 
     bool operator==(const PlayerControls&) const = default;
 };
@@ -70,19 +77,24 @@ struct Controls {
 
 bool hasKeys(const PlayerControls& controls);  // at least one
 
+constexpr bool isRightStick(const PadInput& pad) { return pad.axis == SDL_GAMEPAD_AXIS_RIGHTX || pad.axis == SDL_GAMEPAD_AXIS_RIGHTY; }
+// The gamepad's layout that counts now.
+inline const PadSet& padsInUse(const PlayerControls& controls) { return controls.right_stick == RIGHT_STICK_FIGHTS ? controls.pad : controls.camera_pad; }
+
 // If something else already uses it, the two trade places, so nothing is left without one.
 struct KeyTrade {
     int player = -1;          // another one who had the key
     bool is_refused = false;  // he keeps it, because there was none to give him for it
 };
 KeyTrade bindKey(Controls& controls, int player, int input, SDL_Scancode key);
-void bindPad(PlayerControls& controls, int input, PadInput pad);
+// Into the layout that counts now. False, and nothing changes, for the right stick while it is for the camera.
+bool bindPad(PlayerControls& controls, int input, PadInput pad);
 
 // This player's defaults, but not the keys that another one uses by now. False if there were some. With `takes_back` he gets
 // those back for which the other one gets his own back.
 bool resetControls(Controls& controls, int player, bool takes_back);
 
-// For the settings file: "key1_a=X" and "pad1_a=a" of the first player, "rumble1=3". They ignore what they don't know.
+// For the settings file: "key1_a=X" and "pad1_a=a" of the first player, "camera_pad1_a=a", "rumble1=3", "right_stick1=0". They ignore what they don't know.
 std::string writeControls(const Controls& controls);
 void readControl(Controls& controls, const std::string& name, const std::string& value);
 // From before each player had his own: "pad_a=a" and "rumble=1" were for all.
