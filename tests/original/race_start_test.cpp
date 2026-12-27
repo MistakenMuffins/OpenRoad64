@@ -132,7 +132,9 @@ int main() {
     }
     starts.push_back({{.name = "circuit", .track = 39, .level = RaceLevel::LEVEL_2, .mode = GameMode::THREE_LAPS, .bike = 7}});
     starts.push_back({{.name = "deathmatch", .track = 41, .level = RaceLevel::LEVEL_2, .mode = GameMode::DEATHMATCH, .bike = 15}});
-    starts.push_back({{.name = "tag", .track = 40, .level = RaceLevel::LEVEL_2, .mode = GameMode::TAG, .bike = 15}});
+    // Without police, whom the original never has there: it could make a cop "it", and ours chooses once more then.
+    starts.push_back({{.name = "tag", .track = 40, .level = RaceLevel::LEVEL_2, .mode = GameMode::TAG, .bike = 15, .police = 0}});
+    starts.push_back({{.name = "tag, level 4", .track = 41, .level = RaceLevel::LEVEL_4, .mode = GameMode::TAG, .bike = 18, .riders = 7, .police = 0, .seed = 5}});
     starts.push_back({{.name = "chase", .track = 12, .level = RaceLevel::LEVEL_2, .mode = GameMode::COP, .bike = 2}});
     starts.push_back({{.name = "cop mode", .track = 31, .level = RaceLevel::COP, .mode = GameMode::COP, .bike = 31, .riders = 7, .police = 3}});
     starts.push_back({{.name = "alone", .track = 13, .bike = 2, .riders = 1, .police = 0}});
