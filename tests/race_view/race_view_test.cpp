@@ -108,6 +108,9 @@ void testModes() {
     expect(view.camera.mode == CameraMode::ORBIT, "then it goes round him");
     finished.is_out = true;
     stage.step(finished, view);
+    expect(view.camera.mode == CameraMode::ORBIT, "who has just been busted still sees himself");
+    finished.has_left = true;
+    stage.step(finished, view);
     expect(view.camera.mode == CameraMode::ORBIT_FAST && view.place(0).eye.x > 80, "who is out watches somebody else");
 }
 

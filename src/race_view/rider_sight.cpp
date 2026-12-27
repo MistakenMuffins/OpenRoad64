@@ -186,7 +186,10 @@ RiderSight riderSightOf(const World& world, const Rider& rider) {
 
     state.is_on_bike = body.on_bike;
     state.is_finished = rider.finish_step != 0;
+    constexpr float SECONDS_BUSTED = 5;  // from RR_racerCheckRespawn: the time after which others are put back
+    state.is_racing = rider.info.racing;
     state.is_out = rider.is_out;
+    state.has_left = rider.is_out && (!rider.info.busted || bike.crash_timer > SECONDS_BUSTED);
     state.bike_middle = bike.draw_pos;
     state.bike_euler = bike.body.euler;
     state.velocity = bike.body.vel;

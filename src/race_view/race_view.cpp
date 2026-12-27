@@ -115,19 +115,19 @@ void RaceView::chooseMode(const ShownRider& shown) {
     if (is_race_over && !m_progress.was_over) {
         camera.mode = CameraMode::ORBIT;
     }
-    if (now.is_out && !m_progress.was_out) {
+    if (now.has_left && !m_progress.had_left) {
         camera.mode = CameraMode::ORBIT_FAST;
     }
     m_progress.was_finished = now.is_finished;
     m_progress.was_over = is_race_over;
-    m_progress.was_out = now.is_out;
+    m_progress.had_left = now.has_left;
 }
 
 CameraSight RaceView::look(const RaceShow& show, const ShownRider& shown) const {
     const RiderSight* watched = &shown.now;
     if (camera.mode == CameraMode::ORBIT_FAST) {
         // Somebody who is still in the race.
-        const auto found = std::ranges::find_if(show.riders, [](const ShownRider& other) { return !other.now.is_out; });
+        const auto found = std::ranges::find_if(show.riders, [](const ShownRider& other) { return !other.now.is_out && (other.now.is_racing || other.now.is_finished); });
         watched = found != show.riders.end() ? &found->now : watched;
     }
     CameraSight sight = {shown.now, *watched, {}, 1e6f, {}, 0, 1};
@@ -142,7 +142,7 @@ CameraSight RaceView::look(const RaceShow& show, const ShownRider& shown) const 
             }
         }
         if (!other.now.is_out) {
-            const float counts = other.now.is_finished ? 1.0f : 2.0f;
+            const float counts = other.now.is_racing && !other.now.is_finished ? 2.0f : 1.0f;
             sight.middle_of_riders = RR_vec3Add(sight.middle_of_riders, RR_vec3Scale(place, counts));
             weight += counts;
         }

@@ -270,22 +270,24 @@ int raceCountdown(ScriptState& state, const Args& args) {
 }
 
 // Who has finished comes first, by time; then the others as they are on the road, and last who is out. Where points decide,
-// only they count.
+// only they count. The computer's police don't take part; players who are the police come before all others, by points.
 int raceResults(ScriptState& state, const Args& args) {
     const World& world = raceFor(state, args.call());
     args.expectCount(0);
     std::vector<RiderId> ids;
     for (const auto [id, rider] : world.riders) {
-        ids.push_back(id);
+        if (!rider.info.is_cop || (modeRules(world).player_is_cop && isSomebodys(rider))) {
+            ids.push_back(id);
+        }
     }
-    if (hasScore(world.rules.mode)) {
+    if (hasScore(world.rules.mode) && !modeRules(world).player_is_cop) {
         std::ranges::stable_sort(ids, {}, [&world](RiderId id) { return world.riders.find(id)->score_place; });
         return giveBack(args, ridersForLua(state, ids));
     }
     std::ranges::stable_sort(ids, {}, [&world](RiderId id) {
         const Rider& rider = *world.riders.find(id);
-        const int group = rider.info.finished ? 0 : rider.info.wrecked || rider.info.busted ? 2 : 1;
-        return std::pair(group, rider.info.finished ? rider.info.race_time : rider.order);
+        const int group = rider.info.is_cop ? -1 : rider.info.finished ? 0 : rider.info.wrecked || rider.info.busted ? 2 : 1;
+        return std::pair(group, rider.info.is_cop ? rider.score_place : rider.info.finished ? rider.info.race_time : rider.order);
     });
     return giveBack(args, ridersForLua(state, ids));
 }

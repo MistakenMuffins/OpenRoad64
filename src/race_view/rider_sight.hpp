@@ -63,7 +63,9 @@ struct RiderSight {
     // For the camera.
     bool is_on_bike = true;
     bool is_finished = false;
-    bool is_out = false;  // of the race: busted or wrecked
+    bool is_racing = true;  // not the police
+    bool is_out = false;    // of the race: busted or wrecked
+    bool has_left = false;  // the same, but the busted only when they have lain there for some time
     Vec3f bike_middle;
     Vec3f bike_euler;
     Vec3f velocity;

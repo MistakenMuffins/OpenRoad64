@@ -84,7 +84,7 @@ private:
     // What goes on from step to step, besides the camera.
     struct Progress {
         bool has_begun = false;
-        bool was_out = false, was_finished = false, was_over = false;
+        bool had_left = false, was_finished = false, was_over = false;
         CameraPlace now;
         Random random;  // which way to look at a fall. Never the race's numbers
     };
