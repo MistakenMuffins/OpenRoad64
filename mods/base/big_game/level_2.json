@@ -1,0 +1,85 @@
+{
+    "busted_fine": 250,
+    "repair_cost": 500,
+    "weapon": {"sports_bike": "baton", "cruiser": "baseball_bat"},
+    "shop": [
+        {"bike": "base:bike_firecracker_650", "price": 3100, "rider": 3},
+        {"bike": "base:bike_dumoto_600", "price": 3600, "rider": 13},
+        {"bike": "base:bike_rattler_800", "price": 3000, "rider": 3},
+        {"bike": "base:bike_razorback_750", "price": 3500, "rider": 14}
+    ],
+    "races": [
+        {
+            "name": "Rush Hour",
+            "track": "base:track_rush_hour",
+            "money": [850, 750, 600, 300, 200, 100],
+            "riders": {"own_gang": 6, "rival_gang": 5},
+            "police": {"riders": 0, "per_km": 0},
+            "vehicles_per_km": 3,
+            "people_per_km": 1
+        },
+        {
+            "name": "Bridge Toll",
+            "track": "base:track_bridge_toll",
+            "money": [850, 750, 600, 300, 200, 100],
+            "riders": {"own_gang": 3, "rival_gang": 4, "rival_gang_2": 4},
+            "police": {"riders": 1, "per_km": 0.25},
+            "vehicles_per_km": 1.5,
+            "people_per_km": 1.5
+        },
+        {
+            "name": "Dangerous Detour",
+            "track": "base:track_dangerous_detour",
+            "money": [850, 750, 600, 300, 200, 100],
+            "riders": {"own_gang": 4, "rival_gang": 4, "rival_gang_2": 3},
+            "police": {"riders": 1, "per_km": 0.25},
+            "vehicles_per_km": 1,
+            "people_per_km": 3
+        },
+        {
+            "name": "Tunnel of Love",
+            "track": "base:track_tunnel_of_love",
+            "money": [850, 750, 600, 300, 200, 100],
+            "riders": {"own_gang": 4, "rival_gang": 4, "rival_gang_2": 3},
+            "police": {"riders": 1, "per_km": 0},
+            "vehicles_per_km": 3.5,
+            "people_per_km": 0.5
+        },
+        {
+            "name": "The Scenic Route",
+            "track": "base:track_the_scenic_route",
+            "money": [850, 750, 600, 300, 200, 100],
+            "riders": {"own_gang": 4, "rival_gang": 4, "rival_gang_2": 3},
+            "police": {"riders": 1, "per_km": 0.25},
+            "vehicles_per_km": 1.5,
+            "people_per_km": 1.5
+        },
+        {
+            "name": "That Dam Race",
+            "track": "base:track_that_dam_race",
+            "money": [850, 750, 600, 300, 200, 100],
+            "riders": {"own_gang": 4, "rival_gang": 4, "rival_gang_2": 3},
+            "police": {"riders": 1, "per_km": 0.25},
+            "vehicles_per_km": 1.5,
+            "people_per_km": 1.5
+        },
+        {
+            "name": "Easy Rider",
+            "track": "base:track_easy_rider",
+            "money": [850, 750, 600, 300, 200, 100],
+            "riders": {"own_gang": 3, "rival_gang": 4, "rival_gang_2": 4},
+            "police": {"riders": 1, "per_km": 0.5},
+            "vehicles_per_km": 3,
+            "people_per_km": 1.5
+        },
+        {
+            "name": "Swift Impact",
+            "track": "base:track_swift_impact",
+            "money": [850, 750, 600, 300, 200, 100],
+            "riders": {"own_gang": 3, "rival_gang": 4, "rival_gang_2": 4},
+            "police": {"riders": 1, "per_km": 0.25},
+            "vehicles_per_km": 1.5,
+            "people_per_km": 1.5
+        }
+    ]
+}

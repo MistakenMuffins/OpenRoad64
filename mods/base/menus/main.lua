@@ -7,7 +7,7 @@ menu.add("base:main", {
     has_confirm = false,
     rows = function()
         return {
-            { kind = Row.ACTION, key = "big_game", label_key = "main.big_game", is_enabled = false },
+            { kind = Row.ACTION, key = "big_game", label_key = "main.big_game", color = Color.BLACK, on_use = function() menu.open("base:big_game") end },
             { kind = Row.ACTION, key = "multiplayer", label_key = "main.multiplayer", color = Color.BLACK, on_use = function() menu.open("base:multiplayer") end },
             { kind = Row.ACTION, key = "options", label_key = "main.options", color = Color.BLACK, on_use = function() menu.open("base:options") end },
         }

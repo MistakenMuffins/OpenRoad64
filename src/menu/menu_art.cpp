@@ -166,11 +166,13 @@ DrawRect squeezed(const DrawRect& rect, float by) { return {PAGE / 2 + (rect.x -
 MenuArt::MenuArt(std::string folder, const Settings& settings) : m_folder(std::move(folder)), m_settings(settings), m_font(m_folder + "/fonts") { readNewGraphics(); }
 
 void MenuArt::readNewGraphics() {
-    const std::optional<Json> json = ::readNewGraphics(std::filesystem::path(std::u8string(m_folder.begin(), m_folder.end())));
+    const std::filesystem::path folder(std::u8string(m_folder.begin(), m_folder.end()));
+    m_new_pictures = hudPictures(folder);
+    const std::optional<Json> json = ::readNewGraphics(folder);
     if (!json) {
         return;
     }
-    m_new_pictures = newPictures(*json);
+    m_new_pictures.merge(newPictures(*json));
     const Json* const found = json->find("backdrops");
     const Json::Object* const entries = found != nullptr ? found->as<Json::Object>() : nullptr;
     for (std::size_t entry = 0; entries != nullptr && entry < entries->size(); entry++) {

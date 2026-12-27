@@ -9,3 +9,6 @@ build/
 logs/
 crashes/
 settings.txt
+
+# Saved games
+saves/

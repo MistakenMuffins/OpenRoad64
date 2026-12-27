@@ -1,0 +1,85 @@
+{
+    "busted_fine": 1300,
+    "repair_cost": 3000,
+    "weapon": {"sports_bike": "pipe_wrench", "cruiser": "hammer"},
+    "shop": [
+        {"bike": "base:bike_firecracker_1300", "price": 23000, "rider": 6},
+        {"bike": "base:bike_dumoto_1100", "price": 25000, "rider": 20},
+        {"bike": "base:bike_rattler_1500", "price": 22000, "rider": 7},
+        {"bike": "base:bike_razorback_1600", "price": 24000, "rider": 19}
+    ],
+    "races": [
+        {
+            "name": "Cliffs of Insanity",
+            "track": "base:track_cliffs_of_insanity",
+            "money": [5500, 4500, 3000, 1500, 1200, 1000],
+            "riders": {"own_gang": 4, "rival_gang": 3, "rival_gang_2": 3},
+            "police": {"riders": 0, "per_km": 0},
+            "vehicles_per_km": 7,
+            "people_per_km": 2
+        },
+        {
+            "name": "Wrecking Machine",
+            "track": "base:track_wrecking_machine",
+            "money": [5500, 4500, 3000, 1500, 1200, 1000],
+            "riders": {"own_gang": 3, "rival_gang": 3, "rival_gang_2": 3},
+            "police": {"riders": 3, "per_km": 0.5},
+            "vehicles_per_km": 2,
+            "people_per_km": 3
+        },
+        {
+            "name": "Carnage",
+            "track": "base:track_carnage",
+            "money": [5500, 4500, 3000, 1500, 1200, 1000],
+            "riders": {"own_gang": 4, "rival_gang": 3, "rival_gang_2": 3},
+            "police": {"riders": 1, "per_km": 0.5},
+            "vehicles_per_km": 8,
+            "people_per_km": 2
+        },
+        {
+            "name": "Free Fall",
+            "track": "base:track_free_fall",
+            "money": [5500, 4500, 3000, 1500, 1200, 1000],
+            "riders": {"own_gang": 4, "rival_gang": 3, "rival_gang_2": 3},
+            "police": {"riders": 2, "per_km": 0.5},
+            "vehicles_per_km": 5,
+            "people_per_km": 1
+        },
+        {
+            "name": "Bike Mangler",
+            "track": "base:track_bike_mangler",
+            "money": [5500, 4500, 3000, 1500, 1200, 1000],
+            "riders": {"own_gang": 3, "rival_gang": 4, "rival_gang_2": 3},
+            "police": {"riders": 0, "per_km": 0.15},
+            "vehicles_per_km": 10,
+            "people_per_km": 1
+        },
+        {
+            "name": "Devious Highway",
+            "track": "base:track_devious_highway",
+            "money": [5500, 4500, 3000, 1500, 1200, 1000],
+            "riders": {"own_gang": 3, "rival_gang": 4, "rival_gang_2": 3},
+            "police": {"riders": 2, "per_km": 0.5},
+            "vehicles_per_km": 12,
+            "people_per_km": 0.1
+        },
+        {
+            "name": "Crash and Burn",
+            "track": "base:track_crash_and_burn",
+            "money": [5500, 4500, 3000, 1500, 1200, 1000],
+            "riders": {"own_gang": 2, "rival_gang": 5},
+            "police": {"riders": 5, "per_km": 0.75},
+            "vehicles_per_km": 4,
+            "people_per_km": 1
+        },
+        {
+            "name": "Marathon",
+            "track": "base:track_marathon",
+            "money": [5500, 4500, 3000, 1500, 1200, 1000],
+            "riders": {"own_gang": 2, "rival_gang": 9},
+            "police": {"riders": 0, "per_km": 0.2},
+            "vehicles_per_km": 15,
+            "people_per_km": 0.1
+        }
+    ]
+}

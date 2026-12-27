@@ -64,6 +64,8 @@ void resetStanding(const Ride& ride, Rider& rider) {
     rider.path = {};
     rider.score = 0;
     rider.people_hit = 0;
+    rider.rivals_downed = 0;
+    rider.police_knocked_out = 0;
     rider.finish_step = 0;
     rider.finish_pose = -1;
     rider.is_out = false;

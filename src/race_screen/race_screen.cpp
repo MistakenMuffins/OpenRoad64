@@ -48,7 +48,7 @@ RaceScreen::RaceScreen(Drawing& drawing, RaceDriver& driver, GameUi& ui, Setting
       m_choices(choices),
       m_controls(settings.controls),
       m_letters(*drawing.renderer),
-      m_pictures(drawing),
+      m_pictures(drawing, settings),
       m_input(m_controls),
       m_race_sounds(sound, static_cast<std::uint32_t>(SDL_GetPerformanceCounter())),
       m_vsync(settings.vsync) {

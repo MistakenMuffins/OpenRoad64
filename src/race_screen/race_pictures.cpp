@@ -14,7 +14,7 @@ BitmapFont fontOf(const Drawing& drawing, FontNumber number) {
 
 }  // namespace
 
-RacePictures::RacePictures(const Drawing& drawing) : m_drawing(drawing) {
+RacePictures::RacePictures(const Drawing& drawing, const Settings& settings) : m_drawing(drawing), m_settings(settings) {
     const BitmapFont large = fontOf(drawing, FONT_LARGE);
     m_fonts[0].letters = withLettersOf(fontOf(drawing, FONT_SMALL), large);  // it lacks some signs
     m_fonts[1].letters = withLettersOf(fontOf(drawing, FONT_MEDIUM), large);
@@ -52,15 +52,29 @@ float RacePictures::fontSize(DrawFont wanted) const {
     return wanted == DrawFont::SHARP || wanted == DrawFont::GAME ? 0 : font(look).capital_height;
 }
 
+const HudPicture* RacePictures::newPicture(const TextId& picture) const {
+    const auto found = m_drawing.hud_pictures.find(picture);
+    const bool is_new = static_cast<GraphicsStyle>(m_settings.graphics_style) == GraphicsStyle::NEW;
+    return is_new && found != m_drawing.hud_pictures.end() ? &found->second : nullptr;
+}
+
+// A new picture is as large as the one it replaces, however many pixels it has.
 std::optional<DrawKnowledge::Size> RacePictures::pictureSize(const TextId& picture) const {
     const Texture* found = m_drawing.assets.sprites.find(picture);
     if (found == nullptr) {
         found = m_drawing.assets.textures.find(picture);
     }
-    return found != nullptr ? std::optional(Size{static_cast<float>(found->width), static_cast<float>(found->height)}) : std::nullopt;
+    if (found != nullptr) {
+        return Size{static_cast<float>(found->width), static_cast<float>(found->height)};
+    }
+    const HudPicture* const added = newPicture(picture);
+    return added != nullptr ? std::optional(Size{added->width, added->height}) : std::nullopt;
 }
 
 TextureId RacePictures::texture(const TextId& picture) const {
+    if (const HudPicture* const found = newPicture(picture)) {
+        return found->texture;
+    }
     const TextureId sprite = m_drawing.uploaded.sprite(picture);
     return sprite ? sprite : m_drawing.uploaded.texture(picture);
 }

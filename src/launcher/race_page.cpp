@@ -1,6 +1,7 @@
 #include "race_page.hpp"
 
 #include <algorithm>
+#include <filesystem>
 #include <optional>
 #include <utility>
 
@@ -60,6 +61,9 @@ std::optional<float> perKmArg(const UiArgs& args, std::size_t which = 0) {
     return static_cast<float>(number);
 }
 
+// Beside the settings.
+std::filesystem::path saveFolder(const std::string& settings_path) { return std::filesystem::path(std::u8string(settings_path.begin(), settings_path.end())).parent_path() / "saves"; }
+
 std::optional<Assets> readAssets(const std::string& rom_path) {
     std::size_t size = 0;
     auto* const bytes = static_cast<std::uint8_t*>(SDL_LoadFile(rom_path.c_str(), &size));
@@ -74,7 +78,8 @@ std::optional<Assets> readAssets(const std::string& rom_path) {
 }  // namespace
 
 RacePage::RacePage(MenuPlace& place, GameUi& ui, MenuArt& art, Settings& settings, std::string settings_path, RaceChoices& choices)
-    : m_ui(ui), m_art(art), m_settings(settings), m_settings_path(std::move(settings_path)), m_choices(choices), m_menu(ui, place, {}, &art) {
+    : m_ui(ui), m_art(art), m_settings(settings), m_settings_path(std::move(settings_path)), m_choices(choices), m_menu(ui, place, {}, &art),
+      m_big_game(ui, choices, saveFolder(m_settings_path), [this] { m_wants_start = true; }) {
     addSetupFunctions();
     addPlayerFunctions();
     addOnlineFunctions();
@@ -104,6 +109,7 @@ bool RacePage::open(const std::string& rom_path) {
             return false;
         }
         m_rom_path = rom_path;
+        m_big_game.take(content);
         m_art.takePictures(std::move(*assets), content);
         for (int i = 0; i < MAX_SCREEN_PLAYERS; i++) {
             m_choices.players[i] = {m_bikes[0].id, i, m_choices.players[i].device, ""};
@@ -112,6 +118,7 @@ bool RacePage::open(const std::string& rom_path) {
         m_choices.mode = GameMode::THRASH;
         chooseTrack(0);
     }
+    m_big_game.open();
     m_ui.load();
     m_ui.scripts().closeMenus();
     m_ui.scripts().open(PAGE);
@@ -447,7 +454,11 @@ void RacePage::update(Uint64 now_ns) {
     }
 }
 
-void RacePage::raceLeft() {
+void RacePage::raceLeft(const Rider* player) {
+    if (m_choices.big_game) {
+        m_big_game.raceLeft(player);
+        savePlayers();  // the settings menu may have saved the race's only player as all there are
+    }
     if (m_online && !m_online->isOver()) {
         m_online->leaveRace();
     }

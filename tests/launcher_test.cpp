@@ -590,7 +590,7 @@ void testOnlinePage(Launcher& launcher, SDL_Window* window, SDL_Renderer* render
           }),
           "Ride starts the race for both");
     check(page.online()->client().localRiders()[0] != other.online()->client().localRiders()[0], "each with a rider of his own");
-    page.raceLeft();
+    page.raceLeft(nullptr);
     check(wait([&] { return !other.online()->client().world().is_running; }) && other.online()->isConnected(), "the host ends the race, and all are back on the page");
     page.takeStart();
     other.takeStart();
@@ -1548,6 +1548,7 @@ std::string makeTestLanguage(const std::string& english) {
         for (const char letter : *value.as<std::string>()) {
             in_placeholder = letter == '{' || (in_placeholder && letter != '}');
             const bool doubled = !in_placeholder && SDL_strchr("aeiouAEIOU", letter) != nullptr;
+            text += letter == '"' || letter == '\\' ? "\\" : "";
             text.append(doubled ? 2 : 1, letter);
         }
         result += (result.size() > 1 ? ",\n\"" : "\n\"") + key + "\": \"[" + text + "]\"";

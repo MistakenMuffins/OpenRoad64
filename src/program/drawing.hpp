@@ -2,6 +2,7 @@
 // settings they chose. For the game and the tools; the launcher itself doesn't need it.
 #pragma once
 
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -11,11 +12,18 @@
 #include "render/renderer.hpp"
 #include "settings/settings.hpp"
 
+// One of art/hud. They are always there beside the original's, so that the player can switch during a race.
+struct HudPicture {
+    TextureId texture;
+    float width = 0, height = 0;  // in its own pixels
+};
+
 struct Drawing {
     Assets assets;
     std::unique_ptr<Renderer> renderer;
     UploadedAssets uploaded;
     int graphics_style = 0;  // whose pictures were uploaded: Settings::graphics_style
+    std::map<TextId, HudPicture> hud_pictures;
 };
 
 // Loads the ROM and starts Vulkan, which takes a moment. Null if that can't work here; `problem` then

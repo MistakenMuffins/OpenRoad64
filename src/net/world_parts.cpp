@@ -270,10 +270,10 @@ void listMembers(Data& data, T& deeds) {
 }
 template <typename Data, Is<Rider> T>
 void listMembers(Data& data, T& rider) {
-    auto& [name, bike, figure, attachments, control, player, finish_step, place, finish_pose, is_out, score, score_place, people_hit, order, is_active, machine, body, buttons_before,
-           controls_filter, info, police, path, gang, first_weapon, deeds, random, character, cpu] = rider;
-    data(name, bike, figure, attachments, control, player, finish_step, place, finish_pose, is_out, score, score_place, people_hit, order, is_active, machine, body, buttons_before,
-         controls_filter, info, police, path, gang, first_weapon, deeds, random, character, cpu);
+    auto& [name, bike, figure, attachments, control, player, finish_step, place, finish_pose, is_out, score, score_place, people_hit, rivals_downed, police_knocked_out, order, is_active, machine, body, buttons_before,
+           controls_filter, info, police, path, gang, first_weapon, first_weapons, deeds, random, character, cpu] = rider;
+    data(name, bike, figure, attachments, control, player, finish_step, place, finish_pose, is_out, score, score_place, people_hit, rivals_downed, police_knocked_out, order, is_active, machine, body, buttons_before,
+         controls_filter, info, police, path, gang, first_weapon, first_weapons, deeds, random, character, cpu);
 }
 
 template <typename Data, Is<TrackPos> T>
@@ -329,9 +329,9 @@ void listMembers(Data& data, T& police) {
 template <typename Data, Is<RaceRules> T>
 void listMembers(Data& data, T& rules) {
     auto& [mode, level, catches_up, steps_per_second, handling, has_n64_jumps, wheelie_steps, everybodys_power, has_own_randoms,
-           computer_riders, vehicles_per_km, people_per_km, police] = rules;
+           computer_riders, vehicles_per_km, people_per_km, police, has_bananas] = rules;
     data(mode, level, catches_up, steps_per_second, handling, has_n64_jumps, wheelie_steps, everybodys_power, has_own_randoms,
-         computer_riders.count, computer_riders.skill, vehicles_per_km, people_per_km, police);
+         computer_riders.count, computer_riders.skill, vehicles_per_km, people_per_km, police, has_bananas);
 }
 template <typename Data, Is<PlacedObject> T>
 void listMembers(Data& data, T& object) {

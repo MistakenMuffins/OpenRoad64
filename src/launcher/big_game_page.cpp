@@ -1,0 +1,291 @@
+#include "big_game_page.hpp"
+
+#include <SDL3/SDL.h>
+
+#include <algorithm>
+#include <numeric>
+#include <utility>
+
+#include "debug/log.hpp"
+#include "game/race/track_path.hpp"
+#include "mods/ui_scripts.hpp"
+
+namespace {
+
+constexpr const char* MODULE = "big_game";
+constexpr const char* RESULT_PAGE = "base:big_game_result";
+
+std::filesystem::path settingsFolder() {
+    const char* const program = SDL_GetBasePath();
+    const std::string folder = program != nullptr ? program : "";
+    return std::filesystem::path(std::u8string(folder.begin(), folder.end())) / "mods" / "base" / "big_game";
+}
+
+// Levels beyond the original's have the bikes' feel and the opponents of its last one.
+RaceLevel raceLevelOf(std::size_t level) { return static_cast<RaceLevel>(std::min(level, static_cast<std::size_t>(RaceLevel::LEVEL_5))); }
+
+UiValue money(Money amount) { return UiValue(static_cast<double>(amount)); }
+
+const char* resultName(RaceOutcome::Kind kind) {
+    switch (kind) {
+        case RaceOutcome::Kind::BUSTED: return "busted";
+        case RaceOutcome::Kind::WRECKED: return "wrecked";
+        case RaceOutcome::Kind::FINISHED: return "finished";
+        case RaceOutcome::Kind::LEFT: break;
+    }
+    return "left";
+}
+
+}  // namespace
+
+BigGamePage::BigGamePage(GameUi& ui, RaceChoices& choices, std::filesystem::path save_folder, std::function<void()> start)
+    : m_ui(ui), m_choices(choices), m_save_folder(std::move(save_folder)), m_start(std::move(start)) {
+    m_random.seed = static_cast<std::uint32_t>(SDL_GetPerformanceCounter());
+    addQuestions();
+    addCommands();
+}
+
+void BigGamePage::take(const Content& content) {
+    m_bikes.clear();
+    m_roads.clear();
+    for (const auto& [id, kind] : content.bikes) {
+        m_bikes[id] = kind.tuning.is_cruiser;
+    }
+    for (const auto& [id, kind] : content.tracks) {
+        if (kind.path != nullptr && kind.path->start == 0) {  // else it is a circuit
+            m_roads.insert(id);
+        }
+    }
+}
+
+void BigGamePage::open() {
+    std::vector<std::string> problems;
+    m_settings = readBigGameSettings(settingsFolder(), problems);
+    const auto removeUnknown = [&](std::vector<ShopBike>& shop) {
+        std::erase_if(shop, [&](const ShopBike& bike) {
+            const bool is_unknown = !m_bikes.contains(bike.bike);
+            if (is_unknown) {
+                problems.push_back("there is no bike " + bike.bike.text());
+            }
+            return is_unknown;
+        });
+    };
+    removeUnknown(m_settings.last_shop);
+    for (std::size_t i = 0; i < m_settings.levels.size(); i++) {
+        BigGameLevel& level = m_settings.levels[i];
+        removeUnknown(level.shop);
+        std::erase_if(level.races, [&](const BigGameRace& race) {
+            const bool is_unknown = !m_roads.contains(race.track);
+            if (is_unknown) {
+                problems.push_back("there is no road " + race.track.text());
+            }
+            return is_unknown;
+        });
+        if (level.shop.empty() || level.races.empty()) {
+            m_settings.levels.resize(i);
+        }
+    }
+    for (const std::string& problem : problems) {
+        LOG_WARNING("big_game", "{}", problem);
+    }
+    m_game.reset();
+    readSaves();
+}
+
+void BigGamePage::readSaves() {
+    m_saves.clear();
+    for (int place = 1; place <= m_settings.save_places; place++) {
+        m_saves.push_back(m_settings.levels.empty() ? SavedGame() : readSave(m_save_folder, place, m_settings));
+    }
+}
+
+BigGame& BigGamePage::game(const UiArgs& args) {
+    if (!m_game) {
+        args.fail("nobody plays the Big Game now");
+    }
+    return *m_game;
+}
+
+void BigGamePage::add(const char* name, UiUse use, std::function<UiValue(const UiArgs&)> run) { m_ui.scripts().addFunction({MODULE, name, use, std::move(run)}); }
+
+void BigGamePage::addQuestions() {
+    const auto ask = [this](const char* name, auto run) { add(name, UiUse::QUESTION, std::move(run)); };
+    ask("settings", [this](const UiArgs&) {
+        return UiValue(UiValue::Fields{{"can_play", !m_settings.levels.empty()}, {"save_places", m_settings.save_places}, {"longest_name", m_settings.longest_name}});
+    });
+    ask("saves", [this](const UiArgs&) {
+        UiValue::List list;
+        for (const SavedGame& saved : m_saves) {
+            UiValue::Fields fields{{"is_empty", !saved.game && !saved.is_damaged}, {"is_damaged", saved.is_damaged}};
+            if (saved.game) {
+                fields["name"] = saved.game->name;
+                fields["level"] = static_cast<int>(saved.game->level) + 1;
+                fields["money"] = money(saved.game->money);
+            }
+            list.push_back(std::move(fields));
+        }
+        return UiValue(std::move(list));
+    });
+    ask("player", [this](const UiArgs&) {
+        if (!m_game) {
+            return UiValue();
+        }
+        return UiValue(UiValue::Fields{{"name", m_game->name},
+                                       {"level", static_cast<int>(m_game->level) + 1},
+                                       {"race", static_cast<int>(m_game->race) + 1},
+                                       {"money", money(m_game->money)},
+                                       {"bike", m_game->bike.empty() ? UiValue() : UiValue(m_game->bike.text())},
+                                       {"rider", m_game->rider + 1},
+                                       {"is_level_done", isLevelDone(m_settings, *m_game)}});
+    });
+    // Of the player's level.
+    ask("races", [this](const UiArgs& args) {
+        const BigGame& now = game(args);
+        UiValue::List list;
+        for (const BigGameRace& race : m_settings.levels[now.level].races) {
+            list.push_back(UiValue::Fields{{"name", race.name}, {"track", race.track.text()}, {"first_prize", money(prizeFor(now, race, 0))}, {"is_qualified", timesQualified(now, race) > 0}});
+        }
+        return UiValue(std::move(list));
+    });
+    ask("shop", [this](const UiArgs& args) {
+        UiValue::List list;
+        for (const ShopBike& bike : shopFor(m_settings, game(args))) {
+            list.push_back(UiValue::Fields{{"id", bike.bike.text()}, {"price", money(bike.price)}, {"rider", bike.rider + 1}, {"can_pay", bike.price <= game(args).money}});
+        }
+        return UiValue(std::move(list));
+    });
+    ask("offer", [this](const UiArgs& args) {
+        const GangOffer offer = gangOffer(m_settings, game(args));
+        const char* const kind = offer.kind == GangOffer::Kind::JOIN ? "join" : offer.kind == GangOffer::Kind::REJOIN ? "rejoin" : "switch";
+        return UiValue(UiValue::Fields{{"kind", kind}, {"gang", offer.gang == Gang::RUMBLERS ? "rumblers" : "thrashers"}, {"dues", money(offer.dues)}, {"can_pay", offer.dues <= game(args).money}});
+    });
+    ask("result", [this](const UiArgs&) {
+        if (!m_result) {
+            return UiValue();
+        }
+        return UiValue(UiValue::Fields{{"kind", resultName(m_result->kind)},
+                                       {"place", static_cast<int>(m_result->place) + 1},
+                                       {"is_qualified", m_result->is_qualified},
+                                       {"prize", money(m_result->prize)},
+                                       {"bonus", money(m_result->bonus)},
+                                       {"bill", money(m_result->bill)},
+                                       {"consolation_prize", m_result->consolation_prize},
+                                       {"needs_bike", m_result->needs_bike},
+                                       {"is_level_up", m_result->is_level_up},
+                                       {"is_game_won", m_result->is_game_won},
+                                       {"is_game_over", m_result->is_game_over}});
+    });
+}
+
+void BigGamePage::addCommands() {
+    const auto command = [this](const char* name, auto run) { add(name, UiUse::COMMAND, std::move(run)); };
+    command("newGame", [this](const UiArgs& args) {
+        if (m_settings.levels.empty()) {
+            args.fail("there are no levels: see the log");
+        }
+        m_game = newBigGame(m_settings);
+        m_result.reset();
+        return UiValue();
+    });
+    command("leave", [this](const UiArgs&) {
+        close();
+        return UiValue();
+    });
+    command("setName", [this](const UiArgs& args) {
+        const std::string name = args.text();
+        if (SDL_utf8strlen(name.c_str()) > static_cast<std::size_t>(m_settings.longest_name)) {
+            args.fail("a name can have " + std::to_string(m_settings.longest_name) + " letters at most");
+        }
+        game(args).name = name;
+        return UiValue();
+    });
+    command("setRace", [this](const UiArgs& args) {
+        BigGame& now = game(args);
+        now.race = static_cast<std::size_t>(args.whole(0, 1, static_cast<int>(m_settings.levels[now.level].races.size()))) - 1;
+        return UiValue();
+    });
+    // These say whether it worked.
+    command("buy", [this](const UiArgs& args) {
+        const TextId bike = TextId::parse(args.text(0)).value_or(TextId());
+        const auto found = m_bikes.find(bike);
+        return UiValue(found != m_bikes.end() && buyBike(m_settings, game(args), bike, found->second, args.whole(1, 1, RIDER_CHOICES) - 1));
+    });
+    command("join", [this](const UiArgs& args) { return UiValue(joinGang(m_settings, game(args))); });
+    command("levelUp", [this](const UiArgs& args) { return UiValue(levelUp(m_settings, game(args))); });
+    command("goSolo", [this](const UiArgs& args) {
+        goSolo(game(args));
+        return UiValue();
+    });
+    command("save", [this](const UiArgs& args) {
+        const int place = args.whole(0, 1, m_settings.save_places);
+        const bool is_saved = !game(args).bike.empty() && writeSave(m_save_folder, place, game(args));
+        readSaves();
+        return UiValue(is_saved);
+    });
+    command("load", [this](const UiArgs& args) {
+        const SavedGame& saved = m_saves[static_cast<std::size_t>(args.whole(0, 1, m_settings.save_places)) - 1];
+        if (!saved.game) {
+            return UiValue(false);
+        }
+        m_game = saved.game;
+        m_result.reset();
+        if (!m_bikes.contains(m_game->bike)) {
+            LOG_WARNING("big_game", "there is no bike {} any more", m_game->bike.text());
+            m_game->bike = m_settings.levels[m_game->level].shop.front().bike;
+        }
+        m_game->is_cruiser = m_bikes.at(m_game->bike);
+        return UiValue(true);
+    });
+    command("start", [this](const UiArgs& args) {
+        startRace(args);
+        return UiValue();
+    });
+}
+
+void BigGamePage::startRace(const UiArgs& args) {
+    const BigGame& now = game(args);
+    if (now.bike.empty()) {
+        args.fail("the player has no bike yet");
+    }
+    if (m_ui.isInRace() || m_usual_choices) {
+        args.fail("a race is on already");
+    }
+    const BigGameRace& race = m_settings.levels[now.level].races[now.race];
+    m_usual_choices = m_choices;
+    m_choices.track = race.track;
+    m_choices.mode = GameMode::THRASH;
+    m_choices.level = raceLevelOf(now.level);
+    m_choices.computer_riders = {std::accumulate(race.riders.begin(), race.riders.end(), -1), opponentsSkill(m_settings, now)};
+    m_choices.vehicles_per_km = race.vehicles_per_km;
+    m_choices.people_per_km = race.people_per_km;
+    m_choices.police = PoliceChoice{race.police_riders, race.police_per_km};
+    m_choices.player_count = 1;
+    m_choices.players[0].bike = now.bike;
+    m_choices.players[0].rider = now.rider;
+    BigGameRide ride;
+    ride.name = now.name;
+    ride.gang = now.gang;
+    ride.riders = race.riders;
+    ride.weapons = now.weapons;
+    ride.in_hand = now.in_hand;
+    ride.has_bananas = static_cast<int>(now.level) + 1 >= m_settings.bananas_from_level;
+    m_choices.big_game = std::move(ride);
+    m_result.reset();
+    m_start();
+}
+
+void BigGamePage::raceLeft(const Rider* rider) {
+    if (!m_usual_choices) {
+        return;
+    }
+    const int device = m_choices.players[0].device;  // he can have changed it in the settings
+    m_choices = *std::exchange(m_usual_choices, std::nullopt);
+    m_choices.players[0].device = device;
+    if (!m_game || rider == nullptr) {
+        return;
+    }
+    m_result = finishRace(m_settings, *m_game, outcomeOf(*rider), m_random);
+    if (m_result->kind != RaceOutcome::Kind::LEFT) {
+        m_ui.scripts().open(RESULT_PAGE);
+    }
+}

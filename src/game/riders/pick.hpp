@@ -6,18 +6,21 @@
 
 #include "game/world.hpp"
 
+// How many each gang gets, the players included, in the order of RiderTables::gang_order for the first player's gang.
+using RiderGroups = std::array<int, RiderTables::GROUP_COUNT>;
+
 // Adds World::rules.computer_riders behind the players, each with a name, a bike, clothes and a character for the
 // race's level. Call it after startRace() and before the first step. Takes random numbers from the World.
 // Also the police, PoliceRules::most_riders of them, who come during the race.
-void addComputerRiders(World& world);
+// `groups`: how many each gang gets instead, the players included; the players stay in the gangs that they are in.
+void addComputerRiders(World& world, const RiderGroups* groups = nullptr);
 // One more, who isn't out yet: for addPolice() in race/police.hpp. Nobody, if the race's level has none. Takes no random numbers.
 RiderId addPoliceRider(World& world);
 
 // --- As the original asks for them ---
 
 struct RiderPick {
-    // How many each gang gets, the players included, in the order of RiderTables::gang_order for the first player's gang.
-    std::array<int, RiderTables::GROUP_COUNT> counts{};
+    RiderGroups counts{};
     RaceLevel level = RaceLevel::LEVEL_1;
     // From 0 to 1. The first few get one skill, and those after them less and less from skill_max to skill_min.
     float skill_min = 0;

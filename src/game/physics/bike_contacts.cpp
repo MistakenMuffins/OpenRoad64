@@ -565,6 +565,9 @@ void RR_racerCrashCount(Ride& ride, Bike& bike) {
     if (scorer != nullptr && victim != nullptr) {
         RR_scoreCrash(ride, *scorer, *victim);
     }
+    if (Rider* const rival = ride.world.riders.find(last_hitter); rival != nullptr && victim != nullptr && victim->gang != Gang::COPS && victim->gang != rival->gang) {
+        rival->rivals_downed++;
+    }
     ride.send({.kind = RideEventKind::CRASH,
                .rider = self,
                .other = hitter,

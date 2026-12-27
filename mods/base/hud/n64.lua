@@ -166,9 +166,24 @@ local function dialCorners(view, middle_x, middle_y)
     end
 end
 
+-- The new graphics have pictures of both, the needle straight down and its hub in the middle.
+local DIAL_PICTURE, NEEDLE_PICTURE = "base:sprite_speedometer_dial", "base:sprite_speedometer_needle"
+local DIAL_PICTURE_SIZE = 60
+
+local function drawDialPictures(view, x, y, angle)
+    local size = DIAL_PICTURE_SIZE * view.pixel
+    local left, top = x * view.pixel - size / 2, y * view.pixel - size / 2
+    draw.picture(DIAL_PICTURE, left, top, { width = size, height = size })
+    draw.picture(NEEDLE_PICTURE, left, top, { width = size, height = size, turn = angle })
+end
+
 local function drawDial(view, x, y)
-    local corners, add = dialCorners(view, x, y)
     local angle = view.rider.rpm() / view.rider.maxRpm() * 270  -- a little beyond the last tick at full speed
+    if draw.hasPicture(DIAL_PICTURE) and draw.hasPicture(NEEDLE_PICTURE) then
+        drawDialPictures(view, x, y, angle)
+        return
+    end
+    local corners, add = dialCorners(view, x, y)
     for i = 1, #NEEDLE_OUTLINE - 1 do
         local from, to = NEEDLE_OUTLINE[i], NEEDLE_OUTLINE[i + 1]
         add(angle, NEEDLE_ROOT[1], NEEDLE_ROOT[2], DIAL_RED)

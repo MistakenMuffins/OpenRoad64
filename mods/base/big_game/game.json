@@ -1,0 +1,37 @@
+{
+    "first_money": 2000,
+    "save_places": 6,
+    "longest_name": 11,
+    "qualifying_places": 3,
+    "bananas_from_level": 5,
+    "opponents_skill": {"first": 0.3, "last": 0.7},
+    "combat_bonus": {"rival_downed": 10, "police_knocked_out": 20, "person_hit": 1},
+    "gang_dues": {"join": 100, "rejoin": 80, "switch": 120},
+    "last_shop": [
+        {"bike": "base:bike_executioner", "price": 60000, "rider": 4},
+        {"bike": "base:bike_hammerhead", "price": 60000, "rider": 5}
+    ],
+    "consolation_prizes": [
+        "Road map",
+        "Pine-scented air freshener",
+        "Fruitcake",
+        "Refrigerator magnet",
+        "Keychain",
+        "Souvenir mug",
+        "Breath mint",
+        "Mayonnaise",
+        "Paperweight",
+        "Gift certificate",
+        "Can of soda (warm)",
+        "Lump of coal",
+        "Bar of hotel soap",
+        "Travel toothbrush",
+        "Chicken pot pie (frozen)",
+        "Pet rock",
+        "Hip flask (empty)",
+        "Moist towelette",
+        "Stick of gum (sugarless)",
+        "Drink coaster",
+        "Assortment of fine cheeses"
+    ]
+}

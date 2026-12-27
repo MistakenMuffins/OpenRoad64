@@ -200,6 +200,12 @@ int drawHasPictures(ScriptState& state, const Args& args) {
     return giveBack(args, uiOf(state).knowledge->hasPictures());
 }
 
+int drawHasPicture(ScriptState& state, const Args& args) {
+    const TextId picture = args.id("a picture's ID");
+    const DrawKnowledge& knowledge = *uiOf(state).knowledge;
+    return giveBack(args, knowledge.hasPictures() && knowledge.pictureSize(picture).has_value());
+}
+
 int drawPictureSize(ScriptState& state, const Args& args) {
     const DrawKnowledge::Size size = sizeOf(uiOf(state), args.call(), args.id("a picture's ID"));
     giveNumber(args, size.width);
@@ -550,6 +556,7 @@ constexpr GameFunction UI_FUNCTIONS[] = {
     {"draw", "fontSize", drawFontSize},
     {"draw", "box", drawBox},
     {"draw", "picture", drawPicture},
+    {"draw", "hasPicture", drawHasPicture},
     {"draw", "pictureSize", drawPictureSize},
     {"draw", "hasPictures", drawHasPictures},
     {"draw", "triangles", drawTriangles},

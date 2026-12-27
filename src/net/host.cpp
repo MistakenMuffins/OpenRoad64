@@ -788,6 +788,7 @@ void Host::tidyWorld() {
             fresh.gang = rider.gang;
             fresh.character = rider.character;
             fresh.first_weapon = rider.first_weapon;
+            fresh.first_weapons = rider.first_weapons;
             fresh.machine.racer = id;
             fresh.body.racer = id;
             rider = std::move(fresh);

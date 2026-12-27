@@ -311,8 +311,9 @@ local shown_player = 1
 
 local STATS = { { "acceleration", "bikes.acceleration" }, { "handling", "bikes.handling" }, { "durability", "bikes.durability" } }
 
-local function drawBike(view)
-    local bike = entryOf(setup.bikes(), setup.player(shown_player).bike)
+-- Also for the Big Game's shop.
+function thrash.drawBike(view, id)
+    local bike = entryOf(setup.bikes(), id)
     local left = view.width / 2 - 160
     local BAR = color(0.8, 0.7, 0.2)
     for i, entry in ipairs(STATS) do
@@ -333,7 +334,7 @@ menu.add("base:bikes", {
     background = "base:sprite_thrash_backdrop",
     title_key = "thrash.bikes",
     top = 50, bottom = 94, size = 11,
-    draw = drawBike,
+    draw = function(view) thrash.drawBike(view, setup.player(shown_player).bike) end,
     has_confirm = false,
     rows = function()
         local count = setup.playerCount()

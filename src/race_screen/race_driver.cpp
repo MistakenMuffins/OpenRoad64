@@ -24,7 +24,8 @@ void LocalRace::restart() {
     std::vector<NewRider> riders;
     for (int i = 0; i < m_choices.player_count; i++) {
         const PlayerChoice& choice = m_choices.players[i];
-        riders.push_back({langText("race.player", {{"n", std::to_string(i + 1)}}), choice.bike, RiderControl::PLAYER, figureOf(choice, m_world.content)});
+        const bool has_name = m_choices.big_game && !m_choices.big_game->name.empty();
+        riders.push_back({has_name ? m_choices.big_game->name : langText("race.player", {{"n", std::to_string(i + 1)}}), choice.bike, RiderControl::PLAYER, figureOf(choice, m_world.content)});
     }
     m_race_number++;
     m_world.rules = rulesOf(m_choices);
@@ -37,10 +38,21 @@ void LocalRace::restart() {
     for (auto [id, rider] : m_world.riders) {
         dressPolice(m_world, rider);
         m_riders.push_back(id);
+        if (m_choices.big_game) {
+            rider.gang = m_choices.big_game->gang;
+            rider.first_weapons = m_choices.big_game->weapons;
+            const Weapon in_hand = m_choices.big_game->in_hand;
+            rider.first_weapon = rider.first_weapons[in_hand] > 0 ? in_hand : Weapon::HANDS;
+        }
     }
-    addComputerRiders(m_world);
+    addComputerRiders(m_world, m_choices.big_game ? &m_choices.big_game->riders : nullptr);
     LOG_INFO("race", "{} with {} players and {} computer riders, {} steps a second{}{}", m_choices.track.text(), m_riders.size(), m_world.riders.size() - m_riders.size(), m_choices.physics.steps_per_second,
              m_choices.physics.has_n64_jumps ? ", N64 jumps" : "", m_choices.handling == Handling::QUICK ? ", quick handling" : "");
+}
+
+bool LocalRace::canRestart() const {
+    const Rider* const rider = m_riders.empty() ? nullptr : m_world.riders.find(m_riders.front());
+    return !m_choices.big_game || rider == nullptr || !(rider->info.finished || rider->info.busted || rider->info.wrecked);
 }
 
 void LocalRace::copyRace(World& from, World& to) {

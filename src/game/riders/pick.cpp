@@ -217,7 +217,7 @@ RiderId addPoliceRider(World& world) {
     return chosen != nullptr ? addComputerRider(world, *chosen, *profile, least % 2) : RiderId();
 }
 
-void addComputerRiders(World& world) {
+void addComputerRiders(World& world, const RiderGroups* groups) {
     constexpr float SKILL_RANGE = 0.5f;  // some are so much better, and some so much worse
     const ComputerRiders& wished = world.rules.computer_riders;
     const int police = std::clamp(world.rules.police.most_riders, 0, MOST_POLICE_RIDERS);
@@ -227,7 +227,9 @@ void addComputerRiders(World& world) {
     std::vector<Gang> players;
     for (auto [id, rider] : world.riders) {
         const BikeKind* const bike = world.content.bikes.find(rider.bike);
-        rider.gang = bike != nullptr ? bike->tuning.gang : Gang::NONE;
+        if (groups == nullptr) {
+            rider.gang = bike != nullptr ? bike->tuning.gang : Gang::NONE;
+        }
         players.push_back(rider.gang);
     }
     RiderPick pick;
@@ -235,7 +237,9 @@ void addComputerRiders(World& world) {
     pick.skill_min = wished.skill - SKILL_RANGE;
     pick.skill_max = wished.skill + SKILL_RANGE;
     // GRID_COLUMNS in the decomp's race_setup.c: the first player's gang and its rivals, and a third one.
-    if (wished.count > 0) {
+    if (wished.count > 0 && groups != nullptr) {
+        pick.counts = *groups;
+    } else if (wished.count > 0) {
         const int racers = static_cast<int>(players.size()) + std::min(wished.count, MOST_COMPUTER_RIDERS);
         pick.counts[0] = (racers + 2) / 3;
         pick.counts[1] = (racers + 1) / 3;

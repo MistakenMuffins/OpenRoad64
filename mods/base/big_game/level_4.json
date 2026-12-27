@@ -1,0 +1,85 @@
+{
+    "busted_fine": 950,
+    "repair_cost": 1500,
+    "weapon": {"sports_bike": "mace_spray", "cruiser": "tazer"},
+    "shop": [
+        {"bike": "base:bike_firecracker_900", "price": 12700, "rider": 5},
+        {"bike": "base:bike_dumoto_959", "price": 13700, "rider": 16},
+        {"bike": "base:bike_rattler_1100", "price": 12200, "rider": 5},
+        {"bike": "base:bike_razorback_1200", "price": 13700, "rider": 18}
+    ],
+    "races": [
+        {
+            "name": "Ricochet Run",
+            "track": "base:track_ricochet_run",
+            "money": [3100, 2600, 2000, 1000, 800, 600],
+            "riders": {"own_gang": 5, "rival_gang": 5},
+            "police": {"riders": 0, "per_km": 0},
+            "vehicles_per_km": 5.5,
+            "people_per_km": 1.5
+        },
+        {
+            "name": "Widow Maker",
+            "track": "base:track_widow_maker",
+            "money": [3100, 2600, 2000, 1000, 800, 600],
+            "riders": {"own_gang": 4, "rival_gang": 3, "rival_gang_2": 3},
+            "police": {"riders": 2, "per_km": 0.25},
+            "vehicles_per_km": 6.5,
+            "people_per_km": 1.5
+        },
+        {
+            "name": "Beat Down",
+            "track": "base:track_beat_down",
+            "money": [3100, 2600, 2000, 1000, 800, 600],
+            "riders": {"own_gang": 2, "rival_gang": 2, "rival_gang_2": 2},
+            "police": {"riders": 6, "per_km": 1},
+            "vehicles_per_km": 2.5,
+            "people_per_km": 0.5
+        },
+        {
+            "name": "Weekend Getaway",
+            "track": "base:track_weekend_getaway",
+            "money": [3100, 2600, 2000, 1000, 800, 600],
+            "riders": {"own_gang": 3, "rival_gang": 3, "rival_gang_2": 3},
+            "police": {"riders": 2, "per_km": 0.5},
+            "vehicles_per_km": 6.5,
+            "people_per_km": 1.5
+        },
+        {
+            "name": "Roadkill",
+            "track": "base:track_roadkill",
+            "money": [3100, 2600, 2000, 1000, 800, 600],
+            "riders": {"own_gang": 3, "rival_gang": 3, "rival_gang_2": 3},
+            "police": {"riders": 2, "per_km": 0.25},
+            "vehicles_per_km": 7.5,
+            "people_per_km": 0.5
+        },
+        {
+            "name": "The Gauntlet",
+            "track": "base:track_the_gauntlet",
+            "money": [3100, 2600, 2000, 1000, 800, 600],
+            "riders": {"own_gang": 3, "rival_gang": 3, "rival_gang_2": 3},
+            "police": {"riders": 2, "per_km": 0.25},
+            "vehicles_per_km": 3.5,
+            "people_per_km": 0.5
+        },
+        {
+            "name": "Whine Country",
+            "track": "base:track_whine_country",
+            "money": [3100, 2600, 2000, 1000, 800, 600],
+            "riders": {"own_gang": 3, "rival_gang": 3, "rival_gang_2": 3},
+            "police": {"riders": 2, "per_km": 0.25},
+            "vehicles_per_km": 7.5,
+            "people_per_km": 1.5
+        },
+        {
+            "name": "Long Walk Home",
+            "track": "base:track_long_walk_home",
+            "money": [3100, 2600, 2000, 1000, 800, 600],
+            "riders": {"own_gang": 3, "rival_gang": 3, "rival_gang_2": 3},
+            "police": {"riders": 3, "per_km": 0.5},
+            "vehicles_per_km": 6.5,
+            "people_per_km": 0.1
+        }
+    ]
+}

@@ -1,0 +1,67 @@
+{
+    "busted_fine": 150,
+    "repair_cost": 300,
+    "weapon": {"sports_bike": "lead_pipe", "cruiser": "spiked_club"},
+    "shop": [
+        {"bike": "base:bike_dumoto_500", "price": 1550, "rider": 2},
+        {"bike": "base:bike_firecracker_400", "price": 1700, "rider": 11},
+        {"bike": "base:bike_rattler_600", "price": 1500, "rider": 1},
+        {"bike": "base:bike_razorback_650", "price": 1600, "rider": 12}
+    ],
+    "races": [
+        {
+            "name": "Milk Run",
+            "track": "base:track_milk_run",
+            "money": [600, 500, 400, 250, 100, 50],
+            "riders": {"own_gang": 5, "rival_gang": 5},
+            "police": {"riders": 0, "per_km": 0},
+            "vehicles_per_km": 0.2,
+            "people_per_km": 0.2
+        },
+        {
+            "name": "Bumps N Jumps",
+            "track": "base:track_bumps_n_jumps",
+            "money": [600, 500, 400, 250, 100, 50],
+            "riders": {"own_gang": 3, "rival_gang": 3, "own_gang_2": 2, "rival_gang_2": 2},
+            "police": {"riders": 1, "per_km": 0.25},
+            "vehicles_per_km": 0.25,
+            "people_per_km": 0.25
+        },
+        {
+            "name": "Merry-Go-Round",
+            "track": "base:track_merry_go_round",
+            "money": [600, 500, 400, 250, 100, 50],
+            "riders": {"own_gang": 3, "rival_gang": 3, "own_gang_2": 2, "rival_gang_2": 2},
+            "police": {"riders": 1, "per_km": 0},
+            "vehicles_per_km": 0.5,
+            "people_per_km": 0.5
+        },
+        {
+            "name": "Hard Way",
+            "track": "base:track_hard_way",
+            "money": [600, 500, 400, 250, 100, 50],
+            "riders": {"own_gang": 3, "rival_gang": 3, "own_gang_2": 2, "rival_gang_2": 2},
+            "police": {"riders": 1, "per_km": 0.25},
+            "vehicles_per_km": 1,
+            "people_per_km": 1
+        },
+        {
+            "name": "Cakewalk",
+            "track": "base:track_cakewalk",
+            "money": [600, 500, 400, 250, 100, 50],
+            "riders": {"own_gang": 4, "rival_gang": 3, "own_gang_2": 3},
+            "police": {"riders": 1, "per_km": 0.25},
+            "vehicles_per_km": 2,
+            "people_per_km": 0.5
+        },
+        {
+            "name": "Bayside",
+            "track": "base:track_bayside",
+            "money": [600, 500, 400, 250, 100, 50],
+            "riders": {"own_gang": 4, "rival_gang": 3, "rival_gang_2": 3},
+            "police": {"riders": 1, "per_km": 0.25},
+            "vehicles_per_km": 2,
+            "people_per_km": 1
+        }
+    ]
+}

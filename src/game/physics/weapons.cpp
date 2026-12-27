@@ -51,7 +51,11 @@ void giveFirstWeapon(const Ride& ride, Rider& rider) {
     const Weapon weapon = rider.first_weapon != Weapon::NONE ? rider.first_weapon
                           : by_mode != Weapon::NONE        ? by_mode
                                                            : ride.level().first_weapon[rider.body.seat];
-    rider.machine.weapon_count[weapon] = 1;
+    EnumArray<std::uint8_t, Weapon, WEAPON_COUNT>& count = rider.machine.weapon_count;
+    count[weapon] = 1;
+    for (std::size_t i = 0; i < WEAPON_COUNT; i++) {
+        count.values[i] = std::max(count.values[i], rider.first_weapons.values[i]);
+    }
     rider.body.attack.selected = weapon;
 }
 

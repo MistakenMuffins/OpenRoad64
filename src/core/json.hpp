@@ -1,4 +1,4 @@
-// Reads JSON: language files and mod descriptions. Safe with files from strangers.
+// Reads and writes JSON: language files, mod descriptions, settings and saved games. Safe with files from strangers.
 #pragma once
 
 #include <optional>
@@ -26,3 +26,6 @@ struct Json {
 // Null if it isn't valid; `error` then says what is wrong and in which line. The text is UTF-8. The
 // same name twice in an object is an error too, because one of the two would silently be lost.
 std::optional<Json> parseJson(std::string_view text, std::string& error);
+
+// With a line for each member. parseJson() gives the same value again.
+std::string writeJson(const Json& json);

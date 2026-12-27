@@ -419,6 +419,7 @@ Pieces are not drawn while a menu covers their window. Nothing is ever drawn out
 | `draw.fontSize(font)` | Always | How high the letters of an N64 font are without being made larger, with the empty row above them. 0 for `Font.SHARP` |
 | `draw.box(x, y, width, height, color)` | Drawing | |
 | `draw.picture(id, x, y, { width =, height =, turn =, color =, left =, top =, right =, bottom =, mirror = })` | Drawing | A sprite or texture of the game: `base:sprite_countdown_3`. `turn` in degrees, clockwise, around its middle. `left` to `bottom`, from 0 to 1, choose a part of it. `color` is multiplied with the picture's own. In the menus before a race a bike's or a road's ID works too: `base:bike_dumoto_500` gives the bike, turning, and `base:track_milk_run` the island with the way on it |
+| `draw.hasPicture(id)` | Always | Whether there is such a picture now. Some come only with the new graphics, such as `base:sprite_speedometer_dial` |
 | `draw.pictureSize(id)` | Always | Two values, width and height, in the N64's pixels |
 | `draw.hasPictures()` | Always | The pictures come from the ROM. Until the main menu has been open once this is `false`, and `draw.picture` is an error |
 | `draw.triangles(corners, { color =, picture = })` | Drawing | `corners` is a list, three for each triangle: `{ x, y, color =, u =, v = }`. `u` and `v` are the place in the picture, from 0 to 1 |
@@ -525,6 +526,21 @@ These need a race. The following ones are what the pages before it choose. The p
 
 | Function | When | What |
 |---|---|---|
+| `big_game.settings()` | Always | The Big Game's `can_play`, `save_places` and `longest_name`. Its levels, races and prices are in `mods/base/big_game`, see the readme there |
+| `big_game.saves()` | Always | A list, one for each place: `is_empty`, `is_damaged`, and of a saved game `name`, `level` and `money` |
+| `big_game.player()` | Always | Who plays the Big Game: `name`, `level`, `race` (its number), `money`, `bike`, `rider`, `is_level_done`. `nil` if nobody does |
+| `big_game.races()` | Always | Those of the player's level: `name`, `track`, `first_prize`, `is_qualified` |
+| `big_game.shop()` | Always | The bikes for sale: `id`, `price`, `rider`, `can_pay` |
+| `big_game.offer()` | Always | What a gang offers him: `kind` (`"join"`, `"rejoin"` or `"switch"`), `gang` (`"thrashers"` or `"rumblers"`), `dues`, `can_pay` |
+| `big_game.result()` | Always | How his last race ended: `kind`, `place`, `is_qualified`, `prize`, `bonus`, `bill`, `consolation_prize`, `needs_bike`, `is_level_up`, `is_game_won`, `is_game_over`. `nil` before the first |
+| `big_game.newGame()` | Menu | Starts one from the beginning |
+| `big_game.load(place)`, `big_game.save(place)` | Menu | Whether that worked |
+| `big_game.leave()` | Menu | Ends it. What isn't saved is gone |
+| `big_game.setName(name)`, `big_game.setRace(number)` | Menu | The player's name, and the race that `big_game.start` begins |
+| `big_game.buy(bike, rider)` | Menu | Whether he could pay it. `rider` from 1 |
+| `big_game.join()`, `big_game.goSolo()` | Menu | His answer to `big_game.offer`. `join` says whether he could pay |
+| `big_game.levelUp()` | Menu | Goes on to the next level. `false` if this one isn't done |
+| `big_game.start()` | Menu | Begins the race. The page `base:big_game_result` opens after it |
 | `setup.tracks()` | Always | A list of `{ id, name_key, is_circuit, metres }`. `langText(name_key)` is its name |
 | `setup.tracksOf(level)` | Always | The IDs of the tracks of that `RaceLevel`'s races, in their order. Tracks of mods come last on every level from 1 to 5. The arenas aren't in it |
 | `setup.bikes()` | Always | A list of `{ id, name_key, is_cruiser, level, acceleration, handling, durability }`: in `GameMode.COP` only the police's, else all others. `level` is the one whose shop has it; the last three are the shop's ratings, 0 to 100 |
@@ -601,7 +617,14 @@ of a second three times is off until the mods load again.
 ### New graphics
 
 `art/new_graphics.json` beside the program lists Open Road 64's own pictures. The player switches between them and the
-original's in the settings (Graphics), and it goes for menus and races alike. `"pictures"` has one file for each picture of the
+original's in the settings (Graphics), and it goes for menus and races alike.
+
+The HUD's pictures are in `art/hud` and need no entry: `turn_left.png` there is shown instead of `base:sprite_turn_left`, at
+the same size, however many pixels it has. A name has only lower-case letters, digits and `_`. These change at once when the
+player switches, also during a race. `speedometer_dial.png` and `speedometer_needle.png` replace what the original draws
+without a picture: both square, the middle of the dial in their middle, the needle straight down.
+
+In `new_graphics.json`, `"pictures"` has one file for each picture of the
 original that is replaced; it is shown at the original's size, however many pixels it has. `"backdrops"` has the pages of the
 main game, made of layers. What isn't in there, or whose file is missing, stays the original's.
 

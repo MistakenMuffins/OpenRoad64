@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cmath>
 #include <cstdint>
+#include <format>
 
 namespace {
 
@@ -250,4 +252,73 @@ const Json* Json::find(std::string_view name) const {
 
 std::optional<Json> parseJson(std::string_view text, std::string& error) {
     return Parser(text).parse(error);
+}
+
+namespace {
+
+void writeText(std::string& out, const std::string& text) {
+    out += '"';
+    for (const char c : text) {
+        if (c == '"' || c == '\\') {
+            out += '\\';
+            out += c;
+        } else if (static_cast<unsigned char>(c) < 0x20) {
+            out += std::format("\\u{:04x}", static_cast<unsigned>(c));
+        } else {
+            out += c;
+        }
+    }
+    out += '"';
+}
+
+void writeValue(std::string& out, const Json& json, int depth) {
+    constexpr const char* INDENT = "    ";
+    const auto newLine = [&out](int indents) {
+        out += '\n';
+        for (int i = 0; i < indents; i++) {
+            out += INDENT;
+        }
+    };
+    if (const bool* const is_true = json.as<bool>()) {
+        out += *is_true ? "true" : "false";
+    } else if (const double* const number = json.as<double>()) {
+        out += std::isfinite(*number) ? std::format("{}", *number) : "null";  // JSON has no other numbers
+    } else if (const std::string* const text = json.as<std::string>()) {
+        writeText(out, *text);
+    } else if (const Json::List* const list = json.as<Json::List>()) {
+        out += '[';
+        for (std::size_t i = 0; i < list->size(); i++) {
+            out += i > 0 ? "," : "";
+            newLine(depth + 1);
+            writeValue(out, (*list)[i], depth + 1);
+        }
+        if (!list->empty()) {
+            newLine(depth);
+        }
+        out += ']';
+    } else if (const Json::Object* const object = json.as<Json::Object>()) {
+        out += '{';
+        for (std::size_t i = 0; i < object->size(); i++) {
+            out += i > 0 ? "," : "";
+            newLine(depth + 1);
+            writeText(out, (*object)[i].first);
+            out += ": ";
+            writeValue(out, (*object)[i].second, depth + 1);
+        }
+        if (!object->empty()) {
+            newLine(depth);
+        }
+        out += '}';
+    } else {
+        out += "null";
+    }
+}
+
+}  // namespace
+
+std::string writeJson(const Json& json) {
+    std::string out;
+    writeValue(out, json, 0);
+    out += '\n';
+    return out;
 }

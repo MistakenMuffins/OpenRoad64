@@ -1,0 +1,85 @@
+{
+    "busted_fine": 650,
+    "repair_cost": 1000,
+    "weapon": {"sports_bike": "cattle_prod", "cruiser": "pool_cue"},
+    "shop": [
+        {"bike": "base:bike_firecracker_700", "price": 6250, "rider": 4},
+        {"bike": "base:bike_dumoto_750", "price": 7350, "rider": 14},
+        {"bike": "base:bike_rattler_950", "price": 6150, "rider": 4},
+        {"bike": "base:bike_razorback_900", "price": 7250, "rider": 15}
+    ],
+    "races": [
+        {
+            "name": "Twistyland",
+            "track": "base:track_twistyland",
+            "money": [1700, 1500, 1200, 800, 600, 500],
+            "riders": {"own_gang": 5, "rival_gang": 5},
+            "police": {"riders": 0, "per_km": 0},
+            "vehicles_per_km": 1,
+            "people_per_km": 1
+        },
+        {
+            "name": "Smack and Run",
+            "track": "base:track_smack_and_run",
+            "money": [1700, 1500, 1200, 800, 600, 500],
+            "riders": {"own_gang": 4, "rival_gang": 3, "rival_gang_2": 2},
+            "police": {"riders": 1, "per_km": 0.25},
+            "vehicles_per_km": 3,
+            "people_per_km": 3
+        },
+        {
+            "name": "Wrong Way",
+            "track": "base:track_wrong_way",
+            "money": [1700, 1500, 1200, 800, 600, 500],
+            "riders": {"own_gang": 4, "rival_gang": 4, "rival_gang_2": 2},
+            "police": {"riders": 1, "per_km": 0.25},
+            "vehicles_per_km": 3,
+            "people_per_km": 1
+        },
+        {
+            "name": "The Edge",
+            "track": "base:track_the_edge",
+            "money": [1700, 1500, 1200, 800, 600, 500],
+            "riders": {"own_gang": 4, "rival_gang": 4, "rival_gang_2": 2},
+            "police": {"riders": 2, "per_km": 0.5},
+            "vehicles_per_km": 2,
+            "people_per_km": 1
+        },
+        {
+            "name": "Lethal Ascent",
+            "track": "base:track_lethal_ascent",
+            "money": [1700, 1500, 1200, 800, 600, 500],
+            "riders": {"own_gang": 4, "rival_gang": 4, "rival_gang_2": 2},
+            "police": {"riders": 1, "per_km": 0.2},
+            "vehicles_per_km": 5,
+            "people_per_km": 0.5
+        },
+        {
+            "name": "Whacked Out",
+            "track": "base:track_whacked_out",
+            "money": [1700, 1500, 1200, 800, 600, 500],
+            "riders": {"own_gang": 4, "rival_gang": 3, "rival_gang_2": 2},
+            "police": {"riders": 2, "per_km": 0.2},
+            "vehicles_per_km": 4,
+            "people_per_km": 2
+        },
+        {
+            "name": "Wilderness Retreat",
+            "track": "base:track_wilderness_retreat",
+            "money": [1700, 1500, 1200, 800, 600, 500],
+            "riders": {"own_gang": 3, "rival_gang": 4, "rival_gang_2": 3},
+            "police": {"riders": 1, "per_km": 0.1},
+            "vehicles_per_km": 4,
+            "people_per_km": 2
+        },
+        {
+            "name": "Smooth Ride",
+            "track": "base:track_smooth_ride",
+            "money": [1700, 1500, 1200, 800, 600, 500],
+            "riders": {"own_gang": 3, "rival_gang": 4, "rival_gang_2": 3},
+            "police": {"riders": 2, "per_km": 0.3},
+            "vehicles_per_km": 5,
+            "people_per_km": 1
+        }
+    ]
+}

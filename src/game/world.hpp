@@ -101,6 +101,10 @@ struct Rider {
     std::uint32_t score = 0;
     int score_place = 0;  // from 0, by points; of several with as many, whoever had them first comes first
     int people_hit = 0;  // people on foot whom they knocked down or ran over in this race
+    // For the Big Game's combat bonus: who of another gang lost all health to their blows or crashed because of them, and police
+    // whom their blows knocked out.
+    int rivals_downed = 0;
+    int police_knocked_out = 0;
     int order = 0;  // how many are ahead of him now, the police included
     bool is_active = true;  // false: a policeman who isn't out yet; nothing moves or touches him
 
@@ -114,6 +118,7 @@ struct Rider {
     PathPos path;    // and where he is beside the track's path
     Gang gang = Gang::UNKNOWN;  // a player's comes from the bike
     Weapon first_weapon = Weapon::NONE;  // that they bring to the race; NONE: what the level and the mode give everybody
+    EnumArray<std::uint8_t, Weapon, WEAPON_COUNT> first_weapons;  // how many of each they bring besides
     Deeds deeds;     // what they did to the others
     Random random;   // his own row, see RaceRules::has_own_randoms
     RiderCharacter character;
@@ -211,6 +216,7 @@ struct RaceRules {
     float vehicles_per_km = 0;
     float people_per_km = 0;
     PoliceRules police;
+    bool has_bananas = true;  // among the things to pick up
 
     float stepSeconds() const { return 1.0f / static_cast<float>(steps_per_second); }
 };

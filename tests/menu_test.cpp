@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <filesystem>
 #include <map>
 #include <set>
 #include <string>
@@ -38,6 +39,7 @@ public:
         mouse(Launcher::rowRect(0), 0.25f, SDL_BUTTON_LEFT);
         check(m_page.isOpen() && m_page.openId() == "base:main", "Start opens the main menu");
         testMain();
+        testBigGame();
         testOptions();
         testMultiplayer();
         testThrash();
@@ -121,11 +123,144 @@ private:
     }
 
     void testMain() {
-        check(row("big_game").kind == RowKind::UNUSABLE, "the Big Game can't be chosen yet");
         settle();
         mouse(m_page.rowRect(rowOf("multiplayer")), 0.2f, 0);
         check(m_page.selectedRow() == rowOf("multiplayer"), "the row under the mouse is selected");
         picture("main");
+    }
+
+    // One race of the Big Game that ends that way, with the player's rider as he is then.
+    void ride(void (*end)(Rider& rider)) {
+        click("start");
+        check(m_launcher.result() == LauncherResult::START_GAME && m_launcher.raceChoices().big_game.has_value(), "Go starts a race of the Big Game");
+        m_launcher.reopen();
+        Rider rider;
+        rider.machine.weapon_count = m_launcher.raceChoices().big_game->weapons;
+        rider.body.attack.selected = m_launcher.raceChoices().big_game->in_hand;
+        rider.info.racing = false;
+        end(rider);
+        m_page.raceLeft(&rider);
+        check(!m_launcher.raceChoices().big_game, "afterwards the choices are those from before");
+    }
+    std::string shown(const char* key, const char* number) { return langText(key, {{"money", langText("big_game.money", {{"n", number}})}}); }
+
+    void testBigGame() {
+        std::filesystem::remove_all(std::filesystem::path(m_folder) / "saves");
+        click("big_game");
+        check(isAt("base:big_game") && row("save_1").kind == RowKind::UNUSABLE && rowOf("save_6") >= 0, "the Big Game has six save places, all empty");
+        settle();
+        picture("big_game");
+        click("new");
+        check(isAt("base:big_game_name"), "a new game asks for a name");
+        settle();
+        picture("big_game_name");
+        click("done");
+        check(isAt("base:big_game_shop") && row("buy").label == shown("big_game.buy", "1550"), "then there is the bike shop");
+        clickValue("bike", 0.98f);
+        clickValue("bike", 0.98f);
+        check(row("buy").label == shown("big_game.buy", "1500"), "with other bikes for other prices");
+        settle();
+        picture("big_game_shop");
+        click("buy");
+        check(isAt("base:big_game_talk"), "the gang doesn't want him yet");
+        settle();
+        picture("big_game_refused");
+        click("go_on");
+        check(isAt("base:big_game_races") && row("race").value == "1", "then come the races");
+        clickValue("race", 0.98f);
+        check(row("race").value == "2", "the next race");
+        for (int i = 0; i < 5; i++) {
+            clickValue("race", 0.98f);
+        }
+        check(row("race").value == "1", "level 1 has six");
+
+        const std::string track_before = m_launcher.raceChoices().track.text();
+        ride([](Rider& rider) {
+            rider.info.finished = true;
+            rider.place = 1;
+            rider.rivals_downed = 3;
+        });
+        check(m_launcher.raceChoices().track.text() == track_before && isAt("base:big_game_result"), "the first place has a page");
+        settle();
+        picture("big_game_qualified");
+        click("go_on");
+        check(isAt("base:big_game_races") && row("race").value == "2", "and the next race is chosen");
+        settle();
+        picture("big_game_races");
+
+        click("save");
+        check(isAt("base:big_game_save"), "a page to save on");
+        click("save_2");
+        check(isAt("base:big_game_talk"), "it says that the game is saved");
+        click("go_on");
+        click("save");
+        settle();
+        picture("big_game_save");
+        click("save_2");
+        check(rowOf("yes") >= 0, "it asks before it overwrites one");
+        click("no");
+        check(isAt("base:big_game_save"), "No goes back");
+        key(SDLK_ESCAPE);
+
+        ride([](Rider& rider) { rider.info.busted = true; });
+        check(isAt("base:big_game_result"), "a fine has a page");
+        settle();
+        picture("big_game_busted");
+        click("go_on");
+        ride([](Rider& rider) { rider.info.wrecked = true; });
+        settle();
+        picture("big_game_wrecked");
+        click("go_on");
+        check(isAt("base:big_game_races"), "and so has a repair");
+        ride([](Rider&) {});
+        check(isAt("base:big_game_races"), "leaving a race costs nothing");
+        for (int i = 0; i < 6 && isAt("base:big_game_races"); i++) {
+            ride([](Rider& rider) { rider.info.wrecked = true; });
+            click("go_on");
+        }
+        check(isAt("base:big_game_talk"), "without money the game is over");
+        settle();
+        picture("big_game_over");
+        click("go_on");
+        check(isAt("base:big_game") && row("save_2").kind != RowKind::UNUSABLE, "back to the first page, with the saved game");
+
+        click("save_2");
+        check(isAt("base:big_game_races") && row("race").value == "2", "it goes on where it was saved");
+        for (int i = 0; i < 6; i++) {
+            ride([](Rider& rider) {
+                rider.info.finished = true;
+                rider.place = 1;
+                rider.rivals_downed = 200;
+            });
+            click("go_on");
+        }
+        check(isAt("base:big_game_races") && m_page.selectedRow() == rowOf("shop"), "after all races it wants a new bike");
+        click("shop");
+        click("buy");
+        check(isAt("base:big_game_talk") && rowOf("solo") >= 0, "with it the gang asks him");
+        settle();
+        picture("big_game_offer");
+        click("join");
+        check(isAt("base:big_game_talk") && rowOf("go_on") >= 0, "and level 2 welcomes him");
+        settle();
+        picture("big_game_welcome");
+        click("go_on");
+        for (int i = 0; i < 8; i++) {
+            clickValue("race", 0.98f);
+        }
+        check(isAt("base:big_game_races") && row("race").value == "1", "it has eight races");
+
+        key(SDLK_ESCAPE);
+        check(isAt("base:big_game_quit"), "going back asks first");
+        settle();
+        picture("big_game_quit");
+        click("no");
+        check(isAt("base:big_game_races"), "No stays");
+        click("quit");
+        click("yes");
+        check(isAt("base:big_game"), "Yes leaves the game");
+        key(SDLK_ESCAPE);
+        check(isAt("base:main"), "and Escape goes to the main menu");
     }
 
     void testOptions() {

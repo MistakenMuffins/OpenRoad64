@@ -216,6 +216,7 @@ void testDrawing() {
         const auto& triangles = std::get<DrawnTriangles>(list[8]);
         expect(triangles.corners.size() == 3 && triangles.corners[0].color.red > 0.8f && triangles.corners[1].color.red == 0 && triangles.corners[2].v == 0.5f, "triangles");
     }
+    expectInHud("assert(draw.hasPicture('base:sprite_test') and not draw.hasPicture('base:sprite_none'))", "");
     expectInHud("local w, h = draw.pictureSize('base:sprite_test') assert(w == 40 and h == 20 and draw.hasPictures() and draw.fontSize(Font.ORIGINAL_LARGE) == 11)", "");
     expectInHud("assert(draw.textWidth('abcd', { size = 5 }) == 20)", "");
     expectInHud("draw.picture('base:sprite_tset', 0, 0)", "there is no picture 'base:sprite_tset'");

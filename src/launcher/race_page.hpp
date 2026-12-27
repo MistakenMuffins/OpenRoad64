@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "assets/ride_tuning.hpp"
+#include "big_game_page.hpp"
 #include "game/world.hpp"
 #include "menu/game_ui.hpp"
 #include "menu/menu_art.hpp"
@@ -35,8 +36,8 @@ public:
     // Every picture: hears what the others in an online game say.
     void update(Uint64 now_ns);
     OnlineGame* online() { return m_online.get(); }  // null while the players are on their own
-    // The race's picture has been left.
-    void raceLeft();
+    // The race's picture has been left. `player`: the first one here as he was then, or null if there was no race.
+    void raceLeft(const Rider* player);
     void leaveOnline();
 
     void handleEvent(const SDL_Event& event);
@@ -95,6 +96,7 @@ private:
     RaceChoices& m_choices;
     std::size_t m_track = 0;
     ScriptMenu m_menu;
+    BigGamePage m_big_game;
     bool m_wants_start = false;
     bool m_is_unsaved = false;  // the players couldn't be saved, which nobody has been told yet
 };

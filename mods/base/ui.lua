@@ -2,6 +2,7 @@
 -- works is in docs/modding.md, in the chapter "HUD and menus".
 
 require("menus/main")
+require("menus/big_game")
 require("menus/multiplayer")
 require("menus/thrash")
 require("menus/race")

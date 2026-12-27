@@ -11,6 +11,7 @@
 
 #include "controls.hpp"
 #include "core/text_id.hpp"
+#include "game/riders/pick.hpp"
 #include "game/world.hpp"
 #include "settings.hpp"
 
@@ -38,6 +39,16 @@ struct PhysicsChoice {
 };
 constexpr PhysicsChoice PHYSICS_CHOICES[] = {{17}, {20}, {25}, {30}, {40}, {50}, {60}, {60, true}};
 
+// What the player brings to a race of the Big Game, and what is special about it.
+struct BigGameRide {
+    std::string name;  // of the player
+    Gang gang = Gang::NONE;
+    RiderGroups riders{};
+    EnumArray<std::uint8_t, Weapon, WEAPON_COUNT> weapons;
+    Weapon in_hand = Weapon::HANDS;
+    bool has_bananas = true;
+};
+
 struct RaceChoices {
     TextId track;
     GameMode mode = GameMode::THRASH;
@@ -58,6 +69,7 @@ struct RaceChoices {
     // players again after some have been added or removed for the next one.
     std::array<int, MAX_SCREEN_PLAYERS> persons = {0, 1, 2, 3};
     int next_person = MAX_SCREEN_PLAYERS;
+    std::optional<BigGameRide> big_game;  // nothing: any other race
 };
 
 // Those after him move up, with all that they have chosen and their controls. Not for the only one.

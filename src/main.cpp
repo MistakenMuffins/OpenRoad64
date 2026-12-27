@@ -88,10 +88,12 @@ bool runRaceInWindow(Launcher& launcher, SDL_Window* window, SDL_Renderer*& rend
             end = runRace(*drawing, *race, launcher.ui(), launcher.settings(), settings_path, launcher.raceChoices(), window, sound);
             problem = problemText(end == RaceEnd::NO_WINDOW, end == RaceEnd::LOST);
         }
-        launcher.racePage().raceLeft();
+        launcher.racePage().raceLeft(race->ownRiders().empty() ? nullptr : race->world().riders.find(race->ownRiders().front()));
         if (end == RaceEnd::LOST) {
             drawing.reset();
         }
+    } else {
+        launcher.racePage().raceLeft(nullptr);
     }
     if (end == RaceEnd::QUIT) {
         return false;

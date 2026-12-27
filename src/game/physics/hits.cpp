@@ -148,6 +148,11 @@ void RR_attackHitRacer(Ride& ride, Rider& attacker, Rider& victim, float damage)
         ride.send(blowEvent(RideEventKind::KNOCKED_OUT, attacker, victim, body.body.pos, damage));
         RR_scoreKnockout(ride, attacker, victim);
         RR_grudgeKnockout(ride, attacker, victim);
+        if (victim.gang == Gang::COPS) {
+            attacker.police_knocked_out++;
+        } else if (victim.gang != attacker.gang) {
+            attacker.rivals_downed++;
+        }
         if (attacker.gang == Gang::COPS) {
             bustRider(ride, victim, attacker);
         }

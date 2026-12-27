@@ -20,6 +20,9 @@ Words are never part of a picture, so they can be translated.
 Menu/   The pictures of the main game's menus, for "Graphics: new". Made by MistakenMuffins in the style of the
         original's, not taken from the game. Which picture stands for which of the original's is in new_graphics.json.
 
+hud/    The HUD's pictures for "Graphics: new", made by MistakenMuffins. A file named after one of the original's pictures
+        takes its place: turn_left.png is shown instead of base:sprite_turn_left. More about it in docs/modding.md.
+
 fonts/  The letters of the main game's menus, unchanged, both under the SIL Open Font License 1.1, which allows
         shipping them. Each one's copyright and licence are in the folder with its name: keep them beside it.
           OSP-DIN.ttf                    Copyright (C) 2011 OSP, http://ospublish.constantvzw.org

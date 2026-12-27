@@ -73,7 +73,7 @@ public:
     bool canRedo() const override { return true; }
     void redo(std::span<const RiderInput> inputs, std::vector<RideEvent>& events) override;
     bool canStop() const override { return true; }
-    bool canRestart() const override { return true; }
+    bool canRestart() const override;  // in the Big Game only until the race has gone well or badly
     void restart() override;
     std::uint32_t raceNumber() const override { return m_race_number; }
     void setBugs(const OriginalBugs& bugs) override;

@@ -840,6 +840,34 @@ void testHudStates(Drawing& drawing, const std::string& folder) {
     }
 }
 
+// The HUD with the original's pictures, with those of art/hud, and with the original's again: the player can switch during a race.
+void testNewHudPictures(Drawing& drawing, const std::string& folder) {
+    expect(drawing.hud_pictures.size() >= 12, "the pictures of art/hud are there");
+    const fs::path mods = modsWith(folder, "row", R"(
+        local PICTURES = { "turn_straight", "turn_back", "turn_left", "turn_left_sharp", "turn_right", "turn_right_sharp", "pickup_double_damage", "pickup_quad_damage", "hud_panel" }
+        hud.add("row:all", function(view)
+            for i, name in ipairs(PICTURES) do
+                draw.picture("base:sprite_" .. name, 12 + (i - 1) % 5 * 70, 70 + math.floor((i - 1) / 5) * 70)
+            end
+        end)
+    )");
+    for (const int players : {1, 2}) {
+        Hands ride(drawing, choose("base:track_milk_run", players), folder, 60, mods);
+        ride.race.hands = [&](const Rider& rider, std::size_t) { return roadInput(ride.world(), rider, 0); };
+        ride.waitForStart();
+        ride.go(5);
+        std::vector<Picture> looks;
+        for (const GraphicsStyle style : {GraphicsStyle::ORIGINAL, GraphicsStyle::NEW, GraphicsStyle::ORIGINAL}) {
+            ride.settings.graphics_style = static_cast<int>(style);
+            ride.go(0);
+            looks.push_back(ride.look(1920, 1080));
+            savePicture(looks.back(), std::format("{}/new_hud_{}_{}.ppm", folder, players, looks.size()));
+        }
+        expect(looks[0].pixels != looks[1].pixels, "the switch shows the new pictures in the middle of a race");
+        expect(looks[1].pixels != looks[2].pixels, "and takes them away again");
+    }
+}
+
 // Fights with one to four players: the HUD with weapons, power-ups and messages, and pickups before them.
 void testFightPictures(Drawing& drawing, const std::string& folder) {
     for (const int players : {1, 2, 4}) {
@@ -1612,6 +1640,48 @@ public:
     bool has_fallen = false;
     std::uint32_t last_hit = 0;
 };
+
+// What a race of the Big Game brings along: the player's name, gang and weapons, and how many ride in each gang.
+void testBigGameRace(Drawing& drawing) {
+    RaceChoices choices = choose("base:track_milk_run");
+    BigGameRide ride;
+    ride.name = "Axle";
+    ride.gang = Gang::RUMBLERS;  // on a bike of the others
+    ride.riders = {4, 3, 0, 2};
+    ride.weapons[Weapon::CHAIN] = 2;
+    ride.weapons[Weapon::LEAD_PIPE] = 1;
+    ride.in_hand = Weapon::CHAIN;
+    ride.has_bananas = false;
+    choices.computer_riders = {8, 0.3f};
+    choices.police = PoliceChoice{2, 0.25f};
+    choices.big_game = ride;
+    RidingRace race(drawing.assets, choices, Settings().bugs, 1);
+    const auto isRight = [&race] {
+        const Rider& player = *race.world().riders.find(race.ownRiders()[0]);
+        EnumArray<int, Gang, GANG_COUNT> gangs;
+        for (const auto [id, rider] : race.world().riders) {
+            gangs[rider.gang]++;
+        }
+        return player.name == "Axle" && player.machine.weapon_count[Weapon::CHAIN] == 2 && player.machine.weapon_count[Weapon::LEAD_PIPE] == 1 && player.body.attack.selected == Weapon::CHAIN &&
+               gangs[Gang::RUMBLERS] == 4 && gangs[Gang::THRASHERS] == 3 && gangs[Gang::THRASHERS_2] == 2 && gangs[Gang::COPS] == 2;
+    };
+    std::vector<RideEvent> events;
+    race.step({}, events);
+    expect(isRight() && race.canRestart(), "a race of the Big Game has the player's gang and weapons, and as many of each gang as it says");
+    constexpr std::uint32_t LONGEST = 15'000;  // steps
+    const auto player = [&race]() -> const Rider& { return *race.world().riders.find(race.ownRiders()[0]); };
+    const auto isDecided = [&player] { return player().info.finished || player().info.busted || player().info.wrecked; };
+    for (std::uint32_t i = 0; i < LONGEST && !isDecided(); i++) {
+        events.clear();
+        race.step({}, events);
+    }
+    std::printf("      place %u after %.1f s, %d rivals downed\n", player().place, player().info.race_time / 100.0, player().rivals_downed);
+    expect(isDecided() && !race.canRestart(), "whoever has finished can't take it back");
+    expect(std::ranges::none_of(race.world().race.pickups, [](const PickupPlace& place) { return place.kind == PickupKind::BANANA; }), "there are no bananas before level 5");
+    race.restart();
+    race.step({}, events);
+    expect(isRight(), "beginning anew gives the same back");
+}
 
 // The largest and the usual change of a movement from one picture to the next. Even movement changes little.
 struct Smoothness {
@@ -3997,6 +4067,12 @@ int main(int argc, char** argv) {
             expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
             return finishTest("ride_test");
         }
+        if (argc > 3 && std::string(argv[3]) == "new_hud") {
+            testNewHudPictures(*drawing, folder);
+            stopWatchdog();
+            expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
+            return finishTest("ride_test");
+        }
         if (argc > 3 && std::string(argv[3]) == "fight") {
             testFightPictures(*drawing, folder);
             testRedoneSteps(*drawing, folder);
@@ -4026,6 +4102,12 @@ int main(int argc, char** argv) {
         if (argc > 3 && std::string(argv[3]) == "listen") {
             writeRaceSounds(*drawing, folder, argv[1]);
             stopWatchdog();
+            return finishTest("ride_test");
+        }
+        if (argc > 3 && std::string(argv[3]) == "big_game") {
+            testBigGameRace(*drawing);
+            stopWatchdog();
+            expect(log.problems() == 0, "nothing in the log");
             return finishTest("ride_test");
         }
         if (argc > 3 && std::string(argv[3]) == "riders") {
@@ -4102,6 +4184,7 @@ int main(int argc, char** argv) {
         testSettingsKey(*drawing, folder);
         testFourLayouts(*drawing, folder);
         testPoliceLights(*drawing, folder);
+        testBigGameRace(*drawing);
         testComputerRiders(*drawing, folder);
         testTraffic(*drawing, folder);
         testPeoplePictures(*drawing, folder);

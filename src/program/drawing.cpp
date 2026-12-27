@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <future>
 #include <utility>
 #include <vector>
 
@@ -13,8 +14,15 @@
 
 namespace {
 
-// The new graphics' picture, to be used like the original's. Nothing if it can't be read.
-std::optional<Texture> readPicture(const std::string& path, const Texture& original) {
+std::string artFolder() {
+    const char* const program = SDL_GetBasePath();
+    return std::string(program != nullptr ? program : "") + "art";
+}
+
+std::filesystem::path pathOf(const std::string& folder) { return std::u8string(folder.begin(), folder.end()); }
+
+// Nothing if it can't be read.
+std::optional<Texture> readPicture(const std::string& path) {
     SDL_Surface* const loaded = SDL_LoadPNG(path.c_str());
     SDL_Surface* const surface = loaded != nullptr ? SDL_ConvertSurface(loaded, SDL_PIXELFORMAT_RGBA32) : nullptr;
     SDL_DestroySurface(loaded);
@@ -23,9 +31,8 @@ std::optional<Texture> readPicture(const std::string& path, const Texture& origi
         return std::nullopt;
     }
     Texture picture;
-    picture.original_name = original.original_name;
-    picture.draw_mode = original.draw_mode;
-    picture.repeats = original.repeats;
+    picture.draw_mode = DrawMode::SEE_THROUGH;
+    picture.repeats = false;
     picture.width = surface->w;
     picture.height = surface->h;
     const auto row_size = static_cast<std::size_t>(surface->w) * 4;
@@ -39,17 +46,37 @@ std::optional<Texture> readPicture(const std::string& path, const Texture& origi
 
 ContentList<Texture> readNewPictures(const Assets& assets) {
     ContentList<Texture> pictures;
-    const char* const program = SDL_GetBasePath();
-    const std::string folder = std::string(program != nullptr ? program : "") + "art";
-    const std::optional<Json> graphics = readNewGraphics(std::filesystem::path(std::u8string(folder.begin(), folder.end())));
+    const std::string folder = artFolder();
+    const std::optional<Json> graphics = readNewGraphics(pathOf(folder));
     if (!graphics) {
         return pictures;
     }
     for (const auto& [id, file] : newPictures(*graphics)) {
         const Texture* const sprite = assets.sprites.find(id);
         const Texture* const original = sprite != nullptr ? sprite : assets.textures.find(id);
-        if (std::optional<Texture> picture = original != nullptr ? readPicture(folder + "/" + file, *original) : std::nullopt) {
+        if (std::optional<Texture> picture = original != nullptr ? readPicture(folder + "/" + file) : std::nullopt) {
+            // To be used like the original's.
+            picture->original_name = original->original_name;
+            picture->draw_mode = original->draw_mode;
+            picture->repeats = original->repeats;
             pictures.add(id, std::move(*picture));
+        }
+    }
+    return pictures;
+}
+
+std::map<TextId, HudPicture> uploadHudPictures(Renderer& renderer) {
+    // Reading a large picture takes longer than anything else here, so all are read at the same time.
+    const std::string folder = artFolder();
+    std::map<TextId, std::future<std::optional<Texture>>> reading;
+    for (const auto& [id, file] : hudPictures(pathOf(folder))) {
+        reading.emplace(id, std::async(std::launch::async, readPicture, folder + "/" + file));
+    }
+    std::map<TextId, HudPicture> pictures;
+    for (auto& [id, result] : reading) {
+        const std::optional<Texture> picture = result.get();
+        if (const TextureId texture = picture ? renderer.addTexture(*picture, id.text()) : TextureId()) {
+            pictures[id] = {texture, static_cast<float>(picture->width), static_cast<float>(picture->height)};
         }
     }
     return pictures;
@@ -77,11 +104,12 @@ std::unique_ptr<Drawing> startDrawing(const Settings& settings, std::string& pro
         problem = langText(start.problem_key, {{"reason", start.reason}});
         return nullptr;
     }
-    auto drawing = std::make_unique<Drawing>(Drawing{std::move(*assets), std::move(start.renderer), {}});
+    auto drawing = std::make_unique<Drawing>(Drawing{std::move(*assets), std::move(start.renderer), {}, 0, {}});
     drawing->renderer->setSettings(renderSettings(settings));
     drawing->graphics_style = settings.graphics_style;
     const bool is_new = static_cast<GraphicsStyle>(settings.graphics_style) == GraphicsStyle::NEW;
     drawing->uploaded = uploadAssets(*drawing->renderer, drawing->assets, is_new ? readNewPictures(drawing->assets) : ContentList<Texture>());
+    drawing->hud_pictures = uploadHudPictures(*drawing->renderer);
     LOG_INFO("render", "drawing with {}", drawing->renderer->cardName());
     return drawing;
 }
