@@ -158,6 +158,20 @@ void testDamagedParts(const Content& content, const WorldMap& map, const TextId&
     check(taken > 300 && refused > 300, std::format("of damaged races {} were ridden on without harm, {} refused", taken, refused));
 }
 
+// With a step backwards RR_eventRepeat would never come to an end.
+void testPlansBackwards(const Content& content, const WorldMap& map, const TextId& track) {
+    World world = newRace(content, track, 2);
+    std::vector<RideEvent> events;
+    stepRace(world, map, {}, events);
+    bool is_refused = isWhole(world, map);
+    for (SpawnPlan RaceState::* const plan : {&RaceState::pickup_plan, &RaceState::people_plan, &RaceState::vehicle_plan, &RaceState::police_plan}) {
+        World damaged = world;
+        damaged.race.*plan = {.step = -1, .next = 0};
+        is_refused = is_refused && !isWhole(damaged, map);
+    }
+    expect(is_refused, "a race whose plans go backwards is refused");
+}
+
 }  // namespace
 
 int main() {
@@ -166,6 +180,7 @@ int main() {
     testRidesOn(madeUpContent(), madeUpMap(), LONG_TRACK, 90);
     testRidesOn(madeUpContent(), madeUpMap(), LONG_TRACK, 60, 60);
     testDamagedParts(madeUpContent(), madeUpMap(), LONG_TRACK);
+    testPlansBackwards(madeUpContent(), madeUpMap(), LONG_TRACK);
     if (std::string(TEST_ROM).empty()) {
         std::puts("the rest skipped: no ROM");
         return finishTest("world_parts_test");
