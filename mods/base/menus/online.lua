@@ -51,7 +51,8 @@ local function riderText(player)
     if not player.rider then
         return bike
     end
-    return bike .. ", " .. choices.riderText(player.rider)
+    local race = online.race()  -- this page is also there during a race, where setup isn't
+    return bike .. ", " .. choices.riderText(player.rider, race and race.mode)
 end
 
 local function stateText(player)

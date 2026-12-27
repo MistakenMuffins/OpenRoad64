@@ -193,7 +193,7 @@ local function addPlayers(rows)
     })
     table.insert(rows, {
         kind = Row.CHOICE, key = "rider", label_key = "race.rider", help_key = "race.rider.help",
-        value = choices.riderText(player.rider),
+        value = choices.riderText(player.rider, setup.race().mode),
         on_change = function(direction) setup.setRider(shown_player, choices.nextRider(player.rider, direction)) end,
     })
     table.insert(rows, {

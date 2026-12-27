@@ -359,7 +359,7 @@ menu.add("base:bikes", {
                 end,
             },
             {
-                kind = Row.CHOICE, key = "rider", label_key = "race.rider", value = choices.riderText(player.rider),
+                kind = Row.CHOICE, key = "rider", label_key = "race.rider", value = choices.riderText(player.rider, setup.race().mode),
                 on_change = function(direction) setup.setRider(shown_player, choices.nextRider(player.rider, direction)) end,
             },
         }

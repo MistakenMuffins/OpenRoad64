@@ -78,8 +78,8 @@ local function uniformOf(rider)
     return rider > MEN and MEN + (rider - 1 - MEN) % POLICE_WOMEN + 1 or (rider - 1) % POLICE_MEN + 1
 end
 
-function choices.riderText(rider)
-    if setup.race().mode == GameMode.COP then
+function choices.riderText(rider, mode)
+    if mode == GameMode.COP then
         rider = uniformOf(rider)
     end
     return langText(rider > MEN and "race.rider.woman" or "race.rider.man", { n = (rider - 1) % MEN + 1 })
