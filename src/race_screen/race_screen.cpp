@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <utility>
 
 #include "core/lang.hpp"
@@ -49,6 +50,7 @@ RaceScreen::RaceScreen(Drawing& drawing, RaceDriver& driver, GameUi& ui, Setting
       m_letters(*drawing.renderer),
       m_pictures(drawing),
       m_input(m_controls),
+      m_race_sounds(sound, static_cast<std::uint32_t>(SDL_GetPerformanceCounter())),
       m_vsync(settings.vsync) {
     m_input.setDevices(assignDevices(m_choices, m_controls, connectedGamepads()));
     drawing.renderer->setSettings(renderSettings(settings));
@@ -120,6 +122,7 @@ void RaceScreen::openWindows(SDL_Window* existing) {
 
 void RaceScreen::begin() {
     m_race_number = m_driver.raceNumber();
+    m_race_sounds.begin();
     placeAround();
     const Attachments& attachments = m_driver.world().content.attachments;
     if (!m_mod_models && attachments.kinds.size() > 0) {
@@ -206,6 +209,9 @@ float RaceScreen::raceSeconds() const { return static_cast<float>(m_driver.world
 void RaceScreen::tellEvents() {
     feel(m_events);
     m_show->tell(m_events, m_views, m_settings.bugs);
+    std::vector<RiderId> listeners;
+    std::ranges::transform(m_views, std::back_inserter(listeners), &RaceView::rider);
+    m_race_sounds.tell(m_driver.world(), m_events, {listeners, m_settings.bugs, m_settings.vary_sounds});
     m_ui.scripts().setRace(&m_driver.world(), m_driver.ownRiders());
     m_ui.scripts().sendRideEvents(m_events);
 }
@@ -360,6 +366,16 @@ void RaceScreen::hear(Uint64 now_ns) {
         }
     }
     m_sound.mixer().setListeners(listeners);
+    m_race_sounds.follow({
+        [this](RiderId id) {
+            const ShownRider* const rider = findRider(m_show->riders, id);
+            return rider != nullptr ? std::optional(sightBetween(*rider, m_part_of_step).bike_middle) : std::nullopt;
+        },
+        [this](VehicleId id) {
+            const auto vehicle = std::ranges::find(m_show->vehicles, id, &ShownVehicle::id);
+            return vehicle != m_show->vehicles.end() ? std::optional(placeBetween(*vehicle, m_part_of_step).place) : std::nullopt;
+        },
+    });
     m_sound.update(m_settings, now_ns);
 }
 

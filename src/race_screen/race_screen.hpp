@@ -26,6 +26,7 @@
 #include "race_input.hpp"
 #include "race_menu.hpp"
 #include "race_pictures.hpp"
+#include "race_sound/race_sounds.hpp"
 #include "race_view/race_view.hpp"
 #include "race_window.hpp"
 #include "settings/race_choices.hpp"
@@ -94,7 +95,7 @@ private:
     void moveCamera(void (*move)(RaceCamera& camera, int direction), int direction);
     RaceWindow* windowOf(const SDL_Event& event);
     bool isStopped() const { return m_menu && m_driver.canStop(); }
-    void hear(Uint64 now_ns);  // the music, and from where the players listen
+    void hear(Uint64 now_ns);  // the music, from where the players listen, and from where the sounds come
     void drawOver(RaceWindow& window, std::size_t number, OverlayPainter& painter);
     void drawHud(std::size_t window, float width, OverlayPainter& painter);
 
@@ -122,6 +123,7 @@ private:
     int m_menu_player = 0;
     bool m_moves_camera = false;                       // the player does, in the menu
     std::vector<std::unique_ptr<RaceMenu>> m_results;  // the same in every window, once the race is over
+    RaceSounds m_race_sounds;
     std::vector<RideEvent> m_events;     // of the last step
     std::vector<RiderInput> m_inputs;    // that it was done with
     bool m_can_change = false;           // its time isn't over

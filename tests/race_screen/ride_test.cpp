@@ -2,14 +2,15 @@
 // is the same however fast the PC is. Start it only on a desktop that nobody looks at. The pictures show the original's
 // art, so they stay on your own PC.
 //
-//     ride_test ROM FOLDER [RACES|smooth|feel|rides|ui|hud|worn|rumble|sound]     FOLDER gets the output and pictures; RACES: how many to start for the memory test;
+//     ride_test ROM FOLDER [RACES|smooth|feel|rides|ui|hud|worn|rumble|sound|listen]     FOLDER gets the output and pictures; RACES: how many to start for the memory test;
 //                                             smooth: only whether the pictures move evenly
 //                                             feel: only how the race follows the players' hands
 //                                             ui: only what scripts draw and hear
 //                                             hud: only the base game's HUD: beside the original's, in windows of all shapes, in whole races
 //                                             worn: only hats, plates and the like
 //                                             rumble: only the players' gamepads: which ones shake, and what their buttons do
-//                                             sound: only the music, and what the pause menu does to it
+//                                             sound: only the music and the sounds of a race
+//                                             listen: only writes WAV files with the sounds of a race; they are the ROM's
 //                                             rides: all but the first four, so that all can run side by side
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -29,10 +30,12 @@
 #include "../highlights.hpp"
 #include "../render/render_test_tools.hpp"
 #include "../road_input.hpp"
+#include "../wav_file.hpp"
 #include "core/lang.hpp"
 #include "debug/crash.hpp"
 #include "debug/watchdog.hpp"
 #include "assets/asset_names.hpp"
+#include "assets/ride_tuning.hpp"
 #include "game/core/angles.hpp"
 #include "game/physics/collisions.hpp"
 #include "game/race/race.hpp"
@@ -44,6 +47,7 @@
 #include "mods/race_scripts.hpp"
 #include "program/languages.hpp"
 #include "program/mod_models.hpp"
+#include "race_sound/sfx.hpp"
 #include "race_screen/net_race.hpp"
 #include "race_screen/race_screen.hpp"
 
@@ -1657,6 +1661,41 @@ public:
     RiderInput wanted;  // what the player's own hands did
 };
 
+// What was asked for of the ROM's sounds, while it exists.
+class SoundWatch {
+public:
+    explicit SoundWatch(GameSound& sound) : m_sound(sound) {
+        m_sound.on_play = [this](SoundNumber number, const PlayOptions& options) { played.push_back({number, options}); };
+    }
+    ~SoundWatch() { m_sound.on_play = nullptr; }
+    SoundWatch(const SoundWatch&) = delete;
+    SoundWatch& operator=(const SoundWatch&) = delete;
+
+    int count(SoundNumber number) const { return static_cast<int>(std::ranges::count(played, number, &Played::number)); }
+    int count(std::initializer_list<SoundList> lists) const {
+        return static_cast<int>(std::ranges::count_if(played, [&](const Played& one) {
+            return std::ranges::any_of(lists, [&](SoundList list) { return std::ranges::find(soundsOf(list), one.number) != soundsOf(list).end(); });
+        }));
+    }
+    int different() const {
+        std::set<SoundNumber> all;
+        std::ranges::transform(played, std::inserter(all, all.end()), &Played::number);
+        return static_cast<int>(all.size());
+    }
+
+    struct Played {
+        SoundNumber number;
+        PlayOptions options;
+    };
+    std::vector<Played> played;
+
+private:
+    GameSound& m_sound;
+};
+
+// How many of the ROM's sounds are to be heard, without the music.
+int playingSounds(GameSound& sound) { return sound.mixer().playingCount() - (sound.music().is_playing ? 1 : 0); }
+
 // A host and somebody who has joined, each with his window, until both see the results. In real time.
 void testOnline(Drawing& drawing, const std::string& folder) {
     RaceChoices choices[] = {choose("base:track_pit_of_despair", 1, GameMode::ONE_LAP), choose("base:track_milk_run")};
@@ -1686,6 +1725,7 @@ void testOnline(Drawing& drawing, const std::string& folder) {
     games[0]->startRace(choices[0], settings.bugs);
     expect(waitFor([&] { return games[0]->wantsRace() && games[1]->wantsRace(); }), "the race begins for both");
 
+    SoundWatch heard(silentSound());  // by both
     std::optional<OnlineRide> rides[2];
     std::optional<GameUi> uis[2];
     std::unique_ptr<RaceScreen> screens[2];
@@ -1719,6 +1759,7 @@ void testOnline(Drawing& drawing, const std::string& folder) {
     go(1);
     const auto& chat = games[0]->lobby().chat;
     expect(chat.size() == 1 && chat[0].player == games[1]->lobby().players[1].number && games[1]->lobby().chat.size() == 1, "and both get it there");
+    expect(heard.count(SOUND_ENGINE_0_START) == 2 && heard.count(SOUND_ENGINE_0_RUN) >= 2 && playingSounds(silentSound()) > 0, "each hears their own engine start and run");
 
     const auto savePictureOf = [&](int player, const std::string& name) {
         for (const Size& size : PICTURE_SIZES) {
@@ -1781,6 +1822,7 @@ void testOnline(Drawing& drawing, const std::string& folder) {
     expect(screens[1]->menu() != nullptr && rides[1]->steps > steps + 15, "the race goes on behind the menu");
     tap(1, SDL_SCANCODE_ESCAPE);
     const std::uint32_t number = rides[0]->raceNumber();
+    heard.played.clear();
     rides[0]->restart();
     go(2);
     const auto printState = [&] {
@@ -1801,6 +1843,7 @@ void testOnline(Drawing& drawing, const std::string& folder) {
         printState();
     }
     expect(rides[1]->raceNumber() != number && rides[1]->world().race.phase == RacePhase::COUNTDOWN, "the host begins anew, for both");
+    expect(heard.count(SOUND_ENGINE_0_START) == 2, "with the engines started again");
 
     float farthest = 0;  // between what both show for the same rider at the same step
     std::map<std::uint32_t, Vec3f> places;
@@ -1840,6 +1883,8 @@ void testOnline(Drawing& drawing, const std::string& folder) {
         SDL_Delay(10);
     }
     expect(screens[1]->isDone() && games[1]->isOver() && !games[1]->endText().empty(), ("until the host is gone: " + games[1]->endText()).c_str());
+    screens[1].reset();
+    expect(playingSounds(silentSound()) == 0, "nothing of the race is heard any more");
 }
 
 // --- What riders wear ---
@@ -2709,6 +2754,374 @@ void testSound(Drawing& drawing, const std::string& folder, const std::string& r
     expect(wrong == 0 && real.hasDevice(), "the chosen speakers count at once, and a device that is gone does no harm");
 }
 
+// A fight with four of the computer's riders all the way, with every weapon, between vehicles.
+void beLively(Hands& ride) {
+    ride.race.stage = [&ride](World& world) {
+        constexpr int WEAPON_STEPS = 50, BESIDE = 4;
+        constexpr float APART = 1.2f, HARDEST = 10, PART = 0.1f;
+        const Body& body = world.riders.find(ride.race.ownRiders()[0])->machine.body;
+        const int step = static_cast<int>(world.step);
+        int number = 0;
+        for (auto [id, rider] : world.riders) {
+            if (step % WEAPON_STEPS == 0) {
+                const auto weapon = static_cast<Weapon>(1 + (step / WEAPON_STEPS + static_cast<int>(id.index)) % (WEAPON_COUNT - 1));
+                if (isCarried(weapon)) {
+                    rider.machine.weapon_count[weapon] = 2;
+                }
+                rider.body.attack.selected = weapon;
+                rider.machine.health = rider.machine.max_health;
+                rider.body.health = rider.body.max_health;
+            }
+            if (rider.control != RiderControl::COMPUTER || number >= BESIDE) {
+                continue;
+            }
+            const float ahead_of_me = number < 2 ? 0.0f : -4.0f, side = number % 2 == 0 ? APART : -APART;
+            number++;
+            if (!rider.body.on_bike || body.speed < 5) {
+                continue;
+            }
+            const Vec3f way = RR_vec3Sub(body.pos, rider.machine.body.pos);
+            const float ahead = std::clamp(RR_vec3Dot(way, body.axes.x) + ahead_of_me, -HARDEST, HARDEST);
+            const float beside = std::clamp(RR_vec3Dot(way, body.axes.y) + side, -HARDEST, HARDEST);
+            rider.machine.body.vel = RR_vec3Add(rider.machine.body.vel, RR_vec3Add(RR_vec3Scale(body.axes.x, ahead * PART), RR_vec3Scale(body.axes.y, beside * PART)));
+        }
+    };
+    ride.race.hands = [&ride](const Rider& rider, std::size_t) {
+        RiderInput input = roadInput(ride.world(), rider, std::sin(static_cast<float>(ride.world().step) * 0.01f) * 5);
+        const std::uint32_t time = ride.world().step;
+        constexpr RideButton BLOWS[] = {RideButton::PUNCH, RideButton::BACKHAND, RideButton::KICK};
+        input.buttons.set(BLOWS[time / 25 % 3], time % 25 < 14);
+        return input;
+    };
+}
+
+RaceChoices chooseLively(const char* track) {
+    RaceChoices choices = choose(track);
+    choices.computer_riders.count = 10;
+    choices.vehicles_per_km = 9;
+    return choices;
+}
+
+// Which sounds a race asks for, and what stops them.
+void testRaceSounds(Drawing& drawing, const std::string& folder, const std::string& rom_path) {
+    GameSound& sound = silentSound();
+    sound.load(rom_path);
+    sound.waitUntilLoaded();
+    const auto playing = [&] { return playingSounds(sound); };
+    {
+        SoundWatch watch(sound);
+        Hands ride(drawing, chooseLively("base:track_milk_run"), folder);
+        beLively(ride);
+        ride.go(0.5);
+        expect(watch.count(SOUND_ENGINE_0_START) == 1 && playing() > 0, "on the grid the engine is started, once");
+        ride.waitForStart();
+        ride.go(60);
+        const int engines = watch.count(SOUND_ENGINE_0_RUN), vehicles = watch.count(SOUND_CAR_ENGINE_1) + watch.count(SOUND_PICKUP_ENGINE) + watch.count(SOUND_TRUCK_ENGINE);
+        const int blows = watch.count({SoundList::BLOW, SoundList::ZAP, SoundList::SPRAY}), swings = watch.count({SoundList::SWING}) + watch.count(SOUND_CHAIN_SWING) + watch.count(SOUND_SWING_HEAVY);
+        const int crashes = watch.count({SoundList::CRASH}), landings = watch.count({SoundList::LAND});
+        int cries = 0;
+        for (const Voice voice : {Voice::SPORT_MALE, Voice::SPORT_FEMALE, Voice::CRUISER_MALE, Voice::CRUISER_FEMALE}) {
+            cries += watch.count({cryList(voice, Cry::LIGHT), cryList(voice, Cry::HARD), cryList(voice, Cry::KO)});
+        }
+        const int placed = static_cast<int>(std::ranges::count_if(watch.played, [](const auto& one) { return one.options.place.has_value(); }));
+        std::printf("      in a minute %zu sounds, %d different, %d with a place: engine %d, vehicles %d, swings %d, blows %d, cries %d, crashes %d, landings %d\n", watch.played.size(),
+                    watch.different(), placed, engines, vehicles, swings, blows, cries, crashes, landings);
+        expect(engines > 0 && vehicles > 0 && swings > 0 && blows > 0 && cries > 0 && crashes > 0 && landings > 0, "a race with everything in it asks for all kinds of sounds");
+        expect(placed > 0 && placed < static_cast<int>(watch.played.size()), "some from a place, the player's own from the middle");
+
+        ride.tap(SDL_SCANCODE_ESCAPE);
+        ride.go(1);
+        const std::size_t before = watch.played.size();
+        ride.go(1);
+        expect(ride.screen.menu() != nullptr && playing() == 0 && watch.played.size() == before, "in the pause menu nothing is heard, and nothing new begins");
+        ride.tap(SDL_SCANCODE_ESCAPE);
+        ride.go(0.5);
+        expect(ride.screen.menu() == nullptr && playing() > 0 && watch.played.size() > before, "after it the engine is there again");
+        watch.played.clear();
+        ride.race.restart();
+        ride.go(0.5);
+        expect(ride.world().race.phase == RacePhase::COUNTDOWN && watch.count(SOUND_ENGINE_0_START) == 1, "after a restart the engine is started again");
+        ride.go(3);
+        ride.race.stage = [](World& world) { world.race.phase = RacePhase::OVER; };
+        ride.go(0.2);
+        watch.played.clear();
+        ride.go(3);
+        expect(ride.screen.showsResults() && playing() == 0 && watch.played.empty(), "with the results the race can't be heard any more");
+    }
+    for (const RideEventKind kind : {RideEventKind::WRECKED, RideEventKind::BUSTED}) {
+        SoundWatch watch(sound);
+        Hands ride(drawing, chooseLively("base:track_milk_run"), folder);
+        ride.waitForStart();
+        ride.race.hit = {.kind = kind, .other = ride.race.ownRiders()[0]};
+        ride.race.has_hits = true;
+        ride.go(0.2);
+        ride.race.has_hits = false;
+        ride.race.stage = [](World& world) { world.race.phase = RacePhase::OVER; };
+        ride.go(0.3);
+        const bool is_busted = kind == RideEventKind::BUSTED;
+        expect(watch.count({is_busted ? SoundList::BUSTED : SoundList::WRECKED}) == 1,
+               is_busted ? "somebody who was busted hears it at the end" : "somebody whose bike was wrecked hears it at the end");
+    }
+    {
+        Hands ride(drawing, chooseLively("base:track_milk_run"), folder);
+        ride.go(2);
+        expect(playing() > 0, "a race is heard");
+    }
+    sound.update(Hands::startSettings(), 0);
+    expect(playing() == 0, "and no more once it is left");
+}
+
+// The same hands for a race whose steps are done again, and for one whose steps are done once: each sound is heard once.
+void testSoundsOnce(Drawing& drawing, const std::string& folder) {
+    GameSound& sound = silentSound();
+    for (const double rate : {60.0, 144.0, 20.0}) {
+        RaceChoices choices = chooseLively("base:track_bayside");
+        Settings settings = Hands::startSettings();
+        settings.vary_sounds = false;
+        RecordedRace<LocalRace> redone(drawing.assets, choices, settings.bugs, 1);
+        RecordedRace<OnceRace> once(drawing.assets, choices, settings.bugs, 1);
+        redone.is_fight = once.is_fight = true;
+        GameUi redone_ui(settings), once_ui(settings);
+        RaceScreen redone_screen(drawing, redone, redone_ui, settings, folder + "/settings.txt", choices, nullptr, sound);
+        RaceScreen once_screen(drawing, once, once_ui, settings, folder + "/settings.txt", choices, nullptr, sound);
+        // By step: how loud each sound that begins there is, as which one of several is up to chance.
+        using Volumes = std::map<std::uint32_t, std::vector<float>>;
+        Volumes redone_volumes, once_volumes;
+        const auto moveOn = [&](RaceScreen& screen, const LocalRace& race, bool is_redone, Volumes& volumes, Uint64 now) {
+            const std::uint32_t told = race.world().step + (is_redone ? 0 : 1);
+            sound.on_play = [&, told](SoundNumber, const PlayOptions& options) { volumes[told].push_back(options.volume); };
+            screen.moveOn(now);
+            sound.on_play = nullptr;
+        };
+        constexpr SDL_Scancode KEYS[] = {SDL_SCANCODE_A, SDL_SCANCODE_D, SDL_SCANCODE_SPACE, SDL_SCANCODE_V, SDL_SCANCODE_C, SDL_SCANCODE_X};
+        std::array<bool, std::size(KEYS)> is_down = {};
+        Random random;
+        random.seed = 11;
+        constexpr Uint64 START = SDL_NS_PER_SECOND;
+        Uint64 next_event = START;
+        for (RaceScreen* const screen : {&redone_screen, &once_screen}) {
+            screen->handleEvent(keyEvent(SDL_SCANCODE_W, true, START));
+        }
+        for (int picture = 0; picture < 40 * rate; picture++) {
+            const Uint64 now = START + static_cast<Uint64>(picture * 1e9 / rate);
+            for (; next_event <= now; next_event += 1'000'000 + static_cast<Uint64>(RR_rand01(random) * 120e6f)) {
+                const auto key = static_cast<std::size_t>(RR_rand01(random) * (static_cast<float>(std::size(KEYS)) - 0.01f));
+                is_down[key] = !is_down[key];
+                redone_screen.handleEvent(keyEvent(KEYS[key], is_down[key], next_event));
+                once_screen.handleEvent(keyEvent(KEYS[key], is_down[key], next_event));
+            }
+            reportAlive();
+            moveOn(redone_screen, redone, true, redone_volumes, now);
+            moveOn(once_screen, once, false, once_volumes, now);
+        }
+        const std::uint32_t last = redone.world().step - 1;  // the one after it isn't over yet
+        std::size_t sounds = 0;
+        std::uint32_t first_wrong = 0;
+        for (std::uint32_t step = 1; step <= last && first_wrong == 0; step++) {
+            sounds += once_volumes[step].size();
+            first_wrong = redone_volumes[step] == once_volumes[step] ? 0 : step;
+        }
+        std::printf("      %.0f pictures: %u steps, %d done again, %zu sounds, first different step %u\n", rate, last, redone.redone, sounds, first_wrong);
+        expect(redone.redone > 100 && sounds > 100 && first_wrong == 0, "steps that are done again are heard once, as they were in the end");
+    }
+}
+
+// For listening: a minute of a race, and each kind of sound as the race would ask for it. With the ROM's sounds, so never into git.
+void writeRaceSounds(Drawing& drawing, const std::string& folder, const std::string& rom_path) {
+    GameSound& sound = silentSound();
+    sound.load(rom_path);
+    sound.waitUntilLoaded();
+    std::vector<float> samples;
+    const auto save = [&](const std::string& name) {
+        writeWav(fs::path(folder) / (name + ".wav"), samples, sound.mixer().channels());
+        samples.clear();
+    };
+    Settings quiet = Hands::startSettings();
+    quiet.music_volume_race = quiet.music_volume_menu = 0;
+    for (const bool has_music : {true, false}) {
+        Hands ride(drawing, chooseLively("base:track_milk_run"), folder);
+        if (!has_music) {
+            ride.settings.music_volume_race = 0;
+        }
+        beLively(ride);
+        sound.recording = &samples;
+        ride.go(60);
+        sound.recording = nullptr;
+        save(has_music ? "race_60_seconds" : "race_60_seconds_without_music");
+    }
+
+    RaceChoices choices = chooseLively("base:track_milk_run");
+    Hands ride(drawing, choices, folder);
+    ride.waitForStart();
+    ride.go(4);
+    World world = ride.world();
+    const RiderId own_id = ride.race.ownRiders()[0];
+    Rider& own = *world.riders.find(own_id);
+    Rider* other = nullptr;
+    for (auto [id, rider] : world.riders) {
+        if (rider.control == RiderControl::COMPUTER && other == nullptr) {
+            other = &rider;
+        }
+    }
+    other->machine.body.pos = other->body.body.pos = RR_vec3Add(own.machine.body.pos, {6, 0, 0});
+    sound.stopEffects();
+    RaceSfx sfx(sound, 9);
+    sfx.world = &world;
+    sfx.listeners = {own_id};
+    sfx.varies = true;
+    sfx.phase_seconds = 20;
+    Uint64 now = 0;
+    sound.update(quiet, now += SDL_NS_PER_SECOND);
+    const auto listen = [&](double seconds, const std::function<void(double)>& each = nullptr) {
+        const float step = world.rules.stepSeconds();
+        for (double time = 0; time < seconds; time += step) {
+            if (each) {
+                each(time / seconds);
+            }
+            stopUnwanted(sfx, sfx.slotsOf(own_id));
+            stopUnwantedSiren(sfx);
+            sound.update(quiet, now += static_cast<Uint64>(step * 1e9f));
+            sfx.frame++;
+            sfx.clock += step;
+        }
+    };
+    const auto record = [&](const std::string& name, const std::function<void()>& what, int times = 1, double seconds = 1.2) {
+        SoundWatch watch(sound);
+        sound.recording = &samples;
+        for (int i = 0; i < times; i++) {
+            what();
+            listen(seconds);
+        }
+        sound.recording = nullptr;
+        const float loudest = samples.empty() ? 0 : std::abs(std::ranges::max(samples, {}, [](float sample) { return std::abs(sample); }));
+        std::printf("      %-26s %2zu sounds, %.2f loud\n", name.c_str(), watch.played.size(), loudest);
+        expect(!watch.played.empty() && loudest > 0.005f, (name + " can be heard").c_str());
+        sound.stopEffects();
+        listen(0.3);
+        save(name);
+    };
+    const auto recordLasting = [&](const std::string& name, double seconds, const std::function<void(double)>& each) { record(name, [&] { listen(seconds, each); }, 1, 0.4); };
+
+    // How far it is, from 0 to 1: up through the gears, then the throttle is let go.
+    for (const int number : {0, 1, 12, 13, 23, 25}) {
+        own.bike = bikeId(number);
+        const float most = own.machine.params.max_rpm;
+        recordLasting("engine_" + own.bike.text().substr(5), 8, [&](double part) {
+            const bool pulls = part < 0.8;
+            own.machine.avg_rpm = own.machine.rpm = most * static_cast<float>(pulls ? 0.3 + 0.65 * std::fmod(part * 5, 1.0) : 0.95 - (part - 0.8) * 4);
+            own.machine.desired_rpm = pulls ? most : 0;
+            RR_sfxEngine(sfx, own);
+        });
+    }
+    own.bike = choices.players[0].bike;
+    recordLasting("skid", 2, [&](double part) {
+        own.machine.wheel[WheelPlace::REAR].sliding_fract = static_cast<float>(1 - part * 0.6);
+        RR_sfxSkid(sfx, own);
+    });
+    own.machine.wheel[WheelPlace::REAR].sliding_fract = 0;
+    recordLasting("scrape", 1.5, [&](double) { RR_sfxScrape(sfx, own); });
+    own.machine.state = BikeState::RIDING;
+    own.machine.body.speed = 30;
+    own.machine.obj[BikePoint::BODY].now.surface = Surface::GRASS;
+    recordLasting("roll_on_grass", 2, [&](double) { RR_sfxRoll(sfx, own); });
+    own.machine.obj[BikePoint::BODY].now.surface = Surface::DIRT_ROAD;
+    recordLasting("roll_on_dirt", 2, [&](double) { RR_sfxRoll(sfx, own); });
+    own.machine.tumbling = true;
+    own.machine.airborne_timer = 0;
+    recordLasting("slide_off_the_road", 2, [&](double) { RR_sfxRoll(sfx, own); });
+    own.machine.obj[BikePoint::BODY].now.surface = Surface::ROAD;
+    recordLasting("slide_on_the_road", 2, [&](double) { RR_sfxRoll(sfx, own); });
+    own.machine.tumbling = false;
+
+    record("wheels_landing", [&] { RR_sfxWheelsLand(sfx, own, 2000, Surface::ROAD); }, 4);
+    record("bike_hits_ground", [&] { RR_sfxBikeHitGround(sfx, own, 3000, Surface::ROAD); }, 3);
+    record("bike_hits_water", [&] { RR_sfxBikeHitGround(sfx, own, 3000, Surface::WATER); }, 2, 2);
+    for (const float hit : {800.0f, 3000.0f, 10000.0f, 20000.0f}) {
+        record(std::format("crash_{}", static_cast<int>(hit)), [&] { RR_sfxCrash(sfx, own, hit); }, 3);
+    }
+    record("bikes_bump", [&] { RR_sfxBikesBump(sfx, own, *other, 1000); }, 3);
+    record("wheel_jam", [&] { RR_sfxWheelJam(sfx, own, *other); }, 2);
+    record("body_hits_light", [&] { RR_sfxRiderImpact(sfx, own, 150); }, 3);
+    record("body_hits_medium", [&] { RR_sfxRiderImpact(sfx, own, 400); }, 3);
+    record("body_hits_hard", [&] { RR_sfxRiderImpact(sfx, own, 1000); }, 3);
+    record("person_hit_by_bike", [&] { RR_sfxBikeHitProp(sfx, own, 1000); }, 3, 1.5);
+    record("person_struck", [&] { RR_sfxPropStruck(sfx, own); }, 3, 1.5);
+    record("cow_hit", [&] { RR_sfxCowHit(sfx, own, 3000); }, 2, 2);
+    record("horse_hit", [&] { RR_sfxHorseHit(sfx, own, 3000); }, 2, 2);
+
+    // Fists and feet are silent, as in the original.
+    constexpr std::pair<const char*, std::pair<AttackMove, Weapon>> SWINGS[] = {
+        {"bat", {AttackMove::WEAPON, Weapon::BASEBALL_BAT}}, {"hammer", {AttackMove::WEAPON, Weapon::HAMMER}},
+        {"spiked_club", {AttackMove::WEAPON, Weapon::SPIKED_CLUB}}, {"chain", {AttackMove::CHAIN, Weapon::CHAIN}}, {"cattle_prod", {AttackMove::CATTLE_PROD, Weapon::CATTLE_PROD}},
+        {"mace_spray", {AttackMove::MACE_SPRAY, Weapon::MACE_SPRAY}}};
+    for (const auto& [name, swing] : SWINGS) {
+        record(std::string("swing_") + name, [&] { RR_sfxAttackSwing(sfx, own, swing.first, swing.second); }, 3);
+    }
+    record("weapon_select", [&] {
+        for (const Weapon weapon : {Weapon::HANDS, Weapon::BATON, Weapon::HAMMER, Weapon::TAZER, Weapon::CHAIN}) {
+            RR_sfxWeaponSelect(sfx, weapon);
+            listen(0.5);
+        }
+    });
+    record("weapon_found", [&] { RR_sfxWeaponGet(sfx, WeaponGet::FOUND, own); }, 2);
+    record("weapon_stolen", [&] { RR_sfxWeaponGet(sfx, WeaponGet::STOLEN, own); }, 2);
+    constexpr std::pair<const char*, int> VOICES[] = {{"sport_man", 0}, {"sport_woman", 10}, {"cruiser_man", 20}, {"cruiser_woman", 30}};
+    for (const auto& [name, skin] : VOICES) {
+        other->figure = originalFigure(skin);
+        record(std::string("struck_") + name, [&] {
+            RR_sfxRiderStruck(sfx, own, *other, AttackMove::PUNCH_TAP, false);
+            listen(1.2);
+            RR_sfxRiderStruck(sfx, own, *other, AttackMove::PUNCH, false);
+            listen(1.2);
+            RR_sfxRiderStruck(sfx, own, *other, AttackMove::KICK, true);
+        }, 2, 2);
+    }
+    record("bike_struck", [&] { RR_sfxBikeStruck(sfx, own, *other); }, 2);
+
+    const Vec3f here = own.body.body.pos;
+    for (const VehicleKind kind : {VehicleKind::CAR, VehicleKind::PICKUP_TRUCK, VehicleKind::TRUCK, VehicleKind::POLICE_CAR, VehicleKind::AMBULANCE}) {
+        constexpr const char* NAMES[] = {"car", "pickup_truck", "truck", "police_car", "ambulance"};
+        const VehicleId id = world.vehicles.add({});
+        Vehicle& vehicle = *world.vehicles.find(id);
+        vehicle.kind = kind;
+        vehicle.mode = kind == VehicleKind::POLICE_CAR ? DriveMode::OVERTAKE : DriveMode::LANE;
+        vehicle.body.speed = 30;
+        vehicle.body.vel = {0, 30, 0};
+        vehicle.pass_dist_sq = 400;
+        recordLasting(std::string("passed_by_") + NAMES[static_cast<int>(kind) - 1], 6, [&](double part) {
+            const float ahead = static_cast<float>(part - 0.5) * 180;
+            vehicle.body.pos = RR_vec3Add(here, {5, ahead, 0});
+            RR_sfxTraffic(sfx, id, vehicle);
+        });
+        world.vehicles.remove(id);
+    }
+
+    other->bike = bikeId(27);
+    other->cpu.near_target = own_id;
+    for (const bool is_woman : {false, true}) {
+        other->figure = originalFigure(is_woman ? 42 : FIRST_POLICE_SKIN);
+        other->machine.body.pos = other->body.body.pos = RR_vec3Add(own.machine.body.pos, {2, 0, 0});
+        record(is_woman ? "policewoman_shouts" : "policeman_shouts", [&] {
+            sfx.clock += 30;
+            RR_sfxCopShout(sfx, *other);
+        }, 3, 2);
+    }
+    recordLasting("police_bike_siren", 4, [&](double part) {
+        other->machine.body.pos = RR_vec3Add(own.machine.body.pos, {static_cast<float>(1 - part) * 60, 3, 0});
+        RR_sfxSiren(sfx, *other);
+    });
+
+    const std::pair<const char*, void (*)(RaceSfx&)> CARDS[] = {
+        {"notice", RR_sfxNotice}, {"race_won", RR_sfxRaceWon}, {"race_qualified", RR_sfxRaceQualified}, {"race_lost", RR_sfxRaceLost}, {"wrecked", RR_sfxWrecked}, {"game_over", RR_sfxGameOver},
+        {"busted_by_a_man", [](RaceSfx& all) { RR_sfxBusted(all, CopPicture::MALE); }}, {"busted_by_a_woman", [](RaceSfx& all) { RR_sfxBusted(all, CopPicture::FEMALE); }},
+        {"statistics_batteries", RR_sfxStatBatteries}, {"statistics_accidents", RR_sfxStatAccidents}, {"statistics_hit_and_runs", RR_sfxStatHitAndRuns}, {"statistics_resisted", RR_sfxStatResisted},
+        {"statistics_assaulted", RR_sfxStatAssaulted}, {"statistics_most_wanted", RR_sfxStatMostWanted}, {"statistics_punching_bag", RR_sfxStatPunchingBag}, {"statistics_weapons", RR_sfxStatWeapons},
+        {"statistics_cage_rattler", RR_sfxStatCageRattler}, {"statistics_lightning_rod", RR_sfxStatLightningRod}};
+    for (const auto& [name, play] : CARDS) {
+        record(name, [&] { play(sfx); }, 2, 3.5);
+    }
+}
+
 std::size_t programMemory() {
     PROCESS_MEMORY_COUNTERS_EX counters = {};
     counters.cb = sizeof(counters);
@@ -2781,6 +3194,8 @@ int main(int argc, char** argv) {
             std::printf("no drawing: %s\n", problem.c_str());
             return 1;
         }
+        silentSound().load(argv[1]);
+        silentSound().waitUntilLoaded();
         std::printf("      %s, ready after %llu ms\n", drawing->renderer->cardName().c_str(), SDL_GetTicks() - before);
         if (argc > 3 && std::string(argv[3]) == "online") {
             testOnline(*drawing, folder);
@@ -2835,8 +3250,15 @@ int main(int argc, char** argv) {
         }
         if (argc > 3 && std::string(argv[3]) == "sound") {
             testSound(*drawing, folder, argv[1]);
+            testRaceSounds(*drawing, folder, argv[1]);
+            testSoundsOnce(*drawing, folder);
             stopWatchdog();
             expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
+            return finishTest("ride_test");
+        }
+        if (argc > 3 && std::string(argv[3]) == "listen") {
+            writeRaceSounds(*drawing, folder, argv[1]);
+            stopWatchdog();
             return finishTest("ride_test");
         }
         if (argc > 3 && std::string(argv[3]) == "riders") {
@@ -2901,6 +3323,8 @@ int main(int argc, char** argv) {
         testComputerRiders(*drawing, folder);
         testTraffic(*drawing, folder);
         testSound(*drawing, folder, argv[1]);
+        testRaceSounds(*drawing, folder, argv[1]);
+        testSoundsOnce(*drawing, folder);
         testTracks(*drawing, folder);
         testMemory(*drawing, folder, argc > 3 && !is_part ? std::atoi(argv[3]) : 16);
         std::printf("      %d messages of the validation layer\n", drawing->renderer->stats().validation_messages);
