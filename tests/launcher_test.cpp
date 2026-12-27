@@ -293,8 +293,21 @@ void testRacePage(Launcher& launcher, SDL_Window* window, SDL_Renderer* renderer
     click("race.track", 0.5f);
     check(choices.mode == GameMode::PED_HUNT && !isCircuit(choices.mode), "which stays on the next road");
     click("race.track", 0.01f);
+    const TextId usual_bike = choices.players[0].bike;
     click("race.mode", 0.5f);
-    check(choices.mode == GameMode::THRASH, "but no laps");
+    check(choices.mode == GameMode::COP && raceLevel(choices) == RaceLevel::COP && choices.players[0].bike.text() == "base:bike_police_sport", "a road has Cop mode, on the police's sports bike");
+    savePage("race_page_cop_mode");
+    click("race.track", 0.5f);
+    check(choices.mode == GameMode::COP, "which stays on the next road too");
+    click("race.track", 0.01f);
+    click("race.mode", 0.5f);
+    check(choices.mode == GameMode::THRASH && choices.players[0].bike == usual_bike, "but no laps, and everybody has their own bike again");
+    std::set<int> police;
+    for (int i = 0; i < 9; i++) {
+        police.insert(choices.police ? choices.police->most_riders : -1);
+        click("race.police", 0.5f);
+    }
+    check(police.size() == 9 && *police.rbegin() == 30 && !choices.police, "automatic, none, and up to 30 police at once");
     savePage("race_page");
 
     std::set<std::string> tracks;
