@@ -65,7 +65,7 @@ draws random numbers, only works in `main.lua`. A dot and a colon both work:
 | `race.track()` | Race | The track's ID |
 | `race.isRunning()` | Always | `false` while loading, and in `ui.lua` whenever there is no race |
 | `race.riderCount()` | Race | |
-| `race.results()` | Race | A list of all riders: who has finished by time, then the others as they are on the road, and last who is out |
+| `race.results()` | Race | A list of all riders: who has finished by time, then the others as they are on the road, and last who is out. In the modes with points (`PED_HUNT`, `TAG`, `DEATHMATCH`) by those |
 | `race.ownRiders()` | Only `ui.lua` | A list of the riders of the players at this PC |
 | `race.phase()` | Race | `RacePhase.COUNTDOWN`, `RACING` or `OVER` |
 | `race.time()` | Race | Seconds since the start |
@@ -530,13 +530,13 @@ These need a race. The following ones are what the pages before it choose. The p
 | `setup.physicsChoices()` | Always | A list of `{ steps_per_second, has_n64_jumps }` |
 | `setup.race()` | Always | `{ track, mode, level, is_level_automatic, steps_per_second, has_n64_jumps, handling, computer_riders, computer_skill, vehicles_per_km, people_per_km, is_people_automatic, is_traffic_automatic }` of the next race |
 | `setup.setTrack(id)` | Menu | |
-| `setup.setMode(mode)` | Menu | A `GameMode`. Laps, Tag and Deathmatch need a circuit, and a road only has `THRASH` |
+| `setup.setMode(mode)` | Menu | A `GameMode`. Laps, Tag and Deathmatch need a circuit, and a road only has `THRASH` and `PED_HUNT` |
 | `setup.setLevel(level)` | Menu | A `RaceLevel`, or `nil` for the one that fits the fastest bike |
 | `setup.setPhysics(steps_per_second, has_n64_jumps)` | Menu | One of `setup.physicsChoices()` |
 | `setup.setHandling(handling)` | Menu | `Handling.ORIGINAL` or `Handling.QUICK` |
 | `setup.setComputerRiders(count)` | Menu | How many riders the computer brings, 0 to 200 |
 | `setup.setComputerSkill(percent)` | Menu | How good most of them are: 0, the original's "easiest", to 100, its "toughest" |
-| `setup.setPeople(per_km)` | Menu | The same for the people at the road |
+| `setup.setPeople(per_km)` | Menu | The same for the people at the road. The original doesn't let heavy traffic and lots of people go together; only the game's own Thrash options hold to that |
 | `setup.setVehicles(per_km)` | Menu | 0 to 1000, or `nil` for as many as the original has in such a race |
 | `setup.playerCount()`, `setup.mostPlayers()` | Always | |
 | `setup.setPlayerCount(count)` | Menu | Not while online |
@@ -578,8 +578,8 @@ These need a race. The following ones are what the pages before it choose. The p
 `event.kind` is one of `RideEvent.CRASH`, `KNOCKED_OUT`, `RIDER_THROWN_OFF`, `WHEELIE`, `ROTATION`, `ENDO`, `BARREL_ROLL` (their
 `event.strength` is the angle in degrees), `SLIDE_START`, `SLIDE_SAVED`, `TAKE_OFF`, `LAND` (seconds in the air), `HIT_GROUND`,
 `HIT_WALL`, `HIT_OBJECT`, `HIT_RIDER`, `BIKES_TOUCH`, `RIDERS_TOUCH`, `RIDER_HIT_WALL`, `RIDER_HIT_OBJECT`, `RIDER_IMPACT` (how hard),
-`HIT_VEHICLE`, `RIDER_HIT_VEHICLE`, `ROADKILL`, `HIT_PERSON` (how hard), `PERSON_RUN_OVER`, `PERSON_KNOCKED_DOWN` (once for each person),
-`PERSON_STRUCK`,
+`HIT_VEHICLE`, `RIDER_HIT_VEHICLE`, `ROADKILL`, `HIT_PERSON` (how hard), `PERSON_RUN_OVER`, `PERSON_STRUCK` (a blow
+lands on somebody on foot, how hard, with `event.weapon`), `PERSON_KNOCKED_DOWN` (the one that fells them), `PERSON_HIT_BY_VEHICLE` (no `event.rider`),
 `HOP`, `SHORTCUT` (the part of the race that he has skipped), `PUT_BACK`, `FINISH`, `DRAMATIC_FINISH`, `WRECKED`, and for sparks and
 dust `HIT_DEBRIS`, `SCRAPE`, `WHEELS_LAND`, `TIRE_SMOKE`, `WHEEL_SPRAY`, `RIDER_SPRAY`, `WALL_SPARKS`. `event.rider` is who it happened to,
 `event.other` who else was in it, or `nil`. `event.x`, `y` and `z` are where.

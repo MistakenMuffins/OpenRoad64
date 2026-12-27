@@ -19,8 +19,8 @@ ideas. What a player could notice as a bug has a switch instead (see below).
 | `physics/bike.c`: hitting the ground, crashes; `RR_racerCrashCount` | `physics/bike_contacts` |
 | `physics/bike.c`: turning, the wheels' spin, states, `RR_bikeUpdate` | `physics/bike_step` |
 | `physics/bike.c`: controls, `RR_bikeAutoShift` | `physics/bike_controls` |
-| `physics/collide.c` without people and other props | `physics/collide` |
-| `physics/collide_game.c` without those: who meets whom, and what a blow or a ram does | `physics/collisions`, `physics/hits` |
+| `physics/collide.c` | `physics/collide` |
+| `physics/collide_game.c`: who meets whom, and what a blow or a ram does | `physics/collisions`, `physics/hits` |
 | `physics/attack.c`: the moves of an attack | `physics/attack` |
 | `physics/rider.c`: carrying, choosing, losing and taking weapons, what a pickup does | `physics/weapons` |
 | `ai/fight.c`: grudges (`RR_grudge...`) | `race/grudges` |
@@ -35,16 +35,18 @@ ideas. What a player could notice as a bug has a switch instead (see below).
 | `ai/track_roads.c`; from `ai/route.c` the way through the junctions, the turns and the signs | `race/roads`, `race/track_turns` |
 | `ai/route.c`: `RR_racerInfo...`, the way back; `ai/cpu.c`: `RR_racerFollowPath`, `RR_racerTrackUpdate` | `race/racer_info` |
 | `ai/route.c`: `RR_racerPutBack...`; the end of `physics/bike.c`; `RR_racerRubberBand` for players | `race/put_back` |
-| `race/race_frame.c`: `RR_raceUpdate` without people | `race/race_step` |
-| `race/race_setup.c`, `race/race_over.c` without police and people | `race/race` |
+| `race/race_frame.c`: `RR_raceUpdate` | `race/race_step` |
+| `race/race_setup.c`, `race/race_over.c` without police | `race/race` |
 | `world/traffic.c`, the vehicles in `world/spawn.c`, `world/road_object.c` and `physics/collide_game.c` | `traffic/traffic`, `traffic/spawn`, `physics/collisions` |
+| `world/traffic.c`: the props, who are the people at the road, also in `world/spawn.c` and `race/race_setup.c` | `people/people`, `people/spawn` |
+| What fallen riders and people share: `RR_riderFindGround`, `RR_propFindGround` ... | `physics/lying` |
 | `g_race`, `RacerInfo`, `PathPos`, `g_race_order` | `World::race`, `Rider::info`, `Rider::path` in `race/standing.hpp` |
 | `Bike`, `BikeWheel`, `Body`, `Rider` | `Bike`, `BikeWheel`, `Body`, `RiderBody` in `physics/` |
 | `g_bike_param_table` and the tables by speed class | `RideTuning`, `BikeTuning` in `physics/tuning.hpp`, filled from the ROM by `assets/ride_tuning` |
 | `g_frame_dt`, `g_frame_dt_sq`, `g_frame_rate` | `StepLength` |
 | `g_speed_class`, `g_race_setup.mode` | `World::rules` |
 
-Not here yet: people, animals and other props, and the police.
+Not here yet: the police.
 
 ## The rules
 
@@ -105,6 +107,31 @@ A vehicle follows the road by itself and never minds a bike; nothing that hits i
 - `Vehicle::number` counts up and is never given again. Computer riders are meant to crash: each doesn't avoid one vehicle in 22 to
   40, by that number (`DriveStyle::ignored_traffic`). So it must be given out as in the original.
 - How fast a vehicle changes its lane and turns goes by steps, as in the original.
+
+## People
+
+The original calls them props. They stand, walk along the road and now and then run; nobody gets out of the way. Whoever is hit
+hard enough falls and stays lying there. A `Person` is on foot and has nothing to do with a bike: what falling and lying is for
+them and for a rider is in `physics/lying`.
+
+- They come as the vehicles do: spread evenly over the track (`RaceState::people_plan`), each about 350 metres before the
+  leading player, at the right or the left side of the road or in its middle. At most 20 at once, for each player; the original
+  had 20 in all. `RaceRules::people_per_km` was 0, 1, 2.5 or 3 for one player. With several there were none, but for the ped hunt.
+- `decide` says what they want, `RR_propUpdate` moves them, and `race_view/shown_things` is for drawing.
+- `addPerson` puts one anywhere, also before the start, and `removePerson` takes them away. Somebody who came by a call
+  (`Person::is_kept`) stays however far away the players are and doesn't count for the limit.
+- A ped hunt (`GameMode::PED_HUNT`) is three entries in `MODE_RULES`: a point for each person knocked over, four of them at the
+  start and four at the finish. The original had 6 for each kilometre there, no traffic, and at most two players; we take the
+  same numbers, but any number may play.
+- ORIGINAL BUG: those at the finish come with the first rider. If the players are far behind, they are taken out again at once
+  and nobody is there later. `FINISH_PEOPLE_COME_EARLY` switches that.
+- Each hit is an event with the person (`RideEvent::person`), how hard and by what: `HIT_PERSON` (a bike, in every step that it
+  touches them), `PERSON_RUN_OVER` (once), `PERSON_STRUCK` (every blow that lands, with the weapon and the move),
+  `PERSON_KNOCKED_DOWN` (the blow that fells them, after its `PERSON_STRUCK`) and `PERSON_HIT_BY_VEHICLE` (no rider, but the vehicle).
+
+What the comparisons with the original leave out: a person who has just come has some old numbers of whoever was in their place
+before, which nobody reads; and how deep somebody is in the ground is cut off at 0.15 metres in the original's own number, in
+ours only where it counts.
 
 ## A blow
 
