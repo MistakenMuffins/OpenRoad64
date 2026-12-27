@@ -1977,7 +1977,8 @@ int main(int argc, char** argv) {
         return 1;
     }
     addLogListener([](const LogRecord& record) {
-        if (record.level >= LOG_LEVEL_WARNING) {
+        // "(5 more times) ..." comes when its time is up, so it can belong to any earlier check.
+        if (record.level >= LOG_LEVEL_WARNING && record.message.find(" more times) ") == std::string::npos) {
             s_warnings.emplace_back(record.message);
         }
     });
