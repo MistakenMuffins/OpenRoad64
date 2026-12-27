@@ -1247,6 +1247,12 @@ void GameMemory::exchangeStanding(Exchange& x, RaceCopy& copy) {
                 u16 count = rider.info.is_cheater ? 1 : 0;
                 part.item<u16>(at::RacerEvents::count, original::RACER_EVENT_SHORTCUT_LARGE, count);
                 rider.info.is_cheater = count != 0;
+                // The original counts blows and those run over each for itself.
+                u16 run_over = part.way() == Way::WRITE ? 0 : cpu.read16(racer + at::Racer::events.offset + at::RacerEvents::count.offset + 2 * original::RACER_EVENT_PED_RUN_OVER);
+                part.item<u16>(at::RacerEvents::count, original::RACER_EVENT_PED_RUN_OVER, run_over);
+                int struck = rider.people_hit - run_over;
+                part.item<u16>(at::RacerEvents::count, original::RACER_EVENT_PED_HIT, struck);
+                rider.people_hit = struck + run_over;
             });
         });
         exchange_at(racer, name(""), [&](Exchange& part) {

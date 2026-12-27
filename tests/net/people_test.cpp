@@ -4,6 +4,7 @@
 #include "session.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <format>
 #include <map>
@@ -143,7 +144,7 @@ void testAddedEarly(const Content& content, const WorldMap& map) {
 void testEvents(const Content& content, const WorldMap& map) {
     int by_kind[RIDE_EVENT_KIND_COUNT] = {};
     std::map<std::pair<int, int>, int> downed;  // how often each person of each race fell by somebody's fault
-    bool names_person = true, names_rider = true, has_strength = true, has_weapon = true, has_vehicle = true, is_counted = true;
+    bool names_person = true, names_rider = true, has_strength = true, has_weapon = true, has_vehicle = true, is_counted = true, follows_touch = true;
     for (int race = 0; race < 6; race++) {
         World world = newRace(content, {.track = content.tracks[static_cast<std::size_t>(race)].id, .people_per_km = 40, .vehicles_per_km = 30, .computer_riders = 13, .seed = static_cast<std::uint32_t>(race + 1)});
         std::map<std::uint32_t, int> people_hit;
@@ -156,6 +157,12 @@ void testEvents(const Content& content, const WorldMap& map) {
             }
             stepRace(world, map, inputs, events);
             for (const RideEvent& event : events) {
+                if (event.kind == RideEventKind::ROADKILL) {
+                    by_kind[static_cast<std::size_t>(event.kind)]++;
+                    follows_touch = follows_touch && std::ranges::any_of(events, [&](const RideEvent& touch) {
+                        return touch.kind == RideEventKind::RIDER_HIT_VEHICLE && touch.rider == event.rider && touch.vehicle == event.vehicle && touch.strength == event.strength;
+                    });
+                }
                 if (event.kind != RideEventKind::HIT_PERSON && event.kind != RideEventKind::PERSON_STRUCK && event.kind != RideEventKind::PERSON_KNOCKED_DOWN &&
                     event.kind != RideEventKind::PERSON_RUN_OVER && event.kind != RideEventKind::PERSON_HIT_BY_VEHICLE) {
                     continue;
@@ -189,6 +196,7 @@ void testEvents(const Content& content, const WorldMap& map) {
     expect(names_person && has_strength, "each event names the person and says how hard it was");
     expect(names_rider && has_weapon && has_vehicle, "and by what: a rider, their weapon and blow, or a vehicle");
     check(std::ranges::all_of(downed, [](const auto& entry) { return entry.second == 1; }), std::format("each of the {} who fell did it once", downed.size()));
+    check(count(RideEventKind::ROADKILL) > 0 && follows_touch, std::format("{} riders off their bikes are hit hard by a vehicle", count(RideEventKind::ROADKILL)));
     expect(is_counted, "each rider's count is right, and outside of a ped hunt nobody gets points for it");
 }
 
@@ -267,6 +275,7 @@ void testSaved(const Content& content, const WorldMap& map) {
         }
     };
     bool is_same = true;
+    int people_hit = 0;
     for (int i = 0; i < 6; i++) {
         ride(world, 301);
         World loaded;
@@ -275,12 +284,68 @@ void testSaved(const Content& content, const WorldMap& map) {
             is_same = is_same && setPart(loaded, key, part);
         }
         is_same = is_same && isWhole(loaded, map);
+        for (const auto [id, rider] : world.riders) {
+            is_same = is_same && loaded.riders.find(id)->people_hit == rider.people_hit;
+            people_hit += rider.people_hit;
+        }
         World copy = world;
         ride(copy, 500);
         ride(loaded, 500);
         is_same = is_same && partsOf(copy) == partsOf(loaded);
     }
-    check(is_same && world.race.people_spawned > 20, std::format("a race with {} people that was saved six times on the way goes on the same, to the last bit", world.race.people_spawned));
+    check(is_same && people_hit > 0 && world.race.people_spawned > 20, std::format("a race with {} people that was saved six times on the way goes on the same, to the last bit", world.race.people_spawned));
+}
+
+// On each track, with each mode in turn and one to four players.
+void testAllTracks(const Content& content, const WorldMap& map) {
+    int spawned = 0, hit = 0, tracks = 0, with_people = 0;
+    bool is_whole = true;
+    for (std::size_t i = 0; i < content.tracks.size(); i++) {
+        World world = newRace(content, {.track = content.tracks[i].id, .mode = static_cast<GameMode>(i % GAME_MODE_COUNT), .people_per_km = 100, .vehicles_per_km = 9, .players = static_cast<int>(i % 4) + 1});
+        std::vector<RideEvent> events;
+        for (int step = 0; step < 45 * 25; step++) {
+            events.clear();
+            stepRace(world, map, inputsOf(world), events);
+            hit += static_cast<int>(std::ranges::count(events, RideEventKind::PERSON_RUN_OVER, &RideEvent::kind));
+        }
+        is_whole = is_whole && isWhole(world, map);
+        spawned += world.race.people_spawned;
+        tracks++;
+        with_people += world.race.people_spawned > 0 ? 1 : 0;
+        if (world.race.people_spawned == 0) {
+            std::printf("      nobody on %s\n", world.track.text().c_str());
+        }
+    }
+    check(is_whole && with_people == tracks && hit > 20, std::format("on {} of {} tracks {} people come, {} are run over", with_people, tracks, spawned, hit));
+}
+
+// As many as one can choose, in a race of 64: they all find room, and a step stays short.
+void testCrowd(const Content& content, const WorldMap& map) {
+    for (const int players : {1, 64}) {
+        World world = newRace(content, {.people_per_km = 1000, .vehicles_per_km = 9, .players = players, .computer_riders = 64 - players});
+        std::vector<RideEvent> events;
+        std::size_t most = 0;
+        int hit = 0;
+        double worst = 0, total = 0;
+        constexpr int STEPS = 100 * 25;
+        for (int i = 0; i < STEPS; i++) {
+            events.clear();
+            const std::vector<RiderInput> inputs = inputsOf(world);
+            const auto begin = std::chrono::steady_clock::now();
+            stepRace(world, map, inputs, events);
+            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
+            worst = std::max(worst, ms);
+            total += ms;
+            most = std::max(most, world.people.size());
+            hit += static_cast<int>(std::ranges::count(events, RideEventKind::PERSON_RUN_OVER, &RideEvent::kind));
+        }
+        std::set<int> numbers;
+        for (const auto [id, person] : world.people) {
+            numbers.insert(person.number);
+        }
+        check(most == static_cast<std::size_t>(20 * players) && numbers.size() == world.people.size() && isWhole(world, map),
+              std::format("64 riders, {} of them players: at most {} people at once, {} came, {} run over; a step takes {:.2f} ms, at most {:.2f}", players, most, world.race.people_spawned, hit, total / STEPS, worst));
+    }
 }
 
 // --- Online ---
@@ -381,6 +446,8 @@ int main(int argument_count, char** arguments) {
         testPedHunt(content, assets->world);
         testFinishPeople(content, assets->world);
         testSaved(content, assets->world);
+        testAllTracks(content, assets->world);
+        testCrowd(content, assets->world);
         testOnline(content, assets->world, "Online, no lag", GOOD_NETWORK);
         testOnline(content, assets->world, "Online, 50 ms each way +-10 ms, 5% lost", FAR_NETWORK);
         testOnline(content, assets->world, "Online, 100 ms each way +-30 ms, 10% lost, 5% twice, 5% out of order", WORSE_NETWORK);
