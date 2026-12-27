@@ -36,6 +36,9 @@ ORIGINAL_BUG(LATE_TRIANGLE_EDGES, IN_RACE, WALLS, true)
 ORIGINAL_BUG(SLOW_PUT_BACK_ON_STRAIGHTS, IN_RACE, RACE, true)
 // A rider can be put back on the road right in front of another one who is coming.
 ORIGINAL_BUG(PUT_BACK_BEFORE_OTHERS, IN_RACE, RACE, true)
+// Whoever is put back on the road lands on the lowest ground at that place. On the big bridge that is the water, so nobody is
+// put back there at all: after a crash you lie there until the place to go on is behind the bridge, up to a minute and more.
+ORIGINAL_BUG(LONG_WAIT_ON_BRIDGE, IN_RACE, RACE, true)
 // Alone against the computer's riders: those ahead of the player always wait for him or run away from him, also
 // while he rides at the usual speed.
 ORIGINAL_BUG(RUBBER_BAND_ALWAYS, IN_RACE, RACE, true)

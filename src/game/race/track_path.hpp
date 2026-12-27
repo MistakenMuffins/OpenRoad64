@@ -73,6 +73,11 @@ struct TrackPath {
     std::vector<PathNode> nodes;
     // The last one runs straight on behind the end.
     std::vector<PathSeg> segs;
+    // How high the road is at each even node, by half its number. The roads of the original's map have no height of their
+    // own; this is found by following the ground from the start, so it stays on a bridge and in a tunnel.
+    std::vector<float> road_heights;
+    // Whether each curve, by half the number of its first node, leads over lower ground somewhere: 0 or 1.
+    std::vector<std::uint8_t> is_bridge;
     // Where a circuit begins again: the node and the segment that are at the same place as number 0.
     int start = 0;  // 0: it isn't a circuit
     int start_seg = NO_SEG;
@@ -110,6 +115,8 @@ int RR_pathNodeNext(const TrackPath& path, int node);
 int RR_pathNodePrev(const TrackPath& path, int node);
 // The place that is `dist` away from node `from`, no further than the ends of the path.
 void RR_pathPlaceAt(const TrackPath& path, float dist, int from, int& node, float& t);
+// How high the road is there, also where there is other ground above or below it.
+float roadHeight(const TrackPath& path, const Ground& ground, int node, float t);
 // How far beside the place along the curve from that node: 0 to 1, also 1 if it isn't beside it.
 float RR_pathNodeT(const TrackPath& path, const TrackPlace& place, int node);
 

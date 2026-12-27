@@ -9,6 +9,7 @@
 #include "assets/asset_names.hpp"
 #include "game/race/race_content.hpp"
 #include "game/race/race_step.hpp"
+#include "game/race/track_path.hpp"
 
 namespace {
 
@@ -88,6 +89,117 @@ void testJumps(const Content& content, const WorldMap& map) {
     }
 }
 
+// The height of the road is found by following it from the start. On all tracks that has to be the road, also on bridges, in
+// tunnels and where one road crosses another.
+void testRoadHeights(const Content& content, const WorldMap& map) {
+    constexpr float EVERY = 0.05f;  // of a curve
+    constexpr float MOST_GRADE = 0.6f;
+    const Ground ground = {map, content.ride_tuning.surfaces};
+    int bridges = 0, marked_bridges = 0;
+    int places = 0, on_road = 0, above_other_ground = 0, below_other_ground = 0, too_steep = 0;
+    for (const auto& [id, kind] : content.tracks) {
+        const TrackPath& path = *kind.path;
+        std::optional<float> last;
+        Vec2f last_place;
+        for (int node = 0; node <= path.end; node += 2) {
+            const bool is_marked = (path.nodes[static_cast<std::size_t>(node + 1)].flags & RoadNode::NO_PLACING) != 0;
+            bridges += path.is_bridge[static_cast<std::size_t>(node / 2)];
+            marked_bridges += is_marked && path.is_bridge[static_cast<std::size_t>(node / 2)] != 0 ? 1 : 0;
+            for (float t = 0; t < 1; t += EVERY) {
+                const Vec2f place = RR_bezier2Point(path.nodeCurve(node), t);
+                const float height = roadHeight(path, ground, node, t);
+                const auto ground_from = [&](float from) {
+                    GroundPoint point;
+                    point.x = place.x * GROUND_UNITS_PER_METRE;
+                    point.y = place.y * GROUND_UNITS_PER_METRE;
+                    point.z = from * GROUND_UNITS_PER_METRE;
+                    RR_objUpdateGround(ground, point);
+                    return point;
+                };
+                const GroundPoint there = ground_from(height + 1);
+                places++;
+                on_road += there.now.surface == Surface::ROAD && std::fabs(there.z / GROUND_UNITS_PER_METRE - height) < 1 ? 1 : 0;
+                above_other_ground += ground_from(-250).z / GROUND_UNITS_PER_METRE < height - 3 ? 1 : 0;
+                below_other_ground += ground_from(1000).z / GROUND_UNITS_PER_METRE > height + 3 ? 1 : 0;
+                const float dist = last ? RR_vec2Distance(place, last_place) : 0;
+                if (dist > 2 && std::fabs(height - *last) > dist * MOST_GRADE) {
+                    too_steep++;
+                }
+                last = height;
+                last_place = place;
+            }
+        }
+    }
+    std::printf("      the road's height at %d places: %d on a road, %d with other ground below, %d with other ground above, %d too steep\n", places, on_road, above_other_ground, below_other_ground, too_steep);
+    std::printf("      %d curves lead over lower ground, %d of them marked\n", bridges, marked_bridges);
+    expect(marked_bridges == 12, "both curves of the big bridge are known as one on all six tracks, and no other marked one is");
+    expect(on_road > places * 97 / 100 && too_steep == 0, "the road's height is that of a road, everywhere without a step");
+    expect(above_other_ground > 100 && below_other_ground > 100, "and there were bridges and tunnels among it");
+}
+
+// How long a player who is alone in the race lies on the ground after a crash behind `crash_at` metres, and where they go on.
+struct Wait {
+    float seconds = 0;
+    float height = 0;
+    float dist = 0;
+    float height_later = 0;  // three seconds after that
+};
+Wait waitAfterCrash(const Content& content, const WorldMap& map, TrackNumber track, float crash_at, bool is_original) {
+    World world;
+    world.content = content;
+    world.bugs.set(OriginalBug::LONG_WAIT_ON_BRIDGE, is_original);
+    const NewRider rider = {"Player", *TextId::parse("base:bike_dumoto_500"), RiderControl::PLAYER};
+    expect(startRace(world, baseId(track), {&rider, 1}), "a race over the bridge");
+    std::vector<RideEvent> events;
+    int crashed = -1;
+    constexpr int LONGEST = 400 * RATE;
+    for (int i = 0; i < LONGEST; i++) {
+        Rider& player = *world.riders.find({0, 1});
+        const RiderInput input = crashed < 0 ? roadInput(world, player, 1) : RiderInput{};
+        if (crashed < 0 && !world.race.order.empty() && world.race.order[0].dist > crash_at) {
+            if (player.machine.tumbling) {
+                crashed = i;
+            } else if (player.machine.state != BikeState::AIRBORNE) {
+                player.machine.body.vel.z = 5;
+                player.machine.body.ang_mom.x += 260;
+            }
+        }
+        events.clear();
+        stepRace(world, map, {&input, 1}, events);
+        for (const RideEvent& event : events) {
+            if (event.kind == RideEventKind::PUT_BACK && crashed >= 0) {
+                Wait wait = {static_cast<float>(i - crashed) / RATE, event.place.z, world.race.order[0].dist};
+                std::vector<RideEvent> later_events;
+                for (int later = 0; later < 3 * RATE; later++) {
+                    const RiderInput on = roadInput(world, *world.riders.find({0, 1}), 0);
+                    stepRace(world, map, {&on, 1}, later_events);
+                }
+                wait.height_later = world.riders.find({0, 1})->machine.body.pos.z;
+                return wait;
+            }
+        }
+    }
+    return {};
+}
+
+void testBigBridge(const Content& content, const WorldMap& map) {
+    constexpr float ROAD_ABOVE_WATER = 55;
+    struct Crash {
+        TrackNumber track;
+        float at;
+        bool is_on_bridge;
+    };
+    for (const auto& [track, at, is_on_bridge] : {Crash{TRACK_BRIDGE_TOLL, 1500, false}, Crash{TRACK_BRIDGE_TOLL, 1930, true}, Crash{TRACK_BRIDGE_TOLL, 2230, true}, Crash{TRACK_WRONG_WAY, 800, true}}) {
+        const Wait original = waitAfterCrash(content, map, track, at, true);
+        const Wait changed = waitAfterCrash(content, map, track, at, false);
+        std::printf("      crash on track %d at %.0f m: %.1f s down as in the original, to %.0f m at height %.1f; without the bug %.1f s, to %.0f m at height %.1f, then %.1f\n", static_cast<int>(track), at, original.seconds, original.dist,
+                    original.height, changed.seconds, changed.dist, changed.height, changed.height_later);
+        expect(is_on_bridge ? original.seconds > 20 : std::fabs(original.seconds - 5) < 0.2f, "the original keeps you down only on the bridge");
+        expect(std::fabs(changed.seconds - 5) < 0.2f, "without the bug it is 5 seconds everywhere");
+        expect(changed.height > ROAD_ABOVE_WATER && changed.height_later > ROAD_ABOVE_WATER, "and you go on upon the bridge, not below it");
+    }
+}
+
 bool isSame(const Vec3f& a, const Vec3f& b) { return std::memcmp(&a, &b, sizeof(a)) == 0; }
 
 }  // namespace
@@ -132,6 +244,8 @@ int main(int argc, char** argv) {
     expect(tracks == TRACKS, "all tracks are there");
 
     testJumps(content, assets->world);
+    testRoadHeights(content, assets->world);
+    testBigBridge(content, assets->world);
 
     // A copy rides on in the same way.
     World world;

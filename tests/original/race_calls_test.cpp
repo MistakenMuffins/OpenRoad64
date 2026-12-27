@@ -362,6 +362,7 @@ void checkWithoutBugs(std::vector<RaceSetup>& races, int& failed) {
          without(OriginalBug::RUBBER_BAND_ALWAYS, racerCheck("RR_racerRubberBand", rubberBand, changeForRubberBand, 4, 23), {"speed_scale", "gravity_scale"}),
          without(OriginalBug::EXACT_SCORE_ENDS_RACE, raceCheck("RR_racePost", [](Call& call) { RR_racePost(call.ride()); }, changeAndSort, 8, 4), {"is_over"})});
     run({without(OriginalBug::PUT_BACK_BEFORE_OTHERS, put_back, all_of_him)});
+    run({without(OriginalBug::LONG_WAIT_ON_BRIDGE, put_back, all_of_him)});
 }
 
 }  // namespace

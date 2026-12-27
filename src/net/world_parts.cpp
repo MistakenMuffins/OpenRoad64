@@ -880,6 +880,8 @@ std::uint32_t checksumOf(const Content& content) {
         if (track.path) {
             checksum.add(bytesOf(track.path->nodes));
             checksum.add(bytesOf(track.path->segs));
+            checksum.add(bytesOf(track.path->road_heights));
+            checksum.add(bytesOf(track.path->is_bridge));
             checksum.add(bytesOf(track.path->found_obstacles));
         }
     }

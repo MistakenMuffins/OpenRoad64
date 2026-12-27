@@ -218,10 +218,12 @@ bool RR_racerPutBack(Ride& ride, Rider& rider, float dist, float range, bool kee
     int node = 0;
     float t = 0;
     RR_racerInfoPlaceAt(path, dist, info, node, t);
+    // ORIGINAL BUG: it only knows the lowest ground, so nobody is put on the big bridge.
+    const bool is_on_bridge = !ride.has(OriginalBug::LONG_WAIT_ON_BRIDGE) && path.is_bridge[static_cast<std::size_t>(node / 2)] != 0;
     const auto node_at = [&](int number) -> const PathNode& { return path.nodes[static_cast<std::size_t>(number)]; };
     if (is_checked && !isCircuit(world.rules.mode)) {
         const bool is_at_junction = node_at(node + 2).type != RoadNodeType::POINT && node_at(node).type != RoadNodeType::POINT;
-        if ((!is_forced && is_at_junction) || (node_at(node + 1).flags & RoadNode::NO_PLACING) != 0) {
+        if ((!is_forced && is_at_junction) || ((node_at(node + 1).flags & RoadNode::NO_PLACING) != 0 && !is_on_bridge)) {
             return false;
         }
     }
@@ -239,7 +241,9 @@ bool RR_racerPutBack(Ride& ride, Rider& rider, float dist, float range, bool kee
     RR_riderReset(rider.body);
     RR_bikeReset(ride, bike, *kind);
     const float yaw = RR_angleWrap(RR_atan2Fast(tangent.y, tangent.x));
-    RR_bikePlace(ride, bike, pos, yaw, RR_maxF(SLOWEST, RR_minF(put_back_speed, speed)));
+    constexpr float ABOVE_ROAD = 2;
+    const float from_height = is_on_bridge ? roadHeight(path, ride.ground, node, t) + ABOVE_ROAD : LOWEST_GROUND;
+    RR_bikePlace(ride, bike, pos, yaw, RR_maxF(SLOWEST, RR_minF(put_back_speed, speed)), from_height);
     RR_bikeRiderGetOn(ride, rider);
     if (rider.control == RiderControl::COMPUTER) {
         CpuRider self(ride, rider);
