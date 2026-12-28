@@ -366,9 +366,10 @@ They come with the next step. A patrol comes at the first place from there on, u
 where the road is free. If players see all of them it only has to be free, and else they wait until it is. Until then they
 aren't out: `rider.policeDuty()` is `NONE`.
 
-`rider.startChase` for the one whom they chase already only begins their time anew. A chase ends after `chase_seconds`, when the rider is caught or has finished, when the police crash, or by `rider.endChase()`. Patrols
-then go back to their patrol, also after a crash. The others stop, and once they stand the computer can bring them again further
-ahead, as the usual ones. The siren is on for whoever is after somebody; `rider.setSiren` changes that.
+`rider.startChase` for the one whom they chase already only begins their time anew. A chase ends after `chase_seconds`, when the
+rider is caught or has finished, when the police crash, or by `rider.endChase()`. Patrols then go back to their patrol, also after
+a crash. The others stop, and once they stand the computer can bring them again further ahead, as the usual ones. The siren is on
+for whoever is after somebody; `rider.setSiren` changes that.
 
 | `race.setPoliceRules` | |
 |---|---|
