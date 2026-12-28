@@ -1,4 +1,4 @@
-// world.json in a mod's folder: the props and roads that the mod adds to the world, and what its own models are like. The World Editor writes it, and
+// world.json in a mod's folder: the props, roads and zones that the mod adds to the world, and what its own models are like. The World Editor writes it, and
 // docs/modding.md tells what is in it. All places are in metres, as in WorldMap.
 #pragma once
 
@@ -60,8 +60,18 @@ struct WorldModel {
     Json look;                  // the whole entry: its "lights" and "ignore_lighting" are read by whoever draws it
 };
 
+// A place that tells the mods' scripts who rides into it. See game/zones.hpp.
+struct WorldZone {
+    static constexpr float SMALLEST = 0.5f, LARGEST = 1000;  // metres
+
+    TextId id;       // "my_mod:cow_crossing": the scripts get this name
+    Vec3f position;  // the middle of its floor
+    float radius = 10, height = 6;
+    Json::Object more;  // entries that this version doesn't know
+};
+
 struct WorldFile {
-    static constexpr std::size_t MOST_PROPS = 5000, MOST_ROADS = 100, MOST_OBJECTS = 500, MOST_POINTS = 500;
+    static constexpr std::size_t MOST_PROPS = 5000, MOST_ROADS = 100, MOST_OBJECTS = 500, MOST_ZONES = 500, MOST_POINTS = 500;
     static constexpr float SMALLEST = 0.1f, LARGEST = 10;  // scales
     static constexpr float FARTHEST = 20000;               // metres; the world ends long before
     static constexpr float HIGHEST_LIFT = 200;
@@ -69,11 +79,12 @@ struct WorldFile {
     std::vector<WorldProp> props;
     std::vector<WorldRoad> roads;
     std::vector<WorldModel> objects;
+    std::vector<WorldZone> zones;
     // Entries that couldn't be understood. The game does without them, and writeWorld() writes them as they were.
-    Json::List broken_props, broken_roads, broken_objects;
+    Json::List broken_props, broken_roads, broken_objects, broken_zones;
     Json::Object unknown;
 
-    bool isEmpty() const { return props.empty() && roads.empty() && objects.empty(); }
+    bool isEmpty() const { return props.empty() && roads.empty() && objects.empty() && zones.empty(); }
 };
 
 // Safe with files from strangers. An entry that is wrong is left out, with a line in `problems`. Null if nothing in the file

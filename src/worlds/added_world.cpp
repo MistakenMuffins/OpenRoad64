@@ -171,6 +171,9 @@ AddedWorlds addWorlds(WorldMap& map, ContentList<Track>& tracks, std::span<const
                 tracks.add(trackIdOf(from.mod, i), *track);
             }
         }
+        for (const WorldZone& zone : from.world.zones) {
+            map.zones.push_back({zone.id, zone.position, zone.radius, zone.height});
+        }
         std::map<std::string, std::size_t> left_out;  // how many, by why
         std::size_t placed = 0;
         for (const WorldProp& prop : from.world.props) {
@@ -181,7 +184,7 @@ AddedWorlds addWorlds(WorldMap& map, ContentList<Track>& tracks, std::span<const
                 left_out[solidKindOf(map, prop.model) ? "outside of the world" : prop.model.text() + " isn't there, or nothing beside the roads looks so"]++;
             }
         }
-        LOG_INFO("worlds", "{}: {} props, {} roads and {} models of its own", from.mod, placed, from.world.roads.size(), from.models.size());
+        LOG_INFO("worlds", "{}: {} props, {} roads, {} zones and {} models of its own", from.mod, placed, from.world.roads.size(), from.world.zones.size(), from.models.size());
         for (const auto& [why, count] : left_out) {
             LOG_WARNING("worlds", "{}: {} props left out: {}", from.mod, count, why);
         }
@@ -200,5 +203,6 @@ void removeWorlds(WorldMap& map, ContentList<Track>& tracks, AddedWorlds& added)
         tracks = std::move(*added.tracks_before);
     }
     added = {};
+    map.zones.clear();
     map.added = 0;
 }

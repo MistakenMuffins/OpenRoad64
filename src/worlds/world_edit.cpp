@@ -32,13 +32,14 @@ std::set<std::size_t> pointsOf(const WorldFile& world, const EditSelection& sele
     return all;
 }
 
-// `to` is only used across the ground.
-void putAt(WorldProp& prop, const Vec3f& to, const GroundHeight& ground) {
+// `to` is only used across the ground. A prop or a zone.
+template <typename Thing>
+void putAt(Thing& prop, const Vec3f& to, const GroundHeight& ground) {
     const std::optional<float> before = ground(prop.position.x, prop.position.y, prop.position.z);
     const std::optional<float> now = ground(to.x, to.y, prop.position.z);
     prop.position = {to.x, to.y, prop.position.z + (before && now ? *now - *before : 0)};
 }
-void putAt(RoadPoint& point, const Vec3f& to, const GroundHeight& ground) {
+void putPoint(RoadPoint& point, const Vec3f& to, const GroundHeight& ground) {
     point.position = {to.x, to.y, ground(to.x, to.y, point.position.z).value_or(point.position.z)};
 }
 
@@ -47,13 +48,16 @@ void changePlaces(WorldFile& world, const EditSelection& selection, const Ground
     for (const std::size_t number : selection.props) {
         putAt(world.props[number], within(change(world.props[number].position)), ground);
     }
+    for (const std::size_t number : selection.zones) {
+        putAt(world.zones[number], within(change(world.zones[number].position)), ground);
+    }
     for (const std::size_t number : pointsOf(world, selection)) {
         RoadPoint& point = world.roads[*selection.road].points[number];
-        putAt(point, within(change(point.position)), ground);
+        putPoint(point, within(change(point.position)), ground);
     }
 }
 
-std::size_t countOf(const WorldFile& world, const EditSelection& selection) { return selection.props.size() + pointsOf(world, selection).size(); }
+std::size_t countOf(const WorldFile& world, const EditSelection& selection) { return selection.props.size() + selection.zones.size() + pointsOf(world, selection).size(); }
 
 std::string readText(const fs::path& path) {
     std::ifstream file(path, std::ios::binary);
@@ -78,6 +82,7 @@ bool writeText(const fs::path& path, const std::string& text) {
 
 void tidy(EditSelection& selection, const WorldFile& world) {
     std::erase_if(selection.props, [&](std::size_t number) { return number >= world.props.size(); });
+    std::erase_if(selection.zones, [&](std::size_t number) { return number >= world.zones.size(); });
     if (selection.road && *selection.road >= world.roads.size()) {
         selection.road.reset();
     }
@@ -88,6 +93,9 @@ std::optional<Vec3f> middleOf(const WorldFile& world, const EditSelection& selec
     Vec3f sum;
     for (const std::size_t number : selection.props) {
         sum = RR_vec3Add(sum, world.props[number].position);
+    }
+    for (const std::size_t number : selection.zones) {
+        sum = RR_vec3Add(sum, world.zones[number].position);
     }
     for (const std::size_t number : pointsOf(world, selection)) {
         const RoadPoint& point = world.roads[*selection.road].points[number];
@@ -103,6 +111,10 @@ void moveSelected(WorldFile& world, const EditSelection& selection, const Vec3f&
     }
     for (const std::size_t number : selection.props) {
         Vec3f& place = world.props[number].position;
+        place = within(RR_vec3Add(place, {0, 0, way.z}));
+    }
+    for (const std::size_t number : selection.zones) {
+        Vec3f& place = world.zones[number].position;
         place = within(RR_vec3Add(place, {0, 0, way.z}));
     }
     for (const std::size_t number : pointsOf(world, selection)) {
@@ -140,11 +152,20 @@ void scaleSelected(WorldFile& world, const EditSelection& selection, const Vec3f
         Vec3f& scale = world.props[number].scale;
         scale = {scaled(scale.x, factors.x), scaled(scale.y, factors.y), scaled(scale.z, factors.z)};
     }
+    const float across = std::fabs(factors.x == 1 ? factors.y : factors.x);
+    for (const std::size_t number : selection.zones) {
+        WorldZone& zone = world.zones[number];
+        zone.radius = std::clamp(zone.radius * across, WorldZone::SMALLEST, WorldZone::LARGEST);
+        zone.height = std::clamp(zone.height * std::fabs(factors.z), WorldZone::SMALLEST, WorldZone::LARGEST);
+    }
 }
 
 void deleteSelected(WorldFile& world, EditSelection& selection) {
     for (auto number = selection.props.rbegin(); number != selection.props.rend(); ++number) {
         world.props.erase(world.props.begin() + static_cast<std::ptrdiff_t>(*number));
+    }
+    for (auto number = selection.zones.rbegin(); number != selection.zones.rend(); ++number) {
+        world.zones.erase(world.zones.begin() + static_cast<std::ptrdiff_t>(*number));
     }
     if (selection.road) {
         std::vector<RoadPoint>& points = world.roads[*selection.road].points;
@@ -160,7 +181,7 @@ void deleteSelected(WorldFile& world, EditSelection& selection) {
 
 bool copySelected(WorldFile& world, EditSelection& selection) {
     const bool copies_road = selection.road && selection.points.empty();
-    if (world.props.size() + selection.props.size() > WorldFile::MOST_PROPS || (copies_road && world.roads.size() >= WorldFile::MOST_ROADS)) {
+    if (world.props.size() + selection.props.size() > WorldFile::MOST_PROPS || world.zones.size() + selection.zones.size() > WorldFile::MOST_ZONES || (copies_road && world.roads.size() >= WorldFile::MOST_ROADS)) {
         return false;
     }
     EditSelection copies;
@@ -168,6 +189,11 @@ bool copySelected(WorldFile& world, EditSelection& selection) {
         copies.props.insert(world.props.size());
         const WorldProp copy = world.props[number];
         world.props.push_back(copy);
+    }
+    for (const std::size_t number : selection.zones) {
+        copies.zones.insert(world.zones.size());
+        const WorldZone copy = world.zones[number];
+        world.zones.push_back(copy);
     }
     if (copies_road) {
         copies.road = world.roads.size();
@@ -263,7 +289,7 @@ bool WorldDocument::save() {
     }
     const std::string text = writeWorld(m_world);
     std::vector<std::string> problems;
-    if (const std::optional<WorldFile> again = readWorld(text, problems); !again || writeWorld(*again) != text || again->broken_props.size() != m_world.broken_props.size()) {
+    if (const std::optional<WorldFile> again = readWorld(text, problems); !again || writeWorld(*again) != text || again->props.size() != m_world.props.size() || again->zones.size() != m_world.zones.size()) {
         LOG_ERROR("worlds", "{}/{} isn't written, as it couldn't be read again: {}", place.id, WORLD_FILE, problems.empty() ? "" : problems.front());
         return false;
     }

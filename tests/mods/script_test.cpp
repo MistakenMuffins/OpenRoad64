@@ -93,6 +93,13 @@ void testRider() {
     fight.scripts->onPickup(fight.world, {.kind = RideEventKind::PICKED_UP, .rider = fight.axle, .pickup = PickupKind::TAZER});
     expect(sharedValue(fight, "test_mod:blow") == SharedValue(std::string("AttackMove.CHAIN_BACK 25.0 7.0true")), "onBlow");
     expect(sharedValue(fight, "test_mod:found") == SharedValue(std::string("Axle Pickup.TAZER")), "onPickup");
+    TestRace zones("events.onZoneEnter(function(event) shared.entered = event.zone .. ' ' .. event.rider.name() end)\n"
+                   "events.onZoneLeave(function(event) shared.left = event.zone .. ' ' .. event.rider.name() end)");
+    const Zone crossing = {*TextId::parse("other_mod:cow_crossing"), {}, 10, 6};
+    zones.scripts->onZone(zones.world, crossing, {0, zones.axle, true});
+    zones.scripts->onZone(zones.world, crossing, {0, zones.crank, false});
+    expect(sharedValue(zones, "test_mod:entered") == SharedValue(std::string("other_mod:cow_crossing Axle")) &&
+               sharedValue(zones, "test_mod:left") == SharedValue(std::string("other_mod:cow_crossing Crank")), "onZoneEnter and onZoneLeave");
     expectInRace(rider + "r.setHealth(30) assert(r.health() == 30) r.setHealth(1000) assert(r.health() == 100)", "");
     expectInRace(rider + "r.addDamage(1e300)", "rider.addDamage needs a number, got number 1e+300");
     expectInRace(rider + "r.addDamage(0/0)", "rider.addDamage needs a number");

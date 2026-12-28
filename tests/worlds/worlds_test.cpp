@@ -232,7 +232,7 @@ void testEdit() {
     world.props.push_back({CRATE, {20, 0, 2}, {}, {1, 1, 1}});
     world.roads.push_back(makeRoad({{0, 100}, {30, 100}}));
     world.roads[0].points[0].position.z = world.roads[0].points[1].position.z = 0;
-    EditSelection both = {.props = {0, 1}, .road = {}, .points = {}};
+    EditSelection both = {.props = {0, 1}, .road = {}, .points = {}, .zones = {}};
     expect(middleOf(world, both) && isAt(*middleOf(world, both), {10, 0, 1}) && !middleOf(world, {}), "the middle of what is selected");
     moveSelected(world, both, {40, 0, 0}, flat);
     expect(isAt(world.props[0].position, {40, 0, 0}) && isAt(world.props[1].position, {60, 0, 12}), "what is moved stays as high above the ground");
@@ -244,16 +244,16 @@ void testEdit() {
     turnSelected(world, both, {10, 0, 0}, {0, 0, 1}, -90, flat);
     scaleSelected(world, both, {10, 0, 0}, {2, 2, 2}, flat);
     expect(world.props[0].scale.x == 2 && isAt(world.props[0].position, {-10, 0, 0}) && isAt(world.props[1].position, {30, 0, 2}), "and grow away from it");
-    scaleSelected(world, {.props = {0}, .road = {}, .points = {}}, {0, 0, 0}, {100, 1, 0.001f}, flat);
+    scaleSelected(world, {.props = {0}, .road = {}, .points = {}, .zones = {}}, {0, 0, 0}, {100, 1, 0.001f}, flat);
     expect(world.props[0].scale.x == WorldFile::LARGEST && world.props[0].scale.y == 2 && world.props[0].scale.z == WorldFile::SMALLEST, "but not without end");
     WorldFile far_away = world;
     moveSelected(far_away, both, {1e6f, 0, 1e6f}, flat);
     std::vector<std::string> problems;
     expect(readWorld(writeWorld(far_away), problems) && problems.empty(), "nor so far away that the file can't have it");
-    EditSelection point = {.props = {}, .road = 0, .points = {1}};
+    EditSelection point = {.props = {}, .road = 0, .points = {1}, .zones = {}};
     moveSelected(world, point, {30, 0, 5}, flat);
     expect(world.roads[0].points[1].position.x == 60 && world.roads[0].points[1].position.z == 10 && world.roads[0].points[1].lift == 5, "a road's point stays on the ground, and the road above it");
-    EditSelection copied = {.props = {1}, .road = {}, .points = {}};
+    EditSelection copied = {.props = {1}, .road = {}, .points = {}, .zones = {}};
     expect(copySelected(world, copied) && world.props.size() == 3 && copied.props == std::set<std::size_t>{2}, "a copy is selected");
     deleteSelected(world, copied);
     expect(world.props.size() == 2 && copied.isEmpty(), "and gone");
@@ -262,7 +262,7 @@ void testEdit() {
     expect(world.roads.empty(), "a road too");
     WorldFile full;
     full.props.assign(WorldFile::MOST_PROPS, {CRATE, {}, {}, {1, 1, 1}});
-    EditSelection one = {.props = {0}, .road = {}, .points = {}};
+    EditSelection one = {.props = {0}, .road = {}, .points = {}, .zones = {}};
     expect(!copySelected(full, one) && full.props.size() == WorldFile::MOST_PROPS, "but there is an end to copies");
 
     const std::filesystem::path folder = "worlds_test_mods";
@@ -342,10 +342,69 @@ void testMods() {
     expect(none.checksum == 0 && std::ranges::equal(map.cells, before.cells, isSameCell), "without such a mod nothing is changed");
 }
 
+void testZones() {
+    const std::string text = R"({"zones": [{"name": "my_mod:cow_crossing", "place": [10, 0, 0], "radius": 0.5, "height": 4, "color": "#ff0000"},
+        {"name": "my_mod:later", "shape": "box", "place": [0, 0, 0], "size": [1, 2, 3]}, {"name": "no name", "place": [0, 0, 0]}]})";
+    std::vector<std::string> problems;
+    const std::optional<WorldFile> world = readWorld(text, problems);
+    expect(world && world->zones.size() == 1 && problems.size() == 2 && world->zones[0].id.text() == "my_mod:cow_crossing", "a zone, and two that this version doesn't know");
+    std::vector<std::string> again;
+    const std::string saved = world ? writeWorld(*world) : "";
+    const std::optional<WorldFile> same = readWorld(saved, again);
+    expect(same && same->zones.size() == 1 && again.size() == 2 && writeWorld(*same) == saved && saved.find("color") != std::string::npos && saved.find("size") != std::string::npos,
+           "nothing of them is lost when it is saved");
+    if (!world) {
+        return;
+    }
+    WorldMap map = makeMap();
+    ContentList<Track> tracks;
+    const std::vector<Mod> mods = {modWith("my_mod", {{WORLD_FILE, text}})};
+    AddedWorlds added = addWorlds(map, tracks, worldsOf(mods));
+    expect(map.zones.size() == 1 && map.added != 0, "it is in the map, and online everybody needs it");
+
+    World race;
+    const RiderId id = race.riders.add({});
+    ZoneWatch watch;
+    const auto go = [&](const Vec3f& place) {
+        race.riders.find(id)->body.body.pos = place;
+        return watch.step(race, map.zones);
+    };
+    expect(go({5, 0, 1}).empty() && go({5.2f, 0, 1}).empty(), "nothing happens beside it");
+    const std::vector<ZoneEvent> through = go({14, 0, 1});
+    expect(through.size() == 2 && through[0].enters && !through[1].enters && through[0].rider == id, "who is through it in one step enters and leaves it");
+    expect(go({14, 0, 1}).empty() && go({6, 3, 1}).empty(), "and past it nothing");
+    expect(go({6, 0, 9}).empty() && go({14, 0, 9}).empty(), "nor above it");
+    const std::vector<ZoneEvent> in = go({10, 0, 2});
+    expect(in.size() == 1 && in[0].enters && go({10.1f, 0, 2}).empty(), "whoever stays in it enters it once");
+    expect(go({10.6f, 0, 2}).size() == 1 && go({10.7f, 0, 2}).empty(), "and leaves it once");
+    go({2, 0, 1});
+    expect(go({40, 0, 1}).empty(), "whoever is put somewhere else doesn't ride through");
+    watch.startRace();
+    expect(go({10, 0, 1}).size() == 1, "whoever starts in it enters it");
+    race.riders.remove(id);
+    expect(watch.step(race, map.zones).empty(), "and is forgotten when he is gone");
+    removeWorlds(map, tracks, added);
+    expect(map.zones.empty(), "without the mod it is gone");
+
+    const GroundHeight flat = [](float, float, float) { return std::optional(0.0f); };
+    WorldFile edited = *world;
+    EditSelection one;
+    one.zones = {0};
+    moveSelected(edited, one, {5, 0, 1}, flat);
+    scaleSelected(edited, one, {}, {4, 4, 1}, flat);
+    expect(isAt(edited.zones[0].position, {15, 0, 1}) && edited.zones[0].radius == 2 && edited.zones[0].height == 4, "it is moved, and made wider alone");
+    scaleSelected(edited, one, {}, {1, 1, 2}, flat);
+    expect(edited.zones[0].radius == 2 && edited.zones[0].height == 8, "or higher alone");
+    expect(copySelected(edited, one) && edited.zones.size() == 2 && one.zones.contains(1), "copied");
+    deleteSelected(edited, one);
+    expect(edited.zones.size() == 1 && one.isEmpty(), "and deleted");
+}
+
 }  // namespace
 
 int main() {
     testFile();
+    testZones();
     testMods();
     testEdit();
     testProps();

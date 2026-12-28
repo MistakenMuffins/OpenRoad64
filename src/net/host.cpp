@@ -819,6 +819,7 @@ void Host::collectInputs() {
 void Host::runScripts(std::size_t first_event) {
     if (m_is_new_race) {
         m_is_new_race = false;
+        m_zones.startRace();
         m_scripts->onRaceStart(m_world);
     }
     for (std::size_t i = first_event; i < m_events.size(); i++) {
@@ -835,6 +836,11 @@ void Host::runScripts(std::size_t first_event) {
             m_scripts->onBlow(m_world, event);
         } else if (event.kind == RideEventKind::PICKED_UP) {
             m_scripts->onPickup(m_world, event);
+        }
+    }
+    for (const ZoneEvent& event : m_zones.step(m_world, m_settings.map->zones)) {
+        if (m_world.riders.find(event.rider) != nullptr) {
+            m_scripts->onZone(m_world, m_settings.map->zones[event.zone], event);
         }
     }
     m_scripts->onStep(m_world);

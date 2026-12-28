@@ -23,14 +23,15 @@
 
 class WorldEditor {
 public:
-    enum class Tab { PROPS, ROADS, RACES };
+    enum class Tab { PROPS, ROADS, ZONES, RACES };
     enum class Tool { MOVE, TURN, SCALE };
     enum class Axis { FREE, X, Y, Z };
     // What the panel has. The rows of the list follow behind LIST_ROW.
     enum ControlId : int {
-        TAB_PROPS, TAB_ROADS, TAB_RACES, TIME,
+        TAB_PROPS, TAB_ROADS, TAB_ZONES, TAB_RACES, TIME,
         SEARCH, GROUP, NEW_ROAD, ADD_POINTS,
         ROAD_WIDTH, ROAD_COLOR, ROAD_LINE_COLOR, ROAD_MIDDLE, ROAD_EDGES, ROAD_LOOP, ROAD_RACE, INSERT_POINT,
+        NEW_ZONE, ZONE_NAME, ZONE_RADIUS, ZONE_HEIGHT,
         SHOW_TRAFFIC, SHOW_PEOPLE, SHOW_POLICE, SHOW_PICKUPS, GO_TO_START,
         MOVE, TURN, SCALE, AXIS, COPY, DELETE_IT, UNDO, REDO, FRAME, ALL, NONE,
         WORLD, SAVE, BACK,
@@ -90,6 +91,7 @@ private:
     struct Pointed {
         std::optional<std::size_t> prop = std::nullopt;
         std::optional<std::size_t> road = std::nullopt, point = std::nullopt;
+        std::optional<std::size_t> zone = std::nullopt;
         std::optional<SceneryItem> original = std::nullopt;  // or of another mod
         std::string owner = {};                              // that mod; also if it is a road of its
         std::optional<Vec3f> place = std::nullopt;  // on the ground, on a road or on the thing
@@ -134,11 +136,15 @@ private:
     void addPoint();
     void insertPoint();
     void changeRoad(const std::function<void(WorldRoad&)>& change);
+    void newZone();
+    void placeZone();
+    void nameZone(bool on);  // typing the name of the selected one
+    void changeZone(const std::function<void(WorldZone&)>& change);
     void save();
     void leave(bool may_lose);  // unsaved changes: only after a warning, and only with the button. Esc is pressed too easily
     void setFlying(bool flies);
     void stopInHand();
-    bool isBusy() const { return m_operation || m_in_hand || m_draws_road; }
+    bool isBusy() const { return m_operation || m_in_hand || m_draws_road || m_new_zone; }
 
     void handleKey(const SDL_KeyboardEvent& key);
     bool handleOperationKey(const SDL_KeyboardEvent& key);
@@ -151,6 +157,7 @@ private:
     void addOwnProps();
     void addLines(OverlayPainter& painter) const;
     void addHandles(OverlayPainter& painter) const;
+    void addZones(OverlayPainter& painter) const;
     void addPickups();
     float sunHeight() const;
 
@@ -220,6 +227,8 @@ private:
     std::optional<WorldProp> m_in_hand;
     bool m_is_dragged = false;  // the thing in the hand, with the button down
     bool m_draws_road = false;
+    std::optional<WorldZone> m_new_zone;   // follows the mouse until it is placed
+    std::optional<std::string> m_typed_name;  // of the selected zone, without the mod
     Axis m_axis = Axis::FREE;
 
     SDL_FPoint m_pointer = {};

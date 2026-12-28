@@ -15,8 +15,9 @@ struct EditSelection {
     std::set<std::size_t> props;
     std::optional<std::size_t> road;
     std::set<std::size_t> points;  // of that road; none: all of it
+    std::set<std::size_t> zones;
 
-    bool isEmpty() const { return props.empty() && !road; }
+    bool isEmpty() const { return props.empty() && !road && zones.empty(); }
     bool operator==(const EditSelection&) const = default;
 };
 // Leaves out what isn't in the world any more.
@@ -31,7 +32,8 @@ std::optional<Vec3f> middleOf(const WorldFile& world, const EditSelection& selec
 void moveSelected(WorldFile& world, const EditSelection& selection, const Vec3f& way, const GroundHeight& ground);
 // Around `middle`; `axis`: length 1. The points of roads only turn about z.
 void turnSelected(WorldFile& world, const EditSelection& selection, const Vec3f& middle, const Vec3f& axis, float degrees, const GroundHeight& ground);
-// `factors`: along the axes of each prop. With several things their distances from `middle` change too, if all three are the same.
+// `factors`: along the axes of each prop. A zone's radius takes the larger change of x and y, and its height z.
+// With several things their distances from `middle` change too, if all three are the same.
 void scaleSelected(WorldFile& world, const EditSelection& selection, const Vec3f& middle, const Vec3f& factors, const GroundHeight& ground);
 void deleteSelected(WorldFile& world, EditSelection& selection);  // nothing is selected afterwards
 // The copies are selected afterwards. False if there is no room for them; then nothing has changed.

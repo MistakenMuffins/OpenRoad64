@@ -24,6 +24,8 @@ namespace {
 constexpr float PANEL_WIDTH = 440;
 constexpr float SPEEDS[] = {5, 10, 20, 40, 80, 160, 320, 640};
 constexpr Rgba SELECTED = {1, 0.62f, 0.1f, 1}, POINTED = {1, 0.95f, 0.75f, 1}, NOT_OURS = {0.35f, 0.75f, 1, 1};
+constexpr float ZONES_SEEN = 3000;  // metres
+constexpr int PAGE_COUNT = 4;
 
 Vec3d precise(const Vec3f& place) { return {place.x, place.y, place.z}; }
 Rgba times(const Rgba& color, float part) { return {color.red * part, color.green * part, color.blue * part, color.alpha}; }
@@ -97,6 +99,8 @@ std::optional<float> meetRoad(const RoadMesh& road, const ViewRay& ray) {
 }
 
 float apart(SDL_FPoint a, SDL_FPoint b) { return std::hypot(a.x - b.x, a.y - b.y); }
+
+Zone zoneOf(const WorldZone& zone) { return {zone.id, zone.position, zone.radius, zone.height}; }
 
 }  // namespace
 
@@ -286,6 +290,32 @@ WorldEditor::Pointed WorldEditor::pointedAt(SDL_FPoint mouse) const {
     constexpr float NEAR = 16;  // layout units
     Pointed pointed;
     const WorldFile& world = m_document.world();
+    // Zones are only for their own page, or everything inside of one would be out of reach. They are seen through all else.
+    if (m_tab == Tab::ZONES) {
+        const ViewRay ray = m_camera.rayThrough(mouse);
+        const Vec3f end = RR_vec3Add(ray.from, RR_vec3Scale(ray.direction, ZONES_SEEN));
+        float first = 1;
+        const auto takeZone = [&](const WorldZone& zone, std::optional<std::size_t> number, const std::string& owner) {
+            const std::optional<ZonePart> part = partInside(zoneOf(zone), ray.from, end);
+            if (part && part->from > 0 && part->from < first) {  // not one that he is inside of
+                first = part->from;
+                pointed = {.zone = number, .owner = owner, .place = RR_vec3Add(ray.from, RR_vec3Scale(ray.direction, ZONES_SEEN * first))};
+            }
+        };
+        for (std::size_t i = 0; i < world.zones.size(); i++) {
+            takeZone(world.zones[i], i, "");
+        }
+        for (const ModWorld& other : m_worlds) {
+            for (const WorldZone& zone : other.world.zones) {
+                if (other.mod != m_document.mod()) {
+                    takeZone(zone, std::nullopt, other.mod);
+                }
+            }
+        }
+        if (pointed.place) {
+            return pointed;
+        }
+    }
     // The handles of the chosen road are over everything.
     if (m_selection.road) {
         float nearest = NEAR;
@@ -359,6 +389,11 @@ void WorldEditor::select(const Pointed& pointed, bool adds) {
         }
         m_selection.props.insert(*pointed.prop);
         m_tab = Tab::PROPS;
+    } else if (pointed.zone) {
+        if (adds && m_selection.zones.erase(*pointed.zone) > 0) {
+            return;
+        }
+        m_selection.zones.insert(*pointed.zone);
     } else if (pointed.point) {
         if (adds && m_selection.points.erase(*pointed.point) > 0) {
             return;
@@ -372,11 +407,11 @@ void WorldEditor::select(const Pointed& pointed, bool adds) {
     } else if (pointed.original && !adds) {
         m_original = pointed.original;
     } else if (!pointed.owner.empty()) {
-        m_message = langText("world.road_of_mod", {{"mod", pointed.owner}});
+        m_message = langText(m_tab == Tab::ZONES ? "world.zone_of_mod" : "world.road_of_mod", {{"mod", pointed.owner}});
     }
 }
 
-// On the road's page all points of its road, else all props.
+// On the road's page all points of its road, on that of the zones all of them, else all props.
 void WorldEditor::selectAll(bool all) {
     const std::optional<std::size_t> road = m_selection.road;
     m_selection = {};
@@ -388,6 +423,12 @@ void WorldEditor::selectAll(bool all) {
         m_selection.road = road;
         for (std::size_t i = 0; i < m_document.world().roads[*road].points.size(); i++) {
             m_selection.points.insert(i);
+        }
+        return;
+    }
+    if (m_tab == Tab::ZONES) {
+        for (std::size_t i = 0; i < m_document.world().zones.size(); i++) {
+            m_selection.zones.insert(i);
         }
         return;
     }
@@ -412,6 +453,9 @@ void WorldEditor::frameSelected() {
     };
     for (const std::size_t number : m_selection.props) {
         include(world.props[number].position, sizeOf(world.props[number].model, world.props[number].scale));
+    }
+    for (const std::size_t number : m_selection.zones) {
+        include(world.zones[number].position, std::max(world.zones[number].radius, world.zones[number].height));
     }
     if (m_selection.road) {
         const std::vector<RoadPoint>& points = world.roads[*m_selection.road].points;
@@ -439,7 +483,7 @@ void WorldEditor::begin(Tool tool) {
         m_message = langText(m_original ? "world.not_ours" : "world.nothing_selected");
         return;
     }
-    if (tool == Tool::SCALE && m_selection.props.empty() && m_selection.points.size() == 1) {
+    if (tool == Tool::SCALE && m_selection.props.empty() && m_selection.zones.empty() && m_selection.points.size() == 1) {
         return;  // one point has no size
     }
     m_operation = Operation{tool, m_document.world(), *middle, std::nullopt, m_axis, {}};
@@ -602,7 +646,72 @@ void WorldEditor::placeProp() {
     }
 }
 
+void WorldEditor::newZone() {
+    finish(true);
+    stopInHand();
+    const std::vector<WorldZone>& zones = m_document.world().zones;
+    std::size_t number = zones.size();
+    TextId id;
+    do {
+        id = *TextId::parse(std::format("{}:zone_{}", m_document.mod(), ++number));
+    } while (std::ranges::find(zones, id, &WorldZone::id) != zones.end());
+    m_new_zone = WorldZone();
+    m_new_zone->id = id;
+    m_message.clear();
+}
+
+void WorldEditor::placeZone() {
+    const std::optional<Vec3f> place = m_has_pointer ? groundUnder(m_pointer) : std::nullopt;
+    if (!place || m_document.world().zones.size() >= WorldFile::MOST_ZONES) {
+        m_message = langText(place ? "world.full" : "world.no_ground");
+        return;
+    }
+    WorldFile world = m_document.world();
+    m_new_zone->position = *place;
+    world.zones.push_back(*m_new_zone);
+    m_selection = {};
+    m_original.reset();
+    m_selection.zones.insert(world.zones.size() - 1);
+    changeSelected(std::move(world));
+    stopInHand();
+}
+
+void WorldEditor::changeZone(const std::function<void(WorldZone&)>& change) {
+    if (m_selection.zones.size() != 1) {
+        m_message = langText("world.choose_zone");
+        return;
+    }
+    WorldFile world = m_document.world();
+    change(world.zones[*m_selection.zones.begin()]);
+    changeSelected(std::move(world));
+}
+
+void WorldEditor::nameZone(bool on) {
+    if (on == m_typed_name.has_value()) {
+        return;
+    }
+    if (on) {
+        if (m_selection.zones.size() == 1) {
+            const std::string& id = m_document.world().zones[*m_selection.zones.begin()].id.text();
+            m_typed_name = id.substr(id.find(':') + 1);
+            SDL_StartTextInput(m_window.window());
+        }
+        return;
+    }
+    SDL_StopTextInput(m_window.window());
+    const std::string name = *std::exchange(m_typed_name, std::nullopt);
+    if (m_selection.zones.size() != 1) {
+        return;
+    }
+    const WorldZone& zone = m_document.world().zones[*m_selection.zones.begin()];
+    const std::optional<TextId> id = TextId::parse(std::string(zone.id.mod()) + ":" + name);
+    if (id && *id != zone.id) {
+        changeZone([&](WorldZone& changed) { changed.id = *id; });
+    }
+}
+
 void WorldEditor::stopInHand() {
+    m_new_zone.reset();
     m_in_hand.reset();
     m_is_dragged = false;
     m_draws_road = false;
@@ -671,6 +780,7 @@ void WorldEditor::changeRoad(const std::function<void(WorldRoad&)>& change) {
 }
 
 void WorldEditor::save() {
+    nameZone(false);
     finish(true);
     const bool is_saved = m_document.save();
     m_message = is_saved ? langText("world.saved", {{"file", "mods/" + m_document.mod() + "/" + WORLD_FILE}}) : langText("world.not_saved");
@@ -678,6 +788,7 @@ void WorldEditor::save() {
 }
 
 void WorldEditor::leave(bool may_lose) {
+    nameZone(false);
     finish(false);
     if (!m_document.isSaved() && !(m_may_leave && may_lose)) {
         m_may_leave = true;
@@ -757,7 +868,14 @@ void WorldEditor::handleEvent(const SDL_Event& event) {
             m_left_stick = m_right_stick = {};
             break;
         case SDL_EVENT_TEXT_INPUT:
-            if (m_is_searching) {
+            if (m_typed_name) {
+                for (const char* letter = event.text.text; *letter != 0; letter++) {
+                    const char safe = *letter == ' ' || *letter == '-' ? '_' : *letter >= 'A' && *letter <= 'Z' ? static_cast<char>(*letter - 'A' + 'a') : *letter;
+                    if (isSafeName(std::string_view(&safe, 1)) && m_typed_name->size() < MAX_NAME_LENGTH) {
+                        *m_typed_name += safe;
+                    }
+                }
+            } else if (m_is_searching) {
                 m_search += event.text.text;
                 m_scroll = 0;
             }
@@ -830,6 +948,17 @@ void WorldEditor::handleKey(const SDL_KeyboardEvent& key) {
         return;
     }
     m_uses_gamepad = false;
+    if (m_typed_name) {
+        if (key.key == SDLK_BACKSPACE) {
+            removeLastLetter(*m_typed_name);
+        } else if (key.key == SDLK_ESCAPE) {
+            m_typed_name.reset();
+            SDL_StopTextInput(m_window.window());
+        } else if (key.key == SDLK_RETURN || key.key == SDLK_KP_ENTER || key.key == SDLK_TAB) {
+            nameZone(false);
+        }
+        return;
+    }
     if (m_is_searching) {
         if (key.key == SDLK_BACKSPACE) {
             removeLastLetter(m_search);
@@ -892,6 +1021,8 @@ void WorldEditor::handleKey(const SDL_KeyboardEvent& key) {
         case SDLK_KP_ENTER:
             if (m_in_hand) {
                 placeProp();
+            } else if (m_new_zone) {
+                placeZone();
             } else if (m_draws_road) {
                 stopInHand();
             } else {
@@ -910,10 +1041,13 @@ void WorldEditor::handleKey(const SDL_KeyboardEvent& key) {
 }
 
 void WorldEditor::clickWorld(bool adds) {
+    nameZone(false);
     if (m_operation) {
         finish(true);
     } else if (m_in_hand) {
         placeProp();
+    } else if (m_new_zone) {
+        placeZone();
     } else if (m_draws_road) {
         addPoint();
     } else {
@@ -1068,8 +1202,8 @@ void WorldEditor::handleGamepad(const SDL_Event& event) {
             break;
         case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER:
         case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: {
-            const int way = event.gbutton.button == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER ? 1 : 2;
-            press(TAB_PROPS + (static_cast<int>(m_tab) + way) % 3, 1);
+            const int way = event.gbutton.button == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER ? 1 : PAGE_COUNT - 1;
+            press(TAB_PROPS + (static_cast<int>(m_tab) + way) % PAGE_COUNT, 1);
             break;
         }
         case SDL_GAMEPAD_BUTTON_BACK: undo(false); break;
@@ -1183,16 +1317,18 @@ public:
         }
     }
 
-private:
     void quad(SDL_FPoint a, SDL_FPoint b, SDL_FPoint c, SDL_FPoint d, const DrawColor& color) {
         for (const SDL_FPoint& corner : {a, b, c, a, c, d}) {
             m_shapes.corners.push_back({corner.x, corner.y, 0, 0, color});
         }
     }
+
+private:
     DrawnTriangles m_shapes;
 };
 
 constexpr DrawColor DARK = {0.05f, 0.03f, 0.02f, 0.8f};
+constexpr Rgba ZONE = {0.75f, 0.45f, 1, 1};
 
 }  // namespace
 
@@ -1250,6 +1386,62 @@ void WorldEditor::addLines(OverlayPainter& painter) const {
     };
     drawName(m_lines->start, "world.start", 50);
     drawName(m_lines->finish, "world.finish", 90);
+}
+
+// Over everything else, so that none hides behind a house.
+void WorldEditor::addZones(OverlayPainter& painter) const {
+    constexpr int SIDES = 32;
+    constexpr TextStyle NAME = {22, 3.8f, 0, CREAM, true};
+    LineDrawer shapes;
+    struct Name {
+        std::string text;
+        SDL_FPoint at;
+    };
+    std::vector<Name> names;
+    const auto draw = [&](const WorldZone& zone, const Rgba& color, bool is_strong) {
+        if (RR_vec3Distance(zone.position, m_camera.eye()) - zone.radius > ZONES_SEEN) {
+            return;
+        }
+        std::optional<SDL_FPoint> low_before, high_before;
+        for (int i = 0; i <= SIDES; i++) {
+            const float angle = 2 * PI * static_cast<float>(i) / SIDES;
+            const Vec3f foot = RR_vec3Add(zone.position, {zone.radius * std::cos(angle), zone.radius * std::sin(angle), 0});
+            const std::optional<SDL_FPoint> low = m_camera.onScreen(foot), high = m_camera.onScreen(RR_vec3Add(foot, {0, 0, zone.height}));
+            if (low && high && low_before && high_before) {
+                shapes.quad(*low_before, *low, *high, *high_before, drawColor(color, is_strong ? 0.2f : 0.12f));
+                shapes.line(*low_before, *low, is_strong ? 3.0f : 2.0f, drawColor(color, 0.9f));
+                shapes.line(*high_before, *high, is_strong ? 3.0f : 2.0f, drawColor(color, 0.9f));
+            }
+            low_before = low;
+            high_before = high;
+        }
+        if (const std::optional<SDL_FPoint> top = m_camera.onScreen(RR_vec3Add(zone.position, {0, 0, zone.height}))) {
+            names.push_back({zone.id.text(), *top});
+        }
+    };
+    const WorldFile& world = m_document.world();
+    for (const ModWorld& other : m_worlds) {
+        for (const WorldZone& zone : other.world.zones) {
+            if (other.mod != m_document.mod()) {
+                draw(zone, NOT_OURS, false);
+            }
+        }
+    }
+    for (std::size_t i = 0; i < world.zones.size(); i++) {
+        const bool is_selected = m_selection.zones.contains(i), is_pointed = !isBusy() && m_has_pointer && m_pointed.zone == i;
+        draw(world.zones[i], is_selected ? SELECTED : is_pointed ? POINTED : ZONE, is_selected || is_pointed);
+    }
+    if (m_new_zone && m_has_pointer) {
+        if (const std::optional<Vec3f> place = groundUnder(m_pointer)) {
+            WorldZone zone = *m_new_zone;
+            zone.position = *place;
+            draw(zone, SELECTED, true);
+        }
+    }
+    shapes.paint(painter);
+    for (const Name& name : names) {
+        painter.text(name.text, name.at.x - textWidth(name.text, NAME) / 2, name.at.y - 30, NAME);
+    }
 }
 
 // The chosen road's line and its points.
@@ -1323,6 +1515,7 @@ Frame WorldEditor::frame(int width, int height) {
     m_camera.setArea({PANEL_WIDTH, 0, all - PANEL_WIDTH, SCREEN_HEIGHT});
     buildScene();
     painter.clipTo(m_camera.area());
+    addZones(painter);
     addLines(painter);
     addHandles(painter);
     if (!isBusy() && m_has_pointer && !m_pointed.owner.empty()) {

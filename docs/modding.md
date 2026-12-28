@@ -196,6 +196,8 @@ draws random numbers, only works in `main.lua`. A dot and a colon both work:
 | `events.onBlow(function(blow) end)` | Loading | A punch, a kick or a weapon lands, see below |
 | `events.onPickup(function(event) end)` | Loading | `event.rider` has picked up `event.pickup` |
 | `events.onFinish(function(rider) end)` | Loading | |
+| `events.onZoneEnter(function(event) end)` | Loading | `event.rider` rides into a zone of a world.json. `event.zone` is its name, such as `"my_mod:cow_crossing"`. See [Zones](#zones) |
+| `events.onZoneLeave(function(event) end)` | Loading | The same when he leaves it. Whoever is so fast that he is in it and out again within one step does both |
 | `events.onRide(function(event) end)` | Loading, only `ui.lua` | Whatever happens to the bikes and riders, once each; see "HUD and menus" |
 | `shared.my_name = value` | Race | A value that every player's game knows, see below |
 | `random.int(count)` | Race | A whole number from 1 to `count`: `riders[random.int(#riders)]` |
@@ -411,6 +413,33 @@ crashes into a box around it.
 | `ignore_lighting` | `true`: always in its full colors, day and night |
 
 A thing that leans is still hit as if it stood upright. To place models of another mod, name that mod in `needs`.
+
+### Zones
+
+`zones` are places where something can happen. Nobody sees one in a race and nobody hits it: it only tells your `main.lua` who
+rides into it and out again.
+
+    "zones": [{ "name": "my_mod:cow_crossing", "shape": "cylinder", "place": [180, -900, 12], "radius": 10, "height": 6 }]
+
+    events.onZoneEnter(function(event)
+        if event.zone == "my_mod:cow_crossing" then
+            event.rider.addScore(50)
+        end
+    end)
+
+| Entry of `zones` | What |
+|---|---|
+| `name` | What scripts know it by. Several can have the same: then all of them do the same, each by itself |
+| `shape` | `cylinder`, an upright one. There is no other yet |
+| `place` | The middle of its floor |
+| `radius`, `height` | From 0.5 to 1000 metres |
+
+A rider is where `rider.position()` says, so also when he runs beside his bike. Whoever starts inside a zone enters it with the
+first step. Whoever is put somewhere else, more than 20 metres away, doesn't ride through what lies between, and whoever is
+taken out of the race isn't said to leave. All mods are told about all zones. Like everything in `main.lua` this only works in online races yet, not in those On this PC. At most 500 zones
+in each file.
+
+### Roads
 
 | Entry of `roads` | What |
 |---|---|

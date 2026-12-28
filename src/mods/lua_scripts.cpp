@@ -78,6 +78,12 @@ public:
     void onBlow(World& world, const RideEvent& blow) override { sendRideEvent(world, RaceEvent::BLOW, blow); }
     void onPickup(World& world, const RideEvent& pickup) override { sendRideEvent(world, RaceEvent::PICKUP, pickup); }
     void onFinish(World& world, RiderId rider) override { send(world, RaceEvent::FINISH, {rider}); }
+    void onZone(World& world, const Zone& zone, const ZoneEvent& event) override {
+        send(world, event.enters ? RaceEvent::ZONE_ENTER : RaceEvent::ZONE_LEAVE, [&](lua_State* lua) {
+            m_state->sandbox.lua().create_table_with("zone", zone.id.text(), "rider", riderForLua(*m_state, event.rider)).push(lua);
+            return 1;
+        });
+    }
 
 #if OR64_DEV_TOOLS
     std::string runLine(World& world, const std::string& line) {

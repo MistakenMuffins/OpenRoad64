@@ -17,7 +17,17 @@ Mod modWithRoad() {
     }
     world.roads.push_back(road);
     world.props.push_back({*TextId::parse("my_world:model_statue"), {186, -780, made_up::hillHeight(-780)}, {}, {1, 1, 1}});  // in the way
+    WorldZone zone;
+    zone.id = *TextId::parse("my_world:crossing");
+    zone.position = {190, -750, made_up::hillHeight(-750) - 3};
+    zone.radius = 25;
+    zone.height = 20;
+    world.zones.push_back(zone);
     Mod mod = testMod("my_world", 1, "");
+    mod.files["main.lua"] = R"(local entered, left = 0, 0
+events.onZoneEnter(function(event) assert(event.zone == 'my_world:crossing') entered = entered + 1 shared.entered = entered shared.who = event.rider.name() end)
+events.onZoneLeave(function(event) left = left + 1 shared.left = left end)
+)";
     mod.files[WORLD_FILE] = writeWorld(world);
     mod.files["models/model_statue.glb"] = attachments_mod::boxAsGlb(2, 3, 1, 0);
     return unpackMod(packMod(mod)).value();
@@ -54,11 +64,13 @@ int main(int count, char** arguments) {
     settings.map = &host.map;
     settings.content = host.content;
     settings.mods = mods;
+    settings.make_scripts = makeLuaScripts;
     Session session(settings, FAR_NETWORK);
 
     Place joiner;
     JoinSettings join;
     join.map = &joiner.map;
+    join.make_scripts = makeLuaScripts;
     join.content = joiner.content;
     join.sent_mods_folder = folder("ann");
     join.change_world = [&](std::span<const Mod> host_mods, Content& content) {
@@ -76,6 +88,15 @@ int main(int count, char** arguments) {
     check(solidKindOf(joiner.map, *TextId::parse("my_world:model_statue")).has_value(), "with the mod's own model");
     session.race(20);
     session.checkAgreement();
+    const auto shared = [](const World& world, const char* name) {
+        const auto found = world.shared_values.find(*TextId::parse(std::string("my_world:") + name));
+        const double* const number = found != world.shared_values.end() ? std::get_if<double>(&found->second) : nullptr;
+        return number != nullptr ? *number : 0;
+    };
+    const World& truth = session.host().world();
+    std::printf("      zone: entered %g times, left %g times, by %zu riders\n", shared(truth, "entered"), shared(truth, "left"), truth.riders.size());
+    check(shared(truth, "entered") >= 1 && shared(truth, "entered") <= static_cast<double>(truth.riders.size()), "scripts hear of whoever rides into a zone, once each");
+    check(shared(ann.world(), "entered") == shared(truth, "entered") && shared(ann.world(), "left") == shared(truth, "left"), "the same for everybody");
 
     // Somebody whose program doesn't put it into his world.
     Place other;

@@ -25,8 +25,8 @@ constexpr std::size_t MAX_SCRIPT_LOG = 4096;    // of one line
 constexpr const char* CONSOLE_NAME = "console";
 
 // What scripts can react to. The names for Lua are in lua_api.cpp.
-enum class RaceEvent { RACE_START, STEP, HIT, BLOW, PICKUP, FINISH, RIDE, RACE_END };
-constexpr std::size_t RACE_EVENT_COUNT = 8;
+enum class RaceEvent { RACE_START, STEP, HIT, BLOW, PICKUP, FINISH, ZONE_ENTER, ZONE_LEAVE, RIDE, RACE_END };
+constexpr std::size_t RACE_EVENT_COUNT = 10;
 
 // One mod's part of the Lua state, or the console's.
 struct ScriptMod {

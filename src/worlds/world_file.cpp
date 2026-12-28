@@ -16,6 +16,7 @@ namespace {
 
 constexpr float RADIANS = PI / 180;
 constexpr std::size_t LONGEST_NAME = 40;  // bytes
+constexpr const char* CYLINDER = "cylinder";
 constexpr std::array<const char*, MODEL_SHAPE_COUNT> SHAPE_NAMES = {"box", "post", "none"};
 constexpr std::array<const char*, MIDDLE_LINE_COUNT> MIDDLE_NAMES = {"none", "dashed", "solid", "double"};
 
@@ -152,6 +153,30 @@ WorldModel readObject(const Json& json, std::size_t number) {
     return object;
 }
 
+// There may be other shapes and more entries one day. Those of a newer version aren't lost when this one saves the file.
+WorldZone readZone(const Json& json, std::size_t number) {
+    const Members members(json, std::format("zone {}", number));
+    const std::string* const name = members.get<std::string>("name");
+    const std::optional<TextId> id = name != nullptr ? TextId::parse(*name) : std::nullopt;
+    if (!id || members.get<Json::List>("place") == nullptr) {
+        members.fail("needs a place and a name such as \"my_mod:cow_crossing\"");
+    }
+    if (const std::string* const shape = members.get<std::string>("shape"); shape != nullptr && *shape != CYLINDER) {
+        members.fail("this version only knows the shape cylinder");
+    }
+    WorldZone zone;
+    zone.id = *id;
+    zone.position = members.vector("place", {}, -WorldFile::FARTHEST, WorldFile::FARTHEST);
+    zone.radius = members.number("radius", zone.radius, WorldZone::SMALLEST, WorldZone::LARGEST);
+    zone.height = members.number("height", zone.height, WorldZone::SMALLEST, WorldZone::LARGEST);
+    for (const auto& [entry, value] : *json.as<Json::Object>()) {
+        if (entry != "name" && entry != "shape" && entry != "place" && entry != "radius" && entry != "height") {
+            zone.more.emplace_back(entry, value);
+        }
+    }
+    return zone;
+}
+
 WorldRoad readRoad(const Json& json, std::size_t number) {
     const Members members(json, std::format("road {}", number));
     members.onlyThese({"name", "points", "loop", "race", "width", "color", "line_color", "middle", "edge_lines"});
@@ -201,6 +226,16 @@ Json toJson(const WorldProp& prop) {
     if (prop.scale.x != 1 || prop.scale.y != 1 || prop.scale.z != 1) {
         object.emplace_back("scale", toJson(prop.scale));
     }
+    return Json{std::move(object)};
+}
+
+Json toJson(const WorldZone& zone) {
+    Json::Object object = {{"name", Json{zone.id.text()}},
+                           {"shape", Json{std::string(CYLINDER)}},
+                           {"place", toJson(zone.position)},
+                           {"radius", Json{rounded(zone.radius)}},
+                           {"height", Json{rounded(zone.height)}}};
+    object.insert(object.end(), zone.more.begin(), zone.more.end());
     return Json{std::move(object)};
 }
 
@@ -266,8 +301,9 @@ std::optional<WorldFile> readWorld(std::string_view text, std::vector<std::strin
         readAll("objects", WorldFile::MOST_OBJECTS, world.objects, world.broken_objects, readObject);
         readAll("props", WorldFile::MOST_PROPS, world.props, world.broken_props, readProp);
         readAll("roads", WorldFile::MOST_ROADS, world.roads, world.broken_roads, readRoad);
+        readAll("zones", WorldFile::MOST_ZONES, world.zones, world.broken_zones, readZone);
         for (const auto& [name, value] : *json->as<Json::Object>()) {
-            if (name != "props" && name != "roads" && name != "objects") {
+            if (name != "props" && name != "roads" && name != "objects" && name != "zones") {
                 problems.push_back("the file: unknown entry '" + name.substr(0, LONGEST_NAME) + "'");
                 world.unknown.emplace_back(name, value);
             }
@@ -292,6 +328,9 @@ std::string writeWorld(const WorldFile& world) {
     }
     file.emplace_back("props", listOf(world.props, world.broken_props, [](const WorldProp& prop) { return toJson(prop); }));
     file.emplace_back("roads", listOf(world.roads, world.broken_roads, [](const WorldRoad& road) { return toJson(road); }));
+    if (!world.zones.empty() || !world.broken_zones.empty()) {
+        file.emplace_back("zones", listOf(world.zones, world.broken_zones, [](const WorldZone& zone) { return toJson(zone); }));
+    }
     file.insert(file.end(), world.unknown.begin(), world.unknown.end());
     return writeJson(Json{std::move(file)});
 }

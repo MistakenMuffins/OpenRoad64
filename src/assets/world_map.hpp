@@ -13,6 +13,7 @@
 
 #include "core/text_id.hpp"
 #include "game/core/vec.hpp"
+#include "game/zones.hpp"
 #include "model.hpp"
 #include "rom_data.hpp"
 
@@ -245,6 +246,7 @@ struct WorldMap {
     std::vector<ObjectKind> object_kinds;
     RoadNetwork roads;
     std::vector<PickupPlace> pickup_places;
+    std::vector<Zone> zones;  // only from mods
     std::uint32_t added = 0;  // a checksum of what mods have added; 0: it is the original's
 
     const WorldCell& cell(int x, int y) const { return cells[static_cast<std::size_t>(x) * width + y]; }

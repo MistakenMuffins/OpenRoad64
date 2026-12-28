@@ -49,6 +49,7 @@ public:
     void onBlow(World&, const RideEvent&) override { m_plan->blows++; }
     void onPickup(World&, const RideEvent&) override { m_plan->pickups++; }
     void onFinish(World&, RiderId) override { m_plan->finishes++; }
+    void onZone(World&, const Zone&, const ZoneEvent&) override {}
 
 private:
     std::shared_ptr<ScriptPlan> m_plan;

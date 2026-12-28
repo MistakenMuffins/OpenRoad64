@@ -78,6 +78,8 @@ std::vector<std::string> WorldEditor::listNames() const {
         for (const std::size_t number : shownKinds()) {
             names.push_back(m_kinds[number].name);
         }
+    } else if (m_tab == Tab::ZONES) {
+        std::ranges::transform(m_document.world().zones, std::back_inserter(names), [](const WorldZone& zone) { return zone.id.text(); });
     } else if (m_tab == Tab::ROADS) {
         std::ranges::transform(m_document.world().roads, std::back_inserter(names), &WorldRoad::name);
     } else {
@@ -93,13 +95,16 @@ std::optional<std::size_t> WorldEditor::listChoice() const {
     if (m_tab == Tab::RACES) {
         return m_race;
     }
+    if (m_tab == Tab::ZONES) {
+        return m_selection.zones.size() == 1 ? std::optional(*m_selection.zones.begin()) : std::nullopt;
+    }
     const std::vector<std::size_t> shown = shownKinds();
     const auto found = m_kind ? std::ranges::find(shown, *m_kind) : shown.end();
     return found != shown.end() ? std::optional(static_cast<std::size_t>(found - shown.begin())) : std::nullopt;
 }
 
-float WorldEditor::listTop() const { return m_tab == Tab::PROPS ? 250.0f : m_tab == Tab::ROADS ? 212.0f : 174.0f; }
-std::size_t WorldEditor::rowsShown() const { return m_tab == Tab::PROPS ? 13 : m_tab == Tab::ROADS ? 7 : 22; }
+float WorldEditor::listTop() const { return m_tab == Tab::PROPS ? 250.0f : m_tab == Tab::RACES ? 174.0f : 212.0f; }
+std::size_t WorldEditor::rowsShown() const { return m_tab == Tab::PROPS ? 13 : m_tab == Tab::ROADS ? 7 : m_tab == Tab::ZONES ? 14 : 22; }
 
 void WorldEditor::scroll(int rows) {
     const std::size_t count = listNames().size(), shown = rowsShown();
@@ -121,6 +126,14 @@ void WorldEditor::pressRow(std::size_t number) {
             m_selection = {};
             m_original.reset();
             m_selection.road = number;
+        }
+    } else if (m_tab == Tab::ZONES) {
+        finish(true);
+        stopInHand();
+        if (number < m_document.world().zones.size()) {
+            m_selection = {};
+            m_original.reset();
+            m_selection.zones.insert(number);
         }
     } else if (number < m_races.size()) {
         m_race = number;
@@ -155,9 +168,10 @@ std::vector<WorldEditor::Control> WorldEditor::controls() const {
     using Kind = Control::Kind;
     std::vector<Control> all;
     const auto choice = [](const std::string& text) { return "<  " + text + "  >"; };
-    all.push_back({TAB_PROPS, part(66, 36, 0, 3), langText("world.props"), Kind::BUTTON, m_tab == Tab::PROPS});
-    all.push_back({TAB_ROADS, part(66, 36, 1, 3), langText("world.roads"), Kind::BUTTON, m_tab == Tab::ROADS});
-    all.push_back({TAB_RACES, part(66, 36, 2, 3), langText("world.races"), Kind::BUTTON, m_tab == Tab::RACES});
+    all.push_back({TAB_PROPS, part(66, 36, 0, 4), langText("world.props"), Kind::BUTTON, m_tab == Tab::PROPS});
+    all.push_back({TAB_ROADS, part(66, 36, 1, 4), langText("world.roads"), Kind::BUTTON, m_tab == Tab::ROADS});
+    all.push_back({TAB_ZONES, part(66, 36, 2, 4), langText("world.zones"), Kind::BUTTON, m_tab == Tab::ZONES});
+    all.push_back({TAB_RACES, part(66, 36, 3, 4), langText("world.races"), Kind::BUTTON, m_tab == Tab::RACES});
     const int minutes = static_cast<int>(std::lround(m_hour * 60)) % (24 * 60);
     all.push_back({TIME, {INSET, 112, INNER, 44}, langText("world.time", {{"time", std::format("{}:{:02}", minutes / 60, minutes % 60)}}), Kind::SLIDER, false, m_hour / 24});
 
@@ -167,6 +181,8 @@ std::vector<WorldEditor::Control> WorldEditor::controls() const {
     } else if (m_tab == Tab::ROADS) {
         all.push_back({NEW_ROAD, part(166, 38, 0, 2), langText("world.new_road")});
         all.push_back({ADD_POINTS, part(166, 38, 1, 2), langText("world.add_points"), Kind::BUTTON, m_draws_road});
+    } else if (m_tab == Tab::ZONES) {
+        all.push_back({NEW_ZONE, {INSET, 166, INNER, 38}, langText("world.new_zone"), Kind::BUTTON, m_new_zone.has_value()});
     }
     const std::vector<std::string> names = listNames();
     const std::optional<std::size_t> chosen = listChoice();
@@ -191,6 +207,13 @@ std::vector<WorldEditor::Control> WorldEditor::controls() const {
         };
         addTwo(ROAD_EDGES, langText("world.edge_lines", {{"on", langText(onOff(road.has_edge_lines))}}), road.has_edge_lines, ROAD_LOOP, langText("world.loop", {{"on", langText(onOff(road.is_loop))}}), road.is_loop);
         addTwo(ROAD_RACE, langText("world.race", {{"on", langText(onOff(road.is_race))}}), road.is_race, INSERT_POINT, langText("world.insert_point"), false);
+    } else if (m_tab == Tab::ZONES && m_selection.zones.size() == 1) {
+        const WorldZone& zone = m_document.world().zones[*m_selection.zones.begin()];
+        const auto row = [](int number) { return SDL_FRect{INSET, 596 + static_cast<float>(number) * (38 + GAP), INNER, 38}; };
+        const std::string name = m_typed_name ? std::string(zone.id.mod()) + ":" + *m_typed_name : zone.id.text();
+        all.push_back({ZONE_NAME, row(0), name, Kind::TEXT, m_typed_name.has_value()});
+        all.push_back({ZONE_RADIUS, row(1), choice(langText("world.radius", {{"metres", std::format("{:.1f}", zone.radius)}})), Kind::CHOICE});
+        all.push_back({ZONE_HEIGHT, row(2), choice(langText("world.height", {{"metres", std::format("{:.1f}", zone.height)}})), Kind::CHOICE});
     } else if (m_tab == Tab::RACES) {
         const auto add = [&](int id, int number, const char* key, bool is_on) { all.push_back({id, part(760 + static_cast<float>(number / 2) * 43, 38, number % 2, 2), langText(key), Kind::BUTTON, is_on}); };
         add(SHOW_TRAFFIC, 0, "world.traffic", m_shows_traffic);
@@ -237,6 +260,7 @@ void WorldEditor::slide(int id, float value) {
 }
 
 void WorldEditor::press(int id, int direction) {
+    nameZone(false);
     if (id >= LIST_ROW) {
         pressRow(static_cast<std::size_t>(id - LIST_ROW));
         return;
@@ -250,6 +274,7 @@ void WorldEditor::press(int id, int direction) {
     switch (id) {
         case TAB_PROPS: open(Tab::PROPS); break;
         case TAB_ROADS: open(Tab::ROADS); break;
+        case TAB_ZONES: open(Tab::ZONES); break;
         case TAB_RACES: open(Tab::RACES); break;
         case SEARCH: search(true); break;
         case GROUP:
@@ -280,6 +305,14 @@ void WorldEditor::press(int id, int direction) {
                 const bool is_too_short = road.is_race && !trackOf(road, shapeRoad(m_drawing.assets.world, road));
                 m_message = is_too_short ? langText("world.too_short", {{"metres", std::format("{:g}", SHORTEST_RACE)}}) : "";
             }
+            break;
+        case NEW_ZONE: newZone(); break;
+        case ZONE_NAME: nameZone(true); break;
+        case ZONE_RADIUS:
+            changeZone([&](WorldZone& zone) { zone.radius = std::clamp(zone.radius + static_cast<float>(direction), WorldZone::SMALLEST, WorldZone::LARGEST); });
+            break;
+        case ZONE_HEIGHT:
+            changeZone([&](WorldZone& zone) { zone.height = std::clamp(zone.height + static_cast<float>(direction), WorldZone::SMALLEST, WorldZone::LARGEST); });
             break;
         case INSERT_POINT: insertPoint(); break;
         case SHOW_TRAFFIC: m_shows_traffic = !m_shows_traffic; break;
@@ -401,7 +434,11 @@ std::string WorldEditor::selectionText() const {
         const WorldRoad& road = world.roads[*m_selection.road];
         return langText("world.one_road", {{"name", road.name}, {"points", std::to_string(road.points.size())}, {"selected", std::to_string(m_selection.points.size())}});
     }
-    return langText("world.count", {{"selected", std::to_string(m_selection.props.size())}, {"props", std::to_string(world.props.size())}, {"roads", std::to_string(world.roads.size())}});
+    if (m_selection.zones.size() == 1 && m_selection.props.empty()) {
+        const WorldZone& zone = world.zones[*m_selection.zones.begin()];
+        return langText("world.one_zone", {{"name", zone.id.text()}, {"place", std::format("{:.1f}, {:.1f}, {:.1f}", zone.position.x, zone.position.y, zone.position.z)}});
+    }
+    return langText("world.count", {{"zones", std::to_string(world.zones.size())}, {"selected", std::to_string(m_selection.props.size() + m_selection.zones.size())}, {"props", std::to_string(world.props.size())}, {"roads", std::to_string(world.roads.size())}});
 }
 
 const WorldEditor::PropKind* WorldEditor::previewed() const {
@@ -519,6 +556,8 @@ void WorldEditor::drawHelp(OverlayPainter& painter) const {
         all = {key("X Y Z", "world.key.axis"), key("0 - 9", "world.key.number"), key("CTRL", "world.key.snap"), key("LEFT CLICK", "world.key.confirm"), key("RIGHT CLICK", "world.key.cancel")};
     } else if (m_in_hand) {
         all = {key("LEFT CLICK", "world.key.place"), key("SHIFT", "world.key.more"), key("ALT + WHEEL", "world.key.turn"), key("RIGHT CLICK", "world.key.stop")};
+    } else if (m_new_zone) {
+        all = {key("LEFT CLICK", "world.key.place"), key("RIGHT CLICK", "world.key.stop")};
     } else if (m_draws_road) {
         all = {key("LEFT CLICK", "world.key.add_point"), key("CTRL + Z", "world.key.undo"), key("RIGHT CLICK", "world.key.stop")};
     } else {

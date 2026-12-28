@@ -1042,6 +1042,12 @@ int eventsOnPickup(ScriptState& state, const Args& args) {
 int eventsOnFinish(ScriptState& state, const Args& args) {
     return addHandler(state, args, RaceEvent::FINISH);
 }
+int eventsOnZoneEnter(ScriptState& state, const Args& args) {
+    return addHandler(state, args, RaceEvent::ZONE_ENTER);
+}
+int eventsOnZoneLeave(ScriptState& state, const Args& args) {
+    return addHandler(state, args, RaceEvent::ZONE_LEAVE);
+}
 int eventsOnRide(ScriptState& state, const Args& args) {
     return addHandler(state, args, RaceEvent::RIDE);
 }
@@ -1552,6 +1558,8 @@ constexpr GameFunction GAME_FUNCTIONS[] = {
     {"events", "onBlow", eventsOnBlow},
     {"events", "onPickup", eventsOnPickup},
     {"events", "onFinish", eventsOnFinish},
+    {"events", "onZoneEnter", eventsOnZoneEnter},
+    {"events", "onZoneLeave", eventsOnZoneLeave},
     {"events", "onRide", eventsOnRide},
     {"random", "int", randomInt},
     {"random", "float", randomFloat},

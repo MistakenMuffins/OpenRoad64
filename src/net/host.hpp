@@ -199,6 +199,7 @@ private:
     std::vector<Bytes> m_packed_steps = std::vector<Bytes>(INPUT_HISTORY);  // the last ones, by step
     std::vector<RideEvent> m_events;
     bool m_is_new_race = false;       // the scripts haven't heard of it yet
+    ZoneWatch m_zones;
     std::uint32_t m_next_player = 1;
 
     std::deque<ChatLine> m_chat;

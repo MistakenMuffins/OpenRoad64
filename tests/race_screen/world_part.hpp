@@ -291,6 +291,48 @@ inline void testWorldEditor(Drawing& drawing, const Settings& settings, const st
         hands.press(WorldEditor::UNDO);
         expect(props.size() == 2, "and back");
 
+        // A zone for scripts.
+        hands.press(WorldEditor::TAB_ZONES);
+        hands.press(WorldEditor::NEW_ZONE);
+        hands.moveTo(hands.seenAt(place));
+        hands.go(0.1);
+        hands.click(hands.seenAt(place));
+        const auto& zones = editor.document().world().zones;
+        expect(zones.size() == 1 && editor.selection().zones.contains(0) && zones[0].id.text() == "my_world:zone_1", "a zone is placed");
+        if (zones.empty()) {
+            return;
+        }
+        hands.press(WorldEditor::ZONE_NAME);
+        for (int i = 0; i < 6; i++) {
+            hands.key(SDLK_BACKSPACE);
+        }
+        hands.type("Cow crossing");
+        hands.key(SDLK_RETURN);
+        expect(zones[0].id.text() == "my_world:cow_crossing", "and gets a name");
+        hands.press(WorldEditor::ZONE_RADIUS, 0.8f);
+        hands.press(WorldEditor::ZONE_HEIGHT, 0.1f);
+        expect(zones[0].radius == 11 && zones[0].height == 5, "radius and height apart");
+        hands.key(SDLK_S);
+        hands.key(SDLK_Z);
+        hands.key(SDLK_2);
+        hands.key(SDLK_RETURN);
+        expect(zones[0].radius == 11 && zones[0].height == 10, "S Z 2 makes it higher");
+        hands.press(WorldEditor::UNDO);
+        expect(zones[0].height == 5, "undo");
+        hands.press(WorldEditor::NONE);
+        editor.camera().lookFrom(place, 45, track.heading + 0.5f, -0.35f);
+        hands.click(hands.seenAt(RR_vec3Add(zones[0].position, {0, 0, 2.5f})));
+        expect(editor.selection().zones.contains(0), "a click selects it");
+        hands.go(0.1);
+        hands.picture("zone");
+        hands.press(WorldEditor::COPY);
+        hands.moveTo({1500, 600});
+        hands.click({1500, 600});
+        expect(zones.size() == 2, "a copy");
+        hands.press(WorldEditor::DELETE_IT);
+        expect(zones.size() == 1, "which is deleted");
+        hands.press(WorldEditor::TAB_PROPS);
+
         // The original's own things are only looked at, and copied.
         const SceneryItem* lamp = nullptr;
         for (const WorldCell& cell : drawing.assets.world.cells) {
@@ -396,6 +438,6 @@ inline void testWorldEditor(Drawing& drawing, const Settings& settings, const st
     {
         EditorHands hands(drawing, settings, mods, folder);
         const WorldFile& world = hands.editor.document().world();
-        expect(hands.editor.document().mod() == "my_world" && world.props.size() == 2 && world.roads.size() == 1, "it is there again");
+        expect(hands.editor.document().mod() == "my_world" && world.props.size() == 2 && world.roads.size() == 1 && world.zones.size() == 1, "it is there again");
     }
 }
