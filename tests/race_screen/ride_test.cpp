@@ -3459,6 +3459,10 @@ void testReplacing(Drawing& drawing, const std::string& folder) {
         choices.vehicles_per_km = 20;
         Hands hands(drawing, choices, folder, 60, {}, {}, nullptr, with);
         hands.race.hands = [&](const Rider& rider, std::size_t) { return roadInput(hands.world(), rider, 0); };
+        for (int i = 0; i < 2; i++) {  // while everybody waits, only what moves by itself moves
+            hands.go(0.2);
+            savePicture(hands.look(1280, 720), std::format("{}/replacing_{}_grid_{}.ppm", folder, name, i));
+        }
         hands.waitForStart();
         hands.go(6);
         Picture picture = hands.look(1280, 720);

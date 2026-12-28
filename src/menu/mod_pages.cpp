@@ -119,6 +119,26 @@ std::string ModPages::problemOf(const Mod& mod) const {
     return "";
 }
 
+// "car_taxi, bike_dumoto_500 (big_bikes wins)", the first few. Empty if it replaces nothing.
+std::string ModPages::replacedText(const Mod& mod) const {
+    constexpr std::size_t MOST = 4;
+    std::string text;
+    std::size_t number = 0;
+    for (const auto& [original, own] : mod.replaces) {
+        if (number++ == MOST) {
+            return text + ", ... (" + std::to_string(mod.replaces.size()) + ")";
+        }
+        // The last one that is on wins.
+        std::string winner = mod.info.id;
+        for (const Mod& other : m_ui.allMods()) {
+            winner = m_settings.mods.isOn(other.info.id) && other.replaces.contains(original) ? other.info.id : winner;
+        }
+        const std::string name = original.substr(original.find('_') + 1);
+        text += (text.empty() ? "" : ", ") + (winner == mod.info.id || !m_settings.mods.isOn(mod.info.id) ? name : langText("settings.mods.replaced_by", {{"thing", name}, {"mod", winner}}));
+    }
+    return text;
+}
+
 std::string ModPages::kindText(const Mod& mod) const { return langText(mod.info.kind == ModKind::VISUAL ? "settings.mods.visual" : "settings.mods.gameplay"); }
 
 std::vector<MenuRow> ModPages::listRows() {
@@ -201,6 +221,9 @@ std::vector<MenuRow> ModPages::modRows(const Mod& mod) {
     on.chosen = is_on ? 1 : 0;
     const std::string problem = problemOf(mod);
     on.help += is_on && !problem.empty() ? " " + langText("settings.mods.problem", {{"problem", problem}}) : "";
+    if (const std::string replaced = replacedText(mod); !replaced.empty()) {
+        on.help += " " + langText("settings.mods.replaces", {{"things", replaced}});
+    }
     MenuRow earlier = door("earlier", langText("settings.mods.earlier"), langText("settings.mods.order.help"), [this, id] { move(id, -1); });
     MenuRow later = door("later", langText("settings.mods.later"), langText("settings.mods.order.help"), [this, id] { move(id, 1); });
     for (const std::string& need : mod.needs) {

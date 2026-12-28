@@ -392,6 +392,8 @@ private:
     };
     static constexpr int NONE = -1;
     static constexpr std::size_t MOST_KEYS = 100'000;
+    static constexpr std::size_t MOST_ALL_KEYS = 1'000'000;  // of all animations together
+    static constexpr std::size_t MOST_SKINNED = 1'000'000;   // corners that are placed by their bones
     static constexpr std::size_t MOST_WORK = 2'000'000;  // nodes that are placed
 
     const Json& entry(std::string_view list, std::size_t number) const {
@@ -542,7 +544,7 @@ private:
         if (!isThere(member(json, "mesh"))) {
             return;
         }
-        const std::optional<Skin> skin = isThere(member(json, "skin")) ? std::optional(skinOf(countOf(json, "skin"))) : std::nullopt;
+        const Skin* const skin = isThere(member(json, "skin")) ? &skinOf(countOf(json, "skin")) : nullptr;
         const std::size_t mesh = countOf(json, "mesh");
         for (const Json& primitive : listOf(entry("meshes", mesh), "primitives")) {
             const std::string name = shownName(entry("meshes", mesh), "mesh", mesh);
@@ -560,9 +562,17 @@ private:
         std::vector<Joint> joints;
     };
 
-    Skin skinOf(std::size_t number) const {
+    // Several objects can have the same one, which is read once.
+    const Skin& skinOf(std::size_t number) {
+        const auto known = m_skins.find(number);
+        return known != m_skins.end() ? known->second : m_skins.emplace(number, readSkin(number)).first->second;
+    }
+    Skin readSkin(std::size_t number) const {
         const Json& json = entry("skins", number);
         const Json::List& joints = listOf(json, "joints");
+        if (joints.size() > MAX_GLB_NODES) {
+            refuse("its armature has {} bones, but at most {} are allowed", joints.size(), MAX_GLB_NODES);
+        }
         std::optional<Column> from_mesh;
         if (isThere(member(json, "inverseBindMatrices"))) {
             from_mesh = column(countOf(json, "inverseBindMatrices"), "MAT4", "bones");
@@ -607,7 +617,11 @@ private:
         Vec3f place;  // in the file's axes
         std::array<std::pair<int, float>, 4> pulls;  // bones, and how much each counts
     };
-    std::vector<SkinCorner> placeSkin(const Json& attributes, const Skin& skin, const Column& places, const std::string& mesh) const {
+    std::vector<SkinCorner> placeSkin(const Json& attributes, const Skin& skin, const Column& places, const std::string& mesh) {
+        m_skinned += places.count;
+        if (m_skinned > MOST_SKINNED) {
+            refuse("its objects on bones have too many corners together");
+        }
         const Column joints = column(countOf(attributes, "JOINTS_0"), "VEC4", "bones");
         const Column weights = column(countOf(attributes, "WEIGHTS_0"), "VEC4", "weights");
         if ((joints.component != U8 && joints.component != U16) || joints.count != places.count || weights.count != places.count) {
@@ -823,7 +837,7 @@ private:
         float timeOf(std::size_t moment) const { return begins + seconds * static_cast<float>(moment) / static_cast<float>(moments - 1); }
     };
 
-    Channel channelOf(const Json& animation, const Json& json, std::size_t node, bool turns) const {
+    Channel channelOf(const Json& animation, const Json& json, std::size_t node, bool turns) {
         const Json::List& samplers = listOf(animation, "samplers");
         const std::size_t number = countOf(json, "sampler");
         if (number >= samplers.size()) {
@@ -836,6 +850,10 @@ private:
         const std::size_t each = kind == "CUBICSPLINE" ? 3 : 1;  // of which the middle one is the pose
         if (times.component != F32 || values.component != F32 || times.count > MOST_KEYS || values.count != times.count * each) {
             refuse("an animation of it is damaged, or stored in a way that the game doesn't know");
+        }
+        m_key_count += times.count;
+        if (m_key_count > MOST_ALL_KEYS) {
+            refuse("its animations have too many keys");
         }
         Channel channel = {.node = node, .turns = turns, .jumps = kind == "STEP", .times = {}, .values = {}};
         for (std::size_t i = 0; i < times.count; i++) {
@@ -941,7 +959,9 @@ private:
                     const int bone = m_nodes[i].bone;
                     const int above = m_nodes[i].parent == NONE ? 0 : m_nodes[static_cast<std::size_t>(m_nodes[i].parent)].bone;
                     if (bone != above) {
-                        bones[static_cast<std::size_t>(bone)] = rigidOf(places[i]);
+                        Rigid& now = bones[static_cast<std::size_t>(bone)];
+                        now = rigidOf(places[i]);
+                        now.rotation = m_level.bones[static_cast<std::size_t>(bone)].is_wheel ? Quat{} : now.rotation;  // as in addBones()
                     }
                 }
                 for (auto& [bone, motion] : motions) {
@@ -1008,7 +1028,7 @@ private:
         }
         animation.tracks.resize(count);
         animation.moves.resize(count);
-        std::vector<Rigid> now(count + 1), first(count + 1);
+        std::vector<Rigid> now(count + 1);
         for (std::size_t moment = 0; moment < chosen->moments; moment++) {
             const std::vector<Transform> places = placesAt(*chosen, chosen->timeOf(moment));
             now[0] = rests[0];
@@ -1023,8 +1043,7 @@ private:
                     now[i + 1] = combine(rigidOf(places[node]), seenFrom(rigidOf(m_nodes[node].place), rests[i + 1]));
                 }
                 const Rigid from_parent = seenFrom(parent, now[i + 1]);
-                first[i + 1] = moment == 0 ? from_parent : first[i + 1];
-                animation.moves[i] = animation.moves[i] || !isSame(from_parent, first[i + 1]);
+                animation.moves[i] = animation.moves[i] || !isSame(from_parent, {bone.position, bone.rotation});
                 addKeys(animation, i, from_parent, chosen->seconds * static_cast<float>(moment) / static_cast<float>(chosen->moments - 1));
             }
         }
@@ -1123,7 +1142,8 @@ private:
     std::vector<Rigid> m_bones_at_rest;  // as m_level.bones, but from the model's origin
     std::map<std::pair<std::size_t, int>, std::vector<std::uint32_t>> m_triangles;  // by material and bone, three corners each
     std::set<std::size_t> m_materials;
-    std::size_t m_channel_count = 0, m_work = 0;
+    std::size_t m_channel_count = 0, m_key_count = 0, m_skinned = 0, m_work = 0;
+    std::map<std::size_t, Skin> m_skins;
     std::size_t m_triangle_count = 0;
     std::map<std::size_t, GlbPixels> m_pixels;  // by the picture's number
     std::size_t m_pixel_count = 0;

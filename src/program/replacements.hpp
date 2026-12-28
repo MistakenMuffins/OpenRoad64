@@ -42,6 +42,7 @@ private:
     std::map<TextId, Original> m_models;
     std::map<TextId, Animation> m_animations;
     std::map<TextId, std::vector<ObjectLight>> m_lights;
+    std::vector<TextId> m_ignoring;  // that didn't ignore the light before
     std::unique_ptr<ModModels> m_own;
 };
 

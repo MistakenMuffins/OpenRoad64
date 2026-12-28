@@ -67,6 +67,9 @@ bool writePackedMod(const std::filesystem::path& file, const Mod& mod);
 // Puts them in the order to load: "base" before all, then always what a mod needs or works with before it, else as in `wanted`,
 // a list of IDs, and those that aren't in it at the end by ID. A mod that lacks something it needs is left out, with a problem.
 std::vector<Mod> orderMods(std::vector<Mod> mods, std::vector<std::string>& problems, std::span<const std::string> wanted = {});
+
+// Those of the race with the player's own visual ones between them, which are where they are in `own`, his list.
+std::vector<Mod> withOwnVisuals(std::span<const Mod> race, std::span<const Mod> own);
 std::vector<std::string> idsOf(std::span<const Mod> mods);
 
 // The whole mod as one text, to hash and to send. The same mod gives the same text on every PC.

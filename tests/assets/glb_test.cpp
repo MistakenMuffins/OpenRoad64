@@ -196,6 +196,27 @@ void testMovingFiles() {
     expect(animation && animation->tracks.size() == RIDER_BONE_NAMES.size() && animation->seconds == 1 && std::ranges::count(animation->moves, true) == 1 &&
                animation->moves[BONE_RIGHT_FOREARM - 1],
            "only the bone that moves counts, although all have keys");
+    // One long list of keys that many movements use: a small file, but 16 GB when it is read.
+    std::string long_list;
+    constexpr int KEYS = 100'000;
+    for (int i = 0; i < KEYS; i++) {
+        put(long_list, static_cast<float>(i) / KEYS);
+    }
+    for (int i = 0; i < KEYS; i++) {
+        for (const float value : {0.0f, 0.0f, 0.0f, 1.0f}) {
+            put(long_list, value);
+        }
+    }
+    std::string channels;
+    for (int i = 0; i < 7000; i++) {
+        channels += (i > 0 ? "," : "") + std::string(R"({"sampler":0,"target":{"node":0,"path":"rotation"}})");
+    }
+    const std::string heavy = std::format(
+        R"({{"asset":{{"version":"2.0"}},"scene":0,"scenes":[{{"nodes":[0]}}],"nodes":[{{"name":"torso"}}],"animations":[{{"samplers":[{{"input":0,"output":1}}],"channels":[{}]}}],)"
+        R"("accessors":[{{"bufferView":0,"componentType":5126,"count":{},"type":"SCALAR"}},{{"bufferView":1,"componentType":5126,"count":{},"type":"VEC4"}}],)"
+        R"("bufferViews":[{{"buffer":0,"byteLength":{}}},{{"buffer":0,"byteOffset":{},"byteLength":{}}}],"buffers":[{{"byteLength":{}}}]}})",
+        channels, KEYS, KEYS, KEYS * 4, KEYS * 4, KEYS * 16, KEYS * 20);
+    expect(!readGlbAnimation(glb(heavy, long_list), {nullptr, RIDER_BONE_NAMES}, "", problem) && problem.find("too many keys") != std::string::npos, "a small file with a mountain of keys is refused");
     const std::optional<Animation> checked = readGlbAnimation(fist, {nullptr, RIDER_BONE_NAMES}, "", problem);
     expect(checked && checked->seconds == 1, "it can be checked without a body");
     expect(!readGlbAnimation(movingGlb({{"box", -1, {}, 1}}, "box"), {nullptr, RIDER_BONE_NAMES}, "", problem) && !problem.empty(), "one that moves none of his bones is refused");

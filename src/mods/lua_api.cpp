@@ -33,6 +33,7 @@ namespace {
 
 // Adding something takes memory outside of Lua too, so it counts as more than one step.
 constexpr std::int64_t STEPS_PER_ADDED = 1000;
+constexpr std::int64_t BYTES_PER_READ_STEP = 16;  // of a file that is looked at
 constexpr int MAX_RANDOM_COUNT = 1 << 24;  // up to here a float holds every whole number
 constexpr std::size_t MAX_LANG_ARGS = 8;
 
@@ -873,6 +874,7 @@ void expectModel(ScriptState& state, const CallName& call, const TextId& model) 
     if (asset.mod == nullptr || !asset.path.ends_with(".glb")) {
         fail("{}: there is no file {}.glb in {}", call.text(), assetPath(model), model.mod());
     }
+    state.sandbox.useSteps(STEPS_PER_ADDED + static_cast<std::int64_t>(asset.mod->files.at(asset.path).size()) / BYTES_PER_READ_STEP);
     std::string problem;
     if (!checkGlb(asset.mod->files.at(asset.path), problem)) {
         fail("{}: {}/{}: {}", call.text(), asset.mod->info.id, asset.path, problem);
@@ -921,6 +923,7 @@ float expectAnimation(ScriptState& state, const CallName& call, const TextId& an
     if (asset.mod == nullptr || !asset.path.starts_with("anims/") || !asset.path.ends_with(".glb")) {
         fail("{}: there is no file {}.glb in {}", call.text(), assetPath(animation), animation.mod());
     }
+    state.sandbox.useSteps(STEPS_PER_ADDED + static_cast<std::int64_t>(asset.mod->files.at(asset.path).size()) / BYTES_PER_READ_STEP);
     std::string problem;
     const std::optional<Animation> read = readGlbAnimation(asset.mod->files.at(asset.path), {nullptr, RIDER_BONE_NAMES}, "", problem);
     if (!read) {

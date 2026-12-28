@@ -514,7 +514,8 @@ private:
         m_race.last_finish_time = m_race.clock;
         rider.finish_pose = finishPose(rider);
         constexpr int FINISHES = 2;  // the original picks one of two
-        if (rider.finish_pose >= 0 && startFromGroup(m_world, rider, m_ride.randomOf(rider.machine.racer), RIDER_FINISHES, FINISHES, GestureUse::FINISH)) {
+        const bool is_dazed = rider.machine.tumbling || rider.body.blind_time != 0 || rider.body.stun_time != 0;  // then the original's comes later
+        if (rider.finish_pose >= 0 && !is_dazed && startFromGroup(m_world, rider, m_ride.randomOf(rider.machine.racer), RIDER_FINISHES, FINISHES, GestureUse::FINISH)) {
             rider.finish_pose = -1;
         }
         info.race_time += wholePart(finishTime(number) * 100.0f);

@@ -59,7 +59,11 @@ void fitToSkeleton(GlbModel& model, const DetailLevel& original, std::span<const
             if (!is_done[corner]) {  // it belongs to one bone only
                 is_done[corner] = true;
                 Vec3f& place = level.vertices[corner].position;
+                Vec3f& normal = level.vertices[corner].normal;
+                const Vec3f tip = intoBone(original, bone, placeAtRest(level, part.bone, RR_vec3Add(place, normal)));
                 place = intoBone(original, bone, placeAtRest(level, part.bone, place));
+                normal = RR_vec3Sub(tip, place);
+                RR_vec3Normalize(normal);
             }
         }
         part.bone = bone;

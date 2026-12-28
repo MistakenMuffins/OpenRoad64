@@ -393,6 +393,26 @@ void testOwnMods() {
            "broken language files");
 }
 
+// Whose replacement wins depends on the order, so it has to stay the player's.
+void testOwnVisuals() {
+    const auto mod = [](const char* id, ModKind kind) {
+        Mod made;
+        made.info.id = id;
+        made.info.kind = kind;
+        return made;
+    };
+    const auto idsOf = [](const std::vector<Mod>& mods) {
+        std::string ids;
+        for (const Mod& each : mods) {
+            ids += each.info.id + " ";
+        }
+        return ids;
+    };
+    const Mod a = mod("a", ModKind::VISUAL), b = mod("b", ModKind::GAMEPLAY), c = mod("c", ModKind::VISUAL), host = mod("host", ModKind::GAMEPLAY);
+    expect(idsOf(withOwnVisuals(std::vector{b}, std::vector{c, b, a})) == "c b a ", "his visual mods are where they are in his list");
+    expect(idsOf(withOwnVisuals(std::vector{host}, std::vector{c, b, a})) == "host c a ", "his gameplay mods aren't in a race of others");
+}
+
 }  // namespace
 
 int main() {
@@ -406,5 +426,6 @@ int main() {
     testOptions();
     testSaved();
     testOwnMods();
+    testOwnVisuals();
     return finishTest("mod_test");
 }

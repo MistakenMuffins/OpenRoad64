@@ -80,9 +80,10 @@ void MenuModels::take(Assets& assets, const Content& content) {
         // "base:bike_rattler_600" is "base:model_bike_rattler_600", with a finer one for the menus.
         std::string name = id.text();
         name.insert(name.find(':') + 1, "model_");
-        // One that a mod has put in its place is as fine as it gets.
+        // One that a mod has put in its place counts more than the original's finer one.
         const Model* const usual = find(name);
-        const Model* const fine = usual != nullptr && usual->front ? nullptr : find(name + "_menu");
+        const Model* menu_one = find(name + "_menu");
+        const Model* const fine = usual != nullptr && usual->front && menu_one != nullptr && !menu_one->front ? nullptr : menu_one;
         if (const Model* const model = fine != nullptr ? fine : usual) {
             const BikeParams& params = kind.tuning.bike;
             const float up = kind.tuning.is_cruiser ? CRUISER_RIDER_UP : SPORT_RIDER_UP;
@@ -91,6 +92,9 @@ void MenuModels::take(Assets& assets, const Content& content) {
         }
     }
     takeRiders(assets);
+    for (const auto& [number, model] : m_riders) {
+        takeTextures(model);  // a mod's have pictures of their own
+    }
     if (const Model* const island = assets.models.find(baseId(MODEL_TRACK_MAP)); island != nullptr && !island->levels.empty()) {
         m_island = *island;
         takeTextures(*island);
@@ -227,7 +231,7 @@ const Model* MenuModels::riderOn(const Bike& bike, int rider) {
         return nullptr;
     }
     for (ModelPart& part : found->second.levels.front().parts) {
-        part.texture = skinTexture(figure.skin, part.skin);
+        part.texture = part.skin == SkinPicture::NONE ? part.texture : skinTexture(figure.skin, part.skin);
     }
     return &found->second;
 }

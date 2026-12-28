@@ -47,6 +47,7 @@ private:
     MenuRow door(const std::string& key, const std::string& label, const std::string& help, std::function<void()> open);
     MenuRow backRow();
     std::string problemOf(const Mod& mod) const;
+    std::string replacedText(const Mod& mod) const;
     std::string kindText(const Mod& mod) const;
     std::string whoElseUses(const std::string& name, SDL_Scancode key, const PadInput& pad) const;  // "" if nobody
     void move(const std::string& id, int direction);

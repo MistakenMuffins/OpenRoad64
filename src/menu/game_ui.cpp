@@ -188,9 +188,12 @@ std::vector<Mod> GameUi::modsInUse() const {
 std::vector<Mod> GameUi::modsInUse(std::vector<std::string>& problems) const {
     std::vector<Mod> used = m_own_mods;
     if (m_host_mods) {
-        std::erase_if(used, [](const Mod& mod) { return mod.info.kind == ModKind::GAMEPLAY && mod.info.id != BASE_MOD; });
-        std::ranges::copy_if(*m_host_mods, std::back_inserter(used), [](const Mod& mod) { return mod.info.id != BASE_MOD; });
-        used = orderMods(std::move(used), problems);
+        std::vector<Mod> all = withOwnVisuals(*m_host_mods, used);
+        std::erase_if(all, [](const Mod& mod) { return mod.info.id == BASE_MOD; });
+        std::ranges::copy_if(used, std::back_inserter(all), [](const Mod& mod) { return mod.info.id == BASE_MOD; });
+        std::vector<std::string> order;
+        std::ranges::transform(all, std::back_inserter(order), [](const Mod& mod) { return mod.info.id; });
+        used = orderMods(std::move(all), problems, order);
         std::ranges::for_each(used, [this](Mod& mod) { takeOptions(mod, m_settings.mods, true); });
     }
     return used;

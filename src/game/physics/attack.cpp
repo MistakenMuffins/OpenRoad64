@@ -1,6 +1,7 @@
 #include "game/physics/attack.hpp"
 
 #include <cmath>
+#include <utility>
 
 #include "game/core/numbers.hpp"
 #include "game/physics/collide.hpp"
@@ -199,8 +200,9 @@ void startMove(Ride& ride, Rider& rider, RideButtons held, RideButtons changed, 
     attack.hold_from = 0;
     attack.shows_weapon = false;
     attack.combo_window = COMBO_WINDOW;
-    rider.gesture = {};
+    const RiderGesture before = std::exchange(rider.gesture, {});
     if (!pickMove(ride, rider, held, changed)) {
+        rider.gesture = before;  // he only holds the button
         stopAttack(attack, true);
         attack.anim_time = 0;
         return;

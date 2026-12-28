@@ -437,6 +437,18 @@ bool writePackedMod(const fs::path& file, const Mod& mod) {
     return true;
 }
 
+std::vector<Mod> withOwnVisuals(std::span<const Mod> race, std::span<const Mod> own) {
+    const auto placeOf = [&](const Mod& mod) { return std::ranges::find(own, mod.info.id, [](const Mod& each) { return each.info.id; }) - own.begin(); };
+    std::vector<Mod> all(race.begin(), race.end());
+    for (const Mod& mod : own) {
+        if (mod.info.kind == ModKind::VISUAL && std::ranges::none_of(all, [&](const Mod& each) { return each.info.id == mod.info.id; })) {
+            const auto next = std::ranges::find_if(all, [&](const Mod& each) { return placeOf(each) != std::ssize(own) && placeOf(each) > placeOf(mod); });
+            all.insert(next, mod);
+        }
+    }
+    return all;
+}
+
 std::vector<Mod> orderMods(std::vector<Mod> mods, std::vector<std::string>& problems, std::span<const std::string> wanted) {
     std::map<std::string, Mod> waiting;
     for (Mod& mod : mods) {

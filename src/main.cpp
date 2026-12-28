@@ -118,11 +118,7 @@ RaceEnd showReplay(Launcher& launcher, SDL_Window* window, const std::string& se
     };
     useWorlds(drawing, worldsOf(replay->mods));
     // Those of his own that only change what he sees count too.
-    std::vector<Mod> mods = replay->mods;
-    std::ranges::copy_if(launcher.ui().ownMods(), std::back_inserter(mods), [&](const Mod& own) {
-        return own.info.kind == ModKind::VISUAL && std::ranges::none_of(replay->mods, [&](const Mod& mod) { return mod.info.id == own.info.id; });
-    });
-    useReplacements(drawing, mods);
+    useReplacements(drawing, withOwnVisuals(replay->mods, launcher.ui().ownMods()));
     const std::unique_ptr<ReplayRace> race = ReplayRace::open(drawing.assets, replay, part, goes_on, problem);
     if (!race) {
         return RaceEnd::LEFT;
@@ -148,6 +144,7 @@ RaceEnd showRace(Launcher& launcher, SDL_Window* window, const std::string& sett
             break;
         }
         const RaceEnd replay_end = showReplay(launcher, window, settings_path, drawing, sound, kept, ReplayPart::CRASHES, problem);
+        useReplacements(drawing, launcher.ui().modsInUse());  // the race goes on
         end = replay_end == RaceEnd::QUIT || replay_end == RaceEnd::LOST ? replay_end : race.isOver() ? RaceEnd::ENDED : end;  // online the host may have ended it
     }
     if (std::optional<Replay> replay = race.takeReplay()) {  // he has left it before its end

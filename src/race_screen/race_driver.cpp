@@ -18,12 +18,20 @@
 namespace {
 
 // Of a mod without scripts, options, buttons and new looks for the game's things the replay only needs what is in the world.
+// But whole are also those whose models or animations are used by the scripts of others, which name them.
 std::vector<Mod> forReplay(std::span<const Mod> mods) {
+    const auto isNamed = [&](const Mod& mod) {
+        return std::ranges::any_of(mods, [&](const Mod& other) {
+            return &other != &mod && other.info.id != "base" && std::ranges::any_of(other.files, [&](const auto& file) {
+                return file.first.ends_with(".lua") && file.second.find(mod.info.id + ":") != std::string::npos;
+            });
+        });
+    };
     std::vector<Mod> worlds = onlyWorlds(mods);
     std::vector<Mod> result;
     for (const Mod& mod : mods) {
         const auto world = std::ranges::find(worlds, mod.info.id, [](const Mod& only) { return only.info.id; });
-        if (mod.info.id != "base" && (mod.files.contains("main.lua") || !mod.options.empty() || !mod.inputs.empty() || !mod.replaces.empty())) {
+        if (mod.info.id != "base" && (mod.files.contains("main.lua") || !mod.options.empty() || !mod.inputs.empty() || !mod.replaces.empty() || isNamed(mod))) {
             result.push_back(mod);
         } else if (world != worlds.end()) {
             result.push_back(std::move(*world));

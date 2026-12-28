@@ -86,11 +86,12 @@ TextId lightsName(const Assets& assets, const TextId& model) {
     return bike != assets.bike_tunings.end() ? bike->id : model;
 }
 
-std::vector<ObjectLight> turned(std::vector<ObjectLight> lights, float degrees) {
-    const Quat turn = RR_quatFromAxisAngle({0, 0, 1}, degrees * PI / 180);
+// They are where the mod's file has them, and `model` was moved to where the original is.
+std::vector<ObjectLight> movedWith(const Model& model, std::vector<ObjectLight> lights) {
+    const Bone& root = model.levels.front().bones.front();
     for (ObjectLight& light : lights) {
-        light.position = RR_quatRotate(turn, light.position);
-        light.turn += degrees;
+        light.position = RR_vec3Add(root.position, RR_quatRotate(root.rotation, light.position));
+        light.turn += model.front.value_or(0);
     }
     return lights;
 }
@@ -151,6 +152,10 @@ void Replacements::restore(Assets& assets, UploadedAssets& uploaded) {
     for (auto& [id, lights] : m_lights) {
         assets.object_lights[id] = std::move(lights);
     }
+    for (const TextId& id : m_ignoring) {
+        assets.ignore_light.erase(id);
+    }
+    m_ignoring.clear();
     m_models.clear();
     m_animations.clear();
     m_lights.clear();
@@ -195,11 +200,16 @@ void Replacements::replaceModels(Assets& assets, UploadedAssets& uploaded, Rende
         if (model == m_own->models().models.end()) {
             continue;
         }
-        const float front = model->second.front.value_or(0);
         m_models[id] = {std::exchange(*assets.models.find(id), model->second), std::exchange(uploaded.models[id], m_own->models().uploaded.at(id))};
-        if (replacement.object && replacement.object->look.find("lights") != nullptr) {
-            const TextId name = lightsName(assets, id);
-            m_lights[name] = std::exchange(assets.object_lights[name], turned(lightsIn(replacement.object->look, replacement.name), front));
+        if (!replacement.object) {
+            continue;
+        }
+        const TextId name = lightsName(assets, id);
+        if (replacement.object->look.find("lights") != nullptr) {
+            m_lights[name] = std::exchange(assets.object_lights[name], movedWith(model->second, lightsIn(replacement.object->look, replacement.name)));
+        }
+        if (ignoresLight(replacement.object->look) && assets.ignore_light.insert(name).second) {
+            m_ignoring.push_back(name);
         }
     }
 }

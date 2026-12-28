@@ -1052,6 +1052,8 @@
     "settings.mods.later": "Load later",
     "settings.mods.order.help": "If two mods change the same thing, the one that loads last wins.",
     "settings.mods.needs": "It always loads after: {mods}",
+    "settings.mods.replaces": "It takes the place of: {things}.",
+    "settings.mods.replaced_by": "{thing} ({mod} wins)",
     "settings.mods.is_first": "It is the first one already.",
     "settings.mods.is_last": "It is the last one already.",
     "settings.mods.moved": "Now it is number {n} of {all}.",
