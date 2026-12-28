@@ -71,11 +71,12 @@ RiderInput steer(std::uint32_t step) {
 }
 
 const std::string EVERYTHING = R"(
-    events.onRaceStart(function() shared.starts = (shared.starts or 0) + 1; shared.steps = 0; shared.luck = random.int(1000) end)
+    events.onRaceStart(function() shared.starts = (shared.starts or 0) + 1; shared.steps = 0; shared.luck = random.int(1000)
+        sound.play('base:sound_cow_1', { rider = race.riders()[2], loop = true }) music.play('base:song_2') end)
     events.onStep(function()
         shared.steps = shared.steps + 1
         if shared.steps == 200 then race.riders()[1].addScore(5) end
-        if shared.steps % 100 == 0 then race.riders()[2].setHealth(random.float(100)) end
+        if shared.steps % 100 == 0 then race.riders()[2].setHealth(random.float(100)) sound.play('base:crash_sounds') effects.play('base:effect_smoke', { rider = race.riders()[1] }) end
     end)
     events.onHit(function() shared.hits = (shared.hits or 0) + 1 end)
     events.onZoneEnter(function(event) shared.gate = event.zone; shared.entered = (shared.entered or 0) + 1 end)
@@ -383,7 +384,8 @@ std::vector<Mod> twoMods() {
                 shared.count, shared.price, shared.kept = count, told.price, trip.price
             end
         end)
-        events.on("taxi:arrived", function(news) news.rider.addScore(news.luck) shared.arrived = (shared.arrived or 0) + 1 shared.at = news.at end)
+        events.onRaceStart(function() sound.play("base:sound_cow_1", { rider = race.riders()[1], loop = true }) music.play("base:song_2") end)
+        events.on("taxi:arrived", function(news) sound.play("base:crash_sounds", { rider = news.rider }) news.rider.addScore(news.luck) shared.arrived = (shared.arrived or 0) + 1 shared.at = news.at end)
     )";
     return {scriptMod("taxi", taxi), scriptMod("city", city, "taxi")};
 }
@@ -407,6 +409,10 @@ void testTwoMods() {
     session.race(12);
     session.checkAgreement();
     check(session.host().world().step > 380 && sharedNumber(session.client(1).world(), "city:arrived") > 5, "the same online");
+    for (const std::size_t client : {0u, 1u}) {
+        const Cues& cues = session.client(client).world().cues;
+        check(!cues.all.empty() && cues.all.front().number == 1 && cues.all.front().lasts && cues.last_number > 5 && cues.song.text() == "base:song_2", "with the sounds and the song, also for whoever comes later");
+    }
 }
 
 void testMissingMods() {

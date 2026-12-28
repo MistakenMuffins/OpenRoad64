@@ -269,11 +269,15 @@ void testArchive() {
     mod.options = {{.id = "laps", .label_key = "my_mod.laps", .kind = OptionKind::NUMBER, .usual = 3.0, .min = 1, .max = 9, .step = 0.5},
                    {.id = "look", .label_key = "my_mod.look", .kind = OptionKind::CHOICE, .usual = std::string("b"), .choices = {{"a", "k.a"}, {"b", "k.b"}}, .is_personal = true}};
     mod.inputs = {{"horn", "my_mod.horn", "H", "left_stick"}};
+    mod.replaces = {{"base:sound_cow_1", "my_mod:sound_cow"}, {"base:effect_sparks", "my_mod:effect_a"}, {"base:song_1", "my_mod:song_a"}};
+    mod.sound_groups = {{"base:crash_sounds", {{"my_mod:sound_a"}, {"base:sound_cow_1", 0.5f}}}, {"my_mod:own", {{"my_mod:sound_a"}}}};
+    mod.songs = {"my_mod:song_a"};
     expect(writePackedMod(mods / "my_mod.or64mod", mod) && fs::file_size(mods / "my_mod.or64mod") > 100, "a mod is packed");
     std::vector<std::string> problems;
     std::vector<Mod> found = readMods(mods, problems);
     expect(problems.empty() && found.size() == 1 && found[0].is_packed && found[0].files == mod.files && found[0].options == mod.options && found[0].inputs == mod.inputs &&
                found[0].works_with == mod.works_with, "and read again");
+    expect(!found.empty() && found[0].replaces == mod.replaces && found[0].songs == mod.songs && found[0].sound_groups == mod.sound_groups, "with its sounds");
     expect(!found.empty() && found[0].info.hash == unpackMod(packMod(mod))->info.hash, "with the hash that its folder has");
     writeFile(mods / "my_folder/mod.json", description("my_mod"));
     found = readMods(mods, problems);
@@ -351,6 +355,11 @@ void testOptions() {
     expect(problemOf(R"(, "options": [{ "id": "a", "kind": "switch", "label_key": "a", "default": 1 }])").find("can't have its \"default\"") != std::string::npos, "a wrong default");
     expect(problemOf(R"(, "options": [{ "id": "a", "kind": "slider", "label_key": "a", "default": 1 }])").find("needs a \"kind\"") != std::string::npos, "an unknown kind");
     expect(!problemOf(R"(, "inputs": [{ "id": "a", "label_key": "a" }, { "id": "a", "label_key": "a" }])").empty(), "the same input twice");
+    expect(!problemOf(R"(, "sound_groups": { "base:crush_sounds": ["my_mod:sound_a"] })").empty(), "a group that the game doesn't have");
+    expect(!problemOf(R"(, "sound_groups": { "base:crash_sounds": ["other:sound_a"] })").empty() && !problemOf(R"(, "sound_groups": { "my_mod:a": [{ "sound": "my_mod:sound_a", "weight": 0 }] })").empty(), "wrong members of one");
+    expect(!problemOf(R"(, "replaces": { "base:sound_cwo": "my_mod:sound_a" })").empty() && !problemOf(R"(, "replaces": { "base:sound_cow_1": "my_mod:song_a" })").empty(), "a sound that isn't there, or a song for a sound");
+    expect(!problemOf(R"(, "songs": ["my_mod:sound_a"])").empty() && !problemOf(R"(, "songs": [1])").empty(), "songs that are none");
+    expect(problemOf(R"(, "sound_groups": { "my_mod:a": ["base:sound_cow_1"] }, "songs": ["my_mod:song_a"])").empty(), "and right ones");
     expect(!problemOf(R"(, "kind": "visual", "inputs": [{ "id": "a", "label_key": "a" }])").empty(), "inputs in a visual mod");
 }
 

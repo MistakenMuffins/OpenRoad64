@@ -85,11 +85,19 @@ SoundId Mixer::play(const Sound& sound, const PlayOptions& options) {
     voice.recording = sound.recording;
     voice.options = options;
     voice.wait = samplesIn(options.delay);
-    voice.left = sound.seconds > 0 ? samplesIn(sound.seconds) : -1;
+    voice.left = sound.seconds > 0 && !options.repeats ? samplesIn(sound.seconds) : -1;
     voice.has_direction = options.place.has_value();
     changeStep(voice);
     m_voices.push_back(std::move(voice));
     return m_voices.back().id;
+}
+
+std::optional<Mixer::Loop> Mixer::loopOf(const Voice& voice) {
+    const Recording& recording = *voice.recording;
+    if (recording.hasLoop() && voice.options.loops) {
+        return Loop{recording.loop_start, recording.loop_end};
+    }
+    return voice.options.repeats ? std::optional(Loop{0, static_cast<std::int64_t>(recording.samples.size())}) : std::nullopt;
 }
 
 Mixer::Voice* Mixer::find(SoundId id) {
@@ -343,10 +351,7 @@ bool Mixer::goOn(Voice& voice, float* out, int frames) {
     }
     const bool is_silent = std::ranges::all_of(voice.gains, [](const Ramp& gain) { return gain.now == 0 && gain.left == 0; });
     if (out != nullptr && !is_silent) {
-        m_mono.resize(static_cast<std::size_t>(frames));
-        read(voice, m_mono.data(), frames);
-        out += std::ptrdiff_t(waited) * channelsOf(m_setup);
-        m_setup == SpeakerSetup::HEADPHONES && voice.has_direction ? addToEars(voice, m_mono.data(), out, frames) : add(voice, m_mono.data(), out, frames);
+        mix(voice, out + std::ptrdiff_t(waited) * channelsOf(m_setup), frames);
     }
     if (voice.is_ending && (voice.fade.left -= frames) <= 0) {
         return false;
@@ -354,10 +359,10 @@ bool Mixer::goOn(Voice& voice, float* out, int frames) {
     // On to where the next ones begin.
     const Recording& recording = *voice.recording;
     voice.position += voice.step * frames;
-    if (recording.hasLoop() && voice.options.loops) {
+    if (const std::optional<Loop> loop = loopOf(voice)) {
         // Two samples late, so that those before the position are still the ones from the loop's end.
-        const std::int64_t length = recording.loop_end - recording.loop_start;
-        if (const std::int64_t late = (voice.position >> POINT) - recording.loop_end - 2; late >= 0) {
+        const std::int64_t length = loop->end - loop->start;
+        if (const std::int64_t late = (voice.position >> POINT) - loop->end - 2; late >= 0) {
             voice.position -= (late / length + 1) * length << POINT;
         }
     } else if (voice.position >> POINT > static_cast<std::int64_t>(recording.samples.size())) {
@@ -366,19 +371,44 @@ bool Mixer::goOn(Voice& voice, float* out, int frames) {
     return !is_over;
 }
 
-void Mixer::read(Voice& voice, float* mono, int frames) {
+void Mixer::mix(Voice& voice, float* out, int frames) {
     const Recording& recording = *voice.recording;
-    const bool loops = recording.hasLoop() && voice.options.loops;
-    const std::int64_t end = loops ? recording.loop_end : static_cast<std::int64_t>(recording.samples.size());
-    const std::int64_t length = recording.loop_end - recording.loop_start;
+    m_mono.resize(static_cast<std::size_t>(frames));
+    read(voice, recording.samples, m_mono.data(), frames);
+    if (recording.right.size() == recording.samples.size()) {
+        m_right.resize(m_mono.size());
+        read(voice, recording.right, m_right.data(), frames);
+        if (!voice.has_direction) {
+            const Ramp fade = voice.fade;
+            fadeOut(voice, m_mono.data(), frames);
+            voice.fade = fade;
+            fadeOut(voice, m_right.data(), frames);
+            // Whatever has no place is only in the first two speakers, see middleGains().
+            add(voice, m_mono.data(), out, frames, 0, 1);
+            add(voice, m_right.data(), out, frames, 1, 2);
+            return;
+        }
+        std::ranges::transform(m_mono, m_right, m_mono.begin(), [](float left, float right) { return (left + right) / 2; });
+    }
+    fadeOut(voice, m_mono.data(), frames);
+    if (m_setup == SpeakerSetup::HEADPHONES && voice.has_direction) {
+        addToEars(voice, m_mono.data(), out, frames);
+    } else {
+        add(voice, m_mono.data(), out, frames, 0, channelsOf(m_setup));
+    }
+}
+
+void Mixer::read(const Voice& voice, std::span<const std::int16_t> samples, float* mono, int frames) {
+    const std::optional<Loop> loop = loopOf(voice);
+    const std::int64_t end = loop ? loop->end : static_cast<std::int64_t>(samples.size());
     const auto sampleAt = [&](std::int64_t number) -> std::int16_t {
         if (number >= end) {
-            if (!loops) {
+            if (!loop) {
                 return 0;
             }
-            number = recording.loop_start + (number - recording.loop_start) % length;
+            number = loop->start + (number - loop->start) % (loop->end - loop->start);
         }
-        return number < 0 ? std::int16_t(0) : recording.samples[static_cast<std::size_t>(number)];
+        return number < 0 ? std::int16_t(0) : samples[static_cast<std::size_t>(number)];
     };
     std::int64_t position = voice.position;
     const auto readAll = [&](auto readOne) {
@@ -387,13 +417,16 @@ void Mixer::read(Voice& voice, float* mono, int frames) {
         }
     };
     if ((position >> POINT) >= 1 && ((position + voice.step * frames) >> POINT) + 2 < end) {
-        readAll([&](std::int64_t number) { return between(recording.samples.data() + number - 1, position); });
+        readAll([&](std::int64_t number) { return between(samples.data() + number - 1, position); });
     } else {
         readAll([&](std::int64_t number) {
-            const std::int16_t samples[TAPS] = {sampleAt(number - 1), sampleAt(number), sampleAt(number + 1), sampleAt(number + 2)};
-            return between(samples, position);
+            const std::int16_t four[TAPS] = {sampleAt(number - 1), sampleAt(number), sampleAt(number + 1), sampleAt(number + 2)};
+            return between(four, position);
         });
     }
+}
+
+void Mixer::fadeOut(Voice& voice, float* mono, int frames) {
     if (voice.is_ending) {
         const int fading = std::min(frames, voice.fade.left);
         for (int i = 0; i < fading; i++) {
@@ -404,9 +437,9 @@ void Mixer::read(Voice& voice, float* mono, int frames) {
     }
 }
 
-void Mixer::add(Voice& voice, const float* mono, float* out, int frames) const {
+void Mixer::add(Voice& voice, const float* mono, float* out, int frames, int first_channel, int end_channel) const {
     const int channel_count = channelsOf(m_setup);
-    for (int channel = 0; channel < channel_count; channel++) {
+    for (int channel = first_channel; channel < end_channel; channel++) {
         Ramp& gain = voice.gains[static_cast<std::size_t>(channel)];
         const int changing = std::min(gain.left, frames);
         float* place = out + channel;

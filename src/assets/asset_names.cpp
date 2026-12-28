@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <format>
 #include <map>
+#include <set>
 #include <utility>
 
 namespace {
@@ -64,6 +65,17 @@ IdsByNumber makeIds() {
 
 std::span<const AssetName> assetNames() {
     return ASSET_NAMES;
+}
+
+bool isGameAsset(const TextId& id) {
+    static const std::set<TextId> s_ids = [] {
+        std::set<TextId> ids;
+        for (const AssetName& asset : assetNames()) {
+            ids.insert(baseId(asset.kind, asset.number));
+        }
+        return ids;
+    }();
+    return s_ids.contains(id);
 }
 
 bool isGameModel(const TextId& id) {

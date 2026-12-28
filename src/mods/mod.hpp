@@ -34,6 +34,12 @@ struct ModInfo {
     bool operator==(const ModInfo&) const = default;
 };
 
+struct SoundMember {
+    std::string sound;
+    float weight = 1;  // how often it comes; each of the original's has 1
+    bool operator==(const SoundMember&) const = default;
+};
+
 struct Mod {
     ModInfo info;
     std::string name;
@@ -44,6 +50,9 @@ struct Mod {
     // Models and animations of the game that look like its own ones: "base:model_car_taxi" -> "my_mod:model_taxi". Of several
     // mods the last one wins. Only looks: what one crashes into stays as it is.
     std::map<std::string, std::string> replaces;
+    // What it adds to groups of sounds, of which one is picked by chance: "base:crash_sounds" -> { "my_mod:sound_crunch", 1 }.
+    std::map<std::string, std::vector<SoundMember>> sound_groups;
+    std::vector<std::string> songs;            // that play in turn with the game's own
     std::map<std::string, std::string> files;  // "main.lua", "lang/en.json" -> what is in them
     // What the player has set, as optionToText(), by the option's ID; online the host for what changes the race. It isn't part of
     // the packed mod. What isn't here, or makes no sense, is as the mod wants it.

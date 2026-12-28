@@ -17,6 +17,7 @@ template <> constexpr int COUNT_OF<AttackMove> = ATTACK_MOVE_COUNT;
 template <> constexpr int COUNT_OF<BikeState> = 14;
 template <> constexpr int COUNT_OF<ControlsFilter> = 5;
 template <> constexpr int COUNT_OF<GestureUse> = GESTURE_USE_COUNT;
+template <> constexpr int COUNT_OF<CueKind> = CUE_KIND_COUNT;
 template <> constexpr int COUNT_OF<DriveMode> = DRIVE_MODE_COUNT + 1;
 template <> constexpr int COUNT_OF<FallPose> = 5;
 template <> constexpr int COUNT_OF<FrictionKind> = static_cast<int>(FRICTION_KIND_COUNT);
@@ -369,11 +370,26 @@ void listMembers(Data& data, T& signals) {
     auto& [on, of_things] = signals;
     data(on, of_things);
 }
-// The part RACE. Riders, vehicles, people, objects, signals and shared values are parts of their own; the content is the same on every PC, and a
+template <typename Data, Is<Cue> T>
+void listMembers(Data& data, T& cue) {
+    auto& [number, kind, what, rider, has_place, place, volume, pitch, range, size, lasts, start_step] = cue;
+    data(number, kind, what, rider, has_place, place, volume, pitch, range, size, lasts, start_step);
+}
+template <typename Data, Is<StoppedCue> T>
+void listMembers(Data& data, T& stopped) {
+    auto& [number, step] = stopped;
+    data(number, step);
+}
+template <typename Data, Is<Cues> T>
+void listMembers(Data& data, T& cues) {
+    auto& [last_number, all, stopped, song] = cues;
+    data(last_number, all, stopped, song);
+}
+// The part RACE. Riders, vehicles, people, objects, signals, cues and shared values are parts of their own; the content is the same on every PC, and a
 // request is only for the host.
 template <typename Data, Is<World> T>
 void listMembers(Data& data, T& world) {
-    auto& [content, track, rules, bugs, is_running, step, phase_seconds, phase_steps, time_speed, riders, vehicles, people, race, placed_objects, sky, road_lights, signals, shared_values,
+    auto& [content, track, rules, bugs, is_running, step, phase_seconds, phase_steps, time_speed, riders, vehicles, people, race, placed_objects, sky, road_lights, signals, cues, shared_values,
            request, random] = world;
     data(track, rules, bugs, is_running, step, phase_seconds, phase_steps, time_speed, race, sky, road_lights, random);
 }
@@ -765,6 +781,16 @@ bool isWhole(const PoliceRules& police) {
            is_up_to(police.car_chase_seconds, FARTHEST) && is_up_to(police.car_speed, FASTEST);
 }
 
+// In the order of their numbers, as findCue() needs them.
+bool isWhole(const Cues& cues) {
+    const auto is_fine = [&](const Cue& cue) {
+        const auto numbers = {cue.place.x, cue.place.y, cue.place.z, cue.volume, cue.pitch, cue.range, cue.size};
+        return cue.number != 0 && cue.number <= cues.last_number && std::ranges::all_of(numbers, [](float number) { return std::isfinite(number); });
+    };
+    const auto is_later = [](const Cue& a, const Cue& b) { return a.number >= b.number; };
+    return cues.all.size() <= MOST_CUES && cues.stopped.size() <= MOST_CUES && std::ranges::all_of(cues.all, is_fine) && std::ranges::adjacent_find(cues.all, is_later) == cues.all.end();
+}
+
 // Each vehicle is in the order once, at the place that it knows.
 bool isTrafficWhole(const World& world, const TrackPath& path, const WorldMap& map) {
     const std::vector<VehicleId>& order = world.race.traffic;
@@ -789,6 +815,7 @@ WorldParts partsOf(const World& world) {
     parts[{PartKind::RACE}] = bytesOf(world);
     parts[{PartKind::OBJECTS}] = bytesOf(world.placed_objects);
     parts[{PartKind::SIGNALS}] = bytesOf(world.signals);
+    parts[{PartKind::CUES}] = bytesOf(world.cues);
     for (const auto [id, rider] : world.riders) {
         parts[{PartKind::RIDER, id.index}] = entryPart(id, rider);
     }
@@ -809,6 +836,7 @@ Bytes partOf(const World& world, const PartKey& key) {
         case PartKind::RACE: return bytesOf(world);
         case PartKind::OBJECTS: return bytesOf(world.placed_objects);
         case PartKind::SIGNALS: return bytesOf(world.signals);
+        case PartKind::CUES: return bytesOf(world.cues);
         case PartKind::RIDER: return entryPart(world.riders, key.slot);
         case PartKind::VEHICLE: return entryPart(world.vehicles, key.slot);
         case PartKind::PERSON: return entryPart(world.people, key.slot);
@@ -835,6 +863,11 @@ bool setPart(World& world, const PartKey& key, const Bytes& part) {
         case PartKind::SIGNALS: {
             PartReader reader(part);
             reader(world.signals);
+            return reader.isFinished();
+        }
+        case PartKind::CUES: {
+            PartReader reader(part);
+            reader(world.cues);
             return reader.isFinished();
         }
         case PartKind::RIDER: return setRider(world, key.slot, part);
@@ -875,7 +908,7 @@ bool isWhole(const World& world, const WorldMap& map) {
     if (!isWhole(world.rules.police)) {
         return false;
     }
-    if (!isWhole(world.rules.weather) || !isWhole(world.sky.weather)) {
+    if (!isWhole(world.cues) || !isWhole(world.rules.weather) || !isWhole(world.sky.weather)) {
         return false;
     }
     if (!world.is_running) {

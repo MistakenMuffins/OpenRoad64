@@ -67,8 +67,7 @@ public:
     // Null: game.* and camera.* are errors. They have to stay.
     bool isInRace() const { return m_is_in_race; }
     void setRaceActions(const RaceActions* actions) { m_race_actions = actions; }
-    // What sound.play() does: false if there is no sound with that name. Without it nothing is heard.
-    void setPlaySound(std::function<bool(const std::string& name)> play) { m_play_sound = std::move(play); }
+    int loadNumber() const { return m_load_number; }  // another one each time that modsInUse() may have changed; 0: not loaded yet
     // What game.openSettings() does without a race.
     void setOpenSettings(std::function<void()> open) { m_open_settings = std::move(open); }
     // And game.openObjectEditor() and game.openWorldEditor().
@@ -109,6 +108,6 @@ private:
     std::function<void()> m_open_settings;
     std::function<void()> m_open_object_editor;
     std::function<void()> m_open_world_editor;
-    std::function<bool(const std::string& name)> m_play_sound;
+    int m_load_number = 0;
     std::vector<UiScripts::OpenMenu> m_menus_before;  // the launcher's, during a race
 };

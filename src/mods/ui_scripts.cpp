@@ -106,6 +106,23 @@ public:
         return names;
     }
 
+    void setSound(std::function<bool(const std::string& name)> play_page, std::function<std::string()> song, std::function<void()> next_song) override {
+        m_sound = {std::move(play_page), std::move(song), std::move(next_song)};
+        m_state->program_sound = m_sound;
+    }
+
+    const Cues& cues() const override { return m_state->own_cues; }
+    Cues takeCues() override {
+        // What has a place in a race goes with it.
+        std::erase_if(m_state->own_cues.all, [world = m_state->world](const Cue& cue) {
+            return world == nullptr ? cue.has_place || cue.rider : cue.rider && world->riders.find(cue.rider) == nullptr;
+        });
+        Cues cues = m_state->own_cues;
+        std::erase_if(m_state->own_cues.all, [](const Cue& cue) { return !cue.lasts; });
+        m_state->own_cues.stopped.clear();
+        return cues;
+    }
+
     void setKnowledge(const DrawKnowledge* knowledge) override {
         m_knowledge = knowledge;
         m_state->knowledge = knowledge;
@@ -115,6 +132,7 @@ public:
         const std::shared_ptr<UiState> old = std::exchange(m_state, makeState());
         m_state->world = old->world;
         m_state->own_riders = old->own_riders;
+        m_state->own_cues.last_number = old->own_cues.last_number;
         takeOptions(*m_state, mods);
         for (const Mod& mod : mods) {
             if (mod.files.contains(UI_FILE)) {
@@ -137,6 +155,7 @@ public:
     }
 
     void raceStarted() override {
+        std::erase_if(m_state->own_cues.all, [](const Cue& cue) { return cue.has_place || cue.rider; });
         sendToAll(RaceEvent::RACE_START, [] { return 0; });
     }
 
@@ -302,6 +321,7 @@ private:
         state->is_ui = true;
         state->knowledge = m_knowledge;
         state->functions = m_functions;
+        state->program_sound = m_sound;
         return state;
     }
 
@@ -438,6 +458,7 @@ private:
 
     std::shared_ptr<std::deque<UiFunction>> m_functions = std::make_shared<std::deque<UiFunction>>();
     const DrawKnowledge* m_knowledge = &NO_KNOWLEDGE;
+    ProgramSound m_sound;
     std::shared_ptr<UiState> m_state;
 };
 

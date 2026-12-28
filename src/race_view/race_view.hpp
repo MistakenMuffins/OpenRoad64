@@ -28,6 +28,7 @@
 #include "free_look.hpp"
 #include "game/core/random.hpp"
 #include "object_lights.hpp"
+#include "effects.hpp"
 #include "particles.hpp"
 #include "race_camera.hpp"
 #include "render/asset_upload.hpp"
@@ -135,7 +136,7 @@ private:
 class RaceShow {
 public:
     // `mod_models`: for what riders wear. All of these have to stay.
-    RaceShow(const Assets& assets, const UploadedAssets& uploaded, const ExtraModels* mod_models = nullptr);
+    RaceShow(const Assets& assets, const UploadedAssets& uploaded, const ExtraModels* mod_models = nullptr, const EffectKinds* effects = nullptr);
 
     // `corrections`: online, see game/correction.hpp.
     void step(const World& world, std::span<const RiderCorrection> corrections = {});
@@ -143,6 +144,9 @@ public:
     void redo(const World& world, float part_of_step, std::span<const RiderCorrection> corrections = {});
     // Sparks, dust and smoke for what has happened near a view.
     void tell(std::span<const RideEvent> events, std::span<const RaceView> views, const OriginalBugs& bugs);
+    // The effects that mods want: of the race after each step, and of ui.lua for each picture.
+    void tellEffects(const Cues& cues, std::uint32_t step, int steps_per_second) { m_effects.tell(cues, step, steps_per_second); }
+    void tellOwnEffects(const Cues& cues) { m_own_effects.tell(cues, 0, 1); }
     void stepMarks() { m_marks.step(riders); }  // after `riders` was brought up to date some other way
 
     // Poses everybody and fills the views' scenes. `part_of_step`: 0 is the last step, 1 is this one.
@@ -157,6 +161,7 @@ public:
     std::vector<ShownPerson> people;
     const SkidMarks& marks() const { return m_marks; }
     const Particles& particles() const { return m_particles; }
+    std::size_t effectPieces() const { return m_effects.count() + m_own_effects.count(); }
 
 private:
     static constexpr int LEVELS = 3;
@@ -212,6 +217,8 @@ private:
     AnimationSet m_animations;
     SkidMarks m_marks;
     Particles m_particles;
+    const EffectKinds* m_effect_kinds;
+    Effects m_effects, m_own_effects;
     std::vector<PickupPlace> m_pickups;
     Attachments m_attachments;  // the race's kinds
     std::map<TextId, std::vector<ModelPlace>> m_places;  // by the bike's or rider's model

@@ -31,7 +31,7 @@ std::vector<Mod> forReplay(std::span<const Mod> mods) {
     std::vector<Mod> result;
     for (const Mod& mod : mods) {
         const auto world = std::ranges::find(worlds, mod.info.id, [](const Mod& only) { return only.info.id; });
-        if (mod.info.id != "base" && (mod.files.contains("main.lua") || !mod.options.empty() || !mod.inputs.empty() || !mod.replaces.empty() || isNamed(mod))) {
+        if (mod.info.id != "base" && (mod.files.contains("main.lua") || !mod.options.empty() || !mod.inputs.empty() || !mod.replaces.empty() || !mod.sound_groups.empty() || !mod.songs.empty() || isNamed(mod))) {
             result.push_back(mod);
         } else if (world != worlds.end()) {
             result.push_back(std::move(*world));

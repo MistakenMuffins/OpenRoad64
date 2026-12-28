@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -57,6 +58,13 @@ struct EventHandler {
     sol::object function;
 };
 
+// What ui.lua's functions for sounds and music need of the program.
+struct ProgramSound {
+    std::function<bool(const std::string& name)> play_page;  // of the pages, such as "notice"; false if there is none
+    std::function<std::string()> song;                       // the ID of the one that plays; empty: none
+    std::function<void()> next_song;
+};
+
 struct KnownOption {
     OptionValue value;
     bool is_personal = false;
@@ -70,6 +78,9 @@ struct ScriptState {
     std::unordered_map<std::uint64_t, sol::table> riders;  // each rider's table, so it is the same one every time
     std::map<std::string, unsigned> failures;              // at each file and line
     std::map<TextId, KnownOption> options;                 // of all mods
+    std::set<TextId> playable;                             // the mods' sounds, groups of them, songs and effects
+    Cues own_cues;                                         // of ui.lua, for this PC alone
+    ProgramSound program_sound;                            // the same
     std::map<TextId, EventHandler> offers;                 // what mods.offer() was given
     std::map<TextId, std::vector<EventHandler>> mod_events;  // the same of events.on()
     std::set<const void*> rider_tables;                    // those in `riders`
@@ -113,6 +124,12 @@ sol::object riderForLua(ScriptState& state, RiderId id);
 // `event` with what goes for every kind of it, and `weapon`, `move` and so on where it has one.
 sol::table rideEventForLua(ScriptState& state, const RideEvent& event);
 sol::table ridersForLua(ScriptState& state, std::span<const RiderId> ids);
+
+// Nobody if it isn't one.
+RiderId riderFromLua(const ScriptState& state, const sol::object& given);
+
+// The race for a function that changes it: an error if that isn't possible now, or not for this mod.
+World& raceToChange(const ScriptState& state, const CallName& call);
 
 // Drops the tables of riders that have left.
 void forgetOldRiders(ScriptState& state);

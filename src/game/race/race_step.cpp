@@ -76,6 +76,7 @@ void stepRace(World& world, const WorldMap& map, std::span<const RiderInput> inp
     stepPolice(ride);
     endRaceStep(ride);
     stepGestures(world);
+    stepCues(world);
 }
 
 void collideAndPush(Ride& ride) {

@@ -17,8 +17,10 @@
 
 #include <functional>
 #include <future>
+#include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -28,6 +30,9 @@
 #include "audio/sound_lists.hpp"
 #include "audio/sound_output.hpp"
 #include "audio/sound_player.hpp"
+#include "mods/mod.hpp"
+#include "program/mod_sounds.hpp"
+#include "race_sound/cue_sounds.hpp"
 #include "settings/settings.hpp"
 
 enum class SoundDevice { REAL, NONE };  // NONE: for tests; everything goes on, but nobody hears it
@@ -44,11 +49,19 @@ public:
     bool isLoaded() const { return m_assets.has_value(); }
     void waitUntilLoaded();  // for tests
 
+    // What these mods bring along can be played from now on, and takes the place of the original's. Nothing happens if they are the
+    // same as before. Read in another thread: until that is done it is as before.
+    void useMods(std::span<const Mod> mods, int load_number);
+    int modsLoadNumber() const { return m_load_number; }  // GameUi's, or NOT_OF_UI
+    static constexpr int NOT_OF_UI = -1;
+
     void update(const Settings& settings, Uint64 now_ns);
 
     // --- Sounds. NO_SOUND if there is none like that, or nothing has been loaded ---
     SoundId play(const TextId& sound, PlayOptions options = {});
     SoundId play(SoundNumber sound, const PlayOptions& options = {}) override;
+    SoundId playNamed(const TextId& sound, const PlayOptions& options, std::uint32_t seed) override;
+    const AddedSounds* added() const override { return &m_added; }
     // One of a list, picked as the player wants it: with variety, or as the original does it.
     SoundId play(SoundList list, PlayOptions options = {});
     void stopEffects(double delay = 0) override;
@@ -57,6 +70,7 @@ public:
     void setVolume(SoundId id, float volume) override { m_mixer.setVolume(id, volume); }
     void setPitch(SoundId id, float semitones) override { m_mixer.setPitch(id, semitones); }
     void setPlace(SoundId id, const std::optional<Vec3f>& place) override { m_mixer.setPlace(id, place); }
+    CueSounds& ownCues() { return m_own_cues; }  // those of ui.lua: the same during a race and in the menus
     Mixer& mixer() { return m_mixer; }  // for what changes while it plays, and who listens
 
     // --- Music ---
@@ -71,6 +85,8 @@ public:
     void fadeInMusic() { RR_musicFadeIn(m_music); }
     // One song over and over, such as for a mode or a menu. An empty name: all of them in turn, as always.
     void chooseSong(const TextId& song);
+    void nextSong() { RR_musicNext(m_music, m_mixer); }
+    TextId song() const;  // that plays now; empty: none
     const Music& music() const { return m_music; }
 
     bool hasDevice() const { return m_output && m_output->isOpen(); }
@@ -82,15 +98,36 @@ public:
 
 private:
     void takeLoaded();
+    void readModSounds();
+    void takeModSounds();
+    void findWantedSong();
+    std::vector<Song> songsToPlay() const;
+    SongState readSong(const TextId& id, Sound& sound);
     void updateMusic(float seconds);
 
     Mixer m_mixer;
     Music m_music;
     SoundPicker m_picker;
+    CueSounds m_own_cues;
     std::unique_ptr<SoundOutput> m_output;
     std::string m_rom_path;
     std::future<std::optional<SoundAssets>> m_loading;
     std::optional<SoundAssets> m_assets;
+    // The mods' sounds. While some are read, others may be wanted already.
+    std::vector<ModInfo> m_mods;
+    int m_load_number = 0;
+    std::shared_ptr<const ModSounds> m_mod_sounds = std::make_shared<ModSounds>();
+    std::shared_ptr<const ModSounds> m_sounds_read_for;  // by m_reading_mods
+    std::shared_ptr<const ModSounds> m_sounds_to_read;   // after that
+    std::future<std::map<TextId, Sound>> m_reading_mods;
+    std::map<TextId, Sound> m_added_sounds;
+    AddedSounds m_added;
+    struct SongToRead {
+        TextId id;
+        std::shared_ptr<const ModSounds> from;
+        std::future<std::optional<Sound>> sound;
+    };
+    std::optional<SongToRead> m_reading_song;
     TextId m_wanted_song;
     bool m_wants_music = false, m_wants_shuffle = false;
     std::optional<MusicLevel> m_tried;

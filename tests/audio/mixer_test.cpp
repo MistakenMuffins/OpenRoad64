@@ -506,9 +506,111 @@ void testMusic() {
     expect(!played.empty() && played[0] != "mod:boss", "and then the list goes on");
 }
 
+// A mod's recording with two channels: in stereo without a place, and from its place with one.
+void testStereo() {
+    auto recording = std::make_shared<Recording>(*makeTone(SECOND, 440, false).recording);
+    recording->right.assign(recording->samples.size(), 0);
+    const Sound sound = {recording};
+    for (const SpeakerSetup setup : {SpeakerSetup::STEREO, SpeakerSetup::HEADPHONES, SpeakerSetup::SURROUND_5_1, SpeakerSetup::SURROUND_7_1}) {
+        Mixer mixer;
+        mixer.setSpeakers(setup);
+        mixer.setListeners(std::vector<Listener>{{{0, 0, 0}, {1, 0, 0}}});
+        const SoundId id = mixer.play(sound);
+        const Rendered plain = render(mixer, SECOND / 4);
+        bool is_only_left = plain.strength(0, plain.frames(), 0) > 0.1;
+        for (int channel = 1; channel < plain.channels; channel++) {
+            is_only_left &= plain.highest(0, plain.frames(), channel) == 0;
+        }
+        expect(is_only_left, "what is only on the left of a recording comes from the front left");
+        mixer.stop(id);
+        render(mixer, SECOND / 10);
+        mixer.play(sound, {.place = Vec3f{0, -10, 0}});  // on the right
+        const Rendered placed = render(mixer, SECOND / 4);
+        std::vector<double> strengths;
+        for (int channel = 0; channel < placed.channels; channel++) {
+            strengths.push_back(placed.strength(SECOND / 10, placed.frames(), channel));
+        }
+        const auto loudest = std::ranges::max_element(strengths) - strengths.begin();
+        const int wanted = setup == SpeakerSetup::SURROUND_7_1 ? 7 : setup == SpeakerSetup::SURROUND_5_1 ? 5 : 1;
+        expect(loudest == wanted && strengths[0] < strengths[static_cast<std::size_t>(wanted)], "with a place it comes from there");
+    }
+    Mixer mixer;
+    const SoundId id = mixer.play(makeTone(1000, 10, false), {.repeats = true});
+    const Rendered out = render(mixer, SECOND);
+    expect(mixer.isPlaying(id) && out.strength(SECOND / 2, SECOND, 0) > 0.1 && out.sharpestBend() < 0.02f, "one without a loop can go on at its beginning, without a click");
+}
+
+void testAddedSounds() {
+    AddedSounds added;
+    const TextId crash = soundGroupId(SoundList::CRASH), own = *TextId::parse("mod:horns"), horn = *TextId::parse("mod:sound_horn"), rare = *TextId::parse("mod:sound_rare");
+    added.add(crash, horn, static_cast<float>(soundsOf(SoundList::CRASH).size()));
+    added.add(own, rare, 1);
+    added.add(own, horn, 3);
+    SoundPicker plain(5), with(5);
+    with.useAdded(&added);
+    bool is_same = true;
+    int own_count = 0, rare_count = 0;
+    for (int i = 0; i < 4000; i++) {
+        is_same &= plain.pick(SoundList::BLOW, true).number == with.pick(SoundList::BLOW, true).number;
+    }
+    for (int i = 0; i < 4000; i++) {
+        const TextId* const picked = added.find(with.pick(SoundList::CRASH, false).number);
+        own_count += picked != nullptr && *picked == horn ? 1 : 0;
+        rare_count += *added.find(*with.pick(own)) == rare ? 1 : 0;
+    }
+    expect(is_same, "a group that nobody adds to is picked from as before");
+    expect(std::abs(own_count - 2000) < 200 && std::abs(rare_count - 1000) < 150, "added sounds come as often as they weigh");
+    expect(!with.pick(*TextId::parse("mod:nothing")), "and nothing comes of a group that isn't there");
+}
+
+void testSongsOfMods() {
+    Mixer mixer;
+    Music music;
+    const auto id = [](const char* name) { return *TextId::parse(name); };
+    int asked = 0;
+    RR_musicInit(music, {{id("base:song_1"), makeTone(1000, 10, false)}, {id("base:song_2"), makeTone(1000, 10, false)}});
+    music.read = [&](const TextId& song, Sound& sound) {
+        asked++;
+        if (song == id("mod:song_broken")) {
+            return SongState::BROKEN;
+        }
+        sound = makeTone(1000, 10, false);
+        return asked % 3 == 0 ? SongState::READY : SongState::NOT_YET;
+    };
+    music.level = MusicLevel::MENU;
+    RR_musicPlay(music);
+    RR_musicUpdate(music, mixer, 0);
+    changeSongs(music, mixer, {{id("base:song_1"), makeTone(1000, 10, false)}, {id("base:song_2"), makeTone(1000, 10, false)}, {id("mod:song_new"), {}}, {id("mod:song_broken"), {}}},
+                [](int) { return 0; });
+    expect(mixer.isPlaying(music.handle) && currentSong(music)->id == id("base:song_1"), "the song goes on when others are added");
+    std::vector<std::string> heard;
+    SoundId last = NO_SOUND;
+    for (int i = 0; i < 400; i++) {
+        RR_musicUpdate(music, mixer, 0.01f);
+        if (music.handle != last) {
+            heard.push_back(currentSong(music)->id.text());
+            last = music.handle;
+        }
+        mixer.skip(300);
+    }
+    const std::vector<std::string> wanted = {"base:song_1", "base:song_2", "mod:song_new", "base:song_1", "base:song_2", "mod:song_new"};
+    expect(heard.size() > wanted.size() && std::equal(wanted.begin(), wanted.end(), heard.begin()) && music.songs.size() == 3, "they play in turn, and a broken one is left out");
+    chooseSong(music, mixer, Song{id("mod:song_broken"), {}});
+    for (int i = 0; i < 10; i++) {
+        mixer.skip(2000);
+        RR_musicUpdate(music, mixer, 0.01f);
+    }
+    expect(!music.wanted && mixer.isPlaying(music.handle), "a broken one that is wanted too");
+    changeSongs(music, mixer, {{id("base:song_2"), makeTone(1000, 10, false)}}, [](int) { return 0; });
+    expect(music.songs.size() == 1 && music.current == 0, "and they can go again");
+}
+
 }  // namespace
 
 int main() {
+    testStereo();
+    testAddedSounds();
+    testSongsOfMods();
     testLevels();
     testClicks();
     testTimes();

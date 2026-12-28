@@ -629,6 +629,21 @@ void measure() {
     }
 }
 
+// ui.lua's own sounds are for this PC alone.
+void testUiSounds() {
+    TestUi shown({makeUiMod("horns", "menu.add('horns:menu', { rows = function() return {} end, on_start = function()\n"
+                                     "sound.play('notice') sound.play('base:sound_cow_1') sound.play('base:sound_cow_1', { loop = true }) music.play('base:song_1')\n"
+                                     "assert(music.song() == 'base:song_2') music.next() end })")});
+    std::vector<std::string> pages;
+    int skipped = 0;
+    shown.ui->setSound([&](const std::string& name) { return pages.push_back(name), true; }, [] { return std::string("base:song_2"); }, [&] { skipped++; });
+    shown.ui->open("horns:menu");
+    shown.ui->pressStart("horns:menu");
+    const Cues first = shown.ui->takeCues(), second = shown.ui->takeCues();
+    expect(pages == std::vector<std::string>{"notice"} && skipped == 1, "the pages' sounds and the next song");
+    expect(first.all.size() == 2 && first.song.text() == "base:song_1" && second.all.size() == 1 && second.all[0].lasts && second.last_number == 2, "each is told once, and what lasts always");
+}
+
 }  // namespace
 
 int main() {
@@ -650,5 +665,6 @@ int main() {
     testBaseFights();
     testBaseStates();
     measure();
+    testUiSounds();
     return finishTest("ui_test");
 }

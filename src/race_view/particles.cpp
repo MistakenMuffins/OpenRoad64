@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "assets/asset_names.hpp"
+#include "effects.hpp"
 #include "game/core/numbers.hpp"
 
 namespace {
@@ -178,6 +179,13 @@ void Particles::tell(std::span<const RideEvent> events, const std::function<bool
     }
 }
 
+bool findGround(const Ground& ground, const Vec3f& place, GroundPoint& below) {
+    below.x = place.x * GROUND_UNITS_PER_METRE;
+    below.y = place.y * GROUND_UNITS_PER_METRE;
+    below.z = (place.z + 1) * GROUND_UNITS_PER_METRE;  // it may be in the ground already
+    return RR_objUpdateGround(ground, below) && place.z < below.z / GROUND_UNITS_PER_METRE;
+}
+
 void Particles::move(const Ground& ground, float seconds) {
     if (seconds <= 0) {
         return;
@@ -192,10 +200,7 @@ void Particles::move(const Ground& ground, float seconds) {
             continue;
         }
         GroundPoint below;
-        below.x = particle.place.x * GROUND_UNITS_PER_METRE;
-        below.y = particle.place.y * GROUND_UNITS_PER_METRE;
-        below.z = (particle.place.z + 1) * GROUND_UNITS_PER_METRE;  // it may be in the ground already
-        if (!RR_objUpdateGround(ground, below) || particle.place.z >= below.z / GROUND_UNITS_PER_METRE) {
+        if (!findGround(ground, particle.place, below)) {
             continue;
         }
         particle.place.z = below.z / GROUND_UNITS_PER_METRE;
@@ -241,8 +246,11 @@ std::vector<Particle> weaponParticles(const WeaponSpray& spray, const Vec3f& bod
 
 // --- Pictures ---
 
-Sprite spriteOf(const Particle& particle, const Assets& assets, const UploadedAssets& uploaded) {
+Sprite spriteOf(const Particle& particle, const Assets& assets, const UploadedAssets& uploaded, const EffectKinds* mods) {
     const float t = RR_clampF(particle.age / particle.life, 0, 1);  // how far its life is
+    if (mods != nullptr && mods->looks[static_cast<std::size_t>(particle.kind)]) {
+        return spriteOf(*mods->looks[static_cast<std::size_t>(particle.kind)], particle.place, t, particle.size / (SIZE + SIZE_MORE / 2), assets, uploaded);
+    }
     Sprite sprite;
     SpriteNumber picture = SPRITE_SPARK;
     float size = particle.size;

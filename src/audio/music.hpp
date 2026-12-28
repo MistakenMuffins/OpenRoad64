@@ -23,8 +23,9 @@ constexpr int MUSIC_LEVEL_COUNT = 4;
 
 struct Song {
     TextId id;
-    Sound sound;
+    Sound sound;  // without a recording: a mod's, which Music::read gives when it is about to play
 };
+enum class SongState { READY, NOT_YET, BROKEN };
 
 // Gives a number from 0 to count - 1. Never the race's own: music must not change who wins.
 using PickNumber = std::function<int(int count)>;
@@ -41,6 +42,8 @@ struct Music {
     float target = 0;
     std::array<float, MUSIC_LEVEL_COUNT> levels = {};
     MusicLevel level = MusicLevel::OFF;
+    // For a song without a recording. Is asked again in each picture until it is READY; a BROKEN one is left out from then on.
+    std::function<SongState(const TextId& id, Sound& sound)> read = {};
     int race_volume = MUSIC_VOLUME_RACE;  // the player's two settings, 0 to MUSIC_VOLUME_MAX
     int menu_volume = MUSIC_VOLUME_MENU;
 
@@ -76,3 +79,6 @@ void RR_musicUpdate(Music& music, Mixer& mixer, float seconds);
 // This one over and over, from its beginning. Nothing: back to the list.
 void chooseSong(Music& music, Mixer& mixer, std::optional<Song> song);
 const Song* currentSong(const Music& music);
+// Others from now on. Those that stay keep their order, and the one that plays goes on if it is one of them; the new ones come at the
+// end, or if they have been shuffled already, anywhere.
+void changeSongs(Music& music, Mixer& mixer, std::vector<Song> songs, const PickNumber& pick);

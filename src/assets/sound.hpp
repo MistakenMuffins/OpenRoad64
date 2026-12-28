@@ -19,7 +19,8 @@ constexpr int SOUND_RATE = 44100;  // samples a second: of what the original sen
 constexpr int SOUND_FRAME = 736;   // so many of them it makes at a time, 60 times a second
 
 struct Recording {
-    std::vector<std::int16_t> samples;  // one channel
+    std::vector<std::int16_t> samples;  // one channel, or the left one
+    std::vector<std::int16_t> right;    // of a mod's stereo recording as many again; else none
     int rate = 0;                       // so many of them in a second, at the pitch that it has without any change
     // From `loop_end` it goes on at `loop_start`, for ever. No loop: both are 0.
     std::uint32_t loop_start = 0;

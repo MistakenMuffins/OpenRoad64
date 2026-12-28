@@ -197,6 +197,12 @@ void hearLauncher(Launcher& launcher, GameSound& sound) {
         tried = MusicLevel::RACE;
     }
     sound.tryMusic(tried);
+    if (sound.modsLoadNumber() != launcher.ui().loadNumber()) {
+        sound.useMods(launcher.ui().modsInUse(), launcher.ui().loadNumber());
+    }
+    const Cues cues = launcher.ui().scripts().takeCues();
+    sound.ownCues().tell(cues, {});
+    sound.chooseSong(cues.song);
     if (menu == "base:main") {
         sound.shuffleMusic();
     }
@@ -413,10 +419,12 @@ void runLauncher(Launcher& launcher, SDL_Window* window, SDL_Renderer*& renderer
     std::unique_ptr<Drawing> drawing;
     GameSound sound(SoundDevice::REAL);
     RaceSfx page_sounds(sound, static_cast<std::uint32_t>(SDL_GetPerformanceCounter()));
-    launcher.ui().setPlaySound([&](const std::string& name) {
-        page_sounds.varies = launcher.settings().vary_sounds;
-        return playPageSound(page_sounds, name);
-    });
+    launcher.ui().scripts().setSound(
+        [&](const std::string& name) {
+            page_sounds.varies = launcher.settings().vary_sounds;
+            return playPageSound(page_sounds, name);
+        },
+        [&sound] { return sound.song().text(); }, [&sound] { sound.nextSong(); });
     while (launcher.result() != LauncherResult::EXIT) {
         reportAlive();
         SDL_Event event;
@@ -430,7 +438,7 @@ void runLauncher(Launcher& launcher, SDL_Window* window, SDL_Renderer*& renderer
         hearLauncher(launcher, sound);
         showLauncher(launcher, window, renderer);
     }
-    launcher.ui().setPlaySound({});
+    launcher.ui().scripts().setSound({}, {}, {});
     stopWatchdog();
     SDL_RemoveEventWatch(onAnyEvent, nullptr);
 }

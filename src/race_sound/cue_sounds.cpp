@@ -1,0 +1,103 @@
+#include "race_sound/cue_sounds.hpp"
+
+#include <algorithm>
+
+#include "audio/loudness.hpp"
+
+namespace {
+
+constexpr int LATE_SECONDS = 1;  // online: what is older when it is first heard of isn't played any more
+
+}  // namespace
+
+void CueSounds::begin() {
+    for (const auto& [number, playing] : m_playing) {
+        m_player.stop(playing.id);
+    }
+    m_playing.clear();
+    m_last_number = 0;
+}
+
+bool CueSounds::findPlace(const Cue& cue, const Hearing& hearing, std::optional<Vec3f>& place) {
+    if (cue.rider && std::ranges::find(hearing.listeners, cue.rider) == hearing.listeners.end()) {
+        place = hearing.rider_place ? hearing.rider_place(cue.rider) : std::nullopt;
+        return place.has_value();
+    }
+    if (cue.has_place) {
+        place = cue.place;
+    }
+    return true;
+}
+
+void CueSounds::start(const Cue& cue, const Hearing& hearing) {
+    std::optional<Vec3f> place;
+    if (!findPlace(cue, hearing, place)) {
+        return;
+    }
+    PlayOptions options;
+    options.volume = cue.volume * VOLUME_NORMAL;
+    options.pitch = cue.pitch;
+    options.place = place;
+    options.range = cue.range > 0 ? cue.range : HEARING_RANGE;
+    options.importance = place ? IMPORTANCE_OTHERS : IMPORTANCE_PLAYER;
+    options.loops = cue.lasts;
+    options.repeats = cue.lasts;
+    const SoundId id = m_player.playNamed(cue.what, options, cue.number);
+    if (id != NO_SOUND) {
+        m_playing[cue.number] = {id, cue.rider, cue.volume, cue.pitch, cue.lasts};
+    }
+}
+
+void CueSounds::tell(const Cues& cues, const Hearing& hearing) {
+    for (const StoppedCue& stopped : cues.stopped) {
+        if (const auto found = m_playing.find(stopped.number); found != m_playing.end()) {
+            m_player.stop(found->second.id);
+            m_playing.erase(found);
+        }
+    }
+    std::erase_if(m_playing, [&](const auto& entry) {
+        const auto& [number, playing] = entry;
+        const auto cue = std::ranges::lower_bound(cues.all, number, {}, &Cue::number);
+        const bool is_gone = playing.lasts && (cue == cues.all.end() || cue->number != number);
+        if (is_gone) {
+            m_player.stop(playing.id);
+        }
+        return is_gone || !m_player.isPlaying(playing.id);  // a pause stops them all; what lasts begins again below
+    });
+    for (const Cue& cue : cues.all) {
+        if (cue.kind != CueKind::SOUND) {
+            continue;
+        }
+        if (const auto found = m_playing.find(cue.number); found != m_playing.end()) {
+            Playing& playing = found->second;
+            if (playing.volume != cue.volume) {
+                m_player.setVolume(playing.id, cue.volume * VOLUME_NORMAL);
+            }
+            if (playing.pitch != cue.pitch) {
+                m_player.setPitch(playing.id, cue.pitch);
+            }
+            playing.volume = cue.volume;
+            playing.pitch = cue.pitch;
+            continue;
+        }
+        const bool is_new = cue.number > m_last_number && hearing.step - cue.start_step <= static_cast<std::uint32_t>(LATE_SECONDS * hearing.steps_per_second);
+        const bool waits = hearing.is_paused && (cue.rider || cue.has_place);
+        if ((cue.lasts || is_new) && !waits) {
+            start(cue, hearing);
+        }
+    }
+    m_last_number = std::max(m_last_number, cues.last_number);
+}
+
+void CueSounds::follow(std::span<const RiderId> listeners, const RiderPlace& rider_place) {
+    for (const auto& [number, playing] : m_playing) {
+        if (!playing.rider) {
+            continue;
+        }
+        if (std::ranges::find(listeners, playing.rider) != listeners.end()) {
+            m_player.setPlace(playing.id, std::nullopt);
+        } else if (const std::optional<Vec3f> place = rider_place(playing.rider)) {
+            m_player.setPlace(playing.id, place);
+        }
+    }
+}

@@ -40,6 +40,7 @@ public:
     // `is_player`: the original makes fewer for the others. `eyes`: of all views; what is far from them isn't made.
     void tell(std::span<const RideEvent> events, const std::function<bool(RiderId)>& is_player, std::span<const Vec3f> eyes, const OriginalBugs& bugs,
               float step_seconds);
+    void add(const Particle& particle) { m_all.push_back(particle); }
     void move(const Ground& ground, float seconds);
     const std::vector<Particle>& all() const { return m_all; }
 
@@ -69,4 +70,9 @@ private:
 // What comes out of a weapon now. `seconds` goes on from picture to picture: the sparks are shaken 30 times in each.
 std::vector<Particle> weaponParticles(const WeaponSpray& spray, const Vec3f& body, std::uint32_t rider, double seconds);
 
-Sprite spriteOf(const Particle& particle, const Assets& assets, const UploadedAssets& uploaded);
+// Whether something is in the ground, and that place there.
+bool findGround(const Ground& ground, const Vec3f& place, GroundPoint& below);
+
+struct EffectKinds;
+// `mods`: what they have put in its place, see effects.hpp.
+Sprite spriteOf(const Particle& particle, const Assets& assets, const UploadedAssets& uploaded, const EffectKinds* mods = nullptr);

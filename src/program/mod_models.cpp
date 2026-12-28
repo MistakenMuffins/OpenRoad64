@@ -5,9 +5,12 @@
 #include <algorithm>
 #include <optional>
 #include <string>
+#include <tuple>
+#include <utility>
 
 #include "assets/glb.hpp"
 #include "assets/asset_names.hpp"
+#include "assets/heard_names.hpp"
 #include "assets/mod_assets.hpp"
 #include "assets/model_places.hpp"
 #include "debug/log.hpp"
@@ -16,6 +19,8 @@
 namespace {
 
 constexpr std::size_t MAX_BYTES = 256 * 1024 * 1024;  // of all mods together, on the graphics card
+constexpr const char* EFFECT_FILES = "effects/effect_";
+constexpr int MAX_EFFECT_PICTURE = 1024;  // pixels
 constexpr std::size_t LEAST_PICTURE_BYTES = 64 * 1024;  // even the smallest one takes about that much there
 
 }  // namespace
@@ -82,6 +87,73 @@ void ModModels::addGestures(std::span<const Mod> mods, const Gestures& gestures,
                 animations[static_cast<std::size_t>(seat)] = std::move(*read);
             } else {
                 LOG_ERROR("mods", "{}: {}", animation.text(), problem);
+            }
+        }
+    }
+}
+
+bool haveEffects(std::span<const Mod> mods) {
+    return std::ranges::any_of(mods, [](const Mod& mod) {
+        const auto file = mod.files.lower_bound(EFFECT_FILES);
+        return file != mod.files.end() && file->first.starts_with(EFFECT_FILES);
+    });
+}
+
+void ModModels::addEffects(std::span<const Mod> mods) {
+    std::map<TextId, std::pair<TextureId, float>> pictures;
+    const auto findPicture = [&](EffectKind& kind, std::string& problem) {
+        if (kind.picture.empty() || isGameAsset(kind.picture)) {
+            return;
+        }
+        if (const auto found = pictures.find(kind.picture); found != pictures.end()) {
+            std::tie(kind.texture, kind.shape) = found->second;
+            return;
+        }
+        const ModAsset asset = findModAsset(mods, kind.picture);
+        const std::string* const file = asset.mod != nullptr && asset.path.ends_with(".png") ? &asset.mod->files.at(asset.path) : nullptr;
+        std::optional<GlbPixels> pixels = file != nullptr ? readModPng({reinterpret_cast<const std::uint8_t*>(file->data()), file->size()}) : std::nullopt;
+        if (!pixels || std::max(pixels->width, pixels->height) > MAX_EFFECT_PICTURE) {
+            problem = "its picture " + kind.picture.text() + (pixels ? " is larger than 1024 pixels" : " is missing or no .png");
+            return;
+        }
+        if (std::max(pixels->rgba.size(), LEAST_PICTURE_BYTES) > MAX_BYTES - m_bytes) {
+            problem = "the mods' models and pictures are too large together";
+            return;
+        }
+        m_bytes += std::max(pixels->rgba.size(), LEAST_PICTURE_BYTES);
+        Texture texture;
+        texture.width = pixels->width;
+        texture.height = pixels->height;
+        texture.draw_mode = DrawMode::SEE_THROUGH;
+        texture.repeats = false;
+        texture.pixels = std::move(pixels->rgba);
+        kind.texture = m_textures.emplace_back(m_renderer.addTexture(texture, kind.picture.text()));
+        kind.shape = static_cast<float>(texture.height) / static_cast<float>(texture.width);
+        pictures[kind.picture] = {kind.texture, kind.shape};
+    };
+    for (const Mod& mod : mods) {
+        for (auto file = mod.files.lower_bound(EFFECT_FILES); file != mod.files.end() && file->first.starts_with(EFFECT_FILES); ++file) {
+            const std::string name = file->first.substr(std::string_view(EFFECT_FILES).find('/') + 1);
+            const std::optional<TextId> id = TextId::parse(mod.info.id + ":" + name.substr(0, name.rfind('.')));
+            std::string problem = id && name.ends_with(".json") ? "" : "it must be a .json file";
+            std::optional<EffectKind> kind = problem.empty() ? readEffect(file->second, problem) : std::nullopt;
+            if (kind) {
+                findPicture(*kind, problem);
+            }
+            if (!problem.empty()) {
+                LOG_ERROR("mods", "{}/{}: {}", mod.info.id, file->first, problem);
+                continue;
+            }
+            m_effects.kinds[*id] = std::move(*kind);
+        }
+    }
+    for (const Mod& mod : mods) {  // the last one wins
+        for (const auto& [original, own] : mod.replaces) {
+            const std::optional<TextId> from = TextId::parse(original), to = TextId::parse(own);
+            const int number = from ? numberIn(GAME_EFFECTS, *from) : -1;
+            const auto kind = to ? m_effects.kinds.find(*to) : m_effects.kinds.end();
+            if (number >= 0 && kind != m_effects.kinds.end()) {
+                m_effects.looks[static_cast<std::size_t>(number)] = kind->second;
             }
         }
     }

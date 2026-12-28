@@ -146,6 +146,49 @@ void testSky() {
     expect(race.world.sky == Sky{{.snow = 1}, -5}, "the World has it");
 }
 
+void testCues() {
+    std::puts("sounds, music, effects:");
+    expectInRace("sound.play('base:sound_cow_1')", "");
+    expectInRace("sound.play('base:crash_sounds', { at = { x = 1, y = 2 }, volume = 0.5, pitch = -3, range = 50 })", "");
+    expectInRace("sound.play('notice')", "sound.play needs an ID");
+    expectInRace("sound.play('base:sound_cwo')", "there is no sound");
+    expectInRace("sound.play('base:song_1')", "there is no sound");
+    expectInRace("music.play('base:sound_cow_1')", "there is no song");
+    expectInRace("sound.play('base:sound_cow_1', { volume = 2 })", "sound.play: volume must be from 0 to 1");
+    expectInRace("sound.play('base:sound_cow_1', { rider = 3 })", "sound.play: rider needs a rider, got number 3");
+    expectInRace("sound.play('base:sound_cow_1', { rider = race.riders()[1], at = {} })", "either `at` or `rider`");
+    expectInRace("sound.play('base:sound_cow_1', { lop = true })", "sound.play has no option 'lop'");
+    expectInRace("effects.play('base:effect_sparks', {})", "effects.play needs a place");
+    expectInRace("effects.play('base:effect_sparks', { at = {}, position = {} })", "goes with `rider`");
+    expectInRace("effects.play('base:sound_cow_1', { at = {} })", "there is no effect");
+    expectInRace("music.next()", "only works in ui.lua");
+    Cues many;
+    for (std::size_t i = 0; i < MOST_CUES; i++) {
+        addCue(many, {}, 0);
+    }
+    expect(many.all.size() == MOST_CUES && addCue(many, {}, 0) == 0, "there can't be any number of them");
+    Mod mod = makeMod("horns", "events.onRaceStart(function() local r = race.riders()[1]\n"
+                               "local one = sound.play('horns:sound_horn', { rider = r, loop = true }) sound.play('horns:all') sound.stop(sound.play('horns:sound_horn'))\n"
+                               "sound.setVolume(one, 0.25) music.play('horns:song_a') effects.play('horns:effect_b', { rider = r, position = { z = 1 }, size = 2 }) end)");
+    mod.files["sounds/sound_horn.ogg"] = mod.files["songs/song_a.ogg"] = "OggS";
+    mod.files["effects/effect_b.json"] = "{}";
+    mod.sound_groups["horns:all"] = {{"horns:sound_horn"}};
+    TestRace race({mod});
+    expectText(race.error, "", "a mod's own ones");
+    const Cues& cues = race.world.cues;
+    expect(cues.all.size() == 3 && cues.last_number == 4 && cues.stopped.size() == 1 && cues.song.text() == "horns:song_a", "the World has them");
+    expect(cues.all.size() == 3 && cues.all[0].rider == race.axle && cues.all[0].lasts && cues.all[0].volume == 0.25f && cues.all[2].size == 2 && cues.all[2].place.z == 1, "with all that was wanted");
+    for (int i = 0; i < 200; i++) {
+        race.world.step++;
+        stepCues(race.world);
+    }
+    expect(cues.all.size() == 1 && cues.stopped.empty(), "those that don't last are forgotten");
+    race.world.riders.remove(race.axle);
+    stepCues(race.world);
+    expect(cues.all.empty(), "and the others go with their rider");
+    expect(startRace(race.world, race.world.track) && race.world.cues.last_number == 0 && race.world.cues.song.empty(), "a new race begins without any");
+}
+
 void testSignals() {
     std::puts("signals:");
     std::vector<Mod> mods = {makeMod("test_mod", R"(
@@ -530,8 +573,10 @@ void testGuide() {
     }
     std::printf("      %d names in the guide's table\n", static_cast<int>(listed.size()));
     std::ifstream source(OR64_MODS_DIR "/../src/mods/lua_api.cpp");
-    const std::string code(std::istreambuf_iterator<char>(source), {});
-    for (const char* list : {"GAME_FUNCTIONS[] = {", "RIDER_FUNCTIONS[] = {"}) {
+    const std::string lua_api(std::istreambuf_iterator<char>(source), {});
+    std::ifstream play_source(OR64_MODS_DIR "/../src/mods/lua_play.cpp");
+    const std::string code = lua_api + std::string(std::istreambuf_iterator<char>(play_source), {});
+    for (const char* list : {"GAME_FUNCTIONS[] = {", "RIDER_FUNCTIONS[] = {", "PLAY_FUNCTIONS[] = {"}) {
         const bool is_rider = list[0] == 'R';
         const std::size_t end = code.find("\n};", code.find(list));
         for (std::size_t at = code.find("{\"", code.find(list)); at < end; at = code.find("{\"", at + 1)) {
@@ -651,6 +696,7 @@ int main() {
     testRace();
     testRider();
     testSky();
+    testCues();
     testSignals();
     testContent();
     testAnimations();

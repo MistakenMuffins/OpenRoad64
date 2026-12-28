@@ -25,6 +25,7 @@
 #include "game/riders/cpu_rider.hpp"
 #include "game/riders/pick.hpp"
 #include "mods/lua_enum.hpp"
+#include "mods/lua_play.hpp"
 #include "mods/lua_talk.hpp"
 #include "mods/mod_files.hpp"
 #include "mods/mod_lang.hpp"
@@ -58,6 +59,8 @@ void expectMayChange(const ScriptState& state, const CallName& call) {
     }
 }
 
+}  // namespace
+
 World& raceToChange(const ScriptState& state, const CallName& call) {
     if (!state.is_ui) {
         raceFor(state, call);  // an error at the wrong time
@@ -65,6 +68,8 @@ World& raceToChange(const ScriptState& state, const CallName& call) {
     expectMayChange(state, call);
     return *state.changeable;
 }
+
+namespace {
 
 Content& contentToChange(const ScriptState& state, const CallName& call) {
     if (!state.is_ui && state.moment != Moment::LOADING) {
@@ -1891,6 +1896,7 @@ void takeOptions(ScriptState& state, std::span<const Mod> mods) {
         for (const ModOption& option : mod.options) {
             state.options[*TextId::parse(mod.info.id + ":" + option.id)] = {valueOf(mod, option), isPersonal(mod, option)};
         }
+        takePlayable(state, mod);
     }
 }
 
@@ -1925,6 +1931,7 @@ ScriptMod& addScriptMod(ScriptState& state, const std::string& id, ModKind kind)
     mod.memory = &state.sandbox.addMemory(MAX_SCRIPT_MEMORY);
     mod.globals = state.sandbox.makeGlobals();
     addModules(state, mod, GAME_FUNCTIONS);
+    addModules(state, mod, playFunctions());
     mod.globals.raw_set("shared", makeShared(state));
     mod.globals.raw_set("options", makeOptions(state));
     sol::state_view lua = state.sandbox.lua();
@@ -2016,6 +2023,14 @@ sol::object riderForLua(ScriptState& state, RiderId id) {
     state.riders.emplace(key, rider);
     state.rider_tables.insert(rider.pointer());
     return rider;
+}
+
+RiderId riderFromLua(const ScriptState& state, const sol::object& given) {
+    if (given.get_type() != sol::type::table || !state.rider_tables.contains(given.pointer())) {
+        return {};
+    }
+    const auto found = std::ranges::find_if(state.riders, [&](const auto& entry) { return entry.second.pointer() == given.pointer(); });
+    return found != state.riders.end() ? fromKey(found->first) : RiderId();
 }
 
 sol::table rideEventForLua(ScriptState& state, const RideEvent& event) {

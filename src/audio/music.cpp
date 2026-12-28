@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <utility>
 
 namespace {
@@ -89,15 +90,39 @@ void RR_musicUnmute(Music& music) {
 // The original looks the level up in a list of all the places in its game; ours is told.
 void RR_musicSetTarget(Music& music) { music.target = music.levels[static_cast<std::size_t>(music.level)]; }
 
+namespace {
+
+// The wanted one, or the one with that number.
+void leaveOut(Music& music, std::size_t number) {
+    if (music.wanted) {
+        music.wanted.reset();
+        return;
+    }
+    music.songs.erase(music.songs.begin() + static_cast<std::ptrdiff_t>(number));
+    if (music.current > number || (music.current > 0 && music.current >= music.songs.size())) {
+        music.current--;
+    }
+}
+
+}  // namespace
+
 void RR_musicUpdate(Music& music, Mixer& mixer, float seconds) {
     if (!music.is_playing || (music.songs.empty() && !music.wanted)) {
         return;
     }
     if (!mixer.isPlaying(music.handle)) {
-        if (!music.wanted) {
-            music.current = (music.current + 1) % music.songs.size();
+        const std::size_t next = music.wanted ? music.current : (music.current + 1) % music.songs.size();
+        const Song& song = music.wanted ? *music.wanted : music.songs[next];
+        Sound sound = song.sound;
+        const SongState state = sound.recording != nullptr ? SongState::READY : music.read ? music.read(song.id, sound) : SongState::BROKEN;
+        if (state == SongState::BROKEN) {
+            leaveOut(music, next);
         }
-        music.handle = mixer.play(currentSong(music)->sound, {.volume = std::trunc(music.volume * FULL_VOLUME), .importance = IMPORTANCE_MUSIC, .group = SoundGroup::MUSIC});
+        if (state != SongState::READY) {
+            return;
+        }
+        music.current = next;
+        music.handle = mixer.play(sound, {.volume = std::trunc(music.volume * FULL_VOLUME), .importance = IMPORTANCE_MUSIC, .group = SoundGroup::MUSIC});
     }
     const auto levelOf = [&music](MusicLevel level) -> float& { return music.levels[static_cast<std::size_t>(level)]; };
     levelOf(MusicLevel::RACE) = static_cast<float>(music.race_volume) / 10.0f;
@@ -123,6 +148,33 @@ void chooseSong(Music& music, Mixer& mixer, std::optional<Song> song) {
     if (now != (song ? song->id : TextId())) {
         music.wanted = std::move(song);
         RR_musicNext(music, mixer);
+    }
+}
+
+void changeSongs(Music& music, Mixer& mixer, std::vector<Song> songs, const PickNumber& pick) {
+    const TextId current = music.current < music.songs.size() ? music.songs[music.current].id : TextId();
+    std::vector<Song> ordered;
+    for (const Song& before : music.songs) {
+        const auto found = std::ranges::find(songs, before.id, &Song::id);
+        if (found != songs.end()) {
+            ordered.push_back(std::move(*found));
+            songs.erase(found);
+        }
+    }
+    const bool has_new = !songs.empty() && !ordered.empty();
+    ordered.insert(ordered.end(), std::make_move_iterator(songs.begin()), std::make_move_iterator(songs.end()));
+    music.songs = std::move(ordered);
+    const auto found = std::ranges::find(music.songs, current, &Song::id);
+    if (found != music.songs.end()) {
+        music.current = static_cast<std::size_t>(found - music.songs.begin());
+    } else {
+        music.current = music.songs.empty() ? 0 : music.songs.size() - 1;
+        if (!music.wanted) {
+            RR_musicNext(music, mixer);
+        }
+    }
+    if (has_new && music.is_shuffled) {
+        RR_musicShuffle(music, pick);
     }
 }
 

@@ -188,6 +188,7 @@ struct AssetName {
 };
 std::span<const AssetName> assetNames();
 bool isGameModel(const TextId& id);
+bool isGameAsset(const TextId& id);  // of any kind
 
 // "base:model_blimp" for MODEL_BLIMP. A number that isn't in the list gives "base:model_4711".
 TextId baseId(AssetKind kind, int number);

@@ -109,6 +109,12 @@ public:
     // Only before load().
     virtual void addFunction(UiFunction function) = 0;
     virtual std::vector<std::string> functionNames() const = 0;  // of those, such as "setup.start"
+    // What sound.play("notice") and music.* do; without it nothing is heard. `play_page`: false if there is no such sound.
+    virtual void setSound(std::function<bool(const std::string& name)> play_page, std::function<std::string()> song, std::function<void()> next_song) = 0;
+    // The sounds, effects and the song that the scripts want on this PC, with a race or without. The numbers go on when the mods
+    // are loaded again. Whoever plays them takes them with takeCues(): then those that don't last are forgotten.
+    virtual const Cues& cues() const = 0;
+    virtual Cues takeCues() = 0;
     // Has to stay.
     virtual void setKnowledge(const DrawKnowledge* knowledge) = 0;
     // Forgets the ones before. A mod whose ui.lua is broken is left out: the log says why, and so does `problems`.

@@ -79,12 +79,6 @@ void GameUi::addRaceFunctions() {
     };
     addEditor("openObjectEditor", m_open_object_editor);
     addEditor("openWorldEditor", m_open_world_editor);
-    m_scripts->addFunction({"sound", "play", UiUse::QUESTION, [this](const UiArgs& args) {
-        if (m_play_sound && !m_play_sound(args.text(0))) {
-            args.fail("there is no sound '" + args.text(0).substr(0, 100) + "'");
-        }
-        return UiValue();
-    }});
     add("game", "canStop", UiUse::QUESTION, [](const RaceActions& actions, const UiArgs&) { return UiValue(actions.can_stop); });
     add("game", "canRestart", UiUse::QUESTION, [](const RaceActions& actions, const UiArgs&) { return UiValue(actions.can_restart); });
     add("game", "isBigGame", UiUse::QUESTION, [](const RaceActions& actions, const UiArgs&) { return UiValue(actions.is_big_game); });
@@ -201,6 +195,7 @@ std::vector<Mod> GameUi::modsInUse(std::vector<std::string>& problems) const {
 
 // Does nothing if they are the same mods as before, so that the scripts keep what they remember.
 void GameUi::reload() {
+    m_load_number++;
     std::vector<std::string> problems;
     const std::vector<Mod> used = modsInUse(problems);
     std::vector<UsedMod> now = usedMods(used);

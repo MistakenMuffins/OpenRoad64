@@ -28,7 +28,9 @@ and `mods/example_signals` makes traffic lights and railroad crossings work.
 | `kind` | `gameplay` (the default) changes the race, so every player in it needs the mod. `visual` is only for this player: it can look at the race but not change it |
 | `needs` | Mods that must load before yours, such as one whose bikes you change. Optional |
 | `works_with` | Mods that load before yours if they are there, for one that adds something to them but also goes without. Optional |
-| `replaces` | Your models and animations in the place of the game's: `{ "base:model_car_taxi": "my_mod:model_taxi" }`, see [Replacing the game's own](#replacing-the-games-own). Optional |
+| `replaces` | Your models, animations, sounds, songs and effects in the place of the game's: `{ "base:model_car_taxi": "my_mod:model_taxi" }`, see [Replacing the game's own](#replacing-the-games-own). Optional |
+| `sound_groups` | Sounds that you add to groups, of which one is heard by chance, see [Groups of sounds](#groups-of-sounds). Optional |
+| `songs` | Songs of yours that play in turn with the game's: `["my_mod:song_night_ride"]`. Optional |
 | `options` | What players can set, see "Options". Optional |
 | `inputs` | Keys and buttons for your mod, see "Controls". Only for gameplay mods. Optional |
 
@@ -115,6 +117,16 @@ draws random numbers, only works in `main.lua`. A dot and a colon both work:
 | `race.pickups()` | Race | What lies on the road to be picked up: a list of `{ kind, x, y, z }`, `kind` a `Pickup` such as `Pickup.REPAIR`, `DOUBLE_DAMAGE`, `QUAD_DAMAGE` or a weapon like `Pickup.CHAIN` |
 | `race.addPickup(kind, x, y, z)` | Race | One more, in metres. The original has them a metre above the ground |
 | `race.clearPickups()` | Race | Takes all of them away |
+| `sound.play(id, { rider =, at =, volume =, pitch =, range =, loop = })` | Race | Plays a sound for everybody and returns its number, see [Sounds, music and effects](#sounds-music-and-effects) |
+| `sound.stop(number)` | Race | Also one that has ended: then nothing happens. So it is with the next two |
+| `sound.setVolume(number, volume)` | Race | While it goes on. Only for those with `loop = true` |
+| `sound.setPitch(number, semitones)` | Race | The same |
+| `music.play(id)` | Race | This song over and over for everybody, until the race ends or `music.playUsual()` |
+| `music.playUsual()` | Race | Back to all songs in turn |
+| `music.song()` | Only `ui.lua` | The ID of the song that this player hears, or `nil` |
+| `music.next()` | Only `ui.lua` | Goes on to the next one |
+| `effects.play(id, { rider =, at =, position =, size =, loop = })` | Race | Shows an effect to everybody and returns its number |
+| `effects.stop(number)` | Race | What flies already still ends as it would have |
 | `race.setEverybodysPower(kind)` | Race | A `PowerUp` for all riders, until it is changed |
 | `race.everybodysPower()` | Race | `PowerUp.QUAD_DAMAGE` in `GameMode.TAG` |
 | `rider.name()` | Race | |
@@ -482,6 +494,95 @@ file, as the bat is one of the game's:
             end
         end
     end)
+
+## Sounds, music and effects
+
+    events.onRaceStart(function()
+        for _, rider in ipairs(race.riders()) do
+            if rider.control() ~= RiderControl.PLAYER then sound.play("my_mod:sound_siren", { rider = rider, loop = true, volume = 0.6 }) end
+        end
+    end)
+    events.onBlow(function(blow)
+        sound.play("base:crash_sounds", { rider = blow.rider, pitch = -3 })
+        effects.play("my_mod:effect_stars", { rider = blow.rider, position = { z = 0.8 } })
+    end)
+
+Surround sound needs nothing from you. Every sound has its place and moves with its rider, and the game finds the right speakers for
+stereo, headphones, 5.1 and 7.1, and makes it quieter with the distance:
+
+| Option | What |
+|---|---|
+| `rider` | It comes from there, wherever he rides. The player's own rider is always heard from the front |
+| `at` | `{ x =, y =, z = }` in metres: it stays there |
+| neither | It comes from the front and is as loud everywhere, such as a voice that announces something. Only then a stereo file is heard in stereo |
+| `volume` | From 0 to 1, which is the usual one |
+| `pitch` | Semitones up or down, from -48 to 48 |
+| `range` | In metres, up to 10000: from there on nothing is heard. Usually 130 |
+| `loop` | `true`: over and over until `sound.stop(number)`, the end of the race, or its rider leaves |
+
+In `main.lua` everybody in the race hears it, online too, and it is in replays. In `ui.lua` only the player on this PC does, and it
+works in the menus too; whatever has a `rider` or `at` belongs to the race and waits while that is paused.
+
+A file is `sounds/sound_siren.ogg` for `my_mod:sound_siren`, and `songs/song_night_ride.ogg` for `my_mod:song_night_ride`. Both can be
+`.ogg` (Vorbis, not Opus) or `.wav`, with one channel or two. A sound lasts at most 5 minutes and a song 30. The game's own work
+as well: `base:sound_cow_1`, `base:song_1`. All their names are in `src/assets/asset_names.inc`, in small letters.
+
+`replaces` in the `mod.json` puts yours in the place of the game's, also in a visual mod:
+
+    "replaces": { "base:sound_cow_1": "my_mod:sound_cow", "base:song_1": "my_mod:song_night_ride", "base:effect_sparks": "my_mod:effect_stars" }
+
+What goes on in the game, such as an engine, goes on with your file too: its end should fit its beginning.
+
+### Groups of sounds
+
+For many things the game picks one of several sounds by chance. You can add yours to them, or make a group of your own:
+
+    "sound_groups": {
+        "base:crash_sounds": ["my_mod:sound_crunch", { "sound": "my_mod:sound_wilhelm", "weight": 0.1 }],
+        "my_mod:horns": ["my_mod:sound_horn_1", "my_mod:sound_horn_2"]
+    }
+
+Each of the game's own has the weight 1; one with 2 is heard twice as often. All mods can add to the same group. `sound.play` takes a
+group as well, and everybody hears the same one of it. The game's groups are `base:landing_sounds`, `base:crash_sounds`,
+`base:blow_sounds`, `base:smack_sounds`, `base:spray_sounds`, `base:zap_sounds`, `base:swing_sounds`, `base:wrecked_sounds`,
+`base:busted_sounds`, `base:busted_by_man_sounds`, `base:busted_by_woman_sounds`, `base:policeman_shouts` and `base:policewoman_shouts`, and
+of the riders' voices `base:sport_man_light_cries`: with `sport` or `cruiser`, `man` or `woman`, and `light`, `hard` or `knocked_out`.
+
+### Effects
+
+An effect is many small pictures that fly around: smoke, fire, sparks. `effects.play` needs a `rider` or a place `at`. With a rider
+`position` moves it: `x` metres ahead of the middle of his bike, `y` to its left and `z` up. `size = 2` makes the pictures twice as
+large, and with `loop = true` it goes on until `effects.stop(number)`. `my_mod:effect_fire` is the file `effects/effect_fire.json`:
+
+    {
+        "picture": "my_mod:sprite_flame",
+        "per_second": 40, "seconds": 2, "life": [0.4, 0.8],
+        "speed": [1, 3], "direction": [0, 0, 1], "spread": 20,
+        "size": 0.4, "end_size": 0.1, "color": "#ffd040", "end_color": "#ff2000", "end_opacity": 0,
+        "ignore_lighting": true
+    }
+
+| Name | What |
+|---|---|
+| `picture` | A `.png` of at most 1024 pixels, here `sprites/sprite_flame.png`, or one of the game's. Without it a puff of smoke |
+| `count` | So many at once when it begins, up to 1000 |
+| `per_second`, `seconds` | So many more in each second, up to 1000, for so long. With `loop = true` they go on |
+| `life` | How many seconds each one lasts. A number, or two to pick any between them. Usually 1 |
+| `speed` | Metres a second when it begins; also a number or two |
+| `direction`, `spread` | `[ahead, left, up]`, usually up, and how many degrees away from there: 0 is straight, 180 everywhere, as usual |
+| `area` | They begin up to so many metres away from the place, to each side |
+| `size`, `end_size` | How wide in metres, at the beginning and at the end of its life. Usually 0.5 |
+| `color`, `end_color`, `opacity`, `end_opacity` | The picture's colours times this one; the opacity from 0 to 1 |
+| `gravity` | How fast it falls: 9.8 is a stone's, less than 0 rises |
+| `drag` | How much of its speed it loses in each second, 0 to 1 |
+| `bounce` | How much of its speed it springs back from the ground with, 0 to 1. Without it, it goes through |
+| `keeps_speed` | How much of its rider's speed it begins with, 0 to 1 |
+| `spin` | Degrees a second that it turns, to either side; a number or two |
+| `ignore_lighting` | `true`: as bright at night, such as fire |
+
+The game's own are `base:effect_clods`, `base:effect_clod_puff`, `base:effect_dust`, `base:effect_smoke`, `base:effect_water`, `base:effect_bark`,
+`base:effect_wood`, `base:effect_grass`, `base:effect_sparks`, `base:effect_mace` and `base:effect_zap`. An effect in the place of one of them
+only gives it its picture, sizes and colours; how it flies stays.
 
 ## world.json
 
@@ -921,7 +1022,7 @@ can't be shown, the player gets a small one of the program's own.
 | `game.resume()` | Menu | Closes all menus |
 | `game.restart()`, `game.leave()`, `game.quit()` | Menu | The race begins anew; back to the page before it; ends the program |
 | `game.credits()` | Always | The original's, from the ROM: a list of `{ left, right, is_large, is_heading, gap }` |
-| `sound.play(name)` | Always | The sounds of the pages after a race: `"notice"`, `"race_won"`, `"race_qualified"`, `"race_lost"`, `"game_over"`, `"busted_by_man"`, `"busted_by_woman"`, `"wrecked"`, and of the statistics `"batteries"`, `"accidents"`, `"hit_and_runs"`, `"resisted"`, `"assaulted"`, `"most_wanted"`, `"punching_bag"`, `"weapons"`, `"cage_rattler"`, `"lightning_rod"` |
+| `sound.play(name)` | Always | Your own sounds as in [Sounds, music and effects](#sounds-music-and-effects), or one of the sounds of the pages after a race: `"notice"`, `"race_won"`, `"race_qualified"`, `"race_lost"`, `"game_over"`, `"busted_by_man"`, `"busted_by_woman"`, `"wrecked"`, and of the statistics `"batteries"`, `"accidents"`, `"hit_and_runs"`, `"resisted"`, `"assaulted"`, `"most_wanted"`, `"punching_bag"`, `"weapons"`, `"cage_rattler"`, `"lightning_rod"` |
 | `game.openSettings()` | Menu | Also without a race |
 | `game.openObjectEditor()` | Menu | The Object Editor. Only without a race |
 | `game.openWorldEditor()` | Menu | The World Editor, which writes a mod's [world.json](#worldjson). Only without a race |

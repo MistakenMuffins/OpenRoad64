@@ -286,9 +286,10 @@ View RaceView::toView(const Scene& world) const {
 
 // --- The race ---
 
-RaceShow::RaceShow(const Assets& assets, const UploadedAssets& uploaded, const ExtraModels* mod_models)
+RaceShow::RaceShow(const Assets& assets, const UploadedAssets& uploaded, const ExtraModels* mod_models, const EffectKinds* effects)
     : m_assets(assets), m_uploaded(uploaded), m_mod_models(mod_models),
-      m_animations(assets.animations, mod_models != nullptr ? std::span<const GestureAnimations>(mod_models->gestures) : std::span<const GestureAnimations>()) {}
+      m_animations(assets.animations, mod_models != nullptr ? std::span<const GestureAnimations>(mod_models->gestures) : std::span<const GestureAnimations>()),
+      m_effect_kinds(effects), m_effects(effects), m_own_effects(effects) {}
 
 void RaceShow::step(const World& world, std::span<const RiderCorrection> corrections) {
     m_riders_before = riders;
@@ -650,9 +651,11 @@ void RaceShow::addSprites(RaceView& view, std::span<const Particle> from_weapons
     // away is seen by its dust.
     for (const std::span<const Particle> particles : {std::span(m_particles.all()), from_weapons}) {
         for (const Particle& particle : particles) {
-            sprites.push_back(spriteOf(particle, m_assets, m_uploaded));
+            sprites.push_back(spriteOf(particle, m_assets, m_uploaded, m_effect_kinds));
         }
     }
+    m_effects.addTo(sprites, m_assets, m_uploaded);
+    m_own_effects.addTo(sprites, m_assets, m_uploaded);
     // Things to pick up glow in changing colours.
     const auto glow = [this](double times_a_second) { return static_cast<float>(std::fmod(m_seconds * times_a_second, 1.0)); };
     for (const PickupPlace& pickup : m_pickups) {
@@ -745,6 +748,18 @@ void RaceShow::draw(float part_of_step, float seconds, const RaceLook& look, std
     }
     m_seconds += seconds;
     m_particles.move({m_assets.world, m_surfaces}, seconds);
+    std::vector<Vec3f> eyes;
+    std::ranges::transform(views, std::back_inserter(eyes), [](const RaceView& view) { return view.m_shown.eye; });
+    const auto source_of = [this](RiderId id) -> std::optional<Effects::Source> {
+        const auto rider = std::ranges::find(riders, id, &ShownRider::id);
+        if (rider == riders.end()) {
+            return std::nullopt;
+        }
+        const RiderSight& state = m_states[static_cast<std::size_t>(rider - riders.begin())];
+        return Effects::Source{state.bike_middle, state.bike_rotation, state.velocity};
+    };
+    m_effects.move({m_assets.world, m_surfaces}, seconds, eyes, source_of);
+    m_own_effects.move({m_assets.world, m_surfaces}, seconds, eyes, source_of);
     std::vector<Particle> from_weapons;
     for (std::size_t i = 0; i < riders.size(); i++) {
         const std::vector<Particle> particles = weaponParticles(m_states[i].spray, m_states[i].body_place, riders[i].id.index, m_seconds);

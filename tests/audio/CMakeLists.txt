@@ -2,6 +2,7 @@
 set(OR64_TEST_ROM "" CACHE FILEPATH "Road Rash 64 (USA), to test the assets with")
 
 add_port_test(mixer_test audio)
+add_port_test(vorbis_test audio)
 add_port_test(sound_rom_test audio)
 target_compile_definitions(sound_rom_test PRIVATE TEST_ROM="${OR64_TEST_ROM}")
 set_tests_properties(sound_rom_test PROPERTIES SKIP_REGULAR_EXPRESSION "skipped: no ROM")

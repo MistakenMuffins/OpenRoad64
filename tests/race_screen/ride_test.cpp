@@ -3488,6 +3488,149 @@ void testReplacing(Drawing& drawing, const std::string& folder) {
 }
 
 // A race that was really ridden, watched again, with everything that one can do meanwhile.
+// A .wav of so many seconds with one note.
+std::string noteFile(float hertz, float seconds, int channels = 1) {
+    constexpr int RATE = 22050;
+    const auto count = static_cast<std::uint32_t>(seconds * RATE) * static_cast<std::uint32_t>(channels);
+    std::string file = "RIFF";
+    const auto put = [&file](std::uint32_t value, int bytes) {
+        for (int i = 0; i < bytes; i++) {
+            file += static_cast<char>(value >> (8 * i));
+        }
+    };
+    put(36 + count * 2, 4);
+    file += "WAVEfmt ";
+    put(16, 4);
+    put(1, 2);
+    put(static_cast<std::uint32_t>(channels), 2);
+    put(RATE, 4);
+    put(static_cast<std::uint32_t>(RATE * channels * 2), 4);
+    put(static_cast<std::uint32_t>(channels * 2), 2);
+    put(16, 2);
+    file += "data";
+    put(count * 2, 4);
+    for (std::uint32_t i = 0; i < count; i++) {
+        put(static_cast<std::uint32_t>(static_cast<std::int32_t>(20000 * std::sin(2 * std::numbers::pi * hertz * (i / static_cast<std::uint32_t>(channels)) / RATE))) & 0xFFFF, 2);
+    }
+    return file;
+}
+
+// How loud one note is in one channel.
+double noteIn(const std::vector<float>& samples, int channels, int channel, double hertz) {
+    double real = 0, imaginary = 0;
+    const std::size_t frames = samples.size() / static_cast<std::size_t>(channels);
+    for (std::size_t i = 0; i < frames; i++) {
+        const double angle = 2 * std::numbers::pi * hertz * static_cast<double>(i) / Mixer::RATE, sample = samples[i * static_cast<std::size_t>(channels) + static_cast<std::size_t>(channel)];
+        real += sample * std::cos(angle);
+        imaginary += sample * std::sin(angle);
+    }
+    return frames > 0 ? 2 * std::hypot(real, imaginary) / static_cast<double>(frames) : 0;
+}
+
+// What a mod wants to be heard and seen: a siren on another rider that comes from where he is, a song, and fire on the player's bike;
+// the same again in the replay.
+void testModSounds(Drawing& drawing, const std::string& folder) {
+    constexpr double SIREN = 3000, SONG = 5000;
+    constexpr int CHANNELS = 8;
+    constexpr double ANGLES[CHANNELS] = {330, 30, 0, 0, 210, 150, 270, 90};  // clockwise from the front, see speakers.cpp
+    Mod mod;
+    mod.info = {.id = "test_mod"};
+    mod.files = {{"sounds/sound_siren.wav", noteFile(SIREN, 0.5f)}, {"songs/song_a.wav", noteFile(SONG, 3, 2)},
+                 {"effects/effect_fire.json", R"({ "per_second": 100, "life": 1, "speed": [1, 2], "spread": 20, "size": 0.6, "end_size": 0.1, "color": "#ffd040", "end_color": "#ff2000", "ignore_lighting": true })"},
+                 {"main.lua", "events.onRaceStart(function() local own, other for _, r in ipairs(race.riders()) do if r.control() == RiderControl.PLAYER then own = r else other = other or r end end\n"
+                              "sound.play('test_mod:sound_siren', { rider = other, loop = true, range = 1000 }) music.play('test_mod:song_a')\n"
+                              "effects.play('test_mod:effect_fire', { rider = own, loop = true, position = { x = -1 } }) end)"}};
+    const std::vector<Mod> mods = {mod};
+    RaceChoices choices = choose("base:track_milk_run");
+    choices.computer_riders.count = 1;
+    GameSound& sound = silentSound();
+    sound.load("P:/Decomps/RoadRash64/baserom.us.z64");
+    std::vector<float> samples;
+    int right = 0, moments = 0, places = 0;
+    const auto listen = [&](Hands& hands, const World& world, RiderId own_id) {
+        sound.mixer().setSpeakers(SpeakerSetup::SURROUND_7_1);
+        samples.clear();
+        sound.recording = &samples;
+        hands.go(0.1);
+        sound.recording = nullptr;
+        RiderId other_id;
+        for (const auto [id, rider] : world.riders) {
+            other_id = id != own_id ? id : other_id;
+        }
+        const Vec3f away = RR_vec3Sub(world.riders.find(other_id)->machine.draw_pos, world.riders.find(own_id)->machine.draw_pos);
+        const Camera camera = hands.screen.frame(0).views[0].camera;
+        const double heading = std::atan2(camera.forward.y, camera.forward.x), bearing = std::atan2(away.y, away.x);
+        const double wanted = std::fmod((heading - bearing) * 180 / std::numbers::pi + 720, 360);
+        std::array<double, CHANNELS> loud{};
+        for (int channel = 0; channel < CHANNELS; channel++) {
+            loud[static_cast<std::size_t>(channel)] = noteIn(samples, CHANNELS, channel, SIREN);
+        }
+        const auto loudest = static_cast<std::size_t>(std::ranges::max_element(loud) - loud.begin());
+        const double off = std::abs(std::remainder(ANGLES[loudest] - wanted, 360));
+        std::printf("      at %.0f degrees, %.0f m away: loudest at %.0f degrees, %.4f; song %.4f and %.4f behind\n", wanted, RR_vec3Length(away), ANGLES[loudest], loud[loudest],
+                    noteIn(samples, CHANNELS, 0, SONG), noteIn(samples, CHANNELS, 4, SONG));
+        moments++;
+        right += off < 40 && loud[loudest] > 0.002 ? 1 : 0;
+        places |= 1 << loudest;
+    };
+    std::shared_ptr<const Replay> replay;
+    {
+        Hands ride(drawing, choices, folder, 60, {}, {}, nullptr, mods);
+        sound.waitUntilLoaded();
+        ride.go(1);
+        const RiderId own = ride.race.ownRiders()[0];
+        for (int i = 0; i < 12; i++) {
+            // Around the player, a little further each time.
+            ride.race.edit([&](World& world, const WorldMap&) {
+                const double angle = i * std::numbers::pi / 6;
+                for (auto [id, rider] : world.riders) {
+                    if (id != own) {
+                        rider.machine.body.pos = rider.machine.draw_pos =
+                            RR_vec3Add(world.riders.find(own)->machine.body.pos, {static_cast<float>(12 * std::cos(angle)), static_cast<float>(12 * std::sin(angle)), 0});
+                    }
+                }
+            });
+            ride.go(0.1);
+            listen(ride, ride.world(), own);
+        }
+        expect(right == moments && std::popcount(static_cast<unsigned>(places)) >= 5, std::format("the siren comes from where its rider is: {} of {} times", right, moments).c_str());
+        ride.waitForStart();
+        ride.go(2);
+        listen(ride, ride.world(), own);
+        expect(noteIn(samples, CHANNELS, 0, SONG) > 0.01 && noteIn(samples, CHANNELS, 4, SONG) < 0.001, "the mod's song plays, in front");
+        savePicture(ride.look(1280, 720), folder + "/mod_sounds_fire.ppm");
+        ride.tap(SDL_SCANCODE_ESCAPE);
+        ride.go(0.3);
+        listen(ride, ride.world(), own);
+        expect(noteIn(samples, CHANNELS, 0, SIREN) + noteIn(samples, CHANNELS, 4, SIREN) < 0.0005, "a pause is silent");
+        ride.tap(SDL_SCANCODE_ESCAPE);
+        ride.go(0.5);
+        listen(ride, ride.world(), own);
+        expect(std::ranges::max(samples) > 0.01f && ride.race.problem().empty(), ("and it goes on after it " + ride.race.problem()).c_str());
+        replay = std::make_shared<const Replay>(*ride.race.takeReplay());
+    }
+    expect(playingSounds(sound) <= 1, "nothing but the music plays after the race");
+    std::string problem;
+    const std::unique_ptr<ReplayRace> race = ReplayRace::open(drawing.assets, replay, ReplayPart::WHOLE_RACE, {}, problem);
+    expect(race != nullptr, ("the replay can be watched " + problem).c_str());
+    if (race) {
+        Hands watcher(drawing, choices, folder, 60, {}, {}, race.get());
+        sound.waitUntilLoaded();
+        watcher.go(1);
+        samples.clear();
+        sound.recording = &samples;
+        watcher.go(0.5);
+        sound.recording = nullptr;
+        double all = 0;
+        for (int channel = 0; channel < CHANNELS; channel++) {
+            all += noteIn(samples, CHANNELS, channel, SIREN);
+        }
+        expect(all > 0.005, "the siren is in the replay");
+        savePicture(watcher.look(1280, 720), folder + "/mod_sounds_replay.ppm");
+    }
+    sound.mixer().setSpeakers(SpeakerSetup::STEREO);
+}
+
 void testReplay(Drawing& drawing, const std::string& folder) {
     RaceChoices choices = choose("base:track_milk_run");
     choices.computer_riders.count = 8;
@@ -5474,6 +5617,12 @@ int main(int argc, char** argv) {
             testNewLetters(*drawing, folder);
             stopWatchdog();
             expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
+            return finishTest("ride_test");
+        }
+        if (part == "mod_sounds") {
+            testModSounds(*drawing, folder);
+            stopWatchdog();
+            expect(log.problems() == 0, "nothing in the log");
             return finishTest("ride_test");
         }
         if (part == "replacing") {

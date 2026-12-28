@@ -75,6 +75,9 @@ void testRidesOn(const Content& content, const WorldMap& map, const TextId& trac
     world.shared_values[CRUISER] = 1.5;
     world.signals.setAll(LightKind::RED, true);
     world.signals.setAt(300, LightKind::ARROW, true);
+    stopCue(world.cues, addCue(world.cues, {.what = *TextId::parse("mod:sound_a"), .place = {1, 2, 3}, .lasts = true}, 5), 6);
+    addCue(world.cues, {.kind = CueKind::EFFECT, .what = *TextId::parse("mod:effect_b"), .has_place = true, .volume = 0.5f}, 7);
+    world.cues.song = *TextId::parse("mod:song_c");
     Random random;
     WorldParts told = partsOf(world);
     std::vector<RideEvent> events;

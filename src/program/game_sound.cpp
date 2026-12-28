@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <iterator>
 #include <utility>
 #include <vector>
 
@@ -28,8 +29,10 @@ std::optional<SoundAssets> readSounds(const std::string& rom_path) {
 }  // namespace
 
 GameSound::GameSound(SoundDevice device)
-    : m_picker(static_cast<std::uint32_t>(SDL_GetPerformanceCounter())), m_output(device == SoundDevice::REAL ? std::make_unique<SoundOutput>(m_mixer) : nullptr) {
+    : m_picker(static_cast<std::uint32_t>(SDL_GetPerformanceCounter())), m_own_cues(*this), m_output(device == SoundDevice::REAL ? std::make_unique<SoundOutput>(m_mixer) : nullptr) {
+    m_picker.useAdded(&m_added);
     RR_musicInit(m_music, {});
+    m_music.read = [this](const TextId& id, Sound& sound) { return readSong(id, sound); };
 }
 
 GameSound::~GameSound() = default;
@@ -47,6 +50,10 @@ void GameSound::waitUntilLoaded() {
         m_loading.wait();
         takeLoaded();
     }
+    while (m_reading_mods.valid()) {
+        m_reading_mods.wait();
+        takeModSounds();
+    }
 }
 
 void GameSound::takeLoaded() {
@@ -58,14 +65,88 @@ void GameSound::takeLoaded() {
     m_mixer.stopAll(SoundGroup::MUSIC);
     m_assets = std::move(loaded);
     const int muted = m_music.muted;
-    RR_musicInit(m_music, originalSongs(*m_assets));
+    RR_musicInit(m_music, songsToPlay());
     m_music.muted = muted;
-    chooseSong(m_wanted_song);
+    m_music.read = [this](const TextId& id, Sound& sound) { return readSong(id, sound); };
+    findWantedSong();
+}
+
+// --- Of mods ---
+
+void GameSound::useMods(std::span<const Mod> mods, int load_number) {
+    m_load_number = load_number;
+    std::vector<ModInfo> infos;
+    std::ranges::transform(mods, std::back_inserter(infos), &Mod::info);
+    if (infos == m_mods) {
+        return;
+    }
+    m_mods = std::move(infos);
+    m_sounds_to_read = std::make_shared<ModSounds>(mods);
+    if (!m_reading_mods.valid()) {
+        readModSounds();
+    }
+}
+
+void GameSound::readModSounds() {
+    m_sounds_read_for = std::exchange(m_sounds_to_read, nullptr);
+    m_reading_mods = std::async(std::launch::async, [sounds = m_sounds_read_for] { return sounds->readSounds(); });
+}
+
+void GameSound::takeModSounds() {
+    std::map<TextId, Sound> sounds = m_reading_mods.get();
+    if (m_sounds_to_read != nullptr) {
+        readModSounds();  // these aren't wanted any more
+        return;
+    }
+    m_added_sounds = std::move(sounds);
+    m_mod_sounds = std::exchange(m_sounds_read_for, nullptr);
+    m_added = m_mod_sounds->added();
+    if (m_assets) {
+        changeSongs(m_music, m_mixer, songsToPlay(), [this](int count) { return RR_randI(m_picker.random(), count); });
+        findWantedSong();
+    }
+}
+
+std::vector<Song> GameSound::songsToPlay() const {
+    std::vector<Song> songs = originalSongs(*m_assets);
+    for (Song& song : songs) {
+        if (m_mod_sounds->hasSong(song.id)) {
+            song.sound = {};
+        }
+    }
+    std::ranges::transform(m_mod_sounds->addedSongs(), std::back_inserter(songs), [](const TextId& id) { return Song{id, {}}; });
+    return songs;
+}
+
+SongState GameSound::readSong(const TextId& id, Sound& sound) {
+    if (m_reading_song && (m_reading_song->id != id || m_reading_song->from != m_mod_sounds)) {
+        // Another one is wanted by now. Waiting for the old one would stop the picture.
+        if (m_reading_song->sound.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+            return SongState::NOT_YET;
+        }
+        m_reading_song.reset();
+    }
+    if (!m_reading_song) {
+        m_reading_song = {id, m_mod_sounds, std::async(std::launch::async, [from = m_mod_sounds, id] { return from->readSong(id); })};
+    }
+    if (m_reading_song->sound.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+        return SongState::NOT_YET;
+    }
+    std::optional<Sound> read = m_reading_song->sound.get();
+    m_reading_song.reset();
+    if (!read) {
+        return SongState::BROKEN;
+    }
+    sound = std::move(*read);
+    return SongState::READY;
 }
 
 void GameSound::update(const Settings& settings, Uint64 now_ns) {
     if (m_loading.valid() && m_loading.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         takeLoaded();
+    }
+    if (m_reading_mods.valid() && m_reading_mods.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        takeModSounds();
     }
     const float seconds = m_last_ns == 0 ? 0 : std::min(static_cast<float>(now_ns - m_last_ns) / 1e9f, LONGEST_SECONDS);
     m_varies = settings.vary_sounds;
@@ -121,15 +202,34 @@ void GameSound::updateMusic(float seconds) {
 }
 
 SoundId GameSound::play(const TextId& sound, PlayOptions options) {
-    const Sound* const found = m_assets ? m_assets->sounds.find(sound) : nullptr;
-    return found != nullptr ? m_mixer.play(*found, options) : NO_SOUND;
+    const Sound* const original = m_assets ? m_assets->sounds.find(sound) : nullptr;
+    const auto added = m_added_sounds.find(sound);
+    if (added == m_added_sounds.end()) {
+        return original != nullptr ? m_mixer.play(*original, options) : NO_SOUND;
+    }
+    // What takes the place of a sound that goes on, such as an engine, goes on too.
+    options.repeats = options.repeats || (original != nullptr && original->recording->hasLoop() && options.loops);
+    return m_mixer.play(added->second, options);
+}
+
+SoundId GameSound::playNamed(const TextId& sound, const PlayOptions& options, std::uint32_t seed) {
+    const std::optional<SoundList> list = findSoundGroup(sound);
+    if (!list && !m_added.groups.contains(sound)) {
+        return play(sound, options);
+    }
+    constexpr std::uint32_t FAR_APART = 2654435761u;  // else numbers next to each other would often pick the same one
+    SoundPicker picker(seed * FAR_APART);
+    picker.useAdded(&m_added);
+    const std::optional<SoundNumber> picked = list ? picker.pick(*list, false).number : picker.pick(sound);
+    return picked ? play(*picked, options) : NO_SOUND;
 }
 
 SoundId GameSound::play(SoundNumber sound, const PlayOptions& options) {
     if (on_play) {
         on_play(sound, options);
     }
-    return play(baseId(sound), options);
+    const TextId* const added = m_added.find(sound);
+    return play(added != nullptr ? *added : baseId(sound), options);
 }
 
 void GameSound::stopEffects(double delay) {
@@ -150,7 +250,24 @@ void GameSound::setMusicLevel(MusicLevel level) {
 void GameSound::shuffleMusic() { m_wants_shuffle = true; }
 
 void GameSound::chooseSong(const TextId& song) {
-    m_wanted_song = song;
-    const Sound* const found = m_assets && !song.empty() ? m_assets->songs.find(song) : nullptr;
-    ::chooseSong(m_music, m_mixer, found != nullptr ? std::optional(Song{song, *found}) : std::nullopt);
+    if (song != m_wanted_song) {
+        m_wanted_song = song;
+        findWantedSong();
+    }
+}
+
+void GameSound::findWantedSong() {
+    const Sound* const original = m_assets ? m_assets->songs.find(m_wanted_song) : nullptr;
+    std::optional<Song> song;
+    if (m_mod_sounds->hasSong(m_wanted_song)) {
+        song = {m_wanted_song, {}};
+    } else if (original != nullptr) {
+        song = {m_wanted_song, *original};
+    }
+    ::chooseSong(m_music, m_mixer, std::move(song));
+}
+
+TextId GameSound::song() const {
+    const Song* const song = m_mixer.isPlaying(m_music.handle) ? currentSong(m_music) : nullptr;
+    return song != nullptr ? song->id : TextId();
 }

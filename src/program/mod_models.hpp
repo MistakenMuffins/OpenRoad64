@@ -13,12 +13,16 @@
 #include "game/attachments.hpp"
 #include "game/gestures.hpp"
 #include "mods/mod.hpp"
+#include "race_view/effects.hpp"
 #include "render/asset_upload.hpp"
 #include "render/renderer.hpp"
 #include "worlds/world_file.hpp"
 
 // For readGlb().
 std::optional<GlbPixels> readModPng(std::span<const std::uint8_t> png);
+
+// Whether they have or change any effects.
+bool haveEffects(std::span<const Mod> mods);
 
 class ModModels {
 public:
@@ -39,13 +43,18 @@ public:
     ModModels(const ModModels&) = delete;
     ModModels& operator=(const ModModels&) = delete;
 
+    // Their effects, and what they put in the place of the game's.
+    void addEffects(std::span<const Mod> mods);
+
     const ExtraModels& models() const { return m_models; }
+    const EffectKinds& effects() const { return m_effects; }
 
 private:
     void add(const File& file);
 
     Renderer& m_renderer;
     ExtraModels m_models;
+    EffectKinds m_effects;
     std::vector<TextureId> m_textures;
     std::size_t m_bytes = 0;
 };

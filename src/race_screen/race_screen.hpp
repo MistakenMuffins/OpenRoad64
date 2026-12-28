@@ -28,6 +28,7 @@
 #include "race_input.hpp"
 #include "race_menu.hpp"
 #include "race_pictures.hpp"
+#include "race_sound/cue_sounds.hpp"
 #include "race_sound/race_sounds.hpp"
 #include "race_view/race_view.hpp"
 #include "race_view/weather_show.hpp"
@@ -139,6 +140,7 @@ private:
     void moveCamera(void (*move)(RaceCamera& camera, int direction), int direction);
     RaceWindow* windowOf(const SDL_Event& event);
     bool isStopped() const { return (((m_menu && !m_shows_end) || isDebugWithKeys()) && m_driver.canStop()) || (m_replay != nullptr && m_replay->isPaused()); }
+    std::optional<Vec3f> shownPlace(RiderId id) const;  // of a rider's bike, in the picture
     void hear(Uint64 now_ns);  // the music, from where the players listen, and from where the sounds come
     void drawOver(RaceWindow& window, std::size_t number, OverlayPainter& painter);
     void drawHud(std::size_t window, float width, OverlayPainter& painter);
@@ -159,6 +161,7 @@ private:
     RaceInput m_input;
     std::vector<SDL_JoystickID> m_shaken;  // gamepads that may still rumble
     std::optional<ModModels> m_mod_models;  // from the first race here that has some; the mods stay the same
+    bool m_has_effects = false;             // the mods do
     std::optional<RaceShow> m_show;
     std::vector<RaceView> m_views;  // by player
     // Whoever is wrecked or busted online, or has come too late, watches the others.
@@ -189,6 +192,7 @@ private:
     std::unique_ptr<DebugPanel> m_debug;  // behind a menu it stays, but isn't shown
     bool m_moves_camera = false;                       // the player does, in the menu
     RaceSounds m_race_sounds;
+    CueSounds m_race_cues;               // the same for what mods want in the race
     std::vector<RideEvent> m_events;     // of the last step
     std::vector<RiderInput> m_inputs;    // that it was done with
     bool m_can_change = false;           // its time isn't over

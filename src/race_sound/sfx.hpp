@@ -63,7 +63,7 @@ struct VehicleSfx {
 using SfxSource = std::variant<std::monostate, RiderId, VehicleId>;
 
 struct RaceSfx {
-    RaceSfx(SoundPlayer& sound_player, std::uint32_t seed) : player(&sound_player), picker(seed) {}
+    RaceSfx(SoundPlayer& sound_player, std::uint32_t seed) : player(&sound_player), picker(seed) { picker.useAdded(sound_player.added()); }
 
     // --- What the functions look at ---
     SoundPlayer* player;  // never null

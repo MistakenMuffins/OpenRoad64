@@ -39,6 +39,8 @@ public:
     };
     void follow(const Places& places);
 
+    bool isSilent() const { return m_end == End::SILENT; }  // the race is over, and nothing of it is heard any more
+
     // For the tests, and for sounds that don't come from a race.
     RaceSfx& sfx() { return m_sfx; }
 

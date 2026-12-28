@@ -58,6 +58,7 @@ RaceScreen::RaceScreen(Drawing& drawing, RaceDriver& driver, GameUi& ui, Setting
       m_pictures(drawing, settings),
       m_input(m_controls),
       m_race_sounds(sound, static_cast<std::uint32_t>(SDL_GetPerformanceCounter())),
+      m_race_cues(sound),
       m_vsync(settings.vsync),
       m_finale(finale != nullptr ? *finale : m_own_finale),
       m_demo_camera(choices.demo.value_or(0)) {
@@ -69,6 +70,9 @@ RaceScreen::RaceScreen(Drawing& drawing, RaceDriver& driver, GameUi& ui, Setting
     }
     m_input.setDevices(assignDevices(m_choices, m_controls, connectedGamepads()));
     drawing.renderer->setSettings(renderSettings(settings));
+    const std::vector<Mod> mods = withOwnVisuals(driver.mods(), ui.ownMods());
+    sound.useMods(mods, GameSound::NOT_OF_UI);
+    m_has_effects = haveEffects(mods);
     ui.enterRace(m_pictures);
     setActions();
     openWindows(window);
@@ -176,15 +180,17 @@ void RaceScreen::takeModInputs() {
 void RaceScreen::begin() {
     m_race_number = m_driver.raceNumber();
     m_race_sounds.begin();
+    m_race_cues.begin();
     m_weather.begin(m_driver.world().sky);
     const Attachments& attachments = m_driver.world().content.attachments;
     const Gestures& gestures = m_driver.world().content.gestures;
-    if (!m_mod_models && (attachments.kinds.size() > 0 || gestures.kinds.size() > 0)) {
-        const std::vector<Mod> mods = m_driver.mods();
+    if (!m_mod_models && (attachments.kinds.size() > 0 || gestures.kinds.size() > 0 || m_has_effects)) {
+        const std::vector<Mod> mods = withOwnVisuals(m_driver.mods(), m_ui.ownMods());
         m_mod_models.emplace(*m_drawing.renderer, mods, attachments);
         m_mod_models->addGestures(mods, gestures, m_drawing.assets);
+        m_mod_models->addEffects(mods);
     }
-    m_show.emplace(m_drawing.assets, m_drawing.uploaded, m_mod_models ? &m_mod_models->models() : nullptr);
+    m_show.emplace(m_drawing.assets, m_drawing.uploaded, m_mod_models ? &m_mod_models->models() : nullptr, m_mod_models ? &m_mod_models->effects() : nullptr);
     placeAround();
     const std::vector<RaceView> before = std::exchange(m_views, {});
     m_watches.assign(m_driver.ownRiders().size(), {});
@@ -335,7 +341,11 @@ void RaceScreen::tellEvents() {
     m_show->tell(m_events, m_views, m_settings.bugs);
     std::vector<RiderId> listeners;
     std::ranges::transform(m_views, std::back_inserter(listeners), &RaceView::rider);
-    m_race_sounds.tell(m_driver.world(), m_events, {listeners, m_settings.bugs, m_settings.vary_sounds});
+    const World& world = m_driver.world();
+    m_race_sounds.tell(world, m_events, {listeners, m_settings.bugs, m_settings.vary_sounds});
+    m_show->tellEffects(world.cues, world.step, world.rules.steps_per_second);
+    m_race_cues.tell(m_race_sounds.isSilent() ? Cues() : world.cues,  // then nothing of it is to be heard any more
+                     {world.step, world.rules.steps_per_second, listeners, [this](RiderId id) { return shownPlace(id); }});
     m_ui.scripts().setRace(&m_driver.world(), m_driver.ownRiders());
     if (m_replay == nullptr) {  // what the scripts have counted in the last race stays
         m_ui.scripts().sendRideEvents(m_events);
@@ -486,6 +496,11 @@ void RaceScreen::takeStep(Uint64 now_ns) {
 
 // The original's race has its own volume, and once it is over that of the menus. Its pause menu is silent, but whoever chooses
 // a volume there has to hear it.
+std::optional<Vec3f> RaceScreen::shownPlace(RiderId id) const {
+    const ShownRider* const rider = findRider(m_show->riders, id);
+    return rider != nullptr ? std::optional(sightBetween(*rider, m_part_of_step).bike_middle) : std::nullopt;
+}
+
 void RaceScreen::hear(Uint64 now_ns) {
     const MusicLevel level = m_choices.demo ? MusicLevel::INTRO : isRaceOver() ? MusicLevel::MENU : MusicLevel::RACE;
     std::optional<MusicLevel> tried = m_menu ? m_menu->settingsMenu().musicToHear(level) : std::nullopt;
@@ -509,11 +524,17 @@ void RaceScreen::hear(Uint64 now_ns) {
     }
     m_sound.mixer().setListeners(listeners);
     m_sound.mixer().setEffectsSpeed(std::sqrt(timeSpeed()));  // as deep as they really were nothing would be heard of them
+    const auto rider_place = [this](RiderId id) { return shownPlace(id); };
+    std::vector<RiderId> own_riders;
+    std::ranges::transform(m_views, std::back_inserter(own_riders), &RaceView::rider);
+    const Cues own_cues = m_ui.scripts().takeCues();
+    m_sound.ownCues().tell(own_cues, {0, 1, own_riders, rider_place, isStopped()});
+    m_show->tellOwnEffects(own_cues);
+    m_sound.ownCues().follow(own_riders, rider_place);
+    m_race_cues.follow(own_riders, rider_place);
+    m_sound.chooseSong(!own_cues.song.empty() ? own_cues.song : m_driver.world().cues.song);
     m_race_sounds.follow({
-        [this](RiderId id) {
-            const ShownRider* const rider = findRider(m_show->riders, id);
-            return rider != nullptr ? std::optional(sightBetween(*rider, m_part_of_step).bike_middle) : std::nullopt;
-        },
+        rider_place,
         [this](VehicleId id) {
             const auto vehicle = std::ranges::find(m_show->vehicles, id, &ShownVehicle::id);
             return vehicle != m_show->vehicles.end() ? std::optional(vehicle->placeAt(m_part_of_step).place) : std::nullopt;

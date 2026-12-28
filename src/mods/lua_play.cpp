@@ -1,0 +1,237 @@
+#include "mods/lua_play.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <optional>
+#include <string>
+#include <string_view>
+
+#include "assets/asset_names.hpp"
+#include "assets/heard_names.hpp"
+#include "game/cues.hpp"
+#include "mods/lua_args.hpp"
+
+namespace {
+
+constexpr std::int64_t STEPS_PER_CUE = 1000;  // it takes memory outside of Lua too
+constexpr float FARTHEST = 1e6f;              // metres
+
+// ui.lua has its own, at any time but while it loads. `now` gets the step for the race's.
+Cues& cuesToChange(ScriptState& state, const CallName& call, std::uint32_t& now) {
+    if (state.is_ui) {
+        if (state.moment == Moment::LOADING) {
+            fail("{} doesn't work while the mod loads: do it in an event, a menu or a piece of the HUD", call.text());
+        }
+        return state.own_cues;
+    }
+    World& world = raceToChange(state, call);
+    now = world.step;
+    return world.cues;
+}
+
+bool isKind(const TextId& id, std::string_view kind) { return std::string_view(id.text()).substr(id.mod().size() + 1).starts_with(kind); }
+
+TextId readWhat(const ScriptState& state, const Args& args, const char* kind) {
+    TextId id = toId(args.call(), "an ID", args[0]);
+    const bool is_group = std::string_view(kind) == "sound_" && (numberIn(SOUND_GROUPS, id) >= 0 || (state.playable.contains(id) && !isKind(id, "song_") && !isKind(id, "effect_")));
+    const bool is_known = state.playable.contains(id) || isGameAsset(id) || numberIn(GAME_EFFECTS, id) >= 0;
+    if (!is_group && (!isKind(id, kind) || !is_known)) {
+        fail("{}: there is no {}, in mods/{}/{}s/ or in the game, for '{}'", args.call().text(), std::string_view(kind).substr(0, std::string_view(kind).size() - 1), std::string(id.mod()),
+             std::string_view(kind).substr(0, std::string_view(kind).size() - 1), id.text());
+    }
+    return id;
+}
+
+float readNumber(const Options& options, const char* name, float least, float most, float usual) {
+    if (!options.has(name)) {
+        return usual;
+    }
+    const CallName place = options.placeOf(name);
+    const float number = toFloat(place, "a number", options.get(name));
+    if (!(number >= least && number <= most)) {
+        fail("{} must be from {} to {}, got {}", place.text(), least, most, number);
+    }
+    return number;
+}
+
+Vec3f readPlace(const Options& options, const char* name) {
+    const CallName place = options.placeOf(name);
+    const Options numbers(place, options.get(name), {"x", "y", "z"});
+    return {readNumber(numbers, "x", -FARTHEST, FARTHEST, 0), readNumber(numbers, "y", -FARTHEST, FARTHEST, 0), readNumber(numbers, "z", -FARTHEST, FARTHEST, 0)};
+}
+
+// `at`, `rider` and `loop`, which sounds and effects have alike.
+void readCommon(const ScriptState& state, const Options& options, Cue& cue) {
+    if (options.has("at") && options.has("rider")) {
+        fail("{}: either `at` or `rider`, not both", options.placeOf("at").text());
+    }
+    if (options.has("at")) {
+        cue.has_place = true;
+        cue.place = readPlace(options, "at");
+    }
+    if (options.has("rider")) {
+        cue.rider = riderFromLua(state, options.get("rider"));
+        if (!cue.rider) {
+            fail("{} needs a rider, got {}", options.placeOf("rider").text(), describe(options.get("rider")));
+        }
+        if (state.world == nullptr || state.world->riders.find(cue.rider) == nullptr) {
+            fail("{}: this rider is no longer in the race", options.placeOf("rider").text());
+        }
+    }
+    cue.lasts = options.has("loop") && toBool(options.placeOf("loop"), "true or false", options.get("loop"));
+}
+
+int add(ScriptState& state, const Args& args, const Cue& cue) {
+    std::uint32_t now = 0;
+    Cues& cues = cuesToChange(state, args.call(), now);
+    state.sandbox.useSteps(STEPS_PER_CUE);
+    const std::uint32_t number = addCue(cues, cue, now);
+    if (number == 0) {
+        fail("{}: {} sounds and effects at the same time are too many. What has `loop = true` goes on until it is stopped", args.call().text(), MOST_CUES);
+    }
+    return giveBack(args, static_cast<lua_Integer>(number));
+}
+
+// The number that play() gave.
+std::uint32_t toNumber(const Args& args, int which) {
+    const float number = toFloat(args.call(), "the number that play() gave", args[which]);
+    return number >= 1 && number < 16777216.0f ? static_cast<std::uint32_t>(number) : 0;
+}
+
+int stop(ScriptState& state, const Args& args) {
+    args.expectCount(1);
+    std::uint32_t now = 0;
+    stopCue(cuesToChange(state, args.call(), now), toNumber(args, 0), now);
+    return 0;
+}
+
+int soundPlay(ScriptState& state, const Args& args) {
+    if (args.count() != 2) {
+        args.expectCount(1);
+    }
+    std::uint32_t now = 0;
+    cuesToChange(state, args.call(), now);  // an error at the wrong time comes first
+    if (const sol::object name = args[0]; state.is_ui && args.count() == 1 && name.get_type() == sol::type::string && name.as<std::string>().find(':') == std::string::npos) {
+        const std::string page_sound = name.as<std::string>();
+        if (state.program_sound.play_page && !state.program_sound.play_page(page_sound)) {
+            fail("{}: there is no sound '{}'", args.call().text(), page_sound.substr(0, 100));
+        }
+        return 0;
+    }
+    Cue cue;
+    cue.kind = CueKind::SOUND;
+    cue.what = readWhat(state, args, "sound_");
+    if (args.count() == 2) {
+        const Options options(args, 1, {"at", "rider", "loop", "volume", "pitch", "range"});
+        readCommon(state, options, cue);
+        cue.volume = readNumber(options, "volume", 0, 1, 1);
+        cue.pitch = readNumber(options, "pitch", -48, 48, 0);
+        cue.range = readNumber(options, "range", 1, 10000, 0);
+    }
+    return add(state, args, cue);
+}
+
+template <float Cue::*MEMBER>
+int change(ScriptState& state, const Args& args, float least, float most) {
+    args.expectCount(2);
+    std::uint32_t now = 0;
+    Cue* const cue = findCue(cuesToChange(state, args.call(), now), toNumber(args, 0));
+    const float value = toFloat(args.call(), "a number", args[1]);
+    if (!(value >= least && value <= most)) {
+        fail("{} needs a number from {} to {}, got {}", args.call().text(), least, most, value);
+    }
+    if (cue != nullptr) {
+        cue->*MEMBER = value;
+    }
+    return 0;
+}
+int soundSetVolume(ScriptState& state, const Args& args) { return change<&Cue::volume>(state, args, 0, 1); }
+int soundSetPitch(ScriptState& state, const Args& args) { return change<&Cue::pitch>(state, args, -48, 48); }
+
+int musicPlay(ScriptState& state, const Args& args) {
+    args.expectCount(1);
+    std::uint32_t now = 0;
+    Cues& cues = cuesToChange(state, args.call(), now);
+    cues.song = readWhat(state, args, "song_");
+    return 0;
+}
+int musicPlayUsual(ScriptState& state, const Args& args) {
+    args.expectCount(0);
+    std::uint32_t now = 0;
+    cuesToChange(state, args.call(), now).song = {};
+    return 0;
+}
+
+void expectUi(const ScriptState& state, const Args& args) {
+    args.expectCount(0);
+    if (!state.is_ui) {
+        fail("{} only works in ui.lua: every player hears another song", args.call().text());
+    }
+}
+int musicSong(ScriptState& state, const Args& args) {
+    expectUi(state, args);
+    const std::string song = state.program_sound.song ? state.program_sound.song() : "";
+    return song.empty() ? giveBack(args, sol::lua_nil) : giveBack(args, song);
+}
+int musicNext(ScriptState& state, const Args& args) {
+    expectUi(state, args);
+    if (state.program_sound.next_song) {
+        state.program_sound.next_song();
+    }
+    return 0;
+}
+
+int effectsPlay(ScriptState& state, const Args& args) {
+    args.expectCount(2);
+    Cue cue;
+    cue.kind = CueKind::EFFECT;
+    std::uint32_t now = 0;
+    cuesToChange(state, args.call(), now);
+    cue.what = readWhat(state, args, "effect_");
+    const Options options(args, 1, {"at", "rider", "loop", "position", "size"});
+    readCommon(state, options, cue);
+    if (!cue.rider && !cue.has_place) {
+        fail("{} needs a place: at = {{ x = ..., y = ..., z = ... }} or rider = rider", args.call().text());
+    }
+    if (options.has("position")) {
+        if (!cue.rider) {
+            fail("{} goes with `rider`: metres ahead of, to the left of and above the bike's middle", options.placeOf("position").text());
+        }
+        cue.place = readPlace(options, "position");
+    }
+    cue.size = readNumber(options, "size", 0.01f, 100, 1);
+    return add(state, args, cue);
+}
+
+constexpr GameFunction PLAY_FUNCTIONS[] = {
+    {"sound", "play", soundPlay},
+    {"sound", "stop", stop},
+    {"sound", "setVolume", soundSetVolume},
+    {"sound", "setPitch", soundSetPitch},
+    {"music", "play", musicPlay},
+    {"music", "playUsual", musicPlayUsual},
+    {"music", "song", musicSong},
+    {"music", "next", musicNext},
+    {"effects", "play", effectsPlay},
+    {"effects", "stop", stop},
+};
+
+}  // namespace
+
+std::span<const GameFunction> playFunctions() { return PLAY_FUNCTIONS; }
+
+void takePlayable(ScriptState& state, const Mod& mod) {
+    for (const std::string_view folder : {"sounds/", "songs/", "effects/"}) {
+        for (auto file = mod.files.lower_bound(std::string(folder)); file != mod.files.end() && file->first.starts_with(folder); ++file) {
+            const std::string name = file->first.substr(folder.size(), file->first.find('.') - folder.size());
+            if (const std::optional<TextId> id = TextId::parse(mod.info.id + ":" + name)) {
+                state.playable.insert(*id);
+            }
+        }
+    }
+    for (const auto& [group, members] : mod.sound_groups) {
+        if (const std::optional<TextId> id = TextId::parse(group)) {
+            state.playable.insert(*id);
+        }
+    }
+}

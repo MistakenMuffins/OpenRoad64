@@ -39,13 +39,15 @@ struct PlayOptions {
     float volume = VOLUME_NORMAL;  // the original's: see loudness.hpp
     float pitch = 0;               // semitones up or down
     // Where it is. The further away from the nearest listener, the quieter: from `volume` down to nothing at `range` metres.
-    // Without a place it is as loud everywhere and comes from the middle, like all sounds of the original.
+    // Without a place it is as loud everywhere and comes from the middle, like all sounds of the original. Only then a stereo
+    // recording is heard in stereo.
     std::optional<Vec3f> place = {};
     float range = HEARING_RANGE;
     double delay = 0;              // seconds until it starts
     int importance = IMPORTANCE_PLAYER;
     SoundGroup group = SoundGroup::EFFECTS;
     bool loops = true;             // false: a recording with a loop is played to its end
+    bool repeats = false;          // until it is stopped: one without a loop goes on at its beginning
 };
 
 class Mixer {
@@ -126,14 +128,21 @@ private:
     Voice* find(SoundId id);
     const Voice* find(SoundId id) const { return const_cast<Mixer*>(this)->find(id); }
     void changeStep(Voice& voice) const;
+    // Where it goes back to, and from where; nothing if it is played to its end.
+    struct Loop {
+        std::int64_t start = 0, end = 0;
+    };
+    static std::optional<Loop> loopOf(const Voice& voice);
     float nearestDistance(const Vec3f& place) const;
     float volumeOf(const Voice& voice) const;
     void aim(Voice& voice);
     void chooseMixed(int frames);
     void renderPart(float* out, int frames);
     bool goOn(Voice& voice, float* out, int frames);  // false once it has ended
-    void read(Voice& voice, float* mono, int frames);
-    void add(Voice& voice, const float* mono, float* out, int frames) const;
+    static void read(const Voice& voice, std::span<const std::int16_t> samples, float* mono, int frames);
+    static void fadeOut(Voice& voice, float* mono, int frames);
+    void mix(Voice& voice, float* out, int frames);
+    void add(Voice& voice, const float* mono, float* out, int frames, int first_channel, int end_channel) const;
     void addToEars(Voice& voice, const float* mono, float* out, int frames) const;
     void limit(float* out, int frames);
 
@@ -148,6 +157,6 @@ private:
     float m_wanted_loudness = 1;
     Ramp m_loudness{1};
     float m_limit = 1;
-    std::vector<float> m_mono;
+    std::vector<float> m_mono, m_right;
     Load m_load;
 };

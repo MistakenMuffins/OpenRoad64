@@ -1,6 +1,12 @@
 #include "sound_lists.hpp"
 
 #include <algorithm>
+#include <iterator>
+#include <numeric>
+#include <string>
+#include <string_view>
+
+#include "assets/heard_names.hpp"
 
 namespace {
 
@@ -57,6 +63,8 @@ constexpr std::span<const SoundNumber> LISTS[] = {
 };
 static_assert(std::size(LISTS) == static_cast<std::size_t>(SoundList::COUNT));
 
+static_assert(std::size(SOUND_GROUPS) == std::size(LISTS));
+
 constexpr int SKINS_PER_VOICE = 10;
 constexpr int SKIN_COP_MALE_FIRST = 40;
 constexpr int SKIN_COP_FEMALE_FIRST = 42;
@@ -77,16 +85,73 @@ Voice voiceOf(int skin) {
     return static_cast<Voice>(std::max(skin, 0) / SKINS_PER_VOICE);
 }
 
+TextId soundGroupId(SoundList list) { return *TextId::parse(SOUND_GROUPS[static_cast<std::size_t>(list)]); }
+
+std::optional<SoundList> findSoundGroup(const TextId& id) {
+    const int number = numberIn(SOUND_GROUPS, id);
+    return number >= 0 ? std::optional(static_cast<SoundList>(number)) : std::nullopt;
+}
+
+void AddedSounds::add(const TextId& group, const TextId& sound, float weight) {
+    groups[group].push_back({static_cast<SoundNumber>(FIRST_ADDED_SOUND + static_cast<int>(ids.size())), weight});
+    ids.push_back(sound);
+}
+
+const TextId* AddedSounds::find(SoundNumber number) const {
+    const int index = static_cast<int>(number) - FIRST_ADDED_SOUND;
+    return index >= 0 && index < std::ssize(ids) ? &ids[static_cast<std::size_t>(index)] : nullptr;
+}
+
+const std::vector<AddedSounds::Member>* SoundPicker::membersOf(const TextId& group) const {
+    const auto found = m_added != nullptr ? m_added->groups.find(group) : std::map<TextId, std::vector<AddedSounds::Member>>::const_iterator();
+    return m_added != nullptr && found != m_added->groups.end() ? &found->second : nullptr;
+}
+
+std::size_t SoundPicker::pickOne(std::size_t originals, std::span<const AddedSounds::Member> members) {
+    if (members.empty()) {
+        return static_cast<std::size_t>(RR_randI(m_random, static_cast<int>(originals)));
+    }
+    const float all = std::accumulate(members.begin(), members.end(), static_cast<float>(originals), [](float sum, const AddedSounds::Member& member) { return sum + member.weight; });
+    float left = RR_randF(m_random, all);
+    if (left < static_cast<float>(originals)) {
+        return static_cast<std::size_t>(left);
+    }
+    left -= static_cast<float>(originals);
+    std::size_t number = 0;
+    while (number + 1 < members.size() && left >= members[number].weight) {
+        left -= members[number++].weight;
+    }
+    return originals + number;
+}
+
 PickedSound SoundPicker::pick(SoundList list, bool varies) {
+    static const std::vector<TextId> GROUPS = [] {
+        std::vector<TextId> groups;
+        for (std::size_t i = 0; i < std::size(LISTS); i++) {
+            groups.push_back(soundGroupId(static_cast<SoundList>(i)));
+        }
+        return groups;
+    }();
     const std::span<const SoundNumber> sounds = soundsOf(list);
+    const std::vector<AddedSounds::Member>* const added = m_added != nullptr ? membersOf(GROUPS[static_cast<std::size_t>(list)]) : nullptr;
+    const std::span<const AddedSounds::Member> members = added != nullptr ? std::span(*added) : std::span<const AddedSounds::Member>();
+    const auto pickAny = [&] {
+        const std::size_t number = pickOne(sounds.size(), members);
+        return number < sounds.size() ? sounds[number] : members[number - sounds.size()].number;
+    };
     int& last = m_last[static_cast<std::size_t>(list)];
-    SoundNumber sound = sounds[static_cast<std::size_t>(RR_randI(m_random, static_cast<int>(sounds.size())))];
-    // Every list has at least two that are different.
-    while (varies && sound == last) {
-        sound = sounds[static_cast<std::size_t>(RR_randI(m_random, static_cast<int>(sounds.size())))];
+    SoundNumber sound = pickAny();
+    // Every list has at least two that are different. With a mod's that comes nearly always it may take long, so not for ever.
+    for (int tries = 0; varies && sound == last && (members.empty() || tries < 20); tries++) {
+        sound = pickAny();
     }
     last = sound;
     return vary(sound, varies);
+}
+
+std::optional<SoundNumber> SoundPicker::pick(const TextId& group) {
+    const std::vector<AddedSounds::Member>* const members = membersOf(group);
+    return members != nullptr && !members->empty() ? std::optional((*members)[pickOne(0, *members)].number) : std::nullopt;
 }
 
 PickedSound SoundPicker::vary(SoundNumber sound, bool varies) { return {sound, varies ? RR_randF(m_random, 2 * MOST_SHIFT) - MOST_SHIFT : 0.0f}; }

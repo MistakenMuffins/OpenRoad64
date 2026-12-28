@@ -7,6 +7,8 @@
 #include <system_error>
 #include <utility>
 
+#include "assets/asset_names.hpp"
+#include "assets/heard_names.hpp"
 #include "core/json.hpp"
 #include "core/text_id.hpp"
 #include "mods/mod.hpp"
@@ -195,21 +197,72 @@ std::string findNamesProblem(const std::vector<std::string>& ids, const char* en
     return "";
 }
 
-// Of the game a model or an animation, and of the mod itself the same.
+// "sound" of "my_mod:sound_horn".
+std::string_view kindOf(const TextId& id) {
+    const std::string_view name = std::string_view(id.text()).substr(id.mod().size() + 1);
+    return name.substr(0, std::min(name.find('_'), name.size()));
+}
+
+// Of the game a model, an animation, a sound, a song or an effect, and of the mod itself the same.
 std::string findReplacesProblem(const Mod& mod) {
     if (mod.replaces.size() > MAX_ENTRIES) {
         return "\"replaces\" has more than 1000 entries";
     }
     for (const auto& [original, own] : mod.replaces) {
         const std::optional<TextId> from = TextId::parse(original), to = TextId::parse(own);
-        const auto kindOf = [](const std::optional<TextId>& id) { return id ? id->text().substr(id->mod().size() + 1, sizeof("model")) : ""; };
-        const bool is_model = kindOf(from) == "model_" && kindOf(to) == "model_";
-        const bool is_animation = kindOf(from).starts_with("anim_") && kindOf(to).starts_with("anim_");
-        if (!from || !to || from->mod() != "base" || to->mod() != mod.info.id || !(is_model || is_animation)) {
+        constexpr std::string_view KINDS[] = {"model", "anim", "sound", "song", "effect"};
+        const auto is_both = [&](std::string_view kind) { return kindOf(*from) == kind && kindOf(*to) == kind; };
+        // Of models and animations it is looked at when they are used.
+        const bool is_known = from && (kindOf(*from) == "model" || kindOf(*from) == "anim" || isGameAsset(*from) || numberIn(GAME_EFFECTS, *from) >= 0);
+        if (!is_known || !to || from->mod() != "base" || to->mod() != mod.info.id || std::ranges::none_of(KINDS, is_both)) {
             return "\"replaces\" needs entries such as \"base:model_car_taxi\": \"" + (isSafeName(mod.info.id) ? mod.info.id : "my_mod") + ":model_taxi\"";
         }
     }
     return "";
+}
+
+std::string findSoundProblem(const Mod& mod) {
+    const std::string own = isSafeName(mod.info.id) ? mod.info.id : "my_mod";
+    std::size_t count = mod.songs.size();
+    for (const auto& [group, members] : mod.sound_groups) {
+        count += members.size();
+        const std::optional<TextId> id = TextId::parse(group);
+        if (!id || (id->mod() == "base" && numberIn(SOUND_GROUPS, *id) < 0)) {
+            return "\"sound_groups\" needs groups such as \"base:crash_sounds\" or \"" + own + ":horns\"";
+        }
+        for (const SoundMember& member : members) {
+            const std::optional<TextId> sound = TextId::parse(member.sound);
+            if (!sound || kindOf(*sound) != "sound" || (sound->mod() != "base" && sound->mod() != mod.info.id)) {
+                return "\"sound_groups\": \"" + group + "\" needs a list of sounds such as \"" + own + ":sound_horn\", or { \"sound\": \"" + own + ":sound_horn\", \"weight\": 2 }";
+            }
+            if (!(member.weight > 0 && member.weight <= 1000)) {
+                return "\"sound_groups\": \"weight\" must be more than 0 and at most 1000";
+            }
+        }
+    }
+    for (const std::string& song : mod.songs) {
+        const std::optional<TextId> id = TextId::parse(song);
+        if (!id || kindOf(*id) != "song" || id->mod() != mod.info.id) {
+            return "\"songs\" must be a list such as [\"" + own + ":song_night_ride\"]";
+        }
+    }
+    return count > MAX_ENTRIES ? "\"sound_groups\" and \"songs\" have more than 1000 entries" : "";
+}
+
+// Text, or { "sound": ..., "weight": ... }.
+SoundMember readSoundMember(const Json& json, std::string& problem) {
+    SoundMember member;
+    if (const std::string* const sound = json.as<std::string>()) {
+        member.sound = *sound;
+        return member;
+    }
+    EntryReader entry(json, "\"sound_groups\"");
+    entry.takeText("sound", member.sound);
+    double weight = 1;
+    entry.take("weight", weight, "a number");
+    member.weight = static_cast<float>(weight);
+    problem = entry.finish();
+    return member;
 }
 
 Json list(const std::vector<std::string>& texts) {
@@ -259,6 +312,27 @@ std::string readDescription(std::string_view text, Mod& mod) {
             return "\"replaces\" has \"" + original + "\" twice";
         }
     }
+    Json::Object groups;
+    entry.take("sound_groups", groups, "an object: { \"base:crash_sounds\": [\"my_mod:sound_crunch\"] }");
+    for (const auto& [group, list] : groups) {
+        const Json::List* const sounds = list.as<Json::List>();
+        if (sounds == nullptr || mod.sound_groups.contains(group)) {
+            return "\"sound_groups\" needs a list for each group, and each only once";
+        }
+        std::string problem;
+        for (const Json& sound : *sounds) {
+            mod.sound_groups[group].push_back(readSoundMember(sound, problem));
+            if (!problem.empty()) {
+                return problem;
+            }
+        }
+    }
+    Json::List songs;
+    entry.take("songs", songs, "a list of songs");
+    for (const Json& song : songs) {
+        const std::string* const id = song.as<std::string>();
+        mod.songs.push_back(id != nullptr ? *id : "");  // an empty one is refused later
+    }
     Json::List options, inputs;
     entry.take("options", options, "a list");
     entry.take("inputs", inputs, "a list");
@@ -289,6 +363,9 @@ std::string findDescriptionProblem(const Mod& mod) {
         if (const std::string problem = findNamesProblem(*ids, name); !problem.empty()) {
             return problem;
         }
+    }
+    if (const std::string problem = findSoundProblem(mod); !problem.empty()) {
+        return problem;
     }
     if (const std::string problem = findReplacesProblem(mod); !problem.empty()) {
         return problem;
@@ -338,6 +415,20 @@ std::string writeDescription(const Mod& mod) {
             replaces.emplace_back(original, Json{own});
         }
         object.emplace_back("replaces", Json{replaces});
+    }
+    if (!mod.sound_groups.empty()) {
+        Json::Object groups;
+        for (const auto& [group, members] : mod.sound_groups) {
+            Json::List sounds;
+            std::ranges::transform(members, std::back_inserter(sounds), [](const SoundMember& member) {
+                return Json{Json::Object{{"sound", {member.sound}}, {"weight", {static_cast<double>(member.weight)}}}};
+            });
+            groups.emplace_back(group, Json{sounds});
+        }
+        object.emplace_back("sound_groups", Json{groups});
+    }
+    if (!mod.songs.empty()) {
+        object.emplace_back("songs", list(mod.songs));
     }
     Json::List options;
     for (const ModOption& option : mod.options) {

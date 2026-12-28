@@ -23,6 +23,7 @@
 #include "core/slot_list.hpp"
 #include "core/text_id.hpp"
 #include "game/attachments.hpp"
+#include "game/cues.hpp"
 #include "game/gestures.hpp"
 #include "game/core/random.hpp"
 #include "game/core/vec.hpp"
@@ -282,6 +283,7 @@ struct World {
     Sky sky;
     RoadLights road_lights;
     Signals signals;
+    Cues cues;
     std::map<TextId, SharedValue> shared_values;
     std::optional<RaceRequest> request;
     Random random;
