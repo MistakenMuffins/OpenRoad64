@@ -222,7 +222,15 @@ struct EnumNames<LightKind> {
         {"WARNING", LightKind::WARNING}, {"ARROW", LightKind::ARROW}};
 };
 
-// The number of its first value: pickups begin with 1.
+template <>
+struct EnumNames<PersonState> {
+    static constexpr const char* NAME = "PersonState";
+    static constexpr int COUNT = PERSON_STATE_COUNT;
+    static constexpr std::pair<const char*, PersonState> VALUES[] = {
+        {"STANDING", PersonState::STANDING}, {"DOWN", PersonState::DOWN}, {"WALKING", PersonState::WALKING}, {"AIR", PersonState::AIR}};
+};
+
+// The number of its first value: pickups and people's states begin with 1.
 template <typename Enum>
 constexpr int FIRST_VALUE = static_cast<int>(EnumNames<Enum>::VALUES[0].second);
 

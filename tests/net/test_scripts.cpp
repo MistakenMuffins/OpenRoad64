@@ -48,6 +48,7 @@ public:
     }
     void onBlow(World&, const RideEvent&) override { m_plan->blows++; }
     void onPickup(World&, const RideEvent&) override { m_plan->pickups++; }
+    void onPersonHit(World&, const RideEvent&) override { m_plan->people_hit++; }
     void onFinish(World&, RiderId) override { m_plan->finishes++; }
     void onZone(World&, const Zone&, const ZoneEvent&) override {}
 

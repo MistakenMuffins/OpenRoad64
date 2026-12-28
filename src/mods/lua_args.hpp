@@ -64,15 +64,16 @@ class Args {
 public:
     // Both rider.addDamage(20) and Lua's usual rider:addDamage(20) work: with the colon, Lua passes
     // the table before it as the first value, and that is skipped.
-    Args(lua_State* lua, const char* module, const char* function)
+    // `is_other`: the first value is another rider, person or vehicle than the one that the function belongs to, so it is a real
+    // value, as in rider.setTarget(other).
+    Args(lua_State* lua, const char* module, const char* function, bool is_other = false)
         : m_lua(lua), m_call{module, function} {
-        if (lua_type(lua, 1) == LUA_TTABLE && *module != '\0' && luaL_getmetafield(lua, 1, "__name") != LUA_TNIL) {
+        if (!is_other && lua_type(lua, 1) == LUA_TTABLE && *module != '\0' && luaL_getmetafield(lua, 1, "__name") != LUA_TNIL) {
             m_skipped = lua_type(lua, -1) == LUA_TSTRING && std::string_view(lua_tostring(lua, -1)) == module ? 1 : 0;
             lua_pop(lua, 1);
         }
         m_count = lua_gettop(lua) - m_skipped;
     }
-
     lua_State* lua() const { return m_lua; }
     const CallName& call() const { return m_call; }
     int count() const { return m_count; }

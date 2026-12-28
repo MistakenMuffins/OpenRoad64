@@ -16,6 +16,10 @@ void ScriptSteps::run(RaceScripts& scripts, World& world, const std::vector<Zone
         scripts.onRaceStart(world);
     }
     for (const RideEvent& event : events) {
+        if (event.kind == RideEventKind::PERSON_KNOCKED_DOWN || event.kind == RideEventKind::PERSON_RUN_OVER || event.kind == RideEventKind::PERSON_HIT_BY_VEHICLE) {
+            scripts.onPersonHit(world, event);
+            continue;
+        }
         // A script may have removed one.
         if (world.riders.find(event.rider) == nullptr) {
             continue;

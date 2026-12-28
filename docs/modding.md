@@ -194,6 +194,26 @@ draws random numbers, only works in `main.lua`. A dot and a colon both work:
 | `rider.setLights(on)` | Race | The lights of their bike. They only shine when it is dark. Off, unless a mod switches them on |
 | `rider.hasLights()` | Race | |
 | `rider.isInRace()` | Race | `false` once the rider has left. Then every other function of the rider is an error |
+| `rider.setTarget(who)` | Race | Whom a computer rider goes for: a rider, a person, a vehicle or a place `{ x =, y =, z = }`. `false`: nobody, `nil`: their own choice again. See "Whom they go for" |
+| `rider.target()` | Race | Two values: whom they are after now, and `true` if a mod wants it so. The first is `false` if it is nobody on the mod's wish, and `nil` if they want to hit nobody themselves |
+| `rider.ownTarget()` | Race | The rider whom they would go for without any mod, or `nil` |
+| `rider.nearestPerson({ ahead = 100 })` | Race | The next person on their feet on the road ahead or its shoulders, so many metres away at most. Three values: the person, how many metres ahead, and how many to the right (less than 0: to the left). `nil` if there is nobody. For players too |
+| `race.people()` | Race | A list of everybody on foot, also those who lie there |
+| `race.peopleNear(place, metres)` | Race | A list of those who are so near to a place, a rider, a vehicle or another person, the nearest first |
+| `race.addPerson({ x =, y =, z =, heading =, look =, walks =, runs =, stays = })` | Race | Puts somebody on the ground there and returns them. See "People at the road" |
+| `person.position()` | Race | `x, y, z` in metres |
+| `person.speed()` | Race | In metres a second |
+| `person.state()` | Race | `PersonState.STANDING`, `WALKING` (also while they run), `AIR` (falling) or `DOWN` |
+| `person.isUpright()` | Race | `false` once they are down: they don't get up again |
+| `person.health()` | Race | 0 once they are down |
+| `person.look()` | Race | Which of the 21 people of the game they look like, from 1 |
+| `person.setLook(look)` | Race | |
+| `person.distance()` | Race | Two values: metres along the track from its start, and metres to the right of the road's middle. `nil` further than 100 m from it. It looks through the whole track, so for riders `rider.nearestPerson` is faster |
+| `person.walk({ heading =, runs = })` | Race | They go that way for some seconds, and then on as they like. Without `heading` the way they look |
+| `person.stand(seconds)` | Race | They stay where they are, without `seconds` for the whole race |
+| `person.knockDown({ x =, y =, z = })` | Race | They fall, and it is nobody's fault: no event and no points. The values are a push in metres a second; without them a small one ahead |
+| `person.remove()` | Race | They are gone at once |
+| `person.isInRace()` | Race | `false` once they have left. Then every other function of the person is an error |
 | `race.setVehicleLights(on)` | Race | The lights of all cars and trucks, as with `rider.setLights` |
 | `race.vehicleLights()` | Race | |
 | `race.setStreetLights(on)` | Race | The street lamps, and all other lights beside the roads but for the signals |
@@ -245,6 +265,7 @@ draws random numbers, only works in `main.lua`. A dot and a colon both work:
 | `events.onHit(function(attacker, victim) end)` | Loading | When `attacker` makes `victim` crash. `attacker` can be `nil` |
 | `events.onBlow(function(blow) end)` | Loading | A punch, a kick or a weapon lands, see below |
 | `events.onPickup(function(event) end)` | Loading | `event.rider` has picked up `event.pickup` |
+| `events.onPersonHit(function(event) end)` | Loading | `event.person` is run over or knocked down, once each. See "People at the road" |
 | `events.onFinish(function(rider) end)` | Loading | |
 | `events.onZoneEnter(function(event) end)` | Loading | `event.rider` rides into a zone of a world.json. `event.zone` is its name, such as `"my_mod:cow_crossing"`. See [Zones](#zones) |
 | `events.onZoneLeave(function(event) end)` | Loading | The same when he leaves it. Whoever is so fast that he is in it and out again within one step does both |
@@ -306,6 +327,56 @@ last. Each has a `drive_style`, a `fight_style` (one of the game's) and a `pace_
 | `pack_length_min`, `pack_length_max` | They spread out over that length behind the first of them. -1: they don't |
 
 A style or a rider that you add is a copy of the one in `like` (without it, of the first one) but for what you name.
+
+## Whom they go for
+
+    -- In a Ped Hunt the computer's riders hunt too, and nobody hits the first player.
+    events.onStep(function()
+        if race.mode() ~= GameMode.PED_HUNT or race.step() % 5 ~= 0 then return end
+        for _, rider in ipairs(race.riders()) do
+            if rider.control() == RiderControl.COMPUTER then
+                local person = rider.nearestPerson({ ahead = 200 })
+                rider.setTarget(person or false)
+            end
+        end
+    end)
+
+A target stands until you set another one, or until it is gone: a person who is down, or a rider who is out of the race. Then they
+choose for themselves again. It only counts for riders whom the computer steers. Each mod can ask with `rider.target()` what
+another one wanted, and the last one decides. They still have to ride there like everybody else, and may miss:
+
+- A rider: they ride beside that one as soon as the two are within 40 m, and strike as hard and as often as their fight style has it.
+  Chance, gangs and the police don't matter then. They don't wait for a target far behind, nor race to one far ahead.
+- A person: they steer to them as far as the road and its shoulders go, strike when the blow would land, or run them over. They crash
+  more often that way, and don't get to everybody. Start early: at full speed they need 100 m or more to cross the road.
+- A vehicle: they pass close beside it. A place: they ride over it, or past it if it is beside the road.
+- `false`: they hit nobody. A blow that is on its way still lands.
+
+`rider.setTarget(nil)` gives them their own choice back. `rider.setTarget(rider.nearestPerson())` does so while there is nobody.
+Another mod's order for where on the road to ride goes before a person, a vehicle or a place; they still strike then.
+
+## People at the road
+
+    events.onRaceStart(function()
+        local x, y, z = race.riders()[1].position()
+        race.addPerson({ x = x + 3, y = y, z = z, look = 5, heading = 90, stays = true })
+    end)
+
+    events.onPersonHit(function(event)
+        if event.rider and event.weapon then
+            event.rider.addScore(1)
+            log(event.rider.name(), "struck somebody with", event.weapon)
+        end
+    end)
+
+`x` and `y` are needed in `race.addPerson`. They come to the ground there by themselves; `z` only decides which one, where a road
+crosses another. `heading` is in degrees, 0 along `x` and 90 along `y`. With `walks` or `runs` they set out that way, with `stays` they
+don't move, and else they stand and walk about as the others do. Without `look` everybody gets another one. Those whom a mod
+adds stay for the whole race, but for the ones that fall off the world.
+
+`event.kind` is `RideEvent.PERSON_RUN_OVER`, `PERSON_KNOCKED_DOWN` (a blow, with `event.weapon`) or
+`PERSON_HIT_BY_VEHICLE`. `event.rider` did it, and is `nil` for a vehicle. `event.strength` is how hard, for a blow the health it took, and `event.x`, `y`
+and `z` are where. Each person counts once.
 
 ## Hats, plates and other attachments
 

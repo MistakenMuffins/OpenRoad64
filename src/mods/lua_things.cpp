@@ -12,7 +12,12 @@ int callThingFunction(lua_State* lua) {
         const auto& function = *static_cast<const ThingFunction*>(lua_touserdata(lua, lua_upvalueindex(2)));
         const auto key = static_cast<std::uint64_t>(lua_tointeger(lua, lua_upvalueindex(3)));
         const auto* const what = static_cast<const char*>(lua_touserdata(lua, lua_upvalueindex(4)));
-        return function.run(state, key, Args(lua, what, function.name));
+        const sol::object first = lua_gettop(lua) > 0 ? sol::object(lua, 1) : sol::object();
+        const auto is_other = [&](const LuaThings& things) {
+            const std::uint64_t given = first.valid() ? thingFromLua(things, first) : 0;
+            return given != 0 && given != key;
+        };
+        return function.run(state, key, Args(lua, what, function.name, is_other(state.people) || is_other(state.vehicles)));
     });
 }
 

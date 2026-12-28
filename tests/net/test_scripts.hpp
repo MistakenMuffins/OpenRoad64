@@ -26,6 +26,7 @@ struct ScriptPlan {
     int hits = 0;
     int blows = 0;
     int pickups = 0;
+    int people_hit = 0;
     int finishes = 0;
 };
 MakeScripts makeTestScripts(std::shared_ptr<ScriptPlan> plan = std::make_shared<ScriptPlan>());

@@ -1136,6 +1136,9 @@ int eventsOnBlow(ScriptState& state, const Args& args) {
 int eventsOnPickup(ScriptState& state, const Args& args) {
     return addHandler(state, args, RaceEvent::PICKUP);
 }
+int eventsOnPersonHit(ScriptState& state, const Args& args) {
+    return addHandler(state, args, RaceEvent::PERSON_HIT);
+}
 int eventsOnFinish(ScriptState& state, const Args& args) {
     return addHandler(state, args, RaceEvent::FINISH);
 }
@@ -1710,6 +1713,7 @@ constexpr GameFunction GAME_FUNCTIONS[] = {
     {"events", "onHit", eventsOnHit},
     {"events", "onBlow", eventsOnBlow},
     {"events", "onPickup", eventsOnPickup},
+    {"events", "onPersonHit", eventsOnPersonHit},
     {"events", "onFinish", eventsOnFinish},
     {"events", "onZoneEnter", eventsOnZoneEnter},
     {"events", "onZoneLeave", eventsOnZoneLeave},
@@ -1754,8 +1758,10 @@ int callRiderFunction(lua_State* lua) {
     return runForLua(lua, [lua] {
         ScriptState& state = stateOf(lua);
         const auto& function = entryOf<RiderFunction>(lua);
-        const Args args(lua, "rider", function.name);
-        const RiderId id = fromKey(static_cast<std::uint64_t>(lua_tointeger(lua, lua_upvalueindex(3))));
+        const auto key = static_cast<std::uint64_t>(lua_tointeger(lua, lua_upvalueindex(3)));
+        const RiderId id = fromKey(key);
+        const RiderId first = lua_gettop(lua) > 0 ? riderFromLua(state, sol::object(lua, 1)) : RiderId();
+        const Args args(lua, "rider", function.name, first && !(first == id));
         const bool is_change = function.change != nullptr || function.change_others != nullptr;
         World* const changeable = is_change ? &raceToChange(state, args.call()) : nullptr;
         const World& world = raceFor(state, args.call());
@@ -1957,6 +1963,7 @@ ScriptMod& addScriptMod(ScriptState& state, const std::string& id, ModKind kind)
     addEnum<AttachTo>(lua, mod.globals);
     addEnum<SeatKind>(lua, mod.globals);
     addEnum<LightKind>(lua, mod.globals);
+    addEnum<PersonState>(lua, mod.globals);
     return mod;
 }
 
@@ -2031,16 +2038,13 @@ sol::object riderForLua(ScriptState& state, RiderId id) {
         return found != nullptr ? "rider " + found->name : "a rider who left";
     });
     state.riders.emplace(key, rider);
-    state.rider_tables.insert(rider.pointer());
+    state.rider_tables.emplace(rider.pointer(), id);
     return rider;
 }
 
 RiderId riderFromLua(const ScriptState& state, const sol::object& given) {
-    if (given.get_type() != sol::type::table || !state.rider_tables.contains(given.pointer())) {
-        return {};
-    }
-    const auto found = std::ranges::find_if(state.riders, [&](const auto& entry) { return entry.second.pointer() == given.pointer(); });
-    return found != state.riders.end() ? fromKey(found->first) : RiderId();
+    const auto found = given.get_type() == sol::type::table ? state.rider_tables.find(given.pointer()) : state.rider_tables.end();
+    return found != state.rider_tables.end() ? found->second : RiderId();
 }
 
 sol::table rideEventForLua(ScriptState& state, const RideEvent& event) {
@@ -2055,6 +2059,9 @@ sol::table rideEventForLua(ScriptState& state, const RideEvent& event) {
     }
     if (event.vehicle) {
         table.raw_set("is_vehicle", true);
+    }
+    if (event.person) {
+        table.raw_set("person", personForLua(state, event.person));
     }
     if (event.pickup) {
         table.raw_set("pickup", enumToText(*event.pickup));

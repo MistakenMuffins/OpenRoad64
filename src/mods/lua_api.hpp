@@ -28,8 +28,8 @@ constexpr std::size_t MAX_SCRIPT_LOG = 4096;    // of one line
 constexpr const char* CONSOLE_NAME = "console";
 
 // What scripts can react to. The names for Lua are in lua_api.cpp.
-enum class RaceEvent { RACE_START, STEP, HIT, BLOW, PICKUP, FINISH, ZONE_ENTER, ZONE_LEAVE, RIDE, RACE_END };
-constexpr std::size_t RACE_EVENT_COUNT = 10;
+enum class RaceEvent { RACE_START, STEP, HIT, BLOW, PICKUP, FINISH, ZONE_ENTER, ZONE_LEAVE, RIDE, RACE_END, PERSON_HIT };
+constexpr std::size_t RACE_EVENT_COUNT = 11;
 
 // One mod's part of the Lua state, or the console's.
 struct ScriptMod {
@@ -90,7 +90,7 @@ struct ScriptState {
     ProgramSound program_sound;                            // the same
     std::map<TextId, EventHandler> offers;                 // what mods.offer() was given
     std::map<TextId, std::vector<EventHandler>> mod_events;  // the same of events.on()
-    std::set<const void*> rider_tables;                    // those in `riders`
+    std::unordered_map<const void*, RiderId> rider_tables;  // whose each of those in `riders` is
     std::vector<ScriptMod*> callers;                       // while a mod runs that others have called: those, the first one first
     ScriptMod* stopped_in = nullptr;                       // the time was up in that one, which was called by the one that ran
     LuaThings people, vehicles;

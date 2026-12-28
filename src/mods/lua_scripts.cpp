@@ -108,6 +108,7 @@ public:
     void onHit(World& world, RiderId attacker, RiderId victim) override { send(world, RaceEvent::HIT, {attacker, victim}); }
     void onBlow(World& world, const RideEvent& blow) override { sendRideEvent(world, RaceEvent::BLOW, blow); }
     void onPickup(World& world, const RideEvent& pickup) override { sendRideEvent(world, RaceEvent::PICKUP, pickup); }
+    void onPersonHit(World& world, const RideEvent& hit) override { sendRideEvent(world, RaceEvent::PERSON_HIT, hit); }
     void onFinish(World& world, RiderId rider) override { send(world, RaceEvent::FINISH, {rider}); }
     void onZone(World& world, const Zone& zone, const ZoneEvent& event) override {
         send(world, event.enters ? RaceEvent::ZONE_ENTER : RaceEvent::ZONE_LEAVE, [&](lua_State* lua) {

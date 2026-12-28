@@ -102,6 +102,7 @@ void testScriptErrors() {
         void onHit(World&, RiderId, RiderId) override {}
         void onBlow(World&, const RideEvent&) override {}
         void onPickup(World&, const RideEvent&) override {}
+        void onPersonHit(World&, const RideEvent&) override {}
         void onFinish(World&, RiderId) override {}
         void onZone(World&, const Zone&, const ZoneEvent&) override {}
     };
