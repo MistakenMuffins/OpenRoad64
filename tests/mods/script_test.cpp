@@ -555,6 +555,7 @@ void testGuide() {
     std::ifstream file(OR64_MODDING_GUIDE);
     const std::string guide(std::istreambuf_iterator<char>(file), {});
     TestRace race("");
+    race.world.vehicles.put({0, 1}, Vehicle{});
     std::set<std::string> listed;
     // What only ui.lua has is in a chapter of its own; ui_test looks at that.
     const std::size_t chapter = guide.find("## Every function");
@@ -562,7 +563,7 @@ void testGuide() {
     for (std::size_t at = guide.find("\n| `", chapter); at < chapter_end; at = guide.find("\n| `", at + 1)) {
         std::string name = guide.substr(at + 4, guide.find_first_of("(` =", at + 4) - at - 4);
         listed.insert(name);
-        const std::string code = name.starts_with("rider.") ? "race.riders()[1]" + name.substr(5) : name;
+        const std::string code = name.starts_with("rider.") ? "race.riders()[1]" + name.substr(5) : name.starts_with("vehicle.") ? "race.vehicles()[1]" + name.substr(7) : name;
         if (name.starts_with("shared.")) {
             continue;
         }

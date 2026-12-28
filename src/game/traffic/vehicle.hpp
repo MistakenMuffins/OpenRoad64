@@ -7,6 +7,8 @@
 
 #include "game/physics/body.hpp"
 #include "game/physics/ground.hpp"
+#include "game/race/standing.hpp"
+#include "game/rider_id.hpp"
 #include "game/vehicle_id.hpp"
 
 // The numbers are the original's.
@@ -27,6 +29,14 @@ enum class DriveMode : std::uint8_t {
     EDGE,
 };
 constexpr int DRIVE_MODE_COUNT = 4;  // from 1 on
+
+// Whom a police car is after.
+enum class CarChase : std::uint8_t {
+    USUAL,   // the first one in the race, for as long as chase_time says
+    NOBODY,  // by a mod's word, these two
+    CHOSEN,  // Vehicle::chased
+};
+constexpr int CAR_CHASE_COUNT = 3;
 
 // One that there is to choose from: a model with its size in metres. Content::vehicles has the original's 44.
 struct VehicleModel {
@@ -71,6 +81,9 @@ struct Vehicle {
     float target_speed = 0;
     float accel = 0;       // it brakes that hard, and speeds up with a quarter of it
     float chase_time = 0;  // for how many seconds a police car still chases
+    CarChase chase = CarChase::USUAL;
+    RiderId chased;
+    ChaseEnd last_end = ChaseEnd::CALLED_OFF;  // of the last CHOSEN one
 
     Body body;                         // has no spheres: it collides as a box
     std::array<GroundPoint, 2> obj;    // the ground under its front and its back

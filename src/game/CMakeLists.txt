@@ -31,8 +31,10 @@ add_library(game STATIC
     race/grudges.cpp
     race/live_changes.cpp
     race/near_cells.cpp
+    race/patrol.cpp
     race/pickups.cpp
     race/police.cpp
+    race/police_watch.cpp
     race/put_back.cpp
     race/race.cpp
     race/race_content.cpp

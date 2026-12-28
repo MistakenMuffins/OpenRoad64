@@ -5,6 +5,7 @@
 #include <limits>
 
 #include "game/core/numbers.hpp"
+#include "game/race/police.hpp"
 #include "race_sound/engine_sfx.hpp"
 
 namespace {
@@ -634,10 +635,12 @@ void RR_sfxSiren(RaceSfx& sfx, const Rider& rider) {
     float volume = bikeLoudness(sfx, rider).volume;
     if (isSomebodys(rider)) {
         // For some seconds after a shout: see updateSiren in police.cpp. The original has one time for its only such player.
-        if (!(rider.police.siren_time > 0)) {
+        if (!wantsSiren(rider)) {
             return;
         }
         volume *= 0.7f;
+    } else if (!wantsSiren(rider)) {
+        return;
     } else {
         volume = (volume - 24.64f) * 1.3f;
     }
@@ -658,7 +661,7 @@ void RR_sfxSiren(RaceSfx& sfx, const Rider& rider) {
 void RR_sfxCopShout(RaceSfx& sfx, const Rider& rider) {
     constexpr float GAP = 20;  // seconds, for all of them together
     constexpr float NEAR = 3;  // metres
-    if (!isPoliceBike(*sfx.world, rider) || isSomebodys(rider) || sfx.clock - sfx.cop_shout.time < GAP) {
+    if (!isPoliceBike(*sfx.world, rider) || isSomebodys(rider) || isCalm(rider) || sfx.clock - sfx.cop_shout.time < GAP) {
         return;
     }
     const Rider* const wanted = sfx.world->riders.find(rider.cpu.near_target);

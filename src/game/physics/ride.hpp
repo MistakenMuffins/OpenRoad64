@@ -73,10 +73,10 @@ enum class RideEventKind : std::uint8_t {
     WEAPON_SELECTED,
     PICKED_UP,     // from the road: `pickup`
     // The police: `rider` is one of them.
-    COP_COMES,     // the computer brings them to the roadside, where they wait
+    COP_COMES,     // the computer brings them to the roadside, where they wait, or by a mod's word to the road on patrol
     COP_NEAR,      // one of the computer's is within 3 m of `other`, whom they are after: in every step. Then the original has them shout
     COP_SHOUT,     // whoever presses the button, mostly a player
-    SIREN_ON,      // of their bike: the computer's as long as they are out, a player's for 5 seconds after a shout
+    SIREN_ON,      // of their bike: wantsSiren() in race/police.hpp
     SIREN_OFF,
     BUSTED,        // by `other`: he is out of the race
     TAGGED,        // he is it now

@@ -222,7 +222,9 @@ void joinRace(Ride& ride, Rider& rider, RiderId id) {
     const Rider* const last = lastRacing(world);
     const int number = static_cast<int>(race.order.size());
     const float dist = last != nullptr ? trackPosOf(world, *last).dist : gridDist(number);
+    const PoliceState police = rider.police;  // a mod may have called them already: callPolice()
     resetStanding(ride, rider);
+    rider.police = police;
     setUpRider(ride, rider, id);
     rider.order = number;
     rider.score_place = std::numeric_limits<int>::max();  // after everybody else, until the next step counts them

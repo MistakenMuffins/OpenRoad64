@@ -1100,6 +1100,8 @@ int contentRemoveLights(ScriptState& state, const Args& args) {
 
 // --- events ---
 
+}  // namespace
+
 int addHandler(ScriptState& state, const Args& args, RaceEvent event) {
     const bool is_only_for_ui = event == RaceEvent::RIDE || event == RaceEvent::RACE_END;
     if (state.is_ui && !is_only_for_ui && event != RaceEvent::RACE_START) {
@@ -1117,6 +1119,8 @@ int addHandler(ScriptState& state, const Args& args, RaceEvent event) {
     state.handlers[static_cast<std::size_t>(event)].push_back({state.mod, function});
     return 0;
 }
+
+namespace {
 
 int eventsOnRaceStart(ScriptState& state, const Args& args) {
     return addHandler(state, args, RaceEvent::RACE_START);
@@ -1754,8 +1758,10 @@ int callRiderFunction(lua_State* lua) {
     return runForLua(lua, [lua] {
         ScriptState& state = stateOf(lua);
         const auto& function = entryOf<RiderFunction>(lua);
-        const Args args(lua, "rider", function.name);
-        const RiderId id = fromKey(static_cast<std::uint64_t>(lua_tointeger(lua, lua_upvalueindex(3))));
+        const auto key = static_cast<std::uint64_t>(lua_tointeger(lua, lua_upvalueindex(3)));
+        const auto own = state.riders.find(key);
+        const Args args(lua, "rider", function.name, own != state.riders.end() ? own->second.pointer() : nullptr);
+        const RiderId id = fromKey(key);
         const bool is_change = function.change != nullptr || function.change_others != nullptr;
         World* const changeable = is_change ? &raceToChange(state, args.call()) : nullptr;
         const World& world = raceFor(state, args.call());
@@ -1957,6 +1963,9 @@ ScriptMod& addScriptMod(ScriptState& state, const std::string& id, ModKind kind)
     addEnum<AttachTo>(lua, mod.globals);
     addEnum<SeatKind>(lua, mod.globals);
     addEnum<LightKind>(lua, mod.globals);
+    addEnum<VehicleKind>(lua, mod.globals);
+    addEnum<PoliceDuty>(lua, mod.globals);
+    addEnum<ChaseEnd>(lua, mod.globals);
     return mod;
 }
 

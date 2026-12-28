@@ -222,6 +222,31 @@ struct EnumNames<LightKind> {
         {"WARNING", LightKind::WARNING}, {"ARROW", LightKind::ARROW}};
 };
 
+template <>
+struct EnumNames<VehicleKind> {
+    static constexpr const char* NAME = "VehicleKind";
+    static constexpr int COUNT = VEHICLE_KIND_COUNT;
+    static constexpr std::pair<const char*, VehicleKind> VALUES[] = {
+        {"CAR", VehicleKind::CAR}, {"PICKUP_TRUCK", VehicleKind::PICKUP_TRUCK}, {"TRUCK", VehicleKind::TRUCK}, {"POLICE_CAR", VehicleKind::POLICE_CAR},
+        {"AMBULANCE", VehicleKind::AMBULANCE}};
+};
+
+template <>
+struct EnumNames<PoliceDuty> {
+    static constexpr const char* NAME = "PoliceDuty";
+    static constexpr int COUNT = POLICE_DUTY_COUNT;
+    static constexpr std::pair<const char*, PoliceDuty> VALUES[] = {
+        {"NONE", PoliceDuty::NONE}, {"WAITING", PoliceDuty::WAITING}, {"PATROL", PoliceDuty::PATROL}, {"CHASE", PoliceDuty::CHASE}};
+};
+
+template <>
+struct EnumNames<ChaseEnd> {
+    static constexpr const char* NAME = "ChaseEnd";
+    static constexpr int COUNT = CHASE_END_COUNT;
+    static constexpr std::pair<const char*, ChaseEnd> VALUES[] = {
+        {"GAVE_UP", ChaseEnd::GAVE_UP}, {"CAUGHT", ChaseEnd::CAUGHT}, {"CRASHED", ChaseEnd::CRASHED}, {"LOST", ChaseEnd::LOST}, {"CALLED_OFF", ChaseEnd::CALLED_OFF}};
+};
+
 // The number of its first value: pickups begin with 1.
 template <typename Enum>
 constexpr int FIRST_VALUE = static_cast<int>(EnumNames<Enum>::VALUES[0].second);
