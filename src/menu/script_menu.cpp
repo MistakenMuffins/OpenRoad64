@@ -313,6 +313,14 @@ void ScriptMenu::listenForText() {
 
 void ScriptMenu::goBack(const std::string& id) { m_ui.scripts().goBack(id); }
 
+void ScriptMenu::setTime(Uint64 now_ns) {
+    constexpr Uint64 LONGEST_NS = 250'000'000, USUAL_NS = 16'000'000;  // from one picture to the next
+    if (now_ns > m_now_ns + LONGEST_NS) {
+        m_opened_ns += now_ns - m_now_ns - USUAL_NS;
+    }
+    m_now_ns = now_ns;
+}
+
 bool ScriptMenu::isWaiting(const UiMenu& menu) const {
     return m_now_ns < m_opened_ns + static_cast<Uint64>(std::max(menu.wait, 0.0f) * 1e9f);
 }
@@ -401,6 +409,7 @@ void ScriptMenu::handleMouse(const Shown& shown, const SDL_Event& event) {
         }
     } else if (event.type == SDL_EVENT_MOUSE_MOTION) {
         const SDL_FPoint mouse = m_place.toLayout(event.motion.x, event.motion.y);
+        m_list.leave();
         if (!m_list.drag(shown.rows, mouse) && !pointAtClose(shown, mouse) && !pointAtHints(shown, mouse)) {
             m_list.pointAt(shown.rows, mouse);
         }

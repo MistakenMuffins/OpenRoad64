@@ -241,9 +241,18 @@ void MenuList::moveTowards(const std::vector<MenuRow>& rows, int right, int down
     }
 }
 
-int MenuList::partOfButton(int row, SDL_FPoint mouse) const {
-    const SDL_FRect rect = rowRect(row);
-    return mouse.x < rect.x + rect.w / 4 ? -1 : mouse.x >= rect.x + rect.w * 3 / 4 ? 1 : 0;
+int MenuList::bracketAt(const MenuRow& row, SDL_FPoint mouse) const {
+    if (row.kind != RowKind::CHOICE) {
+        return 0;
+    }
+    const RowPlace* const own = placeOf(m_selected);
+    if (own != nullptr && own->is_button) {
+        const SDL_FRect rect = rowRect(m_selected);
+        const bool is_between = mouse.x >= rect.x + rect.w / 4 && mouse.x < rect.x + rect.w * 3 / 4;
+        return is_between && row.up_down ? 0 : mouse.x < rect.x + rect.w / 4 ? -1 : 1;
+    }
+    const float value_left = valueRect(m_selected).x;
+    return mouse.x >= value_left && mouse.x < value_left + MENU_ARROW_WIDTH ? -1 : 1;
 }
 
 bool MenuList::act(const std::vector<MenuRow>& rows, const MenuPress& press) {
@@ -252,6 +261,9 @@ bool MenuList::act(const std::vector<MenuRow>& rows, const MenuPress& press) {
     }
     m_selected = std::min(m_selected, static_cast<int>(rows.size()) - 1);
     const MenuRow& row = rows[m_selected];
+    if (press.action != MenuAction::NONE) {
+        m_bracket = 0;
+    }
     switch (press.action) {
         case MenuAction::UP:
         case MenuAction::DOWN: {
@@ -287,10 +299,14 @@ bool MenuList::act(const std::vector<MenuRow>& rows, const MenuPress& press) {
 
 bool MenuList::pointAt(const std::vector<MenuRow>& rows, SDL_FPoint mouse) {
     for (int row = 0; row < static_cast<int>(rows.size()); row++) {
-        const SDL_FRect rect = rowRect(row);
+        SDL_FRect rect = rowRect(row);
+        if (const RowPlace* const own = placeOf(row); own != nullptr && own->is_button) {
+            rect = {rect.x - own->bracket_width / 2, rect.y, rect.w + own->bracket_width, rect.h};
+        }
         if (isShown(row) && canBeSelected(rows[row]) && SDL_PointInRectFloat(&mouse, &rect)) {
             m_selected = row;
             m_is_lit = true;
+            m_bracket = bracketAt(rows[row], mouse);
             return true;
         }
     }
@@ -327,15 +343,14 @@ bool MenuList::click(const std::vector<MenuRow>& rows, SDL_FPoint mouse) {
         return true;
     }
     if (const RowPlace* const own = placeOf(m_selected); own != nullptr && own->is_button && row.kind == RowKind::CHOICE) {
-        const int part = partOfButton(m_selected, mouse);
-        if (part == 0 && row.up_down) {
+        if (m_bracket == 0) {
             row.up_down(1);
         } else if (row.change) {
-            row.change(part < 0 ? -1 : 1);
+            row.change(m_bracket);
         }
         return true;
     }
-    const bool on_left_arrow = row.kind == RowKind::CHOICE && mouse.x >= value_left && mouse.x < value_left + MENU_ARROW_WIDTH;
+    const bool on_left_arrow = m_bracket < 0;
     const bool is_text = row.kind == RowKind::TEXT && mouse.x < noteRect(m_selected).x;
     // At its last choice a click goes round to the first, so that the mouse gets at all of them.
     if (row.change && !is_text && (!on_left_arrow || row.has_left)) {

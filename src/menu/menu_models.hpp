@@ -15,7 +15,7 @@
 class MenuModels {
 public:
     // How wide and high the pictures are in a menu, for all with the original's camera.
-    static constexpr float UNITS = 160, ISLAND_UNITS = 280, TROPHY_UNITS = 240;
+    static constexpr float UNITS = 200, ISLAND_UNITS = 280, TROPHY_UNITS = 240;
 
     // Takes what it needs of the assets.
     void take(Assets& assets, const Content& content);
@@ -51,7 +51,7 @@ private:
     std::optional<Model> m_island, m_trophy, m_money;
     std::map<TextId, Texture> m_textures;
     std::map<SpriteNumber, Texture> m_signs;
-    ModelPicture m_picture{640};
+    ModelPicture m_picture{800};
     ModelPicture m_map{840};  // the island is larger
     float m_map_turn = 0;     // what is in it, as it soon stands still
     std::size_t m_map_dots = 0;

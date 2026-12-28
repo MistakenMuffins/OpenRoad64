@@ -410,7 +410,6 @@ void runLauncher(Launcher& launcher, SDL_Window* window, SDL_Renderer*& renderer
     });
     while (launcher.result() != LauncherResult::EXIT) {
         reportAlive();
-        prepareOnlineRace(launcher, drawing);
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
             launcher.handleEvent(event);
@@ -418,6 +417,7 @@ void runLauncher(Launcher& launcher, SDL_Window* window, SDL_Renderer*& renderer
         if (!openChosen(launcher, window, renderer, folder, settings_path, drawing, sound)) {
             break;
         }
+        prepareOnlineRace(launcher, drawing);  // now, so that the first page after a race doesn't stand still
         hearLauncher(launcher, sound);
         showLauncher(launcher, window, renderer);
     }

@@ -547,6 +547,8 @@ void RaceScreen::moveOn(Uint64 now_ns) {
     RaceLook look;
     look.bugs = m_settings.bugs.only(BugScope::LOOK_ONLY);
     look.detail_distance = m_drawing.renderer->settings().detail_distance;
+    constexpr float MARK_DISTANCES[] = {65, 200, 400};  // for each DrawDistance
+    look.mark_distance = MARK_DISTANCES[static_cast<std::size_t>(m_drawing.renderer->settings().draw_distance)];
     look.has_flat_shadows = !m_drawing.renderer->settings().has_shadows;
     showSky(std::max(seconds, sky_seconds));
     look.fog_clouds = m_weather.fogClouds(m_around);

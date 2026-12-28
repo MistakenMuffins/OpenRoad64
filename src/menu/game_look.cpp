@@ -130,6 +130,7 @@ RowPlace GameLook::placeAlone(const MenuRow& row, const UiRow& script_row, float
     const float height = script_row.height.value_or(size + ROW_SPACE);
     if (script_row.width) {
         own.is_button = true;
+        own.bracket_width = wide("[", size) * UNIT;
         own.rect = layoutRect({*script_row.x, *script_row.y, *script_row.width, height});
         return own;
     }
@@ -190,7 +191,8 @@ void GameLook::drawBackdrop(MenuPainter& painter) const {
     }
 }
 
-void GameLook::drawRow(MenuPainter& painter, const MenuRow& row, const SDL_FRect& rect, const SDL_FRect& value, bool is_selected, float size, const State& state) const {
+void GameLook::drawRow(MenuPainter& painter, const MenuRow& row, const SDL_FRect& rect, const SDL_FRect& value, bool is_selected, int bracket, float size,
+                       const State& state) const {
     const float inset = BRACKET_ROOM * UNIT;
     const float y = rect.y + (rect.h - size * UNIT) / 2;
     const DrawColor plain = row.kind == RowKind::UNUSABLE  ? DARK
@@ -255,16 +257,17 @@ void GameLook::drawRow(MenuPainter& painter, const MenuRow& row, const SDL_FRect
     }
     if (is_selected && row.kind == RowKind::CHOICE) {
         if (row.has_left) {
-            write(painter, "[", value_x - (wide("[", size) + 3) * UNIT, y, size, GREEN);
+            write(painter, "[", value_x - (wide("[", size) + 3) * UNIT, y, size, bracket < 0 ? YELLOW : GREEN);
         }
         if (row.has_right) {
-            write(painter, "]", end + 3 * UNIT, y, size, GREEN);
+            write(painter, "]", end + 3 * UNIT, y, size, bracket > 0 ? YELLOW : GREEN);
         }
     }
 }
 
 // Its text in the middle and its brackets at both ends. A choice always has them, as there is nothing else to click on.
-void GameLook::drawButton(MenuPainter& painter, const MenuRow& row, bool has_brackets, const SDL_FRect& rect, bool is_selected, float size, const State& state) const {
+void GameLook::drawButton(MenuPainter& painter, const MenuRow& row, bool has_brackets, const SDL_FRect& rect, bool is_selected, int bracket, float size,
+                          const State& state) const {
     const bool is_choice = row.kind == RowKind::CHOICE;
     const bool can_be_used = row.kind != RowKind::UNUSABLE;
     const float y = rect.y + (rect.h - size * UNIT) / 2;
@@ -280,10 +283,10 @@ void GameLook::drawButton(MenuPainter& painter, const MenuRow& row, bool has_bra
         const DrawColor color = is_selected || is_choice ? GREEN : plain;
         const float half = wide("[", size) / 2 * UNIT;
         if (!is_choice || row.has_left) {
-            write(painter, "[", rect.x - half, y, size, color);
+            write(painter, "[", rect.x - half, y, size, bracket < 0 ? YELLOW : color);
         }
         if (!is_choice || row.has_right) {
-            write(painter, "]", rect.x + rect.w - half, y, size, color);
+            write(painter, "]", rect.x + rect.w - half, y, size, bracket > 0 ? YELLOW : color);
         }
     }
 }
@@ -351,10 +354,11 @@ void GameLook::draw(MenuPainter& painter, const MenuList& list, const std::vecto
         value.x -= slide;
         const RowPlace& place = list.placing().rows[static_cast<std::size_t>(i)];
         const bool is_selected = i == list.selected() && list.isLit() && canBeSelected(row);
+        const int bracket = is_selected ? list.pointedBracket() : 0;
         if (place.is_button) {
-            drawButton(painter, row, script_rows[static_cast<std::size_t>(i)].has_brackets, rect, is_selected, place.text_size, state);
+            drawButton(painter, row, script_rows[static_cast<std::size_t>(i)].has_brackets, rect, is_selected, bracket, place.text_size, state);
         } else {
-            drawRow(painter, row, rect, value, is_selected, place.text_size, state);
+            drawRow(painter, row, rect, value, is_selected, bracket, place.text_size, state);
         }
     }
     list.drawScrollBar(painter, rows, {0.7f, 0.7f, 0.7f, 0.5f});

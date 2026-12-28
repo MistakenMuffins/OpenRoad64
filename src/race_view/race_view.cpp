@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <numbers>
 
 #include "assets/asset_names.hpp"
 #include "debug/log.hpp"
@@ -547,12 +548,25 @@ void RaceShow::addLamps(RaceView& view, const ShownRider& rider, const RiderSigh
     addLights(view.m_scene.lights, *lamps, {preciseOf(state.bike_place), state.bike_rotation, model.lowest.z}, look.darkness, state.rider.brake_time > 0);
 }
 
+// The turn that brings the front of such a vehicle's model to where it drives.
+const Quat& RaceShow::frontAhead(int object_kind) {
+    const auto [turn, is_new] = m_fronts_ahead.try_emplace(object_kind);
+    if (is_new) {
+        const TextId& id = m_assets.world.object_kinds[static_cast<std::size_t>(object_kind)].model;
+        if (const Model* const model = m_assets.models.find(id)) {
+            turn->second = RR_quatFromAxisAngle({0, 0, 1}, -frontOf(id, *model) * std::numbers::pi_v<float> / 180);
+        }
+    }
+    return turn->second;
+}
+
 // As in the original: one model each, whose wheels don't turn and which has no shadow.
-void RaceShow::addVehicles(RaceView& view, float part_of_step, const RaceLook& look) const {
+void RaceShow::addVehicles(RaceView& view, float part_of_step, const RaceLook& look) {
     for (const ShownVehicle& vehicle : vehicles) {
-        const ThingPlace shown = vehicle.placeAt(part_of_step);
+        ThingPlace shown = vehicle.placeAt(part_of_step);
         Instance& instance = view.m_scene.instances.emplace_back();
         const TextId& model = m_assets.world.object_kinds[static_cast<std::size_t>(vehicle.object_kind)].model;
+        shown.rotation = RR_quatMul(shown.rotation, frontAhead(vehicle.object_kind));
         instance.model = m_uploaded.model(model);
         instance.position = preciseOf(shown.place);
         instance.rotation = shown.rotation;

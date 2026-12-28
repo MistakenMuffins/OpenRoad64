@@ -39,9 +39,11 @@ private:
     void placeHints();
     RowPlace placeAlone(const MenuRow& row, const UiRow& script_row, float size) const;
     void write(MenuPainter& painter, const std::string& text, float x, float y, float size, const DrawColor& color, bool has_shadow = true) const;
-    void drawRow(MenuPainter& painter, const MenuRow& row, const SDL_FRect& rect, const SDL_FRect& value, bool is_selected, float size,
+    // `bracket`: the one that the mouse is on, as MenuList::pointedBracket().
+    void drawRow(MenuPainter& painter, const MenuRow& row, const SDL_FRect& rect, const SDL_FRect& value, bool is_selected, int bracket, float size,
                  const State& state) const;
-    void drawButton(MenuPainter& painter, const MenuRow& row, bool has_brackets, const SDL_FRect& rect, bool is_selected, float size, const State& state) const;
+    void drawButton(MenuPainter& painter, const MenuRow& row, bool has_brackets, const SDL_FRect& rect, bool is_selected, int bracket, float size,
+                    const State& state) const;
     void drawHelp(MenuPainter& painter, const State& state) const;
     void drawHints(MenuPainter& painter, const State& state) const;
 
