@@ -44,7 +44,7 @@ struct FightStyle {
     float ever_attacked_grudge = 0;
     float ever_hit_grudge = 0;
     float knockouts_grudge = 0;     // for each time
-    float gang_attacked_grudge = 0;  // the same if it was somebody else of their gang
+    float gang_attacked_grudge = 0;  // the same for what that one did to somebody of their own gang
     float gang_hit_grudge = 0;
     float gang_knocked_out_grudge = 0;
     float gang_ever_attacked_grudge = 0;

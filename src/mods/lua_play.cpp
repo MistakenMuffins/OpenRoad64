@@ -42,22 +42,10 @@ TextId readWhat(const ScriptState& state, const Args& args, const char* kind) {
     return id;
 }
 
-float readNumber(const Options& options, const char* name, float least, float most, float usual) {
-    if (!options.has(name)) {
-        return usual;
-    }
-    const CallName place = options.placeOf(name);
-    const float number = toFloat(place, "a number", options.get(name));
-    if (!(number >= least && number <= most)) {
-        fail("{} must be from {} to {}, got {}", place.text(), least, most, number);
-    }
-    return number;
-}
-
 Vec3f readPlace(const Options& options, const char* name) {
     const CallName place = options.placeOf(name);
     const Options numbers(place, options.get(name), {"x", "y", "z"});
-    return {readNumber(numbers, "x", -FARTHEST, FARTHEST, 0), readNumber(numbers, "y", -FARTHEST, FARTHEST, 0), readNumber(numbers, "z", -FARTHEST, FARTHEST, 0)};
+    return {numbers.number("x", -FARTHEST, FARTHEST, 0), numbers.number("y", -FARTHEST, FARTHEST, 0), numbers.number("z", -FARTHEST, FARTHEST, 0)};
 }
 
 // `at`, `rider` and `loop`, which sounds and effects have alike.
@@ -78,7 +66,7 @@ void readCommon(const ScriptState& state, const Options& options, Cue& cue) {
             fail("{}: this rider is no longer in the race", options.placeOf("rider").text());
         }
     }
-    cue.lasts = options.has("loop") && toBool(options.placeOf("loop"), "true or false", options.get("loop"));
+    cue.lasts = options.isOn("loop");
 }
 
 int add(ScriptState& state, const Args& args, const Cue& cue) {
@@ -124,9 +112,9 @@ int soundPlay(ScriptState& state, const Args& args) {
     if (args.count() == 2) {
         const Options options(args, 1, {"at", "rider", "loop", "volume", "pitch", "range"});
         readCommon(state, options, cue);
-        cue.volume = readNumber(options, "volume", 0, 1, 1);
-        cue.pitch = readNumber(options, "pitch", -48, 48, 0);
-        cue.range = readNumber(options, "range", 1, 10000, 0);
+        cue.volume = options.number("volume", 0, 1, 1);
+        cue.pitch = options.number("pitch", -48, 48, 0);
+        cue.range = options.number("range", 1, 10000, 0);
     }
     return add(state, args, cue);
 }
@@ -199,7 +187,7 @@ int effectsPlay(ScriptState& state, const Args& args) {
         }
         cue.place = readPlace(options, "position");
     }
-    cue.size = readNumber(options, "size", 0.01f, 100, 1);
+    cue.size = options.number("size", 0.01f, 100, 1);
     return add(state, args, cue);
 }
 

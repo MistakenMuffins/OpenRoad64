@@ -14,9 +14,7 @@ struct TaskWishes {
 
 TaskWishes readWishes(const Args& args, int number, std::initializer_list<const char*> known) {
     TaskWishes wishes;
-    if (args.count() > number + 1) {
-        args.expectCount(number + 1);
-    }
+    args.expectAtMost(number + 1);
     if (args.count() <= number) {
         return wishes;
     }
@@ -29,7 +27,7 @@ TaskWishes readWishes(const Args& args, int number, std::initializer_list<const 
     };
     read("distance", FARTHEST_ORDER, wishes.distance);
     read("speed", FASTEST_ORDER, wishes.speed);
-    wishes.is_backward = options.has("backward") && toBool(options.placeOf("backward"), "true or false", options.get("backward"));
+    wishes.is_backward = options.isOn("backward");
     return wishes;
 }
 

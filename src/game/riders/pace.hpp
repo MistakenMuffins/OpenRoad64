@@ -11,7 +11,14 @@ void followSpeedOrders(CpuRider& self, RideButtons& held, float& throttle, bool 
 // The part of the throttle that they open at most.
 float throttleShare(const CpuRider& self);
 
-// --- The parts of that, for the tests ---
+// --- Parts of it ---
+
+// Whether the front tire has grip to spare for it.
+bool canBrake(const CpuRider& self);
+// The throttle to go slower with. They don't let go of it at once, which would brake the rear wheel too hard.
+float easedThrottle(const Bike& bike);
+
+// --- And for the tests ---
 
 constexpr float NO_SPEED_LIMIT = 447.03f;  // 1000 mph
 

@@ -114,7 +114,8 @@ void driveRider(Ride& ride, Rider& rider, const RiderInput& input) {
         }
         return;
     }
-    if (rider.cpu.is_ready) {
+    // A task can be there without the computer having ridden yet: both in the step before somebody took over.
+    if (rider.cpu.is_ready || hasOwnWay(rider.orders)) {
         giveBack(ride, rider);
     }
     if (is_in_race) {

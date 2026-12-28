@@ -19,15 +19,6 @@ constexpr float FULL_THROTTLE = 255;
 std::int8_t toStick(float part) { return static_cast<std::int8_t>(part == 0 ? 0 : std::lround(std::copysign(STICK_DEAD, part) + part * STICK_WAY)); }
 float fromStick(std::int8_t stick) { return stick == 0 ? 0 : (static_cast<float>(stick) - std::copysign(STICK_DEAD, static_cast<float>(stick))) / STICK_WAY; }
 
-float readNumber(const Options& options, const char* name, float least, float most) {
-    const CallName place = options.placeOf(name);
-    const float number = toFloat(place, "a number", options.get(name));
-    if (!(number >= least && number <= most)) {
-        fail("{} must be from {} to {}, got {}", place.text(), least, most, number);
-    }
-    return number;
-}
-
 bool isFalse(const Options& options, const char* name) {
     const sol::object given = options.get(name);
     return given.get_type() == sol::type::boolean && !given.as<bool>();
@@ -63,14 +54,14 @@ int riderSetOrders(World&, Rider& rider, const Args& args) {
     RiderOrders orders = rider.orders;  // a mistake in one of them changes none
     if (options.has("offset")) {
         orders.has_offset = !isFalse(options, "offset");
-        orders.offset = orders.has_offset ? readNumber(options, "offset", -FARTHEST_ORDER, FARTHEST_ORDER) : 0;
+        orders.offset = orders.has_offset ? options.number("offset", -FARTHEST_ORDER, FARTHEST_ORDER) : 0;
     }
     if (options.has("dodges")) {
         orders.dodges = toBool(options.placeOf("dodges"), "true or false", options.get("dodges"));
     }
     for (const auto& [name, speed] : {std::pair{"speed", &orders.speed}, std::pair{"most_speed", &orders.most_speed}}) {
         if (options.has(name)) {
-            *speed = isFalse(options, name) ? 0 : readNumber(options, name, SLOWEST_ORDER, FASTEST_ORDER);
+            *speed = isFalse(options, name) ? 0 : options.number(name, SLOWEST_ORDER, FASTEST_ORDER);
         }
     }
     for (const auto& [name, buttons] : {std::pair{"hold", &orders.held}, std::pair{"never", &orders.kept_off}}) {
@@ -150,9 +141,9 @@ int riderSetControls(World&, Rider& rider, const Args& args) {
     orders.buttons = {};
     if (orders.has_controls) {
         const Options options(args, 0, {"steer", "pitch", "throttle", "buttons"});
-        orders.steer = options.has("steer") ? toStick(readNumber(options, "steer", -1, 1)) : std::int8_t{0};
-        orders.pitch = options.has("pitch") ? toStick(readNumber(options, "pitch", -1, 1)) : std::int8_t{0};
-        orders.throttle = options.has("throttle") ? static_cast<std::uint8_t>(std::lround(readNumber(options, "throttle", 0, 1) * FULL_THROTTLE)) : std::uint8_t{0};
+        orders.steer = toStick(options.number("steer", -1, 1, 0));
+        orders.pitch = toStick(options.number("pitch", -1, 1, 0));
+        orders.throttle = static_cast<std::uint8_t>(std::lround(options.number("throttle", 0, 1, 0) * FULL_THROTTLE));
         orders.buttons = options.has("buttons") ? readButtons(options.placeOf("buttons"), options.get("buttons")) : RideButtons();
     }
     rider.orders = orders;

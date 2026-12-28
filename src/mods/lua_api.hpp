@@ -109,7 +109,7 @@ struct GameFunction {
     const char* name;
     int (*run)(ScriptState&, const Args&);
 };
-// One of a rider's.
+// One of a rider's. Only one of the functions is there, and in isInRace none.
 struct RiderFunction {
     const char* name;
     int (*read)(const World&, const Rider&, const Args&);

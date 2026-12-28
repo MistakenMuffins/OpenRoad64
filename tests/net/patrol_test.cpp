@@ -574,6 +574,21 @@ void testEnds(const Content& content, const WorldMap& map) {
             expect(cop.machine.body.speed < 2 && isFree(race.world, cop), "they stand, and can come again somewhere else");
         }
     }
+    // Online somebody can take over any of the computer's riders.
+    ModRace race(content, map, {.computer_riders = 2}, chase);
+    for (int i = 0; i < 60 * RATE && race.shared("starts") == 0; i++) {
+        race.step();
+    }
+    const int ends_before = race.shared("ends");
+    Rider& cop = *race.cop();
+    cop.control = RiderControl::PLAYER;
+    race.run(1);
+    check(ends_before == 0 && race.shared("ends") == 1 && race.shared("called_off") == 1 && cop.orders.task == RideTask::NONE, "a player takes over: told once, and without a task");
+    // Also if the computer hasn't ridden for them yet.
+    Rider& other = *race.world.riders.find(race.player);
+    giveTask(race.world, other, RideTask::PATROL, {}, 0, true);
+    race.step();
+    check(!hasOwnWay(other.orders), "a task that was given just before somebody took over is gone");
 }
 
 // The usual ones, whom no mod tells anything: each chase that begins ends, and none begins twice.
@@ -645,7 +660,7 @@ void testCars(const Content& content, const WorldMap& map) {
     int steps = 0, by_chosen = 0, by_front = 0;
     int follows = 0;
     float nearest = 1000;
-    const ModRace chosen = runCar("if not shared.told and car.isPolice() then shared.told = car.startChase(race.riders()[#race.riders()]) and 1 or 0 shared.who = race.riders()[#race.riders()].name() end shared.now = car.chased() and car.chased().name() or '-'",
+    const ModRace chosen = runCar("if not shared.told and car.isPolice() then shared.told = car.startChase(race.riders()[#race.riders()]) and 1 or 0 shared.who = race.riders()[#race.riders()].name() end shared.now = car.chaseTarget() and car.chaseTarget().name() or '-'",
                                   [&](ModRace& race, Vehicle& car) {
                                       const Rider* const wanted = race.world.riders.find(car.chased);
                                       if (wanted == nullptr || car.mode != DriveMode::OVERTAKE) {

@@ -11,6 +11,9 @@ namespace {
 
 // Of a chase that isn't one any more.
 ChaseEnd howEnded(const World& world, RiderId chased, const Rider* cop, const Vehicle* car, bool is_car) {
+    if (cop != nullptr && !isComputersPolice(*cop)) {
+        return ChaseEnd::CALLED_OFF;  // a player has taken over
+    }
     if (cop != nullptr && cop->police.duty != PoliceDuty::NONE) {
         return cop->police.last_end;
     }
@@ -58,7 +61,14 @@ std::vector<PoliceEvent> PoliceWatch::step(const World& world) {
     lookAtOld(m_cops, [&](const Known& known) { return world.riders.find(known.cop) != nullptr; });
     lookAtOld(m_cars, [&](const Known& known) { return world.vehicles.find(known.car) != nullptr; });
     for (const auto [id, rider] : world.riders) {
-        if (isComputersPolice(rider)) {
+        // Whom a player has taken over ends the chase, if there was one, and is forgotten.
+        const auto before = m_cops.find(id.index);
+        if (!isComputersPolice(rider)) {
+            if (before != m_cops.end()) {
+                look(world, before->second, events);
+                m_cops.erase(before);
+            }
+        } else {
             Known& known = m_cops[id.index];
             known.cop = id;
             look(world, known, events);
@@ -97,7 +107,7 @@ void PoliceWatch::look(const World& world, Known& known, std::vector<PoliceEvent
         known.chased = now;
     }
 
-    const bool can_see = car != nullptr || (cop != nullptr && isOnRoad(*cop));
+    const bool can_see = car != nullptr || (cop != nullptr && isComputersPolice(*cop) && isOnRoad(*cop));
     if (!can_see) {
         known.meetings.clear();
         return;

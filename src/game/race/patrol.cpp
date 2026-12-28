@@ -378,7 +378,6 @@ void forgetDuty(World& world, Rider& cop) {
     if (before.duty != PoliceDuty::NONE) {
         cop.orders.has_target = false;
         cop.orders.target = {};
-        cop.orders.speed = 0;
         giveTask(world, cop, RideTask::NONE);
     }
 }

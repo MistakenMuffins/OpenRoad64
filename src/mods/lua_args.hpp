@@ -86,6 +86,11 @@ public:
             fail("{} takes {} value{}, got {}", m_call.text(), wanted, wanted == 1 ? "" : "s", m_count);
         }
     }
+    void expectAtMost(int most) const {
+        if (m_count > most) {
+            expectCount(most);
+        }
+    }
 
     // The only value, in its kinds.
     float number(const char* what) const { return toFloat(m_call, what, only()); }
@@ -125,6 +130,17 @@ public:
     CallName placeOf(const char* name) const { return {m_call.module, m_call.function, name}; }
 
     std::string text(const char* name) const { return toText(placeOf(name), "a text", get(name)); }
+    // It has to be given, and within these.
+    float number(const char* name, float least, float most) const {
+        const float given = toFloat(placeOf(name), "a number", get(name));
+        if (!(given >= least && given <= most)) {
+            fail("{} must be from {} to {}, got {}", placeOf(name).text(), least, most, given);
+        }
+        return given;
+    }
+    float number(const char* name, float least, float most, float usual) const { return has(name) ? number(name, least, most) : usual; }
+    // False if it isn't given.
+    bool isOn(const char* name) const { return has(name) && toBool(placeOf(name), "true or false", get(name)); }
     // Keeps the value there is if the option isn't given.
     void readPositive(const char* name, float& value) const {
         if (has(name)) {
