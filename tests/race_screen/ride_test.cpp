@@ -1095,6 +1095,7 @@ void testDebugPanel(Drawing& drawing, const std::string& folder) {
 
     // Without the mouse: from the pause menu.
     ride.tap(SDL_SCANCODE_ESCAPE);
+    ride.clickRow("main.options");
     ride.clickRow("race.pause.debug");
     panel = ride.screen.debugPanel();
     expect(panel != nullptr && panel->hasKeys() && ride.screen.menu() == nullptr, "the pause menu opens it too, for keys and gamepads");
@@ -2975,7 +2976,7 @@ void testRace(Drawing& drawing, const std::string& folder) {
     ride.key(SDL_SCANCODE_U, false);
     expect(ride.speed() > 5, "the changed key is the throttle at once");
     ride.tap(SDL_SCANCODE_ESCAPE);
-    ride.clickRow("race.pause.leave");
+    ride.clickRow("race.pause.quit");
     expect(ride.screen.isDone(), "Leave leaves");
 }
 
@@ -4240,7 +4241,7 @@ void testSettingsKey(Drawing& drawing, const std::string& folder) {
 
     ride.race.stage = [](World& world) { world.race.phase = RacePhase::OVER; };
     ride.go(1);
-    expect(ride.screen.isDone(), "the race is over");
+    expect(ride.screen.hasEnded() && ride.screen.menu() != nullptr && !ride.screen.isDone(), "the race is over, and its end shows");
 }
 
 // Hard hits all the time: only the gamepad that somebody rides with may shake.
@@ -4354,6 +4355,7 @@ void testRumble(Drawing& drawing, const std::string& folder) {
         ride.button(first.id, SDL_GAMEPAD_BUTTON_START, true);
         ride.go(0);
         expect(!first.is_shaking && !second.is_shaking, "both are still again");
+        ride.clickRow("main.options");
         ride.clickRow("race.pause.settings");
         SettingsMenu& menu = ride.screen.menu()->settingsMenu();
         const auto choose_rumble = [&](int player, int rumble) {
