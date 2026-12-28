@@ -5,6 +5,9 @@
 
 // The throttle and the brake: for the bends ahead, and for the first player's pace.
 void RR_cpuSetThrottle(CpuRider& self, RideButtons& held, float& throttle);
+// What a mod has ordered instead: RiderOrders::speed, without a thought for the others, and never above most_speed. The first only
+// if they ride as they like, and don't do a task.
+void followSpeedOrders(CpuRider& self, RideButtons& held, float& throttle, bool rides_freely);
 
 // --- The parts of that, for the tests ---
 

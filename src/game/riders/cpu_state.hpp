@@ -26,6 +26,14 @@ struct CpuDecision {
     float next_time = 0;  // on RaceState::time: when they think about it again
 };
 
+// What they decided in the last step, before a mod's orders changed it: for scripts, which look at it between two steps.
+struct CpuWants {
+    bool is_known = false;  // false: they didn't ride by themselves then
+    float offset = 0;       // where they would ride with nothing in the way
+    float throttle = 0;     // as in RideControls
+    RideButtons buttons;
+};
+
 struct CpuState {
     bool is_ready = false;  // false: the computer doesn't ride for them, or has only just begun to
     int number = 0;         // of the computer's riders, from 0: their place in the pack
@@ -61,4 +69,5 @@ struct CpuState {
 
     RideButtons held_buttons;  // in the last step
     RideButtons flip_buttons;  // to be flipped once
+    CpuWants wants;
 };

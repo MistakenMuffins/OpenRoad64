@@ -8,6 +8,7 @@
 //   - controls: all of them, as a player would have them.
 #pragma once
 
+#include <array>
 #include <cstdint>
 
 #include "game/core/vec.hpp"
@@ -55,6 +56,7 @@ struct RiderOrders {
     Aim target;            // whom they want to hit, instead of whom they would choose. NOTHING: nobody
     RideButtons held;      // besides what they press themselves, for as long as it stands here
     RideButtons pressed;   // the same for the next step only
+    std::array<std::uint32_t, RIDE_BUTTON_COUNT> press_until{};  // each button is held up to and with this World::step
     RideButtons kept_off;  // that they don't press, whatever they decide
 
     // --- A task ---
@@ -82,6 +84,8 @@ Vec3f speedOf(const World& world, const Aim& aim);  // metres a second
 
 // Begins a task; NONE: back to the race. What the decisions say stays.
 void giveTask(const World& world, Rider& rider, RideTask task, const Aim& aim = {}, float distance = 0, bool is_backward = false);
+// What they hold down in this step: these, but for what the orders add and keep off.
+RideButtons withOrders(const World& world, const Rider& rider, RideButtons own);
 // At the end of a step: buttons for one step are over, and who or what has left the race is no aim any more.
 void tidyOrders(World& world);
 // Whether a step can work with them: they may come from another PC.

@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "game/core/numbers.hpp"
+#include "game/physics/bike_parts.hpp"
 #include "game/riders/cpu_drive.hpp"
 
 namespace {
@@ -152,12 +153,19 @@ float speedToLose(CpuRider& self) {
     return 0;
 }
 
-}  // namespace
+bool canBrake(const CpuRider& self) {
+    const Bike& bike = self.rider.machine;
+    const BikeWheel& front = bike.wheel[WheelPlace::FRONT];
+    return front.state != WheelState::SLIDING && self.drive.front_slip_limit * front.max_sin_slip_angle > bike.sin_slip_angle;
+}
 
-void RR_cpuSetThrottle(CpuRider& self, RideButtons& held, float& throttle) {
+// Without letting go of it at once, which would brake the rear wheel too hard.
+float easedThrottle(const Bike& bike) { return RR_clampF(bike.rpm - 5000.0f, 1000.0f, bike.params.max_rpm); }
+
+// `keeps_pace`: they wait for the first player and keep to their place in the pack.
+void setThrottle(CpuRider& self, RideButtons& held, float& throttle, bool keeps_pace) {
     const Bike& bike = self.rider.machine;
     const CpuState& cpu = self.cpu;
-    const BikeWheel& front = bike.wheel[WheelPlace::FRONT];
     const BikeWheel& rear = bike.wheel[WheelPlace::REAR];
     const float max_rpm = bike.params.max_rpm;
     if (self.rider.path.off_since >= 0) {
@@ -167,16 +175,58 @@ void RR_cpuSetThrottle(CpuRider& self, RideButtons& held, float& throttle) {
     const float to_lose = self.rider.path.at_end ? 0 : speedToLose(self);
     const float speed = bike.body.speed;
     const float safe_lean = RR_clampF(bike.safe_angle, 0.3926991f, 2.8274333f);  // 22.5 and 162 degrees
-    const bool is_too_fast = !(speed <= RR_cpuAheadSpeed(self) && speed <= RR_cpuPackSpeed(self) && to_lose <= 0);
+    const bool is_too_fast = !((!keeps_pace || (speed <= RR_cpuAheadSpeed(self) && speed <= RR_cpuPackSpeed(self))) && to_lose <= 0);
     const bool has_grip = self.drive.rear_slip_limit * rear.max_sin_slip_angle > bike.sin_slip_angle && cpu.slip_time <= 0;
     const bool is_lean_safe = cpu.wanted_lean <= bike.safe_center + safe_lean && bike.safe_center - safe_lean <= cpu.wanted_lean;
     if (!is_too_fast && has_grip && is_lean_safe) {
-        throttle = max_rpm * (self.pace.throttle * 0.25f + 0.75f) * RR_cpuAheadThrottle(self);
+        throttle = max_rpm * (self.pace.throttle * 0.25f + 0.75f) * (keeps_pace ? RR_cpuAheadThrottle(self) : 1.0f);
     } else {
-        throttle = RR_clampF(bike.rpm - 5000.0f, 1000.0f, max_rpm);
+        throttle = easedThrottle(bike);
     }
     constexpr float WORTH_BRAKING = 0.03f;  // of their speed
-    if (speed * WORTH_BRAKING < to_lose && front.state != WheelState::SLIDING && self.drive.front_slip_limit * front.max_sin_slip_angle > bike.sin_slip_angle) {
+    if (speed * WORTH_BRAKING < to_lose && canBrake(self)) {
         held.set(RideButton::BRAKE, true);
+    }
+}
+
+// How fast the engine turns in this gear when the rear wheel rolls at that speed.
+float rpmAtSpeed(const Bike& bike, float speed) {
+    return speed / (bike.wheel[WheelPlace::REAR].radius * bike.speed_scale) * bike.params.reduction * bike.params.gear_ratio[bike.gear] / RPM_TO_RADIANS;
+}
+
+// The engine pulls below the speed that it is set to and brakes above it, so near `most` it is set to just that.
+void keepBelow(const CpuRider& self, RideButtons& held, float& throttle, float most) {
+    constexpr float FULL_BELOW = 1;      // metres a second: so much slower they may open it all the way
+    constexpr float BRAKE_FROM = 1.05f;  // times `most`, and a little more for the slowest
+    constexpr float BRAKE_MARGIN = 0.25f;
+    const Bike& bike = self.rider.machine;
+    const float speed = bike.body.speed;
+    const float rpm = RR_minF(rpmAtSpeed(bike, most), throttle);
+    const float wanted = rpm + (throttle - rpm) * RR_clampF((most - speed) / FULL_BELOW, 0, 1);
+    // The engine only gets a part of the way there in each step, see RR_bikeApplyControls. Without a thought for that they would always
+    // be too late, and go faster and slower by turns.
+    const float part = self.ride.handling.throttle;
+    throttle = RR_clampF((wanted - bike.desired_rpm * (1 - part)) / part, 0, throttle);
+    if (speed > most * BRAKE_FROM + BRAKE_MARGIN) {
+        throttle = RR_minF(throttle, easedThrottle(bike));
+        if (canBrake(self)) {
+            held.set(RideButton::BRAKE, true);
+        }
+    }
+}
+
+}  // namespace
+
+void RR_cpuSetThrottle(CpuRider& self, RideButtons& held, float& throttle) { setThrottle(self, held, throttle, true); }
+
+void followSpeedOrders(CpuRider& self, RideButtons& held, float& throttle, bool rides_freely) {
+    const RiderOrders& orders = self.rider.orders;
+    if (rides_freely && orders.speed > 0) {
+        held.set(RideButton::BRAKE, false);
+        setThrottle(self, held, throttle, false);
+        keepBelow(self, held, throttle, orders.speed);
+    }
+    if (orders.most_speed > 0) {
+        keepBelow(self, held, throttle, orders.most_speed);
     }
 }

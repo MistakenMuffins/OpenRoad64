@@ -16,6 +16,9 @@ void RR_cpuPickOffset(CpuRider& self);
 float RR_cpuRandOffset(CpuRider& self);
 // CpuState::left_edge to right_shoulder, where they are now.
 void findRoadEdges(CpuRider& self);
+// Where the middle of the road is, for whoever wants to keep to a place beside it. The riders' line cuts the bends and they need
+// some time to get to another offset, so it is the middle where they will be a little later.
+float middleOfRoad(CpuRider& self);
 
 // Which way a bend goes, from its radius: 1 right, -1 left, 0 nearly straight.
 float RR_bendSide(float radius);

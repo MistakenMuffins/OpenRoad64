@@ -241,16 +241,21 @@ void listMembers(Data& data, T& decision) {
     auto& [other, wants_hit, next_time] = decision;
     data(other, wants_hit, next_time);
 }
+template <typename Data, Is<CpuWants> T>
+void listMembers(Data& data, T& wants) {
+    auto& [is_known, offset, throttle, buttons] = wants;
+    data(is_known, offset, throttle, buttons);
+}
 template <typename Data, Is<CpuState> T>
 void listMembers(Data& data, T& cpu) {
     auto& [is_ready, number, smooth_speed, smooth_accel, stuck_checks, start_offset, cruise_offset, cruise_time, easy_radius,
            steer_stiffness, wanted_offset, wanted_lean, slip_time, left_edge, left_shoulder, right_edge, right_shoulder, next_obstacle,
            lead_player, main_target, near_target, target_time, decisions, next_attack, attack_time, taunt_time, win_taunt_time,
-           held_buttons, flip_buttons] = cpu;
+           held_buttons, flip_buttons, wants] = cpu;
     data(is_ready, number, smooth_speed, smooth_accel, stuck_checks, start_offset, cruise_offset, cruise_time, easy_radius,
          steer_stiffness, wanted_offset, wanted_lean, slip_time, left_edge, left_shoulder, right_edge, right_shoulder, next_obstacle,
          lead_player, main_target, near_target, target_time, decisions, next_attack, attack_time, taunt_time, win_taunt_time,
-         held_buttons, flip_buttons);
+         held_buttons, flip_buttons, wants);
 }
 template <typename Data, Is<PersonId> T>
 void listMembers(Data& data, T& id) {
@@ -263,9 +268,9 @@ void listMembers(Data& data, T& aim) {
 }
 template <typename Data, Is<RiderOrders> T>
 void listMembers(Data& data, T& orders) {
-    auto& [has_offset, offset, dodges, speed, most_speed, has_target, target, held, pressed, kept_off, task, aim, distance, is_backward, task_step,
+    auto& [has_offset, offset, dodges, speed, most_speed, has_target, target, held, pressed, press_until, kept_off, task, aim, distance, is_backward, task_step,
            task_stage, has_controls, steer, pitch, throttle, buttons] = orders;
-    data(has_offset, offset, dodges, speed, most_speed, has_target, target, held, pressed, kept_off, task, aim, distance, is_backward, task_step,
+    data(has_offset, offset, dodges, speed, most_speed, has_target, target, held, pressed, press_until, kept_off, task, aim, distance, is_backward, task_step,
          task_stage, has_controls, steer, pitch, throttle, buttons);
 }
 template <typename Data, Is<RiderFigure> T>

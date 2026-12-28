@@ -124,12 +124,22 @@ void RR_cpuPickOffset(CpuRider& self) {
     if (self.ride.world.step % EDGE_STEPS == self.rider.machine.racer.index % EDGE_STEPS) {
         findRoadEdges(self);
     }
-    if (self.dist() < KEEPS_START_OFFSET) {
-        cpu.wanted_offset = cpu.start_offset;
-        return;
+    const bool has_just_started = self.dist() < KEEPS_START_OFFSET;
+    float wanted = has_just_started ? cpu.start_offset : RR_clampF(offsetForTargets(self), cpu.left_edge + self.drive.edge_margin, cpu.right_edge - self.drive.edge_margin);
+    const RiderOrders& orders = self.rider.orders;
+    cpu.wants.offset = wanted;
+    if (orders.has_offset) {
+        wanted = orders.offset + middleOfRoad(self);
     }
-    const float wanted = RR_clampF(offsetForTargets(self), cpu.left_edge + self.drive.edge_margin, cpu.right_edge - self.drive.edge_margin);
-    cpu.wanted_offset = RR_cpuAvoidTraffic(self, self.rider.path.offset, wanted);
+    if (has_just_started) {
+        cpu.wanted_offset = wanted;
+    } else if (orders.dodges) {
+        cpu.wanted_offset = RR_cpuAvoidTraffic(self, self.rider.path.offset, wanted);
+    } else {
+        cpu.wanted_offset = wanted;
+        cpu.steer_stiffness = self.drive.steer_stiffness;
+        cpu.flip_buttons.set(RideButton::WHEELIE, false);  // which they press just before they hit something
+    }
 }
 
 // --- Finding a way through ---
@@ -245,6 +255,14 @@ public:
     // `race_dist` is counted like CpuRider::dist().
     void placeAt(float race_dist, int& node, float& t) const {
         RR_pathPlaceAt(m_path, race_dist - m_self.rider.info.node_dist, m_self.rider.path.node, node, t);
+    }
+
+    // How far to the right of the riders' line the middle of the road is, where they will be after that many seconds.
+    float middleAt(float seconds) const {
+        int node = 0;
+        float t = 0;
+        placeAt(m_self.rider.machine.body.speed * seconds + m_self.dist(), node, t);
+        return offsetOf(RR_bezier2Point(m_path.nodeCurve(node), t), node, t);
     }
 
     // From edge to edge, where they will be in a second.
@@ -411,6 +429,12 @@ private:
 };
 
 }  // namespace
+
+float middleOfRoad(CpuRider& self) {
+    // They swing into place without going past it, which leaves them this much behind a place that moves away.
+    const float seconds = 2.0f * std::sqrt(self.rider.machine.body.params.mass / self.drive.steer_stiffness);
+    return WayThrough(self).middleAt(seconds);
+}
 
 float RR_cpuAvoidTraffic(CpuRider& self, float offset, float wanted) {
     self.cpu.flip_buttons.set(RideButton::WHEELIE, false);

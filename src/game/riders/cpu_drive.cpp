@@ -5,6 +5,7 @@
 #include "game/core/angles.hpp"
 #include "game/core/numbers.hpp"
 #include "game/physics/bike_contacts.hpp"
+#include "game/physics/bike_parts.hpp"
 #include "game/race/approach.hpp"
 #include "game/riders/cpu_attack.hpp"
 #include "game/riders/lane.hpp"
@@ -43,12 +44,16 @@ bool RR_cpuIsStuck(CpuRider& self) {
     constexpr float SLOW = 11.17575f;  // metres a second
     constexpr int CHECKS = 3;
     CpuState& cpu = self.cpu;
+    // Whoever has to ride slowly isn't stuck as long as they do.
+    const RiderOrders& orders = self.rider.orders;
+    const float ordered = orders.speed > 0 && orders.most_speed > 0 ? RR_minF(orders.speed, orders.most_speed) : orders.speed + orders.most_speed;
+    const float slow = ordered > 0 ? RR_minF(ordered * 0.5f, SLOW) : SLOW;
     // In the original, too, this offset is from the middle of the road, and the edges are from the riders' line.
     const float offset = self.rider.path.road_offset;
     if (cpu.left_shoulder < offset && offset < cpu.right_shoulder) {
         return false;
     }
-    cpu.stuck_checks = cpu.smooth_speed < SLOW ? cpu.stuck_checks + 1 : 0;
+    cpu.stuck_checks = cpu.smooth_speed < slow ? cpu.stuck_checks + 1 : 0;
     if (cpu.stuck_checks < CHECKS) {
         return false;
     }
@@ -174,18 +179,53 @@ void carryOut(CpuRider& self, RideControls controls) {
     CpuState& cpu = self.cpu;
     controls.held = controls.held ^ cpu.flip_buttons;
     cpu.flip_buttons = {};
+    const bool brakes = controls.held.has(RideButton::BRAKE);
+    controls.held = withOrders(self.ride.world, self.rider, controls.held);
+    if (!brakes && controls.held.has(RideButton::BRAKE)) {
+        controls.throttle = IDLE_RPM;  // or the rear wheel would spin
+    }
     controls.changed = controls.held & (controls.held ^ cpu.held_buttons);
     cpu.held_buttons = controls.held;
     applyControls(self.ride, self.rider, controls);
 }
 
 void RR_cpuDrive(CpuRider& self) {
+    self.cpu.wants.is_known = false;
     std::optional<RideControls> controls = self.rider.orders.task != RideTask::NONE ? planTask(self) : std::nullopt;
+    const bool rides_freely = !controls;
     controls = controls ? controls : planRide(self);
     if (controls) {
         RR_cpuAttack(self, controls->held);
+        if (rides_freely) {
+            CpuWants& wants = self.cpu.wants;
+            wants.is_known = true;
+            wants.throttle = controls->throttle;
+            wants.buttons = controls->held ^ self.cpu.flip_buttons;
+        }
+        followSpeedOrders(self, controls->held, controls->throttle, rides_freely);
         carryOut(self, *controls);
     }
+}
+
+void followControls(CpuRider& self) {
+    Ride& ride = self.ride;
+    Rider& rider = self.rider;
+    CpuState& cpu = self.cpu;
+    const RiderOrders& orders = rider.orders;
+    RR_racerSmoothUpdate(ride, rider);
+    RR_racerFollowPath(ride, rider);
+    rider.buttons_before = cpu.held_buttons;
+    const RideButtons buttons = withOrders(ride.world, rider, orders.buttons);
+    RideControls controls = RR_racerPlayerControls(rider, {.steer = orders.steer, .pitch = orders.pitch, .throttle = orders.throttle, .buttons = buttons});
+    followSpeedOrders(self, controls.held, controls.throttle, false);
+    applyControls(ride, rider, controls);
+    // From here they can go on by themselves at any time, as after takeOver().
+    cpu.held_buttons = buttons;
+    cpu.flip_buttons = {};
+    cpu.start_offset = rider.path.offset;
+    cpu.slip_time = 0;
+    cpu.stuck_checks = 0;
+    cpu.wants.is_known = false;
 }
 
 void RR_racerRunControls(Ride& ride, Rider& rider) {

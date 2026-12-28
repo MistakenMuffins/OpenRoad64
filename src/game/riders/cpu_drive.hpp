@@ -7,6 +7,8 @@
 
 // In the race: finds their place on the path, and then leans, steers, and works the throttle and the buttons.
 void RR_cpuDrive(CpuRider& self);
+// RiderOrders::has_controls: a mod rides for them, with the controls of a player. The tires keep the grip of a computer's rider.
+void followControls(CpuRider& self);
 // After the finish: the bike rolls on by itself.
 void RR_racerRunControls(Ride& ride, Rider& rider);
 

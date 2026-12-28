@@ -66,6 +66,21 @@ void giveTask(const World& world, Rider& rider, RideTask task, const Aim& aim, f
     orders.task_stage = 0;
 }
 
+RideButtons withOrders(const World& world, const Rider& rider, RideButtons own) {
+    const RiderOrders& orders = rider.orders;
+    RideButtons added = orders.held | orders.pressed;
+    for (int i = 0; i < RIDE_BUTTON_COUNT; i++) {
+        if (world.step <= orders.press_until[static_cast<std::size_t>(i)]) {
+            added.set(static_cast<RideButton>(i), true);
+        }
+    }
+    if (rider.machine.tumbling) {
+        added.set(RideButton::TAUNT, false);  // it would keep them on the ground for as long as it is ordered
+    }
+    const RideButtons all = own | added;
+    return all ^ (all & orders.kept_off);
+}
+
 void tidyOrders(World& world) {
     for (auto [id, rider] : world.riders) {
         RiderOrders& orders = rider.orders;

@@ -107,7 +107,11 @@ void driveRider(Ride& ride, Rider& rider, const RiderInput& input) {
         if (!rider.cpu.is_ready) {
             takeOver(self);
         }
-        RR_cpuDrive(self);
+        if (rider.orders.has_controls) {
+            followControls(self);
+        } else {
+            RR_cpuDrive(self);
+        }
         return;
     }
     if (rider.cpu.is_ready) {

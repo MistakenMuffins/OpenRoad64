@@ -85,6 +85,7 @@ void testRidesOn(const Content& content, const WorldMap& map, const TextId& trac
         rider.orders.steer = -90;
         rider.orders.throttle = 200;
         rider.orders.buttons = {RideButton::KICK};
+        rider.orders.press_until = {1, 2, 0, 0, 0, 0, 1};
     }
     Random random;
     WorldParts told = partsOf(world);
