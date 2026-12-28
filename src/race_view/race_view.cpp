@@ -659,6 +659,7 @@ void RaceShow::addSprites(RaceView& view, std::span<const Particle> from_weapons
 }
 
 void RaceShow::addFogClouds(RaceView& view, float seconds, const FogCloudLook& look) {
+    constexpr float FARTHEST_BIKE = 15;     // metres: a camera that is further away sees the clouds between them
     constexpr float FOLLOW_SECONDS = 0.4f;  // the clouds turn after the camera about that fast
     const Vec3f level = aheadOf(view.m_shown);
     const Vec2f now = {level.x, level.y};
@@ -670,7 +671,9 @@ void RaceShow::addFogClouds(RaceView& view, float seconds, const FogCloudLook& l
     ahead = {ahead.x + (now.x - ahead.x) * part, ahead.y + (now.y - ahead.y) * part};
     RR_vec2Normalize(ahead);
     view.m_clouds_ahead = ahead;
-    m_fog_clouds.add(view.m_scene.sprites, m_uploaded.fog_cloud, look, view.m_shown.eye, ahead, {m_assets.world, m_surfaces});
+    const Vec3f to_bike = RR_vec3Sub(view.m_shown.middle, view.m_shown.eye);
+    const float bike_ahead = std::clamp(to_bike.x * ahead.x + to_bike.y * ahead.y, 0.0f, FARTHEST_BIKE);
+    m_fog_clouds.add(view.m_scene.sprites, m_uploaded.fog_cloud, look, view.m_shown.eye, ahead, bike_ahead, {m_assets.world, m_surfaces});
 }
 
 // The sky moves with the camera.

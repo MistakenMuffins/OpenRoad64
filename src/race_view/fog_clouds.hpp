@@ -19,8 +19,10 @@ struct FogCloudLook {
 
 class FogClouds {
 public:
-    // Those around `eye`, for a camera that looks along `ahead`: level, with length 1.
-    void add(std::vector<Sprite>& sprites, TextureId picture, const FogCloudLook& look, const Vec3f& eye, const Vec2f& ahead, const Ground& ground);
+    // Those around `eye`, for a camera that looks along `ahead`: level, with length 1. `bike_ahead`: how far in front of the
+    // camera its bike is.
+    void add(std::vector<Sprite>& sprites, TextureId picture, const FogCloudLook& look, const Vec3f& eye, const Vec2f& ahead, float bike_ahead,
+             const Ground& ground);
 
 private:
     std::optional<float> groundAt(std::int32_t column, std::int32_t row, const Vec3f& place, const Ground& ground);

@@ -13,7 +13,8 @@ constexpr float LEAST_HALF_WIDTH = 3, MOST_HALF_WIDTH = 7;
 constexpr float HEIGHT_OF_WIDTH = 0.6f;
 constexpr float SUNK = 0.15f;  // of half its height, see also sprite.vert. Not more: where it goes into the ground one sees a line
 constexpr float FARTHEST = 110;
-constexpr float NEAR_GONE = 1.5f, NEAR_FULL = 11;  // before the camera: it dissolves as one rides into it
+// Before the bike: it fades out softly as one comes near, and is gone when one gets there.
+constexpr float NEAR_GONE = 2, NEAR_FULL = 28;
 constexpr float SEARCH_ABOVE = 40;            // the camera, so that hills are found too
 constexpr float MOST_ALPHA = 0.78f;
 constexpr float COMES_WITHIN = 0.2f;          // of the amount: from nothing to all of a cloud
@@ -33,7 +34,7 @@ float chanceOf(std::int32_t column, std::int32_t row, Chance kind) {
 
 }  // namespace
 
-void FogClouds::add(std::vector<Sprite>& sprites, TextureId picture, const FogCloudLook& look, const Vec3f& eye, const Vec2f& ahead, const Ground& ground) {
+void FogClouds::add(std::vector<Sprite>& sprites, TextureId picture, const FogCloudLook& look, const Vec3f& eye, const Vec2f& ahead, float bike_ahead, const Ground& ground) {
     if (!(look.amount > 0)) {
         return;
     }
@@ -48,7 +49,8 @@ void FogClouds::add(std::vector<Sprite>& sprites, TextureId picture, const FogCl
                                  (static_cast<float>(row) + chanceOf(column, row, PLACE_Y)) * SQUARE, eye.z};
             const float x = place.x - eye.x, y = place.y - eye.y;
             const float before = x * ahead.x + y * ahead.y;
-            const float left_nearby = std::clamp((before - NEAR_GONE) / (NEAR_FULL - NEAR_GONE), 0.0f, 1.0f);
+            const float nearness = std::clamp((before - bike_ahead - NEAR_GONE) / (NEAR_FULL - NEAR_GONE), 0.0f, 1.0f);
+            const float left_nearby = nearness * nearness * (3 - 2 * nearness);
             const float left_far_away = std::clamp(2 - 2 * std::hypot(x, y) / FARTHEST, 0.0f, 1.0f);
             const float seen = there * left_nearby * left_far_away;
             if (seen < LEAST_SEEN) {

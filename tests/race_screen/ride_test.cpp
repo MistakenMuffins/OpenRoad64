@@ -1586,6 +1586,27 @@ void testWeather(Drawing& drawing, const std::string& folder) {
                 }
                 savePicture(ride.look(1280, 720), std::format("{}/weather_through_{}.ppm", folder, i));
             }
+            // At night with lights on, close together: they are gone before the bike gets there.
+            const_cast<Sky&>(sky).sun_height = -36;
+            for (auto [id, rider] : const_cast<World&>(ride.world()).riders) {
+                rider.has_lights = true;
+            }
+            for (int i = 0; i < 6; i++) {
+                ride.go(0.15);
+                const View seen = ride.screen.frame(0).views[0];
+                const Rider& own = *ride.world().riders.find(ride.world().race.order[static_cast<std::size_t>(ride.world().race.leader)].rider);
+                const Vec3f& bike = own.machine.body.pos;
+                const float bike_ahead = static_cast<float>((bike.x - seen.camera.eye.x) * seen.camera.forward.x + (bike.y - seen.camera.eye.y) * seen.camera.forward.y);
+                const bool is_free = std::ranges::none_of(seen.only_here->sprites, [&](const Sprite& sprite) {
+                    const double before = (sprite.position.x - seen.camera.eye.x) * seen.camera.forward.x + (sprite.position.y - seen.camera.eye.y) * seen.camera.forward.y;
+                    return sprite.texture == drawing.uploaded.fog_cloud && before < bike_ahead;
+                });
+                expect(is_free, "no fog cloud between the camera and the bike");
+                savePicture(ride.look(1280, 720), std::format("{}/weather_puffs_{}.ppm", folder, i));
+            }
+            for (auto [id, rider] : const_cast<World&>(ride.world()).riders) {
+                rider.has_lights = false;
+            }
             expect(stayed > 50 && stayed == seen_again, std::format("{} of {} fog clouds have stayed in their places", stayed, seen_again).c_str());
         }
     }
