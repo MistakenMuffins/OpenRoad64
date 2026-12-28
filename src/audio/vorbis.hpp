@@ -2,6 +2,7 @@
 // format, "Vorbis I specification". The files are from strangers: a broken one is refused or ends early, and never does harm.
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -15,5 +16,5 @@ struct DecodedSound {
     std::vector<std::int16_t> samples;  // one of each channel, then the next of each
 };
 
-// Nothing if it isn't one, or lasts longer than `most_seconds`; `problem` then says why.
-std::optional<DecodedSound> readVorbis(std::string_view file, double most_seconds, std::string& problem);
+// Nothing if it isn't one, or lasts longer than `most_seconds`; `problem` then says why. It gives up soon after `stop` has become true.
+std::optional<DecodedSound> readVorbis(std::string_view file, double most_seconds, std::string& problem, const std::atomic<bool>* stop = nullptr);

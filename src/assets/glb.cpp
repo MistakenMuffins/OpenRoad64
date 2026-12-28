@@ -1168,6 +1168,16 @@ std::optional<GlbModel> read(std::string_view file, const PngReader* read_png, s
 TextId glbTexture(std::size_t number) { return TextId::parse(std::format("glb:{}", number)).value_or(TextId()); }
 
 std::optional<GlbModel> checkGlb(std::string_view file, std::string& problem, std::span<const std::string> parts) { return read(file, nullptr, parts, problem); }
+bool isSafePng(ByteSpan png, const std::string& name, std::string& problem) {
+    try {
+        checkPng(png, name);
+        return true;
+    } catch (const BadGlb& bad) {
+        problem = bad.what();
+        return false;
+    }
+}
+
 std::optional<GlbModel> readGlb(std::string_view file, const PngReader& read_png, std::string& problem, std::span<const std::string> parts) {
     return read(file, &read_png, parts, problem);
 }

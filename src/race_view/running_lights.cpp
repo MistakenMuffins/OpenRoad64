@@ -1,0 +1,146 @@
+#include "running_lights.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstdlib>
+#include <utility>
+
+namespace {
+
+constexpr float NEAR = 0.6f;  // metres from the board that a light can be to belong to it
+
+// How different frame `number` is from the first one, moved so far: 0 is the same.
+double difference(const Texture& texture, int number, float u, float v) {
+    const int across = static_cast<int>(std::lround(u * static_cast<float>(texture.width))), down = static_cast<int>(std::lround(v * static_cast<float>(texture.height)));
+    const std::uint8_t* const frame = texture.pixels.data() + texture.frameBytes() * static_cast<std::size_t>(number);
+    const auto wrapped = [](int at, int size) { return ((at % size) + size) % size; };
+    std::int64_t sum = 0;
+    for (int y = 0; y < texture.height; y++) {
+        for (int x = 0; x < texture.width; x++) {
+            const std::uint8_t* const now = frame + 4 * (y * texture.width + x);
+            const std::uint8_t* const first = texture.pixels.data() + 4 * (wrapped(y - down, texture.height) * texture.width + wrapped(x - across, texture.width));
+            sum += std::abs(now[0] - first[0]) + std::abs(now[1] - first[1]) + std::abs(now[2] - first[2]);
+        }
+    }
+    return static_cast<double>(sum) / (texture.width * texture.height);
+}
+
+}  // namespace
+
+PictureRun runOf(const Texture& texture) {
+    constexpr double MUCH_LESS = 0.5;  // the pixels of a small picture don't move by whole ones, so something is always left
+    constexpr int FEWEST = 3;          // with two frames left and right are the same
+    if (texture.frame_count < FEWEST || !texture.repeats) {
+        return {};
+    }
+    const float step = 1 / static_cast<float>(texture.frame_count);
+    const auto allFrames = [&](const PictureRun& run) {
+        double sum = 0;
+        for (int number = 1; number < texture.frame_count; number++) {
+            sum += difference(texture, number, run.u * static_cast<float>(number), run.v * static_cast<float>(number));
+        }
+        return sum;
+    };
+    PictureRun best;
+    double least = allFrames({}) * MUCH_LESS;
+    for (const PictureRun& run : {PictureRun{step, 0}, {-step, 0}, {0, step}, {0, -step}}) {
+        if (const double left = allFrames(run); left < least) {
+            least = left;
+            best = run;
+        }
+    }
+    return best;
+}
+
+bool RunningLights::findPath(const ObjectLight& light, const DetailLevel& level, const ContentList<Texture>& textures, Path& path) {
+    float nearest = NEAR;
+    for (const ModelPart& part : level.parts) {
+        const Texture* const texture = textures.find(part.texture);
+        const PictureRun run = texture != nullptr && texture->frame_count > 1 ? runOf(*texture) : PictureRun();
+        if (!run.runs()) {
+            continue;
+        }
+        const auto isAlong = [&run](const Vertex& vertex) { return run.u != 0 ? vertex.u : vertex.v; };
+        struct Face {
+            Vec3f normal, round;
+            float distance = 0, begin = 0, end = 0, on = 0;
+        };
+        std::vector<Face> faces;  // the triangles of a board that look the same way are one
+        for (std::uint32_t i = part.first_index; i + 2 < part.first_index + part.index_count; i += 3) {
+            const Vertex* const corners[] = {&level.vertices[level.indices[i]], &level.vertices[level.indices[i + 1]], &level.vertices[level.indices[i + 2]]};
+            const Vec3f from = placeAtRest(level, part.bone, corners[0]->position);
+            const Vec3f a = RR_vec3Sub(placeAtRest(level, part.bone, corners[1]->position), from), b = RR_vec3Sub(placeAtRest(level, part.bone, corners[2]->position), from);
+            const float au = corners[1]->u - corners[0]->u, av = corners[1]->v - corners[0]->v, bu = corners[2]->u - corners[0]->u, bv = corners[2]->v - corners[0]->v;
+            const float turned = au * bv - bu * av;
+            Vec3f normal = RR_vec3Cross(a, b);
+            if (std::abs(turned) < 1e-6f || RR_vec3Length(normal) < 1e-6f) {
+                continue;
+            }
+            RR_vec3Normalize(normal);
+            // How the place on the board changes over one width of the picture, or one height of it.
+            const Vec3f whole = run.u != 0 ? RR_vec3Scale(RR_vec3Sub(RR_vec3Scale(a, bv), RR_vec3Scale(b, av)), 1 / turned)
+                                           : RR_vec3Scale(RR_vec3Sub(RR_vec3Scale(b, au), RR_vec3Scale(a, bu)), 1 / turned);
+            const Vec3f to_light = RR_vec3Sub(light.position, from);
+            const auto [low, high] = std::minmax({isAlong(*corners[0]), isAlong(*corners[1]), isAlong(*corners[2])});
+            const auto same = std::ranges::find_if(faces, [&](const Face& face) { return RR_vec3Dot(face.normal, normal) > 0.99f; });
+            if (same != faces.end()) {
+                same->begin = std::min(same->begin, low);
+                same->end = std::max(same->end, high);
+                continue;
+            }
+            // Without a slant the way of the picture is at right angles to its other one, as on all of the original's boards.
+            faces.push_back({normal, whole, RR_vec3Dot(to_light, normal), low, high, isAlong(*corners[0]) + RR_vec3Dot(to_light, whole) / RR_vec3LengthSq(whole)});
+        }
+        for (const Face& face : faces) {
+            constexpr float BEHIND = 0.05f;
+            if (face.distance < -BEHIND || std::abs(face.distance) > nearest || face.on < face.begin || face.on > face.end) {
+                continue;
+            }
+            nearest = std::abs(face.distance);
+            const float direction = run.u + run.v > 0 ? 1.0f : -1.0f;
+            path.round = RR_vec3Scale(face.round, direction);
+            path.on = face.on * direction;
+            path.begin = std::min(face.begin * direction, face.end * direction);
+            path.end = std::max(face.begin * direction, face.end * direction);
+            path.frame_count = texture->frame_count;
+            path.frame_ms = std::max(static_cast<int>(std::lround(texture->frame_seconds * 1000)), 1);
+        }
+    }
+    return nearest < NEAR;
+}
+
+RunningLights::RunningLights(std::vector<ObjectLight> lights, const Model& model, const ContentList<Texture>& textures) : m_lights(std::move(lights)) {
+    for (std::size_t i = 0; i < m_lights.size() && !model.levels.empty(); i++) {
+        Path path;
+        path.light = i;
+        if (findPath(m_lights[i], model.levels.front(), textures, path)) {
+            m_paths.push_back(path);
+        }
+    }
+}
+
+std::span<const ObjectLight> RunningLights::at(double seconds) const {
+    if (m_paths.empty()) {
+        return m_lights;
+    }
+    m_now = m_lights;
+    std::vector<std::size_t> gone;
+    for (const Path& path : m_paths) {
+        const auto time_ms = static_cast<std::uint64_t>(std::max(seconds, 0.0) * 1000);  // as the shader does it
+        const auto frame = static_cast<int>(time_ms / static_cast<std::uint64_t>(path.frame_ms) % static_cast<std::uint64_t>(path.frame_count));
+        // On a board that shows the picture two and a half times the arrow comes back after three.
+        const float rounds = std::max(std::ceil(path.end - path.begin - 0.02f), 1.0f);
+        const float ran = std::fmod(path.on - path.begin + static_cast<float>(frame) / static_cast<float>(path.frame_count), rounds);
+        if (path.begin + ran > path.end + 0.02f) {
+            gone.push_back(path.light);
+            continue;
+        }
+        ObjectLight& light = m_now[path.light];
+        light.position = RR_vec3Add(light.position, RR_vec3Scale(path.round, path.begin + ran - path.on));
+    }
+    for (auto light = gone.rbegin(); light != gone.rend(); ++light) {
+        m_now.erase(m_now.begin() + static_cast<std::ptrdiff_t>(*light));
+    }
+    return m_now;
+}

@@ -60,7 +60,7 @@ public:
     // --- Sounds. NO_SOUND if there is none like that, or nothing has been loaded ---
     SoundId play(const TextId& sound, PlayOptions options = {});
     SoundId play(SoundNumber sound, const PlayOptions& options = {}) override;
-    SoundId playNamed(const TextId& sound, const PlayOptions& options, std::uint32_t seed) override;
+    SoundId playNamed(const TextId& sound, const PlayOptions& options, std::uint32_t seed, bool is_for_all) override;
     const AddedSounds* added() const override { return &m_added; }
     // One of a list, picked as the player wants it: with variety, or as the original does it.
     SoundId play(SoundList list, PlayOptions options = {});

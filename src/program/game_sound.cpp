@@ -29,13 +29,20 @@ std::optional<SoundAssets> readSounds(const std::string& rom_path) {
 }  // namespace
 
 GameSound::GameSound(SoundDevice device)
-    : m_picker(static_cast<std::uint32_t>(SDL_GetPerformanceCounter())), m_own_cues(*this), m_output(device == SoundDevice::REAL ? std::make_unique<SoundOutput>(m_mixer) : nullptr) {
+    : m_picker(static_cast<std::uint32_t>(SDL_GetPerformanceCounter())), m_own_cues(*this, false), m_output(device == SoundDevice::REAL ? std::make_unique<SoundOutput>(m_mixer) : nullptr) {
     m_picker.useAdded(&m_added);
     RR_musicInit(m_music, {});
     m_music.read = [this](const TextId& id, Sound& sound) { return readSong(id, sound); };
 }
 
-GameSound::~GameSound() = default;
+GameSound::~GameSound() {
+    // Else it would wait until all of them are read.
+    for (const auto& sounds : {m_sounds_read_for, m_mod_sounds, m_reading_song ? m_reading_song->from : nullptr}) {
+        if (sounds != nullptr) {
+            sounds->giveUp();
+        }
+    }
+}
 
 void GameSound::load(const std::string& rom_path) {
     if (rom_path == m_rom_path || m_loading.valid()) {
@@ -84,6 +91,8 @@ void GameSound::useMods(std::span<const Mod> mods, int load_number) {
     m_sounds_to_read = std::make_shared<ModSounds>(mods);
     if (!m_reading_mods.valid()) {
         readModSounds();
+    } else if (m_sounds_read_for != nullptr) {
+        m_sounds_read_for->giveUp();
     }
 }
 
@@ -99,8 +108,12 @@ void GameSound::takeModSounds() {
         return;
     }
     m_added_sounds = std::move(sounds);
-    m_mod_sounds = std::exchange(m_sounds_read_for, nullptr);
+    const std::shared_ptr<const ModSounds> before = std::exchange(m_mod_sounds, std::exchange(m_sounds_read_for, nullptr));
+    before->giveUp();
     m_added = m_mod_sounds->added();
+    if (!before->hasSameSong(*m_mod_sounds, m_wanted_song)) {
+        ::chooseSong(m_music, m_mixer, std::nullopt);  // the wanted one is another one now, even if its name is the same
+    }
     if (m_assets) {
         changeSongs(m_music, m_mixer, songsToPlay(), [this](int count) { return RR_randI(m_picker.random(), count); });
         findWantedSong();
@@ -212,16 +225,19 @@ SoundId GameSound::play(const TextId& sound, PlayOptions options) {
     return m_mixer.play(added->second, options);
 }
 
-SoundId GameSound::playNamed(const TextId& sound, const PlayOptions& options, std::uint32_t seed) {
+SoundId GameSound::playNamed(const TextId& sound, const PlayOptions& options, std::uint32_t seed, bool is_for_all) {
+    // What everybody hears is picked from what everybody has.
+    const AddedSounds& added = is_for_all ? m_mod_sounds->addedForAll() : m_added;
     const std::optional<SoundList> list = findSoundGroup(sound);
-    if (!list && !m_added.groups.contains(sound)) {
+    if (!list && !added.groups.contains(sound)) {
         return play(sound, options);
     }
     constexpr std::uint32_t FAR_APART = 2654435761u;  // else numbers next to each other would often pick the same one
     SoundPicker picker(seed * FAR_APART);
-    picker.useAdded(&m_added);
+    picker.useAdded(&added);
     const std::optional<SoundNumber> picked = list ? picker.pick(*list, false).number : picker.pick(sound);
-    return picked ? play(*picked, options) : NO_SOUND;
+    const TextId* const own = picked ? added.find(*picked) : nullptr;
+    return own != nullptr ? play(*own, options) : picked ? play(*picked, options) : NO_SOUND;
 }
 
 SoundId GameSound::play(SoundNumber sound, const PlayOptions& options) {

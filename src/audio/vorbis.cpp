@@ -21,7 +21,7 @@ struct Broken : std::runtime_error {
 constexpr int MOST_CHANNELS_READ = 8;
 constexpr std::size_t MOST_BOOK_VALUES = 1 << 22;  // of all code books together; usual files have some ten thousand
 constexpr std::size_t MOST_ENTRIES = 1 << 20;      // the same
-constexpr std::size_t MOST_SAMPLES = 1 << 27;      // a quarter of a gigabyte
+constexpr std::size_t MOST_SAMPLES = 1 << 28;      // half a gigabyte: over 45 minutes in stereo
 
 // --- Packets ---
 
@@ -397,7 +397,7 @@ private:
 
 class Decoder {
 public:
-    Decoder(std::string_view file, double most_seconds) : m_packets(file), m_most_seconds(most_seconds) {}
+    Decoder(std::string_view file, double most_seconds, const std::atomic<bool>* stop) : m_packets(file), m_most_seconds(most_seconds), m_stop(stop) {}
 
     DecodedSound run() {
         std::string packet;
@@ -409,6 +409,9 @@ public:
             readBlock(Bits(packet));
             if (m_sound.samples.size() > most) {
                 throw Broken("it lasts too long");
+            }
+            if (m_stop != nullptr && *m_stop) {
+                throw Broken("nobody needs it any more");
             }
         }
         // The last block goes on for longer than the sound.
@@ -618,7 +621,7 @@ private:
             for (int i = 0; i < each.dimensions; i++) {
                 const int book = each.books[static_cast<std::size_t>(choice & ((1 << each.bits) - 1))];
                 choice >>= each.bits;
-                given.push_back(book != Book::NONE ? std::max(m_books[static_cast<std::size_t>(book)].read(bits), 0) : 0);
+                given.push_back(book != Book::NONE ? std::clamp(m_books[static_cast<std::size_t>(book)].read(bits), 0, range - 1) : 0);
             }
         }
         if (bits.isOver()) {
@@ -696,7 +699,7 @@ private:
         const Book& class_book = m_books[static_cast<std::size_t>(residue.class_book)];
         const auto at_once = static_cast<std::size_t>(class_book.dimensions);
         const std::size_t parts = (std::min(residue.end, size) - std::min(residue.begin, size)) / residue.part_size;
-        std::vector<std::vector<int>> classes(spectra.size(), std::vector<int>(parts + at_once));
+        std::vector<std::vector<int>> classes(spectra.size(), std::vector<int>(parts, 0));
         for (std::size_t pass = 0; pass < 8; pass++) {
             for (std::size_t first = 0; first < parts; first += at_once) {
                 for (std::size_t channel = 0; channel < spectra.size() && pass == 0; channel++) {
@@ -704,8 +707,11 @@ private:
                     if (packed == Book::NONE) {
                         return;
                     }
-                    for (std::size_t i = at_once; i-- > 0;) {
-                        classes[channel][first + i] = packed % residue.class_count;
+                    // The last one comes first. Once nothing is left all others are 0, and with a single class all are.
+                    for (std::size_t i = at_once; packed > 0 && residue.class_count > 1 && i-- > 0;) {
+                        if (first + i < parts) {
+                            classes[channel][first + i] = packed % residue.class_count;
+                        }
                         packed /= residue.class_count;
                     }
                 }
@@ -825,6 +831,7 @@ private:
 
     Packets m_packets;
     double m_most_seconds;
+    const std::atomic<bool>* m_stop;
     DecodedSound m_sound;
     std::size_t m_channels = 0;
     std::vector<Transform> m_transforms;  // for short and for long blocks
@@ -840,9 +847,9 @@ private:
 
 }  // namespace
 
-std::optional<DecodedSound> readVorbis(std::string_view file, double most_seconds, std::string& problem) {
+std::optional<DecodedSound> readVorbis(std::string_view file, double most_seconds, std::string& problem, const std::atomic<bool>* stop) {
     try {
-        return Decoder(file, most_seconds).run();
+        return Decoder(file, most_seconds, stop).run();
     } catch (const Broken& broken) {
         problem = broken.what();
         return std::nullopt;

@@ -4,6 +4,7 @@
 #include <optional>
 
 #include "core/lang.hpp"
+#include "debug/log.hpp"
 #include "menu_style.hpp"
 
 namespace {
@@ -434,6 +435,21 @@ void ScriptMenu::handleEvent(const SDL_Event& event) {
     if (!isOpen()) {
         return;
     }
+    const std::vector<UiScripts::OpenMenu>& open = m_ui.scripts().openMenus();
+    const int from = open.back().number;
+    const std::string selected = open.back().selected;
+    useEvent(shown, event);
+    // So that the log shows how somebody has got to a page.
+    if (open.empty() || open.back().number != from) {
+        const char* const with = event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ? SDL_GetGamepadStringForButton(static_cast<SDL_GamepadButton>(event.gbutton.button))
+                                 : event.type == SDL_EVENT_KEY_DOWN          ? SDL_GetKeyName(event.key.key)
+                                 : event.type == SDL_EVENT_MOUSE_BUTTON_DOWN ? (event.button.button == SDL_BUTTON_RIGHT ? "right click" : "click")
+                                                                            : "something else";
+        LOG_INFO("menu", "{} on '{}', {}: now {}", shown.id, selected, with != nullptr ? with : "?", open.empty() ? "closed" : open.back().id);
+    }
+}
+
+void ScriptMenu::useEvent(const Shown& shown, const SDL_Event& event) {
     const MenuPress press = m_input.read(event);
     if (isWaiting(shown.menu)) {
         return;

@@ -19,6 +19,7 @@
 #include "race_screen/race_screen.hpp"
 #include "race_screen/race_window.hpp"
 #include "race_view/object_lights.hpp"
+#include "race_view/running_lights.hpp"
 #include "worlds/world_edit.hpp"
 
 class WorldEditor {
@@ -108,7 +109,7 @@ private:
         std::string typed;
     };
     struct StandingLights {
-        std::vector<ObjectLight> lights;
+        RunningLights lights;
         LitThing thing;
     };
 

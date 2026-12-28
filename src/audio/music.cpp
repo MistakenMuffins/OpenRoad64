@@ -122,6 +122,9 @@ void RR_musicUpdate(Music& music, Mixer& mixer, float seconds) {
             return;
         }
         music.current = next;
+        if (music.wanted) {
+            music.wanted->sound = sound;  // it begins again at once when it is over
+        }
         music.handle = mixer.play(sound, {.volume = std::trunc(music.volume * FULL_VOLUME), .importance = IMPORTANCE_MUSIC, .group = SoundGroup::MUSIC});
     }
     const auto levelOf = [&music](MusicLevel level) -> float& { return music.levels[static_cast<std::size_t>(level)]; };
@@ -165,7 +168,9 @@ void changeSongs(Music& music, Mixer& mixer, std::vector<Song> songs, const Pick
     ordered.insert(ordered.end(), std::make_move_iterator(songs.begin()), std::make_move_iterator(songs.end()));
     music.songs = std::move(ordered);
     const auto found = std::ranges::find(music.songs, current, &Song::id);
-    if (found != music.songs.end()) {
+    if (!music.is_playing) {
+        music.current = music.songs.empty() ? 0 : music.songs.size() - 1;  // the first one still comes first
+    } else if (found != music.songs.end()) {
         music.current = static_cast<std::size_t>(found - music.songs.begin());
     } else {
         music.current = music.songs.empty() ? 0 : music.songs.size() - 1;

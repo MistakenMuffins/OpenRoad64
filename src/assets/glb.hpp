@@ -44,6 +44,10 @@ struct GlbPixels {
 // Unpacks a PNG, whose size was already looked at. Nothing if it can't.
 using PngReader = std::function<std::optional<GlbPixels>(std::span<const std::uint8_t> png)>;
 
+// Whether one from a stranger can be unpacked without harm: at most MAX_GLB_PICTURE wide and high, and nothing hidden in it.
+// Else `problem` says why not.
+bool isSafePng(std::span<const std::uint8_t> png, const std::string& name, std::string& problem);
+
 struct GlbModel {
     // One level of detail. Its parts name their textures by glbTexture().
     Model model;

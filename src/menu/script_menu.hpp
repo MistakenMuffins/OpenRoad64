@@ -69,6 +69,7 @@ private:
     void setText(const UiRow& row, std::string text);
     void goBack(const std::string& id);
     bool isWaiting(const UiMenu& menu) const;
+    void useEvent(const Shown& shown, const SDL_Event& event);
     void handleMouse(const Shown& shown, const SDL_Event& event);
     bool pointAtClose(const Shown& shown, SDL_FPoint mouse);
     bool pointAtHints(const Shown& shown, SDL_FPoint mouse);

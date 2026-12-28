@@ -237,7 +237,7 @@ void WorldEditor::updateArea() {
         const auto lights = m_drawing.assets.object_lights.find(item.model);
         const Model* const model = m_drawing.assets.models.find(item.model);
         if (lights != m_drawing.assets.object_lights.end() && !lights->second.empty() && model != nullptr) {
-            m_lights.push_back({lights->second, {precise(item.position), item.rotation, model->lowest.z, item.scale}});
+            m_lights.push_back({RunningLights(lights->second, *model, m_drawing.assets.textures), {precise(item.position), item.rotation, model->lowest.z, item.scale}});
         }
     }
 }
@@ -1266,7 +1266,7 @@ void WorldEditor::addOwnProps() {
         const auto lights = m_drawing.assets.object_lights.find(prop.model);
         const Model* const model = m_drawing.assets.models.find(prop.model);
         if (is_there && lights != m_drawing.assets.object_lights.end() && model != nullptr) {
-            addLights(m_scene.lights, lights->second, {thing.position, item.rotation, model->lowest.z, item.scale}, darkness, false);
+            addLights(m_scene.lights, RunningLights(lights->second, *model, m_drawing.assets.textures).at(m_seconds), {thing.position, item.rotation, model->lowest.z, item.scale}, darkness, false);
         }
     };
     const std::vector<WorldProp>& props = m_document.world().props;
@@ -1319,7 +1319,7 @@ void WorldEditor::buildScene() {
     const float darkness = darknessOf(m_scene.sunlight);
     if (darkness > 0) {
         for (const StandingLights& thing : m_lights) {
-            addLights(m_scene.lights, thing.lights, thing.thing, darkness, false);
+            addLights(m_scene.lights, thing.lights.at(m_seconds), thing.thing, darkness, false);
         }
     }
     m_scene.windows = m_drawing.windows;

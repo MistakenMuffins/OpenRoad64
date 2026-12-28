@@ -56,7 +56,9 @@
 #include "program/object_files.hpp"
 #include "program/languages.hpp"
 #include "program/mod_models.hpp"
+#include "program/mod_sounds.hpp"
 #include "race_sound/sfx.hpp"
+#include "race_view/running_lights.hpp"
 #include "race_view/daylight.hpp"
 #include "race_view/figures.hpp"
 #include "race_screen/object_editor.hpp"
@@ -1577,6 +1579,51 @@ void testLights(Drawing& drawing, const std::string& folder) {
 }
 
 // The example mod switches the signals: pictures of those that the bike comes to.
+// The boards with an arrow that runs: the lamps run with it.
+void testArrows(Drawing& drawing, const std::string& folder) {
+    const TextId id = baseId(MODEL_TRAFFIC_SIGN_TRAILER);
+    const Model& model = *drawing.assets.models.find(id);
+    int running = 0;
+    for (const auto& [texture_id, texture] : drawing.assets.textures) {
+        if (const PictureRun run = runOf(texture); run.runs()) {
+            std::printf("      %s runs by %.3f %.3f\n", texture_id.text().c_str(), run.u, run.v);
+            running++;
+        }
+    }
+    expect(running == 1, "of all pictures only the arrow runs, the others blink");
+    const RunningLights lights(usualLights(id, model), model, drawing.assets.textures);
+    const std::vector<ObjectLight> first(lights.at(0).begin(), lights.at(0).end());
+    expect(first.size() == 10 && std::ranges::equal(first, usualLights(id, model), {}, [](const ObjectLight& light) { return light.position.y; }, [](const ObjectLight& light) { return light.position.y; }), "at first they are where they were put");
+    const ImageId image = drawing.renderer->addImage(1280, 720);
+    for (int i = 0; i < 6; i++) {
+        Scene scene;
+        scene.seconds = 0.001 + i * 0.066;
+        scene.sunlight = sunlightAt(-24);
+        Instance board;
+        board.model = drawing.uploaded.model(id);
+        scene.instances.push_back(board);
+        std::vector<Light> shown;
+        addSignals(scene.lights, lights.at(scene.seconds), {{}, {}, model.lowest.z}, 1, signalBit(LightKind::ARROW));
+        std::printf("      after %.3f s:", scene.seconds);
+        for (const Light& light : scene.lights) {
+            std::printf(" (%.2f %.2f %.2f)", light.position.x, light.position.y, light.position.z);
+        }
+        std::puts("");
+        for (const float side : {-1.0f, 1.0f}) {
+            Frame frame;
+            frame.image = image;
+            View view;
+            view.scene = &scene;
+            view.camera.eye = {side * 11, 0, 5};
+            view.camera.forward = {-side, 0, 0};
+            frame.views.push_back(view);
+            expect(drawing.renderer->draw({&frame, 1}) == DrawResult::DRAWN, "a picture is drawn");
+            savePicture(drawing.renderer->readImage(image), std::format("{}/arrow_{}_{}.ppm", folder, side < 0 ? "a" : "b", i));
+        }
+    }
+    drawing.renderer->remove(image);
+}
+
 void testSignals(Drawing& drawing, const std::string& folder) {
     const Content content = raceContent(drawing.assets);
     // Which track passes the most traffic lights soon after its start.
@@ -3530,6 +3577,28 @@ double noteIn(const std::vector<float>& samples, int channels, int channel, doub
 // What a mod wants to be heard and seen: a siren on another rider that comes from where he is, a song, and fire on the player's bike;
 // the same again in the replay.
 void testModSounds(Drawing& drawing, const std::string& folder) {
+    {
+        // What each name plays: a file beside others of its name, and the same one for several names.
+        Mod all, look;
+        all.info = {.id = "all"};
+        all.files = {{"sounds/sound_a.wav", noteFile(500, 0.1f)}, {"sounds/sound_a.md", "its licence"}, {"songs/song_a.wav", noteFile(500, 0.1f)}};
+        all.replaces = {{"base:sound_cow_1", "all:sound_a"}, {"base:song_3", "all:song_a"}};
+        all.sound_groups = {{"all:own", {{"all:sound_a"}}}};
+        look = all;
+        look.info.id = "look";
+        look.info.kind = ModKind::VISUAL;
+        look.replaces.clear();
+        look.sound_groups = {{"all:own", {{"base:sound_cow_1"}}}};
+        const ModSounds read(std::vector{all, look}), other(std::vector{look});
+        const std::map<TextId, Sound> sounds = read.readSounds();
+        const auto cow = sounds.find(*TextId::parse("base:sound_cow_1")), own = sounds.find(*TextId::parse("all:sound_a"));
+        expect(cow != sounds.end() && own != sounds.end() && cow->second.recording == own->second.recording, "one file is read once for all its names");
+        expect(!read.hasSameSong(other, *TextId::parse("base:song_3")) && read.hasSameSong(read, *TextId::parse("base:song_3")) && read.hasSameSong(other, *TextId::parse("base:song_1")), "which songs are others");
+        const TextId group = *TextId::parse("all:own");
+        expect(read.added().groups.at(group).size() == 2 && read.addedForAll().groups.at(group).size() == 1, "what only this player has isn't part of what everybody hears");
+        read.giveUp();
+        expect(read.readSounds().empty() && !read.readSong(*TextId::parse("all:song_a")), "reading can be stopped");
+    }
     constexpr double SIREN = 3000, SONG = 5000;
     constexpr int CHANNELS = 8;
     constexpr double ANGLES[CHANNELS] = {330, 30, 0, 0, 210, 150, 270, 90};  // clockwise from the front, see speakers.cpp
@@ -5601,6 +5670,11 @@ int main(int argc, char** argv) {
             testSignals(*drawing, folder);
             stopWatchdog();
             expect(log.problems() == 0, "nothing in the log");
+            return finishTest("ride_test");
+        }
+        if (part == "arrows") {
+            testArrows(*drawing, folder);
+            stopWatchdog();
             return finishTest("ride_test");
         }
         if (part == "world") {

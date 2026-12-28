@@ -20,7 +20,6 @@ namespace {
 
 constexpr std::size_t MAX_BYTES = 256 * 1024 * 1024;  // of all mods together, on the graphics card
 constexpr const char* EFFECT_FILES = "effects/effect_";
-constexpr int MAX_EFFECT_PICTURE = 1024;  // pixels
 constexpr std::size_t LEAST_PICTURE_BYTES = 64 * 1024;  // even the smallest one takes about that much there
 
 }  // namespace
@@ -101,6 +100,7 @@ bool haveEffects(std::span<const Mod> mods) {
 
 void ModModels::addEffects(std::span<const Mod> mods) {
     std::map<TextId, std::pair<TextureId, float>> pictures;
+    std::map<TextId, std::string> refusals;  // so that each is looked at only once
     const auto findPicture = [&](EffectKind& kind, std::string& problem) {
         if (kind.picture.empty() || isGameAsset(kind.picture)) {
             return;
@@ -111,13 +111,19 @@ void ModModels::addEffects(std::span<const Mod> mods) {
         }
         const ModAsset asset = findModAsset(mods, kind.picture);
         const std::string* const file = asset.mod != nullptr && asset.path.ends_with(".png") ? &asset.mod->files.at(asset.path) : nullptr;
-        std::optional<GlbPixels> pixels = file != nullptr ? readModPng({reinterpret_cast<const std::uint8_t*>(file->data()), file->size()}) : std::nullopt;
-        if (!pixels || std::max(pixels->width, pixels->height) > MAX_EFFECT_PICTURE) {
-            problem = "its picture " + kind.picture.text() + (pixels ? " is larger than 1024 pixels" : " is missing or no .png");
+        const std::span<const std::uint8_t> png = file != nullptr ? std::span(reinterpret_cast<const std::uint8_t*>(file->data()), file->size()) : std::span<const std::uint8_t>();
+        std::string& refused = refusals[kind.picture];
+        if (file == nullptr && refused.empty()) {
+            refused = "its picture " + kind.picture.text() + " is missing or no .png";
+        }
+        std::optional<GlbPixels> pixels = refused.empty() && isSafePng(png, "picture " + kind.picture.text(), refused) ? readModPng(png) : std::nullopt;
+        if (!pixels) {
+            refused = refused.empty() ? "its picture " + kind.picture.text() + " is damaged" : refused;
+            problem = refused;
             return;
         }
         if (std::max(pixels->rgba.size(), LEAST_PICTURE_BYTES) > MAX_BYTES - m_bytes) {
-            problem = "the mods' models and pictures are too large together";
+            problem = refused = "the mods' models and pictures are too large together";
             return;
         }
         m_bytes += std::max(pixels->rgba.size(), LEAST_PICTURE_BYTES);

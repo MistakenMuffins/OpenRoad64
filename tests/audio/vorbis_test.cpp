@@ -6,6 +6,7 @@
 #include "audio/vorbis.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -152,6 +153,8 @@ void testBroken() {
     const std::string whole = ogg(song(2, 12), 100'000);
     expect(!readVorbis("", 10, problem) && !readVorbis("OggS", 10, problem) && !readVorbis(std::string(100'000, 'O'), 10, problem), "what isn't one is refused");
     expect(!readVorbis(ogg(song(1, 60), 1'000'000), 0.5, problem) && problem == "it lasts too long", "so is what is too long");
+    const std::atomic<bool> stop = true;
+    expect(!readVorbis(ogg(song(1, 60), 1'000'000), 10, problem, &stop), "it can be stopped");
     // Cut off anywhere, and with wrong bytes anywhere: it may be refused or sound wrong, but it ends.
     for (std::size_t size = 0; size < whole.size(); size += 7) {
         readVorbis(std::string_view(whole).substr(0, size), 10, problem);

@@ -8,7 +8,7 @@
 #include <string_view>
 #include <utility>
 
-#include "assets/mod_assets.hpp"
+#include "assets/asset_names.hpp"
 #include "audio/vorbis.hpp"
 #include "debug/log.hpp"
 
@@ -62,10 +62,14 @@ std::optional<Sound> convert(const SDL_AudioSpec& from, const std::uint8_t* data
 
 }  // namespace
 
-std::optional<Sound> readSoundFile(const std::string& path, const std::string& bytes, double most_seconds, std::string& problem) {
+std::optional<Sound> readSoundFile(const std::string& path, const std::string& bytes, double most_seconds, std::string& problem, const std::atomic<bool>* stop) {
     if (path.ends_with(".ogg")) {
-        const std::optional<DecodedSound> decoded = readVorbis(bytes, most_seconds, problem);
+        const std::optional<DecodedSound> decoded = readVorbis(bytes, most_seconds, problem, stop);
         if (!decoded) {
+            return std::nullopt;
+        }
+        if (decoded->channels > 2) {  // SDL has them in another order
+            problem = "an .ogg file needs one channel or two";
             return std::nullopt;
         }
         return convert({SDL_AUDIO_S16, decoded->channels, decoded->rate}, reinterpret_cast<const std::uint8_t*>(decoded->samples.data()), decoded->samples.size() * 2, most_seconds, problem);
@@ -84,12 +88,18 @@ std::optional<Sound> readSoundFile(const std::string& path, const std::string& b
 
 ModSounds::ModSounds(std::span<const Mod> mods) {
     const auto take = [&](const TextId& id, const TextId& file) {
-        const ModAsset asset = findModAsset(mods, file);
-        if (asset.mod == nullptr || !isSoundFile(asset.path)) {
-            LOG_ERROR("mods", "there is no .ogg or .wav file for {}", file.text());
-            return;
+        // By its ending, as there may be others with the same name, such as its licence.
+        const auto mod = std::ranges::find(mods, file.mod(), [](const Mod& each) { return std::string_view(each.info.id); });
+        for (const char* const ending : {".ogg", ".wav"}) {
+            const auto found = mod != mods.end() ? mod->files.find(assetPath(file) + ending) : std::map<std::string, std::string>::const_iterator();
+            if (mod != mods.end() && found != mod->files.end()) {
+                const std::string path = mod->info.id + "/" + found->first;
+                m_files.try_emplace(path, found->second);
+                (nameOf(file).starts_with("song_") ? m_songs : m_sounds)[id] = path;
+                return;
+            }
         }
-        (nameOf(file).starts_with("song_") ? m_songs : m_sounds)[id] = {asset.mod->info.id + "/" + asset.path, asset.mod->files.at(asset.path)};
+        LOG_ERROR("mods", "there is no .ogg or .wav file for {}", file.text());
     };
     for (const Mod& mod : mods) {
         for (const auto& [path, bytes] : mod.files) {
@@ -112,6 +122,9 @@ ModSounds::ModSounds(std::span<const Mod> mods) {
                 const std::optional<TextId> id = TextId::parse(group), sound = TextId::parse(member.sound);
                 if (id && sound) {
                     m_added.add(*id, *sound, member.weight);
+                    if (mod.info.kind == ModKind::GAMEPLAY) {
+                        m_added_for_all.add(*id, *sound, member.weight);
+                    }
                 }
             }
         }
@@ -124,32 +137,50 @@ ModSounds::ModSounds(std::span<const Mod> mods) {
 }
 
 std::map<TextId, Sound> ModSounds::readSounds() const {
+    std::map<std::string, Sound> read;  // by path; without a recording: it can't be used
     std::map<TextId, Sound> sounds;
     std::size_t bytes = 0;
-    for (const auto& [id, file] : m_sounds) {
-        std::string problem;
-        std::optional<Sound> sound = readSoundFile(file.path, file.bytes, LONGEST_SOUND, problem);
-        const std::size_t size = sound ? (sound->recording->samples.size() + sound->recording->right.size()) * 2 : 0;
-        if (sound && size > MAX_BYTES - bytes) {
-            problem = "the mods' sounds are too large together";
-            sound.reset();
+    for (const auto& [id, path] : m_sounds) {
+        const auto [file, is_new] = read.try_emplace(path);
+        if (is_new && !m_is_given_up) {
+            std::string problem;
+            std::optional<Sound> sound = readSoundFile(path, m_files.at(path), LONGEST_SOUND, problem, &m_is_given_up);
+            const std::size_t size = sound ? (sound->recording->samples.size() + sound->recording->right.size()) * 2 : 0;
+            if (sound && size > MAX_BYTES - bytes) {
+                LOG_ERROR("mods", "{}: the mods' sounds are too large together; it and all after it are left out", path);
+                break;
+            }
+            if (sound) {
+                bytes += size;
+                file->second = std::move(*sound);
+            } else if (!m_is_given_up) {
+                LOG_ERROR("mods", "{}: {}", path, problem);
+            }
         }
-        if (!sound) {
-            LOG_ERROR("mods", "{}: {}", file.path, problem);
-            continue;
+        if (file->second.recording != nullptr) {
+            sounds.emplace(id, file->second);
         }
-        bytes += size;
-        sounds.emplace(id, std::move(*sound));
     }
     return sounds;
 }
 
 std::optional<Sound> ModSounds::readSong(const TextId& id) const {
-    const auto file = m_songs.find(id);
+    const auto found = m_songs.find(id);
+    if (found == m_songs.end()) {
+        return std::nullopt;
+    }
     std::string problem;
-    std::optional<Sound> song = file != m_songs.end() ? readSoundFile(file->second.path, file->second.bytes, LONGEST_SONG, problem) : std::nullopt;
-    if (!song && file != m_songs.end()) {
-        LOG_ERROR("mods", "{}: {}", file->second.path, problem);
+    std::optional<Sound> song = readSoundFile(found->second, m_files.at(found->second), LONGEST_SONG, problem, &m_is_given_up);
+    if (!song && !m_is_given_up) {
+        LOG_ERROR("mods", "{}: {}", found->second, problem);
     }
     return song;
+}
+
+bool ModSounds::hasSameSong(const ModSounds& other, const TextId& id) const {
+    const auto own = m_songs.find(id), others = other.m_songs.find(id);
+    if (own == m_songs.end() || others == other.m_songs.end()) {
+        return own == m_songs.end() && others == other.m_songs.end();
+    }
+    return m_files.at(own->second) == other.m_files.at(others->second);
 }

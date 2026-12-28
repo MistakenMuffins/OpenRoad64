@@ -23,7 +23,7 @@ std::vector<Mod> forReplay(std::span<const Mod> mods) {
     const auto isNamed = [&](const Mod& mod) {
         return std::ranges::any_of(mods, [&](const Mod& other) {
             return &other != &mod && other.info.id != "base" && std::ranges::any_of(other.files, [&](const auto& file) {
-                return file.first.ends_with(".lua") && file.second.find(mod.info.id + ":") != std::string::npos;
+                return (file.first.ends_with(".lua") || file.first.starts_with("effects/")) && file.second.find(mod.info.id + ":") != std::string::npos;
             });
         });
     };

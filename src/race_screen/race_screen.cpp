@@ -58,7 +58,7 @@ RaceScreen::RaceScreen(Drawing& drawing, RaceDriver& driver, GameUi& ui, Setting
       m_pictures(drawing, settings),
       m_input(m_controls),
       m_race_sounds(sound, static_cast<std::uint32_t>(SDL_GetPerformanceCounter())),
-      m_race_cues(sound),
+      m_race_cues(sound, true),
       m_vsync(settings.vsync),
       m_finale(finale != nullptr ? *finale : m_own_finale),
       m_demo_camera(choices.demo.value_or(0)) {
@@ -83,6 +83,7 @@ RaceScreen::~RaceScreen() {
     stopRumble(true);
     closeMenu();
     m_sound.stopEffects();
+    m_sound.ownCues().forgetWaiting();
     m_sound.fadeInMusic();  // a pause has muted it, and so does the end of a replay
     m_ui.leaveRace();
 }
@@ -128,7 +129,7 @@ void RaceScreen::addStandingLights(std::uint32_t number, const TextId& model, co
     if (const std::vector<ObjectLight>* const lights = findLights(model, m_driver.world().content.object_lights, m_drawing.assets.object_lights)) {
         const Model* const shape = m_drawing.assets.models.find(model);
         if (!lights->empty() && shape != nullptr) {
-            m_standing_lights.push_back({*lights, {{place.x, place.y, place.z}, rotation, shape->lowest.z, scale}, number, std::ranges::any_of(*lights, isSignal, &ObjectLight::kind)});
+            m_standing_lights.push_back({RunningLights(*lights, *shape, m_drawing.assets.textures), {{place.x, place.y, place.z}, rotation, shape->lowest.z, scale}, number, std::ranges::any_of(*lights, isSignal, &ObjectLight::kind)});
         }
     }
 }
@@ -181,6 +182,7 @@ void RaceScreen::begin() {
     m_race_number = m_driver.raceNumber();
     m_race_sounds.begin();
     m_race_cues.begin();
+    m_sound.ownCues().forgetWaiting();
     m_weather.begin(m_driver.world().sky);
     const Attachments& attachments = m_driver.world().content.attachments;
     const Gestures& gestures = m_driver.world().content.gestures;
@@ -605,10 +607,10 @@ void RaceScreen::showStandingLights(float darkness) {
     const bool has_street_lamps = world.road_lights.street_lamps && darkness > 0;
     for (const StandingLights& thing : m_standing_lights) {
         if (has_street_lamps) {
-            addLights(m_around.lights, thing.lights, thing.thing, darkness, false);
+            addLights(m_around.lights, thing.lights.at(m_around.seconds), thing.thing, darkness, false);
         }
         if (thing.has_signals) {
-            addSignals(m_around.lights, thing.lights, thing.thing, darkness, world.signals.onAt(thing.number));
+            addSignals(m_around.lights, thing.lights.at(m_around.seconds), thing.thing, darkness, world.signals.onAt(thing.number));
         }
     }
 }

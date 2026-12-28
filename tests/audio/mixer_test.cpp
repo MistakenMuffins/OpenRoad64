@@ -603,6 +603,26 @@ void testSongsOfMods() {
     expect(!music.wanted && mixer.isPlaying(music.handle), "a broken one that is wanted too");
     changeSongs(music, mixer, {{id("base:song_2"), makeTone(1000, 10, false)}}, [](int) { return 0; });
     expect(music.songs.size() == 1 && music.current == 0, "and they can go again");
+
+    // One that is wanted is read once, however often it repeats.
+    asked = 2;
+    chooseSong(music, mixer, Song{id("mod:song_new"), {}});
+    last = NO_SOUND;
+    int times = 0;
+    for (int i = 0; i < 200; i++) {
+        RR_musicUpdate(music, mixer, 0.01f);
+        times += music.handle != last ? 1 : 0;
+        last = music.handle;
+        mixer.skip(300);
+    }
+    expect(asked == 3 && times > 2, "a wanted one begins again without being read again");
+
+    Music waiting;
+    RR_musicInit(waiting, {{id("base:song_1"), makeTone(1000, 10, false)}, {id("base:song_2"), makeTone(1000, 10, false)}});
+    changeSongs(waiting, mixer, {{id("base:song_1"), makeTone(1000, 10, false)}, {id("base:song_2"), makeTone(1000, 10, false)}, {id("mod:song_new"), {}}}, [](int) { return 0; });
+    RR_musicPlay(waiting);
+    RR_musicUpdate(waiting, mixer, 0);
+    expect(currentSong(waiting)->id == id("base:song_1"), "the first song stays the first, also if a mod's came before any was played");
 }
 
 }  // namespace

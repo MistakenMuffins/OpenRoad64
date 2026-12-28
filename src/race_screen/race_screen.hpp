@@ -31,6 +31,7 @@
 #include "race_sound/cue_sounds.hpp"
 #include "race_sound/race_sounds.hpp"
 #include "race_view/race_view.hpp"
+#include "race_view/running_lights.hpp"
 #include "race_view/weather_show.hpp"
 #include "race_window.hpp"
 #include "replay_bar.hpp"
@@ -175,7 +176,7 @@ private:
     StandingParts m_standing_parts;  // of it
     PartClock m_part_clock;
     struct StandingLights {
-        std::vector<ObjectLight> lights;
+        RunningLights lights;
         LitThing thing;  // that they are on
         std::uint32_t number = 0;  // see RoadThings
         bool has_signals = false;

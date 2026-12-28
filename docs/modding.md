@@ -521,7 +521,7 @@ stereo, headphones, 5.1 and 7.1, and makes it quieter with the distance:
 | `loop` | `true`: over and over until `sound.stop(number)`, the end of the race, or its rider leaves |
 
 In `main.lua` everybody in the race hears it, online too, and it is in replays. In `ui.lua` only the player on this PC does, and it
-works in the menus too; whatever has a `rider` or `at` belongs to the race and waits while that is paused.
+works in the menus too; whatever has a `rider` or `at` belongs to the race: while that is paused it waits, and is heard after it.
 
 A file is `sounds/sound_siren.ogg` for `my_mod:sound_siren`, and `songs/song_night_ride.ogg` for `my_mod:song_night_ride`. Both can be
 `.ogg` (Vorbis, not Opus) or `.wav`, with one channel or two. A sound lasts at most 5 minutes and a song 30. The game's own work

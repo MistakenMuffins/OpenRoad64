@@ -8,6 +8,7 @@
 
 #include "../check_test.hpp"
 #include "assets/ride_tuning.hpp"
+#include "race_sound/cue_sounds.hpp"
 #include "race_sound/race_sounds.hpp"
 
 namespace {
@@ -24,6 +25,10 @@ public:
     SoundId play(SoundNumber sound, const PlayOptions& options) override {
         heard.push_back({sound, options, options.place});
         return SoundId(heard.size());
+    }
+    SoundId playNamed(const TextId& sound, const PlayOptions& options, std::uint32_t, bool) override {
+        named.push_back(sound.text());
+        return play(SoundNumber{}, options);
     }
     bool isPlaying(SoundId id) const override { return id != NO_SOUND && heard[index(id)].is_playing; }
     void stop(SoundId id) override { heard[index(id)].is_playing = false; }
@@ -47,6 +52,7 @@ public:
     int playing() const { return static_cast<int>(std::ranges::count(heard, true, &Heard::is_playing)); }
 
     std::vector<Heard> heard;
+    std::vector<std::string> named;  // by mods
     int stops = 0;
 
 private:
@@ -337,6 +343,33 @@ void testNewRace() {
     expect(race.player.stops == 0 && race.player.isHeard(SOUND_ENGINE_0_START), "nor who was out of the last race");
 }
 
+// What a mod's ui.lua wants to be heard at a place in the race while that is paused.
+void testCuesInPause() {
+    NotedPlayer player;
+    CueSounds sounds(player, false);
+    Cues cues;
+    addCue(cues, {.what = *TextId::parse("mod:sound_here"), .has_place = true, .place = {1, 2, 3}}, 0);
+    addCue(cues, {.what = *TextId::parse("mod:sound_menu")}, 0);
+    CueSounds::Hearing hearing;
+    hearing.is_paused = true;
+    sounds.tell(cues, hearing);
+    expect(player.named == std::vector<std::string>{"mod:sound_menu"}, "a pause: only what has no place is heard");
+    cues.all.clear();
+    sounds.tell(cues, hearing);
+    hearing.is_paused = false;
+    sounds.tell(cues, hearing);
+    sounds.tell(cues, hearing);
+    expect(player.named == std::vector<std::string>{"mod:sound_menu", "mod:sound_here"} && player.heard.back().place, "the other one after it, once, and at its place");
+    addCue(cues, {.what = *TextId::parse("mod:sound_here"), .has_place = true}, 0);
+    hearing.is_paused = true;
+    sounds.tell(cues, hearing);
+    sounds.forgetWaiting();
+    cues.all.clear();
+    hearing.is_paused = false;
+    sounds.tell(cues, hearing);
+    expect(player.named.size() == 2, "and never if the race is left");
+}
+
 }  // namespace
 
 int main() {
@@ -349,5 +382,6 @@ int main() {
     testEnd();
     testPeopleAndPolice();
     testNewRace();
+    testCuesInPause();
     return finishTest("race_sound_test");
 }

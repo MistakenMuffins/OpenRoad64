@@ -1,6 +1,7 @@
 #include "race_sound/cue_sounds.hpp"
 
 #include <algorithm>
+#include <utility>
 
 #include "audio/loudness.hpp"
 
@@ -15,6 +16,7 @@ void CueSounds::begin() {
         m_player.stop(playing.id);
     }
     m_playing.clear();
+    m_waiting.clear();
     m_last_number = 0;
 }
 
@@ -42,7 +44,7 @@ void CueSounds::start(const Cue& cue, const Hearing& hearing) {
     options.importance = place ? IMPORTANCE_OTHERS : IMPORTANCE_PLAYER;
     options.loops = cue.lasts;
     options.repeats = cue.lasts;
-    const SoundId id = m_player.playNamed(cue.what, options, cue.number);
+    const SoundId id = m_player.playNamed(cue.what, options, cue.number, m_are_for_all);
     if (id != NO_SOUND) {
         m_playing[cue.number] = {id, cue.rider, cue.volume, cue.pitch, cue.lasts};
     }
@@ -50,6 +52,7 @@ void CueSounds::start(const Cue& cue, const Hearing& hearing) {
 
 void CueSounds::tell(const Cues& cues, const Hearing& hearing) {
     for (const StoppedCue& stopped : cues.stopped) {
+        std::erase_if(m_waiting, [&](const Cue& cue) { return cue.number == stopped.number; });
         if (const auto found = m_playing.find(stopped.number); found != m_playing.end()) {
             m_player.stop(found->second.id);
             m_playing.erase(found);
@@ -83,6 +86,13 @@ void CueSounds::tell(const Cues& cues, const Hearing& hearing) {
         const bool is_new = cue.number > m_last_number && hearing.step - cue.start_step <= static_cast<std::uint32_t>(LATE_SECONDS * hearing.steps_per_second);
         const bool waits = hearing.is_paused && (cue.rider || cue.has_place);
         if ((cue.lasts || is_new) && !waits) {
+            start(cue, hearing);
+        } else if (!cue.lasts && is_new && m_waiting.size() < MOST_WAITING) {
+            m_waiting.push_back(cue);
+        }
+    }
+    if (!hearing.is_paused) {
+        for (const Cue& cue : std::exchange(m_waiting, {})) {
             start(cue, hearing);
         }
     }

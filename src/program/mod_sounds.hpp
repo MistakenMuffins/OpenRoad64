@@ -5,6 +5,7 @@
 //     std::optional<Sound> song = wanted.readSong(id);        // the same, once it is about to play: they are long
 #pragma once
 
+#include <atomic>
 #include <map>
 #include <optional>
 #include <span>
@@ -17,7 +18,7 @@
 #include "mods/mod.hpp"
 
 // .ogg or .wav, with one or two channels at the end. Nothing if it can't be used: then `problem` says why.
-std::optional<Sound> readSoundFile(const std::string& path, const std::string& bytes, double most_seconds, std::string& problem);
+std::optional<Sound> readSoundFile(const std::string& path, const std::string& bytes, double most_seconds, std::string& problem, const std::atomic<bool>* stop = nullptr);
 
 class ModSounds {
 public:
@@ -29,14 +30,18 @@ public:
     bool hasSong(const TextId& id) const { return m_songs.contains(id); }
     std::optional<Sound> readSong(const TextId& id) const;
     const std::vector<TextId>& addedSongs() const { return m_added_songs; }  // that play in turn with the game's
+    // What they add to groups, and only what those mods do that everybody in a race has.
     const AddedSounds& added() const { return m_added; }
+    const AddedSounds& addedForAll() const { return m_added_for_all; }
+    // Whether that song is the same in both, or in neither.
+    bool hasSameSong(const ModSounds& other, const TextId& id) const;
+    // Whoever reads in another thread ends soon, and gets less.
+    void giveUp() const { m_is_given_up = true; }
 
 private:
-    struct File {
-        std::string path;  // with the mod's name, for the log
-        std::string bytes;
-    };
-    std::map<TextId, File> m_sounds, m_songs;
+    std::map<std::string, std::string> m_files;  // each once, however many names it is played by. The path has the mod's name
+    std::map<TextId, std::string> m_sounds, m_songs;  // the path of each
     std::vector<TextId> m_added_songs;
-    AddedSounds m_added;
+    AddedSounds m_added, m_added_for_all;
+    mutable std::atomic<bool> m_is_given_up = false;
 };

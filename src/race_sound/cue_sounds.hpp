@@ -13,6 +13,7 @@
 #include <map>
 #include <optional>
 #include <span>
+#include <vector>
 
 #include "audio/sound_player.hpp"
 #include "game/cues.hpp"
@@ -26,11 +27,13 @@ public:
         int steps_per_second = 1;
         std::span<const RiderId> listeners;  // the players' riders at this PC
         RiderPlace rider_place;
-        bool is_paused = false;  // only what comes from nowhere in the race can begin
+        bool is_paused = false;  // what has a place in the race waits
     };
 
-    explicit CueSounds(SoundPlayer& player) : m_player(player) {}
+    // `are_for_all`: everybody in the race hears them too.
+    CueSounds(SoundPlayer& player, bool are_for_all) : m_player(player), m_are_for_all(are_for_all) {}
     void begin();  // stops all
+    void forgetWaiting() { m_waiting.clear(); }  // the race that they belong to is over
     void tell(const Cues& cues, const Hearing& hearing);
     void follow(std::span<const RiderId> listeners, const RiderPlace& rider_place);
 
@@ -45,7 +48,11 @@ private:
     // Whether it can be heard now; `place` is empty if it comes from the front.
     static bool findPlace(const Cue& cue, const Hearing& hearing, std::optional<Vec3f>& place);
 
+    static constexpr std::size_t MOST_WAITING = 100;
+
     SoundPlayer& m_player;
+    const bool m_are_for_all;
     std::uint32_t m_last_number = 0;  // up to here all have been looked at
     std::map<std::uint32_t, Playing> m_playing;
+    std::vector<Cue> m_waiting;  // asked for during a pause: they are heard after it
 };
