@@ -5,6 +5,7 @@
 
 #include "game/core/angles.hpp"
 #include "game/core/numbers.hpp"
+#include "game/race/racer_info.hpp"
 #include "game/race/track_path.hpp"
 
 namespace {
@@ -71,6 +72,8 @@ std::optional<ApproachPlace> approachBefore(const Ride& ride, float behind) {
     const float t = 1 - (rows - static_cast<float>(row));
     return ApproachPlace{.curve = rowCurve(ride.path, row), .t = t, .offset = 0, .behind = behind};
 }
+
+bool isOnApproach(const Ride& ride, const Rider& rider) { return rider.info.node == 0 && approachBefore(ride, -trackPosOf(ride.world, rider).dist); }
 
 bool crossPath(const Ride& ride, const Vec2f& pos, int& seg, float& dist, float& t, Vec2f& dir) {
     if (seg == 0) {

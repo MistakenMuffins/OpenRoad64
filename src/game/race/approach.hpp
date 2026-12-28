@@ -19,6 +19,8 @@ struct ApproachPlace {
 std::optional<ApproachPlace> approachAt(const Ride& ride, const Vec2f& pos);
 // The middle of that way, so many metres before the start. Nothing if that is on the path.
 std::optional<ApproachPlace> approachBefore(const Ride& ride, float behind);
+// Whether he hasn't come to the path yet, by how far he got in the race.
+bool isOnApproach(const Ride& ride, const Rider& rider);
 
 // RR_pathCross for a rider: on the way to the start he is at the beginning of the path, beside it as far as he is beside that way.
 bool crossPath(const Ride& ride, const Vec2f& pos, int& seg, float& dist, float& t, Vec2f& dir);
