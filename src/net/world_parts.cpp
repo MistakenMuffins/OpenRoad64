@@ -35,6 +35,7 @@ template <> constexpr int COUNT_OF<RiderControl> = RIDER_CONTROL_COUNT;
 template <> constexpr int COUNT_OF<RiderState> = 2;
 template <> constexpr int COUNT_OF<SeatKind> = 2;
 template <> constexpr int COUNT_OF<Surface> = SURFACE_COUNT;
+template <> constexpr int COUNT_OF<TurnStage> = TURN_STAGE_COUNT;
 template <> constexpr int COUNT_OF<VehicleKind> = VEHICLE_KIND_COUNT + 1;
 template <> constexpr int COUNT_OF<WalkKind> = WALK_KIND_COUNT;
 template <> constexpr int COUNT_OF<Weapon> = WEAPON_COUNT;
@@ -261,12 +262,19 @@ void listMembers(Data& data, T& aim) {
     auto& [kind, rider, person, vehicle, place] = aim;
     data(kind, rider, person, vehicle, place);
 }
+template <typename Data, Is<TaskState> T>
+void listMembers(Data& data, T& state) {
+    auto& [speed, is_done, aim_node, aim_t, goes_straight, has_no_way, has_own_way, turn, turn_side, turn_time, stuck_time, rounds_back, next_task, next_aim, next_distance,
+           next_speed] = state;
+    data(speed, is_done, aim_node, aim_t, goes_straight, has_no_way, has_own_way, turn, turn_side, turn_time, stuck_time, rounds_back, next_task, next_aim, next_distance,
+         next_speed);
+}
 template <typename Data, Is<RiderOrders> T>
 void listMembers(Data& data, T& orders) {
     auto& [has_offset, offset, dodges, speed, most_speed, has_target, target, held, pressed, kept_off, task, aim, distance, is_backward, task_step,
-           task_stage, has_controls, steer, pitch, throttle, buttons] = orders;
+           task_state, has_controls, steer, pitch, throttle, buttons] = orders;
     data(has_offset, offset, dodges, speed, most_speed, has_target, target, held, pressed, kept_off, task, aim, distance, is_backward, task_step,
-         task_stage, has_controls, steer, pitch, throttle, buttons);
+         task_state, has_controls, steer, pitch, throttle, buttons);
 }
 template <typename Data, Is<RiderFigure> T>
 void listMembers(Data& data, T& figure) {
@@ -774,7 +782,8 @@ bool isWhole(const Rider& rider, const World& world, const TrackPath& path, cons
            is_node(rider.info.node) && is_node(rider.path.node) && isWithin(rider.path.seg, 0, std::max(path.segCount() - 1, 0)) &&
            isWithin(rider.info.lap, -1, MOST_LAPS) && isWithin(rider.finish_pose, -1, 5) && isWithin(rider.figure.skin, 0, MOST_SKINS) &&
            isWithin(rider.order, 0, std::max(static_cast<int>(world.race.order.size()) - 1, 0)) &&
-           rider.cpu.next_obstacle <= world.race.obstacles.size() && rider.cpu.number >= 0 && isWhole(rider.orders);
+           rider.cpu.next_obstacle <= world.race.obstacles.size() && rider.cpu.number >= 0 && isWhole(rider.orders) &&
+           (rider.orders.task_state.aim_node == -1 || is_node(rider.orders.task_state.aim_node));
 }
 
 bool isWhole(const Vehicle& vehicle, const TrackPath& path, const WorldMap& map) {

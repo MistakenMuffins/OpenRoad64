@@ -15,6 +15,7 @@
 #include "game/people/spawn.hpp"
 #include "game/race/race_content.hpp"
 #include "game/race/race_step.hpp"
+#include "game/riders/orders.hpp"
 
 namespace {
 
@@ -189,6 +190,17 @@ void testDamagedParts(const Content& content, const WorldMap& map, const TextId&
     Random random;
     std::vector<RideEvent> events;
     for (int i = 0; i < 20 * 25; i++) {
+        if (i == 15 * 25) {
+            // So that what is wrong in their orders is used in the next steps.
+            int task = 0;
+            for (auto [id, rider] : world.riders) {
+                Aim aim;
+                aim.kind = AimKind::RIDER;
+                aim.rider = world.race.order[world.race.order[0].rider == id ? 1 : 0].rider;
+                task++;
+                giveTask(world, rider, static_cast<RideTask>(task % RIDE_TASK_COUNT), aim, 30, task % 2 == 0);
+            }
+        }
         stepRace(world, map, wildInputs(world, random), events);
     }
     const WorldParts parts = partsOf(world);

@@ -112,7 +112,8 @@ float wantedLean(CpuRider& self, const Bezier2& curve_ahead, float t_ahead) {
     return RR_clampF(lean, -bike.safe_angle + bike.safe_center, bike.safe_angle + bike.safe_center);
 }
 
-// The longer both wheels are short of grip, the less they lean.
+}  // namespace
+
 float easeOff(CpuRider& self, float lean) {
     const Bike& bike = self.rider.machine;
     const auto is_slipping = [&](WheelPlace place, float limit) {
@@ -127,8 +128,6 @@ float easeOff(CpuRider& self, float lean) {
     slip_time += self.ride.length.seconds;
     return lean < 0 ? RR_clampF(lean + slip_time, -PI, 0) : RR_clampF(lean - slip_time, 0, PI);
 }
-
-}  // namespace
 
 std::optional<RideControls> planRide(CpuRider& self) {
     constexpr float LOOK_AHEAD = 0.24f;       // seconds
@@ -180,7 +179,7 @@ void carryOut(CpuRider& self, RideControls controls) {
 }
 
 void RR_cpuDrive(CpuRider& self) {
-    std::optional<RideControls> controls = self.rider.orders.task != RideTask::NONE ? planTask(self) : std::nullopt;
+    std::optional<RideControls> controls = hasOwnWay(self.rider.orders) ? planTask(self) : std::nullopt;
     controls = controls ? controls : planRide(self);
     if (controls) {
         RR_cpuAttack(self, controls->held);
