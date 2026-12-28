@@ -128,6 +128,58 @@ void updateWindows(Drawing& drawing) {
     drawing.windows = std::make_shared<const WindowTable>(drawing.renderer->windowTable(pictures));
 }
 
+namespace {
+
+bool isSameModel(const OwnModel& a, const OwnModel& b) {
+    return a.id == b.id && (a.glb == b.glb || *a.glb == *b.glb) && writeJson(a.object ? a.object->look : Json()) == writeJson(b.object ? b.object->look : Json());
+}
+
+// They stay on the graphics card as long as they are the same: in the editor the roads change all the time.
+void useOwnModels(Drawing& drawing, std::span<const ModWorld> worlds) {
+    std::vector<OwnModel> wanted;
+    for (const ModWorld& world : worlds) {
+        wanted.insert(wanted.end(), world.models.begin(), world.models.end());
+    }
+    if (std::ranges::equal(wanted, drawing.own_model_files, isSameModel)) {
+        return;
+    }
+    Assets& assets = drawing.assets;
+    if (drawing.own_models) {
+        const auto& before = drawing.own_models->models().models;
+        for (const auto& [id, model] : before) {
+            drawing.uploaded.models.erase(id);
+            assets.object_lights.erase(id);
+            assets.ignore_light.erase(id);
+        }
+        assets.models.shrinkTo(assets.models.size() - before.size());  // they are the last ones
+        drawing.own_models.reset();
+    }
+    drawing.own_model_files = std::move(wanted);
+    if (drawing.own_model_files.empty()) {
+        return;
+    }
+    std::vector<ModModels::File> files;
+    for (const OwnModel& model : drawing.own_model_files) {
+        files.push_back({model.id, model.mod + "/" + model.path, *model.glb});
+    }
+    drawing.own_models = std::make_unique<ModModels>(*drawing.renderer, files);
+    const ExtraModels& extra = drawing.own_models->models();
+    for (const auto& [id, model] : extra.models) {
+        assets.models.add(id, model);
+        drawing.uploaded.models.emplace(id, extra.uploaded.at(id));
+    }
+    for (const OwnModel& model : drawing.own_model_files) {
+        if (model.object && extra.models.contains(model.id)) {
+            assets.object_lights[model.id] = lightsIn(model.object->look, model.mod + "/" + WORLD_FILE + ", " + model.id.text());
+            if (ignoresLight(model.object->look)) {
+                assets.ignore_light.insert(model.id);
+            }
+        }
+    }
+}
+
+}  // namespace
+
 void useWorlds(Drawing& drawing, std::span<const ModWorld> worlds) {
     if (drawing.worlds.checksum == checksumOf(worlds)) {
         return;
@@ -138,6 +190,7 @@ void useWorlds(Drawing& drawing, std::span<const ModWorld> worlds) {
     }
     drawing.roads.clear();
     removeWorlds(drawing.assets.world, drawing.assets.tracks, drawing.worlds);
+    useOwnModels(drawing, worlds);
     if (worlds.empty()) {
         return;
     }

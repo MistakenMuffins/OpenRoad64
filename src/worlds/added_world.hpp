@@ -9,23 +9,39 @@
 
 #include "assets/assets.hpp"
 #include "mods/mod.hpp"
+#include "own_models.hpp"
 #include "road_maker.hpp"
 #include "world_file.hpp"
 
 struct ModWorld {
     std::string mod;  // its ID; a race over one of its roads is "mod:road_1", with the number of the road
     WorldFile world;
-    std::uint32_t checksum = 0;  // of the file
+    std::uint32_t checksum = 0;     // of the file, and of the models here
+    std::vector<OwnModel> models;   // that no world before it has
 };
-// Those of the gameplay mods, in their order. One that is broken is left out, and the log says why.
+// Each gameplay mod can have one, and all of them together are the world, in the mods' order. What is broken in one is left
+// out, and the log says so; the rest and the other mods go on.
 std::vector<ModWorld> worldsOf(std::span<const Mod> mods);
+// For the editor: also the models that no world uses yet, of all gameplay mods.
+std::vector<ModWorld> worldsWithAllModels(std::span<const Mod> mods);
+// The mods with only what worldsOf() needs of them: for a replay.
+std::vector<Mod> onlyWorlds(std::span<const Mod> mods);
 
 // 0: there is nothing in them.
 std::uint32_t checksumOf(std::span<const ModWorld> worlds);
 
+// To tell whose thing in the map this is.
+struct PlacedProp {
+    std::string mod;
+    TextId model;
+    Vec3f position;
+};
+
 struct AddedWorlds {
     std::uint32_t checksum = 0;  // of all that was added; 0: nothing
     std::vector<RoadMesh> roads;
+    std::vector<PlacedProp> props;
+    std::optional<std::size_t> kinds_before;  // so many the map had
     std::map<std::size_t, WorldCell> cells_before;  // those that were changed
     std::optional<ContentList<Track>> tracks_before;
 };

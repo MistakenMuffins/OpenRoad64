@@ -16,6 +16,7 @@ namespace {
 
 constexpr float RADIANS = PI / 180;
 constexpr std::size_t LONGEST_NAME = 40;  // bytes
+constexpr std::array<const char*, MODEL_SHAPE_COUNT> SHAPE_NAMES = {"box", "post", "none"};
 constexpr std::array<const char*, MIDDLE_LINE_COUNT> MIDDLE_NAMES = {"none", "dashed", "solid", "double"};
 
 struct WrongWorld : std::runtime_error {
@@ -126,6 +127,31 @@ WorldProp readProp(const Json& json, std::size_t number) {
     return prop;
 }
 
+// Its lights are only looks, and are looked at later.
+WorldModel readObject(const Json& json, std::size_t number) {
+    const Members members(json, std::format("object {}", number));
+    members.onlyThese({"model", "shape", "size", "lights", "ignore_lighting"});
+    const std::string* const model = members.get<std::string>("model");
+    const std::optional<TextId> id = model != nullptr ? TextId::parse(*model) : std::nullopt;
+    if (!id || id->mod() == "base") {
+        members.fail("needs a model of the mod's own");
+    }
+    WorldModel object;
+    object.model = *id;
+    object.look = json;
+    if (const std::string* const shape = members.get<std::string>("shape")) {
+        const auto found = std::ranges::find(SHAPE_NAMES, *shape);
+        if (found == SHAPE_NAMES.end()) {
+            members.fail("'shape' has to be box, post or none");
+        }
+        object.shape = static_cast<ModelShape>(found - SHAPE_NAMES.begin());
+    }
+    if (members.get<Json::List>("size") != nullptr) {
+        object.size = members.vector("size", {}, 0.01f, WorldModel::LARGEST);
+    }
+    return object;
+}
+
 WorldRoad readRoad(const Json& json, std::size_t number) {
     const Members members(json, std::format("road {}", number));
     members.onlyThese({"name", "points", "loop", "race", "width", "color", "line_color", "middle", "edge_lines"});
@@ -210,41 +236,62 @@ void WorldProp::setRotation(const Quat& rotation) {
     }
 }
 
-std::optional<WorldFile> readWorld(std::string_view text, std::string& error) {
+std::optional<WorldFile> readWorld(std::string_view text, std::vector<std::string>& problems) {
+    std::string error;
     const std::optional<Json> json = parseJson(text, error);
     if (!json) {
+        problems.push_back(error);
         return std::nullopt;
     }
     try {
         const Members members(*json, "the file");
-        members.onlyThese({"props", "roads"});
         WorldFile world;
-        if (const Json::List* const props = members.get<Json::List>("props")) {
-            if (props->size() > WorldFile::MOST_PROPS) {
-                members.fail(std::format("more than {} props", WorldFile::MOST_PROPS));
+        const auto readAll = [&](const char* name, std::size_t most, auto& good, Json::List& broken, const auto& readOne) {
+            const Json::List* const list = members.get<Json::List>(name);
+            if (list == nullptr) {
+                return;
             }
-            for (const Json& prop : *props) {
-                world.props.push_back(readProp(prop, world.props.size() + 1));
+            if (list->size() > most) {
+                members.fail(std::format("more than {} {}", most, name));
             }
-        }
-        if (const Json::List* const roads = members.get<Json::List>("roads")) {
-            if (roads->size() > WorldFile::MOST_ROADS) {
-                members.fail(std::format("more than {} roads", WorldFile::MOST_ROADS));
+            for (std::size_t i = 0; i < list->size(); i++) {
+                try {
+                    good.push_back(readOne((*list)[i], i + 1));
+                } catch (const WrongWorld& wrong) {
+                    problems.emplace_back(wrong.what());
+                    broken.push_back((*list)[i]);
+                }
             }
-            for (const Json& road : *roads) {
-                world.roads.push_back(readRoad(road, world.roads.size() + 1));
+        };
+        readAll("objects", WorldFile::MOST_OBJECTS, world.objects, world.broken_objects, readObject);
+        readAll("props", WorldFile::MOST_PROPS, world.props, world.broken_props, readProp);
+        readAll("roads", WorldFile::MOST_ROADS, world.roads, world.broken_roads, readRoad);
+        for (const auto& [name, value] : *json->as<Json::Object>()) {
+            if (name != "props" && name != "roads" && name != "objects") {
+                problems.push_back("the file: unknown entry '" + name.substr(0, LONGEST_NAME) + "'");
+                world.unknown.emplace_back(name, value);
             }
         }
         return world;
     } catch (const WrongWorld& wrong) {
-        error = wrong.what();
+        problems.emplace_back(wrong.what());
         return std::nullopt;
     }
 }
 
 std::string writeWorld(const WorldFile& world) {
-    Json::List props, roads;
-    std::ranges::transform(world.props, std::back_inserter(props), [](const WorldProp& prop) { return toJson(prop); });
-    std::ranges::transform(world.roads, std::back_inserter(roads), [](const WorldRoad& road) { return toJson(road); });
-    return writeJson(Json{Json::Object{{"props", Json{std::move(props)}}, {"roads", Json{std::move(roads)}}}});
+    const auto listOf = [](const auto& good, const Json::List& broken, const auto& write) {
+        Json::List list;
+        std::ranges::transform(good, std::back_inserter(list), write);
+        list.insert(list.end(), broken.begin(), broken.end());
+        return Json{std::move(list)};
+    };
+    Json::Object file;
+    if (!world.objects.empty() || !world.broken_objects.empty()) {
+        file.emplace_back("objects", listOf(world.objects, world.broken_objects, [](const WorldModel& object) { return object.look; }));
+    }
+    file.emplace_back("props", listOf(world.props, world.broken_props, [](const WorldProp& prop) { return toJson(prop); }));
+    file.emplace_back("roads", listOf(world.roads, world.broken_roads, [](const WorldRoad& road) { return toJson(road); }));
+    file.insert(file.end(), world.unknown.begin(), world.unknown.end());
+    return writeJson(Json{std::move(file)});
 }

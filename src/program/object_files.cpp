@@ -487,6 +487,14 @@ std::string objectFolder() {
     return std::string(program != nullptr ? program : "") + "objects";
 }
 
+std::vector<ObjectLight> lightsIn(const Json& entry, const std::string& where) { return readLamps(Fields(&entry, where).part("lights"), {}); }
+
+bool ignoresLight(const Json& entry) {
+    const Json* const found = entry.find("ignore_lighting");
+    const bool* const value = found != nullptr ? found->as<bool>() : nullptr;
+    return value != nullptr && *value;
+}
+
 std::string objectFileName(const TextId& id) {
     std::string name = id.text().substr(id.text().find(':') + 1);
     if (constexpr std::string_view MODEL = "model_"; name.starts_with(MODEL)) {

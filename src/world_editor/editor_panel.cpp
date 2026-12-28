@@ -16,8 +16,8 @@ constexpr SDL_FRect PREVIEW = {INSET, 604, INNER, 156};
 constexpr TextStyle TITLE = {30, 5.0f, 0, CREAM};
 constexpr TextStyle SMALL = {17, 2.8f, 0, CREAM, false};
 
-// Of the props that are listed. In the order of ObjectGroup.
-constexpr const char* GROUP_KEYS[] = {"world.group.animals", "world.group.trees", "world.group.signs", "world.group.roadside", "world.group.large", "world.group.vehicles"};
+// Of the props that are listed. In the order of ObjectGroup, and then those of mods.
+constexpr const char* GROUP_KEYS[] = {"world.group.animals", "world.group.trees", "world.group.signs", "world.group.roadside", "world.group.large", "world.group.vehicles", "world.group.mods"};
 constexpr int GROUP_COUNT = static_cast<int>(std::size(GROUP_KEYS));
 
 constexpr std::pair<const char*, LightColor> ROAD_COLORS[] = {{"world.color.asphalt", {74, 74, 80}}, {"world.color.dark", {44, 44, 50}}, {"world.color.concrete", {150, 148, 140}},
@@ -65,7 +65,7 @@ std::vector<std::size_t> WorldEditor::shownKinds() const {
     std::vector<std::size_t> shown;
     const std::string wanted = lower(m_search);
     for (std::size_t i = 0; i < m_kinds.size(); i++) {
-        if ((m_group < 0 || static_cast<int>(m_kinds[i].group) == m_group) && m_kinds[i].name.find(wanted) != std::string::npos) {
+        if ((m_group < 0 || m_kinds[i].group == m_group) && m_kinds[i].name.find(wanted) != std::string::npos) {
             shown.push_back(i);
         }
     }
@@ -315,7 +315,8 @@ void WorldEditor::press(int id, int direction) {
             } else {
                 m_document.openNext(direction);
                 m_selection = {};
-                m_message = m_document.problem().empty() ? "" : langText("world.broken", {{"reason", m_document.problem()}});
+                m_original.reset();
+                openMods();
             }
             break;
         case SAVE: save(); break;
@@ -384,7 +385,8 @@ std::string WorldEditor::selectionText() const {
     if (m_original) {
         std::string name = m_original->model.text();
         const auto found = std::ranges::find(m_kinds, m_original->model, &PropKind::model);
-        return langText("world.original", {{"name", found != m_kinds.end() ? found->name : name}});
+        const std::string owner = ownerOf(*m_original);
+        return langText(owner.empty() ? "world.original" : "world.of_mod", {{"name", found != m_kinds.end() ? found->name : name}, {"mod", owner}});
     }
     if (m_selection.props.size() == 1) {
         const WorldProp& prop = world.props[*m_selection.props.begin()];
@@ -426,7 +428,7 @@ std::optional<View> WorldEditor::previewOf(float width) {
     const float size = std::max(RR_vec3Length(RR_vec3Sub(model.highest, model.lowest)), 0.5f);
     Instance thing;
     thing.model = m_drawing.uploaded.model(kind->model);
-    thing.faces_eye = kind->group == ObjectGroup::TREES;
+    thing.faces_eye = kind->group == static_cast<int>(ObjectGroup::TREES);
     thing.level = 0;
     m_preview.instances = {thing};
     m_preview.fog.is_on = false;

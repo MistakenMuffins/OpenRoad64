@@ -6,8 +6,10 @@
 #include <cmath>
 #include <filesystem>
 #include <format>
+#include <fstream>
 #include <string>
 
+#include "../attachments_mod.hpp"
 #include "../check_test.hpp"
 #include "../render/render_test_tools.hpp"
 #include "debug/watchdog.hpp"
@@ -145,12 +147,23 @@ inline bool isNear(float a, float b, float most) { return std::abs(a - b) <= mos
 // Leaves a mod "my_world" in `mods`, with props and a road for races beside a track.
 inline void testWorldEditor(Drawing& drawing, const Settings& settings, const std::filesystem::path& mods, const std::string& folder) {
     std::filesystem::remove_all(mods);
-    std::filesystem::create_directories(mods);
+    // Another mod with a model of its own, which has stood there before.
+    const TrackPlace town = drawing.assets.tracks.find(*TextId::parse("base:track_downtown"))->start;
+    const std::optional<GroundSample> town_ground = groundNear(drawing.assets.world, town.x, town.y, 0);
+    const Vec3f statue = {town.x + 9 * std::cos(town.heading), town.y + 9 * std::sin(town.heading), town_ground ? town_ground->height : 0};
+    std::filesystem::create_directories(mods / "park" / "models");
+    std::ofstream(mods / "park" / "mod.json") << R"({"id": "park", "version": 1, "name": "Park", "kind": "gameplay"})";
+    std::ofstream(mods / "park" / "models" / "model_statue.glb", std::ios::binary) << attachments_mod::boxAsGlb(2, 3, 1, 0, attachments_mod::plateAsPng());
+    std::ofstream(mods / "park" / "world.json") << std::format(R"({{"objects": [{{"model": "park:model_statue", "lights": {{"glow": [[0, 0, 3.5, 2, "#ff2020"]]}}}}],
+        "props": [{{"model": "park:model_statue", "place": [{:.3f}, {:.3f}, {:.3f}]}}, {{"model": "park:model_gone", "place": [0, 0, 0]}}]}})", statue.x, statue.y, statue.z);
     const std::uint32_t before = checksumOf(raceContent(drawing.assets));
     {
         EditorHands hands(drawing, settings, mods, folder);
         WorldEditor& editor = hands.editor;
-        expect(editor.hasWindow() && !editor.isDone(), "the World Editor opens");
+        expect(editor.hasWindow() && !editor.isDone() && editor.document().mod() == "park", "the World Editor opens, with the mod that has a world");
+        while (editor.document().mod() != WorldDocument::FIRST_MOD) {
+            hands.press(WorldEditor::WORLD, 0.9f);
+        }
         hands.go(0.2);
         const Picture day = hands.picture("first");
 
@@ -187,6 +200,16 @@ inline void testWorldEditor(Drawing& drawing, const Settings& settings, const st
         const Picture night = hands.picture("town_night");
         expect(night.pixels != day.pixels, "it is night");
         hands.press(WorldEditor::TIME, 0.5f);
+
+        // What the other mod has put there.
+        hands.moveTo(hands.seenAt(RR_vec3Add(statue, {0, 0, 1.5f})));
+        hands.go(0.1);
+        hands.picture("other_mod");
+        hands.click(hands.seenAt(RR_vec3Add(statue, {0, 0, 1.5f})));
+        expect(editor.original() != nullptr && editor.original()->model.text() == "park:model_statue" && editor.selection().isEmpty(), "another mod's thing is only looked at");
+        hands.press(WorldEditor::DELETE_IT);
+        expect(!editor.message().empty(), "and can't be deleted");
+        hands.press(WorldEditor::NONE);
 
         // A prop by drag and drop.
         hands.press(WorldEditor::SEARCH);
@@ -273,7 +296,7 @@ inline void testWorldEditor(Drawing& drawing, const Settings& settings, const st
         for (const WorldCell& cell : drawing.assets.world.cells) {
             for (const SceneryItem& item : cell.scenery) {
                 const auto lights = drawing.assets.object_lights.find(item.model);
-                const bool is_lit = lights != drawing.assets.object_lights.end() && std::ranges::any_of(lights->second, [](const ObjectLight& light) { return !isSignal(light.kind); });
+                const bool is_lit = lights != drawing.assets.object_lights.end() && std::ranges::any_of(lights->second, [](const ObjectLight& light) { return light.kind == LightKind::STREET || light.kind == LightKind::LANTERN; });
                 if (lamp == nullptr && item.is_here && is_lit) {
                     lamp = &item;
                 }

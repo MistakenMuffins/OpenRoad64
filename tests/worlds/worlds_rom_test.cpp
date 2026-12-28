@@ -64,7 +64,7 @@ int main() {
         WorldFile file;
         file.roads.push_back(roadBeside(original, *kind->path, kind->path->path_length * 0.3f, 1500));
         const Clock::time_point start = Clock::now();
-        AddedWorlds added = addWorlds(assets->world, assets->tracks, std::vector<ModWorld>{{"my_world", file, 1}});
+        AddedWorlds added = addWorlds(assets->world, assets->tracks, std::vector<ModWorld>{{"my_world", file, 1, {}}});
         const double ms = msSince(start);
         const RoadShape shape = shapeRoad(original, file.roads.front());
         std::printf("%s: %.0f m, %zu sections, %zu cells changed in %.0f ms\n", name, shape.length, shape.sections.size(), added.cells_before.size(), ms);

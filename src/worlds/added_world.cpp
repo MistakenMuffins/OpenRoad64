@@ -1,6 +1,11 @@
 #include "added_world.hpp"
 
+#include <algorithm>
+#include <set>
+#include <string_view>
+
 #include "added_props.hpp"
+#include "assets/mod_assets.hpp"
 #include "debug/log.hpp"
 #include "road_ground.hpp"
 
@@ -13,29 +18,115 @@ std::uint32_t mixed(std::uint32_t sum, std::span<const char> bytes) {
     return sum;
 }
 
-}  // namespace
-
-std::vector<ModWorld> worldsOf(std::span<const Mod> mods) {
+std::vector<ModWorld> readWorlds(std::span<const Mod> mods, bool all_models) {
+    constexpr std::uint32_t FIRST = 2166136261u;
     std::vector<ModWorld> worlds;
     for (const Mod& mod : mods) {
         const auto file = mod.files.find(WORLD_FILE);
-        if (file == mod.files.end()) {
-            continue;
-        }
         if (mod.info.kind != ModKind::GAMEPLAY) {
-            LOG_ERROR("worlds", "{}: only a gameplay mod can have a {}", mod.info.id, WORLD_FILE);
+            if (file != mod.files.end()) {
+                LOG_ERROR("worlds", "{}: only a gameplay mod can have a {}", mod.info.id, WORLD_FILE);
+            }
             continue;
         }
-        std::string error;
-        std::optional<WorldFile> world = readWorld(file->second, error);
-        if (!world) {
-            LOG_ERROR("worlds", "{}/{}: {}", mod.info.id, WORLD_FILE, error);
-        } else if (!world->isEmpty()) {
-            constexpr std::uint32_t FIRST = 2166136261u;
-            worlds.push_back({mod.info.id, std::move(*world), mixed(mixed(FIRST, mod.info.id), file->second)});
+        ModWorld from = {.mod = mod.info.id, .world = {}, .checksum = mixed(FIRST, mod.info.id), .models = {}};
+        if (file != mod.files.end()) {
+            std::vector<std::string> problems;
+            std::optional<WorldFile> world = readWorld(file->second, problems);
+            for (const std::string& problem : problems) {
+                LOG_ERROR("worlds", "{}/{}: {}; left out", mod.info.id, WORLD_FILE, problem);
+            }
+            from.world = std::move(world).value_or(WorldFile());
+            from.checksum = mixed(from.checksum, file->second);
+        }
+        if (!from.world.isEmpty() || (all_models && !modelsIn(mod).empty())) {
+            worlds.push_back(std::move(from));
         }
     }
     return worlds;
+}
+
+const Mod* findMod(std::span<const Mod> mods, std::string_view id) {
+    const auto found = std::ranges::find(mods, id, [](const Mod& mod) -> std::string_view { return mod.info.id; });
+    return found != mods.end() ? &*found : nullptr;
+}
+
+std::optional<OwnModel> loadModel(const TextId& id, std::span<const Mod> mods, std::span<const ModWorld> worlds) {
+    const ModAsset asset = findModAsset(mods, id);
+    if (asset.mod == nullptr) {
+        LOG_ERROR("worlds", "no mod has the model {}: whatever looks like that is left out", id.text());
+        return std::nullopt;
+    }
+    OwnModel model;
+    model.id = id;
+    model.mod = asset.mod->info.id;
+    model.path = asset.path;
+    // Only the mod itself says what its models are like.
+    const auto owner = std::ranges::find(worlds, model.mod, &ModWorld::mod);
+    if (owner != worlds.end()) {
+        const auto object = std::ranges::find(owner->world.objects, id, &WorldModel::model);
+        model.object = object != owner->world.objects.end() ? std::optional(*object) : std::nullopt;
+    }
+    std::string problem;
+    const std::optional<ObjectKind> kind = kindOf(id, asset.mod->files.at(asset.path), model.object ? &*model.object : nullptr, problem);
+    if (!kind) {
+        LOG_ERROR("worlds", "{}/{}: {}; whatever looks like that is left out", model.mod, asset.path, problem);
+        return std::nullopt;
+    }
+    model.kind = *kind;
+    model.glb = std::make_shared<const std::string>(asset.mod->files.at(asset.path));
+    return model;
+}
+
+std::vector<ModWorld> worldsOf(std::span<const Mod> mods, bool all_models) {
+    std::vector<ModWorld> worlds = readWorlds(mods, all_models);
+    std::set<TextId> seen;
+    for (ModWorld& from : worlds) {
+        const auto add = [&](const TextId& id) {
+            if (id.mod() != "base" && seen.insert(id).second) {
+                if (std::optional<OwnModel> model = loadModel(id, mods, worlds)) {
+                    from.checksum = mixed(mixed(from.checksum, id.text()), *model->glb);
+                    from.models.push_back(std::move(*model));
+                }
+            }
+        };
+        std::ranges::for_each(from.world.objects, add, &WorldModel::model);
+        std::ranges::for_each(from.world.props, add, &WorldProp::model);
+        if (const Mod* const mod = all_models ? findMod(mods, from.mod) : nullptr) {
+            std::ranges::for_each(modelsIn(*mod), add);
+        }
+    }
+    return worlds;
+}
+
+}  // namespace
+
+std::vector<ModWorld> worldsOf(std::span<const Mod> mods) { return worldsOf(mods, false); }
+std::vector<ModWorld> worldsWithAllModels(std::span<const Mod> mods) { return worldsOf(mods, true); }
+
+std::vector<Mod> onlyWorlds(std::span<const Mod> mods) {
+    std::map<std::string, std::set<std::string>> files;  // by mod
+    for (const ModWorld& world : worldsOf(mods)) {
+        files[world.mod].insert(WORLD_FILE);
+        for (const OwnModel& model : world.models) {
+            files[model.mod].insert(model.path);
+        }
+    }
+    std::vector<Mod> only;
+    for (const Mod& mod : mods) {
+        const auto needed = files.find(mod.info.id);
+        if (needed != files.end()) {
+            Mod& copy = only.emplace_back();
+            copy.info = {mod.info.id, mod.info.version, mod.info.kind, 0, {}};
+            copy.name = mod.name;
+            for (const std::string& path : needed->second) {
+                if (const auto file = mod.files.find(path); file != mod.files.end()) {
+                    copy.files.insert(*file);
+                }
+            }
+        }
+    }
+    return only;
 }
 
 TextId trackIdOf(const std::string& mod, std::size_t road) { return TextId::parse(mod + ":road_" + std::to_string(road + 1)).value_or(TextId()); }
@@ -55,6 +146,13 @@ AddedWorlds addWorlds(WorldMap& map, ContentList<Track>& tracks, std::span<const
         added.cells_before.try_emplace(number, map.cells[number]);
         return map.cells[number];
     };
+    // First all models, as a mod can place those of another one.
+    for (const ModWorld& from : worlds) {
+        for (const OwnModel& model : from.models) {
+            added.kinds_before = added.kinds_before.value_or(map.object_kinds.size());
+            map.object_kinds.push_back(model.kind);
+        }
+    }
     for (const ModWorld& from : worlds) {
         for (std::size_t i = 0; i < from.world.roads.size(); i++) {
             const WorldRoad& road = from.world.roads[i];
@@ -63,6 +161,7 @@ AddedWorlds addWorlds(WorldMap& map, ContentList<Track>& tracks, std::span<const
                 continue;
             }
             added.roads.push_back(meshOfRoad(map, road, shape));
+            added.roads.back().mod = from.mod;
             added.roads.back().number = i;
             layRoad(map, shape, static_cast<int>(added.roads.size()), change);
             if (const std::optional<Track> track = road.is_race ? trackOf(road, shape) : std::nullopt) {
@@ -72,13 +171,19 @@ AddedWorlds addWorlds(WorldMap& map, ContentList<Track>& tracks, std::span<const
                 tracks.add(trackIdOf(from.mod, i), *track);
             }
         }
-        std::size_t left_out = 0;
+        std::map<std::string, std::size_t> left_out;  // how many, by why
+        std::size_t placed = 0;
         for (const WorldProp& prop : from.world.props) {
-            left_out += addProp(map, prop, change) ? 0 : 1;
+            if (addProp(map, prop, change)) {
+                added.props.push_back({from.mod, prop.model, prop.position});
+                placed++;
+            } else {
+                left_out[solidKindOf(map, prop.model) ? "outside of the world" : prop.model.text() + " isn't there, or nothing beside the roads looks so"]++;
+            }
         }
-        LOG_INFO("worlds", "{}: {} props and {} roads", from.mod, from.world.props.size() - left_out, from.world.roads.size());
-        if (left_out > 0) {
-            LOG_WARNING("worlds", "{}: {} props left out: nothing solid looks like that, or there is no ground", from.mod, left_out);
+        LOG_INFO("worlds", "{}: {} props, {} roads and {} models of its own", from.mod, placed, from.world.roads.size(), from.models.size());
+        for (const auto& [why, count] : left_out) {
+            LOG_WARNING("worlds", "{}: {} props left out: {}", from.mod, count, why);
         }
     }
     return added;
@@ -87,6 +192,9 @@ AddedWorlds addWorlds(WorldMap& map, ContentList<Track>& tracks, std::span<const
 void removeWorlds(WorldMap& map, ContentList<Track>& tracks, AddedWorlds& added) {
     for (auto& [number, cell] : added.cells_before) {
         map.cells[number] = std::move(cell);
+    }
+    if (added.kinds_before) {
+        map.object_kinds.resize(*added.kinds_before);
     }
     if (added.tracks_before) {
         tracks = std::move(*added.tracks_before);

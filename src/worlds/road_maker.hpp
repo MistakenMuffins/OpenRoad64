@@ -54,6 +54,7 @@ std::vector<Bezier2> roadCurves(const WorldRoad& road);
 
 // What is drawn. Its places are from `origin`.
 struct RoadMesh {
+    std::string mod;         // whose road it is
     std::size_t number = 0;  // in its mod's WorldFile::roads
     Vec3f origin;
     std::vector<Vertex> vertices;

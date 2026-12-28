@@ -3,6 +3,8 @@
 #pragma once
 
 #include <span>
+#include <string>
+#include <string_view>
 
 #include "game/attachments.hpp"
 #include "mods/mod.hpp"
@@ -11,6 +13,12 @@
 
 class ModModels {
 public:
+    struct File {
+        TextId id;
+        std::string name;  // for the log: "my_mod/models/model_hat.glb"
+        std::string_view glb;
+    };
+    ModModels(Renderer& renderer, std::span<const File> files);
     // Those that attachments need. What can't be used is left out, and the log says why. The renderer has to stay.
     ModModels(Renderer& renderer, std::span<const Mod> mods, const Attachments& attachments);
     ~ModModels();
@@ -20,7 +28,7 @@ public:
     const ExtraModels& models() const { return m_models; }
 
 private:
-    void add(const TextId& id, std::span<const Mod> mods);
+    void add(const File& file);
 
     Renderer& m_renderer;
     ExtraModels m_models;

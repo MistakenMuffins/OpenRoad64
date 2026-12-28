@@ -34,7 +34,7 @@ std::string nameOf(const TextId& id) {
     std::string name = objectFileName(id);
     name.erase(name.find('.'));
     std::ranges::replace(name, '_', ' ');
-    return name;
+    return id.mod() == "base" ? name : name + " (" + std::string(id.mod()) + ")";
 }
 
 Instance instanceOf(const Drawing& drawing, const SceneryItem& item) {
@@ -107,9 +107,9 @@ WorldEditor::WorldEditor(Drawing& drawing, const Settings& settings, const std::
       m_pictures(drawing, settings),
       m_window(*drawing.renderer, m_letters, m_pictures, {.title = "Open Road 64", .place = std::nullopt, .vsync = settings.vsync}, window),
       m_outlines(drawing),
+      m_mods_folder(mods),
       m_document(mods) {
-    useWorlds(m_drawing, {});
-    loadLists();
+    openMods();
     // Night is only seen with the sunlight on, whatever the player has.
     RenderSettings shown = renderSettings(settings);
     shown.has_sunlight = true;
@@ -122,9 +122,6 @@ WorldEditor::WorldEditor(Drawing& drawing, const Settings& settings, const std::
         const Vec3f place = {start.x, start.y, groundHeight(start.x, start.y, 0).value_or(0)};
         m_camera.lookFrom(place, 60, start.heading, -0.35f);
     }
-    if (!m_document.problem().empty()) {
-        m_message = langText("world.broken", {{"reason", m_document.problem()}});
-    }
 }
 
 WorldEditor::~WorldEditor() {
@@ -134,16 +131,41 @@ WorldEditor::~WorldEditor() {
     m_drawing.renderer->setSettings(renderSettings(m_settings));
 }
 
-// Everything solid that has a model.
+void WorldEditor::openMods() {
+    std::vector<std::string> problems;
+    m_worlds = worldsWithAllModels(orderMods(readMods(m_mods_folder, problems), problems));
+    for (const std::string& problem : problems) {
+        LOG_WARNING("mods", "{}", problem);
+    }
+    if (std::ranges::find(m_worlds, m_document.mod(), &ModWorld::mod) == m_worlds.end()) {
+        m_worlds.push_back({m_document.mod(), {}, 0, {}});
+    }
+    m_roads_drawn.clear();
+    m_is_built = false;
+    updateWorld();
+    loadLists();
+    m_message = m_document.problem().empty() ? "" : langText("world.broken", {{"reason", m_document.problem()}});
+}
+
+// Everything that has a model and can stand beside the roads.
 void WorldEditor::loadLists() {
+    m_kinds.clear();
+    m_kind.reset();
+    m_scroll = 0;
     for (const ObjectKind& kind : m_drawing.assets.world.object_kinds) {
         const bool is_known = std::ranges::find(m_kinds, kind.model, &PropKind::model) != m_kinds.end();
         const Model* const model = m_drawing.assets.models.find(kind.model);
         if (!is_known && !kind.is_pickup && model != nullptr && !model->levels.empty() && solidKindOf(m_drawing.assets.world, kind.model)) {
-            m_kinds.push_back({kind.model, nameOf(kind.model), kind.group});
+            m_kinds.push_back({kind.model, nameOf(kind.model), kind.model.mod() == "base" ? static_cast<int>(kind.group) : GROUP_OF_MODS});
         }
     }
     std::ranges::sort(m_kinds, {}, &PropKind::name);
+}
+
+std::string WorldEditor::ownerOf(const SceneryItem& item) const {
+    const auto is_it = [&](const PlacedProp& prop) { return prop.model == item.model && RR_vec3Distance(prop.position, item.position) == 0; };
+    const auto found = std::ranges::find_if(m_drawing.worlds.props, is_it);
+    return found != m_drawing.worlds.props.end() ? found->mod : "";
 }
 
 // --- The world ---
@@ -162,10 +184,10 @@ void WorldEditor::updateWorld() {
     if (std::string text = writeWorld(only_roads); text != m_roads_drawn) {
         const Uint64 before = SDL_GetTicksNS();
         m_roads_drawn = std::move(text);
-        std::vector<ModWorld> worlds;
-        if (!only_roads.isEmpty()) {
-            worlds.push_back({m_document.mod(), std::move(only_roads), ++m_roads_number});
-        }
+        std::vector<ModWorld> worlds = m_worlds;
+        const auto ours = std::ranges::find(worlds, m_document.mod(), &ModWorld::mod);
+        ours->world = std::move(only_roads);
+        ours->checksum = ++m_roads_number;
         useWorlds(m_drawing, worlds);
         const Uint64 now = SDL_GetTicksNS();
         m_next_roads_ns = now + (now - before) * 4;
@@ -294,10 +316,14 @@ WorldEditor::Pointed WorldEditor::pointedAt(SDL_FPoint mouse) const {
         }
     };
     for (const RoadMesh& road : m_drawing.worlds.roads) {
-        take(meetRoad(road, ray), {.road = road.number});
+        const bool is_ours = road.mod == m_document.mod();
+        take(meetRoad(road, ray), {.road = is_ours ? std::optional(road.number) : std::nullopt, .owner = is_ours ? "" : road.mod});
     }
     for (const SceneryItem& item : m_originals) {
         take(meetItem(m_drawing, item, ray), {.original = item});
+    }
+    if (pointed.original) {
+        pointed.owner = ownerOf(*pointed.original);
     }
     for (std::size_t i = 0; i < world.props.size(); i++) {
         if (const std::optional<int> kind = solidKindOf(m_drawing.assets.world, world.props[i].model)) {
@@ -345,6 +371,8 @@ void WorldEditor::select(const Pointed& pointed, bool adds) {
         m_tab = Tab::ROADS;
     } else if (pointed.original && !adds) {
         m_original = pointed.original;
+    } else if (!pointed.owner.empty()) {
+        m_message = langText("world.road_of_mod", {{"mod", pointed.owner}});
     }
 }
 
@@ -363,8 +391,11 @@ void WorldEditor::selectAll(bool all) {
         }
         return;
     }
-    for (std::size_t i = 0; i < m_document.world().props.size(); i++) {
-        m_selection.props.insert(i);
+    const std::vector<WorldProp>& props = m_document.world().props;
+    for (std::size_t i = 0; i < props.size(); i++) {
+        if (solidKindOf(m_drawing.assets.world, props[i].model)) {  // else it isn't to be seen, as its model is gone
+            m_selection.props.insert(i);
+        }
     }
 }
 
@@ -1294,6 +1325,10 @@ Frame WorldEditor::frame(int width, int height) {
     painter.clipTo(m_camera.area());
     addLines(painter);
     addHandles(painter);
+    if (!isBusy() && m_has_pointer && !m_pointed.owner.empty()) {
+        constexpr TextStyle LABEL = {24, 4.0f, 0, CREAM, true};
+        painter.text(langText("world.mod", {{"mod", m_pointed.owner}}), m_pointer.x + 24, m_pointer.y + 8, LABEL);
+    }
     drawHelp(painter);
     painter.clipToAll();
     drawPanel(painter);

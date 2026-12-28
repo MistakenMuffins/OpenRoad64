@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "assets/assets.hpp"
+#include "core/json.hpp"
 
 std::string objectFolder();  // beside the program
 
@@ -26,6 +27,10 @@ std::string objectFileName(const TextId& id);  // "car_taxi.json"
 
 // Writes the files that are missing and takes over what the others say. A wrong value is left out, and the log says so.
 void useObjectFiles(Assets& assets, const std::string& folder);
+
+// The same two entries of another file: of a mod's world.json, for its own models. `where` names it in the log.
+std::vector<ObjectLight> lightsIn(const Json& entry, const std::string& where);
+bool ignoresLight(const Json& entry);
 
 // The windows of a wall, or of another texture. They have a file of their own, "texture_b_apartment.json".
 bool saveWindows(const std::string& folder, const TextId& texture, const TextureWindows& windows);

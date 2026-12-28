@@ -1,4 +1,4 @@
-// world.json in a mod's folder: the props and roads that the mod adds to the world. The World Editor writes it, and
+// world.json in a mod's folder: the props and roads that the mod adds to the world, and what its own models are like. The World Editor writes it, and
 // docs/modding.md tells what is in it. All places are in metres, as in WorldMap.
 #pragma once
 
@@ -7,6 +7,7 @@
 #include <string_view>
 #include <vector>
 
+#include "core/json.hpp"
 #include "core/text_id.hpp"
 #include "game/core/quat.hpp"
 #include "game/core/vec.hpp"
@@ -46,19 +47,37 @@ struct WorldRoad {
     bool has_edge_lines = true;
 };
 
+enum class ModelShape : std::uint8_t { BOX, POST, NONE };  // NONE: one goes through it
+constexpr int MODEL_SHAPE_COUNT = 3;
+
+// One of the mod's own models, for things that stand beside the roads.
+struct WorldModel {
+    static constexpr float LARGEST = 200;  // metres
+
+    TextId model;
+    ModelShape shape = ModelShape::BOX;
+    std::optional<Vec3f> size;  // along its x, y and z, in metres. Without it that of the model
+    Json look;                  // the whole entry: its "lights" and "ignore_lighting" are read by whoever draws it
+};
+
 struct WorldFile {
-    static constexpr std::size_t MOST_PROPS = 5000, MOST_ROADS = 100, MOST_POINTS = 500;
+    static constexpr std::size_t MOST_PROPS = 5000, MOST_ROADS = 100, MOST_OBJECTS = 500, MOST_POINTS = 500;
     static constexpr float SMALLEST = 0.1f, LARGEST = 10;  // scales
     static constexpr float FARTHEST = 20000;               // metres; the world ends long before
     static constexpr float HIGHEST_LIFT = 200;
 
     std::vector<WorldProp> props;
     std::vector<WorldRoad> roads;
+    std::vector<WorldModel> objects;
+    // Entries that couldn't be understood. The game does without them, and writeWorld() writes them as they were.
+    Json::List broken_props, broken_roads, broken_objects;
+    Json::Object unknown;
 
-    bool isEmpty() const { return props.empty() && roads.empty(); }
+    bool isEmpty() const { return props.empty() && roads.empty() && objects.empty(); }
 };
 
-// Safe with files from strangers. Null if something in it is wrong; `error` then says what.
-std::optional<WorldFile> readWorld(std::string_view text, std::string& error);
+// Safe with files from strangers. An entry that is wrong is left out, with a line in `problems`. Null if nothing in the file
+// can be used.
+std::optional<WorldFile> readWorld(std::string_view text, std::vector<std::string>& problems);
 // readWorld() gives the same again: places are kept to the millimetre.
 std::string writeWorld(const WorldFile& world);

@@ -68,6 +68,7 @@ public:
     const WorldDocument& document() const { return m_document; }
     const EditSelection& selection() const { return m_selection; }
     std::vector<Control> controls() const;
+    const SceneryItem* original() const { return m_original ? &*m_original : nullptr; }  // or another mod's
     bool isFlying() const { return m_is_flying; }
     float hour() const { return m_hour; }
     const RaceLines* lines() const { return m_lines ? &*m_lines : nullptr; }
@@ -78,8 +79,9 @@ private:
     struct PropKind {
         TextId model;
         std::string name;
-        ObjectGroup group;
+        int group = 0;  // an ObjectGroup, or GROUP_OF_MODS
     };
+    static constexpr int GROUP_OF_MODS = 6;  // behind those of ObjectGroup
     struct RaceEntry {
         TextId id;
         std::string name;
@@ -88,7 +90,8 @@ private:
     struct Pointed {
         std::optional<std::size_t> prop = std::nullopt;
         std::optional<std::size_t> road = std::nullopt, point = std::nullopt;
-        std::optional<SceneryItem> original = std::nullopt;
+        std::optional<SceneryItem> original = std::nullopt;  // or of another mod
+        std::string owner = {};                              // that mod; also if it is a road of its
         std::optional<Vec3f> place = std::nullopt;  // on the ground, on a road or on the thing
     };
     // Something that follows the mouse until it is confirmed.
@@ -106,7 +109,9 @@ private:
     };
 
     // world_editor.cpp
+    void openMods();  // reads them again: the other mods' things are shown too
     void loadLists();
+    std::string ownerOf(const SceneryItem& item) const;  // "": the original
     void updateWorld();   // puts the document's roads into the drawing
     void updateArea();
     void updateLines();
@@ -177,9 +182,11 @@ private:
     RaceWindow m_window;
     MenuInput m_input;
     GlowOutlines m_outlines;
+    std::filesystem::path m_mods_folder;
     WorldDocument m_document;
     EditorCamera m_camera;
 
+    std::vector<ModWorld> m_worlds;  // of all mods, as they are on the disk
     std::vector<PropKind> m_kinds;
     std::vector<RaceEntry> m_races;
     std::uint32_t m_races_of = 0;  // the world whose list this is

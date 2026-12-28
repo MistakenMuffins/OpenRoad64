@@ -5,6 +5,7 @@
 #include <fstream>
 #include <set>
 
+#include "../attachments_mod.hpp"
 #include "../check_test.hpp"
 #include "../game/made_up_world.hpp"
 #include "game/race/race_step.hpp"
@@ -49,24 +50,29 @@ void testFile() {
     road.has_edge_lines = false;
     world.roads.push_back(road);
     const std::string text = writeWorld(world);
-    std::string error;
-    const std::optional<WorldFile> read = readWorld(text, error);
+    std::vector<std::string> problems;
+    const std::optional<WorldFile> read = readWorld(text, problems);
     expect(read && writeWorld(*read) == text, "a world.json is read as it was written");
     expect(read && read->props.size() == 2 && read->props[0].scale.y == 2 && read->props[0].turn.z == 90 && read->props[1].model == TREE, "its props");
     expect(read && read->roads.size() == 1 && read->roads[0].points[1].lift == 4.5f && read->roads[0].is_loop && read->roads[0].color.blue == 255 && read->roads[0].middle == MiddleLine::DOUBLE,
            "its roads");
-    const std::optional<WorldFile> empty = readWorld("{}", error);
-    expect(empty && empty->isEmpty(), "an empty one");
+    const std::optional<WorldFile> empty = readWorld("{}", problems);
+    expect(empty && empty->isEmpty() && problems.empty(), "an empty one");
     for (const char* const wrong : {"[]", "{\"prop\": []}", "{\"props\": [{\"model\": \"base:model_crate\"}]}", "{\"props\": [{\"model\": \"../x\", \"place\": [0, 0, 0]}]}",
                                     "{\"props\": [{\"model\": \"base:model_crate\", \"place\": [0, 0]}]}", "{\"props\": [{\"model\": \"base:model_crate\", \"place\": [0, 0, 1e30]}]}",
                                     "{\"props\": [{\"model\": \"base:model_crate\", \"place\": [0, 0, 0], \"scale\": [0, 1, 1]}]}", "{\"roads\": [{\"points\": []}]}",
                                     "{\"roads\": [{\"name\": \"A\", \"points\": [[1, 2]]}]}", "{\"roads\": [{\"name\": \"A\", \"points\": [], \"width\": 500}]}",
-                                    "{\"roads\": [{\"name\": \"A\", \"points\": [], \"color\": \"red\"}]}", "{\"roads\": [{\"name\": \"A\", \"points\": [], \"middle\": \"no\"}]}"}) {
-        error.clear();
-        const bool is_refused = !readWorld(wrong, error) && !error.empty();
-        std::printf("      %s\n", error.c_str());
-        expect(is_refused, "a wrong one is refused");
+                                    "{\"roads\": [{\"name\": \"A\", \"points\": [], \"color\": \"red\"}]}", "{\"roads\": [{\"name\": \"A\", \"points\": [], \"middle\": \"no\"}]}", "{\"objects\": [{\"model\": \"base:model_crate\"}]}",
+                                    "{\"objects\": [{\"model\": \"a:model_b\", \"shape\": \"ball\"}]}", "{\"objects\": [{\"model\": \"a:model_b\", \"size\": [1, 2, 0]}]}"}) {
+        problems.clear();
+        const std::optional<WorldFile> left = readWorld(wrong, problems);
+        std::printf("      %s\n", problems.empty() ? "" : problems.front().c_str());
+        expect(problems.size() == 1 && (!left || left->isEmpty()), "a wrong entry is left out");
     }
+    problems.clear();
+    const std::optional<WorldFile> half = readWorld("{\"props\": [{\"model\": 5}, {\"model\": \"base:model_crate\", \"place\": [1, 2, 3]}], \"more\": 1}", problems);
+    expect(half && half->props.size() == 1 && problems.size() == 2, "and the others stay");
+    expect(half && writeWorld(*half).find("\"model\": 5") != std::string::npos && writeWorld(*half).find("\"more\": 1") != std::string::npos, "saving doesn't lose what wasn't understood");
     WorldProp prop;
     prop.setRotation(RR_eulerToQuat({0, 0, 1}));
     expect(std::fabs(prop.turn.z - 57.3f) < 0.1f && prop.turn.x == 0 && prop.turn.y == 0, "a rotation becomes degrees");
@@ -93,7 +99,7 @@ void testProps() {
     file.props.push_back({POST, {60, 100, 0}, {}, {2, 5, 1.5f}});
     file.props.push_back({*TextId::parse("base:model_unknown"), {60, 100, 0}, {}, {1, 1, 1}});
     file.props.push_back({POST, {5000, 100, 0}, {}, {1, 1, 1}});
-    AddedWorlds added = addWorlds(map, tracks, std::vector<ModWorld>{{"my_world", file, 77}});
+    AddedWorlds added = addWorlds(map, tracks, std::vector<ModWorld>{{"my_world", file, 77, {}}});
     expect(added.checksum != 0 && added.roads.empty() && !added.tracks_before, "props are added");
     std::size_t here = 0, in_all = 0;
     for (const WorldCell& cell : map.cells) {
@@ -152,7 +158,7 @@ void testRace(const char* what, const WorldRoad& road, bool has_laps) {
     ContentList<Track> tracks;
     WorldFile file;
     file.roads.push_back(road);
-    AddedWorlds added = addWorlds(map, tracks, std::vector<ModWorld>{{"my_world", file, 1}});
+    AddedWorlds added = addWorlds(map, tracks, std::vector<ModWorld>{{"my_world", file, 1, {}}});
     const TextId id = trackIdOf("my_world", 0);
     const Track* const track = tracks.find(id);
     expect(track != nullptr, what);
@@ -187,7 +193,7 @@ void testRoads() {
     ContentList<Track> tracks;
     WorldFile file;
     file.roads.push_back(makeRoad({{180, -900}, {200, -600}, {150, -300}, {0, -100}, {-60, 200}, {-40, 600}}));  // over the old road, and over hills
-    AddedWorlds added = addWorlds(map, tracks, std::vector<ModWorld>{{"my_world", file, 1}});
+    AddedWorlds added = addWorlds(map, tracks, std::vector<ModWorld>{{"my_world", file, 1, {}}});
     expect(added.roads.size() == 1 && tracks.size() == 1 && !added.cells_before.empty(), "a road is added, with a track");
     const RoadMesh& mesh = added.roads.front();
     expect(mesh.road_indices > 0 && mesh.indices.size() > mesh.road_indices && mesh.colors.size() == mesh.vertices.size() * 4 && mesh.picture.pixels.size() == static_cast<std::size_t>(mesh.picture.width) * mesh.picture.height * 4,
@@ -203,7 +209,7 @@ void testRoads() {
     // Made twice it is the same: every PC has to get the same one.
     WorldMap again = makeMap();
     ContentList<Track> other_tracks;
-    addWorlds(again, other_tracks, std::vector<ModWorld>{{"my_world", file, 1}});
+    addWorlds(again, other_tracks, std::vector<ModWorld>{{"my_world", file, 1, {}}});
     expect(std::ranges::equal(map.cells, again.cells, isSameCell), "the same on every PC");
     removeWorlds(map, tracks, added);
     const WorldMap before = makeMap();
@@ -242,8 +248,8 @@ void testEdit() {
     expect(world.props[0].scale.x == WorldFile::LARGEST && world.props[0].scale.y == 2 && world.props[0].scale.z == WorldFile::SMALLEST, "but not without end");
     WorldFile far_away = world;
     moveSelected(far_away, both, {1e6f, 0, 1e6f}, flat);
-    std::string error;
-    expect(readWorld(writeWorld(far_away), error).has_value(), "nor so far away that the file can't have it");
+    std::vector<std::string> problems;
+    expect(readWorld(writeWorld(far_away), problems) && problems.empty(), "nor so far away that the file can't have it");
     EditSelection point = {.props = {}, .road = 0, .points = {1}};
     moveSelected(world, point, {30, 0, 5}, flat);
     expect(world.roads[0].points[1].position.x == 60 && world.roads[0].points[1].position.z == 10 && world.roads[0].points[1].lift == 5, "a road's point stays on the ground, and the road above it");
@@ -271,7 +277,6 @@ void testEdit() {
     {
         WorldDocument document(folder);
         expect(writeWorld(document.world()) == writeWorld(world), "and opened again");
-        std::vector<std::string> problems;
         const std::vector<Mod> mods = readMods(folder, problems);
         expect(problems.empty() && mods.size() == 1 && worldsOf(mods).size() == 1, "it is a mod that the game reads");
         document.openNext(1);
@@ -287,10 +292,61 @@ void testEdit() {
     std::filesystem::remove_all(folder);
 }
 
+Mod modWith(const std::string& id, std::map<std::string, std::string> files) {
+    Mod mod;
+    mod.info.id = id;
+    mod.info.version = 1;
+    mod.files = std::move(files);
+    return mod;
+}
+
+// Each mod has a world of its own, and all together are the world.
+void testMods() {
+    const std::string statue = attachments_mod::boxAsGlb(2, 3, 1, 0);  // 2 m from side to side, 3 m high, 1 m from front to back
+    const Mod park = modWith("park", {{WORLD_FILE, R"({"objects": [{"model": "park:model_pole", "shape": "post", "size": [0.4, 0.4, 5]}, {"model": "park:model_ghost", "shape": "none"}],
+        "props": [{"model": "park:model_statue", "place": [60, 100, 0]}, {"model": "park:model_pole", "place": [70, 100, 0]}, {"model": "park:model_ghost", "place": [80, 100, 0]},
+                  {"model": "park:model_gone", "place": [90, 100, 0]}, {"model": "base:model_crate"}]})"},
+                                      {"models/model_statue.glb", statue}, {"models/model_pole.glb", statue}, {"models/model_ghost.glb", statue}, {"models/model_unused.glb", statue}});
+    const Mod town = modWith("town", {{WORLD_FILE, R"({"props": [{"model": "base:model_crate", "place": [60, 120, 0]}, {"model": "park:model_statue", "place": [60, 140, 0]}]})"}});
+    const Mod broken = modWith("broken", {{WORLD_FILE, "{ this is no JSON"}});
+    const Mod other = modWith("other", {{"main.lua", ""}});
+    const std::vector<Mod> mods = {broken, other, park, town};
+    const std::vector<ModWorld> worlds = worldsOf(mods);
+    expect(worlds.size() == 2 && worlds[0].mod == "park" && worlds[1].mod == "town", "the worlds of two mods, and a broken one doesn't stop them");
+    expect(worlds[0].models.size() == 3 && worlds[1].models.empty(), "each model once, and none that isn't used");
+    expect(worldsWithAllModels(mods)[0].models.size() == 4, "the editor has all of them");
+
+    WorldMap map = makeMap();
+    ContentList<Track> tracks;
+    AddedWorlds added = addWorlds(map, tracks, worlds);
+    expect(added.props.size() == 5 && map.object_kinds.size() == makeMap().object_kinds.size() + 3, "the props of both, without the one whose model is gone");
+    const std::optional<int> kind = solidKindOf(map, *TextId::parse("park:model_statue")), pole = solidKindOf(map, *TextId::parse("park:model_pole"));
+    expect(kind && map.object_kinds[*kind].is_box && map.object_kinds[*kind].width_cm == 100 && map.object_kinds[*kind].depth_cm == 200 && map.object_kinds[*kind].height_cm == 300, "a box around the model");
+    expect(pole && !map.object_kinds[*pole].is_box && map.object_kinds[*pole].width_cm == 40 && map.object_kinds[*pole].height_cm == 500, "or what the mod says");
+    const WorldCell& cell = map.cells[squareAt(map, 60, 100)->cell];
+    expect(countOf(cell, *TextId::parse("park:model_statue")) == 1 && countOf(cell, *TextId::parse("park:model_ghost")) == 0 &&
+               std::ranges::count(cell.scenery, *TextId::parse("park:model_ghost"), &SceneryItem::model) == 1,
+           "one goes through a ghost, and sees it");
+    const std::uint32_t both = added.checksum;
+    removeWorlds(map, tracks, added);
+    const WorldMap before = makeMap();
+    expect(std::ranges::equal(map.cells, before.cells, isSameCell) && map.object_kinds.size() == before.object_kinds.size() && map.added == 0, "and all is as before without them");
+
+    Mod changed = park;
+    changed.files["models/model_statue.glb"] = attachments_mod::boxAsGlb(2, 4, 1, 0);
+    expect(checksumOf(worldsOf(std::vector<Mod>{changed, town})) != both, "another model is another world");
+    expect(checksumOf(worldsOf(std::vector<Mod>{town, park})) != both && checksumOf(worldsOf(std::vector<Mod>{park})) != both, "so is another order, or one less");
+    const std::vector<Mod> only = onlyWorlds(mods);
+    expect(only.size() == 2 && only[0].files.size() == 4 && !only[0].files.contains("models/model_unused.glb") && checksumOf(worldsOf(only)) == both, "a replay keeps what the world needs");
+    AddedWorlds none = addWorlds(map, tracks, worldsOf(std::vector<Mod>{other}));
+    expect(none.checksum == 0 && std::ranges::equal(map.cells, before.cells, isSameCell), "without such a mod nothing is changed");
+}
+
 }  // namespace
 
 int main() {
     testFile();
+    testMods();
     testEdit();
     testProps();
     testRoads();

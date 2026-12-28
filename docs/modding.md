@@ -361,6 +361,72 @@ file, as the bat is one of the game's:
         end
     end)
 
+## world.json
+
+A gameplay mod can add things and roads to the world with a file `world.json` beside its `mod.json`. Every mod has its own: the
+game loads those of all mods, in the order in which the mods load, and all of them together are the world. The easiest way to
+make one is "World Editor" in the main menu, which writes it. Choose the mod at the bottom of its panel, or the last one there
+for a new mod; what other mods have placed is shown, but only its own mod can change it. Without such a mod the world is
+exactly the original's.
+
+    {
+        "objects": [
+            { "model": "my_mod:model_statue", "shape": "box", "size": [1.2, 1.2, 4], "lights": { "glow": [[0, 0, 4.2, 2, "#ff2020"]] } }
+        ],
+        "props": [
+            { "model": "base:model_car_taxi", "place": [-7017, 1908.1, 75.9], "turn": [0, 0, 90], "scale": [2, 2, 2] },
+            { "model": "my_mod:model_statue", "place": [-7030, 1910, 75.9] }
+        ],
+        "roads": [
+            {
+                "name": "Shortcut",
+                "points": [[180, -900, 12], [200, -600, 10, 8], [150, -300, 11]],
+                "race": true, "loop": false, "width": 12, "color": "#4a4a50",
+                "middle": "dashed", "line_color": "#e6c846", "edge_lines": true
+            }
+        ]
+    }
+
+Places are in metres. An entry with a mistake is left out and the log says why; the others stay. One whose model is gone is left
+out too. The editor keeps both in the file.
+
+| Entry of `props` | What |
+|---|---|
+| `model` | One of the game's own things, such as `base:model_car_taxi`, or a model of a mod |
+| `place` | x, y and z of its foot |
+| `turn` | In degrees: to the side, up or down, and to the left. `[0, 0, 0]` if it isn't there |
+| `scale` | Along its own x, y and z, from 0.1 to 10. What one crashes into and its lights grow with it. A round post is as thick both ways: the first number counts |
+
+At most 5000 props, 100 roads and 500 objects in each file.
+
+`objects` says what the mod's own models are like. The file for `my_mod:model_statue` is `models/model_statue.glb`, made as
+under [Your own models](#your-own-models), with its origin where it stands on the ground. It needs no entry here: then one
+crashes into a box around it.
+
+| Entry of `objects` | What |
+|---|---|
+| `shape` | `box` (the default), `post`, which is round and upright, or `none`, so that one goes through it |
+| `size` | Along its x (ahead), y (to the left) and z (up), in metres, around its origin. Without it that of the model. A post is as thick as the larger of the first two |
+| `lights` | As in the files in the folder [objects](#lights-and-the-folder-objects) |
+| `ignore_lighting` | `true`: always in its full colors, day and night |
+
+A thing that leans is still hit as if it stood upright. To place models of another mod, name that mod in `needs`.
+
+| Entry of `roads` | What |
+|---|---|
+| `name` | What players see if it is a race. At most 40 letters |
+| `points` | The road goes through all of them in a smooth curve. A fourth number lifts it so many metres above the ground: for ramps and bridges. At most 500 |
+| `loop` | `true`: it goes on from the last point to the first |
+| `race` | `true`: it is a race too, from the first point to the last, or in laps if it is a loop. It needs 300 m |
+| `width` | From 3 to 40 metres |
+| `color`, `line_color` | Such as `"#4a4a50"` |
+| `middle` | `none`, `dashed`, `solid` or `double` |
+| `edge_lines` | `true` or `false` |
+
+The original's ground stays as it is: the road lies over it, its sides go down into it, and riders are on the road wherever
+there is one. Walls and things that stand in its way stay there. Online everybody needs the same worlds and models, which they
+get from the host with the mods. Other than `main.lua`, `world.json` counts in every race, also without other players.
+
 ## Lights and the folder objects
 
 Every bike, vehicle, street lamp and other thing beside the road has a JSON file in the folder `objects`, beside the program,

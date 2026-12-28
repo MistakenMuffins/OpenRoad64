@@ -8,6 +8,7 @@
 #include <string>
 
 #include "assets/assets.hpp"
+#include "mod_models.hpp"
 #include "render/asset_upload.hpp"
 #include "render/renderer.hpp"
 #include "settings/settings.hpp"
@@ -35,6 +36,9 @@ struct Drawing {
     std::shared_ptr<const WindowTable> windows;  // for Scene::windows
     AddedWorlds worlds = {};       // what is in assets.world and assets.tracks beside the original's
     std::vector<DrawnRoad> roads = {};  // in the order of worlds.roads
+    // The mods' own models, which are in `assets` and `uploaded` too, with their lights.
+    std::unique_ptr<ModModels> own_models = {};
+    std::vector<OwnModel> own_model_files = {};
 };
 
 // Loads the ROM and starts Vulkan, which takes a moment. Null if that can't work here; `problem` then

@@ -42,7 +42,8 @@ class WorldDocument {
 public:
     static constexpr const char* FIRST_MOD = "my_world";
 
-    // `mods`: the folder with all mods. Opens the first one that has a world, or begins a new one.
+    // `mods`: the folder with all mods. Opens the first one that has a world, or begins a new one. Any gameplay mod there can
+    // get one.
     explicit WorldDocument(std::filesystem::path mods);
 
     const WorldFile& world() const { return m_world; }
@@ -57,14 +58,14 @@ public:
     const std::string& mod() const { return m_mods[m_mod].id; }
     bool isSaved() const { return writeWorld(m_world) == m_saved; }
     bool save();  // false if it can't be done; the log says why
-    void openNext(int direction);  // of the mods with a world, and a new one behind them. What isn't saved is lost
-    const std::string& problem() const { return m_problem; }  // why the file couldn't be read. Then nothing is saved over it
+    void openNext(int direction);  // of the gameplay mods, and a new one behind them. What isn't saved is lost
+    const std::string& problem() const { return m_problem; }  // what is wrong in the file
 
 private:
     struct Place {
         std::string id;
         std::filesystem::path folder;
-        bool is_new = false;
+        bool is_new = false, has_world = false;
     };
     void findMods();
     void open();
@@ -74,6 +75,7 @@ private:
     std::size_t m_mod = 0;
     WorldFile m_world;
     std::string m_saved, m_problem;
+    bool m_is_unreadable = false;  // then nothing is saved over it
     std::vector<WorldFile> m_undo, m_redo;
     std::uint32_t m_revision = 1;
 };

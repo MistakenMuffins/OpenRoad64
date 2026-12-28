@@ -12,7 +12,7 @@
 #include "game/race/race_content.hpp"
 #include "game/race/race_step.hpp"
 #include "game/riders/pick.hpp"
-#include "worlds/world_file.hpp"
+#include "worlds/added_world.hpp"
 
 LocalRace::LocalRace(const Assets& assets, const RaceChoices& choices, const OriginalBugs& bugs, std::optional<std::uint32_t> seed)
     : m_assets(assets), m_choices(choices), m_seed(seed) {
@@ -103,19 +103,7 @@ void LocalRace::keepStep() {
 }
 
 // Without their scripts, which don't run in such a race.
-void LocalRace::setWorlds(std::span<const Mod> mods) {
-    m_worlds.clear();
-    for (const Mod& mod : mods) {
-        const auto world = mod.files.find(WORLD_FILE);
-        if (world != mod.files.end() && mod.info.kind == ModKind::GAMEPLAY) {
-            Mod only_world;
-            only_world.info = {mod.info.id, mod.info.version, mod.info.kind, 0, {}};
-            only_world.name = mod.name;
-            only_world.files.insert(*world);
-            m_worlds.push_back(std::move(only_world));
-        }
-    }
-}
+void LocalRace::setWorlds(std::span<const Mod> mods) { m_worlds = onlyWorlds(mods); }
 
 std::optional<Replay> LocalRace::takeReplay() {
     keepStep();

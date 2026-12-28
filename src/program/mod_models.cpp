@@ -37,8 +37,18 @@ std::optional<GlbPixels> readPng(std::span<const std::uint8_t> png) {
 ModModels::ModModels(Renderer& renderer, std::span<const Mod> mods, const Attachments& attachments) : m_renderer(renderer) {
     for (const auto& [id, kind] : attachments.kinds) {
         if (kind.model.mod() != "base" && !m_models.models.contains(kind.model)) {
-            add(kind.model, mods);
+            if (const ModAsset asset = findModAsset(mods, kind.model); asset.mod != nullptr) {
+                add({kind.model, asset.mod->info.id + "/" + asset.path, asset.mod->files.at(asset.path)});
+            } else {
+                LOG_ERROR("mods", "no mod has the model {}", kind.model.text());
+            }
         }
+    }
+}
+
+ModModels::ModModels(Renderer& renderer, std::span<const File> files) : m_renderer(renderer) {
+    for (const File& file : files) {
+        add(file);
     }
 }
 
@@ -51,16 +61,12 @@ ModModels::~ModModels() {
     }
 }
 
-void ModModels::add(const TextId& id, std::span<const Mod> mods) {
-    const ModAsset asset = findModAsset(mods, id);
-    if (asset.mod == nullptr) {
-        LOG_ERROR("mods", "no mod has the model {}", id.text());
-        return;
-    }
+void ModModels::add(const File& file) {
+    const TextId& id = file.id;
     std::string problem;
-    std::optional<GlbModel> read = readGlb(asset.mod->files.at(asset.path), readPng, problem);
+    std::optional<GlbModel> read = readGlb(file.glb, readPng, problem);
     if (!read) {
-        LOG_ERROR("mods", "{}/{}: {}", asset.mod->info.id, asset.path, problem);
+        LOG_ERROR("mods", "{}: {}", file.name, problem);
         return;
     }
     // A small file can use the same corners many times, so its own size says little.
@@ -70,7 +76,7 @@ void ModModels::add(const TextId& id, std::span<const Mod> mods) {
         bytes += std::max(texture.pixels.size(), LEAST_PICTURE_BYTES);
     }
     if (bytes > MAX_BYTES - m_bytes) {
-        LOG_ERROR("mods", "{}/{}: the mods' models and pictures are too large together", asset.mod->info.id, asset.path);
+        LOG_ERROR("mods", "{}: the mods' models and pictures are too large together", file.name);
         return;
     }
     m_bytes += bytes;

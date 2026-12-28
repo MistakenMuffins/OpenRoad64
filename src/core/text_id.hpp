@@ -73,6 +73,14 @@ public:
     // For a mod that changes something that is already there.
     T* find(const TextId& id) { return const_cast<T*>(std::as_const(*this).find(id)); }
 
+    // Without those that were added after it had this size. The others keep their numbers.
+    void shrinkTo(std::size_t size) {
+        while (m_entries.size() > size) {
+            m_numbers.erase(m_entries.back().id);
+            m_entries.pop_back();
+        }
+    }
+
     struct Entry {
         TextId id;
         T value;

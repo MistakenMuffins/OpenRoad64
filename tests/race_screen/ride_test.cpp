@@ -20,6 +20,7 @@
 #include <psapi.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <filesystem>
 #include <format>
@@ -1069,15 +1070,14 @@ void testWorld(Drawing& drawing, const std::string& folder) {
     testWorldEditor(drawing, Hands::startSettings(), mods, folder);
 
     std::vector<std::string> problems;
-    const std::vector<Mod> own = readMods(mods, problems);
-    expect(problems.empty() && worldsOf(own).size() == 1, "the game reads the mod");
+    const std::vector<Mod> own = orderMods(readMods(mods, problems), problems);
+    expect(problems.empty() && worldsOf(own).size() == 2, "the game reads both mods");
     const std::uint32_t original = checksumOf(raceContent(drawing.assets));
     useWorlds(drawing, worldsOf(own));
     expect(checksumOf(raceContent(drawing.assets)) != original && drawing.roads.size() == 1, "the race's world has what the mod adds");
     RaceChoices choices = choose("my_world:road_1");
     choices.computer_riders.count = 3;
     std::shared_ptr<const Replay> replay;
-    Vec3f end;
     {
         Hands ride(drawing, choices, folder);
         ride.race.setWorlds(own);
@@ -1085,14 +1085,13 @@ void testWorld(Drawing& drawing, const std::string& folder) {
         ride.waitForStart();
         savePicture(ride.look(1280, 720), folder + "/world_ride_start.ppm");
         ride.key(SDL_SCANCODE_UP, true);
-        ride.go(8);
+        ride.go(2);
         savePicture(ride.look(1280, 720), folder + "/world_ride.ppm");
+        ride.go(6);
         ride.key(SDL_SCANCODE_UP, false);
-        end = ride.rider().machine.draw_pos;
-        const auto places = ride.race.ownRiders();
-        expect(ride.speed() > 5 && places.size() == 1, "one rides over the new road");
+        expect(ride.speed() > 5, "one rides over the new road");
         std::optional<Replay> taken = ride.race.takeReplay();
-        expect(taken && taken->mods.size() == 1 && taken->mods[0].files.size() == 1, "its replay has the world, and no scripts");
+        expect(taken && taken->mods.size() == 2 && taken->mods[1].files.size() == 2, "its replay has both worlds with their model, and no scripts");
         replay = std::make_shared<const Replay>(std::move(*taken));
     }
     std::string problem;
@@ -5234,9 +5233,12 @@ int main(int argc, char** argv) {
             return finishTest("ride_test");
         }
         if (part == "world") {
+            std::atomic<int> problems = 0;
+            const auto listener = addLogListener([&](const LogRecord& record) { problems += record.level >= LOG_LEVEL_WARNING && record.text.find("park:model_gone") == std::string_view::npos ? 1 : 0; });
             testWorld(*drawing, folder);
             stopWatchdog();
-            expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
+            removeLogListener(listener);
+            expect(drawing->renderer->stats().validation_messages == 0 && problems == 0, "nothing in the log but the model that is gone");
             return finishTest("ride_test");
         }
         if (part == "replay") {

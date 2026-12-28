@@ -1,6 +1,8 @@
 // The world of a mod in an online game: who joins gets it from the host, and has the same race.
+#include "../attachments_mod.hpp"
 #include "../net/session.hpp"
 #include "game/race/race_content.hpp"
+#include "worlds/added_props.hpp"
 #include "worlds/added_world.hpp"
 
 namespace {
@@ -14,8 +16,10 @@ Mod modWithRoad() {
         road.points.push_back({{place.x, place.y, made_up::hillHeight(place.y)}, 0});
     }
     world.roads.push_back(road);
+    world.props.push_back({*TextId::parse("my_world:model_statue"), {186, -780, made_up::hillHeight(-780)}, {}, {1, 1, 1}});  // in the way
     Mod mod = testMod("my_world", 1, "");
     mod.files[WORLD_FILE] = writeWorld(world);
+    mod.files["models/model_statue.glb"] = attachments_mod::boxAsGlb(2, 3, 1, 0);
     return unpackMod(packMod(mod)).value();
 }
 
@@ -69,6 +73,7 @@ int main(int count, char** arguments) {
     ann.answerMods(true);
     session.idle(3);
     check(ann.state() == ClientState::PLAYING && joiner.map.added == host.map.added && host.map.added != 0, "then she has the host's world");
+    check(solidKindOf(joiner.map, *TextId::parse("my_world:model_statue")).has_value(), "with the mod's own model");
     session.race(20);
     session.checkAgreement();
 

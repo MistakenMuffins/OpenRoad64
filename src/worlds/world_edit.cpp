@@ -185,6 +185,8 @@ bool copySelected(WorldFile& world, EditSelection& selection) {
 
 WorldDocument::WorldDocument(fs::path mods) : m_folder(std::move(mods)) {
     findMods();
+    const auto first = std::ranges::find(m_mods, true, &Place::has_world);
+    m_mod = first != m_mods.end() ? static_cast<std::size_t>(first - m_mods.begin()) : m_mods.size() - 1;
     open();
 }
 
@@ -208,8 +210,8 @@ void WorldDocument::findMods() {
         }
         taken.insert(*id->as<std::string>());
         const bool is_gameplay = kind == nullptr || kind->as<std::string>() == nullptr || *kind->as<std::string>() == "gameplay";
-        if (is_gameplay && fs::exists(folder / WORLD_FILE, error)) {
-            m_mods.push_back({*id->as<std::string>(), folder});
+        if (is_gameplay && *id->as<std::string>() != "base") {
+            m_mods.push_back({*id->as<std::string>(), folder, false, fs::exists(folder / WORLD_FILE, error)});
         }
     }
     // The next free name.
@@ -223,15 +225,19 @@ void WorldDocument::findMods() {
 void WorldDocument::open() {
     m_world = {};
     m_problem.clear();
+    m_is_unreadable = false;
     m_undo.clear();
     m_redo.clear();
     m_revision++;
-    if (!m_mods[m_mod].is_new) {
-        if (std::optional<WorldFile> world = readWorld(readText(m_mods[m_mod].folder / WORLD_FILE), m_problem)) {
-            m_world = std::move(*world);
-        } else {
-            LOG_ERROR("worlds", "{}/{}: {}", mod(), WORLD_FILE, m_problem);
+    if (m_mods[m_mod].has_world) {
+        std::vector<std::string> problems;
+        std::optional<WorldFile> world = readWorld(readText(m_mods[m_mod].folder / WORLD_FILE), problems);
+        m_is_unreadable = !world;
+        m_world = std::move(world).value_or(WorldFile());
+        for (const std::string& problem : problems) {
+            LOG_ERROR("worlds", "{}/{}: {}", mod(), WORLD_FILE, problem);
         }
+        m_problem = problems.empty() ? "" : problems.front();
     }
     m_saved = writeWorld(m_world);
 }
@@ -242,7 +248,7 @@ void WorldDocument::openNext(int direction) {
 }
 
 bool WorldDocument::save() {
-    if (!m_problem.empty()) {
+    if (m_is_unreadable) {
         return false;
     }
     Place& place = m_mods[m_mod];
@@ -256,9 +262,9 @@ bool WorldDocument::save() {
         }
     }
     const std::string text = writeWorld(m_world);
-    std::string problem;
-    if (!readWorld(text, problem)) {
-        LOG_ERROR("worlds", "{}/{} isn't written, as it couldn't be read again: {}", place.id, WORLD_FILE, problem);
+    std::vector<std::string> problems;
+    if (const std::optional<WorldFile> again = readWorld(text, problems); !again || writeWorld(*again) != text || again->broken_props.size() != m_world.broken_props.size()) {
+        LOG_ERROR("worlds", "{}/{} isn't written, as it couldn't be read again: {}", place.id, WORLD_FILE, problems.empty() ? "" : problems.front());
         return false;
     }
     if (!writeText(place.folder / WORLD_FILE, text)) {
@@ -266,6 +272,7 @@ bool WorldDocument::save() {
         return false;
     }
     m_saved = text;
+    place.has_world = true;
     if (place.is_new) {
         const std::string id = place.id;
         m_mods.clear();

@@ -81,6 +81,10 @@ bool addProp(const WorldMap& map, const WorldProp& prop, const CellToChange& cha
             }
         }
     }
+    if (map.object_kinds[static_cast<std::size_t>(*kind)].width_cm == 0) {  // only to be seen
+        change(home->cell).scenery.push_back(item);
+        return true;
+    }
     std::ranges::stable_sort(places, {}, &SquarePlace::cell);
     for (std::size_t i = 0; i < places.size(); i++) {
         WorldCell& cell = change(places[i].cell);
