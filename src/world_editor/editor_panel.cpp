@@ -65,7 +65,8 @@ std::vector<std::size_t> WorldEditor::shownKinds() const {
     std::vector<std::size_t> shown;
     const std::string wanted = lower(m_search);
     for (std::size_t i = 0; i < m_kinds.size(); i++) {
-        if ((m_group < 0 || m_kinds[i].group == m_group) && m_kinds[i].name.find(wanted) != std::string::npos) {
+        const bool is_of_page = m_tab == Tab::LIGHTS ? m_kinds[i].shines : m_group < 0 || m_kinds[i].group == m_group;
+        if (is_of_page && m_kinds[i].name.find(wanted) != std::string::npos) {
             shown.push_back(i);
         }
     }
@@ -74,7 +75,7 @@ std::vector<std::size_t> WorldEditor::shownKinds() const {
 
 std::vector<std::string> WorldEditor::listNames() const {
     std::vector<std::string> names;
-    if (m_tab == Tab::PROPS) {
+    if (listsProps()) {
         for (const std::size_t number : shownKinds()) {
             names.push_back(m_kinds[number].name);
         }
@@ -104,7 +105,7 @@ std::optional<std::size_t> WorldEditor::listChoice() const {
 }
 
 float WorldEditor::listTop() const { return m_tab == Tab::PROPS ? 250.0f : m_tab == Tab::RACES ? 174.0f : 212.0f; }
-std::size_t WorldEditor::rowsShown() const { return m_tab == Tab::PROPS ? 13 : m_tab == Tab::ROADS ? 7 : m_tab == Tab::ZONES ? 14 : 22; }
+std::size_t WorldEditor::rowsShown() const { return m_tab == Tab::PROPS ? 13 : m_tab == Tab::LIGHTS ? 14 : m_tab == Tab::ROADS ? 7 : m_tab == Tab::ZONES ? 14 : 22; }
 
 void WorldEditor::scroll(int rows) {
     const std::size_t count = listNames().size(), shown = rowsShown();
@@ -113,7 +114,7 @@ void WorldEditor::scroll(int rows) {
 }
 
 void WorldEditor::pressRow(std::size_t number) {
-    if (m_tab == Tab::PROPS) {
+    if (listsProps()) {
         const std::vector<std::size_t> shown = shownKinds();
         if (number < shown.size()) {
             m_kind = shown[number];
@@ -168,16 +169,19 @@ std::vector<WorldEditor::Control> WorldEditor::controls() const {
     using Kind = Control::Kind;
     std::vector<Control> all;
     const auto choice = [](const std::string& text) { return "<  " + text + "  >"; };
-    all.push_back({TAB_PROPS, part(66, 36, 0, 4), langText("world.props"), Kind::BUTTON, m_tab == Tab::PROPS});
-    all.push_back({TAB_ROADS, part(66, 36, 1, 4), langText("world.roads"), Kind::BUTTON, m_tab == Tab::ROADS});
-    all.push_back({TAB_ZONES, part(66, 36, 2, 4), langText("world.zones"), Kind::BUTTON, m_tab == Tab::ZONES});
-    all.push_back({TAB_RACES, part(66, 36, 3, 4), langText("world.races"), Kind::BUTTON, m_tab == Tab::RACES});
+    constexpr std::pair<ControlId, const char*> TABS[] = {{TAB_PROPS, "world.props"}, {TAB_LIGHTS, "world.lights"}, {TAB_ROADS, "world.roads"}, {TAB_ZONES, "world.zones"}, {TAB_RACES, "world.races"}};
+    static_assert(std::size(TABS) == TAB_COUNT);
+    for (int i = 0; i < TAB_COUNT; i++) {
+        all.push_back({TABS[i].first, part(66, 36, i, TAB_COUNT), langText(TABS[i].second), Kind::BUTTON, static_cast<int>(m_tab) == i});
+    }
     const int minutes = static_cast<int>(std::lround(m_hour * 60)) % (24 * 60);
     all.push_back({TIME, {INSET, 112, INNER, 44}, langText("world.time", {{"time", std::format("{}:{:02}", minutes / 60, minutes % 60)}}), Kind::SLIDER, false, m_hour / 24});
 
-    if (m_tab == Tab::PROPS) {
+    if (listsProps()) {
         all.push_back({SEARCH, {INSET, 166, INNER, 36}, m_search, Kind::TEXT, m_is_searching});
-        all.push_back({GROUP, {INSET, 208, INNER, 36}, choice(langText(m_group < 0 ? "world.group.all" : GROUP_KEYS[m_group])), Kind::CHOICE});
+        if (m_tab == Tab::PROPS) {
+            all.push_back({GROUP, {INSET, 208, INNER, 36}, choice(langText(m_group < 0 ? "world.group.all" : GROUP_KEYS[m_group])), Kind::CHOICE});
+        }
     } else if (m_tab == Tab::ROADS) {
         all.push_back({NEW_ROAD, part(166, 38, 0, 2), langText("world.new_road")});
         all.push_back({ADD_POINTS, part(166, 38, 1, 2), langText("world.add_points"), Kind::BUTTON, m_draws_road});
@@ -273,6 +277,7 @@ void WorldEditor::press(int id, int direction) {
     };
     switch (id) {
         case TAB_PROPS: open(Tab::PROPS); break;
+        case TAB_LIGHTS: open(Tab::LIGHTS); break;
         case TAB_ROADS: open(Tab::ROADS); break;
         case TAB_ZONES: open(Tab::ZONES); break;
         case TAB_RACES: open(Tab::RACES); break;
@@ -442,7 +447,7 @@ std::string WorldEditor::selectionText() const {
 }
 
 const WorldEditor::PropKind* WorldEditor::previewed() const {
-    if (m_tab != Tab::PROPS) {
+    if (!listsProps()) {
         return nullptr;
     }
     const std::vector<std::size_t> shown = shownKinds();

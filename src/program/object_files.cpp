@@ -312,7 +312,7 @@ void readBody(const Fields& body, BikeTuning& tuning) {
 
 // `usual`: of these the ones stay whose kind the file doesn't have at all, as it is from an older version.
 std::vector<ObjectLight> readLamps(const Fields& lights, std::span<const ObjectLight> usual) {
-    constexpr float FARTHEST = 50, MOST_TURN = 360;  // metres, degrees
+    constexpr float FARTHEST = 500, MOST_TURN = 360;  // metres, as a blimp is 115 long; degrees
     std::vector<ObjectLight> lamps;
     for (const auto& [name, kind] : LIGHT_NAMES) {
         const Json::List* const list = lights.list(name);

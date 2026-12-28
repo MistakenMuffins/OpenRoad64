@@ -331,6 +331,22 @@ inline void testWorldEditor(Drawing& drawing, const Settings& settings, const st
         expect(zones.size() == 2, "a copy");
         hands.press(WorldEditor::DELETE_IT);
         expect(zones.size() == 1, "which is deleted");
+        // The lamps have a page of their own.
+        const auto rows = [&] {
+            std::vector<std::string> names;
+            for (const WorldEditor::Control& control : editor.controls()) {
+                if (isRow(control)) {
+                    names.push_back(control.label);
+                }
+            }
+            return names;
+        };
+        hands.press(WorldEditor::TAB_LIGHTS);
+        hands.go(0.1);
+        hands.picture("lights_page");
+        const std::vector<std::string> lamps = rows();
+        expect(std::ranges::any_of(lamps, [](const std::string& name) { return name.starts_with("street lamp"); }), "the street lamps are on the lights' page");
+        expect(std::ranges::none_of(lamps, [](const std::string& name) { return name.starts_with("car ") || name.starts_with("bike "); }), "but no vehicles");
         hands.press(WorldEditor::TAB_PROPS);
 
         // The original's own things are only looked at, and copied.

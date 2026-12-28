@@ -23,12 +23,13 @@
 
 class WorldEditor {
 public:
-    enum class Tab { PROPS, ROADS, ZONES, RACES };
+    enum class Tab { PROPS, LIGHTS, ROADS, ZONES, RACES };  // as TAB_PROPS and so on
+    static constexpr int TAB_COUNT = 5;
     enum class Tool { MOVE, TURN, SCALE };
     enum class Axis { FREE, X, Y, Z };
     // What the panel has. The rows of the list follow behind LIST_ROW.
     enum ControlId : int {
-        TAB_PROPS, TAB_ROADS, TAB_ZONES, TAB_RACES, TIME,
+        TAB_PROPS, TAB_LIGHTS, TAB_ROADS, TAB_ZONES, TAB_RACES, TIME,
         SEARCH, GROUP, NEW_ROAD, ADD_POINTS,
         ROAD_WIDTH, ROAD_COLOR, ROAD_LINE_COLOR, ROAD_MIDDLE, ROAD_EDGES, ROAD_LOOP, ROAD_RACE, INSERT_POINT,
         NEW_ZONE, ZONE_NAME, ZONE_RADIUS, ZONE_HEIGHT,
@@ -81,6 +82,7 @@ private:
         TextId model;
         std::string name;
         int group = 0;  // an ObjectGroup, or GROUP_OF_MODS
+        bool shines = false;  // a lamp or anything else with lights, but no vehicle
     };
     static constexpr int GROUP_OF_MODS = 6;  // behind those of ObjectGroup
     struct RaceEntry {
@@ -173,6 +175,7 @@ private:
     std::optional<std::size_t> listChoice() const;
     std::size_t rowsShown() const;
     float listTop() const;
+    bool listsProps() const { return m_tab == Tab::PROPS || m_tab == Tab::LIGHTS; }
     std::vector<std::size_t> shownKinds() const;  // those that the search finds
     void addEditButtons(std::vector<Control>& to) const;
     void search(bool on);
