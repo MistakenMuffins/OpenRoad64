@@ -63,6 +63,7 @@ struct TestUi {
         }
         ui->addFunction({"online", "isOnline", UiUse::QUESTION, [](const UiArgs&) { return UiValue(false); }});
         ui->addFunction({"settings", "hud", UiUse::QUESTION, [this](const UiArgs&) { return UiValue(scriptText(style)); }});
+        ui->addFunction({"settings", "hasNewGraphics", UiUse::QUESTION, [](const UiArgs&) { return UiValue(false); }});
         ui->load(mods, problems);
         race.world.race.is_set_up = true;
         race.world.race.order = {{race.crank, 120}, {race.axle, 80}};
