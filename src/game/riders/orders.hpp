@@ -114,6 +114,12 @@ Vec3f speedOf(const World& world, const Aim& aim);  // metres a second
 
 // Whether tasks.cpp decides how they ride: with a task, against the race, or on their way back to it.
 inline bool hasOwnWay(const RiderOrders& orders) { return orders.task != RideTask::NONE || orders.is_backward || orders.task_state.has_own_way; }
+// Whether they race against somebody of their own: then they give all that their bike has, and neither wait for the players nor keep to
+// their place in the pack.
+inline bool isInHurry(const RiderOrders& orders) {
+    const bool gets_away = orders.task == RideTask::OVERTAKE || orders.task == RideTask::FLEE;
+    return orders.task == RideTask::CHASE || orders.task == RideTask::FOLLOW || (gets_away && !orders.task_state.is_done);
+}
 // Whether they ride the other way than the race now.
 inline bool ridesBackward(const RiderOrders& orders) { return orders.is_backward && orders.task_state.has_own_way; }
 
@@ -121,6 +127,8 @@ inline bool ridesBackward(const RiderOrders& orders) { return orders.is_backward
 // is given here, and after it they go on with the task that they had. While they turn, another TURN_ROUND changes nothing. The same task
 // with the same aim again: they keep the direction that they have found for it.
 void giveTask(const World& world, Rider& rider, RideTask task, const Aim& aim = {}, float distance = 0, bool is_backward = false);
+// Takes back all of it. How they come back to the race isn't an order: whoever rides the other way still has to turn round for it.
+void clearOrders(const World& world, Rider& rider);
 // What they hold down in this step: these, but for what the orders add and keep off.
 RideButtons withOrders(const World& world, const Rider& rider, RideButtons own);
 // The turn is done: on with the task that they had before it, or the race, in the new direction.

@@ -289,8 +289,8 @@ void testChase(const Content& content) {
         world.riders.find(leader)->orders.speed = 40;
         return chase(world, placed(world, 100), leader);
     });
-    // All bikes are about as fast, so this takes the whole skill of the race, and often longer than the race.
-    onTracks(content, "the last one catches one who races, a few places ahead; seconds", 0.5f, isInTime, [&](World& world) {
+    // All bikes are about as fast. Who starts far behind, or falls on the way, isn't there before the race is over.
+    onTracks(content, "the last one catches one who races, a few places ahead; seconds", 0.7f, isInTime, [&](World& world) {
         const RiderId aim = placed(world, 9);
         giveTask(world, *world.riders.find(aim), RideTask::NONE);
         return chase(world, placed(world, 100), aim);
@@ -317,7 +317,7 @@ void testChase(const Content& content) {
         giveTask(world, *world.riders.find(who), RideTask::CHASE, at(aim));
         float blows = 0;
         ride(world, 60, [&](World&, const std::vector<RideEvent>& events) {
-            blows += static_cast<float>(std::ranges::count_if(events, [&](const RideEvent& event) { return event.kind == RideEventKind::BLOW && event.rider == who && event.other == aim; }));
+            blows += static_cast<float>(std::ranges::count_if(events, [&](const RideEvent& event) { return event.kind == RideEventKind::BLOW && event.other == who && event.rider == aim; }));
         });
         return blows;
     });
@@ -344,7 +344,29 @@ void testFollow(const Content& content) {
     }
 }
 
+// Who waits for them at 30 m/s until then first has to catch up, and in the bends the gap changes with their speed.
+void testFollowRacer(const Content& content) {
+    onTracks(content, "following 20 m behind one who races: share of a minute within 10 m of that", 0.2f, [](float share) { return share > 0.7f; }, [&](World& world) {
+        const RiderId first = placed(world, 4), second = placed(world, 5);
+        giveTask(world, *world.riders.find(first), RideTask::NONE);
+        giveTask(world, *world.riders.find(second), RideTask::FOLLOW, at(first), 20);
+        ride(world, 30);
+        int steps = 0, near = 0;
+        ride(world, 60, [&](World& now, const std::vector<RideEvent>&) {
+            steps++;
+            near += std::fabs(wayBetween(pathOf(now), placeOf(*now.riders.find(second)), placeOf(*now.riders.find(first))) - 20) < 10 ? 1 : 0;
+        });
+        return static_cast<float>(near) / static_cast<float>(steps);
+    });
+}
+
 void testOvertakeAndFlee(const Content& content) {
+    onTracks(content, "overtaking one who races; seconds", 0.45f, isInTime, [](World& world) {
+        const RiderId aim = placed(world, 3), who = placed(world, 8);
+        giveTask(world, *world.riders.find(aim), RideTask::NONE);
+        giveTask(world, *world.riders.find(who), RideTask::OVERTAKE, at(aim), 15);
+        return secondsUntil(world, 90, [&](const World& now) { return isDone(now, who); });
+    });
     onTracks(content, "overtaking a rider at 40 m/s; seconds", 0.9f, isInTime, [](World& world) {
         const RiderId aim = placed(world, 3), who = placed(world, 8);
         world.riders.find(aim)->orders.speed = 40;
@@ -778,6 +800,7 @@ int main(int argc, char** argv) {
     testRidingBack(content);
     testChase(content);
     testFollow(content);
+    testFollowRacer(content);
     testOvertakeAndFlee(content);
     testOthers(content);
     testGoTo(content);

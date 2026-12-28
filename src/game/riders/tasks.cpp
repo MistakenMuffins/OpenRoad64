@@ -17,6 +17,7 @@ namespace {
 
 constexpr float SLOW_RIDE = 6;    // metres a second: to where they stop, or while they wait for somebody
 constexpr float SOFT_BRAKE = 3;   // metres a second less in each second
+constexpr float REACHED = 4;      // metres to whom they chase
 
 // From which speed they come to stand after so many metres, without a hurry.
 float speedToStop(float dist) { return std::sqrt(2 * SOFT_BRAKE * RR_maxF(dist, 0)); }
@@ -40,6 +41,7 @@ public:
             giveTask(m_ride.world, m_rider, RideTask::NONE);
         }
         if (!m_state.has_own_way && m_rider.path.off_since < 0 && ridesAsRace()) {
+            raceAfterAim();
             return std::nullopt;
         }
         m_state.has_own_way = true;
@@ -53,6 +55,7 @@ public:
         }
         if (isBackOnWay()) {
             goWithRace();
+            raceAfterAim();
             return std::nullopt;
         }
         if (bike.state == BikeState::AIRBORNE) {
@@ -62,6 +65,7 @@ public:
         }
         m_is_standing = false;
         const RideControls controls = ride();
+        m_is_standing = m_is_standing || withOrders(m_ride.world, m_rider, {}).has(RideButton::BRAKE);  // a mod has them stand
         crashIfStuck();
         return controls;
     }
@@ -74,7 +78,37 @@ private:
 
     bool ridesAsRace() {
         const bool is_free = m_orders.task == RideTask::NONE || ((m_orders.task == RideTask::OVERTAKE || m_orders.task == RideTask::FLEE) && m_state.is_done);
-        return !m_orders.is_backward && (is_free || isFarBehindAim());
+        return !m_orders.is_backward && (is_free || racesAfterAim() || isFarBehindAim());
+    }
+
+    // With a rider who is as fast as in the race they only keep up in the same way.
+    bool racesAfterAim() {
+        constexpr float FAST = 12;           // metres a second
+        constexpr float FAST_AT_FIRST = 18;  // so that they don't change to and fro
+        const bool keeps_up = m_orders.task == RideTask::CHASE || m_orders.task == RideTask::FOLLOW || m_orders.task == RideTask::OVERTAKE;
+        if (!keeps_up || m_state.speed > 0 || m_orders.aim.kind != AimKind::RIDER) {
+            return false;
+        }
+        const AimView aim = lookForAim();
+        return aim.is_on_road && aim.speed > (m_state.has_own_way ? FAST_AT_FIRST : FAST);
+    }
+
+    // What there is to do for the task while planRide() drives.
+    void raceAfterAim() {
+        if (m_orders.aim.kind == AimKind::NOTHING) {
+            return;
+        }
+        const AimView aim = lookForAim();
+        if (m_orders.task == RideTask::CHASE) {
+            wantToHitAim();
+            m_state.is_done = aim.dist < REACHED;
+            m_self.most_speed = speedToAim(aim);
+        } else if (m_orders.task == RideTask::FOLLOW) {
+            m_state.is_done = isAtDistance(aim);
+            m_self.most_speed = RR_maxF(speedToFollow(aim), SLOW_RIDE);
+        } else if (m_orders.task == RideTask::OVERTAKE) {
+            m_state.is_done = m_state.is_done || hasOvertaken(aim);
+        }
     }
 
     // Then nothing gets them there sooner than riding as in the race.
@@ -111,7 +145,8 @@ private:
         constexpr float STANDS = 0.7f;
         constexpr float LONGEST = 8;  // seconds
         Bike& bike = m_rider.machine;
-        m_state.stuck_time = m_is_standing || bike.body.speed > STANDS ? 0 : m_state.stuck_time + m_ride.length.seconds;
+        const bool is_slow = limited(STANDS) < STANDS;  // because a mod wants it
+        m_state.stuck_time = m_is_standing || is_slow || bike.body.speed > STANDS ? 0 : m_state.stuck_time + m_ride.length.seconds;
         if (m_state.stuck_time > LONGEST) {
             // As the original's riders: a crash is what puts them back on the road.
             m_state.has_no_way = m_state.goes_straight;
@@ -212,7 +247,8 @@ private:
         m_state.aim_t = there.t;
         const float way = m_orders.is_backward ? -1.0f : 1.0f;
         const RoadSpot spot = RoadAhead(path, there, m_orders.is_backward, 0).here();
-        aim.gap = wayBetween(path, placeOf(m_rider), there) * way;
+        // While planRide() drives, their own place is still that of the last step.
+        aim.gap = wayBetween(path, followPlace(path, placeOf(m_rider), ownPlace()), there) * way;
         aim.offset = spot.offsetOf(aim.pos);
         aim.speed = RR_vec2Dot(RR_vec3ToVec2(speedOf(m_ride.world, m_orders.aim)), spot.along);
         aim.dist = RR_vec2Distance(aim.pos, ownPlace());
@@ -312,12 +348,18 @@ private:
         }
     }
 
+    float tooFarBehind(const AimView& aim) const { return aim.gap - usualDistance(RideTask::FOLLOW, m_orders.distance); }
+    bool isAtDistance(const AimView& aim) const { return std::fabs(tooFarBehind(aim)) < 3 + usualDistance(RideTask::FOLLOW, m_orders.distance) * 0.1f; }
+    // Faster the further it is, but never so fast that they couldn't slow down to its speed in time.
+    float speedToFollow(const AimView& aim) const {
+        const float too_far = tooFarBehind(aim);
+        const float speed = aim.speed + too_far * 0.5f;
+        return too_far > 0 ? RR_minF(speed, speedToBrake(m_self, RR_maxF(aim.speed, 0), too_far)) : speed;
+    }
+
     RideControls follow(const RoadAhead& road, const AimView& aim) {
-        const float distance = usualDistance(RideTask::FOLLOW, m_orders.distance);
-        const float too_far = aim.gap - distance;
-        m_state.is_done = std::fabs(too_far) < 3 + distance * 0.1f;
-        // Faster the further it is, but never so fast that they couldn't slow down to its speed in time.
-        const float speed = too_far > 0 ? RR_minF(aim.speed + too_far * 0.5f, speedToBrake(m_self, RR_maxF(aim.speed, 0), too_far)) : aim.speed + too_far * 0.5f;
+        m_state.is_done = isAtDistance(aim);
+        const float speed = speedToFollow(aim);
         if (speed < 0.7f && aim.speed < 1) {
             return stand();
         }
@@ -342,8 +384,16 @@ private:
         decision.next_time = soon;
     }
 
+    // Of a chase: as fast as they still can and stay with it then. Whoever is behind them they let come.
+    float speedToAim(const AimView& aim) const {
+        if (aim.gap < -1) {
+            return aim.gap < -5 ? RR_maxF(aim.speed * 0.7f, 0) : aim.speed * 0.95f;
+        }
+        const float then = RR_maxF(aim.speed, 0);
+        return then + 0.5f + RR_minF(RR_maxF(aim.gap - 1, 0) * 0.8f, speedToBrake(m_self, then, aim.gap) - then);
+    }
+
     RideControls chase(const RoadAhead& road, const AimView& aim) {
-        constexpr float REACHED = 4;
         constexpr float ACROSS_FROM = 80;
         constexpr float ACROSS_SPEED = 16;
         constexpr float BESIDE = 0.9f;  // for a blow
@@ -374,14 +424,7 @@ private:
             return result(stand());  // nearer they don't get by road
         }
         WayPlan plan = inLane(road, freeSpeed(NO_SPEED));
-        if (aim.gap < -1) {
-            plan.speed = aim.gap < -5 ? RR_maxF(aim.speed * 0.7f, 0) : aim.speed * 0.95f;  // they let them come
-        } else if (is_person) {
-            plan.speed = RR_minF(plan.speed, 5 + RR_maxF(aim.gap, 0));
-        } else {
-            const float then = RR_maxF(aim.speed, 0);
-            plan.speed = RR_minF(plan.speed, then + 0.5f + RR_minF(RR_maxF(aim.gap - 1, 0) * 0.8f, speedToBrake(m_self, then, aim.gap) - then));
-        }
+        plan.speed = RR_minF(plan.speed, is_person && aim.gap >= -1 ? 5 + RR_maxF(aim.gap, 0) : speedToAim(aim));
         if (aim.gap < CLOSE && aim.is_on_road && !m_orders.has_offset) {
             const float own = road.here().offsetOf(ownPlace());
             const float side = is_person ? 0 : own > aim.offset ? BESIDE : -BESIDE;
@@ -390,10 +433,12 @@ private:
         return result(along(road, plan));
     }
 
+    bool hasOvertaken(const AimView& aim) const { return aim.gap < -usualDistance(RideTask::OVERTAKE, m_orders.distance); }
+
     RideControls overtake(const RoadAhead& road, const AimView& aim) {
         constexpr float SPACE = 2.5f;
         constexpr float CLOSE = 40;
-        m_state.is_done = m_state.is_done || aim.gap < -usualDistance(RideTask::OVERTAKE, m_orders.distance);
+        m_state.is_done = m_state.is_done || hasOvertaken(aim);
         WayPlan plan = inLane(road, freeSpeed(NO_SPEED));
         plan.goes_for = {};
         if (!m_state.is_done && std::fabs(aim.gap) < CLOSE && aim.is_on_road && !m_orders.has_offset) {

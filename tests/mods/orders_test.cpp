@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <format>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -441,6 +442,141 @@ void testSame(const Assets& assets, const Content& content) {
     }
 }
 
+// Orders, tasks, targets, controls and the police by turns, for whoever comes along.
+const std::string TOGETHER = R"(
+    local BUTTONS = { RideButton.BRAKE, RideButton.WHEELIE, RideButton.TAUNT, RideButton.PUNCH, RideButton.BACKHAND, RideButton.KICK }
+    events.onStep(function()
+        if race.phase() ~= RacePhase.RACING then return end
+        local riders, people, cars = race.riders(), race.people(), race.vehicles()
+        if race.step() % 250 == 0 then
+            race.addPolice({ near = riders[1], ahead = 300, patrol = random.int(3) > 1 })
+            for i = 1, 5 do
+                local x, y, z = riders[random.int(#riders)].position()
+                race.addPerson({ x = x + random.float(20), y = y + random.float(100), z = z })
+            end
+        end
+        local function anybody(rider)
+            local what = random.int(6)
+            if what == 1 and #people > 0 then return people[random.int(#people)] end
+            if what == 2 and #cars > 0 then return cars[random.int(#cars)] end
+            local other = riders[random.int(#riders)]
+            if what == 3 or other == rider then local x, y, z = other.position() return { x = x + 10, y = y, z = z } end
+            return other
+        end
+        for _, rider in ipairs(riders) do
+            if rider.control() ~= RiderControl.COMPUTER then goto continue end
+            local what = random.int(1200)
+            if what == 1 then rider.follow(anybody(rider), { distance = 5 + random.float(40) })
+            elseif what <= 4 then rider.chase(anybody(rider))
+            elseif what == 5 then rider.overtake(anybody(rider))
+            elseif what == 6 then rider.flee(anybody(rider), { distance = 100 })
+            elseif what == 7 then rider.goTo(anybody(rider))
+            elseif what <= 10 then rider.turnRound()
+            elseif what == 11 then rider.stop()
+            elseif what <= 13 then rider.patrol({ speed = 10 + random.float(30), backward = random.int(2) == 1 })
+            elseif what <= 16 then rider.endTask()
+            elseif what <= 18 then rider.setTarget(anybody(rider))
+            elseif what == 19 then rider.setTarget(false)
+            elseif what == 20 then rider.setTarget(nil)
+            elseif what <= 23 then rider.clearOrders()
+            elseif what == 24 then rider.setOrders({ offset = random.float(12) - 6, dodges = random.int(2) == 1 })
+            elseif what == 25 then rider.setOrders({ speed = 5 + random.float(50) })
+            elseif what == 26 then rider.setOrders({ most_speed = 5 + random.float(40), never = { BUTTONS[random.int(#BUTTONS)] } })
+            elseif what == 27 then rider.setOrders({ offset = false, speed = false, most_speed = false, never = false, dodges = true })
+            elseif what <= 30 then rider.press(BUTTONS[random.int(#BUTTONS)], random.float(2))
+            elseif what == 31 then rider.setControls({ steer = random.float(0.4) - 0.2, throttle = random.float(1) })
+            elseif what <= 36 then rider.setControls(nil)
+            elseif what <= 40 and rider.isPolice() then
+                local other = riders[random.int(#riders)]
+                if other ~= rider then rider.startChase(other) end
+            elseif what <= 42 and rider.isPolice() then rider.endChase()
+            end
+            ::continue::
+        end
+    end)
+)";
+
+void testTogether(const Assets& assets, const Content& content) {
+    constexpr int LONGEST_STILL = 25 * RATE;
+    std::puts("Orders, tasks, targets and the police together:");
+    std::uint32_t seed = 1;
+    for (const TrackNumber track : TRACKS) {
+        Race race(assets, content, track, TOGETHER, 4, seed++);
+        struct Seen {
+            RiderId id;
+            Vec3f place;
+            int still = 0;
+        };
+        std::vector<Seen> seen;
+        std::map<PoliceDuty, int> duties;
+        std::map<RideTask, int> tasks;
+        int others = 0, jumps = 0, stuck = 0, wrong_duties = 0;
+        for (int i = 0; i < 90 * RATE && race.world.race.phase != RacePhase::OVER; i++) {
+            if (i % (30 * RATE) == 29 * RATE) {
+                const RiderId gone = race.world.race.order.back().rider;  // in the middle of whatever they do, and whoever is after them
+                if (gone != race.world.riders.idAt(0)) {
+                    race.world.riders.remove(gone);
+                }
+            }
+            others += !race.stepBoth();
+            seen.resize(race.world.riders.slotCount());
+            for (const auto [id, rider] : race.world.riders) {
+                if (!rider.is_active || rider.control != RiderControl::COMPUTER) {
+                    continue;
+                }
+                Seen& before = seen[id.index];
+                const Body& body = rider.machine.body;
+                const RiderOrders& orders = rider.orders;
+                const bool is_put = std::ranges::any_of(race.events, [&](const RideEvent& event) { return event.rider == id && (event.kind == RideEventKind::PUT_BACK || event.kind == RideEventKind::COP_COMES); });
+                jumps += !std::isfinite(body.pos.x + body.speed) || (before.id == id && !is_put && RR_vec3Distance(body.pos, before.place) > 5 + body.speed * 2 / RATE);
+                // Nobody who has somewhere to ride to stands about.
+                const bool rides = rider.info.racing && !orders.has_controls && rider.controls_filter == ControlsFilter::NONE && race.world.race.phase == RacePhase::RACING &&
+                                   (orders.task == RideTask::NONE || orders.task == RideTask::PATROL || orders.task == RideTask::OVERTAKE || orders.task == RideTask::FLEE);
+                before = {id, body.pos, rides && before.id == id && body.speed < 0.7f ? before.still + 1 : 0};
+                stuck += before.still == LONGEST_STILL;
+                duties[rider.police.duty]++;
+                tasks[orders.task]++;
+                const bool has_chased = race.world.riders.find(rider.police.chased) != nullptr;
+                wrong_duties += (rider.police.duty == PoliceDuty::CHASE && !has_chased) || (rider.police.duty == PoliceDuty::PATROL && rider.police.chased);
+            }
+        }
+        check(others == 0 && jumps == 0 && stuck == 0 && wrong_duties == 0,
+              std::format("{}: {} other steps, {} jumps, {} who stand about, {} police with a wrong duty", baseId(track).text(), others, jumps, stuck, wrong_duties));
+        check(tasks.size() >= 9 && duties[PoliceDuty::CHASE] > 100 && duties[PoliceDuty::PATROL] > 100,
+              std::format("  with {} tasks, {} steps of patrols and {} of chases", tasks.size(), duties[PoliceDuty::PATROL], duties[PoliceDuty::CHASE]));
+    }
+}
+
+// Whoever rides against the race and is then left alone turns round by themselves. With the bike in a script's hands they aren't
+// lost there either.
+void testOnTheWayBack(const Assets& assets, const Content& content) {
+    std::puts("Riders on their way back:");
+    int put_back = 0, went_back = 0, ride_on = 0, all = 0;
+    for (const char* then : {"r.clearOrders()", "r.endTask()", "r.setControls({ throttle = 0.5 })"}) {
+        for (const TrackNumber track : TRACKS) {
+            Race race(assets, content, track, std::format(R"(events.onStep(function()
+                for _, r in ipairs(race.riders()) do
+                    if race.step() == 500 then r.patrol({{ speed = 20, backward = true }}) end
+                    if race.step() == 1000 then {} end
+                    if race.step() == 1100 then r.setControls(nil) r.clearOrders() end
+                end
+            end))", then));
+            for (int i = 0; i < 80 * RATE; i++) {
+                race.step();
+                for (const auto [id, rider] : race.world.riders) {
+                    went_back += race.world.step == 1000 && ridesBackward(rider.orders);
+                }
+                put_back += race.world.step > 1000 ? race.count(RideEventKind::PUT_BACK) : 0;
+            }
+            for (const auto [id, rider] : race.world.riders) {
+                all++;
+                ride_on += rider.info.finished || (!ridesBackward(rider.orders) && !rider.orders.has_controls && (rider.machine.tumbling || rider.machine.body.speed > 5));
+            }
+        }
+    }
+    check(went_back * 10 > all * 9 && put_back * 3 < all && ride_on >= all - 3, std::format("{} of {} rode back; {} are put back afterwards, {} race on", went_back, all, put_back, ride_on));
+}
+
 void testHarmless(const Assets& assets, const Content& content) {
     std::puts("Orders do no harm:");
     // Everything that could get somebody away before the start.
@@ -641,6 +777,8 @@ int main(int argc, char** argv) {
     testNoWaiting(*assets, content);
     testControls(*assets, content);
     testSame(*assets, content);
+    testTogether(*assets, content);
+    testOnTheWayBack(*assets, content);
     testHarmless(*assets, content);
     testWants(*assets, content);
     testFightStyles(*assets, content);

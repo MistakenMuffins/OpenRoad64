@@ -273,6 +273,39 @@ void testPatrolChases(const Content& content, const WorldMap& map) {
 
 // --- Waiting ---
 
+// What other mods tell a patrol doesn't change what they are out for, but for the one step until they notice.
+void testOrdersOnPatrol(const Content& content, const WorldMap& map) {
+    std::puts("A patrol with orders:");
+    for (const char* told : {"cop.clearOrders()", "cop.endTask()", "cop.setTarget(nil)", "cop.setTarget(race.riders()[2]) cop.setTarget(nil)"}) {
+        ModRace race(content, map, {}, std::format(R"(local cop
+            events.onStep(function()
+                if race.step() == 250 then cop = race.addPolice({{ near = race.riders()[1], ahead = 400, patrol = true, speed = 12 }}) end
+                if cop and race.step() == 600 then {0} end
+                if cop and race.step() == 1100 then cop.startChase(race.riders()[2]) end
+                if cop and race.step() == 1200 then {0} end
+            end))", told));
+        int patrols = 0, free = 0, chases = 0, wrong = 0;
+        float fastest = 0;
+        race.run(60, [&] {
+            const Rider* const cop = race.cop();
+            if (cop == nullptr || !cop->is_active || race.world.step < 610) {
+                return;
+            }
+            const RiderOrders& orders = cop->orders;
+            if (cop->police.duty == PoliceDuty::PATROL && race.world.step < 1100) {
+                patrols++;
+                free += !orders.has_target || orders.target.kind != AimKind::NOTHING;
+                fastest = std::max(fastest, cop->machine.body.speed);
+            } else if (cop->police.duty == PoliceDuty::CHASE) {
+                chases++;
+                wrong += !orders.has_target || orders.target.rider != cop->police.chased;
+            }
+        });
+        check(patrols > 400 && free == 0 && fastest < 16, std::format("{}: after nobody, at most {:.1f} m/s", told, static_cast<double>(fastest)));
+        check(chases > 100 && wrong <= 1, std::format("  and in a chase only after the one whom they chase: {} steps, {} not", chases, wrong));
+    }
+}
+
 void testWaiting(const Content& content, const WorldMap& map) {
     ModRace race(content, map, {.computer_riders = 5}, LISTENS + R"(
         local cop
@@ -917,6 +950,7 @@ int main(int argument_count, char** arguments) {
         const WorldMap& map = assets->world;
         testComingOnPatrol(content, map);
         testPatrolChases(content, map);
+        testOrdersOnPatrol(content, map);
         testWaiting(content, map);
         testFromStart(content, map);
         testFinish(content, map);

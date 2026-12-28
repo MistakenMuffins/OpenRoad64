@@ -34,6 +34,8 @@ std::optional<float> aheadFactor(float ahead, float factor, float range, float g
 
 }  // namespace
 
+float throttleShare(const CpuRider& self) { return isInHurry(self.rider.orders) ? 1.0f : self.pace.throttle * 0.25f + 0.75f; }
+
 float RR_cpuAheadThrottle(const CpuRider& self) {
     const std::optional<float> gap = gapToLeadPlayer(self, self.find(self.cpu.lead_player));
     if (!gap || self.rider.machine.gear != self.rider.machine.params.max_gear) {
@@ -180,7 +182,7 @@ void setThrottle(CpuRider& self, RideButtons& held, float& throttle, bool keeps_
     const bool has_grip = self.drive.rear_slip_limit * rear.max_sin_slip_angle > bike.sin_slip_angle && cpu.slip_time <= 0;
     const bool is_lean_safe = cpu.wanted_lean <= bike.safe_center + safe_lean && bike.safe_center - safe_lean <= cpu.wanted_lean;
     if (!is_too_fast && has_grip && is_lean_safe) {
-        throttle = max_rpm * (self.pace.throttle * 0.25f + 0.75f) * (keeps_pace ? RR_cpuAheadThrottle(self) : 1.0f);
+        throttle = max_rpm * throttleShare(self) * (keeps_pace ? RR_cpuAheadThrottle(self) : 1.0f);
     } else {
         throttle = easedThrottle(bike);
     }
@@ -218,7 +220,7 @@ void keepBelow(const CpuRider& self, RideButtons& held, float& throttle, float m
 
 }  // namespace
 
-void RR_cpuSetThrottle(CpuRider& self, RideButtons& held, float& throttle) { setThrottle(self, held, throttle, true); }
+void RR_cpuSetThrottle(CpuRider& self, RideButtons& held, float& throttle) { setThrottle(self, held, throttle, !isInHurry(self.rider.orders)); }
 
 void followSpeedOrders(CpuRider& self, RideButtons& held, float& throttle, bool rides_freely) {
     const RiderOrders& orders = self.rider.orders;
@@ -226,6 +228,9 @@ void followSpeedOrders(CpuRider& self, RideButtons& held, float& throttle, bool 
         held.set(RideButton::BRAKE, false);
         setThrottle(self, held, throttle, false);
         keepBelow(self, held, throttle, orders.speed);
+    }
+    if (self.most_speed > 0) {
+        keepBelow(self, held, throttle, self.most_speed);
     }
     if (orders.most_speed > 0) {
         keepBelow(self, held, throttle, orders.most_speed);

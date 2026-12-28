@@ -103,6 +103,31 @@ const std::string GOES_FOR_PEOPLE = R"(
     events.onPersonHit(function(event) shared.people_hit = (shared.people_hit or 0) + 1 end)
 )";
 
+// Wheelies now and then, and a patrol that comes towards the riders, turns round and chases one of them.
+const std::string PATROL_AND_WHEELIES = R"(
+    content.addRider('my_mod:officer', { like = 'base:rider_0', name = 'Officer', gang = Gang.COPS })
+    local cop
+    events.onStep(function()
+        if shared.is_enough then return end
+        local riders = race.riders()
+        for _, rider in ipairs(riders) do
+            if rider.control() == RiderControl.COMPUTER and rider.speed() > 12 and random.int(100) == 1 then rider.press(RideButton.WHEELIE, 0.4 + random.float(0.6)) end
+        end
+        if race.step() == 60 then cop = race.addPolice({ near = riders[1], ahead = 400, patrol = true, backward = true }) end
+        if not cop or not cop.isInRace() then return end
+        if cop.policeDuty() == PoliceDuty.PATROL and not shared.starts then
+            for _, rider in ipairs(riders) do
+                if not rider.isPolice() and rider.control() == RiderControl.COMPUTER and rider.distance() and cop.distance() and cop.distance() - rider.distance() < 60 then
+                    if cop.startChase(rider) then return end
+                end
+            end
+        elseif cop.isChasing() and cop.hasSiren() then
+            shared.chased = (shared.chased or 0) + 1
+        end
+    end)
+    events.onChaseStart(function() shared.starts = (shared.starts or 0) + 1 end)
+)";
+
 double sharedNumber(const World& world, const char* id) {
     const auto found = world.shared_values.find(textId(id));
     return found != world.shared_values.end() ? std::get<double>(found->second) : 0;
@@ -501,6 +526,36 @@ void testPeopleOnline() {
           std::format("{} riders with a target, {} people hit", with_target, sharedNumber(session.client(1).world(), "my_mod:people_hit")));
 }
 
+// The two who ride along, one of them from the middle of it on, see the same turn and the same chase.
+void testPatrolOnline() {
+    std::puts("Online, with wheelies and a patrol that turns round for a chase:");
+    const std::vector<Mod> mods = {scriptMod("my_mod", PATROL_AND_WHEELIES)};
+    Session session = hostedRace(mods, FAR_NETWORK);
+    joinWith(session, "Ann", mods);
+    bool came_towards = false, turned = false;
+    int wheelies = 0;
+    const auto watch = [&](float seconds) {
+        for (int i = 0; i < std::lround(seconds * 10); i++) {
+            session.race(0.1f);
+            for (const auto [id, rider] : session.client(0).world().riders) {
+                const bool is_out = rider.police.duty != PoliceDuty::NONE && rider.is_active;
+                came_towards = came_towards || (is_out && rider.police.duty == PoliceDuty::PATROL && ridesBackward(rider.orders));
+                turned = turned || (is_out && rider.police.duty == PoliceDuty::CHASE && !ridesBackward(rider.orders) && rider.machine.body.speed > 5);
+                wheelies += rider.machine.wheel[WheelPlace::FRONT].state == WheelState::AIR && rider.machine.wheel[WheelPlace::REAR].state != WheelState::AIR ? 1 : 0;
+            }
+        }
+    };
+    watch(10);
+    joinWith(session, "Late", mods);
+    watch(16);
+    session.host().world().shared_values[*TextId::parse("my_mod:is_enough")] = true;
+    session.checkAgreement();
+    const World& late = session.client(1).world();
+    check(came_towards && turned && sharedNumber(late, "my_mod:starts") == 1 && sharedNumber(late, "my_mod:chased") > 25,
+          std::format("it comes towards them{}, and chases {} with its siren on for {} steps", turned ? ", turns round" : "", sharedNumber(late, "my_mod:starts"), sharedNumber(late, "my_mod:chased")));
+    check(wheelies > 0, std::format("the front wheel is off the ground {} times", wheelies));
+}
+
 void testMissingMods() {
     std::puts("Who lacks a mod:");
     std::filesystem::remove_all(SENT_MODS);
@@ -551,6 +606,7 @@ int main(int count, char** arguments) {
     testTwoMods();
     testOrders();
     testPeopleOnline();
+    testPatrolOnline();
     testMissingMods();
     std::filesystem::remove_all(SENT_MODS);
     return finishTest("mods_race_test");

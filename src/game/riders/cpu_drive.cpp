@@ -11,6 +11,7 @@
 #include "game/riders/lane.hpp"
 #include "game/riders/pace.hpp"
 #include "game/riders/tasks.hpp"
+#include "game/riders/way.hpp"
 
 float RR_racerForwardSpeed(const Rider& rider) { return RR_vec3Dot(rider.machine.forward_axis, rider.machine.body.vel); }
 
@@ -212,7 +213,11 @@ void followControls(CpuRider& self) {
     CpuState& cpu = self.cpu;
     const RiderOrders& orders = rider.orders;
     RR_racerSmoothUpdate(ride, rider);
-    RR_racerFollowPath(ride, rider);
+    if (ridesBackward(orders)) {
+        updatePlace(ride, rider);  // the other one only finds those who ride forward
+    } else {
+        RR_racerFollowPath(ride, rider);
+    }
     rider.buttons_before = cpu.held_buttons;
     const RideButtons buttons = withOrders(ride.world, rider, {});
     RideControls controls = RR_racerPlayerControls(rider, {.steer = orders.steer, .pitch = orders.pitch, .throttle = orders.throttle, .buttons = buttons});
