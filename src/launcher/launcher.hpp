@@ -50,6 +50,9 @@ public:
     RaceChoices& raceChoices() { return m_race_choices; }
     Settings& settings() { return m_settings; }
     GameUi& ui() { return m_ui; }
+    SettingsMenu& settingsMenu() { return m_settings_menu; }
+    RacePage& racePage() { return m_race_page; }
+    RomStatus romStatus() const { return m_rom_status; }
 
     // Shows a line of text under the menu, e.g. after coming back from the game.
     void showMessage(const std::string& message);
@@ -62,10 +65,7 @@ public:
 
     // For the test.
     int selectedRow() const { return m_selected; }
-    RomStatus romStatus() const { return m_rom_status; }
     const std::string& message() const { return m_message; }
-    SettingsMenu& settingsMenu() { return m_settings_menu; }
-    RacePage& racePage() { return m_race_page; }
     static SDL_FRect rowRect(int row);  // in layout units
 
 private:

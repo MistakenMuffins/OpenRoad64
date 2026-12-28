@@ -21,8 +21,8 @@ void leaveFarTraffic(Ride& ride);
 // The end of a vehicle. Nothing happens if it is gone already.
 void removeVehicle(World& world, VehicleId id);
 
-// One more, that far along the track, which stays there (Vehicle::is_kept): for tests. `dir` is 1 with the race and -1 against it. Nobody, if the track has no
-// path or there is no such model.
+// One more, that far along the track, which stays there (Vehicle::is_kept): for tests. `dir` is 1 with the race and -1
+// against it. None, if the track has no path or there is no such model.
 VehicleId addVehicle(World& world, const TrackPath& path, int model, float dist, float dir);
 
 // --- Parts of it ---

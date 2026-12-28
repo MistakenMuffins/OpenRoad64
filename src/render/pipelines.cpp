@@ -86,32 +86,35 @@ struct Shape {
 Shape shapeOf(PipelineKind kind, bool is_smooth) {
     switch (kind) {
         case PipelineKind::SOLID:
-            return {"solid models", MODEL_VERT, MODEL_FRAG, ALPHA_SOLID, true, true, true};
+            return {.name = "solid models", .vertex = MODEL_VERT, .fragment = MODEL_FRAG, .only_fronts = true, .tests_depth = true, .writes_depth = true};
         case PipelineKind::CUT_OUT:
-            return {"cut-out models", MODEL_VERT, MODEL_FRAG, is_smooth ? ALPHA_CUT_OUT_SMOOTH : ALPHA_CUT_OUT, true, true, true,
-                    !is_smooth};
+            return {.name = "cut-out models", .vertex = MODEL_VERT, .fragment = MODEL_FRAG, .alpha_use = is_smooth ? ALPHA_CUT_OUT_SMOOTH : ALPHA_CUT_OUT,
+                    .only_fronts = true, .tests_depth = true, .writes_depth = true, .is_mixed = !is_smooth};
         case PipelineKind::DECAL:
-            return {"decals", MODEL_VERT, MODEL_FRAG, ALPHA_SEE_THROUGH, true, true, false, true, true};
+            return {.name = "decals", .vertex = MODEL_VERT, .fragment = MODEL_FRAG, .alpha_use = ALPHA_SEE_THROUGH,
+                    .only_fronts = true, .tests_depth = true, .is_mixed = true, .is_decal = true};
         case PipelineKind::SEE_THROUGH:
-            return {"see-through models", MODEL_VERT, MODEL_FRAG, ALPHA_SEE_THROUGH, true, true, false, true};
+            return {.name = "see-through models", .vertex = MODEL_VERT, .fragment = MODEL_FRAG, .alpha_use = ALPHA_SEE_THROUGH,
+                    .only_fronts = true, .tests_depth = true, .is_mixed = true};
         case PipelineKind::SPRITE:
-            return {"sprites", SPRITE_VERT, SPRITE_FRAG, ALPHA_SEE_THROUGH, false, true, false, true};
+            return {.name = "sprites", .vertex = SPRITE_VERT, .fragment = SPRITE_FRAG, .alpha_use = ALPHA_SEE_THROUGH, .tests_depth = true, .is_mixed = true};
         case PipelineKind::BACKGROUND:
-            return {"background", BACKGROUND_VERT, BACKGROUND_FRAG, ALPHA_SOLID, false, true, false};
+            return {.name = "background", .vertex = BACKGROUND_VERT, .fragment = BACKGROUND_FRAG, .tests_depth = true};
         case PipelineKind::FALLING:
-            return {"rain and snow", FALLING_VERT, FALLING_FRAG, ALPHA_SEE_THROUGH, false, true, false, true};
+            return {.name = "rain and snow", .vertex = FALLING_VERT, .fragment = FALLING_FRAG, .alpha_use = ALPHA_SEE_THROUGH, .tests_depth = true, .is_mixed = true};
         case PipelineKind::BEAM:
-            return {"beams", BEAM_VERT, BEAM_FRAG, ALPHA_SEE_THROUGH, false, true, false, true, false, false, true};
+            return {.name = "beams", .vertex = BEAM_VERT, .fragment = BEAM_FRAG, .alpha_use = ALPHA_SEE_THROUGH, .tests_depth = true, .is_mixed = true, .is_added = true};
         case PipelineKind::SHADOW_SOLID:
-            return {"shadows of solid models", MODEL_VERT, SHADOW_FRAG, ALPHA_SOLID, false, true, true, false, false, true};
+            return {.name = "shadows of solid models", .vertex = MODEL_VERT, .fragment = SHADOW_FRAG, .tests_depth = true, .writes_depth = true, .is_shadow = true};
         case PipelineKind::SHADOW_CUT_OUT:
-            return {"shadows of cut-out models", MODEL_VERT, SHADOW_FRAG, ALPHA_CUT_OUT, false, true, true, false, false, true};
+            return {.name = "shadows of cut-out models", .vertex = MODEL_VERT, .fragment = SHADOW_FRAG, .alpha_use = ALPHA_CUT_OUT,
+                    .tests_depth = true, .writes_depth = true, .is_shadow = true};
         case PipelineKind::FINISH:
-            return {"finish", FINISH_VERT, FINISH_FRAG};
+            return {.name = "finish", .vertex = FINISH_VERT, .fragment = FINISH_FRAG};
         case PipelineKind::OVERLAY:
             break;
     }
-    return {"overlay", OVERLAY_VERT, OVERLAY_FRAG, ALPHA_SOLID, false, false, false, true};
+    return {.name = "overlay", .vertex = OVERLAY_VERT, .fragment = OVERLAY_FRAG, .is_mixed = true};
 }
 
 VkShaderModule makeShader(Gpu& gpu, std::span<const std::uint32_t> code) {

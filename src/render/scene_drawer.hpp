@@ -9,8 +9,8 @@
 #include "gpu_types.hpp"
 #include "lamp_tiles.hpp"
 #include "pipelines.hpp"
-#include "shadow_maps.hpp"
 #include "renderer.hpp"
+#include "shadow_maps.hpp"
 #include "stores.hpp"
 #include "uploads.hpp"
 
@@ -86,11 +86,15 @@ private:
     // Where the shaders find everything.
     GpuView startView();
     void setLight(GpuView& out, const Scene& scene, const RenderSettings& settings) const;
+    // The panorama: which part of it this view shows. `rect`: see prepareView().
+    void setSky(GpuView& out, const View& view, const PixelRect& rect) const;
     void setWeather(GpuView& out, const View& view) const;
+    // The lamps nearest to the camera, for all that they light and for their beams. `rect`: see prepareView().
     void setLamps(GpuView& out, const View& view, const PixelRect& rect, FrameMemory& memory);
+    // For the shadow map, whose middle is `middle`. `eye` is the player's camera: his levels of detail throw the shadows.
     void collectCasters(const PlacedScene& scene, const GpuView& sun, const Vec3d& middle, const Vec3d& eye, float detail_distance);
     void addSeen(std::uint32_t instance, const ModelLevel& level);
-    // Sorts what was collected into commands, and brings all of it to the card.
+    // Turns what was collected into commands, and brings all of it to the card.
     ViewDraws arrange(GpuView& out, PipelineKind solid, PipelineKind cut_out, FrameMemory& memory);
     void collectInstances(const PlacedScene& scene, const GpuView& view, const Vec3d& eye, float detail_distance);
     void collectSprites(const PlacedScene& scene, const Scene& source, const GpuView& view, const Vec3d& eye);

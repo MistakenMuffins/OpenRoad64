@@ -5,6 +5,7 @@
 #include "shadow.glsl"
 #include "weather.glsl"
 #include "camera.glsl"
+#include "one_lamp.glsl"
 #include "lamps.glsl"
 #include "windows.glsl"
 

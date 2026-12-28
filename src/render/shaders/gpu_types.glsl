@@ -19,7 +19,7 @@ const uint INSTANCE_STILL_TEXTURES = 4u;
 const uint INSTANCE_ONE_SHADE = 8u;
 const uint INSTANCE_IGNORES_LIGHT = 16u;
 // What model.vert gives model.frag for those instead of how far the surface faces up.
-const float IGNORES_LIGHT = -2.0;
+const float IGNORES_LIGHT = -2.0f;
 
 // GpuView::light_use; 0 is the original, which has the same light from everywhere
 const uint LIGHT_SHADES = 1u;      // `around` and `direct` count
@@ -46,9 +46,19 @@ const uint SPRITE_IN_METRES = 4u;  // the lowest bits are PictureColors
 const uint SPRITE_ON_TOP = 8u;
 const uint SPRITE_IN_FOG = 16u;
 const uint SPRITE_CUT_OUT = 32u;
-const uint SPRITE_IGNORES_LIGHT = 128u;
 const uint SPRITE_STANDS = 64u;  // see Sprite::stands_along
+const uint SPRITE_IGNORES_LIGHT = 128u;
 const uint SPRITE_CATCHES_LIGHT = 256u;  // see Sprite::catches_light
+
+// A lamp in the air, see beam.vert: two triangles for its glow, then its beam, a cone of bands with as many sides.
+const int GLOW_CORNERS = 6;
+const int BEAM_SIDES = 12;
+const int BEAM_BANDS = 8;
+const int LAMP_CORNERS = GLOW_CORNERS + BEAM_BANDS * BEAM_SIDES * 6;
+
+// Rain and snow fall in a box around the camera that is so large, in metres, and all such boxes are alike. CELL_SIZE is a
+// multiple of it.
+const float FALLING_BOX = 32.0f;
 
 struct GpuVertex {
     float x, y, z;

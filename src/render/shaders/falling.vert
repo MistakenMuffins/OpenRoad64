@@ -5,7 +5,6 @@
 
 // Rain and snow. All of it is in a box around the camera and comes in again on the other side, so nothing has to be kept:
 // each drop is only a number.
-const float BOX = 32.0;        // metres; CELL_SIZE is a multiple of it
 const float SEEN_SECONDS = 0.03;  // a drop is as long as its way in that time, as on a photograph
 const float MOST_LENGTH = 1.2;
 const float DROP_WIDTH = 0.7;  // of the N64's pixels
@@ -30,13 +29,13 @@ void main() {
     const bool is_rain = gl_InstanceIndex < int(view.rain_count);
     const vec3 chance = chanceOf(uint(gl_InstanceIndex));
     const vec3 moved = is_rain ? vec3(view.rain_moved_x, view.rain_moved_y, view.rain_moved_z) : vec3(view.snow_moved_x, view.snow_moved_y, view.snow_moved_z);
-    const vec3 before_eye = toAhead(view) * BOX * 0.4;
+    const vec3 before_eye = toAhead(view) * FALLING_BOX * 0.4;
     const vec3 eye = vec3(view.eye_x, view.eye_y, view.eye_z);
     // Fixed in the world, but for its own fall: the camera only chooses which of the boxes, all alike, is seen. At the box's
     // sides a drop comes and goes unseen, or they would flash up in turns.
-    const vec3 in_box = fract(chance + (moved - eye - before_eye) / BOX) - 0.5;
+    const vec3 in_box = fract(chance + (moved - eye - before_eye) / FALLING_BOX) - 0.5;
     const float to_side = max(abs(in_box.x), max(abs(in_box.y), abs(in_box.z))) * 2.0;
-    vec3 place = in_box * BOX + before_eye;
+    vec3 place = in_box * FALLING_BOX + before_eye;
 
     vec3 way = vec3(0.0);
     if (is_rain) {
@@ -51,7 +50,7 @@ void main() {
     const vec2 side = vec2(corner & 1, corner >> 1) * 2.0 - 1.0;
     const vec4 from = onScreen(view, place);
     const vec4 to = onScreen(view, place - way);
-    const float far = clamp(length(place) / (BOX * 0.9), 0.0, 1.0);
+    const float far = clamp(length(place) / (FALLING_BOX * 0.9), 0.0, 1.0);
     out_color = vec4((is_rain ? RAIN : SNOW) * unpackUnorm4x8(view.falling_color).rgb, (is_rain ? 0.55 : 0.95) * (1.0 - far * far) * (1.0 - smoothstep(0.75, 1.0, to_side)));
     if (from.w < 0.5 || to.w < 0.5) {
         gl_Position = vec4(0.0, 0.0, 0.0, 1.0);  // behind the camera, or right in front of it

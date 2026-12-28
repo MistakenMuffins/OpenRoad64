@@ -72,6 +72,7 @@ public:
 std::vector<std::string> linesOf(const std::string& text, const TextStyle& style, float width);
 // Smaller letters for a text that is too long, but not so small that nobody can read them.
 TextStyle styleThatFits(const std::string& text, float width, TextStyle style);
+void removeLastLetter(std::string& text);  // which can be several bytes
 // Cuts off the end of a text that is too long, such as a sound device's name.
 std::string fitText(std::string text, float width, const TextStyle& style);
 

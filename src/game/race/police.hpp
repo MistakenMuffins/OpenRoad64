@@ -7,9 +7,8 @@
 // again further on. How many, how long and where is in PoliceRules; how hard one chases is in who they are, RiderCharacter.
 // In modes with ModeRules::player_is_cop the players themselves are the police.
 //
-// They catch somebody by knocking him out: bustRider() in score.hpp. What it costs belongs to the Big Game, which isn't here
-// yet: the original asks for a fine by the level (RR_bustedEnter in src/race/race_end.c), with a picture of the one who did it.
-// All that it needs is in the event BUSTED and in RacerInfo::busted. See RR_racerCheckRespawn for how the race ends for him.
+// They catch somebody by knocking him out: bustRider() in score.hpp. RR_racerCheckRespawn then ends the race for him. The fine
+// belongs to the Big Game: finishRace() in big_game/big_game_rules.hpp takes it.
 #pragma once
 
 #include "game/physics/ride.hpp"

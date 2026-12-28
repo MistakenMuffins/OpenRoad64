@@ -192,10 +192,6 @@ RiderId addComputerRider(World& world, const TextId& id, const RiderProfile& pro
     return added;
 }
 
-}  // namespace
-
-namespace {
-
 // Of those who fit, the one who rides the fewest times already.
 RiderId addLeastUsed(World& world, bool is_police) {
     const RaceLevel level = profilesLevel(world);

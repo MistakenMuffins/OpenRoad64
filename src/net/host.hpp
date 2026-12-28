@@ -2,8 +2,8 @@
 // host's own PC.
 //
 // It sends no places and speeds. The race goes the same way on every PC as long as everybody does the same in the same
-// step, so in each step the clients are told what everybody did (4 bytes for a rider, and only what has changed), and what
-// scripts, the console or people who come and go have changed in the World. See docs/online.md.
+// step, so in each step the clients are told what everybody did (up to 5 bytes for a rider, and only what has changed),
+// and what scripts, the console or people who come and go have changed in the World. See docs/online.md.
 #pragma once
 
 #include <deque>

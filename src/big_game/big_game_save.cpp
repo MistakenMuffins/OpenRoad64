@@ -99,7 +99,7 @@ std::optional<BigGame> gameOf(const Json& save, const BigGameSettings& settings,
     game.race = std::min(game.race, level.races.size() - 1);
     game.money = fields.whole("money", 0, 0, MOST_MONEY);
     game.bike = fields.id("bike");
-    game.rider = static_cast<int>(fields.whole("rider", 1, 1, 20)) - 1;
+    game.rider = static_cast<int>(fields.whole("rider", 1, 1, SHOP_RIDER_COUNT)) - 1;
     game.gang = gangNamed(fields.text("gang"));
     game.first_gang = gangNamed(fields.text("first_gang"));
     JsonFields weapons = fields.fields("weapons");

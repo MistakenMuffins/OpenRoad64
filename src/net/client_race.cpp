@@ -151,7 +151,10 @@ bool ClientRace::takeWhole() {
     }
     const Whole whole = std::move(*m_whole);
     m_whole.reset();
+    // Only what is there is told, not what has gone.
     m_confirmed.riders.clear();
+    m_confirmed.vehicles.clear();
+    m_confirmed.people.clear();
     m_confirmed.shared_values.clear();
     for (const Change& change : whole.changes) {
         const std::optional<Bytes> part = applyChange({}, change.bytes);

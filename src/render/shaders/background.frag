@@ -6,6 +6,10 @@
 
 const float VIEW_ROWS = 240.0;
 
+// The original's sky is one solid picture with its clouds. What is so much bluer than red is open sky.
+const float CLOUD_BLUE = 0.1;
+const float SKY_BLUE = 0.25;
+
 // The sun's and the moon's disc, made of blocks as on a small picture.
 const float DISC_SIZE = 0.05;    // the tangent of half its angle
 const float DISC_BLOCKS = 5.0;   // in half of it
@@ -14,16 +18,15 @@ const float GLOW_STEPS = 5.0;
 const float GLOW = 0.6;
 
 const float STAR_SIZE = 0.0035;  // in radians; about one of the N64's pixels
-const float STARS_OF_ALL = 0.0011;
+const float STARS_OF_ALL = 0.0011;  // so many of the places for them have one
+
+const float CLOUD_BLOCKS = 14.0;  // in one of their hills
+const float CLOUD_SHADES = 7.0;
 
 layout(location = 0) in vec3 in_direction;
 layout(location = 1) in vec2 in_at;
 
 layout(location = 0) out vec4 out_color;
-
-// The original's sky is one solid picture with its clouds. What is so much bluer than red is open sky.
-const float CLOUD_BLUE = 0.1;
-const float SKY_BLUE = 0.25;
 
 vec3 addDisc(GpuView view, vec3 color, vec3 ahead) {
     const vec3 to_light = vec3(view.to_light_x, view.to_light_y, view.to_light_z);
@@ -43,18 +46,11 @@ vec3 addDisc(GpuView view, vec3 color, vec3 ahead) {
 }
 
 vec3 addStars(GpuView view, vec3 color, vec3 ahead) {
-    const uvec2 cell = uvec2(ivec2(floor(vec2(atan(ahead.y, ahead.x) * sqrt(max(1.0 - ahead.z * ahead.z, 0.0)), asin(ahead.z)) / STAR_SIZE)) + 4096);
-    // Any mix of the two numbers that looks like chance.
-    uint mixed = cell.x * 1597334677u ^ cell.y * 3812015801u;
-    mixed = (mixed ^ mixed >> 15) * 2246822519u;
-    mixed ^= mixed >> 13;
-    const float chance = float(mixed & 0xFFFFFu) / float(0xFFFFFu);
+    const ivec2 cell = ivec2(floor(vec2(atan(ahead.y, ahead.x) * sqrt(max(1.0 - ahead.z * ahead.z, 0.0)), asin(ahead.z)) / STAR_SIZE)) + 4096;
+    const uint mixed = mixedAt(cell);
     const float bright = 0.4 + 0.6 * float(mixed >> 24) / 255.0;
-    return chance < STARS_OF_ALL && ahead.z > 0.0 ? color + view.stars * bright : color;
+    return chanceFrom(mixed) < STARS_OF_ALL && ahead.z > 0.0 ? color + view.stars * bright : color;
 }
-
-const float CLOUD_BLOCKS = 14.0;  // in one of their hills
-const float CLOUD_SHADES = 7.0;
 
 // Dark clouds that hide more and more of the sky.
 vec3 addClouds(GpuView view, vec3 color, vec3 ahead) {

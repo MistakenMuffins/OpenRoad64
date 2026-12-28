@@ -189,14 +189,18 @@ TextStyle styleThatFits(const std::string& text, float width, TextStyle style) {
     return style;
 }
 
+void removeLastLetter(std::string& text) {
+    const char* end = text.c_str() + text.size();
+    SDL_StepBackUTF8(text.c_str(), &end);
+    text.resize(static_cast<std::size_t>(end - text.c_str()));
+}
+
 std::string fitText(std::string text, float width, const TextStyle& style) {
     if (textWidth(text, style) <= width) {
         return text;
     }
     while (!text.empty() && textWidth(text + "...", style) > width) {
-        const char* end = text.c_str() + text.size();
-        SDL_StepBackUTF8(text.c_str(), &end);  // a letter can be several bytes
-        text.resize(end - text.c_str());
+        removeLastLetter(text);
     }
     return text + "...";
 }

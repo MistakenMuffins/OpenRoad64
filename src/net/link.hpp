@@ -43,6 +43,9 @@ struct TrafficCount {
     std::uint64_t resent_bytes = 0;  // of those, reliable messages that went out again
 };
 
+// Nobody can guess it: for sessions, keys and questions. The race has its own random numbers, World::random.
+std::uint64_t randomU64();
+
 ByteWriter beginPacket(PacketKind kind);
 // False if it isn't one of our packets.
 bool readPacketStart(ByteReader& reader, PacketKind& kind);

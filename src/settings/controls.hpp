@@ -1,3 +1,5 @@
+// Which keys and gamepad inputs stand for those of an N64 controller, for each player at this PC, and the keys that the program
+// keeps for itself.
 #pragma once
 #include <SDL3/SDL.h>
 

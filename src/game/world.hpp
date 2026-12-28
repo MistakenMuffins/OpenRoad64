@@ -12,9 +12,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
-#include <set>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <variant>
@@ -23,10 +23,11 @@
 #include "core/slot_list.hpp"
 #include "core/text_id.hpp"
 #include "game/attachments.hpp"
-#include "game/object_lights.hpp"
 #include "game/core/random.hpp"
 #include "game/core/vec.hpp"
+#include "game/object_lights.hpp"
 #include "game/original_bugs.hpp"
+#include "game/people/person.hpp"
 #include "game/physics/bike.hpp"
 #include "game/physics/rider_body.hpp"
 #include "game/physics/tuning.hpp"
@@ -40,7 +41,6 @@
 #include "game/riders/figure.hpp"
 #include "game/riders/styles.hpp"
 #include "game/traffic/vehicle.hpp"
-#include "game/people/person.hpp"
 
 // Both are sent to every player.
 constexpr std::size_t MAX_RIDER_NAME = 64;          // bytes
@@ -68,8 +68,8 @@ struct Content {
     RiderTables riders;
     std::vector<VehicleModel> vehicles;  // in the original's order, from which it picks by chance
     Attachments attachments;             // only looks
-    ObjectLights object_lights;                // the same
-    std::set<TextId> ignore_light;       // as in the files of objects: always as bright as by day. The same
+    ObjectLights object_lights;          // the same
+    std::set<TextId> ignore_light;       // bikes and models that are always as bright as by day; the same
     std::shared_ptr<const RoadThings> things;  // null: a world without any
 };
 
@@ -99,7 +99,7 @@ struct Rider {
     TextId bike;
     RiderFigure figure;
     std::vector<TextId> attachments;  // kinds of Content::attachments, each once. Only looks
-    bool has_lights = false;             // his bike's lamps are on. They are seen when it is dark
+    bool has_lights = false;          // his bike's lamps are on. They are seen when it is dark
     RiderControl control = RiderControl::COMPUTER;
     std::uint32_t player = 0;  // online: whose rider he is, also while the computer rides for him; 0: nobody's
     std::uint32_t finish_step = 0;  // 0 while still racing
@@ -152,9 +152,9 @@ struct Weather {
 };
 // By their names for scripts.
 inline constexpr std::pair<const char*, float Weather::*> WEATHER_PARTS[] = {
-    {"rain", &Weather::rain},         {"snow", &Weather::snow}, {"fog", &Weather::fog},             {"fog_clouds", &Weather::fog_clouds},
-    {"clouds", &Weather::clouds},
-    {"darkness", &Weather::darkness}, {"wind", &Weather::wind}, {"lightning", &Weather::lightning}, {"wet_road", &Weather::wet_road}};
+    {"rain", &Weather::rain},     {"snow", &Weather::snow},         {"fog", &Weather::fog},   {"fog_clouds", &Weather::fog_clouds},
+    {"clouds", &Weather::clouds}, {"darkness", &Weather::darkness}, {"wind", &Weather::wind}, {"lightning", &Weather::lightning},
+    {"wet_road", &Weather::wet_road}};
 inline bool isWhole(const Weather& weather) {
     return std::ranges::all_of(WEATHER_PARTS, [&](const auto& part) { return weather.*part.second >= 0 && weather.*part.second <= 1; });
 }
@@ -173,7 +173,7 @@ struct Sky {
 struct RoadLights {
     bool vehicles = false;
     bool street_lamps = false;  // and whatever else stands beside the roads, but for the signals
-    bool windows = false;      // of the buildings
+    bool windows = false;       // of the buildings
 };
 
 // A value that a mod shares with all players, named "my_mod:laps_left".

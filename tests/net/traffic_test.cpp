@@ -73,6 +73,15 @@ void testOnline(const Content& content, const WorldMap& map, const char* title, 
     const int hits = count(std::span(session.events()).subspan(first), RideEventKind::HIT_VEHICLE);
     check(numbers.size() > 25 && hits > 5, std::format("{} vehicles, hit in {} steps", numbers.size(), hits));
     session.checkAgreement();
+    // Who hears nothing for long gets the whole race anew, in which other vehicles drive by then.
+    TestClient& late = *session.clients()[1];
+    const std::uint64_t whole_worlds = late.client->race().stats().whole_worlds;
+    late.is_stalled = true;
+    ride(12);
+    late.is_stalled = false;
+    ride(6);
+    check(late.client->race().stats().whole_worlds == whole_worlds + 1, "who was silent for long gets the whole race, once");
+    session.checkAgreement();
 }
 
 // One in 44 is a police car that is after nobody, or none at all.

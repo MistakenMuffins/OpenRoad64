@@ -1,5 +1,6 @@
 #include "overlay_painter.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 #include "menu/menu_style.hpp"

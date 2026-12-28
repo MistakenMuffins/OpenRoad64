@@ -19,6 +19,7 @@ constexpr float SHADOW_AHEAD = SHADOW_REACH * 0.7f;  // the middle lies so far i
 constexpr float SHADOW_DEPTH = 400;                  // before and behind that, as the sun looks
 constexpr float LOWEST_LIGHT = 0.2f;                 // the sine of the height below which the sun gets no stronger on slopes
 constexpr float NO_LIMIT = std::numeric_limits<float>::infinity();
+constexpr float TO_RADIANS = 3.14159265f / 180;
 
 // Splits a place into its cell and the rest, see CELL_SIZE.
 void split(double value, std::int32_t& cell, float& rest) {
@@ -33,6 +34,25 @@ void setPlace(T& out, const Vec3d& position) {
     split(position.x, out.cell_x, out.x);
     split(position.y, out.cell_y, out.y);
     split(position.z, out.cell_z, out.z);
+}
+
+void setEye(GpuView& out, const Vec3d& eye) {
+    split(eye.x, out.eye_cell_x, out.eye_x);
+    split(eye.y, out.eye_cell_y, out.eye_y);
+    split(eye.z, out.eye_cell_z, out.eye_z);
+}
+
+// Which way a view looks, each with length 1.
+struct ViewAxes {
+    Vec3f right, up, ahead;
+};
+void setAxes(GpuView& out, const ViewAxes& axes) {
+    out.right_x = axes.right.x, out.right_y = axes.right.y, out.right_z = axes.right.z;
+    out.up_x = axes.up.x, out.up_y = axes.up.y, out.up_z = axes.up.z;
+    out.ahead_x = axes.ahead.x, out.ahead_y = axes.ahead.y, out.ahead_z = axes.ahead.z;
+}
+ViewAxes axesOf(const GpuView& view) {
+    return {{view.right_x, view.right_y, view.right_z}, {view.up_x, view.up_y, view.up_z}, {view.ahead_x, view.ahead_y, view.ahead_z}};
 }
 
 // Which of a model's levels is shown from that far away.
@@ -58,6 +78,44 @@ void thicken(float& full, float& near_part, float thickness) {
     const float new_end = end * std::pow(std::min(THICK_END / end, 1.0f), thickness);
     near_part = 1 / (1 / new_start - 1 / new_end);
     full = near_part / new_start;
+}
+
+// How far one sees, and how much of that the fog hides, which goes by the N64's depth.
+void setDepthAndFog(GpuView& out, const Camera& camera, const Fog& fog, DrawDistance draw_distance) {
+    out.near_limit = camera.near_limit;
+    // The N64's depth is far / (far - near) * (1 - near / distance).
+    const bool has_limit = camera.far_limit > camera.near_limit;
+    out.depth_full = has_limit ? camera.far_limit / (camera.far_limit - camera.near_limit) : 1;
+    out.depth_near = out.depth_full * camera.near_limit;
+    // To see further, the fog's distances are stretched with the limit.
+    float stretched = 1;
+    out.far_limit = has_limit ? camera.far_limit : NO_LIMIT;
+    float fog_depth_full = out.depth_full;
+    if (draw_distance == DrawDistance::FURTHER) {
+        stretched = FURTHER;
+        out.far_limit *= FURTHER;
+    } else if (draw_distance == DrawDistance::NO_LIMIT) {
+        stretched = HAZE;
+        out.far_limit = NO_LIMIT;
+        fog_depth_full = 1;
+    }
+    if (fog.is_on && fog.end > fog.start) {
+        const float range = fog.end - fog.start;
+        out.fog_full = (fog_depth_full - fog.start) / range;
+        out.fog_near = fog_depth_full * camera.near_limit * stretched / range;
+        out.near_fog_full = out.fog_full;
+        out.near_fog_near = out.fog_near;
+        const float near_far = fog.near_far_limit;
+        if (draw_distance == DrawDistance::N64 && has_limit && near_far > camera.near_limit && near_far < camera.far_limit) {
+            const float full = near_far / (near_far - camera.near_limit);
+            out.near_fog_full = (full - fog.start) / range;
+            out.near_fog_near = full * camera.near_limit / range;
+        }
+        if (fog.thickness > 0 && out.fog_full > 0 && out.near_fog_full > 0) {
+            thicken(out.fog_full, out.fog_near, fog.thickness);
+            thicken(out.near_fog_full, out.near_fog_near, fog.thickness);
+        }
+    }
 }
 
 Rgba multiply(const Rgba& a, const Rgba& b) { return {a.red * b.red, a.green * b.green, a.blue * b.blue, a.alpha * b.alpha}; }
@@ -309,9 +367,7 @@ void SceneDrawer::collectInstances(const PlacedScene& scene, const GpuView& view
     // How far a sphere's middle may be outside each pair of the view's sides, times its radius.
     const float side_x = std::sqrt(view.zoom_x * view.zoom_x + 1);
     const float side_y = std::sqrt(view.zoom_y * view.zoom_y + 1);
-    const Vec3f right = {view.right_x, view.right_y, view.right_z};
-    const Vec3f up = {view.up_x, view.up_y, view.up_z};
-    const Vec3f ahead = {view.ahead_x, view.ahead_y, view.ahead_z};
+    const auto [right, up, ahead] = axesOf(view);
     for (std::uint32_t i = scene.first_instance; i < scene.first_instance + scene.instance_count; i++) {
         const Placed& placed = m_placed[i];
         if (placed.model == nullptr) {
@@ -356,9 +412,7 @@ void SceneDrawer::addSeen(std::uint32_t instance, const ModelLevel& level) {
 
 // What may throw a shadow into the map. See-through things don't.
 void SceneDrawer::collectCasters(const PlacedScene& scene, const GpuView& sun, const Vec3d& middle, const Vec3d& eye, float detail_distance) {
-    const Vec3f right = {sun.right_x, sun.right_y, sun.right_z};
-    const Vec3f up = {sun.up_x, sun.up_y, sun.up_z};
-    const Vec3f ahead = {sun.ahead_x, sun.ahead_y, sun.ahead_z};
+    const auto [right, up, ahead] = axesOf(sun);
     for (std::uint32_t i = scene.first_instance; i < scene.first_instance + scene.instance_count; i++) {
         const Placed& placed = m_placed[i];
         if (placed.model == nullptr || placed.decal_layer > 0 || placed.is_see_through) {
@@ -378,9 +432,7 @@ void SceneDrawer::collectCasters(const PlacedScene& scene, const GpuView& sun, c
 }
 
 void SceneDrawer::collectSprites(const PlacedScene& scene, const Scene& source, const GpuView& view, const Vec3d& eye) {
-    const Vec3f right = {view.right_x, view.right_y, view.right_z};
-    const Vec3f up = {view.up_x, view.up_y, view.up_z};
-    const Vec3f ahead = {view.ahead_x, view.ahead_y, view.ahead_z};
+    const auto [right, up, ahead] = axesOf(view);
     for (std::uint32_t i = 0; i < scene.sprite_count; i++) {
         const Sprite& sprite = source.sprites[i];
         const Vec3f middle = {static_cast<float>(sprite.position.x - eye.x), static_cast<float>(sprite.position.y - eye.y),
@@ -481,15 +533,38 @@ void SceneDrawer::setLight(GpuView& out, const Scene& scene, const RenderSetting
     out.direct_red = light.direct.red / on_ground, out.direct_green = light.direct.green / on_ground, out.direct_blue = light.direct.blue / on_ground;
 }
 
+void SceneDrawer::setSky(GpuView& out, const View& view, const PixelRect& rect) const {
+    const Panorama& panorama = view.scene->background.panorama;
+    const RenderTextureSet* const strips = m_textures.findSet(panorama.strips);
+    if (strips == nullptr || strips->count == 0) {
+        return;
+    }
+    const Vec3f ahead = axesOf(out).ahead;
+    CHECK(panorama.strip_width > 0 && panorama.strip_height > 0, "a panorama without a size");
+    out.sky_set = strips->first;
+    out.sky_count = strips->count;
+    out.strip_width = panorama.strip_width;
+    out.strip_height = panorama.strip_height;
+    const SkyPart sky = view.sky.value_or(SkyPart{std::atan2(ahead.y, ahead.x) / TO_RADIANS, ahead.z});
+    CHECK(sky.width > 0 && sky.right > sky.left, "a view without a part of the sky", sky.left, sky.right);
+    const float fitting = N64_ROWS * static_cast<float>(rect.width()) / static_cast<float>(rect.height());
+    const float columns = (panorama.columns > 0 ? panorama.columns : fitting) * sky.width;
+    out.sky_top = panorama.top + sky.rise * panorama.rows_by_pitch;
+    out.sky_columns = columns * (sky.right - sky.left);
+    const float ring = panorama.strip_width * static_cast<float>(strips->count);
+    const float left = (panorama.first_heading - sky.heading) / 360 * ring + columns * (sky.left - 0.5f);
+    // Never below 0, as the shader counts the strips from there.
+    out.sky_left = left - std::floor(left / ring) * ring;
+}
+
 void SceneDrawer::setWeather(GpuView& out, const View& view) const {
     const SceneWeather& weather = view.scene->weather;
     if (!weather.is_on) {
         return;
     }
     constexpr float MOST_DROPS = 7000, MOST_FLAKES = 9000;
-    // After so many metres it looks the same again; large numbers would be less exact.
-    constexpr float AGAIN = 32;
-    const auto within = [](float metres) { return metres - std::floor(metres / AGAIN) * AGAIN; };
+    // One box further it looks the same again; large numbers would be less exact.
+    const auto within = [](float metres) { return metres - std::floor(metres / FALLING_BOX) * FALLING_BOX; };
     const auto countOf = [&view](float part, float most) { return view.is_sheltered ? 0u : static_cast<std::uint32_t>(std::clamp(part, 0.0f, 1.0f) * most); };
     out.has_weather = 1;
     out.rain_count = countOf(weather.rain, MOST_DROPS);
@@ -511,8 +586,7 @@ void SceneDrawer::setWeather(GpuView& out, const View& view) const {
 }
 
 void SceneDrawer::setLamps(GpuView& out, const View& view, const PixelRect& rect, FrameMemory& memory) {
-    constexpr float TO_RADIANS = 3.14159265f / 180;
-    const Vec3f ahead = {out.ahead_x, out.ahead_y, out.ahead_z};
+    const Vec3f ahead = axesOf(out).ahead;
     std::vector<std::pair<float, const Light*>> near;
     for (const Scene* const shown : {view.scene, view.only_here}) {
         if (shown == nullptr) {
@@ -592,12 +666,8 @@ SceneDrawer::ViewDraws SceneDrawer::prepareShadows(const View& view, const Rende
     const Vec3d middle = {wanted.x + static_cast<double>(right.x) * move_right + static_cast<double>(up.x) * move_up,
                           wanted.y + static_cast<double>(right.y) * move_right + static_cast<double>(up.y) * move_up,
                           wanted.z + static_cast<double>(right.z) * move_right + static_cast<double>(up.z) * move_up};
-    split(middle.x, out.eye_cell_x, out.eye_x);
-    split(middle.y, out.eye_cell_y, out.eye_y);
-    split(middle.z, out.eye_cell_z, out.eye_z);
-    out.ahead_x = ahead.x, out.ahead_y = ahead.y, out.ahead_z = ahead.z;
-    out.right_x = right.x, out.right_y = right.y, out.right_z = right.z;
-    out.up_x = up.x, out.up_y = up.y, out.up_z = up.z;
+    setEye(out, middle);
+    setAxes(out, {right, up, ahead});
     out.zoom_x = out.zoom_y = 1 / SHADOW_REACH;
     out.depth_near = 0.5f / SHADOW_DEPTH;
 
@@ -618,58 +688,20 @@ SceneDrawer::ViewDraws SceneDrawer::prepareView(const View& view, const PixelRec
           camera.view_angle);
 
     GpuView out = startView();
-    Vec3d eye = camera.eye;
-    split(eye.x, out.eye_cell_x, out.eye_x);
-    split(eye.y, out.eye_cell_y, out.eye_y);
-    split(eye.z, out.eye_cell_z, out.eye_z);
+    const Vec3d& eye = camera.eye;
+    setEye(out, eye);
     const Vec3f ahead = normalized(camera.forward, {0, 1, 0});
     // Looking straight up or down, "up" doesn't say which way is right.
     const Vec3f right = normalized(cross(ahead, camera.up), std::abs(ahead.z) > 0.5f ? Vec3f{1, 0, 0} : normalized(cross(ahead, {0, 0, 1}), {1, 0, 0}));
     const Vec3f up = cross(right, ahead);
-    out.ahead_x = ahead.x, out.ahead_y = ahead.y, out.ahead_z = ahead.z;
-    out.right_x = right.x, out.right_y = right.y, out.right_z = right.z;
-    out.up_x = up.x, out.up_y = up.y, out.up_z = up.z;
+    setAxes(out, {right, up, ahead});
 
-    constexpr float TO_RADIANS = 3.14159265f / 180;
     out.zoom_y = 1 / std::tan(camera.view_angle * TO_RADIANS / 2);
     out.zoom_x = out.zoom_y * static_cast<float>(rect.height()) / (static_cast<float>(rect.width()) * camera.stretch);
-    out.near_limit = camera.near_limit;
     out.row_y = 2 * static_cast<float>(picture.height()) / (N64_ROWS * static_cast<float>(rect.height()));
     out.row_x = 2 * static_cast<float>(picture.height()) / (N64_ROWS * static_cast<float>(rect.width()));
 
-    // The N64's depth is far / (far - near) * (1 - near / distance).
-    const bool has_limit = camera.far_limit > camera.near_limit;
-    out.depth_full = has_limit ? camera.far_limit / (camera.far_limit - camera.near_limit) : 1;
-    out.depth_near = out.depth_full * camera.near_limit;
-    // To see further, the fog's distances are stretched with the limit.
-    float stretched = 1;
-    out.far_limit = has_limit ? camera.far_limit : NO_LIMIT;
-    float fog_depth_full = out.depth_full;
-    if (settings.draw_distance == DrawDistance::FURTHER) {
-        stretched = FURTHER;
-        out.far_limit *= FURTHER;
-    } else if (settings.draw_distance == DrawDistance::NO_LIMIT) {
-        stretched = HAZE;
-        out.far_limit = NO_LIMIT;
-        fog_depth_full = 1;
-    }
-    if (scene.fog.is_on && scene.fog.end > scene.fog.start) {
-        const float range = scene.fog.end - scene.fog.start;
-        out.fog_full = (fog_depth_full - scene.fog.start) / range;
-        out.fog_near = fog_depth_full * camera.near_limit * stretched / range;
-        out.near_fog_full = out.fog_full;
-        out.near_fog_near = out.fog_near;
-        const float near_far = scene.fog.near_far_limit;
-        if (settings.draw_distance == DrawDistance::N64 && has_limit && near_far > camera.near_limit && near_far < camera.far_limit) {
-            const float full = near_far / (near_far - camera.near_limit);
-            out.near_fog_full = (full - scene.fog.start) / range;
-            out.near_fog_near = full * camera.near_limit / range;
-        }
-        if (scene.fog.thickness > 0 && out.fog_full > 0 && out.near_fog_full > 0) {
-            thicken(out.fog_full, out.fog_near, scene.fog.thickness);
-            thicken(out.near_fog_full, out.near_fog_near, scene.fog.thickness);
-        }
-    }
+    setDepthAndFog(out, camera, scene.fog, settings.draw_distance);
     out.fog_color = packColor(scene.fog.color);
     out.tint = packColor(scene.tint);
     out.horizon = packColor(scene.background.horizon);
@@ -688,24 +720,7 @@ SceneDrawer::ViewDraws SceneDrawer::prepareView(const View& view, const PixelRec
         out.shadow_view = shadows->view;
         out.shadow_map = shadow_map;
     }
-    const Panorama& panorama = scene.background.panorama;
-    if (const RenderTextureSet* const strips = m_textures.findSet(panorama.strips); strips != nullptr && strips->count > 0) {
-        CHECK(panorama.strip_width > 0 && panorama.strip_height > 0, "a panorama without a size");
-        out.sky_set = strips->first;
-        out.sky_count = strips->count;
-        out.strip_width = panorama.strip_width;
-        out.strip_height = panorama.strip_height;
-        const SkyPart sky = view.sky.value_or(SkyPart{std::atan2(ahead.y, ahead.x) / TO_RADIANS, ahead.z});
-        CHECK(sky.width > 0 && sky.right > sky.left, "a view without a part of the sky", sky.left, sky.right);
-        const float fitting = N64_ROWS * static_cast<float>(rect.width()) / static_cast<float>(rect.height());
-        const float columns = (panorama.columns > 0 ? panorama.columns : fitting) * sky.width;
-        out.sky_top = panorama.top + sky.rise * panorama.rows_by_pitch;
-        out.sky_columns = columns * (sky.right - sky.left);
-        const float ring = panorama.strip_width * static_cast<float>(strips->count);
-        const float left = (panorama.first_heading - sky.heading) / 360 * ring + columns * (sky.left - 0.5f);
-        // Never below 0, as the shader counts the strips from there.
-        out.sky_left = left - std::floor(left / ring) * ring;
-    }
+    setSky(out, view, rect);
     out.time_ms = static_cast<std::uint32_t>(static_cast<std::uint64_t>(std::max(scene.seconds, 0.0) * 1000));
     out.texture_filter = static_cast<std::uint32_t>(settings.texture_filter);
     out.smooth_distance = settings.smooth_distance;

@@ -2,12 +2,10 @@
 #extension GL_GOOGLE_include_directive : require
 #include "common.glsl"
 #include "camera.glsl"
+#include "one_lamp.glsl"
 
 // A lamp in the air: its glow, and its beam as a cone of a few bands, each a little weaker than the one before. The look of
 // the cones is that of our Atmos mod for the recompiled game.
-const int GLOW_CORNERS = 6;
-const int SIDES = 12;
-const int BANDS = 8;                 // BEAM_CORNERS in renderer.cpp is all of them
 const float LAMP_RADIUS = 0.05;      // metres
 const float BEAM_WIDTH = 0.45;       // of the lit cone's, or it would hide the road
 const float BEFORE_LAMP = 0.12;      // the glow is at least so much nearer to the camera, so that the lamp doesn't cut it
@@ -22,7 +20,7 @@ layout(location = 2) flat out uint out_is_glow;
 void main() {
     GpuView view = draw.view.view;
     const GpuLight lamp = view.lights.at[gl_InstanceIndex];
-    const vec3 place = fromCamera(view, ivec3(lamp.cell_x, lamp.cell_y, lamp.cell_z), vec3(lamp.x, lamp.y, lamp.z));
+    const vec3 place = lampPlace(view, lamp);
     const vec3 to = vec3(lamp.to_x, lamp.to_y, lamp.to_z);
     const vec3 color = unpackUnorm4x8(lamp.color).rgb;
     const float away = max(length(place), 0.01);
@@ -45,17 +43,17 @@ void main() {
         }
     } else {
         const int number = gl_VertexIndex - GLOW_CORNERS;
-        const int band = number / (SIDES * 6);
+        const int band = number / (BEAM_SIDES * 6);
         const int corner = number % 6;
         const int step_out = corner == 1 || corner == 2 || corner == 4 ? 1 : 0;
         const int step_round = corner == 2 || corner == 4 || corner == 5 ? 1 : 0;
-        const float along = float(band + step_out) / float(BANDS) * lamp.beam_length;
-        const float angle = float(number / 6 % SIDES + step_round) / float(SIDES) * 6.2831853;
+        const float along = float(band + step_out) / float(BEAM_BANDS) * lamp.beam_length;
+        const float angle = float(number / 6 % BEAM_SIDES + step_round) / float(BEAM_SIDES) * 6.2831853;
         const float slope = min(sqrt(max(1.0 - lamp.edge * lamp.edge, 0.0)) / max(lamp.edge, 0.1), 3.0);
         const vec3 right = normalize(cross(to, abs(to.z) < 0.9 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0)));
         const vec3 out_from_middle = right * cos(angle) + cross(right, to) * sin(angle);
         gl_Position = onScreen(view, place + to * along + out_from_middle * (LAMP_RADIUS + along * slope * BEAM_WIDTH));
-        const float left = 1.0 - float(band) / float(BANDS);
+        const float left = 1.0 - float(band) / float(BEAM_BANDS);
         strength = lamp.beam * left * left;
     }
     const float fog = clamp(view.fog_full - view.fog_near / max(dot(place, toAhead(view)), 0.01), 0.0, 1.0);

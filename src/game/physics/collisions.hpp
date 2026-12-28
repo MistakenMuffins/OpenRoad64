@@ -1,10 +1,10 @@
-// All collisions of a step: which riders and things are near each other, and what a hit does to them. From
+// All collisions of a step: which riders and things are near each other, and in which order they are tested. From
 // the decomp's src/physics/collide_game.c. The tests themselves are in collide.hpp.
 //
 // The order of all tests matters: each one adds to the impulses that the next one finds. It is the
 // original's, for any number of riders.
 //
-// Not here yet, as they come with the people on the road: props. What a hit does is in hits.hpp.
+// What a hit does is in hits.hpp.
 #pragma once
 
 #include "game/physics/ride.hpp"

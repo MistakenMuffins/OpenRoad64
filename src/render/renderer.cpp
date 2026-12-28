@@ -38,6 +38,12 @@ constexpr auto LONGEST_WAIT = std::chrono::milliseconds(100);  // for the screen
 constexpr float ORIGINAL_ASPECT = 4 / 3.0f;
 constexpr int N64_ROWS = 240;
 
+// Who draws to an image, and how.
+constexpr VkPipelineStageFlags2 COLOR_STAGE = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+constexpr VkAccessFlags2 COLOR_USE = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT;
+constexpr VkPipelineStageFlags2 DEPTH_STAGE = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
+constexpr VkAccessFlags2 DEPTH_USE = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
+
 double msSince(Clock::time_point start) { return std::chrono::duration<double, std::milli>(Clock::now() - start).count(); }
 
 void changeLayout(Gpu& gpu, VkCommandBuffer commands, const Image& image, VkImageAspectFlags aspect, VkPipelineStageFlags2 from,
@@ -121,6 +127,7 @@ struct Renderer::Parts {
                   VkCommandBuffer commands);
     void drawFinish(const Target& target, Slot& slot, VkCommandBuffer commands);
     void drawOverlay(const Target& target, Slot& slot, VkCommandBuffer commands);
+    void usePipeline(VkCommandBuffer commands, PipelineKind kind, VkFormat format, VkSampleCountFlagBits samples_drawn);
     void push(VkCommandBuffer commands, const GpuDraw& draw);
     VkSampleCountFlagBits samples() const;
     void warmUp();
@@ -183,7 +190,7 @@ VkSampleCountFlagBits Renderer::Parts::samples() const {
 // Makes the pipelines for the settings, so that the game doesn't stop for them in the middle of a race.
 void Renderer::Parts::warmUp() {
     for (const PipelineKind kind : {PipelineKind::SOLID, PipelineKind::CUT_OUT, PipelineKind::DECAL, PipelineKind::SEE_THROUGH,
-                                    PipelineKind::SPRITE, PipelineKind::BACKGROUND, PipelineKind::FALLING}) {
+                                    PipelineKind::SPRITE, PipelineKind::BACKGROUND, PipelineKind::BEAM, PipelineKind::FALLING}) {
         pipelines.get(kind, VIEW_FORMAT, samples());
     }
     if (settings.has_shadows) {
@@ -286,6 +293,10 @@ void Renderer::Parts::prepare(Target& target, Slot& slot) {
     }
 }
 
+void Renderer::Parts::usePipeline(VkCommandBuffer commands, PipelineKind kind, VkFormat format, VkSampleCountFlagBits samples_drawn) {
+    gpu.vk.CmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelines.get(kind, format, samples_drawn));
+}
+
 void Renderer::Parts::push(VkCommandBuffer commands, const GpuDraw& draw) {
     gpu.vk.CmdPushConstants(commands, pipelines.layout(), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(draw), &draw);
 }
@@ -293,7 +304,7 @@ void Renderer::Parts::push(VkCommandBuffer commands, const GpuDraw& draw) {
 void Renderer::Parts::drawRuns(const std::vector<SceneDrawer::Run>& runs, const SceneDrawer::ViewDraws& draws, VkSampleCountFlagBits samples_drawn,
                                VkCommandBuffer commands) {
     for (const SceneDrawer::Run& run : runs) {
-        gpu.vk.CmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelines.get(run.kind, VIEW_FORMAT, samples_drawn));
+        usePipeline(commands, run.kind, VIEW_FORMAT, samples_drawn);
         constexpr std::uint32_t SIZE = sizeof(VkDrawIndexedIndirectCommand);
         const std::uint64_t offset = draws.commands_offset + std::uint64_t(run.first) * SIZE;
         if (run.kind == PipelineKind::SPRITE) {
@@ -304,12 +315,11 @@ void Renderer::Parts::drawRuns(const std::vector<SceneDrawer::Run>& runs, const 
     }
 }
 
+// The world as the sun sees it, one map for each view. The views read them.
 void Renderer::Parts::drawShadows(const Target& target, Slot& slot, VkCommandBuffer commands) {
     if (models.indices().handle == VK_NULL_HANDLE) {
         return;
     }
-    constexpr VkPipelineStageFlags2 DEPTH_STAGE = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
-    constexpr VkAccessFlags2 DEPTH_USE = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
     constexpr VkPipelineStageFlags2 READERS = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
     constexpr int SIZE = static_cast<int>(SHADOW_MAP_SIZE);
     slot.timer.begin(commands, "shadows");
@@ -352,10 +362,6 @@ void Renderer::Parts::drawShadows(const Target& target, Slot& slot, VkCommandBuf
 void Renderer::Parts::drawViews(const Target& target, Slot& slot, VkCommandBuffer commands) {
     const ViewImages& into = *target.views;
     const bool has_samples = into.samples != VK_SAMPLE_COUNT_1_BIT;
-    constexpr VkPipelineStageFlags2 COLOR_STAGE = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
-    constexpr VkAccessFlags2 COLOR_USE = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT;
-    constexpr VkPipelineStageFlags2 DEPTH_STAGE = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
-    constexpr VkAccessFlags2 DEPTH_USE = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
     // What was in them isn't needed. The last window that used them has read them in its fragment shader.
     changeLayout(gpu, commands, into.color, VK_IMAGE_ASPECT_COLOR_BIT, COLOR_STAGE | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, COLOR_USE,
                  COLOR_STAGE, COLOR_USE, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
@@ -411,18 +417,17 @@ void Renderer::Parts::drawViews(const Target& target, Slot& slot, VkCommandBuffe
         push(commands, {.view = draws.view});
         drawRuns(draws.solid, draws, into.samples, commands);
         // After what hides it, so that little of it is drawn in vain; before what it shines through.
-        gpu.vk.CmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelines.get(PipelineKind::BACKGROUND, VIEW_FORMAT, into.samples));
+        usePipeline(commands, PipelineKind::BACKGROUND, VIEW_FORMAT, into.samples);
         gpu.vk.CmdDraw(commands, 3, 1, 0, 0);
         drawRuns(draws.cut_out, draws, into.samples, commands);
         drawRuns(draws.decals, draws, into.samples, commands);
         drawRuns(draws.see_through, draws, into.samples, commands);
         if (draws.lights > 0) {
-            constexpr std::uint32_t BEAM_CORNERS = 6 + 8 * 12 * 6;  // see beam.vert
-            gpu.vk.CmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelines.get(PipelineKind::BEAM, VIEW_FORMAT, into.samples));
-            gpu.vk.CmdDraw(commands, BEAM_CORNERS, draws.lights, 0, 0);
+            usePipeline(commands, PipelineKind::BEAM, VIEW_FORMAT, into.samples);
+            gpu.vk.CmdDraw(commands, LAMP_CORNERS, draws.lights, 0, 0);
         }
         if (draws.falling > 0) {
-            gpu.vk.CmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelines.get(PipelineKind::FALLING, VIEW_FORMAT, into.samples));
+            usePipeline(commands, PipelineKind::FALLING, VIEW_FORMAT, into.samples);
             gpu.vk.CmdDraw(commands, 6, draws.falling, 0, 0);
         }
     }
@@ -436,11 +441,9 @@ void Renderer::Parts::drawViews(const Target& target, Slot& slot, VkCommandBuffe
 // Brings the views to the window's size, with the overlay on top at that size.
 void Renderer::Parts::drawFinish(const Target& target, Slot& slot, VkCommandBuffer commands) {
     const Image& output = target.output;
-    constexpr VkPipelineStageFlags2 COLOR_STAGE = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
     // For a window, the same stage waits for its semaphore.
     changeLayout(gpu, commands, output, VK_IMAGE_ASPECT_COLOR_BIT, COLOR_STAGE | VK_PIPELINE_STAGE_2_TRANSFER_BIT, 0, COLOR_STAGE,
-                 VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
-                 VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+                 COLOR_USE, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
     const VkRenderingAttachmentInfo color = {
         .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
         .imageView = output.view,
@@ -463,8 +466,7 @@ void Renderer::Parts::drawFinish(const Target& target, Slot& slot, VkCommandBuff
     if (target.views.has_value()) {
         const bool is_same_size = static_cast<int>(target.views->width) == target.picture.width() &&
                                   static_cast<int>(target.views->height) == target.picture.height();
-        gpu.vk.CmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                               pipelines.get(PipelineKind::FINISH, output.info.format, VK_SAMPLE_COUNT_1_BIT));
+        usePipeline(commands, PipelineKind::FINISH, output.info.format, VK_SAMPLE_COUNT_1_BIT);
         push(commands, {.texture = target.views->texture,
                         .smooth_picture = !is_same_size && settings.texture_filter != TextureFilter::SHARP ? 1u : 0u});
         gpu.vk.CmdDraw(commands, 3, 1, 0, 0);
@@ -512,8 +514,7 @@ void Renderer::Parts::drawOverlay(const Target& target, Slot& slot, VkCommandBuf
         }
     }
 
-    gpu.vk.CmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                           pipelines.get(PipelineKind::OVERLAY, target.output.info.format, VK_SAMPLE_COUNT_1_BIT));
+    usePipeline(commands, PipelineKind::OVERLAY, target.output.info.format, VK_SAMPLE_COUNT_1_BIT);
     gpu.vk.CmdBindIndexBuffer(commands, indices.buffer, indices.offset, VK_INDEX_TYPE_UINT32);
     push(commands, {.corners = corners.address, .textures = textures.list(),
                     .texture_filter = static_cast<std::uint32_t>(settings.texture_filter),
@@ -668,7 +669,10 @@ ModelId Renderer::addMesh(const Mesh& mesh, std::string_view name) {
 TextureSetId Renderer::addTextureSet(std::span<const TextureId> textures) {
     return m_parts->guarded("adding a texture set", TextureSetId{}, [&] { return m_parts->textures.addSet(textures); });
 }
-// How many there are, where each texture's windows begin, by its number, and then all of those. 0: it has none.
+
+// All in one list: how many textures it knows. For each of them, by its number, where its windows begin in the list; 0: it has
+// none. Then each picture's windows: its width and height, how strong they glow, how many they are, and two numbers for each,
+// left | top << 16 and right | bottom << 16.
 WindowTable Renderer::windowTable(std::span<const PictureWindows> pictures) const {
     WindowTable table = {0};
     for (const PictureWindows& picture : pictures) {
@@ -694,6 +698,7 @@ WindowTable Renderer::windowTable(std::span<const PictureWindows> pictures) cons
     }
     return table;
 }
+
 void Renderer::remove(TextureId id) { m_parts->textures.remove(id); }
 void Renderer::remove(ModelId id) { m_parts->models.remove(id); }
 void Renderer::remove(TextureSetId id) { m_parts->textures.removeSet(id); }

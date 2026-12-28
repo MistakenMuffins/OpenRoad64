@@ -37,22 +37,22 @@ void planVehiclesAgain(World& world) {
     planAgain(world, world.race.vehicle_plan, rules.vehicles_per_km + rules.police.per_km);
 }
 
-float wholeAmount(float per_km) { return std::clamp(per_km, 0.0f, MAX_PER_KM); }
+float withinLimits(float per_km) { return std::clamp(per_km, 0.0f, MAX_PER_KM); }
 
 }  // namespace
 
 void setTraffic(World& world, float per_km) {
-    world.rules.vehicles_per_km = wholeAmount(per_km);
+    world.rules.vehicles_per_km = withinLimits(per_km);
     planVehiclesAgain(world);
 }
 
 void setPeople(World& world, float per_km) {
-    world.rules.people_per_km = wholeAmount(per_km);
+    world.rules.people_per_km = withinLimits(per_km);
     planAgain(world, world.race.people_plan, world.rules.people_per_km);
 }
 
 void setPolice(World& world, float per_km) {
-    world.rules.police.per_km = wholeAmount(per_km);
+    world.rules.police.per_km = withinLimits(per_km);
     planAgain(world, world.race.police_plan, world.rules.police.per_km);
     planVehiclesAgain(world);
 }

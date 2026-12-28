@@ -33,12 +33,6 @@ constexpr double SECOND = 1e9;  // in nanoseconds
 // Of a panel.
 float titleHeight(const UiMenu& menu) { return (menu.title.empty() ? 0 : PANEL_TITLE_HEIGHT) + (menu.status.empty() ? 0 : STATUS_HEIGHT); }
 
-void removeLastLetter(std::string& text) {
-    const char* end = text.c_str() + text.size();
-    SDL_StepBackUTF8(text.c_str(), &end);  // a letter can be several bytes
-    text.resize(static_cast<std::size_t>(end - text.c_str()));
-}
-
 MenuRow toMenuRow(const UiRow& row) {
     constexpr RowKind KINDS[] = {RowKind::ACTION, RowKind::CHOICE, RowKind::SLIDER, RowKind::TEXT, RowKind::HEADING, RowKind::INFO, RowKind::SPACE};
     static_assert(std::size(KINDS) == ROW_TYPE_COUNT);

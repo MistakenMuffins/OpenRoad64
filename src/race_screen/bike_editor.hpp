@@ -49,7 +49,7 @@ public:
     std::size_t windowCount() const;  // on the thing's pictures
 
 private:
-    static constexpr int WALLS = 4;
+    static constexpr int BIKES = 0, VEHICLES = 1, STREET_LAMPS = 2, OTHERS = 3, WALLS = 4;
     struct EditedObject {
         TextId id;
         std::string name;
@@ -70,6 +70,8 @@ private:
     void chooseObject(int direction);
     void nowShown();
     void press(int button, int direction = 1);
+    void clear();  // all lights and windows, or if there are none it puts on the usual lights
+    void switchIgnoresLight();
     bool isWall() const { return m_group == WALLS; }
     void buildWalls();
     void beginPlacing(LightKind kind);
@@ -99,12 +101,15 @@ private:
     void save();
     void act(MenuAction action);
     void handleMouse(const SDL_Event& event);
+    void turnWheel(const SDL_MouseWheelEvent& wheel);
+    static std::optional<int> buttonAt(SDL_FPoint mouse);
     void noteHeld(const SDL_Event& event);
     void moveOn(float seconds);
     void turn(float across, float up);
     void zoom(float steps);  // above 0: nearer, to what the mouse is on
     Vec3f eyeFromObject() const;
     Camera camera() const;
+    float middleHeight() const;  // of what the camera looks at, above the floor
     float viewLeft() const;  // the part of the picture's width that the buttons take
     float zoomAcross() const;
     // From the eye through a point of the picture, in the thing's own metres.
@@ -112,6 +117,7 @@ private:
     std::vector<ObjectLight> lampsAtPointer() const;  // two of them with their twins
     void buildFloor();
     void buildScene();
+    std::string labelOf(int button) const;
     void drawPanel(OverlayPainter& painter);
 
     Drawing& m_drawing;
@@ -122,7 +128,7 @@ private:
     RaceWindow m_window;
     MenuInput m_input;
     std::array<std::vector<EditedObject>, GROUP_COUNT> m_objects;
-    int m_group = 0;
+    int m_group = BIKES;
     std::size_t m_object = 0;
     TextureId m_floor_picture;
     ModelId m_floor;

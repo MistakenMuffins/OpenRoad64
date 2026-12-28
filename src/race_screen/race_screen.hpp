@@ -17,6 +17,8 @@
 #include <string>
 #include <vector>
 
+#include "debug_panel.hpp"
+#include "game/physics/ground.hpp"
 #include "letter_pictures.hpp"
 #include "menu/game_ui.hpp"
 #include "program/drawing.hpp"
@@ -24,7 +26,6 @@
 #include "program/mod_models.hpp"
 #include "race_driver.hpp"
 #include "race_input.hpp"
-#include "debug_panel.hpp"
 #include "race_menu.hpp"
 #include "race_pictures.hpp"
 #include "race_sound/race_sounds.hpp"
@@ -78,7 +79,9 @@ private:
     bool isWatching(std::size_t player) const;
     void watchNext(std::size_t player, int direction);
     void redoIfChanged();  // the last step, if a player does something else by now
+    bool isInMenu(std::size_t player) const;  // what he presses is for a menu or the debug panel, not for his bike
     std::vector<RiderInput> inputs() const;
+    Ground ground() const { return {m_drawing.assets.world, m_driver.world().content.ride_tuning.surfaces}; }
     float raceSeconds() const;
     void tellEvents();  // those of the last step, once that is certain
     bool mayRumble() const;
@@ -118,6 +121,7 @@ private:
     void applyControls();
     void openMenuIfItStops(int player);
     void showSky(float seconds);  // the time of day and the weather
+    void showStandingLights(float darkness);  // of the lamps, signals and windows beside the roads
     void lookAround(float seconds);
     void moveCamera(void (*move)(RaceCamera& camera, int direction), int direction);
     RaceWindow* windowOf(const SDL_Event& event);
@@ -184,8 +188,8 @@ private:
     bool m_is_in_program_window = false;  // and in no other
     bool m_is_done = false;
     bool m_has_ended = false;
-    std::string m_lights_notice;  // shown until then
-    Uint64 m_lights_notice_end = 0;
+    std::string m_lights_notice;  // what switchLights() did, or why it can't
+    Uint64 m_lights_notice_end = 0;  // shown until then
     int m_demo_camera = 0;  // which of its two; the next demo begins with the other one
     bool m_wants_quit = false;
     Uint64 m_frames_since = 0;

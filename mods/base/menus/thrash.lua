@@ -129,6 +129,11 @@ local PEOPLE_KEYS = { [0] = "thrash.people.none", [PEOPLE.FEW] = "thrash.people.
 local POLICE_KEYS = { [0] = "thrash.police.none", [POLICE.FEW] = "thrash.police.few", [POLICE.SOME] = "thrash.police.some", [POLICE.LOTS] = "thrash.police.lots" }
 local SKILL_KEYS = { [0] = "thrash.skill.easiest", [25] = "thrash.skill.easy", [50] = "thrash.skill.average", [75] = "thrash.skill.tougher", [100] = "thrash.skill.toughest" }
 
+-- A word for the usual amounts, a number for any other.
+local function amountText(amount, keys, number_key)
+    return keys[amount] and langText(keys[amount]) or langText(number_key, { n = string.format("%g", amount) })
+end
+
 -- One of a list with an end, which has no bracket there. Something else, from the page with all settings, has both.
 local function optionRow(key, list, now, text, set)
     local place = placeOf(list, now)
@@ -139,8 +144,7 @@ local function optionRow(key, list, now, text, set)
 end
 
 local function amountRow(key, amounts, now, keys, number_key, set)
-    local text = keys[now] and langText(keys[now]) or langText(number_key, { n = string.format("%g", now) })
-    return optionRow(key, { 0, amounts.FEW, amounts.SOME, amounts.LOTS }, now, text, set)
+    return optionRow(key, { 0, amounts.FEW, amounts.SOME, amounts.LOTS }, now, amountText(now, keys, number_key), set)
 end
 
 -- As on the N64, lots of vehicles and lots of people don't go together here, and neither do lots of opponents and lots of police:
@@ -152,13 +156,12 @@ local function addOpponents(rows, race)
         table.remove(amounts, 1)  -- the police needs somebody to chase
     end
     local riders = race.computer_riders
-    table.insert(rows, optionRow("opponents", amounts, riders,
-        RIDER_KEYS[riders] and langText(RIDER_KEYS[riders]) or langText("thrash.opponents.number", { n = riders }), function(number)
-            setup.setComputerRiders(number)
-            if is_racing and number >= LOTS_OF_RIDERS and race.police_riders >= POLICE.LOTS then
-                choices.setPolice(POLICE.SOME)
-            end
-        end))
+    table.insert(rows, optionRow("opponents", amounts, riders, amountText(riders, RIDER_KEYS, "thrash.opponents.number"), function(number)
+        setup.setComputerRiders(number)
+        if is_racing and number >= LOTS_OF_RIDERS and race.police_riders >= POLICE.LOTS then
+            choices.setPolice(POLICE.SOME)
+        end
+    end))
     if is_racing then
         table.insert(rows, amountRow("police", POLICE, race.police_riders, POLICE_KEYS, "thrash.police.number", function(number)
             choices.setPolice(number)
@@ -189,9 +192,8 @@ local function addOptions(rows)
     if typeOf(race) == LAPS then
         table.insert(rows, optionRow("laps", choices.LAP_MODES, race.mode, langText(choices.MODES[race.mode]), setup.setMode))
     end
-    local riders = race.computer_riders
-    if riders > 0 then
-        local text = SKILL_KEYS[race.computer_skill] and langText(SKILL_KEYS[race.computer_skill]) or langText("thrash.skill.percent", { n = race.computer_skill })
+    if race.computer_riders > 0 then
+        local text = amountText(race.computer_skill, SKILL_KEYS, "thrash.skill.percent")
         table.insert(rows, optionRow("skill", choices.SKILLS, race.computer_skill, text, setup.setComputerSkill))
     end
     addOpponents(rows, race)
@@ -248,8 +250,6 @@ end
 
 local function levelValue(race) return race.level:match("%d+$") or choices.levelText(race.level) end
 
-local function amountText(amount, keys, number_key) return keys[amount] and langText(keys[amount]) or langText(number_key, { n = string.format("%g", amount) }) end
-
 -- What somebody else has chosen, only to look at.
 function thrash.addRaceInfo(rows, race)
     local kind = typeOf(race)
@@ -300,11 +300,9 @@ menu.add("base:thrash", {
                 row.size = SIZE_WITH_OPTIONS
             end
             addOptions(rows)
-        else
-            if not online.isOnline() then
-                table.insert(rows, { kind = Row.ACTION, key = "bikes", label_key = "thrash.bikes", size = 10, on_use = function() menu.open("base:bikes") end })
-                table.insert(rows, { kind = Row.ACTION, key = "quit", label_key = "thrash.quit", size = 10, on_use = menu.close })
-            end
+        elseif not online.isOnline() then
+            table.insert(rows, { kind = Row.ACTION, key = "bikes", label_key = "thrash.bikes", size = 10, on_use = function() menu.open("base:bikes") end })
+            table.insert(rows, { kind = Row.ACTION, key = "quit", label_key = "thrash.quit", size = 10, on_use = menu.close })
         end
         return rows
     end,

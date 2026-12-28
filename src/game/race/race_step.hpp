@@ -39,7 +39,7 @@ bool startRace(World& world, const TextId& track, std::span<const NewRider> ride
 // Moves the whole race one step. `inputs` is by slot. Holds the ConsoleFloats itself.
 void stepRace(World& world, const WorldMap& map, std::span<const RiderInput> inputs, std::vector<RideEvent>& events);
 
-// --- The parts of a step, in this order ---
+// --- The parts of a step, in this order, after the sun has moved ---
 
 // beginRaceStep(ride);                             // race.hpp
 void collideAndPush(Ride& ride);                    // collisions, the help for those behind, and all forces
@@ -50,4 +50,5 @@ void countDazes(Ride& ride);                        // the end of moveRiders: ho
 // leaveFarPeople(ride);                            // people/spawn.hpp
 // moveTraffic(ride);                               // traffic/traffic.hpp: the vehicles
 // leaveFarTraffic(ride);                           // traffic/spawn.hpp
+// stepPolice(ride);                                // police.hpp
 // endRaceStep(ride);

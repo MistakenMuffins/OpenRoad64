@@ -1,7 +1,7 @@
-// What the lamps give a surface. Needs common.glsl and camera.glsl; for fragment shaders.
+// What the lamps give a surface. Needs common.glsl, camera.glsl and one_lamp.glsl; for fragment shaders.
 // Each pixel only asks the lamps of its tile.
 
-const float GROUND = 0.5;            // from this steepness on it is a wall
+const float GROUND = 0.5;            // how far it faces up at least; what is steeper is a wall
 const ivec2 POOL_SQUARES = ivec2(4, 5);  // across and along the puddle
 
 // `corner`: from 0 0 to POOL_SQUARES.
@@ -33,7 +33,7 @@ uint lampTile(GpuView view) {
 }
 
 vec3 toLamp(GpuView view, GpuLight lamp, vec3 place) {
-    return fromCamera(view, ivec3(lamp.cell_x, lamp.cell_y, lamp.cell_z), vec3(lamp.x, lamp.y, lamp.z)) - place;
+    return lampPlace(view, lamp) - place;
 }
 
 // What one lamp's puddle gives the ground at `place`, from the camera.
@@ -81,10 +81,9 @@ vec3 lampOn(GpuView view, GpuLight lamp, vec3 place, vec3 normal) {
     if (middle <= lamp.edge) {
         return vec3(0.0);
     }
-    const float in_cone = smoothstep(lamp.edge, mix(lamp.edge, 1.0, 0.7), middle);
     const float left = 1.0 - away / lamp.reach;
     const float faces = max(dot(normal, to_lamp) / away, 0.0);
-    return unpackUnorm4x8(lamp.color).rgb * lamp.brightness * in_cone * left * faces;
+    return unpackUnorm4x8(lamp.color).rgb * lamp.brightness * partInCone(lamp, middle) * left * faces;
 }
 
 // The light on everything but the ground.

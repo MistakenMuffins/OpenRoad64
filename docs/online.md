@@ -20,8 +20,9 @@ exact: every contact, jump and crash is worked out with the full physics.
 ## What the host decides
 
 The track, the mode and laps, the level, steps a second (17 to 60), handling, N64 jumps, how held
-wheelies end, the original's bugs, catching up, the computer's riders and how good they are, the random numbers' seed, the mods, and when the race
-starts, starts again and ends. All this goes to the clients with the race (`RaceSetup`, `RaceRules`).
+wheelies end, the original's bugs, catching up, the computer's riders and how good they are, the police, vehicles and people,
+the weather and the time of day, the random numbers' seed, the mods, and when the race starts, starts again and ends.
+All this goes to the clients with the race (`RaceSetup`, `RaceRules`).
 Bikes and tracks come from each player's own ROM and mods; a checksum shows whether they are the same, and
 who has others is refused.
 

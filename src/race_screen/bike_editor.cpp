@@ -30,6 +30,8 @@ constexpr float DRAG_BEGINS = 8;  // layout units: less is a click
 constexpr float SPIN = 0.35f;     // radians a second
 constexpr float USUAL_DISTANCE = 3.6f, NEAREST = 0.7f, FARTHEST = 9;
 constexpr const char* GROUP_KEYS[] = {"editor.bikes", "editor.vehicles", "editor.street_lamps", "editor.others", "editor.walls"};
+static_assert(std::size(GROUP_KEYS) == BikeEditor::GROUP_COUNT);
+// In the order of LightKind.
 constexpr const char* KIND_KEYS[] = {"editor.head", "editor.tail", "editor.street", "editor.lantern", "editor.glow", "editor.red", "editor.amber", "editor.green",
                                      "editor.crossing_left", "editor.crossing_right", "editor.warning", "editor.arrow"};
 static_assert(std::size(KIND_KEYS) == LIGHT_KIND_COUNT);
@@ -50,6 +52,9 @@ std::string nameOf(const TextId& id) {
     std::ranges::replace(name, '_', ' ');
     return name;
 }
+
+// Half the height of what the camera sees a metre ahead, in metres.
+float halfViewHeight() { return std::tan(VIEW_ANGLE * PI / 360); }
 
 Vec3d precise(const Vec3f& place) { return {place.x, place.y, place.z}; }
 
@@ -75,14 +80,14 @@ BikeEditor::BikeEditor(Drawing& drawing, const Settings& settings, std::string o
         const TextId model_id = bikeModel(id);
         const Model* const model = drawing.assets.models.find(model_id);
         if (is_shown && model != nullptr && !model->levels.empty()) {
-            m_objects[0].push_back({id, langText(kind.name_key), model, drawing.uploaded.model(model_id)});
+            m_objects[BIKES].push_back({id, langText(kind.name_key), model, drawing.uploaded.model(model_id)});
         }
     }
     for (const auto& [id, sort] : worldObjects(drawing.assets)) {
-        const std::size_t group = sort == ObjectSort::VEHICLE ? 1 : sort == ObjectSort::STREET_LAMP ? 2 : 3;
-        m_objects[group].push_back({id, nameOf(id), drawing.assets.models.find(id), drawing.uploaded.model(id)});
+        const int group = sort == ObjectSort::VEHICLE ? VEHICLES : sort == ObjectSort::STREET_LAMP ? STREET_LAMPS : OTHERS;
+        m_objects[static_cast<std::size_t>(group)].push_back({id, nameOf(id), drawing.assets.models.find(id), drawing.uploaded.model(id)});
     }
-    if (m_objects[0].empty()) {
+    if (m_objects[BIKES].empty()) {
         LOG_ERROR("editor", "there are no bikes");
         m_is_done = true;
         return;
@@ -226,39 +231,43 @@ void BikeEditor::press(int button, int direction) {
             m_is_inside = !m_is_inside;
             m_depth = 0;
             break;
-        case BUTTON_CLEAR:
-            stopPlacing();
-            if (lamps().empty() && windowCount() == 0) {  // a second time: those that it has by itself
-                if (!isWall()) {
-                    setLamps(ownLamps());
-                }
-                break;
-            }
-            if (!isWall()) {
-                setLamps({});
-            }
-            for (const TextId& picture : pictures()) {
-                if (const auto found = m_drawing.assets.windows.find(picture); found != m_drawing.assets.windows.end()) {
-                    changeWindows(picture, {{}, found->second.glow});
-                }
-            }
-            break;
-        case BUTTON_IGNORE:
-            if (isWall()) {
-                m_message = langText("editor.only_windows");
-                break;
-            }
-            if (m_drawing.assets.ignore_light.erase(shown().id) == 0) {
-                m_drawing.assets.ignore_light.insert(shown().id);
-            }
-            save();
-            break;
+        case BUTTON_CLEAR: clear(); break;
+        case BUTTON_IGNORE: switchIgnoresLight(); break;
         case BUTTON_DARK: m_is_dark = !m_is_dark; break;
         default:
             stopPlacing();
             m_is_done = true;
             break;
     }
+}
+
+void BikeEditor::clear() {
+    stopPlacing();
+    if (lamps().empty() && windowCount() == 0) {
+        if (!isWall()) {
+            setLamps(ownLamps());
+        }
+        return;
+    }
+    if (!isWall()) {
+        setLamps({});
+    }
+    for (const TextId& picture : pictures()) {
+        if (const auto found = m_drawing.assets.windows.find(picture); found != m_drawing.assets.windows.end()) {
+            changeWindows(picture, {{}, found->second.glow});
+        }
+    }
+}
+
+void BikeEditor::switchIgnoresLight() {
+    if (isWall()) {
+        m_message = langText("editor.only_windows");
+        return;
+    }
+    if (m_drawing.assets.ignore_light.erase(shown().id) == 0) {
+        m_drawing.assets.ignore_light.insert(shown().id);
+    }
+    save();
 }
 
 // The camera stays where it is, so that one light can be put exactly as another.
@@ -402,7 +411,7 @@ void BikeEditor::changeTurn(int direction) { m_turn = std::remainder(m_turn + st
 
 float BikeEditor::front() const { return isWall() ? 0 : frontOf(shown().id, *shown().model); }
 
-std::vector<ObjectLight> BikeEditor::ownLamps() const { return usualLights(m_group == 0 ? bikeModel(shown().id) : shown().id, *shown().model); }
+std::vector<ObjectLight> BikeEditor::ownLamps() const { return usualLights(m_group == BIKES ? bikeModel(shown().id) : shown().id, *shown().model); }
 
 // To the side of the thing: y, or x for one whose front is along y.
 float Vec3f::*BikeEditor::sideways() const { return std::abs(front()) == 90 ? &Vec3f::x : &Vec3f::y; }
@@ -526,15 +535,17 @@ float BikeEditor::viewLeft() const { return PANEL_WIDTH / std::max(m_window.widt
 
 float BikeEditor::zoomAcross() const {
     const float across = m_window.width() * (1 - viewLeft());
-    return 1 / std::tan(VIEW_ANGLE * PI / 360) * SCREEN_HEIGHT / (across * camera().stretch);
+    return 1 / halfViewHeight() * SCREEN_HEIGHT / (across * camera().stretch);
 }
 
+// A little below the real middle.
+float BikeEditor::middleHeight() const { return (shown().model->highest.z - shown().model->lowest.z) * 0.45f; }
+
 Camera BikeEditor::camera() const {
-    const float height = (shown().model->highest.z - shown().model->lowest.z) * 0.45f;
     Camera camera;
     camera.view_angle = VIEW_ANGLE;
     camera.near_limit = 0.1f;
-    const Vec3d middle = precise(RR_vec3Add(m_looked_at, {0, 0, height}));
+    const Vec3d middle = precise(RR_vec3Add(m_looked_at, {0, 0, middleHeight()}));
     const float distance = m_distance * size();
     // Never below the floor.
     camera.eye = {middle.x + distance * std::cos(m_heading) * std::cos(m_pitch), middle.y + distance * std::sin(m_heading) * std::cos(m_pitch),
@@ -556,8 +567,7 @@ void BikeEditor::zoom(float steps) {
     const float part = m_distance / before;
     if (part < 1) {
         if (const std::optional<Vec3f> met = m_has_pointer ? meetModel(*shown().model, eyeFromObject(), rayThrough(m_pointer)) : std::nullopt) {
-            const float height = (shown().model->highest.z - shown().model->lowest.z) * 0.45f;
-            const Vec3f wanted = RR_vec3Sub(RR_vec3Add(*met, standsAt()), {0, 0, height});
+            const Vec3f wanted = RR_vec3Sub(RR_vec3Add(*met, standsAt()), {0, 0, middleHeight()});
             m_looked_at = RR_vec3Lerp(wanted, m_looked_at, part);
         }
     } else {
@@ -584,7 +594,7 @@ Vec3f BikeEditor::rayThrough(SDL_FPoint point) const {
     const float left = viewLeft() * m_window.width();
     const float x = (point.x - left) / (m_window.width() - left) * 2 - 1;
     const float y = 1 - point.y / SCREEN_HEIGHT * 2;
-    Vec3f ray = RR_vec3Add(seen.forward, RR_vec3Add(RR_vec3Scale(right, x / zoomAcross()), RR_vec3Scale(up, y * std::tan(VIEW_ANGLE * PI / 360))));
+    Vec3f ray = RR_vec3Add(seen.forward, RR_vec3Add(RR_vec3Scale(right, x / zoomAcross()), RR_vec3Scale(up, y * halfViewHeight())));
     RR_vec3Normalize(ray);
     return ray;
 }
@@ -599,7 +609,7 @@ std::optional<SDL_FPoint> BikeEditor::onScreen(const Vec3f& place) const {
     }
     const float left = viewLeft() * m_window.width();
     const float x = RR_vec3Dot(from_eye, right) * zoomAcross() / ahead;
-    const float y = RR_vec3Dot(from_eye, up) / std::tan(VIEW_ANGLE * PI / 360) / ahead;
+    const float y = RR_vec3Dot(from_eye, up) / halfViewHeight() / ahead;
     return SDL_FPoint{left + (x + 1) / 2 * (m_window.width() - left), (1 - y) / 2 * SCREEN_HEIGHT};
 }
 
@@ -685,33 +695,48 @@ void BikeEditor::handleEvent(const SDL_Event& event) {
     if (event.type == SDL_EVENT_GAMEPAD_ADDED) {
         SDL_OpenGamepad(event.gdevice.which);
     }
-    if (m_objects[0].empty()) {
+    if (m_objects[BIKES].empty()) {
         return;
     }
     noteHeld(event);
     const MenuPress press = m_input.read(event);
-    if (event.type >= SDL_EVENT_MOUSE_MOTION && event.type <= SDL_EVENT_MOUSE_WHEEL) {
+    if (isMouse(event)) {
         handleMouse(event);
     } else if (!press.repeat || press.action == MenuAction::PREVIOUS_TAB || press.action == MenuAction::NEXT_TAB) {
         act(press.action);
     }
 }
 
+std::optional<int> BikeEditor::buttonAt(SDL_FPoint mouse) {
+    for (int button = 0; button < BUTTON_COUNT; button++) {
+        const SDL_FRect rect = buttonRect(button);
+        if (SDL_PointInRectFloat(&mouse, &rect)) {
+            return button;
+        }
+    }
+    return std::nullopt;
+}
+
+void BikeEditor::turnWheel(const SDL_MouseWheelEvent& wheel) {
+    constexpr float DEEPER = 0.02f;  // metres for each step, on a bike
+    const SDL_Keymod keys = SDL_GetModState();
+    const float steps = wheel.y != 0 ? wheel.y : wheel.x;  // some systems turn it round with Shift
+    if ((keys & SDL_KMOD_ALT) != 0 && steps != 0) {
+        changeTurn(steps > 0 ? 1 : -1);
+    } else if ((keys & SDL_KMOD_CTRL) != 0 && steps != 0) {
+        changeSize(steps > 0 ? 1 : -1);
+    } else if ((keys & SDL_KMOD_SHIFT) != 0 && m_placing) {
+        m_depth += steps * DEEPER * size();
+    } else {
+        zoom(wheel.y);
+    }
+}
+
 void BikeEditor::handleMouse(const SDL_Event& event) {
     constexpr float RADIANS_EACH_UNIT = 0.007f;
+    constexpr float BACK_PART = 0.25f;  // of a button's width, at its left: a click there goes to the choice before
     if (event.type == SDL_EVENT_MOUSE_WHEEL) {
-        constexpr float DEEPER = 0.02f;
-        const SDL_Keymod keys = SDL_GetModState();
-        const float steps = event.wheel.y != 0 ? event.wheel.y : event.wheel.x;  // some systems turn it round with Shift
-        if ((keys & SDL_KMOD_ALT) != 0 && steps != 0) {
-            changeTurn(steps > 0 ? 1 : -1);
-        } else if ((keys & SDL_KMOD_CTRL) != 0 && steps != 0) {
-            changeSize(steps > 0 ? 1 : -1);
-        } else if ((keys & SDL_KMOD_SHIFT) != 0 && m_placing) {
-            m_depth += steps * DEEPER * size();
-        } else {
-            zoom(event.wheel.y);
-        }
+        turnWheel(event.wheel);
         return;
     }
     const bool is_motion = event.type == SDL_EVENT_MOUSE_MOTION;
@@ -726,22 +751,15 @@ void BikeEditor::handleMouse(const SDL_Event& event) {
             }
             return;
         }
-        for (int button = 0; button < BUTTON_COUNT; button++) {
-            const SDL_FRect rect = buttonRect(button);
-            if (SDL_PointInRectFloat(&mouse, &rect)) {
-                m_button = button;
-            }
-        }
+        m_button = buttonAt(mouse).value_or(m_button);
     } else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_LEFT) {
         if (m_has_pointer) {
             m_pressed_at = mouse;
             return;
         }
-        for (int button = 0; button < BUTTON_COUNT; button++) {
-            const SDL_FRect rect = buttonRect(button);
-            if (SDL_PointInRectFloat(&mouse, &rect)) {
-                press(button, mouse.x < rect.x + rect.w * 0.25f ? -1 : 1);
-            }
+        if (const std::optional<int> button = buttonAt(mouse)) {
+            const SDL_FRect rect = buttonRect(*button);
+            press(*button, mouse.x < rect.x + rect.w * BACK_PART ? -1 : 1);
         }
     } else if (event.type == SDL_EVENT_MOUSE_BUTTON_UP && event.button.button == SDL_BUTTON_LEFT) {
         const bool was_click = m_pressed_at && !m_is_dragging;
@@ -848,19 +866,31 @@ void BikeEditor::buildScene() {
     }
 }
 
+std::string BikeEditor::labelOf(int button) const {
+    const auto choice = [](const std::string& text) { return "<  " + text + "  >"; };
+    switch (button) {
+        case BUTTON_GROUP: return choice(langText(GROUP_KEYS[m_group]));
+        case BUTTON_OBJECT: return choice(shown().name);
+        case BUTTON_KIND: return choice(langText(KIND_KEYS[static_cast<int>(m_kind)]));
+        case BUTTON_PLACE: return langText("editor.place");
+        case BUTTON_WINDOW: return langText("editor.window");
+        case BUTTON_SIZE: return choice(langText("editor.size", {{"size", std::format("{}", m_glow)}}));
+        case BUTTON_TURN: return choice(langText("editor.turn", {{"degrees", std::format("{:.0f}", std::remainder(m_turn - front(), 360.0f))}}));
+        case BUTTON_PAIRS: return langText(m_in_pairs ? "editor.pairs.on" : "editor.pairs.off");
+        case BUTTON_INSIDE: return langText(m_is_inside ? "editor.inside" : "editor.surface");
+        case BUTTON_CLEAR: return langText(lamps().empty() && windowCount() == 0 && !isWall() ? "editor.own_lights" : "editor.clear");
+        case BUTTON_IGNORE: return langText(ignoresLight() ? "editor.ignores_light" : "editor.has_light");
+        case BUTTON_DARK: return langText(m_is_dark ? "editor.night" : "editor.day");
+        default: return langText("editor.back");
+    }
+}
+
 void BikeEditor::drawPanel(OverlayPainter& painter) {
     painter.box({0, 0, PANEL_WIDTH, SCREEN_HEIGHT}, PLATE_DARK);
     painter.text(langText("editor.title"), INSET, 44, TITLE);
-    const std::string labels[BUTTON_COUNT] = {"<  " + langText(GROUP_KEYS[m_group]) + "  >", "<  " + shown().name + "  >", "<  " + langText(KIND_KEYS[static_cast<int>(m_kind)]) + "  >",
-                                              langText("editor.place"), langText("editor.window"),
-                                              "<  " + langText("editor.size", {{"size", std::format("{}", m_glow)}}) + "  >",
-                                              "<  " + langText("editor.turn", {{"degrees", std::format("{:.0f}", std::remainder(m_turn - front(), 360.0f))}}) + "  >",
-                                              langText(m_in_pairs ? "editor.pairs.on" : "editor.pairs.off"), langText(m_is_inside ? "editor.inside" : "editor.surface"), langText(lamps().empty() && windowCount() == 0 && !isWall() ? "editor.own_lights" : "editor.clear"),
-                                              langText(ignoresLight() ? "editor.ignores_light" : "editor.has_light"),
-                                              langText(m_is_dark ? "editor.night" : "editor.day"), langText("editor.back")};
     for (int button = 0; button < BUTTON_COUNT; button++) {
         const bool is_used = button == BUTTON_WINDOW ? m_marks : m_placing && button == BUTTON_PLACE;
-        painter.choiceButton(labels[button], buttonRect(button), is_used ? ButtonLook::CHOSEN : button == m_button ? ButtonLook::POINTED : ButtonLook::PLAIN);
+        painter.choiceButton(labelOf(button), buttonRect(button), is_used ? ButtonLook::CHOSEN : button == m_button ? ButtonLook::POINTED : ButtonLook::PLAIN);
     }
     const float top = buttonRect(BUTTON_COUNT).y + 20;
     const float width = PANEL_WIDTH - 2 * INSET;
@@ -887,7 +917,7 @@ Frame BikeEditor::frame(int width, int height) {
 }
 
 DrawResult BikeEditor::draw(Uint64 now_ns) {
-    if (m_objects[0].empty()) {
+    if (m_objects[BIKES].empty()) {
         return DrawResult::NOTHING_TO_SHOW;
     }
     moveOn(m_last_ns != 0 ? std::min(static_cast<float>(now_ns - m_last_ns) / 1e9f, 0.1f) : 0);

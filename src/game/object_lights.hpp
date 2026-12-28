@@ -1,6 +1,6 @@
 // Where the lights of bikes, vehicles, street lamps and other things are. They are only looks, and the game itself never
-// switches them on: that is up to mods, with Rider::has_lights, World::road_lights and World::signals. In the Bike Editor of the main menu one
-// puts them on a thing; its file in objects has them then.
+// switches them on: that is up to mods, with Rider::has_lights, World::road_lights and World::signals. In the Bike Editor
+// of the main menu one puts them on a thing; its file in objects has them then.
 #pragma once
 
 #include <cstddef>
