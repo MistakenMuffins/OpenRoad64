@@ -26,27 +26,9 @@ const TrackPath* pathOf(const World& world) {
     return track != nullptr && track->path != nullptr && track->path->nodeCount() >= 3 ? track->path.get() : nullptr;
 }
 
-float readNumber(const Options& options, const char* name, float least, float most, float usual) {
-    if (!options.has(name)) {
-        return usual;
-    }
-    const float number = toFloat(options.placeOf(name), "a number", options.get(name));
-    if (!(number >= least && number <= most)) {
-        fail("{} must be from {} to {}, got {}", options.placeOf(name).text(), least, most, number);
-    }
-    return number;
-}
-bool readSwitch(const Options& options, const char* name) { return options.has(name) && toBool(options.placeOf(name), "true or false", options.get(name)); }
-
 // Degrees as in race.things: 0 is along x, and it grows to the left.
 float toRadians(float degrees) { return degrees * PI / 180; }
 constexpr float MOST_DEGREES = 3600;
-
-void expectAtMost(const Args& args, int most) {
-    if (args.count() > most) {
-        args.expectCount(most);
-    }
-}
 
 // --- Somebody at the road ---
 
@@ -128,11 +110,11 @@ int personWalk(ScriptState& state, std::uint64_t key, const Args& args) {
     Person& person = personToChange(state, key, args);
     float heading = person.body.euler.z;
     bool runs = false;
-    expectAtMost(args, 1);
+    args.expectAtMost(1);
     if (args.count() == 1) {
         const Options options(args, 0, {"heading", "runs"});
-        heading = options.has("heading") ? toRadians(readNumber(options, "heading", -MOST_DEGREES, MOST_DEGREES, 0)) : heading;
-        runs = readSwitch(options, "runs");
+        heading = options.has("heading") ? toRadians(options.number("heading", -MOST_DEGREES, MOST_DEGREES)) : heading;
+        runs = options.isOn("runs");
     }
     sendWalking(person, runs ? WalkKind::RUN : WalkKind::WALK, heading);
     return 0;
@@ -140,7 +122,7 @@ int personWalk(ScriptState& state, std::uint64_t key, const Args& args) {
 constexpr float LONGEST_STAND = 1e6f;  // seconds
 int personStand(ScriptState& state, std::uint64_t key, const Args& args) {
     Person& person = personToChange(state, key, args);
-    expectAtMost(args, 1);
+    args.expectAtMost(1);
     const float seconds = args.count() == 1 ? toFloat(args.call(), "a number of seconds", args[0]) : LONGEST_STAND;
     if (!(seconds >= 0 && seconds <= LONGEST_STAND)) {
         fail("{} must be from 0 to {} seconds", args.call().text(), LONGEST_STAND);
@@ -152,11 +134,11 @@ int personKnockDown(ScriptState& state, std::uint64_t key, const Args& args) {
     constexpr float A_LITTLE = 3;  // metres a second, the way they look
     constexpr float FASTEST = 100;
     Person& person = personToChange(state, key, args);
-    expectAtMost(args, 1);
+    args.expectAtMost(1);
     Vec3f push = RR_vec3Scale({std::cos(person.body.euler.z), std::sin(person.body.euler.z), 0}, A_LITTLE);
     if (args.count() == 1) {
         const Options options(args, 0, {"x", "y", "z"});
-        push = {readNumber(options, "x", -FASTEST, FASTEST, 0), readNumber(options, "y", -FASTEST, FASTEST, 0), readNumber(options, "z", -FASTEST, FASTEST, 0)};
+        push = {options.number("x", -FASTEST, FASTEST, 0), options.number("y", -FASTEST, FASTEST, 0), options.number("z", -FASTEST, FASTEST, 0)};
     }
     knockDown(person, push);
     return 0;
@@ -239,14 +221,14 @@ int raceAddPerson(ScriptState& state, const Args& args) {
         if (!options.has(name)) {
             fail("{} needs a number, got nil", options.placeOf(name).text());
         }
-        return readNumber(options, name, -FARTHEST_ORDER, FARTHEST_ORDER, 0);
+        return options.number(name, -FARTHEST_ORDER, FARTHEST_ORDER, 0);
     };
-    const Vec3f place = {coordinate("x"), coordinate("y"), readNumber(options, "z", -FARTHEST_ORDER, FARTHEST_ORDER, 0)};
-    const float heading = toRadians(readNumber(options, "heading", -MOST_DEGREES, MOST_DEGREES, 0));
+    const Vec3f place = {coordinate("x"), coordinate("y"), options.number("z", -FARTHEST_ORDER, FARTHEST_ORDER, 0)};
+    const float heading = toRadians(options.number("heading", -MOST_DEGREES, MOST_DEGREES, 0));
     const int skin = options.has("look") ? toSkin(options.placeOf("look"), options.get("look")) : FIRST_PERSON_SKIN + world.race.people_spawned % PERSON_SKIN_COUNT;
-    const bool walks = readSwitch(options, "walks");
-    const bool runs = readSwitch(options, "runs");
-    const bool stays = readSwitch(options, "stays");
+    const bool walks = options.isOn("walks");
+    const bool runs = options.isOn("runs");
+    const bool stays = options.isOn("stays");
     if (walks + runs + stays > 1) {
         fail("{}: only one of `walks`, `runs` and `stays`", args.call().text());
     }
@@ -309,7 +291,7 @@ int riderNearestPerson(ScriptState& state, const Rider& rider, const Args& args)
     constexpr float USUAL_AHEAD = 100;
     constexpr float ARM = 1;  // so far beyond the shoulder a blow still reaches
     const World& world = *state.world;
-    expectAtMost(args, 1);
+    args.expectAtMost(1);
     float ahead = USUAL_AHEAD;
     if (args.count() == 1) {
         const Options options(args, 0, {"ahead"});

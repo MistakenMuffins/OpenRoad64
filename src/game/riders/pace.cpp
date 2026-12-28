@@ -154,15 +154,6 @@ float speedToLose(CpuRider& self) {
     return 0;
 }
 
-bool canBrake(const CpuRider& self) {
-    const Bike& bike = self.rider.machine;
-    const BikeWheel& front = bike.wheel[WheelPlace::FRONT];
-    return front.state != WheelState::SLIDING && self.drive.front_slip_limit * front.max_sin_slip_angle > bike.sin_slip_angle;
-}
-
-// Without letting go of it at once, which would brake the rear wheel too hard.
-float easedThrottle(const Bike& bike) { return RR_clampF(bike.rpm - 5000.0f, 1000.0f, bike.params.max_rpm); }
-
 // `keeps_pace`: they wait for the first player and keep to their place in the pack.
 void setThrottle(CpuRider& self, RideButtons& held, float& throttle, bool keeps_pace) {
     const Bike& bike = self.rider.machine;
@@ -217,6 +208,14 @@ void keepBelow(const CpuRider& self, RideButtons& held, float& throttle, float m
 }
 
 }  // namespace
+
+bool canBrake(const CpuRider& self) {
+    const Bike& bike = self.rider.machine;
+    const BikeWheel& front = bike.wheel[WheelPlace::FRONT];
+    return front.state != WheelState::SLIDING && self.drive.front_slip_limit * front.max_sin_slip_angle > bike.sin_slip_angle;
+}
+
+float easedThrottle(const Bike& bike) { return RR_clampF(bike.rpm - 5000.0f, IDLE_RPM, bike.params.max_rpm); }
 
 void RR_cpuSetThrottle(CpuRider& self, RideButtons& held, float& throttle) { setThrottle(self, held, throttle, true); }
 

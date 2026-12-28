@@ -25,8 +25,6 @@ WayPlace nearestPlace(const TrackPath& path, const Vec2f& pos);
 WayPlace followPlace(const TrackPath& path, const WayPlace& last, const Vec2f& pos);
 
 Vec2f middleAt(const TrackPath& path, const WayPlace& place);
-// How far `pos` is to the right of the road's middle there, as the race goes.
-float offsetAt(const TrackPath& path, const WayPlace& place, const Vec2f& pos);
 
 inline WayPlace placeOf(const Rider& rider) { return {rider.info.node, RR_clampF(rider.info.t, 0, 1)}; }
 
@@ -63,10 +61,8 @@ public:
     RoadSpot spotAt(float dist) const;
     // The one beside which `pos` is.
     const RoadSpot& nearestTo(const Vec2f& pos) const;
-    bool isBackward() const { return m_is_backward; }
 
 private:
     std::array<RoadSpot, 48> m_spots;
     std::size_t m_count = 0;
-    bool m_is_backward;
 };

@@ -105,6 +105,11 @@ float moveTo(const TrackPath& path, RacerInfo& info, const WayPlace& place) {
     return info.node_dist + info.t * info.node_length - before;
 }
 
+// How far `pos` is to the right of the road's middle there, as the race goes.
+float offsetAt(const TrackPath& path, const WayPlace& place, const Vec2f& pos) {
+    return -RR_vec2Dot(RR_vec2Sub(pos, middleAt(path, place)), RR_bezier2Normal(path.nodeCurve(place.node), place.t));
+}
+
 // Where he is beside the riders' line, which RR_pathCross only looks for ahead: so from a piece further back.
 void findSegment(const TrackPath& path, PathPos& pos, const Vec2f& place, const Vec2f& to_left) {
     const int last = std::max(path.segCount() - 1, 0);
@@ -184,10 +189,6 @@ WayPlace followPlace(const TrackPath& path, const WayPlace& last, const Vec2f& p
 
 Vec2f middleAt(const TrackPath& path, const WayPlace& place) { return RR_bezier2Point(path.nodeCurve(place.node), place.t); }
 
-float offsetAt(const TrackPath& path, const WayPlace& place, const Vec2f& pos) {
-    return -RR_vec2Dot(RR_vec2Sub(pos, middleAt(path, place)), RR_bezier2Normal(path.nodeCurve(place.node), place.t));
-}
-
 void updatePlace(Ride& ride, Rider& rider) {
     constexpr float FAR_FROM_ROAD = 60;  // there another part of the way may have come nearer
     const TrackPath& path = ride.path;
@@ -220,7 +221,7 @@ void updatePlace(Ride& ride, Rider& rider) {
 
 // --- The road ahead ---
 
-RoadAhead::RoadAhead(const TrackPath& path, const WayPlace& from, bool is_backward, float metres) : m_is_backward(is_backward) {
+RoadAhead::RoadAhead(const TrackPath& path, const WayPlace& from, bool is_backward, float metres) {
     const float wanted = metres > 2 * SPACE ? metres / SPACE : 2;
     WayPlace place = from;
     for (m_count = 0; m_count < m_spots.size() && static_cast<float>(m_count) <= wanted; m_count++) {

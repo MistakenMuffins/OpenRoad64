@@ -9,6 +9,3 @@
 
 // The controls for this step, before RR_cpuAttack presses its buttons. Nothing: planRide() drives.
 std::optional<RideControls> planTask(CpuRider& self);
-
-// What scripts are told. Metres; for a distance of 0 what is usual for the task.
-float usualDistance(RideTask task, float distance);

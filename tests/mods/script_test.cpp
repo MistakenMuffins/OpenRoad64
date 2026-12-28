@@ -163,6 +163,16 @@ void testTasks() {
     expectOfComputers("r.patrol({ speed = 1e9 })", "rider.patrol: speed must be at most");
     expectOfComputers("r.patrol({ backward = 1 })", "rider.patrol: backward needs true or false, got number 1");
     expectInRace(both + "r.stop()", "rider.stop is only for riders of the computer: Axle is a player");
+
+    TestRace back("events.onStep(function() local r = race.riders()[1] r.setOrders({ offset = 2 }) r.setTarget(false) r.clearOrders() end)");
+    RiderOrders& orders = back.world.riders.find(back.axle)->orders;
+    orders.task = RideTask::PATROL;
+    orders.is_backward = true;
+    orders.task_state.has_own_way = true;
+    orders.task_state.rounds_back = 1;
+    back.scripts->onStep(back.world);
+    expect(orders.task == RideTask::NONE && !orders.is_backward && !orders.has_offset && !orders.has_target && orders.task_state.has_own_way && orders.task_state.rounds_back == 1,
+           "without orders whoever rides against the race still finds the way back to it");
 }
 
 void testSky() {

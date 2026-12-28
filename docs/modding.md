@@ -198,23 +198,23 @@ draws random numbers, only works in `main.lua`. A dot and a colon both work:
 | `rider.orders()` | Race | A copy of what is ordered now: `dodges`, `hold`, `never`, `pressed`, and if they are set `offset`, `speed`, `most_speed` and `controls` |
 | `rider.clearOrders()` | Race | Takes back everything that mods have told them, also a target, a task and `setControls` |
 | `rider.press(button, seconds)` | Race | They hold a `RideButton` for that long; without `seconds` for one step |
-| `rider.setControls({ steer =, pitch =, throttle =, buttons = })` | Race | Rides for one of the computer's riders; see "Riding for them". `nil` instead of the table: they go on by themselves |
-| `rider.wants()` | Race | What they decided themselves in the last step: `offset`, `throttle`, `brakes`, `buttons` and `target`. `nil` if they decided nothing |
-| `rider.follow(target, { distance = 15 })` | Race | He rides behind a rider, a person or a vehicle. See "Tasks for the computer's riders", also for all others down to `rider.isBackward` |
-| `rider.chase(target)` | Race | He goes after them as fast as he can, and hits them if they are a rider |
-| `rider.overtake(target, { distance = 10 })` | Race | He passes them, until he is so many metres ahead |
-| `rider.flee(target, { distance = 250 })` | Race | Away from them, until they are so many metres away |
-| `rider.goTo(target)` | Race | To a place, `{ x =, y =, z = }`, or to somebody, and stays there |
-| `rider.turnRound()` | Race | He turns on the road and does what he did in the other direction |
-| `rider.stop()` | Race | He stops at the right side of the road and stays there |
-| `rider.patrol({ speed = 25, backward = true })` | Race | Calmly along the road, after nobody. Both options can be left out |
-| `rider.endTask()` | Race | Back to the race, in its direction |
-| `rider.task()` | Race | Three values: a `RideTask`, such as `RideTask.CHASE`, or `RideTask.NONE`; his target or `nil`; and whether he has done it |
-| `rider.isBackward()` | Race | Whether he rides against the race, or is about to turn round for that |
+| `rider.setControls({ steer =, pitch =, throttle =, buttons = })` | Race | You ride for one of the computer's riders; see "Riding for them". `nil` instead of the table: they go on by themselves |
+| `rider.wants()` | Race | What they decided themselves in the last step: `offset`, `throttle`, `brakes`, `buttons` and `target`. `nil` if they decided nothing, as before the start or during a task |
+| `rider.follow(target, { distance = 15 })` | Race | They ride behind a rider, a person or a vehicle. See "Tasks for the computer's riders", also for all others down to `rider.isBackward`. Only for riders whom the computer steers |
+| `rider.chase(target)` | Race | They go after that one as fast as they can, and hit a rider |
+| `rider.overtake(target, { distance = 10 })` | Race | They pass that one, until they are so many metres ahead |
+| `rider.flee(target, { distance = 250 })` | Race | They ride away from that one, until they are so many metres apart |
+| `rider.goTo(target)` | Race | They ride to a place, `{ x =, y =, z = }`, or to somebody, and stay there |
+| `rider.turnRound()` | Race | They turn on the road and do what they did in the other direction |
+| `rider.stop()` | Race | They stop at the right side of the road and stay there |
+| `rider.patrol({ speed = 25, backward = true })` | Race | They ride calmly along the road. Both options can be left out |
+| `rider.endTask()` | Race | They go back to the race, in its direction |
+| `rider.task()` | Race | Three values: a `RideTask`, such as `RideTask.CHASE`, or `RideTask.NONE`; to whom or where, or `nil`; and whether they have done it |
+| `rider.isBackward()` | Race | Whether they ride against the race, or are about to turn round for that |
 | `rider.setTarget(who)` | Race | Whom a computer rider goes for: a rider, a person, a vehicle or a place `{ x =, y =, z = }`. `false`: nobody, `nil`: their own choice again. See "Whom they go for" |
 | `rider.target()` | Race | Two values: whom they are after now, and `true` if a mod wants it so. The first is `false` if it is nobody on the mod's wish, and `nil` if they want to hit nobody themselves |
-| `rider.ownTarget()` | Race | The rider whom they would go for without any mod, or `nil` |
-| `rider.nearestPerson({ ahead = 100 })` | Race | The next person on their feet on the road ahead or its shoulders, so many metres away at most. Three values: the person, how many metres ahead, and how many to the right (less than 0: to the left). `nil` if there is nobody. For players too |
+| `rider.ownTarget()` | Race | The rider whom they want to hit themselves, whatever target a mod has set, or `nil` |
+| `rider.nearestPerson({ ahead = 100 })` | Race | The next person on their feet on the road ahead or its shoulders, so many metres away at most. Ahead is where the race goes. Three values: the person, how many metres ahead, and how many to the right (less than 0: to the left). `nil` if there is nobody. For players too |
 | `race.people()` | Race | A list of everybody on foot, also those who lie there |
 | `race.peopleNear(place, metres)` | Race | A list of those who are so near to a place, a rider, a vehicle or another person, the nearest first |
 | `race.addPerson({ x =, y =, z =, heading =, look =, walks =, runs =, stays = })` | Race | Puts somebody on the ground there and returns them. See "People at the road" |
@@ -231,20 +231,20 @@ draws random numbers, only works in `main.lua`. A dot and a colon both work:
 | `person.knockDown({ x =, y =, z = })` | Race | They fall, and it is nobody's fault: no event and no points. The values are a push in metres a second; without them a small one ahead |
 | `person.remove()` | Race | They are gone at once |
 | `person.isInRace()` | Race | `false` once they have left. Then every other function of the person is an error |
-| `race.addPolice({ distance =, near =, ahead =, waiting =, patrol =, speed =, backward =, profile =, bike = })` | Race | One more of the computer's police comes to the road. Gives the rider, or `nil` if there is no such place on this track. See "Police" |
+| `race.addPolice({ distance =, near =, ahead =, waiting =, patrol =, speed =, backward =, profile =, bike = })` | Race | One more of the computer's police comes to the road. Gives the rider, or `nil` if nobody can come there, as behind the finish. See "Police" |
 | `race.removePolice(rider)` | Race | They are gone at once. The computer can bring them again somewhere else |
 | `race.policeRules()` | Race | `{ most_riders, per_km, ahead, back_after, chase_seconds, most_cars, car_share, car_chase_seconds, car_speed }` of this race |
 | `race.setPoliceRules({ ... })` | Race | Changes them in the middle of the race; what you leave out stays. See "Police" |
 | `race.vehicles()` | Race | A list of the cars and trucks on the road |
 | `rider.startChase(other)` | Race | Only for the computer's police: from now on they are after that one and nobody else. Gives whether they do: not if they have crashed or aren't out, or if the other one is out of the race |
 | `rider.endChase()` | Race | Only for the computer's police: they are after nobody any more. Whoever patrols goes back to it, the others stop at the roadside |
-| `rider.isChasing()` | Race | |
-| `rider.chased()` | Race | Whom they chase, or `nil`. The usual police are after everybody: then it is the first one in the race |
+| `rider.isChasing()` | Race | Whether one of the computer's police is after somebody. Not about `rider.chase`: ask `rider.task()` for that |
+| `rider.chaseTarget()` | Race | Whom one of the computer's police chases, or `nil`. The usual police are after everybody: then it is the first one in the race |
 | `rider.policeDuty()` | Race | What one of the computer's police does: `PoliceDuty.WAITING`, `PATROL` or `CHASE`, or `NONE` for one who isn't out or has crashed, and for everybody else |
 | `rider.setSiren(on)` | Race | Only for the police, players too: `true` or `false`, and with `nil` it is as usual again |
 | `rider.hasSiren()` | Race | |
 | `vehicle.position()` | Race | Three values, in metres |
-| `vehicle.speed()` | Race | In metres per second |
+| `vehicle.speed()` | Race | In metres a second |
 | `vehicle.distance()` | Race | Where it is along the track, in metres |
 | `vehicle.model()` | Race | Such as `base:model_car_taxi`, or `nil` |
 | `vehicle.kind()` | Race | `VehicleKind.CAR`, `PICKUP_TRUCK`, `TRUCK`, `POLICE_CAR` or `AMBULANCE` |
@@ -254,7 +254,7 @@ draws random numbers, only works in `main.lua`. A dot and a colon both work:
 | `vehicle.startChase(rider)` | Race | Only for police cars: the car is after that one now. Gives whether it is: not if it is oncoming, or the rider is out of the race |
 | `vehicle.endChase()` | Race | Only for police cars: it only drives along, whoever passes |
 | `vehicle.isChasing()` | Race | |
-| `vehicle.chased()` | Race | The rider, or `nil` |
+| `vehicle.chaseTarget()` | Race | The rider whom it chases, or `nil` |
 | `events.onPoliceSight(function(event) end)` | Loading | `event.rider` has passed one of the computer's police, `event.police`, or a police car, `event.vehicle`, within 30 metres and with `event.speed`. Once each time; not if that one is after them already |
 | `events.onChaseStart(function(event) end)` | Loading | The same values: `event.police` or `event.vehicle` begins to chase `event.rider` |
 | `events.onChaseEnd(function(event) end)` | Loading | The same when it is over. `event.reason` is `ChaseEnd.GAVE_UP`, `CAUGHT`, `CRASHED`, `LOST` (the rider has finished or left) or `CALLED_OFF` (by a mod) |
@@ -379,9 +379,9 @@ last. Each has a `drive_style`, a `fight_style` and a `pace_style`. Distances ar
 | `target_time` | So often, in seconds, they look for somebody to go after |
 | `decide_delay_min`, `decide_delay_max` | So many seconds they stay with it once they want to hit somebody or not |
 | `attack_delay_min`, `attack_delay_max` | Seconds from one attack to the next |
-| `react_delay` | So many seconds after a blow they think about that one again |
+| `react_delay` | So many seconds after somebody near them has knocked another one out they think about that one again, if they didn't want to hit them |
 | `main_chance`, `near_chance` | 0 to 1: how likely they want to hit their main target, the first in the race, and whoever is nearest |
-| `main_range`, `near_range` | Closer than this they ride up to that one |
+| `main_range`, `near_range` | Closer than this they ride up to that one. To the nearest one mostly only if it is a player |
 | `main_side`, `near_side` | So far beside them |
 | `close_range`, `close_in` | Closer than `close_range` they come nearer by `close_in` |
 | `behind_chance`, `usual_chance` | The chances are multiplied by the first against all but the first player while that one is ahead of them, else by the second |
@@ -389,7 +389,7 @@ last. Each has a `drive_style`, a `fight_style` and a `pace_style`. Distances ar
 | `own_gang_chance`, `rival_gang_chance`, `second_gang_chance`, `second_rival_chance`, `solo_chance`, `solo_rival_chance`, `police_chance`, `no_gang_chance` | And by the one for the other's gang: their own, a rival, the second gang of their colours and its rival, those of their colours who ride alone and their rivals, the police, nobody's |
 | `bumped_grudge`, `attacked_grudge`, `hit_grudge`, `knocked_out_grudge` | What the other did to them raises the chance: 1 doubles it. Counts until that one is put back on the road |
 | `ever_bumped_grudge`, `ever_attacked_grudge`, `ever_hit_grudge`, `knockouts_grudge` | The same for the whole race; the last one for each time |
-| `gang_attacked_grudge`, `gang_hit_grudge`, `gang_knocked_out_grudge`, `gang_ever_attacked_grudge`, `gang_ever_hit_grudge`, `gang_knockouts_grudge` | The same if somebody else of the other's gang did it |
+| `gang_attacked_grudge`, `gang_hit_grudge`, `gang_knocked_out_grudge`, `gang_ever_attacked_grudge`, `gang_ever_hit_grudge`, `gang_knockouts_grudge` | The same if the other did it to somebody of their own gang. The three for the whole race look at the wrong gang, as in the original |
 | `special_progress`, `special_chance` | Past that part of the race, 0 to 1, they may go for the other's front wheel, with that chance |
 | `win_taunt_chance` | 0 to 1: how likely they taunt after knocking somebody out |
 | `taunt_delay`, `taunt_chance`, `taunt_gap` | So many seconds after a fight they may taunt as well, with that chance, but not with somebody they want to hit closer than `taunt_gap` |
@@ -398,14 +398,26 @@ A style or a rider that you add is a copy of the one in `like` (without it, of t
 
 ## Telling riders what to do
 
+A mod can change in the middle of a race what one of the computer's riders does, as little or as much as it wants:
+
+- one of their decisions: where on the road, how fast, which buttons (`rider.setOrders` and `rider.press`), or whom they go for
+  (`rider.setTarget`). All others stay theirs;
+- a task instead of the race: chase somebody, flee, stop, ride back;
+- everything: `rider.setControls`.
+
+All of it holds until somebody changes it, so once is enough. The bikes keep to the same physics as always. Of several mods the last
+one wins; `rider.orders()`, `rider.target()` and `rider.task()` tell what the others want. `rider.clearOrders()` takes everything back.
+
+Nothing of it does anything before the start, while they lie on the road, and after the finish. For players a task is an error. Orders
+and a target are kept, and count when the computer goes on for a player who has left.
+
     events.onStep(function()
         for _, rider in ipairs(race.riders()) do
             if rider.speed() > 12 and random.int(250) == 1 then rider.press(RideButton.WHEELIE, 0.8) end
         end
     end)
 
-The computer's riders decide for themselves where on the road they ride, how fast, and what they press. `rider.setOrders` puts
-your decision in the place of one of theirs. The others stay theirs, and it holds until somebody changes it, so once is enough:
+`rider.setOrders` changes only what you name:
 
     rider.setOrders({ offset = 3, most_speed = 25, never = { RideButton.PUNCH, RideButton.BACKHAND, RideButton.KICK } })
     rider.setOrders({ most_speed = false })    -- takes this one back, the others stay
@@ -424,16 +436,8 @@ the bike does what it would do for them: a wheelie needs more than 6 metres a se
 three falls, mostly after 1.5 to 3 seconds. While they hold the brake because of you they let go of the throttle;
 `hold = { RideButton.BRAKE }` stops them. `rider.press(button, seconds)` holds one for a while, and `rider.press(button, 0)` ends that.
 
-Bikes keep to the same physics as always. Around 1 metre a second the speed wavers by about half a metre a second, and at full speed
-they are carried a few metres to the side in bends. With `most_speed` they keep to their `offset` much better.
-
-Orders do nothing for riders whom a player steers, before the start, while somebody lies on the road, and after the finish. They
-are kept, though: if the computer goes on for a player who has left, it follows them. Who is lost beside the road does nothing at all
-until they are back on their way, so what you press then has no effect.
-
-All of them also count during a task; when they ride against the race, `offset` is to the right as they see it. With
-`rider.setControls` only `hold`, `never`, `press` and `most_speed` count.
-Of several mods the last one wins; `rider.orders()` tells what the others want.
+Around 1 metre a second the speed wavers by about half a metre a second, and at full speed they are carried a few metres to the side
+in bends. With `most_speed` they keep to their `offset` much better.
 
 `rider.wants()` tells what they decided themselves, before any orders, so that you can change it a little:
 
@@ -441,57 +445,11 @@ Of several mods the last one wins; `rider.orders()` tells what the others want.
     if wants and wants.target and wants.target.control() == RiderControl.PLAYER then rider.setOrders({ offset = wants.offset + 1 }) end
 
 `offset` counts from the middle of the road as well, `throttle` goes from 0 to 1, `buttons` is a list, `brakes` says whether the brake is
-among them, and `target` is the rider whom they want to hit, if there is one. It is `nil` before the start and whenever they
-don't ride by themselves.
+among them, and `target` is the same as `rider.ownTarget()`.
 
-### Riding for them
-
-    events.onStep(function()
-        local rider = race.riders()[1]
-        rider.setControls({ steer = 0.2, throttle = 1, buttons = rider.speed() > 30 and { RideButton.BRAKE } or {} })
-    end)
-
-`rider.setControls` takes the bike's controls away from the computer: `steer` from -1, left, to 1, `throttle` from 0 to 1, `buttons` a
-list, and `pitch` from -1 to 1, which in the air lifts the bike's nose below 0 and lowers it above. What you don't name is 0. They stay so
-until you change them, and `rider.setControls(nil)` lets the rider go on by themselves. The bike does what a player's would do, but its
-tires keep the grip of a computer's rider, `grip_bonus` in their drive style. Nobody but you looks at the road then. Who is
-away from it for more than 4 seconds is put back on it.
-
-## Tasks for the computer's riders
-
-    events.onHit(function(attacker, victim)
-        if attacker and attacker.control() == RiderControl.COMPUTER then
-            attacker.flee(victim, { distance = 300 })
-        end
-    end)
-
-A computer rider can be given something else to do than the race. He does it with his own bike, as well as it can be ridden: he
-brakes for bends, keeps to the right side of the road as he sees it, and rides around others. Players can't be given a task. A new one takes the
-place of the one before, also of another mod's: ask `rider.task()` first if that matters.
-
-| Function | What he does | Done when | And then |
-|---|---|---|---|
-| `follow` | Stays `distance` metres behind them, 15 without it, and turns when they turn | He is at that distance now | He stays there; it can become `false` again |
-| `chase` | Rides to them by road, and straight across the land if they are beside it and nothing is in between. If they are behind him he turns round, or waits if they come closer by themselves. He hits a rider, and runs over a person | He is within 4 metres now | He stays with them; it can become `false` again |
-| `overtake` | Passes them | He is `distance` metres ahead, 10 without it | He rides on with the race |
-| `flee` | Rides away from them, back along the road if they are ahead | They are `distance` metres away, 250 without it | He rides on in the direction he has. Back against the race, until you tell him otherwise |
-| `goTo` | By road, and the last 70 metres straight if nothing is in between | He stands there, or as near as the road goes | He stays there |
-| `turnRound` | Waits for a gap in the traffic and turns | | He does what he did before, in the other direction. So it is never seen as done |
-| `stop` | Stops at the right side of the road, or beside it if there is room, but not on a junction | He stands | He stays there |
-| `patrol` | Rides along in his lane at `speed` metres a second, else 40 % of the level's top speed | Never | |
-
-- A chase is no faster than the race: whoever rides as fast as they can, on a bike as good as his, may stay ahead of him.
-- After the finish nobody does a task any more, and at the start they begin when the race does.
-- With `goTo` and `stop` he stays until `rider.endTask()` or another task. Cars don't brake for him if you send him to the middle of the road.
-- If his target leaves the race, or is a person who is knocked down, the task ends and he goes back to the race.
-- No bike turns in less than 16 metres. Where the road is too narrow he uses the shoulder or looks for a wider place for some seconds,
-  and then tries it anyway. That can end at a wall.
-- Whoever crashes goes on with his task, where he crashed. At the start of a track that isn't a circuit the way back ends: he stops there.
-- Metres that he rides back count: his place in the race gets worse. Rounds that he rides back and then again don't count twice.
-- You can give tasks to the police too.
 ## Whom they go for
 
-    -- In a Ped Hunt the computer's riders hunt too, and hit no other rider.
+    -- In a Ped Hunt the computer's riders go for people instead of each other.
     events.onStep(function()
         if race.mode() ~= GameMode.PED_HUNT or race.step() % 5 ~= 0 then return end
         for _, rider in ipairs(race.riders()) do
@@ -502,19 +460,85 @@ place of the one before, also of another mod's: ask `rider.task()` first if that
         end
     end)
 
-A target stands until you set another one, or until it is gone: a person who is down, or a rider who is out of the race. Then they
-choose for themselves again. It only counts for riders whom the computer steers. Each mod can ask with `rider.target()` what
-another one wanted, and the last one decides. They still have to ride there like everybody else, and may miss:
+With a target they still ride the race, but come up to it on their way, and strike:
 
-- A rider: they ride beside that one as soon as the two are within 40 m, and strike as hard and as often as their fight style has it.
-  Chance, gangs and the police don't matter then. They don't wait for a target far behind, nor race to one far ahead.
+- A rider: they ride beside that one as soon as the two are within 40 metres, and strike as hard and as often as their fight style has it.
+  Chance, gangs and the police don't matter then. They don't wait for a target far behind, nor race to one far ahead: that is
+  `rider.chase`, a task.
 - A person: they steer to them as far as the road and its shoulders go, strike when the blow would land, or run them over. They crash
-  more often that way, and don't get to everybody. Start early: at full speed they need 100 m or more to cross the road.
+  more often that way, don't get to everybody, and the blow can hit a rider who is just as near. Start early: at full speed they need
+  100 metres or more to cross the road.
 - A vehicle: they pass close beside it. A place: they ride over it, or past it if it is beside the road.
 - `false`: they hit nobody. A blow that is on its way still lands.
 
-`rider.setTarget(nil)` gives them their own choice back. `rider.setTarget(rider.nearestPerson())` does so while there is nobody.
-Another mod's order for where on the road to ride goes before a person, a vehicle or a place; they still strike then.
+A target stands until you set another one, or until it is gone: a person who is down, or a rider who is out of the race. Then they
+choose for themselves again, as after `rider.setTarget(nil)`. `rider.setTarget(rider.nearestPerson())` does that whenever there is nobody.
+With an `offset` in their orders they ride there and not to the target, but they still strike.
+
+`rider.nearestPerson` looks along the race, also for somebody who rides against it.
+
+## Tasks for the computer's riders
+
+    events.onHit(function(attacker, victim)
+        if attacker and attacker.control() == RiderControl.COMPUTER then
+            attacker.flee(victim, { distance = 300 })
+        end
+    end)
+
+With a task they do something else than the race, on their own bike and as well as it can be ridden: they brake for bends, keep to the
+right side of the road as they see it, and ride around others. A new task takes the place of the one before.
+
+| Function | What they do | Done when | And then |
+|---|---|---|---|
+| `follow` | Stay `distance` metres behind the other one, 15 without it, and turn when that one turns | They are at that distance now | They stay there; it can become `false` again |
+| `chase` | Ride to them by road, and straight across the land if they are beside it and nothing is in between. If they are behind, turn round, or wait if they come closer by themselves. Hit a rider, and run over a person | They are within 4 metres now | They stay with them; it can become `false` again |
+| `overtake` | Pass them | They are `distance` metres ahead, 10 without it | They ride on with the race |
+| `flee` | Ride away from them, back along the road if they are ahead | They are `distance` metres away, 250 without it | They ride on in the direction they have. Back against the race, until you tell them otherwise |
+| `goTo` | Ride there by road, and the last 70 metres straight if nothing is in between | They stand there, or as near as the road goes | They stay there |
+| `turnRound` | Wait for a gap in the traffic and turn | | They do what they did before, in the other direction. So it is never seen as done |
+| `stop` | Stop at the right side of the road, or beside it if there is room, but not on a junction | They stand | They stay there |
+| `patrol` | Ride along in their lane at `speed` metres a second, else 40 % of the level's top speed | Never | |
+
+- `rider.endTask()` sends them back to the race, in its direction. Nothing else ends `goTo`, `stop`, `follow`, `chase` and `patrol`, but for
+  a target who leaves the race. Except for `goTo`, a person who is knocked down or a rider who is out ends it as well.
+- A chase is no faster than the race: whoever rides as fast as they can, on a bike as good, may stay ahead.
+- A chase hits the one who is chased, unless `rider.setTarget` says something else: with `false` they only ride there.
+- In all tasks they strike at whomever they want to hit, if that one comes near. `rider.setTarget(false)` keeps them from it.
+- Cars don't brake for somebody whom you send to the middle of the road.
+- No bike turns in less than 16 metres. Where the road is too narrow they use the shoulder or look for a wider place for some seconds,
+  and then try it anyway. That can end at a wall.
+- Whoever crashes goes on with the task, where they crashed. At the start of a track that isn't a circuit the way back ends: they stop there.
+- Metres that they ride back count: their place in the race gets worse. Rounds that they ride back and then again don't count twice.
+
+## Riding for them
+
+    events.onStep(function()
+        for _, rider in ipairs(race.riders()) do
+            if rider.control() == RiderControl.COMPUTER then
+                rider.setControls({ steer = 0.2, throttle = 1, buttons = rider.speed() > 30 and { RideButton.BRAKE } or {} })
+            end
+        end
+    end)
+
+`rider.setControls` takes the bike's controls away from the computer: `steer` from -1, left, to 1, `throttle` from 0 to 1, `buttons` a
+list, and `pitch` from -1 to 1, which in the air lifts the bike's nose below 0 and lowers it above. What you don't name is 0. They stay so
+until you change them, and with `rider.setControls(nil)` the riders go on by themselves, also with a task. The bike does what a player's
+would do, but its tires keep the grip of a computer's rider, `grip_bonus` in their drive style. Nobody but you looks at the road then.
+Whoever is away from it for more than 4 seconds is put back on it.
+
+### What counts when
+
+| | In the race | During a task | With `setControls` |
+|---|---|---|---|
+| `offset` | Yes | Yes, but to the right as they see it when they ride against the race. Not for `stop`, and not near the place of a `goTo` | No |
+| `dodges` | Yes | Yes | No |
+| `speed` | Yes | Instead of the task's own speed, but never faster than the task allows. Not for `follow` and `stop` | No |
+| `most_speed`, `hold`, `never`, `rider.press` | Yes | Yes | Yes |
+| `rider.setTarget` | They ride to it and strike | They only strike when it comes near | No |
+| `rider.wants()` | Yes | `nil` | `nil` |
+
+- With `chase` and `overtake` they ride as in the race for as long as the other one is far ahead. So the first column counts then.
+- Who is lost beside the road in the race does nothing at all until they are back on their way, so what you press then has no effect.
 
 ## People at the road
 
@@ -543,7 +567,8 @@ and `z` are where. Each person counts once.
 
 Usually the police wait at the roadside until the first rider has passed, and then they are after everybody. Mods can also have them
 patrol the road and chase a certain rider. This one has a patrol come towards the first player every minute. If somebody
-passes too fast, they turn round, switch the siren on and chase them. After half a minute they give up and patrol again:
+passes too fast, they turn round, switch the siren on and chase them. After half a minute, if nothing has ended the chase before,
+they give up and patrol again:
 
     events.onRaceStart(function() race.setPoliceRules({ chase_seconds = 30 }) end)
     events.onStep(function()
@@ -560,10 +585,10 @@ passes too fast, they turn round, switch the siren on and chase them. After half
 | `race.addPolice` | |
 |---|---|
 | `distance` | Where, in metres along the track |
-| `near`, `ahead` | Instead of it: so many metres ahead of this rider. Without all three they come where the usual ones do, ahead of the first player |
+| `near`, `ahead` | Instead of it: so many metres ahead of this rider. Without `near` it is the first player, and without `ahead` as far as the usual ones, `ahead` in `race.policeRules()` |
 | `waiting = true` | They wait at the roadside, whoever passes, until a mod sends them after somebody. Without this and `patrol` they are as the usual ones |
 | `patrol = true` | They come riding in their lane, and are after nobody |
-| `speed` | On patrol: in metres per second, 1 to 100. 20 without it |
+| `speed` | On patrol: in metres a second, 1 to 100. 20 without it |
 | `backward = true` | On patrol: against the race. Shortly before the finish, and at the beginning of a road that isn't a circuit, patrols turn round |
 | `profile`, `bike` | The ID of a certain rider, `content.riders()`, or a certain bike. Only the bikes of the police sound a siren |
 
@@ -571,10 +596,18 @@ They come with the next step. A patrol comes at the first place from there on, u
 where the road is free. If players see all of them it only has to be free, and else they wait until it is. Until then they
 aren't out: `rider.policeDuty()` is `NONE`.
 
-`rider.startChase` for the one whom they chase already only begins their time anew. A chase ends after `chase_seconds`, when the
-rider is caught or has finished, when the police crash, or by `rider.endChase()`. Patrols then go back to their patrol, also after
-a crash. The others stop, and once they stand the computer can bring them again further ahead, as the usual ones. The siren is on
-for whoever is after somebody; `rider.setSiren` changes that.
+`rider.startChase` is the chase of the police, with a siren, a time and events. `rider.chase` is only the task, for everybody: then
+`rider.isChasing()` stays as it was. `rider.startChase` for the one whom they chase already only begins their time anew. A chase ends after
+`chase_seconds`, when the rider is caught or has finished, when the police crash, or by `rider.endChase()`. Patrols then go back to their
+patrol, also after a crash. The others stop, and once they stand the computer can bring them again further ahead, as the usual ones.
+
+The usual police have the siren on as soon as they come. Those who patrol, or wait because of a mod, only have it on in a chase.
+`rider.setSiren` changes that.
+
+The police can be told all that other riders can. A patrol and a chase are made of the same things: when one begins it sets their
+target and the order `speed`, and what you set after that counts; `rider.clearOrders()` takes
+these two back as well. A task of yours goes before both until `rider.endTask()`, but for `rider.turnRound()`, which does nothing for them:
+they know their direction themselves.
 
 | `race.setPoliceRules` | |
 |---|---|
@@ -584,7 +617,7 @@ for whoever is after somebody; `rider.setSiren` changes that.
 | `back_after` | Seconds after a crash until they can come again |
 | `chase_seconds` | How long they chase; 0: until the race is over |
 | `most_cars`, `car_share` | How many police cars drive at once, and how many come for each one of `per_km`: 0.25 is usual |
-| `car_chase_seconds`, `car_speed` | How long a police car chases, and how fast it then goes on, in metres per second |
+| `car_chase_seconds`, `car_speed` | How long a police car chases, and how fast it then goes on, in metres a second |
 
 A police car chases the first rider in the race once they have caught up with it. With `vehicle.startChase` it goes after another
 one, and with `vehicle.endChase` after nobody. It still drives as cars do: along the road, in the race's direction, and it brakes
@@ -1114,7 +1147,7 @@ Another mod calls it and listens:
 If your mod can't do without the other one, put it into `needs` in `mod.json`. If it also goes without, put it into `works_with`: then
 the other one loads first if it is there. `mods.get` gives `nil` if it isn't.
 
-- Every mod keeps its own things. What goes to another one is a copy: numbers, texts, `true` and `false`, riders, and tables of those.
+- Every mod keeps its own things. What goes to another one is a copy: numbers, texts, `true` and `false`, riders, people, vehicles, and tables of those.
   Functions can't go along.
 - An event comes to all who listen at once, before `events.send` is over, in the order in which the mods load.
 - Only you can send events with your mod's name in front.

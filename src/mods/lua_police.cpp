@@ -15,16 +15,6 @@ namespace {
 
 constexpr std::int64_t STEPS_PER_COP = 1000;  // it takes memory outside of Lua too
 
-float readNumber(const Options& options, const char* name, float least, float most) {
-    const CallName place = options.placeOf(name);
-    const float number = toFloat(place, "a number", options.get(name));
-    if (!(number >= least && number <= most)) {
-        fail("{} must be from {} to {}, got {}", place.text(), least, most, number);
-    }
-    return number;
-}
-bool readFlag(const Options& options, const char* name) { return options.has(name) && toBool(options.placeOf(name), "true or false", options.get(name)); }
-
 RiderId toRider(const ScriptState& state, const CallName& call, const sol::object& given) {
     const Aim aim = aimFromLua(state, call, given);
     if (aim.kind != AimKind::RIDER) {
@@ -50,9 +40,9 @@ float readPlace(const ScriptState& state, const World& world, const Options& opt
         if (options.has("near") || options.has("ahead")) {
             fail("{}: either `distance`, or `near` and `ahead`, not both", options.placeOf("distance").text());
         }
-        return readNumber(options, "distance", 0, FARTHEST_ORDER);
+        return options.number("distance", 0, FARTHEST_ORDER);
     }
-    const float ahead = options.has("ahead") ? readNumber(options, "ahead", -FARTHEST_ORDER, FARTHEST_ORDER) : world.rules.police.ahead;
+    const float ahead = options.number("ahead", -FARTHEST_ORDER, FARTHEST_ORDER, world.rules.police.ahead);
     if (options.has("near")) {
         const CallName place = options.placeOf("near");
         return distanceOf(world, place, toRider(state, place, options.get("near"))) + ahead;
@@ -66,8 +56,8 @@ int raceAddPolice(ScriptState& state, const Args& args) {
     args.expectCount(1);
     const Options options(args, 0, {"distance", "near", "ahead", "waiting", "patrol", "speed", "backward", "profile", "bike"});
     PoliceCall call;
-    const bool patrols = readFlag(options, "patrol");
-    const bool is_waiting = readFlag(options, "waiting");
+    const bool patrols = options.isOn("patrol");
+    const bool is_waiting = options.isOn("waiting");
     if (patrols && is_waiting) {
         fail("{}: either `waiting` or `patrol`, not both", args.call().text());
     }
@@ -75,8 +65,8 @@ int raceAddPolice(ScriptState& state, const Args& args) {
         fail("{} goes with patrol = true", options.placeOf(options.has("speed") ? "speed" : "backward").text());
     }
     call.duty = patrols ? PoliceDuty::PATROL : is_waiting ? PoliceDuty::WAITING : PoliceDuty::NONE;
-    call.speed = options.has("speed") ? readNumber(options, "speed", 1, 100) : 0;
-    call.is_backward = readFlag(options, "backward");
+    call.speed = options.number("speed", 1, 100, 0);
+    call.is_backward = options.isOn("backward");
     call.dist = readPlace(state, world, options);
     if (options.has("profile")) {
         call.profile = toId(options.placeOf("profile"), "a rider's ID", options.get("profile"));
@@ -124,7 +114,7 @@ int raceSetPoliceRules(ScriptState& state, const Args& args) {
     PoliceRules rules = world.rules.police;
     for (const auto& rule : POLICE_COUNTS) {
         if (options.has(rule.name)) {
-            const float number = readNumber(options, rule.name, 0, static_cast<float>(rule.most));
+            const float number = options.number(rule.name, 0, static_cast<float>(rule.most));
             if (number != std::floor(number)) {
                 fail("{} must be a whole number, got {}", options.placeOf(rule.name).text(), number);
             }
@@ -133,7 +123,7 @@ int raceSetPoliceRules(ScriptState& state, const Args& args) {
     }
     for (const auto& rule : POLICE_NUMBERS) {
         if (options.has(rule.name)) {
-            rules.*rule.member = readNumber(options, rule.name, 0, rule.most);
+            rules.*rule.member = options.number(rule.name, 0, rule.most);
         }
     }
     if (rules.most_riders > world.rules.police.most_riders) {
@@ -195,7 +185,7 @@ int riderEndChase(World& world, Rider& rider, const Args& args) {
     return 0;
 }
 int riderIsChasing(const World& world, const Rider& rider, const Args& args) { return giveBack(args, static_cast<bool>(chasedBy(world, rider))); }
-int riderChased(ScriptState& state, const Rider& rider, const Args& args) { return giveBack(args, riderForLua(state, chasedBy(*state.world, rider))); }
+int riderChaseTarget(ScriptState& state, const Rider& rider, const Args& args) { return giveBack(args, riderForLua(state, chasedBy(*state.world, rider))); }
 
 int riderPoliceDuty(const World& world, const Rider& rider, const Args& args) {
     PoliceDuty duty = PoliceDuty::NONE;
@@ -223,7 +213,7 @@ constexpr RiderFunction POLICE_RIDER_FUNCTIONS[] = {
     {"startChase", nullptr, nullptr, nullptr, false, riderStartChase},
     {"endChase", nullptr, riderEndChase},
     {"isChasing", riderIsChasing},
-    {"chased", nullptr, nullptr, riderChased},
+    {"chaseTarget", nullptr, nullptr, riderChaseTarget},
     {"policeDuty", riderPoliceDuty},
     {"setSiren", nullptr, riderSetSiren},
     {"hasSiren", riderHasSiren},
@@ -300,7 +290,7 @@ int vehicleEndChase(ScriptState& state, std::uint64_t key, const Args& args) {
 int vehicleIsChasing(ScriptState& state, std::uint64_t key, const Args& args) {
     return readVehicle(state, key, args, [&](const Vehicle& vehicle) { return static_cast<bool>(chasedBy(*state.world, vehicle)); });
 }
-int vehicleChased(ScriptState& state, std::uint64_t key, const Args& args) {
+int vehicleChaseTarget(ScriptState& state, std::uint64_t key, const Args& args) {
     return readVehicle(state, key, args, [&](const Vehicle& vehicle) { return riderForLua(state, chasedBy(*state.world, vehicle)); });
 }
 
@@ -316,7 +306,7 @@ constexpr ThingFunction VEHICLE_FUNCTIONS[] = {
     {"startChase", vehicleStartChase},
     {"endChase", vehicleEndChase},
     {"isChasing", vehicleIsChasing},
-    {"chased", vehicleChased},
+    {"chaseTarget", vehicleChaseTarget},
 };
 
 }  // namespace

@@ -612,7 +612,7 @@ void testCars(const Content& content, const WorldMap& map) {
     int steps = 0, by_chosen = 0, by_front = 0;
     int follows = 0;
     float nearest = 1000;
-    const ModRace chosen = runCar("if not shared.told and car.isPolice() then shared.told = car.startChase(race.riders()[#race.riders()]) and 1 or 0 shared.who = race.riders()[#race.riders()].name() end shared.now = car.chased() and car.chased().name() or '-'",
+    const ModRace chosen = runCar("if not shared.told and car.isPolice() then shared.told = car.startChase(race.riders()[#race.riders()]) and 1 or 0 shared.who = race.riders()[#race.riders()].name() end shared.now = car.chaseTarget() and car.chaseTarget().name() or '-'",
                                   [&](ModRace& race, Vehicle& car) {
                                       const Rider* const wanted = race.world.riders.find(car.chased);
                                       if (wanted == nullptr || car.mode != DriveMode::OVERTAKE) {

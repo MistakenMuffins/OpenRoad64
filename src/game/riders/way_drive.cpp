@@ -9,6 +9,7 @@
 #include "game/core/numbers.hpp"
 #include "game/physics/bike_parts.hpp"
 #include "game/riders/cpu_drive.hpp"
+#include "game/riders/pace.hpp"
 
 namespace {
 
@@ -55,7 +56,6 @@ void setSpeed(CpuRider& self, float wanted, RideControls& controls) {
     constexpr float FULL_BELOW = 2;        // metres a second: with more to gain they use the whole throttle
     constexpr float RPM_FOR_SPEED = 1500;  // for each metre a second that they are too slow
     const Bike& bike = self.rider.machine;
-    const BikeWheel& front = bike.wheel[WheelPlace::FRONT];
     const BikeWheel& rear = bike.wheel[WheelPlace::REAR];
     const float max_rpm = bike.params.max_rpm;
     const float speed = bike.body.speed;
@@ -66,10 +66,10 @@ void setSpeed(CpuRider& self, float wanted, RideControls& controls) {
     } else if (missing > 0 && has_grip) {
         controls.throttle = RR_clampF(bike.rpm + missing * RPM_FOR_SPEED, IDLE_RPM, max_rpm);
     } else {
-        controls.throttle = RR_clampF(bike.rpm - 5000.0f, IDLE_RPM, max_rpm);
+        controls.throttle = easedThrottle(bike);
     }
     const bool is_worth_it = -missing > RR_maxF(0.5f, wanted * 0.04f);
-    if (is_worth_it && front.state != WheelState::SLIDING && self.drive.front_slip_limit * front.max_sin_slip_angle > bike.sin_slip_angle) {
+    if (is_worth_it && canBrake(self)) {
         controls.held.set(RideButton::BRAKE, true);
     }
 }

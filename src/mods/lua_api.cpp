@@ -1,8 +1,3 @@
-#include "mods/lua_orders.hpp"
-#include "mods/lua_people.hpp"
-#include "mods/lua_police.hpp"
-#include "mods/lua_tasks.hpp"
-#include "mods/lua_things.hpp"
 #include "mods/lua_api.hpp"
 
 #include <algorithm>
@@ -30,8 +25,13 @@
 #include "game/riders/cpu_rider.hpp"
 #include "game/riders/pick.hpp"
 #include "mods/lua_enum.hpp"
+#include "mods/lua_orders.hpp"
+#include "mods/lua_people.hpp"
 #include "mods/lua_play.hpp"
+#include "mods/lua_police.hpp"
 #include "mods/lua_talk.hpp"
+#include "mods/lua_tasks.hpp"
+#include "mods/lua_things.hpp"
 #include "mods/mod_files.hpp"
 #include "mods/mod_lang.hpp"
 
@@ -1641,7 +1641,6 @@ int riderAttachments(ScriptState& state, const Rider& rider, const Args& args) {
     return giveBack(args, list);
 }
 
-// Only one of them is there, and in isInRace none.
 constexpr RiderFunction RIDER_FUNCTIONS[] = {
     {"addDamage", nullptr, riderAddDamage},
     {"setHealth", nullptr, riderSetHealth},

@@ -21,6 +21,19 @@ constexpr float SOFT_BRAKE = 3;   // metres a second less in each second
 // From which speed they come to stand after so many metres, without a hurry.
 float speedToStop(float dist) { return std::sqrt(2 * SOFT_BRAKE * RR_maxF(dist, 0)); }
 
+// What a mod wants, or else what is usual for the task. Metres.
+float usualDistance(RideTask task, float distance) {
+    if (distance > 0) {
+        return distance;
+    }
+    switch (task) {
+        case RideTask::FOLLOW: return 15;
+        case RideTask::OVERTAKE: return 10;
+        case RideTask::FLEE: return 250;
+        default: return 0;
+    }
+}
+
 // Where the aim is, as those see it who ride the way that they ride now.
 struct AimView {
     Vec2f pos;
@@ -447,18 +460,6 @@ private:
 };
 
 }  // namespace
-
-float usualDistance(RideTask task, float distance) {
-    if (distance > 0) {
-        return distance;
-    }
-    switch (task) {
-        case RideTask::FOLLOW: return 15;
-        case RideTask::OVERTAKE: return 10;
-        case RideTask::FLEE: return 250;
-        default: return 0;
-    }
-}
 
 std::optional<RideControls> planTask(CpuRider& self) {
     // Before the start, and while the police wait beside the road, the controls aren't theirs.
