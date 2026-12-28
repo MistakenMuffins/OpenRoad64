@@ -445,10 +445,15 @@ void listMembers(Data& data, T& change) {
     auto& [model, place, from, position, turn] = change;
     data(model, place, from, position, turn);
 }
+template <typename Data, Is<LightColor> T>
+void listMembers(Data& data, T& color) {
+    auto& [red, green, blue] = color;
+    data(red, green, blue);
+}
 template <typename Data, Is<ObjectLight> T>
 void listMembers(Data& data, T& lamp) {
-    auto& [kind, position, glow, turn] = lamp;
-    data(kind, position, glow, turn);
+    auto& [kind, position, glow, turn, color] = lamp;
+    data(kind, position, glow, turn, color);
 }
 
 // --- Writing and reading ---

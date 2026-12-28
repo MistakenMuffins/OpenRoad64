@@ -59,7 +59,7 @@ art, and the lettering is drawn by our own code. Players bring their own ROM; it
 | `src/big_game/` | The Big Game's rules, settings and saved games |
 | `src/race_sound/` | What is heard of a race, and when (see `docs/sound.md`) |
 | `src/animation/` | Which pose riders, weapons and wheels have |
-| `src/race_screen/` | A race in its windows: the players' controls, the steps, what is written over the picture, the pause menu, the debug panel (F3) and the Bike Editor |
+| `src/race_screen/` | A race in its windows: the players' controls, the steps, what is written over the picture, the pause menu, the debug panel (F3) and the Object Editor |
 | `src/race_view/` | What the pictures of a race show: cameras, riders and traffic, daylight, weather, lamps, particles |
 | `src/net/` | Races over the network: host, clients, prediction (see `docs/online.md`) |
 | `src/mods/` | Mods and their Lua scripts (see `docs/modding.md`) |

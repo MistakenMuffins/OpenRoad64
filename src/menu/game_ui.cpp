@@ -67,11 +67,11 @@ void GameUi::addRaceFunctions() {
         m_race_actions != nullptr ? m_race_actions->open_settings() : m_open_settings();
         return UiValue();
     }});
-    m_scripts->addFunction({"game", "openBikeEditor", UiUse::COMMAND, [this](const UiArgs& args) {
-        if (m_race_actions != nullptr || !m_open_bike_editor) {
+    m_scripts->addFunction({"game", "openObjectEditor", UiUse::COMMAND, [this](const UiArgs& args) {
+        if (m_race_actions != nullptr || !m_open_object_editor) {
             args.fail("this doesn't work during a race");
         }
-        m_open_bike_editor();
+        m_open_object_editor();
         return UiValue();
     }});
     m_scripts->addFunction({"sound", "play", UiUse::QUESTION, [this](const UiArgs& args) {

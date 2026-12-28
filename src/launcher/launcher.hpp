@@ -17,7 +17,7 @@
 enum class LauncherResult {
     OPEN,  // still showing
     START_GAME,
-    OPEN_BIKE_EDITOR,
+    OPEN_OBJECT_EDITOR,
 #if OR64_DEV_TOOLS
     OPEN_VIEWER,
 #endif

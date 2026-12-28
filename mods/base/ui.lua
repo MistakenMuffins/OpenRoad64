@@ -13,6 +13,7 @@ require("menus/results")
 require("menus/statistics")
 require("menus/race_out")
 require("menus/online")
+require("menus/replays")
 
 local STYLES = { [HudStyle.N64] = require("hud/n64"), [HudStyle.PLAIN] = require("hud/plain") }
 

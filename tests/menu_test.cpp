@@ -49,6 +49,7 @@ public:
         testOut();
         testBigGame();
         testOptions();
+        testReplays();
         testMultiplayer();
         testThrash();
         testBikes();
@@ -454,6 +455,53 @@ private:
         check(isAt("base:big_game"), "Yes leaves the game");
         key(SDLK_ESCAPE);
         check(isAt("base:main"), "and Escape goes to the main menu");
+    }
+
+    // The row of the only saved one, or nothing.
+    std::string savedReplay() {
+        for (const MenuRow& row : m_page.rows()) {
+            if (row.key.starts_with("saved_")) {
+                return row.key;
+            }
+        }
+        return "";
+    }
+
+    // The last race is watched, saved and deleted again. The replay itself is not a possible race: nobody rides it here.
+    void testReplays() {
+        std::filesystem::remove_all(std::filesystem::path(m_folder) / "replays");
+        click("replays");
+        check(isAt("base:replays"), "a click opens the replays");
+        settle();
+        picture("replays_none");
+        Replay replay;
+        replay.track = *TextId::parse("base:track_milk_run");
+        replay.steps_per_second = 25;
+        replay.steps.resize(25 * 125);
+        replay.steps.front().is_whole = true;
+        replay.crashes = {{100, {}, 500}};
+        m_page.keepReplay(std::make_shared<const Replay>(replay));
+        settle();
+        check(row("watch").value == "2:05", "the last race is there with its length");
+        click("watch");
+        check(m_page.wantsReplay() && !m_page.takeReplay().is_only_crashes && !m_page.wantsReplay(), "it can be watched");
+        click("crashes");
+        check(m_page.takeReplay().is_only_crashes, "or only its crashes");
+        click("save");
+        check(row("save").kind == RowKind::UNUSABLE, "it is saved, and that only once");
+        picture("replays");
+        click(savedReplay());
+        check(isAt("base:replay"), "a saved one has a page of its own");
+        settle();
+        picture("replay");
+        click("watch");
+        check(m_page.takeReplay().replay != nullptr, "and is read from its file");
+        click("remove");
+        check(isAt("base:replay"), "deleting it asks once more");
+        click("remove");
+        check(isAt("base:replays") && savedReplay().empty(), "then it is gone");
+        key(SDLK_ESCAPE);
+        check(isAt("base:main"), "and Escape goes back");
     }
 
     void testOptions() {

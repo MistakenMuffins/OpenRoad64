@@ -1,6 +1,6 @@
-// The Bike Editor: a bike on a dark floor, drawn as in a race, that one turns with the mouse. It has cars, street lamps and
+// The Object Editor: a bike on a dark floor, drawn as in a race, that one turns with the mouse. It has cars, street lamps and
 // whatever else stands beside the roads too. "Place this light" puts a shining light on the mouse, and a click
-// fixes it to the thing, on its surface or inside it. "Window" marks windows, on the walls of buildings too. All is saved at once in the thing's file in objects.
+// fixes it to the thing, on its surface or inside it. "Window" marks windows, on buildings too. All is saved at once in the thing's file in objects.
 // It is a tool for making mods, and for testing the lights.
 #pragma once
 
@@ -12,21 +12,22 @@
 #include <string>
 #include <vector>
 
+#include "assets/buildings.hpp"
 #include "assets/model_places.hpp"
 #include "menu/menu_input.hpp"
 #include "race_pictures.hpp"
 #include "race_screen.hpp"
 #include "race_window.hpp"
 
-class BikeEditor {
+class ObjectEditor {
 public:
-    enum Button : int { BUTTON_GROUP, BUTTON_OBJECT, BUTTON_KIND, BUTTON_PLACE, BUTTON_WINDOW, BUTTON_SIZE, BUTTON_TURN, BUTTON_PAIRS, BUTTON_INSIDE, BUTTON_CLEAR, BUTTON_IGNORE, BUTTON_DARK, BUTTON_BACK, BUTTON_COUNT };
+    enum Button : int { BUTTON_GROUP, BUTTON_OBJECT, BUTTON_KIND, BUTTON_PLACE, BUTTON_WINDOW, BUTTON_SIZE, BUTTON_COLOR, BUTTON_TURN, BUTTON_PAIRS, BUTTON_INSIDE, BUTTON_CLEAR, BUTTON_IGNORE, BUTTON_DARK, BUTTON_BACK, BUTTON_COUNT };
 
     // All have to stay. The lamps are changed in the drawing's assets too, so that the next race has them.
-    BikeEditor(Drawing& drawing, const Settings& settings, std::string object_folder, SDL_Window* window);
-    ~BikeEditor();
-    BikeEditor(const BikeEditor&) = delete;
-    BikeEditor& operator=(const BikeEditor&) = delete;
+    ObjectEditor(Drawing& drawing, const Settings& settings, std::string object_folder, SDL_Window* window);
+    ~ObjectEditor();
+    ObjectEditor(const ObjectEditor&) = delete;
+    ObjectEditor& operator=(const ObjectEditor&) = delete;
 
     void handleEvent(const SDL_Event& event);
     DrawResult draw(Uint64 now_ns);  // SDL_GetTicksNS()'s time
@@ -41,15 +42,16 @@ public:
     const RaceWindow& window() const { return m_window; }
     const TextId& object() const { return shown().id; }
     LightKind kind() const { return m_kind; }
+    LightColor nextColor() const { return m_color; }
     std::span<const ObjectLight> lamps() const;
     std::optional<SDL_FPoint> onScreen(const Vec3f& place) const;  // of a place on the thing, in layout units
-    static constexpr int GROUP_COUNT = 5;  // bikes, vehicles, street lamps, other things, walls
+    static constexpr int GROUP_COUNT = 5;  // bikes, vehicles, street lamps, other things, buildings
     int group() const { return m_group; }
     float heading() const { return m_heading; }
     std::size_t windowCount() const;  // on the thing's pictures
 
 private:
-    static constexpr int BIKES = 0, VEHICLES = 1, STREET_LAMPS = 2, OTHERS = 3, WALLS = 4;
+    static constexpr int BIKES = 0, VEHICLES = 1, STREET_LAMPS = 2, OTHERS = 3, BUILDINGS = 4;
     struct EditedObject {
         TextId id;
         std::string name;
@@ -72,8 +74,8 @@ private:
     void press(int button, int direction = 1);
     void clear();  // all lights and windows, or if there are none it puts on the usual lights
     void switchIgnoresLight();
-    bool isWall() const { return m_group == WALLS; }
-    void buildWalls();
+    bool isBuilding() const { return m_group == BUILDINGS; }
+    void addBuildings();
     void beginPlacing(LightKind kind);
     void beginMarking();
     void stopPlacing();  // a light that was picked up goes back
@@ -86,6 +88,7 @@ private:
     void setLamps(std::vector<ObjectLight> lamps);
     void changeSize(int direction);
     void changeKind(int direction);
+    void changeColor(int direction);
     void changeTurn(int direction);
     std::vector<ObjectLight> ownLamps() const;  // that nobody has placed
     float Vec3f::*sideways() const;
@@ -143,13 +146,14 @@ private:
     LightKind m_kind = LightKind::HEAD;  // of the next light
     float m_glow = 1;           // of the light in the hand, or of the next one
     float m_turn = 0;           // the same: which way it shines, in degrees to the left of the model's x axis
+    LightColor m_color;         // the same
     bool m_in_pairs = false;
     bool m_is_inside = false;   // the light goes into the middle of what the mouse is on
     float m_depth = 0;          // so much further along the ray, in metres
     float m_depth_keys = 0;     // -1 to 1
     bool m_marks = false;       // windows
     std::optional<PicturePlace> m_corner;  // the window's first one
-    std::vector<std::unique_ptr<Model>> m_walls;
+    std::vector<Building> m_buildings;
     SDL_FPoint m_pointer = {};
     bool m_has_pointer = false;  // it is over the thing's side of the picture
     std::optional<SDL_FPoint> m_pressed_at;  // the left button is down since there
@@ -165,4 +169,4 @@ private:
 };
 
 // Shows it in the program's window until the player leaves.
-RaceEnd runBikeEditor(Drawing& drawing, const Settings& settings, const std::string& object_folder, SDL_Window* window);
+RaceEnd runObjectEditor(Drawing& drawing, const Settings& settings, const std::string& object_folder, SDL_Window* window);

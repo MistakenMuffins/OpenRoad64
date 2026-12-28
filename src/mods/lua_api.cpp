@@ -952,7 +952,7 @@ int contentAddLight(ScriptState& state, const Args& args) {
     const TextId thing = toId(args.call(), "the ID of a bike or a model", args[0]);
     ObjectLight light;
     light.kind = toEnum<LightKind>(args.call(), args[1]);
-    const Options options(args, 2, {"position", "glow", "turn"});
+    const Options options(args, 2, {"position", "glow", "turn", "color"});
     constexpr float FARTHEST = 50;  // metres
     readVector(options, "position", FARTHEST, light.position);
     if (options.has("glow")) {
@@ -967,6 +967,19 @@ int contentAddLight(ScriptState& state, const Args& args) {
         if (!(std::abs(light.turn) <= MOST)) {
             fail("{}: should be from {} to {}", options.placeOf("turn").text(), -MOST, MOST);
         }
+    }
+    if (options.has("color")) {
+        const Options parts(options.placeOf("color"), options.get("color"), {"red", "green", "blue"});
+        const auto read = [&](const char* name, std::uint8_t& value) {
+            const float part = parts.has(name) ? toFloat(options.placeOf("color"), "numbers for red, green and blue", parts.get(name)) : 0;
+            if (!(part >= 0 && part <= 1)) {
+                fail("{}: {} must be from 0 to 1", options.placeOf("color").text(), name);
+            }
+            value = static_cast<std::uint8_t>(std::lround(part * 255));
+        };
+        read("red", light.color.red);
+        read("green", light.color.green);
+        read("blue", light.color.blue);
     }
     std::vector<ObjectLight>& lights = content.object_lights[thing];
     if (lights.size() >= MOST_OBJECT_LIGHTS) {

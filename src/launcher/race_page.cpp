@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <format>
 #include <iterator>
 #include <optional>
 #include <set>
@@ -72,6 +73,17 @@ std::optional<float> perKmArg(const UiArgs& args, std::size_t which = 0) {
 // Beside the settings.
 std::filesystem::path saveFolder(const std::string& settings_path) { return std::filesystem::path(std::u8string(settings_path.begin(), settings_path.end())).parent_path() / "saves"; }
 
+// "2026-12-28 05.40 Milk Run", which every file system can have and which sorts by time.
+std::string replayName(const std::string& track) {
+    SDL_Time now = 0;
+    SDL_DateTime date = {};
+    SDL_GetCurrentTime(&now);
+    SDL_TimeToDateTime(now, &date, true);
+    std::string name = std::format("{:04}-{:02}-{:02} {:02}.{:02} ", date.year, date.month, date.day, date.hour, date.minute);
+    std::ranges::replace_copy_if(track, std::back_inserter(name), [](char letter) { return std::string_view("<>:\"/\\|?*").find(letter) != std::string_view::npos || static_cast<unsigned char>(letter) < ' '; }, '_');
+    return name;
+}
+
 std::optional<Assets> readAssets(const std::string& rom_path) {
     std::size_t size = 0;
     auto* const bytes = static_cast<std::uint8_t*>(SDL_LoadFile(rom_path.c_str(), &size));
@@ -97,6 +109,7 @@ RacePage::RacePage(MenuPlace& place, GameUi& ui, MenuArt& art, Settings& setting
     addOnlineFunctions();
     addSettingFunctions();
     addTitleFunctions();
+    addReplayFunctions();
 }
 
 bool RacePage::open(const std::string& rom_path) {
@@ -132,6 +145,8 @@ bool RacePage::open(const std::string& rom_path) {
         chooseTrack(0);
     }
     m_big_game.open();
+    m_replay_folder = saveFolder(m_settings_path).parent_path() / "replays";
+    m_replays = listReplays(m_replay_folder);
     m_ui.load();
     m_ui.scripts().closeMenus();
     m_ui.scripts().open(PAGE);
@@ -586,6 +601,87 @@ void RacePage::addTitleFunctions() {
         }
         startDemo();
         return UiValue();
+    });
+}
+
+// --- Replays ---
+
+void RacePage::keepReplay(std::shared_ptr<const Replay> replay) {
+    m_last_race = std::move(replay);
+    m_last_race_name.clear();
+}
+
+std::string RacePage::watchReplay(const UiArgs& args, bool is_only_crashes) {
+    if (m_ui.isInRace()) {
+        args.fail("this doesn't work during a race");
+    }
+    std::shared_ptr<const Replay> replay = m_last_race;
+    if (!args.isNil()) {
+        const std::string name = args.text(0);
+        if (std::ranges::find(m_replays, name, &ReplayInfo::name) == m_replays.end()) {
+            args.fail("there is no such replay");
+        }
+        std::optional<Replay> loaded = loadReplay(m_replay_folder, name);
+        replay = loaded ? std::make_shared<const Replay>(std::move(*loaded)) : nullptr;
+    }
+    if (replay == nullptr) {
+        return langText("replay.cant_show");
+    }
+    m_wanted_replay = {std::move(replay), is_only_crashes};
+    return {};
+}
+
+void RacePage::addReplayFunctions() {
+    const auto problem = [](const std::string& text) { return text.empty() ? UiValue() : UiValue(text); };
+    add("replay", "last", UiUse::QUESTION, [this](const UiArgs&) {
+        if (m_last_race == nullptr) {
+            return UiValue();
+        }
+        return UiValue(UiValue::Fields{{"track", m_last_race->track.text()}, {"mode", scriptText(m_last_race->mode)}, {"seconds", m_last_race->seconds()},
+                                       {"has_crashes", !m_last_race->crashes.empty()}, {"is_saved", !m_last_race_name.empty()}});
+    });
+    add("replay", "saved", UiUse::QUESTION, [this](const UiArgs&) {
+        UiValue::List list;
+        for (const ReplayInfo& replay : m_replays) {
+            UiValue::Fields fields = {{"name", replay.name}, {"is_readable", replay.is_readable}};
+            if (replay.is_readable) {
+                fields["track"] = replay.track.text();
+                fields["mode"] = scriptText(replay.mode);
+                fields["seconds"] = replay.seconds;
+                fields["riders"] = replay.riders;
+                fields["has_crashes"] = replay.has_crashes;
+            }
+            list.push_back(std::move(fields));
+        }
+        return UiValue(std::move(list));
+    });
+    add("replay", "watch", UiUse::COMMAND, [this, problem](const UiArgs& args) { return problem(watchReplay(args, false)); });
+    add("replay", "watchCrashes", UiUse::COMMAND, [this, problem](const UiArgs& args) { return problem(watchReplay(args, true)); });
+    add("replay", "save", UiUse::COMMAND, [this, problem](const UiArgs& args) {
+        if (m_last_race == nullptr) {
+            args.fail("there has been no race");
+        }
+        if (!m_last_race_name.empty()) {
+            return UiValue();
+        }
+        const auto found = std::ranges::find(m_tracks, m_last_race->track, &TrackChoice::id);
+        const std::string track = found != m_tracks.end() ? langText(found->name_key) : m_last_race->track.text();
+        const std::optional<std::string> name = saveReplay(m_replay_folder, replayName(track), *m_last_race);
+        m_last_race_name = name.value_or("");
+        m_replays = listReplays(m_replay_folder);
+        return problem(name ? "" : langText("replay.not_saved"));
+    });
+    add("replay", "remove", UiUse::COMMAND, [this, problem](const UiArgs& args) {
+        const std::string name = args.text(0);
+        if (std::ranges::find(m_replays, name, &ReplayInfo::name) == m_replays.end()) {
+            args.fail("there is no such replay");
+        }
+        const bool is_removed = removeReplay(m_replay_folder, name);
+        if (is_removed && name == m_last_race_name) {
+            m_last_race_name.clear();
+        }
+        m_replays = listReplays(m_replay_folder);
+        return problem(is_removed ? "" : langText("replay.not_removed"));
     });
 }
 

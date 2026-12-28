@@ -22,7 +22,7 @@
 #include "program/game_sound.hpp"
 #include "program/languages.hpp"
 #include "program/object_files.hpp"
-#include "race_screen/bike_editor.hpp"
+#include "race_screen/object_editor.hpp"
 #include "race_screen/net_race.hpp"
 #include "race_screen/race_screen.hpp"
 #include "race_sound/page_sounds.hpp"
@@ -98,6 +98,50 @@ bool takeWindowBack(Launcher& launcher, SDL_Window* window, SDL_Renderer*& rende
     return true;
 }
 
+// A replay in the same window, in which the launcher doesn't draw now.
+RaceEnd showReplay(Launcher& launcher, SDL_Window* window, const std::string& settings_path, Drawing& drawing, GameSound& sound, const std::shared_ptr<const Replay>& replay,
+                   ReplayPart part, std::string& problem) {
+    // Online the next race doesn't wait for anybody.
+    const auto goes_on = [&launcher](Uint64 now_ns) {
+        OnlineGame* const online = launcher.racePage().online();
+        if (online == nullptr) {
+            return true;
+        }
+        online->update(now_ns);
+        return !online->isOver() && !online->wantsRace() && !online->lobby().is_picking;
+    };
+    const std::unique_ptr<ReplayRace> race = ReplayRace::open(drawing.assets, replay, part, goes_on, problem);
+    if (!race) {
+        return RaceEnd::LEFT;
+    }
+    const RaceEnd end = runRace(drawing, *race, launcher.ui(), launcher.settings(), settings_path, launcher.raceChoices(), window, sound);
+    problem = problemText(end == RaceEnd::NO_WINDOW, end == RaceEnd::LOST);
+    return end;
+}
+
+// The best crashes of the race that has just ended.
+RaceEnd showHighlights(Launcher& launcher, SDL_Window* window, const std::string& settings_path, Drawing& drawing, GameSound& sound, const std::shared_ptr<const Replay>& replay,
+                       std::string& problem) {
+    const bool wants_them = launcher.settings().crash_highlights && replay != nullptr && !highlightsOf(*replay).empty();
+    return wants_them ? showReplay(launcher, window, settings_path, drawing, sound, replay, ReplayPart::CRASHES, problem) : RaceEnd::LEFT;
+}
+
+// What the player has chosen on the page for replays. As runRaceInWindow().
+bool runReplayInWindow(Launcher& launcher, SDL_Window* window, SDL_Renderer*& renderer, const std::string& settings_path, std::unique_ptr<Drawing>& drawing, GameSound& sound) {
+    const RacePage::WantedReplay wanted = launcher.racePage().takeReplay();
+    std::string problem;
+    loadDrawing(launcher, renderer, drawing, problem);
+    RaceEnd end = RaceEnd::LEFT;
+    if (drawing) {
+        lendWindow(launcher, renderer);
+        end = showReplay(launcher, window, settings_path, *drawing, sound, wanted.replay, wanted.is_only_crashes ? ReplayPart::CRASHES : ReplayPart::WHOLE_RACE, problem);
+        if (end == RaceEnd::LOST) {
+            drawing.reset();
+        }
+    }
+    return end != RaceEnd::QUIT && takeWindowBack(launcher, window, renderer, problem);
+}
+
 // The race takes over the launcher's window, and gives it back at the end. Returns false if the whole program is to end.
 // `drawing` may be there already; what remains of it is for the next race. `renderer` is another one afterwards.
 bool runRaceInWindow(Launcher& launcher, SDL_Window* window, SDL_Renderer*& renderer, const std::string& settings_path, std::unique_ptr<Drawing>& drawing, GameSound& sound) {
@@ -119,6 +163,14 @@ bool runRaceInWindow(Launcher& launcher, SDL_Window* window, SDL_Renderer*& rend
             problem = problemText(end == RaceEnd::NO_WINDOW, end == RaceEnd::LOST);
         }
         launcher.racePage().raceLeft(race->ownRiders().empty() ? nullptr : race->world().riders.find(race->ownRiders().front()), end == RaceEnd::ENDED);
+        if (std::optional<Replay> replay = race->takeReplay()) {
+            const auto kept = std::make_shared<const Replay>(std::move(*replay));
+            launcher.racePage().keepReplay(kept);
+            race.reset();
+            if (end == RaceEnd::ENDED) {
+                end = showHighlights(launcher, window, settings_path, *drawing, sound, kept, problem);
+            }
+        }
         if (end == RaceEnd::LOST) {
             drawing.reset();
         }
@@ -131,14 +183,14 @@ bool runRaceInWindow(Launcher& launcher, SDL_Window* window, SDL_Renderer*& rend
     return takeWindowBack(launcher, window, renderer, problem);
 }
 
-// The same for the Bike Editor.
-bool runBikeEditorInWindow(Launcher& launcher, SDL_Window* window, SDL_Renderer*& renderer, std::unique_ptr<Drawing>& drawing) {
+// The same for the Object Editor.
+bool runObjectEditorInWindow(Launcher& launcher, SDL_Window* window, SDL_Renderer*& renderer, std::unique_ptr<Drawing>& drawing) {
     std::string problem;
     loadDrawing(launcher, renderer, drawing, problem);
     RaceEnd end = RaceEnd::LEFT;
     if (drawing) {
         lendWindow(launcher, renderer);
-        end = runBikeEditor(*drawing, launcher.settings(), objectFolder(), window);
+        end = runObjectEditor(*drawing, launcher.settings(), objectFolder(), window);
         problem = problemText(end == RaceEnd::NO_WINDOW, end == RaceEnd::LOST);
         if (end == RaceEnd::LOST) {
             drawing.reset();
@@ -222,13 +274,14 @@ bool openChosen(Launcher& launcher, SDL_Window* window, SDL_Renderer*& renderer,
                 std::unique_ptr<Drawing>& drawing, GameSound& sound) {
     if (launcher.result() == LauncherResult::START_GAME) {
         launcher.reopen();
-        if (!runRaceInWindow(launcher, window, renderer, settings_path, drawing, sound)) {
+        const auto run = launcher.racePage().wantsReplay() ? runReplayInWindow : runRaceInWindow;
+        if (!run(launcher, window, renderer, settings_path, drawing, sound)) {
             return false;
         }
     }
-    if (launcher.result() == LauncherResult::OPEN_BIKE_EDITOR) {
+    if (launcher.result() == LauncherResult::OPEN_OBJECT_EDITOR) {
         launcher.reopen();
-        if (!runBikeEditorInWindow(launcher, window, renderer, drawing)) {
+        if (!runObjectEditorInWindow(launcher, window, renderer, drawing)) {
             return false;
         }
     }

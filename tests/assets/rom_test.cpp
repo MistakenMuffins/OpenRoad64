@@ -9,12 +9,14 @@
 #include <cmath>
 #include <map>
 #include <random>
+#include <set>
 #include <string>
 #include <thread>
 
 #include "../check_test.hpp"
 #include "../debug/quiet.hpp"
 #include "assets/assets.hpp"
+#include "assets/buildings.hpp"
 #include "debug/log.hpp"
 #include "read_file.hpp"
 
@@ -423,6 +425,24 @@ void testDamage(const Bytes& rom, int tries) {
 
 }  // namespace
 
+// Whole buildings again, from the triangles of the ground.
+void testBuildings(const Assets& assets) {
+    const std::vector<Building> buildings = findBuildings(assets.world);
+    std::set<TextId> pictures;
+    bool are_whole = true;
+    for (const Building& building : buildings) {
+        for (const ModelPart& part : building.model.levels.front().parts) {
+            pictures.insert(part.texture);
+        }
+        const Vec3f lowest = building.model.lowest, highest = building.model.highest;
+        are_whole &= pictures.contains(building.texture) && lowest.z == 0 && highest.z > 0 && std::abs(lowest.x + highest.x) < 0.01f && std::abs(lowest.y + highest.y) < 0.01f;
+    }
+    std::printf("      %zu different buildings with %zu pictures\n", buildings.size(), pictures.size());
+    expect(buildings.size() > 100 && are_whole, "each building stands on the ground, around its middle");
+    expect(std::ranges::all_of(wallTextures(assets.world), [&](const WallTexture& wall) { return pictures.contains(wall.id) || usualWindows(*assets.textures.find(wall.id)).empty(); }),
+           "every wall with windows is on one of them");
+}
+
 int main(int argc, char** argv) {
     keepErrorsQuiet();
     const std::string path = argc > 1 ? argv[1] : TEST_ROM;
@@ -445,6 +465,7 @@ int main(int argc, char** argv) {
                 memoryInMegabytes(false) - memory_before, memoryInMegabytes(true) - memory_before);
     testContents(*assets);
     testWorld(*assets);
+    testBuildings(*assets);
 
     file = readWholeFile(path);
     testByteOrders(file);

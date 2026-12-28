@@ -281,6 +281,9 @@ Light lightOf(const ObjectLight& light, const LitThing& thing, float strength, b
     }
     shown.pool.height = std::max(above_floor, 0.3f);
     shown.glow *= light.glow;
+    if (!light.color.isUsual()) {
+        shown.color = {static_cast<float>(light.color.red) / 255, static_cast<float>(light.color.green) / 255, static_cast<float>(light.color.blue) / 255, 1};
+    }
     return shown;
 }
 

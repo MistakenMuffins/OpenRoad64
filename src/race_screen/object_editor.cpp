@@ -1,8 +1,9 @@
-#include "bike_editor.hpp"
+#include "object_editor.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <map>
 #include <utility>
 
 #include "assets/model_places.hpp"
@@ -29,12 +30,17 @@ constexpr float INSET = 24, BUTTON_TOP = 80, BUTTON_HEIGHT = 42, BUTTON_GAP = 5;
 constexpr float DRAG_BEGINS = 8;  // layout units: less is a click
 constexpr float SPIN = 0.35f;     // radians a second
 constexpr float USUAL_DISTANCE = 3.6f, NEAREST = 0.7f, FARTHEST = 9;
-constexpr const char* GROUP_KEYS[] = {"editor.bikes", "editor.vehicles", "editor.street_lamps", "editor.others", "editor.walls"};
-static_assert(std::size(GROUP_KEYS) == BikeEditor::GROUP_COUNT);
+constexpr const char* GROUP_KEYS[] = {"editor.bikes", "editor.vehicles", "editor.street_lamps", "editor.others", "editor.buildings"};
+static_assert(std::size(GROUP_KEYS) == ObjectEditor::GROUP_COUNT);
 // In the order of LightKind.
 constexpr const char* KIND_KEYS[] = {"editor.head", "editor.tail", "editor.street", "editor.lantern", "editor.glow", "editor.red", "editor.amber", "editor.green",
                                      "editor.crossing_left", "editor.crossing_right", "editor.warning", "editor.arrow"};
 static_assert(std::size(KIND_KEYS) == LIGHT_KIND_COUNT);
+// The first one is that of the light's kind.
+constexpr std::pair<const char*, LightColor> COLORS[] = {
+    {"editor.color.usual", {}},           {"editor.color.red", {255, 12, 8}},     {"editor.color.orange", {255, 128, 24}}, {"editor.color.yellow", {255, 224, 64}},
+    {"editor.color.green", {48, 255, 96}}, {"editor.color.turquoise", {48, 240, 224}}, {"editor.color.blue", {64, 112, 255}}, {"editor.color.purple", {176, 64, 255}},
+    {"editor.color.pink", {255, 80, 176}}, {"editor.color.white", {255, 255, 255}}};
 constexpr float TURN_STEP = 15;  // degrees
 constexpr float LOWEST_PITCH = 0.02f, HIGHEST_PITCH = 1.3f;
 constexpr float VIEW_ANGLE = 40;
@@ -60,7 +66,7 @@ Vec3d precise(const Vec3f& place) { return {place.x, place.y, place.z}; }
 
 }  // namespace
 
-BikeEditor::BikeEditor(Drawing& drawing, const Settings& settings, std::string object_folder, SDL_Window* window)
+ObjectEditor::ObjectEditor(Drawing& drawing, const Settings& settings, std::string object_folder, SDL_Window* window)
     : m_drawing(drawing),
       m_settings(settings),
       m_folder(std::move(object_folder)),
@@ -92,7 +98,7 @@ BikeEditor::BikeEditor(Drawing& drawing, const Settings& settings, std::string o
         m_is_done = true;
         return;
     }
-    buildWalls();
+    addBuildings();
     buildFloor();
     // Night is only seen with the sunlight on, whatever the player has.
     RenderSettings shown = renderSettings(settings);
@@ -101,44 +107,43 @@ BikeEditor::BikeEditor(Drawing& drawing, const Settings& settings, std::string o
     SDL_ShowCursor();
 }
 
-BikeEditor::~BikeEditor() {
+ObjectEditor::~ObjectEditor() {
     m_drawing.renderer->setSettings(renderSettings(m_settings));
-    for (const EditedObject& wall : m_objects[WALLS]) {
-        m_drawing.renderer->remove(wall.uploaded);
+    for (const EditedObject& building : m_objects[BUILDINGS]) {
+        m_drawing.renderer->remove(building.uploaded);
     }
     m_drawing.renderer->remove(m_floor);
     m_drawing.renderer->remove(m_floor_picture);
 }
 
-// Each picture once, as large as it is on the buildings. Those with windows come first.
-void BikeEditor::buildWalls() {
-    std::vector<WallTexture> walls = wallTextures(m_drawing.assets.world);
-    std::ranges::stable_partition(walls, [this](const WallTexture& wall) { return m_drawing.assets.windows.contains(wall.id); });
-    for (const auto& [id, width, height] : walls) {
-        Model& model = *m_walls.emplace_back(std::make_unique<Model>());
-        DetailLevel& level = model.levels.emplace_back();
-        level.bones.emplace_back();
-        level.vertices = {{{0, -width / 2, 0}, {1, 0, 0}, 0, 1}, {{0, width / 2, 0}, {1, 0, 0}, 1, 1},
-                          {{0, width / 2, height}, {1, 0, 0}, 1, 0}, {{0, -width / 2, height}, {1, 0, 0}, 0, 0}};
-        level.indices = {0, 1, 2, 0, 2, 3};
-        ModelPart& part = level.parts.emplace_back();
-        part.texture = id;
-        part.index_count = 6;
-        measureModel(model);
-        const TextureId picture = m_drawing.uploaded.texture(id);
-        const ModelId uploaded = m_drawing.renderer->addModel(model, {[picture](const ModelPart&) { return PartPicture{picture, PartPicture::OWN}; }, {}}, id.text());
-        std::string name = nameOf(id);
-        if (constexpr std::string_view TEXTURE = "texture "; name.starts_with(TEXTURE)) {
-            name.erase(0, TEXTURE.size());
+// Those with windows come first.
+void ObjectEditor::addBuildings() {
+    m_buildings = findBuildings(m_drawing.assets.world);
+    const auto has_windows = [this](const Building& building) {
+        return std::ranges::any_of(building.model.levels.front().parts, [this](const ModelPart& part) { return m_drawing.assets.windows.contains(part.texture); });
+    };
+    std::ranges::stable_partition(m_buildings, has_windows);
+    std::map<TextId, int> count;  // so many have the same wall
+    for (const Building& building : m_buildings) {
+        const auto pictureOf = [this](const ModelPart& part) { return PartPicture{m_drawing.uploaded.texture(part.texture), PartPicture::OWN}; };
+        const ModelId uploaded = m_drawing.renderer->addModel(building.model, {pictureOf, {}}, building.texture.text());
+        std::string name = nameOf(building.texture);
+        for (const std::string_view start : {"texture ", "b "}) {
+            if (name.starts_with(start)) {
+                name.erase(0, start.size());
+            }
         }
-        m_objects[WALLS].push_back({id, std::move(name), &model, uploaded});
+        if (const int number = ++count[building.texture]; number > 1) {
+            name += std::format(" - {}", number);
+        }
+        m_objects[BUILDINGS].push_back({building.texture, std::move(name), &building.model, uploaded});
     }
 }
 
 // Asphalt with a line across it now and then, on which one sees how far the light goes.
-void BikeEditor::buildFloor() {
+void ObjectEditor::buildFloor() {
     constexpr int SIZE = 64;
-    constexpr float HALF = 40, TILE = 4;  // metres
+    constexpr float HALF = 400, TILE = 4;  // metres
     Texture picture;
     picture.width = picture.height = SIZE;
     std::uint32_t noise = 1;
@@ -160,33 +165,33 @@ void BikeEditor::buildFloor() {
 
 // --- The bike and its lamps ---
 
-std::span<const ObjectLight> BikeEditor::lamps() const {
+std::span<const ObjectLight> ObjectEditor::lamps() const {
     const auto found = m_drawing.assets.object_lights.find(shown().id);
     return found != m_drawing.assets.object_lights.end() ? std::span<const ObjectLight>(found->second) : std::span<const ObjectLight>();
 }
 
-void BikeEditor::setLamps(std::vector<ObjectLight> lamps) {
+void ObjectEditor::setLamps(std::vector<ObjectLight> lamps) {
     m_drawing.assets.object_lights[shown().id] = std::move(lamps);
     save();
 }
 
-void BikeEditor::save() {
+void ObjectEditor::save() {
     m_message = saveObjectLook(m_folder, shown().id, lamps(), ignoresLight()) ? langText("editor.saved", {{"file", objectFileName(shown().id)}})
                                                                               : langText("editor.not_saved");
 }
 
-Vec3f BikeEditor::standsAt() const {
+Vec3f ObjectEditor::standsAt() const {
     const Model& model = *shown().model;
     return {-(model.lowest.x + model.highest.x) / 2, -(model.lowest.y + model.highest.y) / 2, -model.lowest.z};
 }
 
-float BikeEditor::size() const {
+float ObjectEditor::size() const {
     constexpr float BIKE = 2.2f;  // metres
     const Vec3f extent = RR_vec3Sub(shown().model->highest, shown().model->lowest);
     return std::max({extent.x, extent.y, extent.z * 1.4f, BIKE}) / BIKE;  // the picture is less high than wide, and seen from above
 }
 
-void BikeEditor::chooseGroup(int direction) {
+void ObjectEditor::chooseGroup(int direction) {
     stopPlacing();
     do {
         m_group = (m_group + (direction < 0 ? GROUP_COUNT - 1 : 1)) % GROUP_COUNT;
@@ -195,20 +200,20 @@ void BikeEditor::chooseGroup(int direction) {
     nowShown();
 }
 
-void BikeEditor::chooseObject(int direction) {
+void ObjectEditor::chooseObject(int direction) {
     stopPlacing();
     const std::size_t count = all().size();
     m_object = (m_object + (direction < 0 ? count - 1 : 1)) % count;
     nowShown();
 }
 
-void BikeEditor::nowShown() {
+void ObjectEditor::nowShown() {
     m_message.clear();
     m_looked_at = {};
     m_distance = USUAL_DISTANCE;
     m_glow = lamps().empty() ? 1 : lamps().front().glow;
     m_turn = front();
-    if (isWall()) {
+    if (isBuilding()) {
         const auto found = m_drawing.assets.windows.find(shown().id);
         m_glow = found != m_drawing.assets.windows.end() ? found->second.glow : 1;
         m_spins = false;
@@ -216,13 +221,14 @@ void BikeEditor::nowShown() {
     }
 }
 
-void BikeEditor::press(int button, int direction) {
+void ObjectEditor::press(int button, int direction) {
     m_button = button;
     switch (button) {
         case BUTTON_GROUP: chooseGroup(direction); break;
         case BUTTON_OBJECT: chooseObject(direction); break;
         case BUTTON_KIND: changeKind(direction); break;
         case BUTTON_PLACE: beginPlacing(m_kind); break;
+        case BUTTON_COLOR: changeColor(direction); break;
         case BUTTON_TURN: changeTurn(direction); break;
         case BUTTON_WINDOW: beginMarking(); break;
         case BUTTON_SIZE: changeSize(direction); break;
@@ -241,15 +247,15 @@ void BikeEditor::press(int button, int direction) {
     }
 }
 
-void BikeEditor::clear() {
+void ObjectEditor::clear() {
     stopPlacing();
     if (lamps().empty() && windowCount() == 0) {
-        if (!isWall()) {
+        if (!isBuilding()) {
             setLamps(ownLamps());
         }
         return;
     }
-    if (!isWall()) {
+    if (!isBuilding()) {
         setLamps({});
     }
     for (const TextId& picture : pictures()) {
@@ -259,8 +265,8 @@ void BikeEditor::clear() {
     }
 }
 
-void BikeEditor::switchIgnoresLight() {
-    if (isWall()) {
+void ObjectEditor::switchIgnoresLight() {
+    if (isBuilding()) {
         m_message = langText("editor.only_windows");
         return;
     }
@@ -271,9 +277,9 @@ void BikeEditor::switchIgnoresLight() {
 }
 
 // The camera stays where it is, so that one light can be put exactly as another.
-void BikeEditor::beginPlacing(LightKind kind) {
+void ObjectEditor::beginPlacing(LightKind kind) {
     stopPlacing();
-    if (isWall()) {
+    if (isBuilding()) {
         m_message = langText("editor.only_windows");
         return;
     }
@@ -282,14 +288,14 @@ void BikeEditor::beginPlacing(LightKind kind) {
     m_message.clear();
 }
 
-void BikeEditor::beginMarking() {
+void ObjectEditor::beginMarking() {
     stopPlacing();
     m_marks = true;
     m_spins = false;
     m_message.clear();
 }
 
-void BikeEditor::stopPlacing() {
+void ObjectEditor::stopPlacing() {
     if (m_before_pick) {
         m_drawing.assets.object_lights[shown().id] = std::move(*m_before_pick);
         m_before_pick.reset();
@@ -300,9 +306,9 @@ void BikeEditor::stopPlacing() {
     m_depth = 0;
 }
 
-void BikeEditor::place() { m_marks ? markCorner() : placeLamp(); }
+void ObjectEditor::place() { m_marks ? markCorner() : placeLamp(); }
 
-void BikeEditor::placeLamp() {
+void ObjectEditor::placeLamp() {
     const std::vector<ObjectLight> placed = lampsAtPointer();
     if (placed.empty() || !meetModel(*shown().model, eyeFromObject(), rayThrough(m_pointer))) {
         m_message = langText("editor.beside");
@@ -324,7 +330,7 @@ void BikeEditor::placeLamp() {
 }
 
 // The one nearest to the mouse, if it is near.
-std::optional<std::size_t> BikeEditor::lampAt(SDL_FPoint mouse) const {
+std::optional<std::size_t> ObjectEditor::lampAt(SDL_FPoint mouse) const {
     constexpr float NEAR = 40;  // layout units
     std::optional<std::size_t> nearest;
     float distance = NEAR;
@@ -339,7 +345,7 @@ std::optional<std::size_t> BikeEditor::lampAt(SDL_FPoint mouse) const {
 }
 
 // With its twin, if they are placed in pairs. It stays as deep in the thing as it was.
-void BikeEditor::pickUpAt(SDL_FPoint mouse) {
+void ObjectEditor::pickUpAt(SDL_FPoint mouse) {
     constexpr float SAME = 0.05f;  // metres
     const std::optional<std::size_t> number = lampAt(mouse);
     if (!number) {
@@ -358,11 +364,12 @@ void BikeEditor::pickUpAt(SDL_FPoint mouse) {
     m_drawing.assets.object_lights[shown().id] = std::move(all);
     m_glow = light.glow;
     m_turn = light.turn;
+    m_color = light.color;
     m_depth = RR_vec3Distance(eyeFromObject(), light.position) - usualDepth(hitsOf(*shown().model, eyeFromObject(), rayThrough(mouse)));
 }
 
 // A light before a window.
-void BikeEditor::takeOffAt(SDL_FPoint mouse) {
+void ObjectEditor::takeOffAt(SDL_FPoint mouse) {
     if (const std::optional<std::size_t> number = lampAt(mouse)) {
         std::vector<ObjectLight> all(lamps().begin(), lamps().end());
         all.erase(all.begin() + static_cast<std::ptrdiff_t>(*number));
@@ -381,13 +388,13 @@ void BikeEditor::takeOffAt(SDL_FPoint mouse) {
     }
 }
 
-// Of the light in the hand. With an empty hand of all that are on the thing, and on a wall always of its windows.
-void BikeEditor::changeSize(int direction) {
+// Of the light in the hand. With an empty hand of all that are on the thing, and on a building always of its windows.
+void ObjectEditor::changeSize(int direction) {
     const auto* const next = direction > 0 ? std::ranges::upper_bound(SIZES, m_glow) : std::ranges::lower_bound(SIZES, m_glow);
     if (direction > 0 ? next != std::end(SIZES) : next != std::begin(SIZES)) {
         m_glow = direction > 0 ? *next : *(next - 1);
     }
-    if (m_marks || isWall()) {
+    if (m_marks || isBuilding()) {
         for (const TextId& picture : pictures()) {
             if (const auto found = m_drawing.assets.windows.find(picture); found != m_drawing.assets.windows.end()) {
                 changeWindows(picture, {found->second.windows, m_glow});
@@ -402,22 +409,29 @@ void BikeEditor::changeSize(int direction) {
     }
 }
 
-void BikeEditor::changeKind(int direction) {
+void ObjectEditor::changeKind(int direction) {
     stopPlacing();
     m_kind = static_cast<LightKind>((static_cast<int>(m_kind) + (direction < 0 ? LIGHT_KIND_COUNT - 1 : 1)) % LIGHT_KIND_COUNT);
 }
 
-void BikeEditor::changeTurn(int direction) { m_turn = std::remainder(m_turn + static_cast<float>(direction) * TURN_STEP, 360.0f); }
+// Of the light in the hand, or of the next one. A colour from a file that isn't in the list is left for the first one.
+void ObjectEditor::changeColor(int direction) {
+    const auto* const found = std::ranges::find(COLORS, m_color, &std::pair<const char*, LightColor>::second);
+    constexpr std::ptrdiff_t COUNT = std::size(COLORS);
+    m_color = found == std::end(COLORS) ? LightColor() : COLORS[(found - COLORS + (direction < 0 ? COUNT - 1 : 1)) % COUNT].second;
+}
 
-float BikeEditor::front() const { return isWall() ? 0 : frontOf(shown().id, *shown().model); }
+void ObjectEditor::changeTurn(int direction) { m_turn = std::remainder(m_turn + static_cast<float>(direction) * TURN_STEP, 360.0f); }
 
-std::vector<ObjectLight> BikeEditor::ownLamps() const { return usualLights(m_group == BIKES ? bikeModel(shown().id) : shown().id, *shown().model); }
+float ObjectEditor::front() const { return isBuilding() ? 0 : frontOf(shown().id, *shown().model); }
+
+std::vector<ObjectLight> ObjectEditor::ownLamps() const { return usualLights(m_group == BIKES ? bikeModel(shown().id) : shown().id, *shown().model); }
 
 // To the side of the thing: y, or x for one whose front is along y.
-float Vec3f::*BikeEditor::sideways() const { return std::abs(front()) == 90 ? &Vec3f::x : &Vec3f::y; }
+float Vec3f::*ObjectEditor::sideways() const { return std::abs(front()) == 90 ? &Vec3f::x : &Vec3f::y; }
 
 // None for a light in the middle.
-std::optional<ObjectLight> BikeEditor::twinOf(const ObjectLight& light) const {
+std::optional<ObjectLight> ObjectEditor::twinOf(const ObjectLight& light) const {
     float Vec3f::*const side = sideways();
     const float middle = (shown().model->lowest.*side + shown().model->highest.*side) / 2;
     if (std::abs(light.position.*side - middle) < SNAPS) {
@@ -430,7 +444,7 @@ std::optional<ObjectLight> BikeEditor::twinOf(const ObjectLight& light) const {
 }
 
 // On the thing where it is met, or halfway to where the ray comes out again, else in the air beside it.
-float BikeEditor::usualDepth(const std::vector<ModelHit>& hits) const {
+float ObjectEditor::usualDepth(const std::vector<ModelHit>& hits) const {
     constexpr float OUT = 0.015f, THICK = 0.02f;  // metres
     if (hits.empty()) {
         return m_distance * size();
@@ -443,14 +457,14 @@ float BikeEditor::usualDepth(const std::vector<ModelHit>& hits) const {
     return first - OUT;
 }
 
-std::vector<ObjectLight> BikeEditor::lampsAtPointer() const {
+std::vector<ObjectLight> ObjectEditor::lampsAtPointer() const {
     if (!m_placing || !m_has_pointer) {
         return {};
     }
     const Vec3f eye = eyeFromObject();
     const Vec3f ray = rayThrough(m_pointer);
     const std::vector<ModelHit> hits = hitsOf(*shown().model, eye, ray);
-    ObjectLight light = {*m_placing, RR_vec3Add(eye, RR_vec3Scale(ray, usualDepth(hits) + m_depth)), m_glow, m_turn};
+    ObjectLight light = {*m_placing, RR_vec3Add(eye, RR_vec3Scale(ray, usualDepth(hits) + m_depth)), m_glow, m_turn, m_color};
     const std::optional<ObjectLight> twin = twinOf(light);
     if (!twin && !hits.empty()) {
         light.position.*sideways() = (shown().model->lowest.*sideways() + shown().model->highest.*sideways()) / 2;
@@ -460,7 +474,7 @@ std::vector<ObjectLight> BikeEditor::lampsAtPointer() const {
 
 // --- Windows ---
 
-std::vector<TextId> BikeEditor::pictures() const {
+std::vector<TextId> ObjectEditor::pictures() const {
     std::vector<TextId> all;
     for (const ModelPart& part : shown().model->levels.front().parts) {
         if (part.texture != TextId() && std::ranges::find(all, part.texture) == all.end()) {
@@ -470,7 +484,7 @@ std::vector<TextId> BikeEditor::pictures() const {
     return all;
 }
 
-std::size_t BikeEditor::windowCount() const {
+std::size_t ObjectEditor::windowCount() const {
     std::size_t count = 0;
     for (const TextId& picture : pictures()) {
         const auto found = m_drawing.assets.windows.find(picture);
@@ -479,13 +493,13 @@ std::size_t BikeEditor::windowCount() const {
     return count;
 }
 
-void BikeEditor::changeWindows(const TextId& texture, TextureWindows windows) {
+void ObjectEditor::changeWindows(const TextId& texture, TextureWindows windows) {
     m_message = saveWindows(m_folder, texture, windows) ? langText("editor.saved_windows") : langText("editor.not_saved");
     m_drawing.assets.windows[texture] = std::move(windows);
     updateWindows(m_drawing);
 }
 
-std::optional<BikeEditor::PicturePlace> BikeEditor::pictureAt(SDL_FPoint mouse) const {
+std::optional<ObjectEditor::PicturePlace> ObjectEditor::pictureAt(SDL_FPoint mouse) const {
     const std::vector<ModelHit> hits = hitsOf(*shown().model, eyeFromObject(), rayThrough(mouse));
     const Texture* const texture = hits.empty() ? nullptr : m_drawing.assets.textures.find(hits.front().part->texture);
     if (texture == nullptr) {
@@ -495,7 +509,7 @@ std::optional<BikeEditor::PicturePlace> BikeEditor::pictureAt(SDL_FPoint mouse) 
     return PicturePlace{hits.front().part->texture, pixel(hits.front().u, texture->width), pixel(hits.front().v, texture->height)};
 }
 
-std::optional<std::pair<TextId, TextureWindow>> BikeEditor::windowAtPointer() const {
+std::optional<std::pair<TextId, TextureWindow>> ObjectEditor::windowAtPointer() const {
     const std::optional<PicturePlace> at = m_marks && m_has_pointer ? pictureAt(m_pointer) : std::nullopt;
     if (!at) {
         return std::nullopt;
@@ -504,7 +518,7 @@ std::optional<std::pair<TextId, TextureWindow>> BikeEditor::windowAtPointer() co
     return std::pair{at->texture, TextureWindow{std::min(first.x, at->x), std::min(first.y, at->y), std::max(first.x, at->x) + 1, std::max(first.y, at->y) + 1}};
 }
 
-void BikeEditor::markCorner() {
+void ObjectEditor::markCorner() {
     const auto marked = windowAtPointer();
     if (!marked) {
         m_message = langText("editor.beside");
@@ -531,20 +545,21 @@ void BikeEditor::markCorner() {
 
 // --- The camera ---
 
-float BikeEditor::viewLeft() const { return PANEL_WIDTH / std::max(m_window.width(), PANEL_WIDTH * 1.5f); }
+float ObjectEditor::viewLeft() const { return PANEL_WIDTH / std::max(m_window.width(), PANEL_WIDTH * 1.5f); }
 
-float BikeEditor::zoomAcross() const {
+float ObjectEditor::zoomAcross() const {
     const float across = m_window.width() * (1 - viewLeft());
     return 1 / halfViewHeight() * SCREEN_HEIGHT / (across * camera().stretch);
 }
 
 // A little below the real middle.
-float BikeEditor::middleHeight() const { return (shown().model->highest.z - shown().model->lowest.z) * 0.45f; }
+float ObjectEditor::middleHeight() const { return (shown().model->highest.z - shown().model->lowest.z) * 0.45f; }
 
-Camera BikeEditor::camera() const {
+Camera ObjectEditor::camera() const {
     Camera camera;
     camera.view_angle = VIEW_ANGLE;
     camera.near_limit = 0.1f;
+    camera.far_limit = 0;
     const Vec3d middle = precise(RR_vec3Add(m_looked_at, {0, 0, middleHeight()}));
     const float distance = m_distance * size();
     // Never below the floor.
@@ -554,13 +569,13 @@ Camera BikeEditor::camera() const {
     return camera;
 }
 
-Vec3f BikeEditor::eyeFromObject() const {
+Vec3f ObjectEditor::eyeFromObject() const {
     const Vec3d eye = camera().eye;
     return RR_vec3Sub({static_cast<float>(eye.x), static_cast<float>(eye.y), static_cast<float>(eye.z)}, standsAt());
 }
 
 // As on a map: what is under the mouse stays there. Going away again, the whole thing comes back to the middle.
-void BikeEditor::zoom(float steps) {
+void ObjectEditor::zoom(float steps) {
     constexpr float EACH = 0.88f;
     const float before = m_distance;
     m_distance = std::clamp(m_distance * std::pow(EACH, steps), NEAREST / size(), FARTHEST);
@@ -588,7 +603,7 @@ Axes axesOf(const Camera& camera) {
 
 }  // namespace
 
-Vec3f BikeEditor::rayThrough(SDL_FPoint point) const {
+Vec3f ObjectEditor::rayThrough(SDL_FPoint point) const {
     const Camera seen = camera();
     const auto [right, up] = axesOf(seen);
     const float left = viewLeft() * m_window.width();
@@ -599,7 +614,7 @@ Vec3f BikeEditor::rayThrough(SDL_FPoint point) const {
     return ray;
 }
 
-std::optional<SDL_FPoint> BikeEditor::onScreen(const Vec3f& place) const {
+std::optional<SDL_FPoint> ObjectEditor::onScreen(const Vec3f& place) const {
     const Camera seen = camera();
     const auto [right, up] = axesOf(seen);
     const Vec3f from_eye = RR_vec3Sub(RR_vec3Add(place, standsAt()), {static_cast<float>(seen.eye.x), static_cast<float>(seen.eye.y), static_cast<float>(seen.eye.z)});
@@ -613,13 +628,13 @@ std::optional<SDL_FPoint> BikeEditor::onScreen(const Vec3f& place) const {
     return SDL_FPoint{left + (x + 1) / 2 * (m_window.width() - left), (1 - y) / 2 * SCREEN_HEIGHT};
 }
 
-void BikeEditor::turn(float across, float up) {
+void ObjectEditor::turn(float across, float up) {
     m_spins = false;
     m_heading = std::remainder(m_heading + across, 2 * PI);
     m_pitch = std::clamp(m_pitch + up, LOWEST_PITCH, HIGHEST_PITCH);
 }
 
-void BikeEditor::moveOn(float seconds) {
+void ObjectEditor::moveOn(float seconds) {
     constexpr float STICK_TURN = 2.5f, KEY_POINTER = 420, DEEPER = 0.5f;  // each second
     if (m_spins) {
         m_heading = std::remainder(m_heading + SPIN * seconds, 2 * PI);
@@ -645,7 +660,7 @@ void BikeEditor::moveOn(float seconds) {
 // --- Input ---
 
 // What moves something for as long as it is held.
-void BikeEditor::noteHeld(const SDL_Event& event) {
+void ObjectEditor::noteHeld(const SDL_Event& event) {
     const bool is_down = event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
     if (is_down || event.type == SDL_EVENT_KEY_UP || event.type == SDL_EVENT_GAMEPAD_BUTTON_UP) {
         const bool is_key = event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP;
@@ -687,7 +702,7 @@ void BikeEditor::noteHeld(const SDL_Event& event) {
     }
 }
 
-void BikeEditor::handleEvent(const SDL_Event& event) {
+void ObjectEditor::handleEvent(const SDL_Event& event) {
     if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
         m_wants_quit = true;
         return;
@@ -696,6 +711,10 @@ void BikeEditor::handleEvent(const SDL_Event& event) {
         SDL_OpenGamepad(event.gdevice.which);
     }
     if (m_objects[BIKES].empty()) {
+        return;
+    }
+    if ((event.type == SDL_EVENT_KEY_DOWN && event.key.scancode == SDL_SCANCODE_C) || (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && event.gbutton.button == SDL_GAMEPAD_BUTTON_RIGHT_STICK)) {
+        changeColor(1);
         return;
     }
     noteHeld(event);
@@ -707,7 +726,7 @@ void BikeEditor::handleEvent(const SDL_Event& event) {
     }
 }
 
-std::optional<int> BikeEditor::buttonAt(SDL_FPoint mouse) {
+std::optional<int> ObjectEditor::buttonAt(SDL_FPoint mouse) {
     for (int button = 0; button < BUTTON_COUNT; button++) {
         const SDL_FRect rect = buttonRect(button);
         if (SDL_PointInRectFloat(&mouse, &rect)) {
@@ -717,7 +736,7 @@ std::optional<int> BikeEditor::buttonAt(SDL_FPoint mouse) {
     return std::nullopt;
 }
 
-void BikeEditor::turnWheel(const SDL_MouseWheelEvent& wheel) {
+void ObjectEditor::turnWheel(const SDL_MouseWheelEvent& wheel) {
     constexpr float DEEPER = 0.02f;  // metres for each step, on a bike
     const SDL_Keymod keys = SDL_GetModState();
     const float steps = wheel.y != 0 ? wheel.y : wheel.x;  // some systems turn it round with Shift
@@ -732,7 +751,7 @@ void BikeEditor::turnWheel(const SDL_MouseWheelEvent& wheel) {
     }
 }
 
-void BikeEditor::handleMouse(const SDL_Event& event) {
+void ObjectEditor::handleMouse(const SDL_Event& event) {
     constexpr float RADIANS_EACH_UNIT = 0.007f;
     constexpr float BACK_PART = 0.25f;  // of a button's width, at its left: a click there goes to the choice before
     if (event.type == SDL_EVENT_MOUSE_WHEEL) {
@@ -779,7 +798,7 @@ void BikeEditor::handleMouse(const SDL_Event& event) {
     }
 }
 
-void BikeEditor::act(MenuAction action) {
+void ObjectEditor::act(MenuAction action) {
     constexpr float TURN = 0.3f;
     switch (action) {
         // With a light in the hand they turn that. The right stick turns the thing.
@@ -805,7 +824,7 @@ void BikeEditor::act(MenuAction action) {
         case MenuAction::DOWN: m_button = (m_button + 1) % BUTTON_COUNT; break;
         case MenuAction::LEFT:
         case MenuAction::RIGHT: {
-            const bool has_choices = m_button == BUTTON_GROUP || m_button == BUTTON_KIND || m_button == BUTTON_SIZE || m_button == BUTTON_TURN;
+            const bool has_choices = m_button == BUTTON_GROUP || m_button == BUTTON_KIND || m_button == BUTTON_SIZE || m_button == BUTTON_COLOR || m_button == BUTTON_TURN;
             const int button = m_button;
             press(has_choices ? button : BUTTON_OBJECT, action == MenuAction::LEFT ? -1 : 1);
             m_button = button;
@@ -824,14 +843,15 @@ void BikeEditor::act(MenuAction action) {
 
 // --- Drawing ---
 
-SDL_FRect BikeEditor::buttonRect(int button) {
+SDL_FRect ObjectEditor::buttonRect(int button) {
     return {INSET, BUTTON_TOP + static_cast<float>(button) * (BUTTON_HEIGHT + BUTTON_GAP), PANEL_WIDTH - 2 * INSET, BUTTON_HEIGHT};
 }
 
-void BikeEditor::buildScene() {
+void ObjectEditor::buildScene() {
     constexpr float NIGHT = -24, DAY = 45;
     m_scene.instances.clear();
     m_scene.lights.clear();
+    m_scene.fog.is_on = false;  // a large building is far away
     m_scene.sunlight = sunlightAt(m_is_dark ? NIGHT : DAY);
     m_scene.background.panorama.strips = m_drawing.uploaded.sky;
     Instance floor;
@@ -866,7 +886,7 @@ void BikeEditor::buildScene() {
     }
 }
 
-std::string BikeEditor::labelOf(int button) const {
+std::string ObjectEditor::labelOf(int button) const {
     const auto choice = [](const std::string& text) { return "<  " + text + "  >"; };
     switch (button) {
         case BUTTON_GROUP: return choice(langText(GROUP_KEYS[m_group]));
@@ -875,17 +895,21 @@ std::string BikeEditor::labelOf(int button) const {
         case BUTTON_PLACE: return langText("editor.place");
         case BUTTON_WINDOW: return langText("editor.window");
         case BUTTON_SIZE: return choice(langText("editor.size", {{"size", std::format("{}", m_glow)}}));
+        case BUTTON_COLOR: {
+            const auto* const found = std::ranges::find(COLORS, m_color, &std::pair<const char*, LightColor>::second);
+            return choice(langText("editor.color", {{"color", langText(found != std::end(COLORS) ? found->first : "editor.color.own")}}));
+        }
         case BUTTON_TURN: return choice(langText("editor.turn", {{"degrees", std::format("{:.0f}", std::remainder(m_turn - front(), 360.0f))}}));
         case BUTTON_PAIRS: return langText(m_in_pairs ? "editor.pairs.on" : "editor.pairs.off");
         case BUTTON_INSIDE: return langText(m_is_inside ? "editor.inside" : "editor.surface");
-        case BUTTON_CLEAR: return langText(lamps().empty() && windowCount() == 0 && !isWall() ? "editor.own_lights" : "editor.clear");
+        case BUTTON_CLEAR: return langText(lamps().empty() && windowCount() == 0 && !isBuilding() ? "editor.own_lights" : "editor.clear");
         case BUTTON_IGNORE: return langText(ignoresLight() ? "editor.ignores_light" : "editor.has_light");
         case BUTTON_DARK: return langText(m_is_dark ? "editor.night" : "editor.day");
         default: return langText("editor.back");
     }
 }
 
-void BikeEditor::drawPanel(OverlayPainter& painter) {
+void ObjectEditor::drawPanel(OverlayPainter& painter) {
     painter.box({0, 0, PANEL_WIDTH, SCREEN_HEIGHT}, PLATE_DARK);
     painter.text(langText("editor.title"), INSET, 44, TITLE);
     for (int button = 0; button < BUTTON_COUNT; button++) {
@@ -898,10 +922,10 @@ void BikeEditor::drawPanel(OverlayPainter& painter) {
     TextStyle message = HELP;
     message.color = ORANGE;
     y += painter.lines(m_message, INSET, y, width, 26, message) + (m_message.empty() ? 0.0f : 16.0f);
-    painter.lines(m_marks ? langText("editor.help.window") : !m_placing ? langText("editor.help") : langText("editor.help.placing", {{"near", padLabel({SDL_GAMEPAD_BUTTON_WEST})}, {"far", padLabel({SDL_GAMEPAD_BUTTON_NORTH})}}), INSET, y, width, 26, HELP);
+    painter.lines(m_marks ? langText("editor.help.window") : !m_placing ? langText("editor.help") : langText("editor.help.placing", {{"near", padLabel({SDL_GAMEPAD_BUTTON_WEST})}, {"far", padLabel({SDL_GAMEPAD_BUTTON_NORTH})}, {"color", padLabel({SDL_GAMEPAD_BUTTON_RIGHT_STICK})}}), INSET, y, width, 26, HELP);
 }
 
-Frame BikeEditor::frame(int width, int height) {
+Frame ObjectEditor::frame(int width, int height) {
     OverlayPainter painter = m_window.begin(width, height);
     buildScene();
     drawPanel(painter);
@@ -916,7 +940,7 @@ Frame BikeEditor::frame(int width, int height) {
     return frame;
 }
 
-DrawResult BikeEditor::draw(Uint64 now_ns) {
+DrawResult ObjectEditor::draw(Uint64 now_ns) {
     if (m_objects[BIKES].empty()) {
         return DrawResult::NOTHING_TO_SHOW;
     }
@@ -927,8 +951,8 @@ DrawResult BikeEditor::draw(Uint64 now_ns) {
     return m_drawing.renderer->draw({&shown, 1});
 }
 
-RaceEnd runBikeEditor(Drawing& drawing, const Settings& settings, const std::string& object_folder, SDL_Window* window) {
-    BikeEditor editor(drawing, settings, object_folder, window);
+RaceEnd runObjectEditor(Drawing& drawing, const Settings& settings, const std::string& object_folder, SDL_Window* window) {
+    ObjectEditor editor(drawing, settings, object_folder, window);
     if (!editor.hasWindow()) {
         return RaceEnd::NO_WINDOW;
     }

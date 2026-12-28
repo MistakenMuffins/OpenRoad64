@@ -3,6 +3,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <cstdlib>
 #include <format>
@@ -62,6 +63,17 @@ constexpr std::pair<const char*, LightKind> LIGHT_NAMES[] = {
 Json toJson(float value) { return Json{std::strtod(std::format("{}", value).c_str(), nullptr)}; }
 Json toJson(const Vec3f& vector) { return Json{Json::List{toJson(vector.x), toJson(vector.y), toJson(vector.z)}}; }
 
+// "#ff2020", as in web pages.
+std::string colorText(const LightColor& color) { return std::format("#{:02x}{:02x}{:02x}", color.red, color.green, color.blue); }
+std::optional<LightColor> readColor(const std::string& text) {
+    std::uint32_t bits = 0;
+    const char* const end = text.data() + text.size();
+    if (text.size() != 7 || text[0] != '#' || std::from_chars(text.data() + 1, end, bits, 16).ptr != end) {
+        return std::nullopt;
+    }
+    return LightColor{static_cast<std::uint8_t>(bits >> 16), static_cast<std::uint8_t>(bits >> 8), static_cast<std::uint8_t>(bits)};
+}
+
 Json lampsToJson(std::span<const ObjectLight> lamps) {
     const auto rounded = [](float value) { return std::round(value * 1000) / 1000; };  // to millimetres
     Json::Object lights;
@@ -75,6 +87,9 @@ Json lampsToJson(std::span<const ObjectLight> lamps) {
                 }
                 if (lamp.turn != 0) {
                     numbers.push_back(toJson(lamp.turn));
+                }
+                if (!lamp.color.isUsual()) {
+                    numbers.push_back(Json{colorText(lamp.color)});
                 }
                 list.push_back(Json{std::move(numbers)});
             }
@@ -306,17 +321,20 @@ std::vector<ObjectLight> readLamps(const Fields& lights, std::span<const ObjectL
         }
         for (std::size_t i = 0; list != nullptr && i < list->size() && lamps.size() < MOST_OBJECT_LIGHTS; i++) {
             const Json::List* const numbers = (*list)[i].as<Json::List>();
+            const std::string* const color_text = numbers != nullptr && !numbers->empty() ? numbers->back().as<std::string>() : nullptr;
+            const std::optional<LightColor> color = color_text != nullptr ? readColor(*color_text) : LightColor();
+            const std::size_t count = numbers != nullptr ? numbers->size() - (color_text != nullptr ? 1 : 0) : 0;
             std::vector<float> place;
-            for (std::size_t n = 0; numbers != nullptr && n < numbers->size(); n++) {
+            for (std::size_t n = 0; n < count; n++) {
                 if (const std::optional<float> number = Fields::numberOf((*numbers)[n]); number && std::abs(*number) <= (n < 4 ? FARTHEST : MOST_TURN)) {
                     place.push_back(*number);
                 }
             }
             const bool has_glow = (place.size() == 4 || place.size() == 5) && place[3] >= 0 && place[3] <= LARGEST_GLOW;
-            if ((place.size() == 3 || has_glow) && numbers->size() == place.size()) {
-                lamps.push_back({kind, {place[0], place[1], place[2]}, has_glow ? place[3] : 1, place.size() == 5 ? place[4] : 0});
+            if ((place.size() == 3 || has_glow) && count == place.size() && color) {
+                lamps.push_back({kind, {place[0], place[1], place[2]}, has_glow ? place[3] : 1, place.size() == 5 ? place[4] : 0, *color});
             } else {
-                lights.tell(name, "has a light that isn't three numbers of metres, and maybe the size of its glow and its turn in degrees");
+                lights.tell(name, "has a light that isn't three numbers of metres, and maybe the size of its glow, its turn in degrees, and a colour such as \"#ff2020\"");
             }
         }
     }

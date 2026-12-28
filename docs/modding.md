@@ -186,7 +186,7 @@ draws random numbers, only works in `main.lua`. A dot and a colon both work:
 | `content.attachment(id)` | Always | A copy of `model`, `on`, `place`, `scale` and `for_everybody` |
 | `content.attachments()` | Always | A list of all IDs |
 | `content.setPlace(model, place, { from =, position =, turn = })` | Loading | Adds a place to one bike or rider, or moves one |
-| `content.addLight(id, kind, { position = { x =, y =, z = }, glow =, turn = })` | Loading | A light on a bike, `base:bike_dumoto_500`, or on everything with a model, `base:model_car_taxi`. `kind`: `LightKind.HEAD`, `TAIL`, `STREET`, `LANTERN` or `GLOW`, which only glows and lights nothing, or one of the signals. `glow`: how large the glow is, 1 is usual and 0 none. `turn`: so many degrees further to the left it shines, 0 is usual. In metres from the model's middle: `x` ahead, `y` to the left, `z` up. The first one takes the place of all that the thing has by itself. See "Lights and the folder objects" |
+| `content.addLight(id, kind, { position = { x =, y =, z = }, glow =, turn =, color = { red =, green =, blue = } })` | Loading | A light on a bike, `base:bike_dumoto_500`, or on everything with a model, `base:model_car_taxi`. `kind`: `LightKind.HEAD`, `TAIL`, `STREET`, `LANTERN` or `GLOW`, which only glows and lights nothing, or one of the signals. `glow`: how large the glow is, 1 is usual and 0 none. `turn`: so many degrees further to the left it shines, 0 is usual. `color`: each from 0 to 1, such as `{ red = 1 }`; without it the light has the colour of its kind. In metres from the model's middle: `x` ahead, `y` to the left, `z` up. The first one takes the place of all that the thing has by itself. See "Lights and the folder objects" |
 | `content.removeLights(id)` | Loading | It has none then |
 | `content.ignoreLighting(id)` | Loading | A bike or a model, also one of your own, that always keeps its full colours: no sun, night, lamps or shadows change it. Things to pick up are so already |
 | `events.onRaceStart(function() end)` | Loading | When a race begins. Also in `ui.lua` |
@@ -371,11 +371,12 @@ keeps the thing in its full colours day and night. A change counts from the next
 Online everybody needs the same files, except for lights and bones, which are only looks.
 
 A light is `[x, y, z]`, or `[x, y, z, 2]` with a glow twice as large as usual, or `[x, y, z, 2, 90]` if it is also turned 90 degrees to the left.
+A colour of its own comes last, as in `[x, y, z, "#ff2020"]` or `[x, y, z, 2, "#30ff60"]`.
 The pictures on the walls of buildings have files too, such as `texture_b_apartment.json`: `windows` has the left, top, right and
 bottom of each window in the picture's pixels, and `glow` says how far the light goes around them. All walls with that picture
 have these windows.
 
-The easiest way to place lights is "Bike Editor" in the main menu: choose a thing, choose "Head lamp" and click on "Place this light", then on the thing. "Mark a window" marks one with two clicks, on a wall or on anything else.
+The easiest way to place lights is "Object Editor" in the main menu: choose a thing, choose "Head lamp" and click on "Place this light", then on the thing. "Mark a window" marks one with two clicks, on a building or on anything else. "Color" gives the next light a colour of its own, such as a red "Only a glow" for the top of a tower.
 
 Lights stay off until a mod switches them on. To have them at night:
 
@@ -413,7 +414,7 @@ game never switches one on, and has no timing for them. A mod does both:
 
 As with all gameplay mods this runs in races that somebody hosts, also alone. In any race the F3 panel, on its page "Road", switches them by hand.
 
-Signals shine by day too. They all go out when the next race begins. With `content.addLight` or in the Bike Editor any thing can
+Signals shine by day too. They all go out when the next race begins. With `content.addLight` or in the Object Editor any thing can
 have them, vehicles too: those follow the switches for all.
 
 ## Shared values
@@ -602,7 +603,7 @@ can't be shown, the player gets a small one of the program's own.
 | `game.credits()` | Always | The original's, from the ROM: a list of `{ left, right, is_large, is_heading, gap }` |
 | `sound.play(name)` | Always | The sounds of the pages after a race: `"notice"`, `"race_won"`, `"race_qualified"`, `"race_lost"`, `"game_over"`, `"busted_by_man"`, `"busted_by_woman"`, `"wrecked"`, and of the statistics `"batteries"`, `"accidents"`, `"hit_and_runs"`, `"resisted"`, `"assaulted"`, `"most_wanted"`, `"punching_bag"`, `"weapons"`, `"cage_rattler"`, `"lightning_rod"` |
 | `game.openSettings()` | Menu | Also without a race |
-| `game.openBikeEditor()` | Menu | The Bike Editor. Only without a race |
+| `game.openObjectEditor()` | Menu | The Object Editor. Only without a race |
 | `game.openDebug()` | Menu | The debug panel of a race, which F3 opens too. The race stands still until the player lets it go on |
 | `game.player()` | Always | Which player at this PC opened the menu, from 1 |
 | `game.canStop()`, `game.canRestart()` | Always | Online the race goes on behind the menu, and only the host can restart it |
@@ -628,6 +629,10 @@ These need a race. The following ones are what the pages before it choose. The p
 | `big_game.join()`, `big_game.goSolo()` | Menu | His answer to `big_game.offer`. `join` says whether he could pay |
 | `big_game.levelUp()` | Menu | Goes on to the next level. `false` if this one isn't done |
 | `big_game.start()` | Menu | Begins the race. The page `base:big_game_result` opens after it |
+| `replay.last()` | Always | The race that was ridden last: `track`, `mode`, `seconds`, `has_crashes`, `is_saved`. `nil` if there was none since the program began |
+| `replay.saved()` | Always | A list of the saved ones, the newest first: `name`, `is_readable`, `track`, `mode`, `seconds`, `riders`, `has_crashes`. All but the first two are missing if it is damaged or from another version of the game |
+| `replay.watch(name)`, `replay.watchCrashes(name)` | Menu | The whole race, or its best crashes; without a name those of the last one. Give back what is wrong, or `nil` |
+| `replay.save()`, `replay.remove(name)` | Menu | Keeps the last race as a file in the folder `replays`, or deletes one there. They give back what is wrong, or `nil` |
 | `setup.startDemo()` | Menu | A race that only computer riders ride, as behind the title. `base:title` opens when it is over, the main menu if the player ends it |
 | `setup.tracks()` | Always | A list of `{ id, name_key, is_circuit, metres }`. `langText(name_key)` is its name |
 | `setup.tracksOf(level)` | Always | The IDs of the tracks of that `RaceLevel`'s races, in their order. Tracks of mods come last on every level from 1 to 5. The arenas aren't in it |

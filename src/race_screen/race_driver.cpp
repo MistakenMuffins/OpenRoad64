@@ -29,6 +29,9 @@ void LocalRace::restart() {
         riders.push_back({has_name ? m_choices.big_game->name : langText("race.player", {{"n", std::to_string(i + 1)}}), choice.bike, RiderControl::PLAYER, figureOf(choice, m_world.content)});
     }
     m_race_number++;
+    m_recorder.raceBegins();
+    m_has_step = false;
+    m_changed_steps = 0;
     m_world.rules = rulesOf(m_choices);
     m_world.random.seed = m_seed.value_or(static_cast<std::uint32_t>(SDL_GetPerformanceCounter()));
     m_riders.clear();
@@ -85,19 +88,47 @@ void LocalRace::copyRace(World& from, World& to) {
 
 void LocalRace::redo(std::span<const RiderInput> inputs, std::vector<RideEvent>& events) {
     copyRace(m_before, m_world);
+    m_has_step = false;
     LocalRace::step(inputs, events);
 }
 
+void LocalRace::keepStep() {
+    if (m_has_step && !m_choices.demo) {
+        m_recorder.beginStep(m_before, m_inputs, {}, m_changed_steps > 0);
+        m_recorder.endStep(m_events);
+        m_changed_steps = std::max(m_changed_steps - 1, 0);
+    }
+    m_has_step = false;
+}
+
+std::optional<Replay> LocalRace::takeReplay() {
+    keepStep();
+    Replay replay = m_recorder.take();
+    if (replay.steps.empty()) {
+        return std::nullopt;
+    }
+    replay.own_riders = m_riders;
+    replay.content = checksumOf(m_world.content);
+    return replay;
+}
+
 void LocalRace::step(std::span<const RiderInput> inputs, std::vector<RideEvent>& events) {
+    keepStep();
     copyRace(m_world, m_before);
     m_inputs.assign(m_world.riders.size(), {});
     for (std::size_t i = 0; i < std::min(inputs.size(), m_riders.size()); i++) {
         m_inputs[m_riders[i].index] = inputs[i];
     }
-    stepRace(m_world, m_assets.world, m_inputs, events);
+    m_events.clear();
+    stepRace(m_world, m_assets.world, m_inputs, m_events);
+    events.insert(events.end(), m_events.begin(), m_events.end());
+    m_has_step = true;
 }
 
-void LocalRace::setBugs(const OriginalBugs& bugs) { m_world.bugs = m_before.bugs = bugs.only(BugScope::IN_RACE); }
+void LocalRace::setBugs(const OriginalBugs& bugs) {
+    m_world.bugs = m_before.bugs = bugs.only(BugScope::IN_RACE);
+    m_changed_steps = 2;
+}
 
 // The last step may be done again, from the race before it: that one has to change in the same way.
 void LocalRace::edit(const RaceEdit& edit) {
@@ -105,6 +136,7 @@ void LocalRace::edit(const RaceEdit& edit) {
         return;
     }
     edit(m_world, m_assets.world);
+    m_changed_steps = 2;
     if (m_before.is_running) {
         std::swap(m_world.content, m_before.content);
         edit(m_before, m_assets.world);

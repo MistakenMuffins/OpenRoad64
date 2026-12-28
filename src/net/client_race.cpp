@@ -183,6 +183,9 @@ void ClientRace::noteRace() {
         m_race_number++;
         m_race_began = began;
         m_reported.clear();
+        if (m_watcher != nullptr) {
+            m_watcher->raceBegins();
+        }
     }
 }
 
@@ -201,7 +204,7 @@ bool ClientRace::confirmStep(News& news) {
     if (!m_is_fresh && news.changes.size() < told->changes) {
         return false;  // still on their way
     }
-    m_is_fresh = false;
+    const bool was_fresh = std::exchange(m_is_fresh, false);
     for (const Change& change : news.changes) {
         const std::optional<Bytes> part = applyChange(partOf(m_confirmed, change.key), change.bytes);
         if (!part || !setPart(m_confirmed, change.key, *part)) {
@@ -227,8 +230,16 @@ bool ClientRace::confirmStep(News& news) {
     const OwnStep& own = ownStep(m_confirmed_step);
     m_is_assumed_right = m_is_assumed_right && own.step == m_confirmed_step && own.assumed == told->inputs;
     if (m_confirmed.is_running) {
+        if (m_watcher != nullptr) {
+            std::vector<PartKey> changed;
+            std::ranges::transform(news.changes, std::back_inserter(changed), &Change::key);
+            m_watcher->beginStep(m_confirmed, m_confirmed_inputs, changed, was_fresh);
+        }
         std::vector<RideEvent> events;
         stepRace(m_confirmed, m_map, m_confirmed_inputs, events);
+        if (m_watcher != nullptr) {
+            m_watcher->endStep(events);
+        }
         reportConfirmed(events);
     }
     m_stats.steps_confirmed++;

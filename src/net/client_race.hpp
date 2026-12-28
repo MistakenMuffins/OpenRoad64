@@ -19,6 +19,7 @@
 #include "game/correction.hpp"
 #include "game/physics/ride.hpp"
 #include "net/messages.hpp"
+#include "net/race_watcher.hpp"
 
 // Learns how one clock runs against another from packets that take unevenly long. It keeps the
 // latest samples and answers with nearly the lowest, so that slow packets are on time too.
@@ -65,6 +66,8 @@ public:
     World& startWorld() { return m_confirmed; }
     const Content& content() const { return m_confirmed.content; }
     void setPlayers(std::vector<std::uint32_t> numbers) { m_players = std::move(numbers); }
+    // Of the confirmed World. Has to stay until there is another one, or null.
+    void setWatcher(RaceWatcher* watcher) { m_watcher = watcher; }
 
     // --- What the host tells. False: it makes no sense ---
     bool receiveWhole(ByteReader& reader);
@@ -154,6 +157,7 @@ private:
     std::map<std::uint32_t, News> m_news;        // of steps to come
     std::optional<Whole> m_whole;
     bool m_asks_whole = false;
+    RaceWatcher* m_watcher = nullptr;
     std::uint32_t m_race_number = 0;
     std::uint32_t m_race_began = 0;  // before which step
 

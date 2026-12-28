@@ -79,6 +79,7 @@ public:
 
     std::uint64_t rejoinKey() const { return m_rejoin_key; }
     const ClientRace& race() const { return m_race; }
+    void setWatcher(RaceWatcher* watcher) { m_race.setWatcher(watcher); }  // of the confirmed race; null: nobody
     const Link* link() const { return m_link.get(); }
     Address address() const { return m_transport->address(); }
 

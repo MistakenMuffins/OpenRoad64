@@ -32,6 +32,7 @@
 #include "race_view/race_view.hpp"
 #include "race_view/weather_show.hpp"
 #include "race_window.hpp"
+#include "replay_bar.hpp"
 #include "settings/race_choices.hpp"
 
 class RaceScreen {
@@ -66,6 +67,9 @@ public:
 private:
     void openWindows(SDL_Window* existing);
     void begin();  // the pictures of a race that has just started
+    bool isShow() const { return m_choices.demo || m_replay != nullptr; }  // nobody rides here, one only looks on
+    void updateReplay(Uint64 now_ns);
+    void handleReplayEvent(const SDL_Event& event, const RaceWindow* window);
     void placeAround();  // for its track
     void addStandingLights(std::uint32_t number, const TextId& model, const Vec3f& place, const Quat& rotation);
     void startClock(Uint64 now_ns);
@@ -124,13 +128,14 @@ private:
     void lookAround(float seconds);
     void moveCamera(void (*move)(RaceCamera& camera, int direction), int direction);
     RaceWindow* windowOf(const SDL_Event& event);
-    bool isStopped() const { return (m_menu || isDebugWithKeys()) && m_driver.canStop(); }
+    bool isStopped() const { return ((m_menu || isDebugWithKeys()) && m_driver.canStop()) || (m_replay != nullptr && m_replay->isPaused()); }
     void hear(Uint64 now_ns);  // the music, from where the players listen, and from where the sounds come
     void drawOver(RaceWindow& window, std::size_t number, OverlayPainter& painter);
     void drawHud(std::size_t window, float width, OverlayPainter& painter);
 
     Drawing& m_drawing;
     RaceDriver& m_driver;
+    ReplayRace* const m_replay;  // m_driver, if it is one
     GameUi& m_ui;
     GameSound& m_sound;
     Settings& m_settings;
@@ -166,6 +171,8 @@ private:
     Wish m_wish = Wish::NONE;  // what a script wants; done when it has ended
     std::unique_ptr<RaceMenu> m_menu;
     int m_menu_player = 0;
+    std::optional<ReplayBar> m_replay_bar;
+    bool m_was_paused = false;  // the replay
     std::unique_ptr<DebugPanel> m_debug;  // behind a menu it stays, but isn't shown
     bool m_moves_camera = false;                       // the player does, in the menu
     RaceSounds m_race_sounds;

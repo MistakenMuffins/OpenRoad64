@@ -31,7 +31,7 @@ function(add_port_test name)
 endfunction()
 
 enable_testing()
-foreach(part debug core assets render game big_game audio race_sound original animation race_view mods net viewer together)
+foreach(part debug core assets render game big_game audio race_sound original animation race_view mods net replay viewer together)
     if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/../src/${part}/CMakeLists.txt)
         add_subdirectory(../src/${part} ${part})
     endif()

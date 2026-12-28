@@ -15,10 +15,13 @@
 #include "game/physics/ride.hpp"
 #include "game/world.hpp"
 #include "mods/mod.hpp"
+#include "replay/replay.hpp"
 #include "settings/race_choices.hpp"
 
 // Changes the race between two steps. It may run later, more than once and on another thread, so it has to bring everything along.
 using RaceEdit = std::function<void(World& world, const WorldMap& map)>;
+
+class ReplayRace;
 
 class RaceDriver {
 public:
@@ -64,6 +67,11 @@ public:
     // Another race instead of this one, with the same players. Does nothing if canEdit() is false.
     virtual void restartWith(const RaceChoices& choices, const OriginalBugs& bugs) = 0;
 
+    // The race so far, to be watched again; nothing if none is kept. Only once, when it is over or has been left.
+    virtual std::optional<Replay> takeReplay() { return std::nullopt; }
+    // Not null if this is one that is watched.
+    virtual ReplayRace* replay() { return nullptr; }
+
     // Where to show riders until they have glided to where they are.
     virtual std::span<const RiderCorrection> corrections() const { return {}; }
     // There is no race any more: the host has ended it, or is gone.
@@ -93,9 +101,11 @@ public:
     bool canEdit() const override { return !m_choices.demo; }
     void edit(const RaceEdit& edit) override;
     void restartWith(const RaceChoices& choices, const OriginalBugs& bugs) override;
+    std::optional<Replay> takeReplay() override;
 
 private:
     void addDemoRiders();
+    void keepStep();  // the last one, for the replay: nothing can change it any more
     // Copies a race without what it has to ride, which is large and stays the same.
     static void copyRace(World& from, World& to);
 
@@ -107,4 +117,8 @@ private:
     std::uint32_t m_race_number = 0;
     std::vector<RiderId> m_riders;
     std::vector<RiderInput> m_inputs;  // by slot
+    ReplayRecorder m_recorder;
+    std::vector<RideEvent> m_events;  // of the last step
+    bool m_has_step = false;          // one that isn't kept yet
+    int m_changed_steps = 0;          // so many from the last one on begin with a race that was changed
 };

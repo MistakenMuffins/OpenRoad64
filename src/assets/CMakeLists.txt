@@ -3,6 +3,7 @@ add_library(assets STATIC
     animation.cpp
     asset_names.cpp
     assets.cpp
+    buildings.cpp
     credits.cpp
     font.cpp
     glb.cpp

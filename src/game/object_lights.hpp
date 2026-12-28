@@ -1,5 +1,5 @@
 // Where the lights of bikes, vehicles, street lamps and other things are. They are only looks, and the game itself never
-// switches them on: that is up to mods, with Rider::has_lights, World::road_lights and World::signals. In the Bike Editor
+// switches them on: that is up to mods, with Rider::has_lights, World::road_lights and World::signals. In the Object Editor
 // of the main menu one puts them on a thing; its file in objects has them then.
 #pragma once
 
@@ -29,11 +29,19 @@ enum class LightKind : std::uint8_t {
 constexpr int LIGHT_KIND_COUNT = 12;
 constexpr bool isSignal(LightKind kind) { return kind >= LightKind::RED; }
 
+struct LightColor {
+    std::uint8_t red = 0, green = 0, blue = 0;
+
+    bool isUsual() const { return red == 0 && green == 0 && blue == 0; }  // that of the light's kind
+    bool operator==(const LightColor&) const = default;
+};
+
 struct ObjectLight {
     LightKind kind = LightKind::HEAD;
     Vec3f position;  // in metres from where the model has its middle: x ahead, y to the left, z up
     float glow = 1;  // how large its glow is: 1 is usual for its kind, 0 none
     float turn = 0;  // degrees to the left: a head lamp then shines that way instead of ahead
+    LightColor color = {};  // instead of that of its kind
 };
 constexpr float LARGEST_GLOW = 20;  // times the usual one
 constexpr std::size_t MOST_OBJECT_LIGHTS = 16;  // on one thing

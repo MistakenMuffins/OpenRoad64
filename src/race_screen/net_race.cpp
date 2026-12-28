@@ -5,7 +5,22 @@
 
 #include "core/lang.hpp"
 
-NetRace::NetRace(OnlineGame& game) : m_game(game), m_riders(game.client().localRiders()), m_now_ns(SDL_GetTicksNS()) {}
+NetRace::NetRace(OnlineGame& game) : m_game(game), m_riders(game.client().localRiders()), m_now_ns(SDL_GetTicksNS()) {
+    game.client().setWatcher(&m_recorder);
+}
+
+NetRace::~NetRace() { m_game.client().setWatcher(nullptr); }
+
+std::optional<Replay> NetRace::takeReplay() {
+    Replay replay = m_recorder.take();
+    if (replay.steps.empty()) {
+        return std::nullopt;
+    }
+    replay.own_riders = m_riders;
+    replay.mods = m_game.client().mods();
+    replay.content = checksumOf(world().content);
+    return replay;
+}
 
 Uint64 NetRace::nextStep(Uint64 planned_ns, Uint64 now_ns) {
     Client& client = m_game.client();

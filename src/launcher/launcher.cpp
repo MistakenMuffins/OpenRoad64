@@ -94,7 +94,7 @@ Launcher::Launcher(SDL_Window* window, SDL_Renderer* renderer, std::string setti
     m_menu_art.useRenderer(renderer);
     m_ui.setLauncherKnowledge(m_menu_art);
     m_ui.setOpenSettings([this] { m_settings_menu.open(m_input.deviceInUse()); });
-    m_ui.setOpenBikeEditor([this] { m_result = LauncherResult::OPEN_BIKE_EDITOR; });
+    m_ui.setOpenObjectEditor([this] { m_result = LauncherResult::OPEN_OBJECT_EDITOR; });
     if (m_settings.language != currentLanguage()) {
         useLanguage(m_settings.language);
     }
@@ -230,7 +230,7 @@ void Launcher::openRacePage() {
 }
 
 void Launcher::startIfWanted() {
-    if (m_race_page.takeStart()) {
+    if (m_race_page.takeStart() || m_race_page.wantsReplay()) {
         m_result = LauncherResult::START_GAME;
     }
 }

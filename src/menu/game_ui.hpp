@@ -53,8 +53,8 @@ public:
     void setPlaySound(std::function<bool(const std::string& name)> play) { m_play_sound = std::move(play); }
     // What game.openSettings() does without a race.
     void setOpenSettings(std::function<void()> open) { m_open_settings = std::move(open); }
-    // And game.openBikeEditor().
-    void setOpenBikeEditor(std::function<void()> open) { m_open_bike_editor = std::move(open); }
+    // And game.openObjectEditor().
+    void setOpenObjectEditor(std::function<void()> open) { m_open_object_editor = std::move(open); }
     // Where online.* finds the game that is played online, or null while there is none.
     void setOnlineGame(std::function<OnlineGame*()> game) { m_online_game = std::move(game); }
 
@@ -75,7 +75,7 @@ private:
     const RaceActions* m_race_actions = nullptr;
     std::function<OnlineGame*()> m_online_game;
     std::function<void()> m_open_settings;
-    std::function<void()> m_open_bike_editor;
+    std::function<void()> m_open_object_editor;
     std::function<bool(const std::string& name)> m_play_sound;
     std::vector<UiScripts::OpenMenu> m_menus_before;  // the launcher's, during a race
 };

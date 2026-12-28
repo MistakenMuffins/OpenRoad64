@@ -3,6 +3,7 @@
 #pragma once
 
 #include <array>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -19,6 +20,7 @@
 #include "menu/script_menu.hpp"
 #include "net/game_search.hpp"
 #include "online/online_game.hpp"
+#include "replay/replay_file.hpp"
 #include "settings/race_choices.hpp"
 #include "settings/settings.hpp"
 
@@ -34,6 +36,16 @@ public:
     void close();
     bool isOpen() const { return m_menu.isOpen(); }
     bool takeStart() { return std::exchange(m_wants_start, false); }  // the player wants to ride now
+
+    // Every race is kept until the next one, to be watched again on the page for that, and to be saved there.
+    void keepReplay(std::shared_ptr<const Replay> replay);
+    struct WantedReplay {
+        std::shared_ptr<const Replay> replay;
+        bool is_only_crashes = false;
+    };
+    // One that the player wants to watch now; without a replay there is none.
+    WantedReplay takeReplay() { return std::exchange(m_wanted_replay, {}); }
+    bool wantsReplay() const { return m_wanted_replay.replay != nullptr; }
 
     // Every picture: hears what the others in an online game say. `is_seen`: the page isn't behind the settings.
     void update(Uint64 now_ns, bool is_seen = true);
@@ -76,6 +88,8 @@ private:
     void addOnlineFunctions();
     void addSettingFunctions();
     void addTitleFunctions();
+    void addReplayFunctions();
+    std::string watchReplay(const UiArgs& args, bool is_only_crashes);  // the problem, if there is one
     void startDemo();
     void demoLeft(bool has_ended);
     void openPagesAfterRace(const Rider* player, bool has_ended);
@@ -114,5 +128,10 @@ private:
     ScriptMenu m_menu;
     BigGamePage m_big_game;
     bool m_wants_start = false;
+    std::filesystem::path m_replay_folder;
+    std::vector<ReplayInfo> m_replays;  // the saved ones
+    std::shared_ptr<const Replay> m_last_race;
+    std::string m_last_race_name;  // as a file, once it is saved
+    WantedReplay m_wanted_replay;
     bool m_is_unsaved = false;  // the players couldn't be saved, which nobody has been told yet
 };
