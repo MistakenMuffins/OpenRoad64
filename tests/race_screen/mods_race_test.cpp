@@ -83,6 +83,26 @@ const std::string EVERYTHING = R"(
     events.onZoneLeave(function(event) shared.left = (shared.left or 0) + 1 end)
 )";
 
+// Somebody at the road, whom the computer's riders go for, and one rider as the target of the others.
+const std::string GOES_FOR_PEOPLE = R"(
+    events.onStep(function()
+        if shared.is_enough then return end
+        local riders = race.riders()
+        if race.step() % 40 == 1 then
+            local x, y, z = riders[1].position()
+            race.addPerson({ x = x, y = y + 60, z = z, look = random.int(21), stays = random.int(2) == 1 })
+        end
+        for i, rider in ipairs(riders) do
+            if i % 3 == 0 then rider.setTarget(riders[1])
+            elseif i == 2 then rider.setTarget(false)
+            else rider.setTarget(rider.nearestPerson({ ahead = 200 })) end
+        end
+        for _, person in ipairs(race.people()) do if person.isUpright() and random.int(300) == 1 then person.knockDown() end end
+        shared.people = #race.people()
+    end)
+    events.onPersonHit(function(event) shared.people_hit = (shared.people_hit or 0) + 1 end)
+)";
+
 double sharedNumber(const World& world, const char* id) {
     const auto found = world.shared_values.find(textId(id));
     return found != world.shared_values.end() ? std::get<double>(found->second) : 0;
@@ -138,6 +158,15 @@ void testLocalRace() {
     check(sharedNumber(world, "my_mod:entered") >= 5 && sharedNumber(world, "my_mod:left") >= 5, "zones");
     check(ride(plain, 1500, false) != checksums, "it changes the race");
     checkReplay(race, checksums, "with a mod");
+
+    const std::vector<Mod> with_people = {scriptMod("my_mod", GOES_FOR_PEOPLE)};
+    LocalRace people(madeUpAssets(), choose(LONG_TRACK), {}, 5, with_people);
+    LocalRace people_redone(madeUpAssets(), choose(LONG_TRACK), {}, 5, with_people);
+    const std::vector<std::uint32_t> people_checksums = ride(people, 1500, false);
+    std::printf("      %.0f people, %.0f hit\n", sharedNumber(people.world(), "my_mod:people"), sharedNumber(people.world(), "my_mod:people_hit"));
+    check(sharedNumber(people.world(), "my_mod:people") > 10 && sharedNumber(people.world(), "my_mod:people_hit") > 0, "a mod's people are hit");
+    check(ride(people_redone, 1500, true) == people_checksums, "the same if the steps are done again, with orders to go for people");
+    checkReplay(people, people_checksums, "with orders to go for people");
 
     race.restart();
     ride(race, 10, true);
@@ -415,6 +444,26 @@ void testTwoMods() {
     }
 }
 
+// Only the host runs the script: the others get the people and the orders.
+void testPeopleOnline() {
+    std::puts("Online, with orders to go for people:");
+    const std::vector<Mod> mods = {scriptMod("my_mod", GOES_FOR_PEOPLE)};
+    Session session = hostedRace(mods, FAR_NETWORK);
+    joinWith(session, "Ann", mods);
+    session.race(8);
+    joinWith(session, "Late", mods);
+    session.race(16);
+    // What a script changes in every step the others only hear before the next one, so they can't be compared as they are now.
+    session.host().world().shared_values[*TextId::parse("my_mod:is_enough")] = true;
+    session.checkAgreement();
+    int with_target = 0;
+    for (const auto [id, rider] : session.client(1).world().riders) {
+        with_target += rider.orders.has_target ? 1 : 0;
+    }
+    check(with_target > 0 && sharedNumber(session.client(1).world(), "my_mod:people_hit") > 0,
+          std::format("{} riders with a target, {} people hit", with_target, sharedNumber(session.client(1).world(), "my_mod:people_hit")));
+}
+
 void testMissingMods() {
     std::puts("Who lacks a mod:");
     std::filesystem::remove_all(SENT_MODS);
@@ -463,6 +512,7 @@ int main(int count, char** arguments) {
     testOptions();
     testButtons();
     testTwoMods();
+    testPeopleOnline();
     testMissingMods();
     std::filesystem::remove_all(SENT_MODS);
     return finishTest("mods_race_test");
