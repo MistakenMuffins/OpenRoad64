@@ -581,7 +581,7 @@ void testRounds(const Content& content) {
     int wrong = 0, rounds = 0;
     for (const auto [id, rider] : world.riders) {
         const int expected = static_cast<int>(std::floor(ridden[id.index].farthest / lap));
-        wrong += rider.score - downs[id.index] != expected ? 1 : 0;
+        wrong += static_cast<int>(rider.score) - downs[id.index] != expected ? 1 : 0;
         rounds += rider.score - downs[id.index];
     }
     check(wrong == 0 && back >= 1 && rounds > 0, std::format("{} points for rounds, though they rode up to {} back: {} riders have the wrong number", rounds, back, wrong));
