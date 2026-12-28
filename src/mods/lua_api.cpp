@@ -601,6 +601,66 @@ constexpr StyleNumber<PaceStyle> PACE_NUMBERS[] = {
 };
 constexpr std::initializer_list<const char*> PACE_OPTIONS = {"like", "throttle", "ahead_throttle", "ahead_throttle_range", "ahead_throttle_gap", "ahead_speed",
                                                              "ahead_speed_range", "ahead_speed_gap", "rubber_band_scale", "pack_length_min", "pack_length_max"};
+constexpr StyleNumber<FightStyle> FIGHT_NUMBERS[] = {
+    {"main_chance", &FightStyle::main_chance},
+    {"main_range", &FightStyle::main_range},
+    {"main_side", &FightStyle::main_side, -100, 100},
+    {"near_chance", &FightStyle::near_chance},
+    {"near_range", &FightStyle::near_range},
+    {"near_side", &FightStyle::near_side, -100, 100},
+    {"close_range", &FightStyle::close_range},
+    {"close_in", &FightStyle::close_in, -100, 100},
+    {"target_time", &FightStyle::target_time},
+    {"decide_delay_min", &FightStyle::decide_delay_min},
+    {"decide_delay_max", &FightStyle::decide_delay_max},
+    {"attack_delay_min", &FightStyle::attack_delay_min},
+    {"attack_delay_max", &FightStyle::attack_delay_max},
+    {"react_delay", &FightStyle::react_delay},
+    {"behind_chance", &FightStyle::behind_chance},
+    {"usual_chance", &FightStyle::usual_chance},
+    {"own_gang_chance", &FightStyle::own_gang_chance},
+    {"rival_gang_chance", &FightStyle::rival_gang_chance},
+    {"second_gang_chance", &FightStyle::second_gang_chance},
+    {"second_rival_chance", &FightStyle::second_rival_chance},
+    {"solo_chance", &FightStyle::solo_chance},
+    {"solo_rival_chance", &FightStyle::solo_rival_chance},
+    {"police_chance", &FightStyle::police_chance},
+    {"no_gang_chance", &FightStyle::no_gang_chance},
+    {"player_chance", &FightStyle::player_chance},
+    {"computer_chance", &FightStyle::computer_chance},
+    {"bumped_grudge", &FightStyle::bumped_grudge, -1000, 1000},
+    {"attacked_grudge", &FightStyle::attacked_grudge, -1000, 1000},
+    {"hit_grudge", &FightStyle::hit_grudge, -1000, 1000},
+    {"knocked_out_grudge", &FightStyle::knocked_out_grudge, -1000, 1000},
+    {"ever_bumped_grudge", &FightStyle::ever_bumped_grudge, -1000, 1000},
+    {"ever_attacked_grudge", &FightStyle::ever_attacked_grudge, -1000, 1000},
+    {"ever_hit_grudge", &FightStyle::ever_hit_grudge, -1000, 1000},
+    {"knockouts_grudge", &FightStyle::knockouts_grudge, -1000, 1000},
+    {"gang_attacked_grudge", &FightStyle::gang_attacked_grudge, -1000, 1000},
+    {"gang_hit_grudge", &FightStyle::gang_hit_grudge, -1000, 1000},
+    {"gang_knocked_out_grudge", &FightStyle::gang_knocked_out_grudge, -1000, 1000},
+    {"gang_ever_attacked_grudge", &FightStyle::gang_ever_attacked_grudge, -1000, 1000},
+    {"gang_ever_hit_grudge", &FightStyle::gang_ever_hit_grudge, -1000, 1000},
+    {"gang_knockouts_grudge", &FightStyle::gang_knockouts_grudge, -1000, 1000},
+    {"special_progress", &FightStyle::special_progress},
+    {"special_chance", &FightStyle::special_chance},
+    {"win_taunt_chance", &FightStyle::win_taunt_chance},
+    {"taunt_delay", &FightStyle::taunt_delay},
+    {"taunt_chance", &FightStyle::taunt_chance},
+    {"taunt_gap", &FightStyle::taunt_gap},
+};
+constexpr std::initializer_list<const char*> FIGHT_OPTIONS = {"like", "main_chance", "main_range", "main_side", "near_chance", "near_range",
+                                                              "near_side", "close_range", "close_in", "target_time", "decide_delay_min",
+                                                              "decide_delay_max", "attack_delay_min", "attack_delay_max", "react_delay",
+                                                              "behind_chance", "usual_chance", "own_gang_chance", "rival_gang_chance",
+                                                              "second_gang_chance", "second_rival_chance", "solo_chance", "solo_rival_chance",
+                                                              "police_chance", "no_gang_chance", "player_chance", "computer_chance",
+                                                              "bumped_grudge", "attacked_grudge", "hit_grudge", "knocked_out_grudge",
+                                                              "ever_bumped_grudge", "ever_attacked_grudge", "ever_hit_grudge",
+                                                              "knockouts_grudge", "gang_attacked_grudge", "gang_hit_grudge",
+                                                              "gang_knocked_out_grudge", "gang_ever_attacked_grudge", "gang_ever_hit_grudge",
+                                                              "gang_knockouts_grudge", "special_progress", "special_chance", "win_taunt_chance",
+                                                              "taunt_delay", "taunt_chance", "taunt_gap"};
 
 template <typename Style>
 void readNumbers(const Options& options, std::span<const StyleNumber<Style>> numbers, Style& style) {
@@ -627,6 +687,10 @@ void readPaceStyle(const Options& options, const Content& content, PaceStyle& st
     if (style.pack_length_max < style.pack_length_min) {
         fail("{} is less than pack_length_min", options.placeOf("pack_length_max").text());
     }
+}
+void readFightStyle(const Options& options, const Content& content, FightStyle& style) {
+    readLike(options, content.riders.fight_styles, style);
+    readNumbers<FightStyle>(options, FIGHT_NUMBERS, style);
 }
 
 // An ID of something that is there.
@@ -826,6 +890,18 @@ int contentPaceStyles(ScriptState& state, const Args& args) {
 }
 int contentPaceStyle(ScriptState& state, const Args& args) {
     return giveStyle<PaceStyle>(state, args, contentToRead(state, args.call()).riders.pace_styles, PACE_NUMBERS);
+}
+int contentAddFightStyle(ScriptState& state, const Args& args) {
+    return addKind(state, args, contentToChange(state, args.call()).riders.fight_styles, FIGHT_OPTIONS, readFightStyle);
+}
+int contentChangeFightStyle(ScriptState& state, const Args& args) {
+    return changeKind(state, args, contentToChange(state, args.call()).riders.fight_styles, FIGHT_OPTIONS, readFightStyle);
+}
+int contentFightStyles(ScriptState& state, const Args& args) {
+    return listIds(state, args, contentToRead(state, args.call()).riders.fight_styles);
+}
+int contentFightStyle(ScriptState& state, const Args& args) {
+    return giveStyle<FightStyle>(state, args, contentToRead(state, args.call()).riders.fight_styles, FIGHT_NUMBERS);
 }
 
 // --- Attachments ---
@@ -1686,6 +1762,10 @@ constexpr GameFunction GAME_FUNCTIONS[] = {
     {"content", "changeDriveStyle", contentChangeDriveStyle},
     {"content", "driveStyle", contentDriveStyle},
     {"content", "driveStyles", contentDriveStyles},
+    {"content", "addFightStyle", contentAddFightStyle},
+    {"content", "changeFightStyle", contentChangeFightStyle},
+    {"content", "fightStyle", contentFightStyle},
+    {"content", "fightStyles", contentFightStyles},
     {"content", "addPaceStyle", contentAddPaceStyle},
     {"content", "changePaceStyle", contentChangePaceStyle},
     {"content", "paceStyle", contentPaceStyle},
@@ -1954,6 +2034,7 @@ ScriptMod& addScriptMod(ScriptState& state, const std::string& id, ModKind kind)
     addEnum<PowerUp>(lua, mod.globals);
     addEnum<PickupKind>(lua, mod.globals);
     addEnum<RideEventKind>(lua, mod.globals);
+    addEnum<RideButton>(lua, mod.globals);
     addEnum<AttachTo>(lua, mod.globals);
     addEnum<SeatKind>(lua, mod.globals);
     addEnum<LightKind>(lua, mod.globals);

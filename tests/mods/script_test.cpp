@@ -390,6 +390,60 @@ void testRiderCharacters() {
     expectInRace("race.riders()[1].setControl(1)", "needs a RiderControl, got number 1");
 }
 
+void testOrders() {
+    std::puts("What riders are told to do:");
+    expectInRace(R"(local r = race.riders()[1]
+        local o = r.orders()
+        assert(o.dodges and not o.offset and not o.speed and not o.most_speed and not o.controls and #o.hold + #o.never + #o.pressed == 0)
+        r.setOrders({ offset = -2.5, dodges = false, speed = 20, hold = { RideButton.WHEELIE } })
+        r.setOrders({ most_speed = 30, never = { RideButton.KICK, RideButton.PUNCH } })
+        o = r.orders()
+        assert(o.offset == -2.5 and not o.dodges and o.speed == 20 and o.most_speed == 30 and o.hold[1] == RideButton.WHEELIE and #o.never == 2)
+        r.setOrders({ offset = false, dodges = true, speed = false, hold = false })
+        o = r.orders()
+        assert(not o.offset and o.dodges and not o.speed and o.most_speed == 30 and #o.hold == 0 and #o.never == 2)
+        r.clearOrders()
+        assert(not r.orders().most_speed and #r.orders().never == 0))", "");
+    expectInRace(R"(local r = race.riders()[1]
+        r.press(RideButton.KICK) r.press(RideButton.WHEELIE, 2)
+        assert(#r.orders().pressed == 2)
+        r.press(RideButton.WHEELIE, 0)
+        assert(#r.orders().pressed == 1 and r.orders().pressed[1] == RideButton.KICK))", "");
+    expectInRace(R"(local r = race.riders()[1]
+        r.setControls({ steer = -0.5, pitch = 1, throttle = 1, buttons = { RideButton.BRAKE } })
+        local c = r.orders().controls
+        assert(c.steer == -0.5 and c.pitch == 1 and c.throttle == 1 and c.buttons[1] == RideButton.BRAKE)
+        r.setControls({ steer = 0.02 })
+        c = r.orders().controls
+        assert(c.steer > 0 and c.pitch == 0 and c.throttle == 0 and #c.buttons == 0)
+        r.setControls(nil)
+        assert(not r.orders().controls and r.wants() == nil))", "");
+    expectInRace("local r = race.riders()[1] pcall(r.setOrders, { speed = 5, offset = 'x' }) assert(not r.orders().speed)", "");  // all or nothing
+    expectInRace("race.riders()[1].setOrders({ sped = 5 })", "has no option 'sped'");
+    expectInRace("race.riders()[1].setOrders({ speed = 0 })", "speed must be from 0.1 to 500");
+    expectInRace("race.riders()[1].setOrders({ offset = 0 / 0 })", "offset needs a number");
+    expectInRace("race.riders()[1].setOrders({ hold = RideButton.KICK })", "hold needs a list such as");
+    expectInRace("race.riders()[1].setOrders({ never = { 'KICK' } })", "needs a RideButton");
+    expectInRace("race.riders()[1].press(5)", "rider.press needs a RideButton");
+    expectInRace("race.riders()[1].press(RideButton.KICK, -1)", "seconds, got -1");
+    expectInRace("race.riders()[1].press(RideButton.KICK, 1, 2)", "rider.press takes");
+    expectInRace("race.riders()[1].setControls({ steer = 2 })", "steer must be from -1 to 1");
+    expectInRace("race.riders()[1].setControls()", "rider.setControls takes 1 value");
+}
+
+void testFightStyles() {
+    std::puts("How somebody fights:");
+    TestRace race("content.addFightStyle('test_mod:calm', { like = content.fightStyles()[1], main_chance = 0, near_chance = 0.25 })\n"
+                  "content.addRider('test_mod:bo', { like = 'base:rider_0', name = 'Bo', fight_style = 'test_mod:calm' })\n"
+                  "local all = content.fightStyles()\n"
+                  "content.changeFightStyle(all[1], { taunt_gap = 7 })\n"
+                  "assert(all[#all] == 'test_mod:calm' and content.fightStyle('test_mod:calm').main_chance == 0 and content.fightStyle(all[1]).taunt_gap == 7)\n"
+                  "assert(content.rider('test_mod:bo').fight_style == 'test_mod:calm')");
+    expectText(race.error, "", "fight styles of a mod load");
+    expectWhileLoading("content.addFightStyle('test_mod:x', { main_range = -1 })", "must be from 0 to");
+    expectWhileLoading("content.addFightStyle('test_mod:x', { anger = 1 })", "has no option 'anger'");
+}
+
 void testMoments() {
     std::puts("Each at its time:");
     expectInRace("content.addBike('test_mod:x', { name_key = 'x' })", "only works while the mod loads");
@@ -704,6 +758,8 @@ int main() {
     testAnimations();
     testAttachments();
     testRiderCharacters();
+    testOrders();
+    testFightStyles();
     testMoments();
     testShared();
     testRest();

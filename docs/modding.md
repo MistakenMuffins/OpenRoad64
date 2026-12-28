@@ -194,6 +194,12 @@ draws random numbers, only works in `main.lua`. A dot and a colon both work:
 | `rider.setLights(on)` | Race | The lights of their bike. They only shine when it is dark. Off, unless a mod switches them on |
 | `rider.hasLights()` | Race | |
 | `rider.isInRace()` | Race | `false` once the rider has left. Then every other function of the rider is an error |
+| `rider.setOrders({ offset =, dodges =, speed =, most_speed =, hold =, never = })` | Race | What one of the computer's riders does instead of what they decide themselves; see "Telling riders what to do". Changes only what you name; `false` takes one back |
+| `rider.orders()` | Race | A copy of what is ordered now: `dodges`, `hold`, `never`, `pressed`, and if they are set `offset`, `speed`, `most_speed` and `controls` |
+| `rider.clearOrders()` | Race | Takes back everything that mods have told them, also a target, a task and `setControls` |
+| `rider.press(button, seconds)` | Race | They hold a `RideButton` for that long; without `seconds` for one step |
+| `rider.setControls({ steer =, pitch =, throttle =, buttons = })` | Race | Rides for one of the computer's riders; see "Riding for them". `nil` instead of the table: they go on by themselves |
+| `rider.wants()` | Race | What they decided themselves in the last step: `offset`, `throttle`, `brakes`, `buttons` and `target`. `nil` if they decided nothing |
 | `race.setVehicleLights(on)` | Race | The lights of all cars and trucks, as with `rider.setLights` |
 | `race.vehicleLights()` | Race | |
 | `race.setStreetLights(on)` | Race | The street lamps, and all other lights beside the roads but for the signals |
@@ -225,6 +231,10 @@ draws random numbers, only works in `main.lua`. A dot and a colon both work:
 | `content.changeDriveStyle(id, { ... })` | Loading | |
 | `content.driveStyle(id)` | Always | A copy of its values |
 | `content.driveStyles()` | Always | |
+| `content.addFightStyle(id, { like =, ... })` | Loading | Whom somebody wants to hit, and how often |
+| `content.changeFightStyle(id, { ... })` | Loading | |
+| `content.fightStyle(id)` | Always | A copy of its values |
+| `content.fightStyles()` | Always | |
 | `content.addPaceStyle(id, { like =, ... })` | Loading | How fast somebody rides, and how they keep to the players |
 | `content.changePaceStyle(id, { ... })` | Loading | |
 | `content.paceStyle(id)` | Always | A copy of its values |
@@ -285,7 +295,7 @@ how hard the push was. `blow.knocks_out` says whether he has none left. `blow.x`
 
 Before a race the computer picks its riders among all of `content.riders()` that have the race's `level`: some of the players'
 gang, some of their rivals and some of a third. Within a gang the first in the list count as the best, so whom you add comes
-last. Each has a `drive_style`, a `fight_style` (one of the game's) and a `pace_style`. Distances are in metres, along the track.
+last. Each has a `drive_style`, a `fight_style` and a `pace_style`. Distances are in metres, along the track.
 
 | Drive style | |
 |---|---|
@@ -305,7 +315,84 @@ last. Each has a `drive_style`, a `fight_style` (one of the game's) and a `pace_
 | `rubber_band_scale` | How far away the race helps or slows them the most. Smaller is stronger |
 | `pack_length_min`, `pack_length_max` | They spread out over that length behind the first of them. -1: they don't |
 
+| Fight style | |
+|---|---|
+| `target_time` | So often, in seconds, they look for somebody to go after |
+| `decide_delay_min`, `decide_delay_max` | So many seconds they stay with it once they want to hit somebody or not |
+| `attack_delay_min`, `attack_delay_max` | Seconds from one attack to the next |
+| `react_delay` | So many seconds after a blow they think about that one again |
+| `main_chance`, `near_chance` | 0 to 1: how likely they want to hit their main target, the first in the race, and whoever is nearest |
+| `main_range`, `near_range` | Closer than this they ride up to that one |
+| `main_side`, `near_side` | So far beside them |
+| `close_range`, `close_in` | Closer than `close_range` they come nearer by `close_in` |
+| `behind_chance`, `usual_chance` | The chances are multiplied by the first against all but the first player while that one is ahead of them, else by the second |
+| `player_chance`, `computer_chance` | And by these against players and the computer's riders |
+| `own_gang_chance`, `rival_gang_chance`, `second_gang_chance`, `second_rival_chance`, `solo_chance`, `solo_rival_chance`, `police_chance`, `no_gang_chance` | And by the one for the other's gang: their own, a rival, the second gang of their colours and its rival, those of their colours who ride alone and their rivals, the police, nobody's |
+| `bumped_grudge`, `attacked_grudge`, `hit_grudge`, `knocked_out_grudge` | What the other did to them raises the chance: 1 doubles it. Counts until that one is put back on the road |
+| `ever_bumped_grudge`, `ever_attacked_grudge`, `ever_hit_grudge`, `knockouts_grudge` | The same for the whole race; the last one for each time |
+| `gang_attacked_grudge`, `gang_hit_grudge`, `gang_knocked_out_grudge`, `gang_ever_attacked_grudge`, `gang_ever_hit_grudge`, `gang_knockouts_grudge` | The same if somebody else of the other's gang did it |
+| `special_progress`, `special_chance` | Past that part of the race, 0 to 1, they may go for the other's front wheel, with that chance |
+| `win_taunt_chance` | 0 to 1: how likely they taunt after knocking somebody out |
+| `taunt_delay`, `taunt_chance`, `taunt_gap` | So many seconds after a fight they may taunt as well, with that chance, but not with somebody they want to hit closer than `taunt_gap` |
+
 A style or a rider that you add is a copy of the one in `like` (without it, of the first one) but for what you name.
+
+## Telling riders what to do
+
+    events.onStep(function()
+        for _, rider in ipairs(race.riders()) do
+            if rider.speed() > 12 and random.int(250) == 1 then rider.press(RideButton.WHEELIE, 0.8) end
+        end
+    end)
+
+The computer's riders decide for themselves where on the road they ride, how fast, and what they press. `rider.setOrders` puts
+your decision in the place of one of theirs. The others stay theirs, and it holds until somebody changes it, so once is enough:
+
+    rider.setOrders({ offset = 3, most_speed = 25, never = { RideButton.PUNCH, RideButton.BACKHAND, RideButton.KICK } })
+    rider.setOrders({ most_speed = false })    -- takes this one back, the others stay
+
+| Order | |
+|---|---|
+| `offset` | Where on the road: metres to the right of its middle, below 0 to the left. They still ride around whatever is in the way, and stay on the road |
+| `dodges` | `false`: they ride around nothing, and with an `offset` also off the road. `true` is usual |
+| `speed` | That many metres a second, at least 0.1, but slower in bends and whenever they get no further. They then don't wait for the players either |
+| `most_speed` | Never faster than this |
+| `hold` | A list of buttons that they hold besides their own |
+| `never` | A list of buttons that they don't press, whatever they or a mod decide |
+
+A `RideButton` is `BRAKE`, `WHEELIE`, `TAUNT`, `NEXT_WEAPON`, `PUNCH`, `BACKHAND` or `KICK`. They are the ones that players have, so
+the bike does what it would do for them: a wheelie needs more than 6 metres a second, and after about 1.25 seconds most fall
+backwards. While they hold the brake because of you they let go of the throttle; `hold = { RideButton.BRAKE }` stops them.
+`rider.press(button, seconds)` holds one for a while, and `rider.press(button, 0)` ends that.
+
+Bikes keep to the same physics as always. Around 1 metre a second the speed wavers by about half a metre a second, and at full speed
+they are carried a few metres to the side in bends. With `most_speed` they keep to their `offset` much better.
+
+Orders do nothing for riders whom a player steers, before the start, while somebody lies on the road, and after the finish. `hold`,
+`never`, `press` and `most_speed` also count during a task and with `rider.setControls`; `offset`, `dodges` and `speed` don't.
+Of several mods the last one wins; `rider.orders()` tells what the others want.
+
+`rider.wants()` tells what they decided themselves, before any orders, so that you can change it a little:
+
+    local wants = rider.wants()
+    if wants and wants.target and wants.target.control() == RiderControl.PLAYER then rider.setOrders({ offset = wants.offset + 1 }) end
+
+`offset` counts from the middle of the road as well, `throttle` goes from 0 to 1, `buttons` is a list, `brakes` says whether the brake is
+among them, and `target` is the rider whom they want to hit, if there is one. It is `nil` before the start and whenever they
+don't ride by themselves.
+
+### Riding for them
+
+    events.onStep(function()
+        local rider = race.riders()[1]
+        rider.setControls({ steer = 0.2, throttle = 1, buttons = rider.speed() > 30 and { RideButton.BRAKE } or {} })
+    end)
+
+`rider.setControls` takes the bike's controls away from the computer: `steer` from -1, left, to 1, `throttle` from 0 to 1, `buttons` a
+list, and `pitch` from -1 to 1, which in the air lifts the bike's nose below 0 and lowers it above. What you don't name is 0. They stay so
+until you change them, and `rider.setControls(nil)` lets the rider go on by themselves. The bike does what a player's would do, but its
+tires keep the grip of a computer's rider, `grip_bonus` in their drive style. Nobody but you looks at the road then. Who is
+away from it for more than 4 seconds is put back on it.
 
 ## Hats, plates and other attachments
 

@@ -415,6 +415,43 @@ void testTwoMods() {
     }
 }
 
+const std::string ORDERS = R"(
+    events.onStep(function()
+        shared.held = shared.held or 0
+        for i, rider in ipairs(race.riders()) do
+            if rider.control() == RiderControl.COMPUTER then
+                local now = race.step() + 10 * i
+                if now % 100 == 0 then rider.setOrders({ offset = random.float(6) - 3, most_speed = 10 + random.float(20) }) end
+                if now % 60 == 0 then rider.press(RideButton.WHEELIE, 0.5) end
+                if now % 45 == 0 then rider.press(RideButton.KICK) end
+                if now % 200 == 150 then rider.setControls({ steer = random.float(0.4) - 0.2, throttle = 1 }) end
+                if now % 200 == 170 then rider.setControls(nil) end
+                shared.held = shared.held + #rider.orders().pressed
+            end
+        end
+    end)
+)";
+
+void testOrders() {
+    std::puts("A mod that tells the computer's riders what to do:");
+    const std::vector<Mod> mods = {scriptMod("my_mod", ORDERS)};
+    LocalRace plain(madeUpAssets(), choose(LONG_TRACK), {}, 11);
+    LocalRace race(madeUpAssets(), choose(LONG_TRACK), {}, 11, mods);
+    LocalRace again(madeUpAssets(), choose(LONG_TRACK), {}, 11, mods);
+    const std::vector<std::uint32_t> checksums = ride(race, 1000, false);
+    check(sharedNumber(race.world(), "my_mod:held") > 500 && ride(plain, 1000, false) != checksums, "they do something else");
+    check(ride(again, 1000, true) == checksums, "the same if the steps are done again");
+    checkReplay(race, checksums, "with orders");
+
+    Session session = hostedRace(mods, FAR_NETWORK);
+    joinWith(session, "Ann", mods);
+    session.race(8);
+    joinWith(session, "Late", mods);
+    session.race(20);
+    session.checkAgreement();
+    check(sharedNumber(session.client(1).world(), "my_mod:held") > 100, "the same online");
+}
+
 void testMissingMods() {
     std::puts("Who lacks a mod:");
     std::filesystem::remove_all(SENT_MODS);
@@ -463,6 +500,7 @@ int main(int count, char** arguments) {
     testOptions();
     testButtons();
     testTwoMods();
+    testOrders();
     testMissingMods();
     std::filesystem::remove_all(SENT_MODS);
     return finishTest("mods_race_test");

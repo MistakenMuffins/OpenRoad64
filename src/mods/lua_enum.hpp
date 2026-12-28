@@ -199,6 +199,15 @@ struct EnumNames<PickupKind> {
 };
 
 template <>
+struct EnumNames<RideButton> {
+    static constexpr const char* NAME = "RideButton";
+    static constexpr int COUNT = RIDE_BUTTON_COUNT;
+    static constexpr std::pair<const char*, RideButton> VALUES[] = {
+        {"BRAKE", RideButton::BRAKE}, {"WHEELIE", RideButton::WHEELIE}, {"TAUNT", RideButton::TAUNT}, {"NEXT_WEAPON", RideButton::NEXT_WEAPON},
+        {"PUNCH", RideButton::PUNCH}, {"BACKHAND", RideButton::BACKHAND}, {"KICK", RideButton::KICK}};
+};
+
+template <>
 struct EnumNames<SeatKind> {
     static constexpr const char* NAME = "SeatKind";
     static constexpr int COUNT = static_cast<int>(SEAT_KIND_COUNT);
