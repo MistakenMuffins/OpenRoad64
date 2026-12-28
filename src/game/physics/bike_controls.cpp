@@ -1,6 +1,5 @@
 #include "game/physics/bike_controls.hpp"
 
-#include <algorithm>
 #include <cmath>
 
 #include "game/core/angles.hpp"
@@ -8,6 +7,7 @@
 #include "game/physics/attack.hpp"
 #include "game/physics/bike_parts.hpp"
 #include "game/physics/weapons.hpp"
+#include "game/race/racer_info.hpp"
 #include "game/riders/cpu_rider.hpp"
 
 namespace {
@@ -166,13 +166,9 @@ void filterControls(const Ride& ride, Rider& rider, RideControls& controls) {
             break;
         case ControlsFilter::ROLL_OUT: RR_racerControlsRollOut(controls); break;
         case ControlsFilter::WAIT_FOR_LEADER: {
-            const std::vector<TrackPos>& order = ride.world.race.order;
-            // Whom a mod has wait there or ride on patrol is nobody to set off after, and who waits by its word stays.
-            const auto first = std::ranges::find_if(order, [&](const TrackPos& place) {
-                const Rider* const other = ride.world.riders.find(place.rider);
-                return other == nullptr || other->police.duty == PoliceDuty::NONE;
-            });
-            const bool has_passed = rider.police.duty == PoliceDuty::NONE && first != order.end() && first->dist > order[static_cast<std::size_t>(rider.order)].dist;
+            // Who waits by a mod's word stays.
+            const TrackPos* const first = firstInOrder(ride.world);
+            const bool has_passed = rider.police.duty == PoliceDuty::NONE && first != nullptr && first->dist > trackPosOf(ride.world, rider).dist;
             RR_racerControlsWaitForLeader(rider, controls, has_passed);
             break;
         }

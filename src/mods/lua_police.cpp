@@ -199,7 +199,7 @@ int riderChased(ScriptState& state, const Rider& rider, const Args& args) { retu
 
 int riderPoliceDuty(const World& world, const Rider& rider, const Args& args) {
     PoliceDuty duty = PoliceDuty::NONE;
-    if (isComputersPolice(rider) && rider.is_active && !rider.machine.tumbling) {
+    if (isComputersPolice(rider) && isOnRoad(rider)) {
         duty = chasedBy(world, rider) ? PoliceDuty::CHASE : rider.police.duty == PoliceDuty::PATROL ? PoliceDuty::PATROL : PoliceDuty::WAITING;
     }
     return giveBack(args, enumToText(duty));

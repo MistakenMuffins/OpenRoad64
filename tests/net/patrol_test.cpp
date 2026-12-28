@@ -26,6 +26,8 @@
 #include "game/race/racer_info.hpp"
 #include "game/race/rules.hpp"
 #include "game/race/score.hpp"
+#include "game/riders/cpu_rider.hpp"
+#include "game/riders/pace.hpp"
 #include "game/riders/pick.hpp"
 #include "game/traffic/spawn.hpp"
 #include "game/traffic/traffic.hpp"
@@ -146,6 +148,16 @@ const std::string LISTENS = R"(
     events.onChaseStart(function(event) count('starts') if event.vehicle then count('car_starts') end shared.chased = event.rider.name() end)
     events.onChaseEnd(function(event) count('ends') count(event.reason:gsub('ChaseEnd.', ''):lower()) if event.vehicle then count('car_ends') end end)
 )";
+
+TextId circuitOf(const Content& content) {
+    for (std::size_t i = 0; i < content.tracks.size(); i++) {
+        const TrackKind& track = *content.tracks.find(content.tracks[i].id);
+        if (track.path && track.path->start != 0) {
+            return content.tracks[i].id;
+        }
+    }
+    return {};
+}
 
 // --- Patrols ---
 
@@ -348,6 +360,120 @@ void testFromStart(const Content& content, const WorldMap& map) {
     }
     // Whoever has crashed comes again.
     check(patrols == 2 && race.counts[RideEventKind::COP_COMES] >= 3, std::format("with the guide's example {} patrol after a minute, who came {} times", patrols, race.counts[RideEventKind::COP_COMES] - 1));
+}
+
+// --- At the ends, and around a circuit ---
+
+const TrackPath& pathOf(const World& world) { return *world.content.tracks.find(world.track)->path; }
+
+// Before the finish a patrol turns round. Whoever gets beyond it all the same stands there, and can come again.
+void testFinish(const Content& content, const WorldMap& map) {
+    int patrols = 0, wanted_back = 0, rode_beyond = 0, stopped = 0;
+    for (const TextId& track : {baseId(TRACK_BAYSIDE), circuitOf(content)}) {
+        ModRace race(content, map, {.track = track, .computer_riders = 0}, "");
+        race.world.rules.mode = pathOf(race.world).start != 0 ? GameMode::THREE_LAPS : GameMode::THRASH;
+        race.rides = false;
+        race.run(6);
+        const float finish = finishDist(pathOf(race.world), race.world.rules.mode);
+        const RiderId id = callPolice(race.world, {.dist = finish - 500, .duty = PoliceDuty::PATROL, .speed = 20});
+        expect(static_cast<bool>(id), "a patrol before the finish");
+        bool turns = false, is_beyond = false;
+        race.run(60, [&] {
+            const Rider& cop = *race.world.riders.find(id);
+            is_beyond = is_beyond || cop.info.cop_finished;
+            turns = turns || (!is_beyond && cop.police.patrols_backward);
+        });
+        const Rider& cop = *race.world.riders.find(id);
+        patrols++;
+        wanted_back += turns ? 1 : 0;
+        rode_beyond += is_beyond ? 1 : 0;
+        stopped += is_beyond && hasStopped(cop) && isFree(race.world, cop) ? 1 : 0;
+    }
+    check(patrols == 2 && wanted_back == patrols && stopped == rode_beyond,
+          std::format("{} of {} patrols turn round before the finish; {} rode beyond it, and {} of those stand there", wanted_back, patrols, rode_beyond, stopped));
+}
+
+// In a later lap the road is as full as in the first one.
+void testLaterLap(const Content& content, const WorldMap& map) {
+    constexpr int SOME_CAR = 0;
+    ModRace race(content, map, {.track = circuitOf(content), .computer_riders = 0}, "");
+    race.world.rules.mode = GameMode::THREE_LAPS;
+    race.rides = false;
+    race.run(6);
+    const TrackPath& path = pathOf(race.world);
+    const float there = path.path_length * 0.5f;
+    const VehicleId car = addVehicle(race.world, path, SOME_CAR, there, 1);
+    race.world.vehicles.find(car)->body.speed = 0;
+    const RiderId id = callPolice(race.world, {.dist = there + path.lap_length, .duty = PoliceDuty::PATROL});
+    race.run(1);
+    const Rider* const cop = race.world.riders.find(id);
+    expect(cop != nullptr && cop->is_active, "a patrol in the second lap");
+    const float gap = cop != nullptr ? RR_vec3Distance(cop->machine.body.pos, race.world.vehicles.find(car)->body.pos) : 0;
+    check(gap > 25, std::format("comes {:.0f} m away from a car that is there", static_cast<double>(gap)));
+}
+
+// What a script may say at the wrong moment, or again and again.
+void testSaidAgain(const Content& content, const WorldMap& map) {
+    ModRace race(content, map, {.computer_riders = 0}, "");
+    race.run(6);
+    const auto callOne = [&](float ahead, PoliceDuty duty) { return callPolice(race.world, {.dist = race.distOf(*race.world.riders.find(race.player)) + ahead, .duty = duty}); };
+    const RiderId id = callOne(200, PoliceDuty::WAITING);
+    race.step();
+    Rider& cop = *race.world.riders.find(id);
+    expect(startChase(race.world, cop, race.player), "who waits can be sent after somebody");
+    race.step();
+    // In another race they are told only once.
+    World once = race.world;
+    int again = 0;
+    for (int i = 0; i < 6 * RATE; i++) {
+        std::vector<RideEvent> events;
+        stepRace(once, map, race.inputs(), events);
+        startChase(race.world, cop, race.player);
+        race.step();
+        const Rider& other = *once.riders.find(id);
+        again += cop.orders.task == other.orders.task && cop.orders.task_step == other.orders.task_step && cop.machine.body.pos.x == other.machine.body.pos.x ? 1 : 0;
+    }
+    check(again == 6 * RATE, "told again in every step, they ride in the same way as if told once");
+    race.world.rules.police.chase_seconds = 1;
+    race.run(8);
+    expect(hasStopped(cop), "they give up and stand");
+    // Called to another place they are as good as gone from here.
+    const bool is_the_same = callOne(400, PoliceDuty::PATROL) == id;
+    const bool can_chase = startChase(race.world, cop, race.player);
+    endChase(race.world, cop);
+    race.run(2);
+    check(is_the_same && !can_chase && !cop.police.is_called && cop.police.duty == PoliceDuty::PATROL && cop.controls_filter == ControlsFilter::NONE && cop.machine.body.speed > 5,
+          "who is on their way to a patrol can't chase yet, and then rides");
+}
+
+// The first racers wait a little for the player. One who patrols far ahead of all isn't the first of them.
+void testOthersRideOn(const Content& content, const WorldMap& map) {
+    ModRace race(content, map, {.computer_riders = 9, .police = 1}, "");
+    int slower = 0, differences = 0;
+    race.run(60, [&] {
+        World other = race.world;
+        std::vector<TrackPos>& order = other.race.order;
+        const RiderId id = race.cop()->machine.racer;
+        std::erase_if(order, [&](const TrackPos& place) { return place.rider == id; });
+        order.insert(order.begin(), {id, 5000});
+        for (std::size_t i = 0; i < order.size(); i++) {
+            other.riders.find(order[i].rider)->order = static_cast<int>(i);
+        }
+        other.riders.find(id)->police.duty = PoliceDuty::PATROL;
+        std::vector<RideEvent> events;
+        const auto speedIn = [&](World& world, RiderId rider) {
+            Ride ride(world, map, makeStepLength(1.0f / RATE), events);
+            return RR_cpuPackSpeed(CpuRider(ride, *world.riders.find(rider)));
+        };
+        for (const auto [rider_id, rider] : race.world.riders) {
+            if (rider.control == RiderControl::COMPUTER && rider.info.racing) {
+                const float speed = speedIn(race.world, rider_id);
+                slower += speed != NO_SPEED_LIMIT ? 1 : 0;
+                differences += speed != speedIn(other, rider_id) ? 1 : 0;
+            }
+        }
+    });
+    check(slower > 0 && differences == 0, std::format("with a patrol ahead the racers wait for the player as without: {} times slower, {} differences", slower, differences));
 }
 
 // --- How chases end ---
@@ -773,6 +899,10 @@ int main(int argument_count, char** arguments) {
         testPatrolChases(content, map);
         testWaiting(content, map);
         testFromStart(content, map);
+        testFinish(content, map);
+        testLaterLap(content, map);
+        testSaidAgain(content, map);
+        testOthersRideOn(content, map);
         testEnds(content, map);
         testUsual(content, map);
         testCars(content, map);

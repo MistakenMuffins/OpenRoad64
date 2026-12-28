@@ -359,14 +359,14 @@ passes too fast, they turn round, switch the siren on and chase them. After half
 | `waiting = true` | They wait at the roadside, whoever passes, until a mod sends them after somebody. Without this and `patrol` they are as the usual ones |
 | `patrol = true` | They come riding in their lane, and are after nobody |
 | `speed` | On patrol: in metres per second, 1 to 100. 20 without it |
-| `backward = true` | On patrol: against the race. Where a road ends they turn round |
-| `profile`, `bike` | The ID of a certain rider, `content.riders()`, or a certain bike |
+| `backward = true` | On patrol: against the race. Shortly before the finish, and at the beginning of a road that isn't a circuit, patrols turn round |
+| `profile`, `bike` | The ID of a certain rider, `content.riders()`, or a certain bike. Only the bikes of the police sound a siren |
 
 They come with the next step. A patrol comes at the first place from there on, up to 100 metres further, that no player can see and
 where the road is free. If players see all of them it only has to be free, and else they wait until it is. Until then they
 aren't out: `rider.policeDuty()` is `NONE`.
 
-A chase ends after `chase_seconds`, when the rider is caught or has finished, when the police crash, or by `rider.endChase()`. Patrols
+`rider.startChase` for the one whom they chase already only begins their time anew. A chase ends after `chase_seconds`, when the rider is caught or has finished, when the police crash, or by `rider.endChase()`. Patrols
 then go back to their patrol, also after a crash. The others stop, and once they stand the computer can bring them again further
 ahead, as the usual ones. The siren is on for whoever is after somebody; `rider.setSiren` changes that.
 

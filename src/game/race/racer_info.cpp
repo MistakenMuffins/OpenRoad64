@@ -114,6 +114,16 @@ float RR_racerInfoDist(const Ride& ride, Rider& rider) {
     return dist + static_cast<float>(info.lap) * path.lap_length;
 }
 
+const TrackPos* firstInOrder(const World& world) {
+    for (const TrackPos& place : world.race.order) {
+        const Rider* const rider = world.riders.find(place.rider);
+        if (rider == nullptr || rider->police.duty == PoliceDuty::NONE) {
+            return &place;
+        }
+    }
+    return nullptr;
+}
+
 // --- Every step ---
 
 bool searchesNow(const World& world, RiderId id) {

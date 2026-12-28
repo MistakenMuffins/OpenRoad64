@@ -59,8 +59,9 @@ float RR_cpuPackSpeed(const CpuRider& self) {
     const std::size_t number = std::min(static_cast<std::size_t>(std::max(self.cpu.number, 0)), PaceStyle::PLACE_COUNT - 1);
     const float place = pace.pack_places[number];
     const Rider* const player = self.find(self.cpu.lead_player);
-    const Rider* const first = self.find(world.race.order.front().rider);
-    if (pace.pack_length_min < 0 || place == 0 || self.rider.order == 0 || player == nullptr || first == nullptr) {
+    const TrackPos* const front = firstInOrder(world);
+    const Rider* const first = front != nullptr ? self.find(front->rider) : nullptr;
+    if (pace.pack_length_min < 0 || place == 0 || self.rider.order == 0 || first == &self.rider || player == nullptr || first == nullptr) {
         return NO_SPEED_LIMIT;
     }
     const auto dist_soon = [&](const Rider& rider) { return trackPosOf(world, rider).dist + rider.machine.body.speed * AHEAD; };

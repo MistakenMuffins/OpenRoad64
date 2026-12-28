@@ -16,8 +16,8 @@ struct PoliceCall {
     PoliceDuty duty = PoliceDuty::NONE;  // NONE: as usual at the roadside. WAITING or PATROL
     float speed = 0;                     // of a patrol; 0: as usual
     bool is_backward = false;            // the same
-    std::optional<TextId> profile;       // a certain rider, or a certain bike
-    std::optional<TextId> bike;
+    std::optional<TextId> profile = {};  // a certain rider, or a certain bike
+    std::optional<TextId> bike = {};
 };
 // One comes with the next step. On patrol they come riding, at the first place from there on that is free of traffic and that no
 // player can see, or else is only free; as long as there is none they wait for it. Nobody, if there is no such place on the
@@ -31,6 +31,9 @@ bool startChase(World& world, Rider& cop, RiderId rider);
 void endChase(World& world, Rider& cop);
 
 // --- How they stand ---
+
+// They have come, and haven't crashed. Whoever was called again somewhere else, after they had stopped, doesn't count any more.
+inline bool isOnRoad(const Rider& cop) { return cop.is_active && !cop.machine.tumbling && !cop.police.is_called; }
 
 // Whom one is after now. The usual ones are after everybody: then the first who is still in the race.
 RiderId chasedBy(const World& world, const Rider& cop);

@@ -44,15 +44,25 @@ void standThere(World& world, Rider& cop) {
     cop.machine.engine_off = true;
 }
 
+// After nobody, and they don't go back to a patrol either.
+void beginWaiting(Rider& cop) {
+    cop.police.duty = PoliceDuty::WAITING;
+    cop.police.chased = {};
+    cop.police.patrols = false;
+    setTarget(cop, {});
+}
+
+// Beyond the finish the computer rides for nobody any more: patrols and chases end there.
+bool canPatrol(const Rider& cop) { return cop.police.patrols && !cop.info.cop_finished; }
+bool canChase(const Rider& cop) { return isComputersPolice(cop) && isOnRoad(cop) && !cop.info.cop_finished; }
+
 void stopChase(World& world, Rider& cop, ChaseEnd how) {
     cop.police.last_end = how;
-    if (cop.police.patrols) {
+    if (canPatrol(cop)) {
         beginPatrol(world, cop);
         return;
     }
-    cop.police.duty = PoliceDuty::WAITING;
-    cop.police.chased = {};
-    setTarget(cop, {});
+    beginWaiting(cop);
     standThere(world, cop);
 }
 
@@ -65,10 +75,19 @@ Vec2f roadAhead(const TrackPath& path, const Rider& rider) {
     return way;
 }
 
-// How far that one is ahead of them along the track, below 0 behind; on a circuit the shorter way round.
-float gapTo(const World& world, const TrackPath& path, const Rider& cop, const Rider& other) {
-    const float gap = trackPosOf(world, other).dist - trackPosOf(world, cop).dist;
+// How far the second place is ahead of the first one along the track, below 0 behind; on a circuit the shorter way round, in
+// whichever lap they are.
+float gapBetween(const TrackPath& path, float from, float to) {
+    const float gap = to - from;
     return path.start != 0 && path.lap_length > 0 ? std::remainder(gap, path.lap_length) : gap;
+}
+
+// Up to there patrols ride. None where the track goes round and round without a finish.
+std::optional<float> endOfPatrols(const World& world, const TrackPath& path) {
+    if (path.start == 0) {
+        return path.path_length - ROOM_AT_ENDS;
+    }
+    return hasFinish(world.rules.mode) ? std::optional(finishDist(path, world.rules.mode) - ROOM_AT_ENDS) : std::nullopt;
 }
 
 // Does `task` in that direction, and first turns round if they look the other way. Whatever else a mod has them do meanwhile
@@ -95,10 +114,17 @@ void rideOn(Ride& ride, Rider& cop, RideTask task, const Aim& aim, bool goes_bac
 
 void patrolOn(Ride& ride, Rider& cop) {
     PoliceState& police = cop.police;
-    const TrackPath& path = ride.path;
-    if (path.start == 0) {
-        const float dist = trackPosOf(ride.world, cop).dist;
-        police.patrols_backward = police.patrols_backward ? !(dist < ROOM_AT_ENDS) : dist > path.path_length - ROOM_AT_ENDS;
+    if (!canPatrol(cop)) {
+        beginWaiting(cop);
+        standThere(ride.world, cop);
+        return;
+    }
+    const float dist = trackPosOf(ride.world, cop).dist;
+    if (police.patrols_backward) {
+        police.patrols_backward = ride.path.start != 0 || !(dist < ROOM_AT_ENDS);
+    } else {
+        const std::optional<float> end = endOfPatrols(ride.world, ride.path);
+        police.patrols_backward = end && dist > *end;
     }
     rideOn(ride, cop, RideTask::PATROL, {}, police.patrols_backward);
 }
@@ -120,7 +146,7 @@ void chaseOn(Ride& ride, Rider& cop) {
     }
     // Where that one will be in a moment: whoever comes towards them is soon behind.
     const float speed = RR_vec2Dot(RR_vec3ToVec2(chased->machine.body.vel), roadAhead(ride.path, *chased));
-    const float gap = gapTo(world, ride.path, cop, *chased) + LOOK_AHEAD * speed;
+    const float gap = gapBetween(ride.path, trackPosOf(world, cop).dist, trackPosOf(world, *chased).dist) + LOOK_AHEAD * speed;
     const bool goes_backward = std::fabs(gap) > BESIDE ? gap < 0 : cop.orders.is_backward;
     rideOn(ride, cop, RideTask::CHASE, {.kind = AimKind::RIDER, .rider = cop.police.chased}, goes_backward);
 }
@@ -135,8 +161,7 @@ bool isSeen(const World& world, const TrackPath& path, float dist) {
         if (!isSomebodys(rider) || !rider.is_active) {
             continue;
         }
-        float gap = dist - trackPosOf(world, rider).dist;
-        gap = path.start != 0 && path.lap_length > 0 ? std::remainder(gap, path.lap_length) : gap;
+        const float gap = gapBetween(path, trackPosOf(world, rider).dist, dist);
         if (gap > -BEHIND && gap < AHEAD) {
             return true;
         }
@@ -144,16 +169,16 @@ bool isSeen(const World& world, const TrackPath& path, float dist) {
     return false;
 }
 
-bool isRoadFree(const World& world, const Rider& cop, float dist) {
+bool isRoadFree(const World& world, const TrackPath& path, const Rider& cop, float dist) {
     constexpr float RIDER_ROOM = 20;
     constexpr float VEHICLE_ROOM = 40;
     const bool is_rider_near = std::ranges::any_of(world.race.order, [&](const TrackPos& place) {
         const Rider* const other = world.riders.find(place.rider);
-        return other != nullptr && other != &cop && other->is_active && std::fabs(place.dist - dist) < RIDER_ROOM;
+        return other != nullptr && other != &cop && other->is_active && std::fabs(gapBetween(path, dist, place.dist)) < RIDER_ROOM;
     });
     const bool is_vehicle_near = std::ranges::any_of(world.race.traffic, [&](VehicleId id) {
         const Vehicle* const vehicle = world.vehicles.find(id);
-        return vehicle != nullptr && std::fabs(vehicle->dist - dist) < VEHICLE_ROOM + vehicle->length;
+        return vehicle != nullptr && std::fabs(gapBetween(path, dist, vehicle->dist)) < VEHICLE_ROOM + vehicle->length;
     });
     return !is_rider_near && !is_vehicle_near;
 }
@@ -165,7 +190,7 @@ std::optional<float> freePlace(const Ride& ride, const Rider& cop) {
     std::optional<float> seen;
     for (int i = 0; i <= MOST_STEPS; i++) {
         const std::optional<float> place = standingPlaceFrom(ride.path, cop.police.call_dist + STEP * static_cast<float>(i));
-        if (!place || !isRoadFree(ride.world, cop, *place)) {
+        if (!place || !isRoadFree(ride.world, ride.path, cop, *place)) {
             continue;
         }
         if (!isSeen(ride.world, ride.path, *place)) {
@@ -205,7 +230,7 @@ void lieThere(Ride& ride, Rider& cop) {
     const float own_dist = trackPosOf(ride.world, cop).dist;
     if (police.patrols && cop.machine.crash_timer > ride.world.rules.police.back_after && !isSeen(ride.world, ride.path, own_dist)) {
         police.is_called = true;
-        police.call_dist = own_dist;
+        police.call_dist = std::min(own_dist, endOfPatrols(ride.world, ride.path).value_or(own_dist));
     }
 }
 
@@ -255,39 +280,41 @@ RiderId callPolice(World& world, const PoliceCall& call) {
 
 bool startChase(World& world, Rider& cop, RiderId rider) {
     const Rider* const wanted = world.riders.find(rider);
-    if (!isComputersPolice(cop) || !cop.is_active || cop.machine.tumbling || cop.info.cop_finished || wanted == nullptr || !wanted->info.racing) {
+    if (!canChase(cop) || wanted == nullptr || !wanted->info.racing) {
         return false;
     }
+    // A script may say it again in each step: then their time begins anew, and they ride on.
+    const bool is_new = cop.police.duty != PoliceDuty::CHASE || !(cop.police.chased == rider);
     cop.police.duty = PoliceDuty::CHASE;
     cop.police.chased = rider;
     cop.police.chase_time = 0;
     setOff(cop);
     setTarget(cop, {.kind = AimKind::RIDER, .rider = rider});
-    cop.orders.speed = 0;  // that of the patrol
-    giveTask(world, cop, RideTask::NONE, {}, 0, cop.orders.is_backward);  // the next step knows the way: chaseOn()
+    if (is_new) {
+        cop.orders.speed = 0;  // that of the patrol
+        giveTask(world, cop, RideTask::NONE, {}, 0, cop.orders.is_backward);  // the next step knows the way: chaseOn()
+    }
     return true;
 }
 
 void endChase(World& world, Rider& cop) {
     PoliceState& police = cop.police;
-    if (!isComputersPolice(cop) || !cop.is_active || cop.machine.tumbling || isCalm(cop)) {
+    if (!isComputersPolice(cop) || !isOnRoad(cop) || isCalm(cop)) {
         return;
     }
     police.last_end = ChaseEnd::CALLED_OFF;
     police.chase_time = 0;
-    if (police.patrols) {
+    if (canPatrol(cop)) {
         beginPatrol(world, cop);
         return;
     }
-    police.duty = PoliceDuty::WAITING;
-    police.chased = {};
-    setTarget(cop, {});
+    beginWaiting(cop);
     const bool stands_already = cop.controls_filter != ControlsFilter::NONE;
     giveTask(world, cop, stands_already ? RideTask::NONE : RideTask::STOP, {}, 0, cop.orders.is_backward);
 }
 
 RiderId chasedBy(const World& world, const Rider& cop) {
-    if (!isComputersPolice(cop) || !cop.is_active || cop.machine.tumbling || cop.info.cop_finished) {
+    if (!canChase(cop)) {
         return {};
     }
     if (cop.police.duty != PoliceDuty::NONE) {

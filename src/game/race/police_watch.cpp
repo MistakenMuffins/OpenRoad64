@@ -97,7 +97,7 @@ void PoliceWatch::look(const World& world, Known& known, std::vector<PoliceEvent
         known.chased = now;
     }
 
-    const bool can_see = car != nullptr || (cop != nullptr && cop->is_active && !cop->machine.tumbling);
+    const bool can_see = car != nullptr || (cop != nullptr && isOnRoad(*cop));
     if (!can_see) {
         known.meetings.clear();
         return;
