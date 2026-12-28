@@ -19,10 +19,12 @@ class OnlineGame;
 // What game.* and camera.* do in the race that is shown. Everything has to be there.
 struct RaceActions {
     std::function<void()> resume, restart, leave, quit, open_settings, open_debug;
+    std::function<void()> watch_crashes;  // of the race that is over
     std::function<void(int direction)> tilt_camera, zoom_camera;
     std::function<void()> reset_camera;
     bool can_stop = true;     // the race stands still while a menu is open
     bool can_restart = true;
+    bool is_big_game = false;
     int player = 1;           // whose menu it is, of those at this PC
 };
 
@@ -43,6 +45,7 @@ public:
     UiScripts& scripts() { return *m_scripts; }
     // What scripts can ask about while no race is shown. It has to stay.
     void setLauncherKnowledge(const DrawKnowledge& knowledge);
+    const DrawKnowledge& knowledge() const { return *m_knowledge; }  // about whatever is on the screen now
 
     void drawHud(MenuPainter& painter, UiView view, const SDL_FRect& area, bool is_whole_window);
     // From here on a race is shown, until leaveRace(). The menus that are open now stay so below it.
@@ -64,12 +67,14 @@ public:
 private:
     void reload();
     void addRaceFunctions();
+    void useKnowledge(const DrawKnowledge& knowledge);
 
     const Settings& m_settings;
     std::filesystem::path m_folder;
     std::unique_ptr<UiScripts> m_scripts;
     ScreenKnowledge m_own_knowledge;
     const DrawKnowledge* m_launcher_knowledge = &m_own_knowledge;
+    const DrawKnowledge* m_knowledge = &m_own_knowledge;  // that of the scripts
     std::vector<Mod> m_own_mods;
     std::optional<std::vector<Mod>> m_host_mods;
     std::vector<ModInfo> m_used;

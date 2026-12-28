@@ -63,10 +63,12 @@ float slideLeft(double seconds) {
     return left + (step(left) - left) * part;
 }
 
-GameLook::GameLook(const UiMenu& menu, const MenuArt* art, float width)
-    : m_menu(menu), m_art(art), m_width(width), m_left((width - 320 * UNIT) / 2) {
+GameLook::GameLook(const UiMenu& menu, const DrawKnowledge& knowledge, const MenuArt* art, float width)
+    : m_menu(menu), m_knowledge(knowledge), m_width(width), m_left((width - 320 * UNIT) / 2) {
     const std::optional<TextId> background = TextId::parse(menu.background);
-    if (art != nullptr && background) {
+    if (menu.background.empty()) {
+        // Nothing is behind it that has places for words.
+    } else if (art != nullptr && background) {
         m_places = art->places(*background, width);
     } else {
         m_places = {DrawRect{166, 22, 127, 26}, DrawRect{208, 203, 88, 23}};
@@ -78,7 +80,7 @@ float GameLook::wide(const std::string& text, float size) const {
     TextLook look;
     look.size = size;
     look.font = DrawFont::GAME;
-    return m_art != nullptr ? m_art->textWidth(text, look) : ScreenKnowledge().textWidth(text, look);
+    return m_knowledge.textWidth(text, look);
 }
 
 ListPlace GameLook::place(const std::vector<MenuRow>& rows, const std::vector<UiRow>& script_rows) const {
@@ -107,6 +109,10 @@ ListPlace GameLook::place(const std::vector<MenuRow>& rows, const std::vector<Ui
         }
         const float value_left = rows[i].label.empty() && rows[i].kind != RowKind::INFO ? 0 : m_menu.value_left.value_or(label + BRACKET_ROOM);
         RowPlace own;
+        if (i < script_rows.size() && script_rows[i].x && script_rows[i].y) {
+            place.rows.push_back(placeAlone(rows[i], script_rows[i], size));
+            continue;
+        }
         own.gap = i < script_rows.size() ? script_rows[i].gap * UNIT : 0;
         own.left = indentOf(i) * UNIT;
         own.height = (script_rows.size() > i && script_rows[i].size ? size + ROW_SPACE : m_menu.row_height.value_or(size + ROW_SPACE)) * UNIT;
@@ -117,6 +123,26 @@ ListPlace GameLook::place(const std::vector<MenuRow>& rows, const std::vector<Ui
     return place;
 }
 
+// A row that stands where the script wants it.
+RowPlace GameLook::placeAlone(const MenuRow& row, const UiRow& script_row, float size) const {
+    RowPlace own;
+    own.text_size = size;
+    const float height = script_row.height.value_or(size + ROW_SPACE);
+    if (script_row.width) {
+        own.is_button = true;
+        own.rect = layoutRect({*script_row.x, *script_row.y, *script_row.width, height});
+        return own;
+    }
+    const float label = row.label.empty() ? 0 : wide(labelOf(row), size) + (hasValue(row) ? VALUE_GAP + BRACKET_ROOM : 0);
+    own.value_left = m_menu.value_left.value_or(label) * UNIT;
+    float width = label + BRACKET_ROOM;
+    if (hasValue(row)) {
+        width = own.value_left / UNIT + 2 * BRACKET_ROOM + (row.kind == RowKind::SLIDER ? m_menu.width.value_or(RIGHT - LEFT) : wide(row.value, size));
+    }
+    own.rect = layoutRect({*script_row.x - BRACKET_ROOM, *script_row.y - (height - size) / 2, width, height});
+    return own;
+}
+
 // Side by side, in the middle of their box.
 void GameLook::placeHints() {
     constexpr float GAP = 9;
@@ -125,13 +151,15 @@ void GameLook::placeHints() {
     }
     const DrawRect& box = *m_places.hints;
     const auto width = [this](const std::string& word) { return wide("B", 9) + 4 + wide(word, SMALL_SIZE); };
-    const float back = width(m_menu.back.empty() ? langText("ui.back") : m_menu.back);
+    const float back = m_menu.has_back ? width(m_menu.back.empty() ? langText("ui.back") : m_menu.back) : 0;
     const float confirm = m_menu.has_confirm ? width(m_menu.confirm.empty() ? langText("ui.ok") : m_menu.confirm) : 0;
-    const float all = back + (confirm > 0 ? GAP + confirm : 0);
-    const float x = box.x + (box.width - all) / 2;
-    m_back = layoutRect({x - 3, box.y, back + 6, box.height});
+    const float between = back > 0 && confirm > 0 ? GAP : 0;
+    const float x = box.x + (box.width - back - between - confirm) / 2;
+    if (back > 0) {
+        m_back = layoutRect({x - 3, box.y, back + 6, box.height});
+    }
     if (confirm > 0) {
-        m_confirm = layoutRect({x + back + GAP - 3, box.y, confirm + 6, box.height});
+        m_confirm = layoutRect({x + back + between - 3, box.y, confirm + 6, box.height});
     }
 }
 
@@ -145,6 +173,9 @@ void GameLook::write(MenuPainter& painter, const std::string& text, float x, flo
 }
 
 void GameLook::drawBackdrop(MenuPainter& painter) const {
+    if (m_menu.background.empty()) {
+        return;
+    }
     painter.backdrop(TextId::parse(m_menu.background).value_or(TextId()), m_width);
     if (m_places.heading && !m_menu.title.empty()) {
         constexpr float LARGEST = 23;
@@ -232,6 +263,31 @@ void GameLook::drawRow(MenuPainter& painter, const MenuRow& row, const SDL_FRect
     }
 }
 
+// Its text in the middle and its brackets at both ends. A choice always has them, as there is nothing else to click on.
+void GameLook::drawButton(MenuPainter& painter, const MenuRow& row, bool has_brackets, const SDL_FRect& rect, bool is_selected, float size, const State& state) const {
+    const bool is_choice = row.kind == RowKind::CHOICE;
+    const bool can_be_used = row.kind != RowKind::UNUSABLE;
+    const float y = rect.y + (rect.h - size * UNIT) / 2;
+    if (!is_choice && (is_selected || has_brackets)) {
+        painter.box(rect, {0, 0, 0, is_selected ? 0.6f : 0.3f});
+    }
+    const std::string& text = is_choice ? row.value : row.label;
+    const DrawColor plain = !can_be_used ? DARK : row.color ? toDrawColor(*row.color) : GREY;
+    const float room = rect.w / UNIT - (has_brackets ? 2 * wide("[ ", size) : 0);
+    const float smaller = size * std::min(room / std::max(wide(text, size), 0.01f), 1.0f);
+    write(painter, text, rect.x + (rect.w - wide(text, smaller) * UNIT) / 2, y + (size - smaller) / 2 * UNIT, smaller, is_selected && can_be_used ? pulseColor(state.pulse) : plain);
+    if (is_selected || is_choice || has_brackets) {
+        const DrawColor color = is_selected || is_choice ? GREEN : plain;
+        const float half = wide("[", size) / 2 * UNIT;
+        if (!is_choice || row.has_left) {
+            write(painter, "[", rect.x - half, y, size, color);
+        }
+        if (!is_choice || row.has_right) {
+            write(painter, "]", rect.x + rect.w - half, y, size, color);
+        }
+    }
+}
+
 void GameLook::drawHelp(MenuPainter& painter, const State& state) const {
     if (state.text.empty()) {
         return;
@@ -282,8 +338,8 @@ void GameLook::drawHints(MenuPainter& painter, const State& state) const {
     draw(m_confirm, "A", HINT_CONFIRM, m_menu.confirm.empty() ? langText("ui.ok") : m_menu.confirm, state.points_at_confirm);
 }
 
-void GameLook::draw(MenuPainter& painter, const MenuList& list, const std::vector<MenuRow>& rows, const State& state) const {
-    const float slide = slideLeft(state.seconds) * SLIDE * UNIT;
+void GameLook::draw(MenuPainter& painter, const MenuList& list, const std::vector<MenuRow>& rows, const std::vector<UiRow>& script_rows, const State& state) const {
+    const float slide = m_menu.background.empty() ? 0 : slideLeft(state.seconds) * SLIDE * UNIT;
     for (int i = 0; i < static_cast<int>(rows.size()); i++) {
         if (!list.isShown(i)) {
             continue;
@@ -293,9 +349,15 @@ void GameLook::draw(MenuPainter& painter, const MenuList& list, const std::vecto
         SDL_FRect value = list.valueRect(i);
         rect.x -= slide;
         value.x -= slide;
-        drawRow(painter, row, rect, value, i == list.selected() && list.isLit() && canBeSelected(row), list.placing().rows[static_cast<std::size_t>(i)].text_size, state);
+        const RowPlace& place = list.placing().rows[static_cast<std::size_t>(i)];
+        const bool is_selected = i == list.selected() && list.isLit() && canBeSelected(row);
+        if (place.is_button) {
+            drawButton(painter, row, script_rows[static_cast<std::size_t>(i)].has_brackets, rect, is_selected, place.text_size, state);
+        } else {
+            drawRow(painter, row, rect, value, is_selected, place.text_size, state);
+        }
     }
-    list.drawScrollBar(painter, rows);
+    list.drawScrollBar(painter, rows, {0.7f, 0.7f, 0.7f, 0.5f});
     drawHelp(painter, state);
     drawHints(painter, state);
 }

@@ -96,7 +96,7 @@ function choices.nextRider(rider, direction)
 end
 
 function choices.kilometres(track)
-    return string.format("%.1f", track.metres / 1000)
+    return string.format("%.2f", track.metres / 1000)
 end
 
 return choices

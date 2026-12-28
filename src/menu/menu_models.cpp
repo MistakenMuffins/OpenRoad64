@@ -13,21 +13,19 @@
 
 namespace {
 
-// The original's view is 240 units high for 40 degrees (RR_viewSetFov). These pictures show its middle.
-const float HALF_VIEW = std::tan(20.0f * std::numbers::pi_v<float> / 180) * MenuModels::UNITS / 240;
-// RR_trackPreviewDraw's and RR_bikeLineupDraw's camera.
+// The original's view is 240 units high for 40 degrees (RR_viewSetFov). These pictures show so much of its middle.
+float halfView(float units) { return std::tan(20.0f * std::numbers::pi_v<float> / 180) * units / 240; }
+// RR_trackPreviewDraw's, RR_bikeLineupDraw's and RR_rewardSceneDraw's camera.
 constexpr Vec3f ISLAND_EYE = {11, 0, 6};
-constexpr float ISLAND_HALF_VIEW = 0.43f;  // from farther away than the original's, which cuts off its edges
 constexpr Vec3f BIKE_EYE = {5, 0, 0};
+constexpr Vec3f TROPHY_EYE = {5, 0, 2};
+constexpr float DOT_SPACING = 500;  // metres along the way
 constexpr double BIKE_TURN = 0.3;  // radians a second: 0.01 in each of the original's pictures
 
 constexpr float BIKE_HEIGHT = -1;  // with a rider: so far below the picture's middle, as in the original
 // How much higher than BikeParams::rider_height the menus' riders are. From RR_bikeLineupDraw.
 constexpr float SPORT_RIDER_UP = 0.14f;
 constexpr float CRUISER_RIDER_UP = 0.23f;
-
-constexpr ModelPicture::Color YELLOW = {255, 225, 26};
-constexpr ModelPicture::Color EDGE = {40, 30, 0};
 
 // Its place in the file doesn't count: the original puts the whole model where it wants it.
 Model fromItsMiddle(Model model) {
@@ -87,7 +85,13 @@ void MenuModels::take(Assets& assets, const Content& content) {
         m_island = *island;
         takeTextures(*island);
     }
-    for (const SpriteNumber sprite : {SPRITE_MAP_START, SPRITE_MAP_FINISH}) {
+    for (const auto& [number, model] : {std::pair(MODEL_TROPHY, &m_trophy), std::pair(MODEL_MONEY, &m_money)}) {
+        if (const Model* const found = assets.models.find(baseId(number)); found != nullptr && !found->levels.empty()) {
+            *model = fromItsMiddle(*found);
+            takeTextures(*found);
+        }
+    }
+    for (const SpriteNumber sprite : {SPRITE_MAP_DOT, SPRITE_MAP_START, SPRITE_MAP_FINISH}) {
         if (const Texture* const texture = assets.sprites.find(baseId(sprite))) {
             m_signs[sprite] = *texture;
         }
@@ -100,18 +104,24 @@ void MenuModels::take(Assets& assets, const Content& content) {
         if (path == nullptr || path->start != 0) {
             continue;  // the arenas have pictures of their own
         }
-        constexpr int PIECES = 4;  // for each curve
+        const auto at = [&](float dist) {
+            int node = 0;
+            float t = 0;
+            RR_pathPlaceAt(*path, dist, 0, node, t);
+            return onIsland(RR_bezier2Point(path->nodeCurve(node), t));
+        };
         Way way;
-        for (int node = 0; node <= path->lastCurve(); node += 2) {
-            const Bezier2 curve = path->nodeCurve(node);
-            for (int i = 0; i < PIECES; i++) {
-                if (const std::optional<Vec3f> point = onIsland(RR_bezier2Point(curve, static_cast<float>(i) / PIECES))) {
-                    way.points.push_back(*point);
-                }
+        for (float dist = DOT_SPACING; dist < path->path_length; dist += DOT_SPACING) {
+            if (const std::optional<Vec3f> dot = at(dist)) {
+                way.dots.push_back(*dot);
             }
         }
-        if (way.points.size() > 1) {
-            const Vec3f middle = RR_vec3Add(way.points.front(), way.points.back());
+        const std::optional<Vec3f> start = at(0);
+        const std::optional<Vec3f> finish = at(path->path_length);
+        if (start && finish) {
+            way.start = *start;
+            way.finish = *finish;
+            const Vec3f middle = RR_vec3Add(way.start, way.finish);
             way.goal = -std::atan2(middle.y, middle.x);
             m_ways.emplace(id, std::move(way));
         }
@@ -137,17 +147,28 @@ void MenuModels::takeRiders(Assets& assets) {
 
 const ModelPicture& MenuModels::draw(const TextId& id, int rider, double seconds) {
     if (id != m_shown) {
+        m_map_dots = 0;
         m_shown = id;
         m_shown_since = seconds;
     }
-    m_picture.clear();
-    if (const auto bike = m_bikes.find(id); bike != m_bikes.end()) {
-        drawBike(bike->second, rider, seconds);
-    } else if (const auto way = m_ways.find(id); way != m_ways.end() && m_island) {
+    const auto way = m_ways.find(id);
+    const bool is_way = way != m_ways.end() && m_island;
+    if (is_way) {
         drawWay(way->second, seconds);
+    } else {
+        m_picture.clear();
+        if (const auto bike = m_bikes.find(id); bike != m_bikes.end()) {
+            drawBike(bike->second, rider, seconds);
+        } else if (id == baseId(MODEL_TROPHY) && m_trophy) {
+            drawTrophy(seconds);
+        }
     }
     m_seconds = seconds;
-    return m_picture;
+    return is_way ? m_map : m_picture;
+}
+
+float MenuModels::unitsOf(const TextId& id) const {
+    return m_bikes.contains(id) ? UNITS : m_ways.contains(id) && m_island ? ISLAND_UNITS : id == baseId(MODEL_TROPHY) && m_trophy ? TROPHY_UNITS : 0;
 }
 
 // Where a place of the world is on the island's ground. Nothing beside it.
@@ -202,42 +223,64 @@ const Model* MenuModels::riderOn(const Bike& bike, int rider) {
 }
 
 void MenuModels::drawBike(const Bike& bike, int rider, double seconds) {
-    const auto texture = [this](const TextId& id) { return m_textures.contains(id) ? &m_textures.at(id) : nullptr; };
+    const auto findTexture = [this](const TextId& id) { return texture(id); };
     const Quat turn = RR_quatFromAxisAngle({0, 0, 1}, static_cast<float>(std::fmod(seconds * BIKE_TURN, 2 * std::numbers::pi)));
     const Model* const person = riderOn(bike, rider);
     const Vec3f place = {0, 0, person != nullptr ? BIKE_HEIGHT : -(bike.model.lowest.z + bike.model.highest.z) / 2};
-    m_picture.look(BIKE_EYE, HALF_VIEW);
-    m_picture.draw(bike.model, texture, turn, place);
+    m_picture.look(BIKE_EYE, halfView(UNITS));
+    m_picture.draw(bike.model, findTexture, turn, place);
     if (person != nullptr) {
-        m_picture.draw(*person, texture, turn, RR_vec3Add(place, RR_quatRotate(turn, bike.seat)));
+        m_picture.draw(*person, findTexture, turn, RR_vec3Add(place, RR_quatRotate(turn, bike.seat)));
     }
 }
 
 void MenuModels::drawWay(const Way& way, double seconds) {
-    constexpr double GROWS = 1.5;  // seconds until the whole way is there
-    constexpr float LIFT = 0.04f;
-    // A twentieth of the way in each of the original's pictures.
-    const float left = std::pow(0.95f, static_cast<float>(std::clamp(seconds - m_seconds, 0.0, 1.0) * 30));
-    m_turn = way.goal + std::remainder(m_turn - way.goal, 2 * std::numbers::pi_v<float>) * left;
-    const Quat turn = RR_quatFromAxisAngle({0, 0, 1}, m_turn);
-    m_picture.look(ISLAND_EYE, ISLAND_HALF_VIEW);
-    m_picture.draw(*m_island, [this](const TextId& id) { return m_textures.contains(id) ? &m_textures.at(id) : nullptr; }, turn, {});
-    const double part = std::clamp((seconds - m_shown_since) / GROWS, 0.0, 1.0);
-    const auto count = std::max(static_cast<std::size_t>(part * static_cast<double>(way.points.size())), std::size_t(1));
-    const auto at = [&](std::size_t i) { return RR_vec3Add(RR_quatRotate(turn, way.points[i]), {0, 0, LIFT}); };
+    constexpr double PICTURES = 30;  // of the original, a second
+    constexpr float LIFT = 0.05f;    // of the signs
+    constexpr float DOT = 0.36f;     // the size of its picture
     constexpr float HIDDEN_BEHIND = 0.4f;  // hills this much nearer don't cover it
-    const float width = static_cast<float>(m_picture.size()) / UNITS * 2;
-    for (const auto& [color, extra] : {std::pair(EDGE, 1.0f), std::pair(YELLOW, 0.0f)}) {
-        for (std::size_t i = 1; i < count; i++) {
-            m_picture.line(at(i - 1), at(i), width * (1 + extra / 2), color, HIDDEN_BEHIND);
+    // A twentieth of the way in each of the original's pictures, and one dot more.
+    const float left = std::pow(0.95f, static_cast<float>(std::clamp(seconds - m_seconds, 0.0, 1.0) * PICTURES));
+    m_turn = way.goal + std::remainder(m_turn - way.goal, 2 * std::numbers::pi_v<float>) * left;
+    if (std::abs(m_turn - way.goal) < 0.0005f) {
+        m_turn = way.goal;
+    }
+    const std::size_t dots = std::min(static_cast<std::size_t>(std::max(seconds - m_shown_since, 0.0) * PICTURES) + 1, way.dots.size() + 1);
+    if (m_map_turn == m_turn && m_map_dots == dots) {
+        return;
+    }
+    m_map_turn = m_turn;
+    m_map_dots = dots;
+    const Quat turn = RR_quatFromAxisAngle({0, 0, 1}, m_turn);
+    m_map.clear();
+    m_map.look(ISLAND_EYE, halfView(ISLAND_UNITS));
+    m_map.draw(*m_island, [this](const TextId& id) { return texture(id); }, turn, {});
+    const float unit = static_cast<float>(m_map.size()) / ISLAND_UNITS;
+    const auto mark = [&](SpriteNumber sign, const Vec3f& place, float lift, float scale) {
+        if (m_signs.contains(sign)) {
+            m_map.mark(m_signs.at(sign), RR_vec3Add(RR_quatRotate(turn, place), {0, 0, lift}), scale * unit, HIDDEN_BEHIND);
         }
+    };
+    for (std::size_t i = 0; i + 1 < dots; i++) {
+        mark(SPRITE_MAP_DOT, way.dots[i], 0, DOT);
     }
-    constexpr float SIGN = 10;  // units
-    const float sign_size = static_cast<float>(m_picture.size()) * SIGN / UNITS;
-    if (count == way.points.size() && m_signs.contains(SPRITE_MAP_FINISH)) {
-        m_picture.stand(m_signs.at(SPRITE_MAP_FINISH), at(count - 1), sign_size);
+    mark(SPRITE_MAP_START, way.start, LIFT, 1);
+    if (dots > way.dots.size()) {
+        mark(SPRITE_MAP_FINISH, way.finish, LIFT, 1);
     }
-    if (m_signs.contains(SPRITE_MAP_START)) {
-        m_picture.stand(m_signs.at(SPRITE_MAP_START), at(0), sign_size);
+}
+
+// The trophy with three piles of money around it, which turn the other way.
+void MenuModels::drawTrophy(double seconds) {
+    constexpr double TURN = 0.9;  // radians a second
+    constexpr float RADIUS = 0.9f, TROPHY_HEIGHT = -0.7f, MONEY_HEIGHT = -0.8f;
+    constexpr float QUARTER = std::numbers::pi_v<float> / 2, THIRD = 2 * std::numbers::pi_v<float> / 3;
+    const auto findTexture = [this](const TextId& id) { return texture(id); };
+    const auto angle = static_cast<float>(std::fmod((seconds - m_shown_since) * TURN, 2 * std::numbers::pi));
+    m_picture.look(TROPHY_EYE, halfView(TROPHY_UNITS));
+    m_picture.draw(*m_trophy, findTexture, RR_quatFromAxisAngle({0, 0, 1}, -angle), {0, 0, TROPHY_HEIGHT});
+    for (int i = 0; m_money && i < 3; i++) {
+        const float own = angle + static_cast<float>(i) * THIRD;
+        m_picture.draw(*m_money, findTexture, RR_quatFromAxisAngle({0, 0, 1}, own + QUARTER), {std::cos(own) * RADIUS, std::sin(own) * RADIUS, MONEY_HEIGHT});
     }
 }

@@ -569,7 +569,7 @@ void testOnlinePage(Launcher& launcher, SDL_Window* window, SDL_Renderer* render
     draw("online_pick");
     change(other, "race.ready", 1);
     check(wait([&] { return std::ranges::count(game.lobby().players, true, &LobbyPlayer::is_ready) == 1; }) && !game.wantsRace(), "the race waits for the host");
-    check(wait([&] { return rowOf(other, "race.ready.change") >= 0; }) && other.rows()[rowOf(other, "race.bike")].kind == RowKind::UNUSABLE, "who is ready keeps his bike");
+    check(other.openId() == "base:waiting" && page.openId() == "base:pick", "who is ready waits, and keeps his bike");
     click("race.ready", 0.1f);
     bool host_starts = false, other_starts = false;
     check(wait([&] {

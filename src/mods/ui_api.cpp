@@ -454,8 +454,9 @@ std::string menuId(const UiState& state, const Args& args) {
 
 MenuEntry menuEntry(const ScriptState& state, const Args& args) {
     const Options options(args, 1, {"title", "title_key", "status", "help", "help_key", "rows", "look", "width", "value_left", "top", "wait", "on_back", "on_wheel", "on_click", "draw",
-                                    "background", "left", "bottom", "size", "row_height", "confirm_key", "back_key", "has_confirm", "has_hints", "lasts", "on_end"});
-    for (const char* const name : {"rows", "on_back", "on_wheel", "on_click", "on_end", "draw"}) {
+                                    "background", "left", "bottom", "size", "row_height", "confirm_key", "back_key", "has_confirm", "has_back", "has_hints", "lasts", "on_end",
+                                    "first_key", "on_letters", "on_erase", "on_start"});
+    for (const char* const name : {"rows", "on_back", "on_wheel", "on_click", "on_end", "on_letters", "on_erase", "on_start", "draw"}) {
         if (options.has(name)) {
             expectFunction(options.placeOf(name), options.get(name));
         }
@@ -839,7 +840,8 @@ UiRow readRow(ScriptMod& mod, const sol::object& given, const CallScript& call) 
     const CallName name = {"", "a menu's row"};
     const Options options(name, given,
                           {"kind", "key", "label", "label_key", "value", "value_key", "right", "note", "note_key", "help", "help_key", "is_enabled", "color", "on_use",
-                           "on_change", "on_text", "min", "max", "step", "shown", "text", "max_length", "has_left", "has_right", "size", "indent", "gap"});
+                           "on_change", "on_text", "min", "max", "step", "shown", "text", "max_length", "has_left", "has_right", "size", "indent", "gap",
+                           "x", "y", "width", "height", "has_brackets", "on_up_down"});
     UiRow row;
     row.type = toEnum<RowType>(options.placeOf("kind"), options.get("kind"));
     row.label = rowText(options, "label", "label_key");
@@ -870,6 +872,20 @@ UiRow readRow(ScriptMod& mod, const sol::object& given, const CallScript& call) 
     if (options.has("size")) {
         options.readPositive("size", row.size.emplace());
     }
+    if (options.has("x") != options.has("y")) {
+        fail("{} needs both x and y, or neither", name.text());
+    }
+    if (options.has("x")) {
+        readNumber("x", row.x.emplace());
+        readNumber("y", row.y.emplace());
+        if (options.has("width")) {
+            options.readPositive("width", row.width.emplace());
+        }
+        if (options.has("height")) {
+            options.readPositive("height", row.height.emplace());
+        }
+    }
+    readBool("has_brackets", row.has_brackets);
     // Without its function a row can be chosen, but does nothing.
     const auto function = [&](const char* option) -> std::optional<ScriptCall> {
         if (!options.has(option) || !row.is_enabled) {
@@ -906,6 +922,9 @@ UiRow readRow(ScriptMod& mod, const sol::object& given, const CallScript& call) 
     if (row.type == RowType::CHOICE) {
         if (const auto change = function("on_change")) {
             row.change = [run = *change](int direction) { run({direction}); };
+        }
+        if (const auto up_down = function("on_up_down")) {
+            row.up_down = [run = *up_down](int direction) { run({direction}); };
         }
     }
     if (row.type == RowType::TEXT) {
@@ -956,7 +975,11 @@ UiMenu readMenu(const std::string& id, const MenuEntry& entry, const std::functi
     readNumber("size", menu.size);
     readNumber("row_height", menu.row_height);
     if (has("background")) {
-        menu.background = toId(place("background"), "a picture's ID", get("background")).text();
+        const std::string picture = text("background");
+        if (!TextId::parse(picture)) {
+            fail("{}: '{}' is no picture's ID", place("background").text(), picture);
+        }
+        menu.background = picture;
     }
     if (has("confirm_key")) {
         menu.confirm = langText(text("confirm_key"));
@@ -967,6 +990,9 @@ UiMenu readMenu(const std::string& id, const MenuEntry& entry, const std::functi
     if (has("has_confirm")) {
         menu.has_confirm = toBool(place("has_confirm"), "true or false", get("has_confirm"));
     }
+    if (has("has_back")) {
+        menu.has_back = toBool(place("has_back"), "true or false", get("has_back"));
+    }
     if (has("has_hints")) {
         menu.has_hints = toBool(place("has_hints"), "true or false", get("has_hints"));
     }
@@ -974,6 +1000,11 @@ UiMenu readMenu(const std::string& id, const MenuEntry& entry, const std::functi
     if (has("wait")) {
         menu.wait = toFloat(place("wait"), "a number of seconds", get("wait"));
     }
+    if (has("first_key")) {
+        menu.first = text("first_key");
+    }
+    menu.has_letters = has("on_letters");
+    menu.has_start = has("on_start");
     menu.has_wheel = has("on_wheel");
     menu.has_click = has("on_click");
     return menu;

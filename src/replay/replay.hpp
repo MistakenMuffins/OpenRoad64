@@ -54,7 +54,7 @@ public:
     void raceBegins() override { *this = {}; }
     void beginStep(const World& before, std::span<const RiderInput> inputs, std::span<const PartKey> changed, bool is_other) override;
     void endStep(std::span<const RideEvent> events) override;
-    // All steps so far. Afterwards there is nothing. The mods, the content and the own riders are still missing.
+    // All steps so far. Afterwards nothing is kept until another race begins. The mods, the content and the own riders are still missing.
     Replay take();
 
 private:
@@ -69,6 +69,7 @@ private:
     Replay m_replay;
     std::uint32_t m_steps_since_whole = 0;
     std::vector<Impact> m_impacts;
+    bool m_is_taken = false;
 };
 
 // What the step begins with. False if that makes no sense, and then the World is of no use any more.

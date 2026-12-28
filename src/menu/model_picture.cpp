@@ -134,47 +134,25 @@ void ModelPicture::mix(int x, int y, const float* color, float cover) {
     pixel[3] = static_cast<std::uint8_t>(all * 255);
 }
 
-void ModelPicture::stand(const Texture& picture, const Vec3f& place, float size) {
-    if (picture.width <= 0 || picture.height <= 0 || picture.pixels.size() < picture.frameBytes()) {
+void ModelPicture::mark(const Texture& picture, const Vec3f& place, float scale, float nearer) {
+    const Point middle = project(place);
+    if (picture.width <= 0 || picture.height <= 0 || picture.pixels.size() < picture.frameBytes() || middle.depth < NEAREST) {
         return;
     }
-    const Point foot = project(place);
-    const float width = size * static_cast<float>(picture.width) / static_cast<float>(picture.height);
+    const float width = scale * static_cast<float>(picture.width);
+    const float height = scale * static_cast<float>(picture.height);
+    const float left = middle.x - width / 2;
+    const float top = middle.y - height / 2;
     const auto within = [this](float value) { return static_cast<int>(std::clamp(value, 0.0f, static_cast<float>(m_size))); };
-    for (int y = within(foot.y - size); y < within(foot.y); y++) {
-        for (int x = within(foot.x - width / 2); x < within(foot.x + width / 2); x++) {
-            const int column = std::clamp(static_cast<int>((static_cast<float>(x) + 0.5f - foot.x + width / 2) / width * static_cast<float>(picture.width)), 0, picture.width - 1);
-            const int row = std::clamp(static_cast<int>((static_cast<float>(y) + 0.5f - foot.y + size) / size * static_cast<float>(picture.height)), 0, picture.height - 1);
-            const std::uint8_t* const from = &picture.pixels[4 * (std::size_t(1) * row * picture.width + column)];
-            const float color[] = {static_cast<float>(from[0]), static_cast<float>(from[1]), static_cast<float>(from[2])};
-            mix(x, y, color, from[3] / 255.0f);
-        }
-    }
-}
-
-void ModelPicture::line(const Vec3f& from, const Vec3f& to, float width, Color color, float nearer) {
-    const Point a = project(from);
-    const Point b = project(to);
-    if (a.depth < NEAREST || b.depth < NEAREST) {
-        return;
-    }
-    const float across = b.x - a.x;
-    const float down = b.y - a.y;
-    const float length_sq = std::max(across * across + down * down, 1e-6f);
-    const float reach = width / 2 + 1;
-    const auto within = [this](float value) { return static_cast<int>(std::clamp(value, 0.0f, static_cast<float>(m_size))); };
-    for (int y = within(std::min(a.y, b.y) - reach); y < within(std::max(a.y, b.y) + reach); y++) {
-        for (int x = within(std::min(a.x, b.x) - reach); x < within(std::max(a.x, b.x) + reach); x++) {
-            const float from_x = static_cast<float>(x) + 0.5f - a.x;
-            const float from_y = static_cast<float>(y) + 0.5f - a.y;
-            const float along = std::clamp((from_x * across + from_y * down) / length_sq, 0.0f, 1.0f);
-            const float cover = std::clamp(width / 2 + 0.5f - std::hypot(from_x - along * across, from_y - along * down), 0.0f, 1.0f);
-            const std::size_t pixel = std::size_t(1) * y * m_size + x;
-            if (cover <= 0 || a.depth + (b.depth - a.depth) * along - nearer > m_depths[pixel]) {
+    const auto pixelOf = [scale](int at, float start, int count) { return std::clamp(static_cast<int>((static_cast<float>(at) + 0.5f - start) / scale), 0, count - 1); };
+    for (int y = within(top); y < within(top + height); y++) {
+        for (int x = within(left); x < within(left + width); x++) {
+            if (middle.depth - nearer > m_depths[std::size_t(1) * y * m_size + x]) {
                 continue;
             }
-            const float wanted[] = {static_cast<float>(color.red), static_cast<float>(color.green), static_cast<float>(color.blue)};
-            mix(x, y, wanted, cover);
+            const std::uint8_t* const from = &picture.pixels[4 * (std::size_t(1) * pixelOf(y, top, picture.height) * picture.width + pixelOf(x, left, picture.width))];
+            const float color[] = {static_cast<float>(from[0]), static_cast<float>(from[1]), static_cast<float>(from[2])};
+            mix(x, y, color, from[3] / 255.0f);
         }
     }
 }
