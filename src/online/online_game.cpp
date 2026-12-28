@@ -1,6 +1,7 @@
 #include "online_game.hpp"
 
 #include <algorithm>
+#include <format>
 
 #include "core/lang.hpp"
 #include "debug/log.hpp"
@@ -61,6 +62,7 @@ std::unique_ptr<OnlineGame> OnlineGame::host(GameData data, const RaceChoices& c
     settings.make_scripts = makeLuaScripts;
     settings.own_client = own_transport->address();
     settings.late_players_ride = false;
+    settings.allows_mod_downloads = place.allows_mod_downloads;
     settings.seed = static_cast<std::uint32_t>(SDL_GetPerformanceCounter());
     game->m_host = std::make_unique<HostThread>(std::move(transport), std::move(settings));
     game->connect(std::move(own_transport), *parseAddress("127.0.0.1", port), choices);
@@ -144,13 +146,39 @@ void OnlineGame::update(Uint64 now_ns) {
 std::string OnlineGame::endText() const {
     // A host that couldn't start knows better why.
     const EndReason reason = m_host && m_host->status().state == HostState::ENDED ? m_host->status().end_reason : m_client->endReason();
-    return langText(reason.key, {{"detail", reason.detail}});
+    std::string detail = reason.detail;
+    if (reason.key == END_MODS_MISSING) {
+        detail.clear();
+        for (const std::string& mod : missingMods()) {
+            detail += (detail.empty() ? "" : "; ") + mod;
+        }
+    }
+    return langText(reason.key, {{"detail", detail}});
+}
+
+std::vector<std::string> OnlineGame::missingMods() const {
+    std::vector<std::string> names;
+    for (const ModInfo& info : m_client->missingMods()) {
+        const auto own = std::ranges::find(m_mods, info.id, [](const Mod& mod) { return mod.info.id; });
+        const char* const key = own == m_mods.end() ? "online.mod" : own->info.version != info.version ? "online.mod.other_version" : "online.mod.changed";
+        const std::string own_version = own != m_mods.end() ? std::to_string(own->info.version) : "";
+        names.push_back(langText(key, {{"name", m_client->modName(info.id)}, {"version", std::to_string(info.version)}, {"own", own_version}}));
+    }
+    return names;
+}
+
+std::string OnlineGame::missingModsSize() const {
+    double bytes = 0;
+    for (const ModInfo& info : m_client->missingMods()) {
+        bytes += info.size;
+    }
+    return std::format("{:.1f} MB", std::max(bytes / (1024 * 1024), 0.1));
 }
 
 std::string OnlineGame::statusText() const {
     switch (m_client->state()) {
         case ClientState::CONNECTING: return m_host ? langText("online.starting") : langText("online.connecting", {{"address", m_address}});
-        case ClientState::ASKING_FOR_MODS: return langText("online.mods_differ");
+        case ClientState::ASKING_FOR_MODS: return langText("online.mods_differ", {{"n", std::to_string(m_client->missingMods().size())}, {"size", missingModsSize()}});
         case ClientState::GETTING_MODS: {
             const ModProgress progress = m_client->modProgress();
             return langText("online.getting_mods", {{"percent", std::to_string(progress.received * 100 / std::max<std::uint64_t>(progress.total, 1))}});

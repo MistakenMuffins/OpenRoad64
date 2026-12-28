@@ -288,6 +288,7 @@ std::vector<MenuRow> SettingsMenu::onlineRows() {
     open_to.choices = {langText("race.open_to.this_pc"), langText("race.open_to.network")};
     open_to.value = open_to.choices[static_cast<std::size_t>(open_to.chosen)];
     rows.push_back(std::move(open_to));
+    rows.push_back(onOffRow("settings.online.mod_downloads", m_settings.allow_mod_downloads, "settings.online.mod_downloads.help"));
     return rows;
 }
 

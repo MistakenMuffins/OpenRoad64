@@ -68,6 +68,7 @@ struct Settings {
     std::array<std::string, MAX_SCREEN_PLAYERS> player_names;  // which the others see
     std::string join_address = "127.0.0.1";
     int host_port = 7764;
+    bool allow_mod_downloads = false;  // when hosting: who joins gets the mods that he lacks
     bool host_for_network = true;
 
     ModSettings mods;  // in a file of their own

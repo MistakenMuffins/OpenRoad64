@@ -29,6 +29,7 @@ struct HostSettings {
     Address own_client;
     // For sending mods, to all clients together. More than the host's line can take would slow the race.
     double mod_bytes_per_second = 500000;
+    bool allows_mod_downloads = false;       // false: only who has all of the mods already gets in
     std::uint32_t seed = 1;                  // of the race's random numbers
     bool late_players_ride = true;           // false: whoever comes during a race watches it, and rides in the next one
 };
@@ -186,6 +187,7 @@ private:
     std::unique_ptr<Transport> m_transport;
     HostSettings m_settings;
     std::vector<ModInfo> m_mods;             // the gameplay ones, in the order to load
+    std::vector<std::string> m_mod_names;    // the same ones
     std::vector<std::string> m_packed_mods;  // the same ones
     std::vector<ByteWriter> m_mod_options;   // how they are set, see writeOptions()
     std::unique_ptr<RaceScripts> m_scripts;

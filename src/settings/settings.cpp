@@ -41,6 +41,7 @@ constexpr SwitchSetting SWITCHES[] = {
     {"background_sound", &Settings::background_sound},
     {"vary_sounds", &Settings::vary_sounds},
     {"host_for_network", &Settings::host_for_network},
+    {"allow_mod_downloads", &Settings::allow_mod_downloads},
 };
 
 struct NumberSetting {

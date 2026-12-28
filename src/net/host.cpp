@@ -70,6 +70,7 @@ std::unique_ptr<Host> Host::start(std::unique_ptr<Transport> transport, HostSett
     }
     for (const Mod& mod : mods) {
         host->m_mods.push_back(mod.info);
+        host->m_mod_names.push_back(mod.name);
         host->m_packed_mods.push_back(packMod(mod));
         writeOptions(host->m_mod_options.emplace_back(), mod);
         CHECK(host->m_packed_mods.back().size() == mod.info.size, "a mod's size is wrong", mod.info.id, mod.info.size);
@@ -327,11 +328,13 @@ void Host::sendWelcome(Client& client) {
         welcome.writeU32(player.number);
     }
     welcome.writeVar(static_cast<std::uint32_t>(m_mods.size()));
+    welcome.writeU8(m_settings.allows_mod_downloads);
     client.link.sendReliable(welcome);
     for (std::size_t i = 0; i < m_mods.size(); i++) {
         const ModInfo& info = m_mods[i];
         ByteWriter entry = beginMessage(HostMessage::MOD_ENTRY);
         entry.writeText(info.id);
+        entry.writeText(cleanText(m_mod_names[i], MAX_SHOWN_MOD_NAME));
         entry.writeU32(info.version);
         entry.writeU32(info.size);
         entry.writeBytes(info.hash);
@@ -346,7 +349,7 @@ void Host::receiveMessage(Client& client, const Bytes& message) {
         case ClientMessage::MOD_REQUEST: {
             const std::uint32_t index = reader.readVar();
             // Once each, or a small request repeated could make us send without end.
-            if (reader.isFinished() && index < m_mods.size() && !client.mods_requested[index]) {
+            if (reader.isFinished() && m_settings.allows_mod_downloads && index < m_mods.size() && !client.mods_requested[index]) {
                 client.mods_requested[index] = true;
                 client.mods_to_send.push_back(index);
                 LOG_INFO("net", "sending the mod {} to {}", m_mods[index].id, addressText(client.link.address()));

@@ -56,6 +56,13 @@ The launcher shows all mods under Settings, Mods: which are on, their versions, 
 Choose a mod to switch it off, to load it earlier or later, or to get to its options and controls. New mods come last and are on.
 What the player has chosen is kept in `mod_settings.json` beside the settings and never in the mod, so a new version keeps it.
 
+## Mods online
+
+Everybody in a race needs the host's gameplay mods, in the same version. A player who has them but has switched them off gets them
+for that race. If one is missing he can't join, and is told its name and version. The host can change that (Settings, Online, "Allow downloads of
+mods not present for joiners"): then the game asks whoever joins, and gets the missing ones from the host if he says yes. Visual mods
+are never needed, and everybody keeps his own.
+
 ## A first script
 
     content.addBike("my_mod:chopper", { name_key = "my_mod.bike.chopper", like = "base:bike_dumoto_500", mass = 250 })
@@ -893,7 +900,8 @@ These need a race. The following ones are what the pages before it choose. The p
 | `online.isPicking()` | Always | |
 | `online.leave()` | Menu | Not during a race: there it is `game.leave()` |
 | `online.race()` | Always | What the host has chosen, like `setup.race()`; `nil` if not connected |
-| `online.missingMods()` | Always | The IDs of the host's mods that this PC doesn't have |
+| `online.missingMods()` | Always | Which of the host's mods this PC doesn't have: a list of texts with their names and versions. Empty if it has all of them |
+| `online.missingSize()` | Always | How much there would be to download, such as `1.4 MB` |
 | `online.getMods()` | Menu | Gets them from the host |
 | `online.isRaceOn()` | Always | Also for whoever has left it early |
 | `online.players()` | Always | A list of everybody who is there: `{ number, pc, name, bike, bike_key, rider, is_ready, is_host, is_own, is_away, ping }`. `rider` counts as in `setup.player()`. Those with the same `pc` share a connection |

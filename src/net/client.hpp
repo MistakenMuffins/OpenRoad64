@@ -60,8 +60,9 @@ public:
     ClientState state() const { return m_state; }
     const EndReason& endReason() const { return m_end_reason; }
 
-    // In ASKING_FOR_MODS: what the player would have to fetch, and the answer. No ends it.
+    // In ASKING_FOR_MODS: what the player would have to fetch, and the answer. No ends it. Also after END_MODS_MISSING.
     std::vector<ModInfo> missingMods() const;
+    std::string modName(const std::string& id) const;  // of one of the host's, as the host calls it
     std::vector<Mod> mods() const;  // the host's, as far as they are here
     void answerMods(bool get_them);
     ModProgress modProgress() const;
@@ -90,6 +91,7 @@ public:
 private:
     struct WantedMod {
         ModInfo info;
+        std::string name;
         std::map<std::string, std::string> options;  // as the host has set them
         std::optional<Mod> mod;  // once we have it
         std::string received;
@@ -121,6 +123,7 @@ private:
 
     bool m_is_welcome = false;
     std::size_t m_mods_expected = 0;
+    bool m_gets_mods = false;  // the host would send what is missing
     std::vector<WantedMod> m_mods;
     std::unique_ptr<RaceScripts> m_scripts;
 

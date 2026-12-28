@@ -1,23 +1,32 @@
 // The main game's menus without a visible window: goes through all pages by mouse and keys, checks what they choose, and saves
 // pictures of them in both styles and several window shapes. Needs no network, so it can run beside other tests.
 //
-//   menu_test <your ROM> <empty folder for pictures and test files> <art folder>
+//   menu_test <your ROM> <empty folder for pictures and test files> <art folder> [mods]
+//
+// With "mods" only the pages of who joins and lacks a mod.
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 
 #include <algorithm>
 #include <cstdio>
+#include <ctime>
 #include <filesystem>
 #include <format>
+#include <fstream>
+#include <iterator>
 #include <map>
+#include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "assets/assets.hpp"
 #include "core/lang.hpp"
 #include "debug/log.hpp"
+#include "game/race/race_content.hpp"
 #include "game/world.hpp"
 #include "launcher/launcher.hpp"
 #include "program/crash_message.hpp"
@@ -56,7 +65,71 @@ public:
         testAllTracks();
         testOnline();
         testBack();
+        testMissingMods();
         check(s_warnings.empty(), "nothing went wrong on the way" + (s_warnings.empty() ? "" : ": " + s_warnings.front()));
+    }
+
+    void runMods() {
+        mouse(Launcher::rowRect(0), 0.25f, SDL_BUTTON_LEFT);
+        testMissingMods();
+        for (const std::string& warning : s_warnings) {
+            std::printf("      %s\n", warning.c_str());
+        }
+    }
+
+    // Somebody else's game with a mod that isn't here: the question, or what one has to have.
+    void testMissingMods() {
+        m_launcher.settings().host_for_network = false;
+        const std::filesystem::path folder = std::filesystem::path(m_folder) / "host_with_mods";
+        for (const auto& [id, name] : {std::pair{"base", "Open Road 64"}, {"loud_horns", "Loud Horns"}, {"taxis", "Taxis for everybody who is in a hurry"}}) {
+            std::filesystem::create_directories(folder / "mods" / id);
+            std::ofstream(folder / "mods" / id / "mod.json") << std::format(R"({{ "id": "{0}", "version": 3, "name": "{1}" }})", id, name);
+        }
+        // This PC keeps what it gets: another content each time, so that the test finds it missing again.
+        std::ofstream(folder / "mods/loud_horns/main.lua") << "-- " << std::time(nullptr) << "\n";
+        std::ofstream(folder / "mods/taxis/main.lua") << "-- " << std::time(nullptr) << "\n";
+        const std::filesystem::path shipped = std::filesystem::path(SDL_GetBasePath()) / "mods/base";
+        std::filesystem::copy(shipped, folder / "mods/base", std::filesystem::copy_options::recursive | std::filesystem::copy_options::overwrite_existing);
+        std::ifstream rom(m_launcher.settings().rom_path, std::ios::binary);
+        const std::optional<Assets> assets = loadAssets(std::vector<std::uint8_t>(std::istreambuf_iterator<char>(rom), {}));
+        for (const bool is_allowed : {false, true}) {
+            std::unique_ptr<OnlineGame> host;
+            std::string problem;
+            int port = 18820;
+            for (; !host && port < 18830; port++) {
+                problem.clear();
+                host = OnlineGame::host({assets->world, assets->tracks, raceContent(*assets), folder}, RaceChoices(), m_launcher.settings().bugs, {port, false, is_allowed}, problem);
+            }
+            check(host != nullptr, "somebody hosts with two mods " + problem);
+            if (!host) {
+                return;
+            }
+            m_launcher.settings().join_address = "127.0.0.1:" + std::to_string(port - 1);
+            m_launcher.ui().scripts().open("base:multiplayer");
+            m_launcher.ui().scripts().open("base:join");
+            settle(100);
+            click("join");
+            const auto waitWithHost = [&](const auto& is_done) {
+                return wait([&] {
+                    host->update(SDL_GetTicksNS());
+                    return is_done();
+                });
+            };
+            check(wait([&] { return m_page.online() != nullptr; }), "one can try to join");
+            if (is_allowed) {
+                check(waitWithHost([&] { return rowOf("get_mods") >= 0; }) && row("mod_1_1").label == "Loud Horns, version 3" && row("mod_2_1").label.starts_with("Taxis for") && rowOf("mod_2_2") > 0, "the question names the mods");
+                settle(600);
+                picture("mods_question");
+                click("get_mods");
+                check(waitWithHost([&] { return m_page.online() != nullptr && m_page.online()->isConnected(); }), "after a yes one is in the game");
+                m_launcher.ui().scripts().closeMenus();
+            } else {
+                check(waitWithHost([&] { return m_page.online() == nullptr; }), "without downloads one stays out");
+                settle(600);
+                picture("mods_missing");
+                m_launcher.ui().scripts().open("base:main");
+            }
+        }
     }
 
 private:
@@ -835,8 +908,9 @@ private:
 
 int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);  // so that a crash hides nothing
-    if (argc != 4) {
-        std::printf("usage: menu_test <your ROM> <empty folder> <art folder>\n");
+    const bool only_mods = argc == 5 && std::string(argv[4]) == "mods";
+    if (argc != 4 && !only_mods) {
+        std::printf("usage: menu_test <your ROM> <empty folder> <art folder> [mods]\n");
         return 2;
     }
     SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
@@ -860,7 +934,8 @@ int main(int argc, char** argv) {
         Settings settings;
         settings.rom_path = argv[1];
         saveSettings(settings_path, settings);
-        MenuTest(window, renderer, settings_path, argv[2], argv[3]).run();
+        MenuTest test(window, renderer, settings_path, argv[2], argv[3]);
+        only_mods ? test.runMods() : test.run();
         SDL_RemovePath(settings_path.c_str());
     }
     SDL_DestroyRenderer(renderer);

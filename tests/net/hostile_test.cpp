@@ -400,14 +400,17 @@ public:
         message.writeU32(1);  // Ann and Bob
         message.writeU32(2);
         message.writeVar(mods);
+        message.writeU8(1);  // and he would send them
         m_link->sendReliable(message);
     }
     void sendMod(const ModInfo& info) {
         ByteWriter message = beginMessage(HostMessage::MOD_ENTRY);
         message.writeText(info.id);
+        message.writeText(info.id);  // its name
         message.writeU32(info.version);
         message.writeU32(info.size);
         message.writeBytes(info.hash);
+        writeOptions(message, Mod());
         m_link->sendReliable(message);
     }
 

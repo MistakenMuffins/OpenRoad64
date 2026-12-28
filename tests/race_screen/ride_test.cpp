@@ -3606,7 +3606,7 @@ void testAttachmentsOnline(Drawing& drawing, const std::string& folder) {
     int port = 18865;
     for (; !games[0] && port < 18875; port++) {
         problem.clear();
-        games[0] = OnlineGame::host(data(host_folder), choices[0], settings.bugs, {port, false}, problem);
+        games[0] = OnlineGame::host(data(host_folder), choices[0], settings.bugs, {port, false, true}, problem);
     }
     games[1] = OnlineGame::join(data(guest_folder), choices[1], "127.0.0.1:" + std::to_string(port - 1), problem);
     expect(games[0] && games[1], ("a game with the mod is hosted and joined " + problem).c_str());

@@ -9,6 +9,7 @@ local wrap = require("menus/wrap")
 local LONGEST_LINE = 200  -- in letters
 local VALUE_LEFT = 84
 local CHAT_WIDTH, CHAT_LOOK = 165, { size = 6 }
+local WATCH_WIDTH, WATCH_SIZE = 130, 8  -- of the page of whoever has joined
 -- For whoever has no keyboard at hand.
 local PHRASES = { "race.phrase.hello", "race.phrase.ready", "race.phrase.wait", "race.phrase.again", "race.phrase.well_done", "race.phrase.bye" }
 
@@ -228,7 +229,7 @@ menu.add("base:watch", {
     look = Look.GAME,
     background = "base:sprite_thrash_backdrop",
     title_key = "thrash.title",
-    top = 62, bottom = 170, width = 130, value_left = 60, size = 8,
+    top = 62, bottom = 170, width = WATCH_WIDTH, value_left = 60, size = WATCH_SIZE,
     draw = function(view)
         local race = online.race()
         if race then
@@ -240,8 +241,14 @@ menu.add("base:watch", {
         local rows = {}
         local missing = online.missingMods()
         if #missing > 0 then
+            table.insert(rows, { kind = Row.INFO, key = "question", label_key = "race.get_mods.question" })
+            for number, mod in ipairs(missing) do
+                for part, text in ipairs(wrap(mod, WATCH_WIDTH, { size = WATCH_SIZE, font = Font.GAME })) do
+                    table.insert(rows, { kind = Row.INFO, key = "mod_" .. number .. "_" .. part, label = text })
+                end
+            end
             table.insert(rows, {
-                kind = Row.ACTION, key = "get_mods", label_key = "race.get_mods", help = langText("race.get_mods.help", { mods = table.concat(missing, ", ") }),
+                kind = Row.ACTION, key = "get_mods", label = langText("race.get_mods", { size = online.missingSize() }), help_key = "race.get_mods.help",
                 on_use = online.getMods,
             })
         end
@@ -254,7 +261,7 @@ menu.add("base:watch", {
         end
         table.insert(rows, exitRow())
         for _, row in ipairs(rows) do
-            row.help_key = nil  -- the track's name and the players are there
+            row.help_key = row.key == "get_mods" and row.help_key or nil  -- the track's name and the players are there
         end
         return rows
     end,

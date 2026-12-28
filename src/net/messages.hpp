@@ -26,13 +26,14 @@ inline std::uint32_t mostStepsAhead(double step_seconds) { return std::max(stati
 // No limits of the game's design. They stop one bad packet from filling the memory.
 constexpr std::size_t MAX_PLAYERS_PER_CLIENT = 16;  // on one connection
 constexpr std::uint32_t MAX_SENT_MODS = 1024;
+constexpr std::size_t MAX_SHOWN_MOD_NAME = 64;  // bytes; what is longer gets cut
 constexpr std::size_t MAX_LISTED_PLAYERS = 10000;
 
 // Steps are the host's, which count on through all races. "Player" is a number that the host gave to somebody for as long
 // as he stays: Rider::player.
 enum class HostMessage : std::uint8_t {
-    WELCOME,    // rejoin key u64, one player u32 for each at that PC, number of mods var
-    MOD_ENTRY,  // ID, version u32, size u32, hash, number of options var, then for each of those that change the race: ID, value as text
+    WELCOME,    // rejoin key u64, one player u32 for each at that PC, number of mods var, whether it sends those that are missing u8
+    MOD_ENTRY,  // ID, name, version u32, size u32, hash, number of options var, then for each of those that change the race: ID, value as text
     MOD_DATA,   // mod var, the next piece of it
     PLAYERS,    // whether they pick their bikes now u8, then everybody who is there. For each PC: PcFlags u8, ping in ms var, number of players u8, then for each of those
                 // player u32, is ready u8, wish

@@ -31,6 +31,7 @@ HostSettings raceSettings(int computer_riders, const TextId& track) {
     settings.make_scripts = makeTestScripts();
     settings.race.track = track;
     settings.seed = 1 + g_seed;
+    settings.allows_mod_downloads = true;
     settings.race.rules.computer_riders.count = computer_riders;
     return settings;
 }

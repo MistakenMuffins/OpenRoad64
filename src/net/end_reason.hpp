@@ -17,6 +17,7 @@ constexpr const char* END_REMOVED = "net.end.removed";
 constexpr const char* END_FULL = "net.end.full";
 constexpr const char* END_OTHER_VERSION = "net.end.other_version";
 constexpr const char* END_MODS_REFUSED = "net.end.mods_refused";
+constexpr const char* END_MODS_MISSING = "net.end.mods_missing";  // and the host doesn't send them
 constexpr const char* END_BAD_MOD = "net.end.bad_mod";
 constexpr const char* END_MOD_TOO_LARGE = "net.end.mod_too_large";
 constexpr const char* END_CONTENT_DIFFERS = "net.end.content_differs";

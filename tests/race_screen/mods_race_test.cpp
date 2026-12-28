@@ -405,6 +405,37 @@ void testTwoMods() {
     check(session.host().world().step > 380 && sharedNumber(session.client(1).world(), "city:arrived") > 5, "the same online");
 }
 
+void testMissingMods() {
+    std::puts("Who lacks a mod:");
+    const Mod mod = scriptMod("my_mod", EVERYTHING);
+    Mod old = mod;
+    old.info.version = 7;
+    old = unpackMod(packMod(old)).value();
+    for (const bool is_allowed : {false, true}) {
+        HostSettings settings = raceSettings(2);
+        settings.mods = {baseMod(), mod};
+        settings.make_scripts = makeLuaScripts;
+        settings.allows_mod_downloads = is_allowed;
+        Session session(std::move(settings), GOOD_NETWORK);
+        joinWith(session, "Has it", {mod});
+        joinWith(session, "Other", {old});
+        joinWith(session, "None", {});
+        session.idle(1);
+        check(session.client(0).state() == ClientState::PLAYING, "who has it gets in at once");
+        for (const std::size_t lacking : {1, 2}) {
+            const Client& client = session.client(lacking);
+            const bool is_right = is_allowed ? client.state() == ClientState::ASKING_FOR_MODS : client.state() == ClientState::ENDED && client.endReason().key == END_MODS_MISSING;
+            check(is_right && client.missingMods() == std::vector{mod.info} && client.modName("my_mod") == "my_mod", is_allowed ? "who doesn't is asked" : "who doesn't is told which one, and stays out");
+        }
+        if (is_allowed) {
+            session.client(1).answerMods(true);
+            session.client(2).answerMods(false);
+            session.idle(1);
+            check(session.client(1).state() == ClientState::PLAYING && session.client(2).state() == ClientState::ENDED, "and only gets it after a yes");
+        }
+    }
+}
+
 }  // namespace
 
 int main(int count, char** arguments) {
@@ -421,5 +452,6 @@ int main(int count, char** arguments) {
     testOptions();
     testButtons();
     testTwoMods();
+    testMissingMods();
     return finishTest("mods_race_test");
 }

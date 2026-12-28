@@ -106,13 +106,14 @@ void addLobbyFunctions(UiScripts& scripts, std::function<OnlineGame*()> game) {
     ask("missingMods", UiValue::List(), [](const OnlineGame& online, const UiArgs&) {
         UiValue::List names;
         if (online.client().state() == ClientState::ASKING_FOR_MODS) {
-            for (const ModInfo& mod : online.client().missingMods()) {
-                names.push_back(mod.id);
+            for (const std::string& mod : online.missingMods()) {
+                names.push_back(mod);
             }
         }
         return names;
     });
 
+    ask("missingSize", "", [](const OnlineGame& online, const UiArgs&) { return online.client().state() == ClientState::ASKING_FOR_MODS ? online.missingModsSize() : ""; });
     command("getMods", [](OnlineGame& online, const UiArgs& args) {
         if (online.client().state() != ClientState::ASKING_FOR_MODS) {
             args.fail("no mods are missing");

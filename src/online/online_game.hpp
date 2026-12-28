@@ -34,6 +34,7 @@ struct GameData {
 struct HostPlace {
     int port = DEFAULT_PORT;
     bool is_open_to_network = true;  // false: only for programs on this PC
+    bool allows_mod_downloads = false;  // for those who join and don't have all mods
 };
 
 class OnlineGame {
@@ -49,6 +50,8 @@ public:
     bool isOver() const { return m_client->state() == ClientState::ENDED; }
     std::string endText() const;     // why, in the player's language
     std::string statusText() const;  // what is going on, and who is there
+    std::vector<std::string> missingMods() const;  // of the host, for the player to read: "Loud Horns, version 3 (you have version 2)"
+    std::string missingModsSize() const;           // "1.4 MB"
     const std::string& address() const { return m_address; }  // where the others find the host, for them to type
     Client& client() { return *m_client; }
     const Client& client() const { return *m_client; }

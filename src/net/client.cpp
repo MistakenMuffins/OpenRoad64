@@ -135,6 +135,7 @@ bool Client::receiveMessage(const Bytes& message) {
                 player = reader.readU32();
             }
             const std::uint32_t mods = reader.readVar();
+            const bool gets_mods = reader.readU8() != 0;
             if (!reader.isFinished() || m_is_welcome || mods > MAX_SENT_MODS) {
                 return false;
             }
@@ -143,6 +144,7 @@ bool Client::receiveMessage(const Bytes& message) {
             m_own_players = players;
             m_race.setPlayers(std::move(players));
             m_mods_expected = mods;
+            m_gets_mods = gets_mods;
             checkMods();
             return true;
         }
@@ -225,6 +227,7 @@ bool Client::receiveChat(ByteReader& reader) {
 bool Client::receiveModEntry(ByteReader& reader) {
     WantedMod wanted;
     wanted.info.id = reader.readText(MAX_NAME_LENGTH);
+    wanted.name = cleanText(reader.readText(MAX_SHOWN_MOD_NAME), MAX_SHOWN_MOD_NAME);
     wanted.info.version = reader.readU32();
     wanted.info.size = reader.readU32();
     const auto hash = reader.readBytes(wanted.info.hash.size());
@@ -273,6 +276,11 @@ std::vector<ModInfo> Client::missingMods() const {
     return missing;
 }
 
+std::string Client::modName(const std::string& id) const {
+    const auto found = std::ranges::find(m_mods, id, [](const WantedMod& wanted) { return wanted.info.id; });
+    return found == m_mods.end() || found->name.empty() ? id : found->name;
+}
+
 ModProgress Client::modProgress() const {
     ModProgress progress;
     for (const WantedMod& wanted : m_mods) {
@@ -288,6 +296,14 @@ void Client::checkMods() {
         return;
     }
     const std::vector<ModInfo> missing = missingMods();
+    if (!missing.empty() && !m_gets_mods) {
+        std::string list;
+        for (const ModInfo& info : missing) {
+            list += (list.empty() ? "" : ", ") + info.id + " " + std::to_string(info.version);
+        }
+        end(END_MODS_MISSING, list);
+        return;
+    }
     std::uint64_t bytes = 0;
     for (const ModInfo& info : missing) {
         bytes += info.size;
