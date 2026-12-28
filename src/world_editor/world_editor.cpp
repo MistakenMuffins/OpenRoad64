@@ -25,7 +25,6 @@ constexpr float PANEL_WIDTH = 440;
 constexpr float SPEEDS[] = {5, 10, 20, 40, 80, 160, 320, 640};
 constexpr Rgba SELECTED = {1, 0.62f, 0.1f, 1}, POINTED = {1, 0.95f, 0.75f, 1}, NOT_OURS = {0.35f, 0.75f, 1, 1};
 constexpr float ZONES_SEEN = 3000;  // metres
-constexpr int PAGE_COUNT = 4;
 
 Vec3d precise(const Vec3f& place) { return {place.x, place.y, place.z}; }
 Rgba times(const Rgba& color, float part) { return {color.red * part, color.green * part, color.blue * part, color.alpha}; }
@@ -159,8 +158,11 @@ void WorldEditor::loadLists() {
     for (const ObjectKind& kind : m_drawing.assets.world.object_kinds) {
         const bool is_known = std::ranges::find(m_kinds, kind.model, &PropKind::model) != m_kinds.end();
         const Model* const model = m_drawing.assets.models.find(kind.model);
+        const auto& all_lights = m_drawing.assets.object_lights;
+        const auto lights = all_lights.find(kind.model);
         if (!is_known && !kind.is_pickup && model != nullptr && !model->levels.empty() && solidKindOf(m_drawing.assets.world, kind.model)) {
-            m_kinds.push_back({kind.model, nameOf(kind.model), kind.model.mod() == "base" ? static_cast<int>(kind.group) : GROUP_OF_MODS});
+            m_kinds.push_back({kind.model, nameOf(kind.model), kind.model.mod() == "base" ? static_cast<int>(kind.group) : GROUP_OF_MODS,
+                               kind.group != ObjectGroup::VEHICLES && lights != all_lights.end() && !lights->second.empty()});
         }
     }
     std::ranges::sort(m_kinds, {}, &PropKind::name);
@@ -388,7 +390,9 @@ void WorldEditor::select(const Pointed& pointed, bool adds) {
             return;
         }
         m_selection.props.insert(*pointed.prop);
-        m_tab = Tab::PROPS;
+        if (!listsProps()) {
+            m_tab = Tab::PROPS;
+        }
     } else if (pointed.zone) {
         if (adds && m_selection.zones.erase(*pointed.zone) > 0) {
             return;
@@ -1202,8 +1206,8 @@ void WorldEditor::handleGamepad(const SDL_Event& event) {
             break;
         case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER:
         case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: {
-            const int way = event.gbutton.button == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER ? 1 : PAGE_COUNT - 1;
-            press(TAB_PROPS + (static_cast<int>(m_tab) + way) % PAGE_COUNT, 1);
+            const int way = event.gbutton.button == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER ? 1 : TAB_COUNT - 1;
+            press(TAB_PROPS + (static_cast<int>(m_tab) + way) % TAB_COUNT, 1);
             break;
         }
         case SDL_GAMEPAD_BUTTON_BACK: undo(false); break;

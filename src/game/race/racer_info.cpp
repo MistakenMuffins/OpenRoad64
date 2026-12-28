@@ -4,6 +4,7 @@
 
 #include "game/core/angles.hpp"
 #include "game/core/numbers.hpp"
+#include "game/race/approach.hpp"
 #include "game/race/rules.hpp"
 
 void RR_racerInfoReset(const TrackPath& path, RacerInfo& info) {
@@ -122,11 +123,10 @@ bool searchesNow(const World& world, RiderId id) {
 void RR_racerFollowPath(Ride& ride, Rider& rider) {
     PathPos& path = rider.path;
     const Vec2f pos = RR_vec3ToVec2(rider.body.body.pos);
-    Vec2f out;
     // The original also updates the engine's sound here, and a smoothed speed that only the computer's riders use.
     if (path.off_since < 0) {
         int seg = path.seg;
-        if (RR_pathCross(ride.path, pos, seg, path.offset, path.t, out, path.normal) && RR_racerTrackUpdate(ride, rider)) {
+        if (crossPath(ride, pos, seg, path.offset, path.t, path.normal) && RR_racerTrackUpdate(ride, rider)) {
             path.seg = seg;
         } else {
             RR_racerLeavePath(ride.world, rider);
@@ -141,7 +141,7 @@ void RR_racerFollowPath(Ride& ride, Rider& rider) {
         return;
     }
     path.normal = RR_vec3ToVec2(rider.machine.level_side);
-    if (RR_pathCross(ride.path, pos, seg, path.offset, path.t, out, path.normal) && RR_racerTrackUpdate(ride, rider)) {
+    if (crossPath(ride, pos, seg, path.offset, path.t, path.normal) && RR_racerTrackUpdate(ride, rider)) {
         path.seg = seg;
         path.off_since = -1;
     }
@@ -159,7 +159,12 @@ bool RR_racerTrackUpdate(Ride& ride, Rider& rider) {
     float dist = 0;
     float t = 0;
     Vec2f out;
-    if (!RR_pathNodesCross(ride.path, RR_vec3ToVec2(rider.body.body.pos), path.node, dist, t, out, dir)) {
+    const Vec2f pos = RR_vec3ToVec2(rider.body.body.pos);
+    const std::optional<ApproachPlace> approach = info.node == 0 ? approachAt(ride, pos) : std::nullopt;
+    if (approach) {
+        dist = approach->offset;
+        path.node = 0;
+    } else if (!RR_pathNodesCross(ride.path, pos, path.node, dist, t, out, dir)) {
         return false;
     }
     path.road_offset = dist;
@@ -210,7 +215,7 @@ bool RR_racerTrackUpdate(Ride& ride, Rider& rider) {
             }
         }
     }
-    trackPosOf(ride.world, rider).dist = RR_racerInfoDist(ride, rider);
+    trackPosOf(ride.world, rider).dist = approach && !info.busted && !info.wrecked ? -approach->behind : RR_racerInfoDist(ride, rider);
     return true;
 }
 
@@ -230,6 +235,14 @@ int RR_racerFindNode(const Ride& ride, Rider& rider) {
     constexpr float MOST_DIST = 80;
     constexpr int CIRCUIT_NODES = 4;     // how much further it looks in a circuit
     constexpr float WRONG_WAY = -0.15f;
+    const auto looks_along = [&](const Vec2f& way) { return way.x * body.axes.x.x + way.y * body.axes.x.y >= WRONG_WAY; };
+    if (const std::optional<ApproachPlace> approach = start == 0 ? approachAt(ride, pos) : std::nullopt) {
+        if (!looks_along(RR_bezier2Tangent(approach->curve, approach->t))) {
+            return -1;
+        }
+        rider.path.node = 0;
+        return 0;
+    }
     int i = start < 2 ? 2 : start;
     int end = path.end;
     if (isCircuit(ride.world.rules.mode) && i + CIRCUIT_NODES < end) {
@@ -255,7 +268,7 @@ int RR_racerFindNode(const Ride& ride, Rider& rider) {
     if (nearest < start) {
         nearest = start;
     }
-    if (path_dir.x * body.axes.x.x + path_dir.y * body.axes.x.y < WRONG_WAY) {
+    if (!looks_along(path_dir)) {
         return -1;
     }
     rider.path.node = nearest;
@@ -282,8 +295,7 @@ void RR_racerPathInit(const Ride& ride, Rider& rider) {
     rider.deeds = {};
     // PathPos's own offset and t stay 0 until the first step.
     float t = 0;
-    Vec2f out;
-    RR_pathCross(ride.path, RR_vec3ToVec2(rider.machine.body.pos), path.seg, rider.cpu.start_offset, t, out, path.normal);
+    crossPath(ride, RR_vec3ToVec2(rider.machine.body.pos), path.seg, rider.cpu.start_offset, t, path.normal);
 }
 
 // --- The arrow ---

@@ -5,6 +5,7 @@
 #include "game/core/angles.hpp"
 #include "game/core/numbers.hpp"
 #include "game/physics/bike_contacts.hpp"
+#include "game/race/approach.hpp"
 #include "game/riders/cpu_attack.hpp"
 #include "game/riders/lane.hpp"
 #include "game/riders/pace.hpp"
@@ -62,12 +63,11 @@ bool findPlace(CpuRider& self) {
     Rider& rider = self.rider;
     PathPos& path = rider.path;
     const Vec2f pos = RR_vec3ToVec2(rider.body.body.pos);
-    Vec2f out;
     if (path.off_since < 0) {
         int seg = path.seg;
         float offset = 0;
         float t = 0;
-        if (!RR_pathCross(ride.path, pos, seg, offset, t, out, path.normal) || !RR_racerTrackUpdate(ride, rider)) {
+        if (!crossPath(ride, pos, seg, offset, t, path.normal) || !RR_racerTrackUpdate(ride, rider)) {
             RR_racerLeavePath(ride.world, rider);
             return false;
         }
@@ -84,7 +84,7 @@ bool findPlace(CpuRider& self) {
         return true;  // full throttle, as if they were still where they left it
     }
     path.normal = RR_vec3ToVec2(rider.machine.level_side);
-    if (!RR_pathCross(ride.path, pos, seg, path.offset, path.t, out, path.normal) || !RR_racerTrackUpdate(ride, rider)) {
+    if (!crossPath(ride, pos, seg, path.offset, path.t, path.normal) || !RR_racerTrackUpdate(ride, rider)) {
         return false;
     }
     path.seg = seg;
@@ -93,13 +93,13 @@ bool findPlace(CpuRider& self) {
 }
 
 // How far to lean: for the bend where they will be in a moment, and like a damped spring towards the wanted offset.
-float wantedLean(CpuRider& self, int seg_ahead, float t_ahead) {
+float wantedLean(CpuRider& self, const Bezier2& curve_ahead, float t_ahead) {
     constexpr float BEND_SHARE = 1.2f;
     const Bike& bike = self.rider.machine;
     const Body& body = bike.body;
     const PathPos& path = self.rider.path;
     const float mass = body.params.mass;
-    const float radius = -RR_bezier2Radius(self.ride.path.segs[static_cast<std::size_t>(seg_ahead)].curve, t_ahead);
+    const float radius = -RR_bezier2Radius(curve_ahead, t_ahead);
     const float error = RR_clampF(path.offset - self.cpu.wanted_offset, -self.drive.max_error, self.drive.max_error);
     float bend_force = radius != 0 ? mass * body.speed * body.speed / radius : 0.0f;
     bend_force *= BEND_SHARE;
@@ -153,13 +153,15 @@ std::optional<RideControls> planRide(CpuRider& self) {
     int seg_ahead = path.seg;
     float offset_ahead = 0;
     float t_ahead = 0;
-    Vec2f out;
-    if (!RR_pathCross(ride.path, RR_racerPredictPos(rider, LOOK_AHEAD), seg_ahead, offset_ahead, t_ahead, out, path.normal_ahead)) {
+    const Vec2f pos_ahead = RR_racerPredictPos(rider, LOOK_AHEAD);
+    if (!crossPath(ride, pos_ahead, seg_ahead, offset_ahead, t_ahead, path.normal_ahead)) {
         RR_racerLeavePath(world, rider);
         return std::nullopt;
     }
     RR_cpuPickOffset(self);
-    cpu.wanted_lean = easeOff(self, wantedLean(self, seg_ahead, t_ahead));
+    const std::optional<ApproachPlace> approach = seg_ahead == 0 ? approachAt(ride, pos_ahead) : std::nullopt;
+    const float lean = approach ? wantedLean(self, approach->curve, approach->t) : wantedLean(self, ride.path.segs[static_cast<std::size_t>(seg_ahead)].curve, t_ahead);
+    cpu.wanted_lean = easeOff(self, lean);
     cpu.lead_player = world.race.order[static_cast<std::size_t>(world.race.leader)].rider;
     RideControls controls;
     controls.steer.x = cpu.wanted_lean;

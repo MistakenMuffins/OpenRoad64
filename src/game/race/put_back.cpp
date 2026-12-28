@@ -6,6 +6,7 @@
 #include "game/core/numbers.hpp"
 #include "game/physics/bike_contacts.hpp"
 #include "game/physics/rider_step.hpp"
+#include "game/race/approach.hpp"
 #include "game/race/racer_info.hpp"
 #include "game/race/rules.hpp"
 #include "game/riders/cpu_rider.hpp"
@@ -238,11 +239,15 @@ bool RR_racerPutBack(Ride& ride, Rider& rider, float dist, float range, bool kee
     }
     int node = 0;
     float t = 0;
-    RR_racerInfoPlaceAt(path, dist, info, node, t);
+    // Those who crash on their way to the start go on there.
+    const std::optional<ApproachPlace> approach = info.node == 0 ? approachBefore(ride, -(node_start + dist)) : std::nullopt;
+    if (!approach) {
+        RR_racerInfoPlaceAt(path, node_start < 0 ? RR_maxF(node_start + dist, 0) : dist, info, node, t);
+    }
     // ORIGINAL BUG: it only knows the lowest ground, so nobody is put on the big bridge.
     const bool is_on_bridge = !ride.has(OriginalBug::LONG_WAIT_ON_BRIDGE) && path.is_bridge[static_cast<std::size_t>(node / 2)] != 0;
     const auto node_at = [&](int number) -> const PathNode& { return path.nodes[static_cast<std::size_t>(number)]; };
-    if (is_checked && !isCircuit(world.rules.mode)) {
+    if (is_checked && !approach && !isCircuit(world.rules.mode)) {
         const bool is_at_junction = node_at(node + 2).type != RoadNodeType::POINT && node_at(node).type != RoadNodeType::POINT;
         if ((!is_forced && is_at_junction) || ((node_at(node + 1).flags & RoadNode::NO_PLACING) != 0 && !is_on_bridge)) {
             return false;
@@ -250,11 +255,18 @@ bool RR_racerPutBack(Ride& ride, Rider& rider, float dist, float range, bool kee
     }
 
     world.race.can_put_back = false;
-    const Bezier2 curve = path.nodeCurve(node);
+    const Bezier2 curve = approach ? approach->curve : path.nodeCurve(node);
+    if (approach) {
+        t = approach->t;
+    }
     const Vec2f pos = RR_bezier2Point(curve, t);
     const float speed = RR_minF(bendSpeed(ride, curve), next.speed);
-    RR_racerInfoAdvance(path, info, node, t);
-    trackPosOf(world, rider).dist = RR_racerInfoDist(ride, rider);
+    if (approach) {
+        trackPosOf(world, rider).dist = -approach->behind;
+    } else {
+        RR_racerInfoAdvance(path, info, node, t);
+        trackPosOf(world, rider).dist = RR_racerInfoDist(ride, rider);
+    }
     info.off_track = false;
     info.off_track_ridden = -1;
     info.off_track_gain = 0;
@@ -272,8 +284,7 @@ bool RR_racerPutBack(Ride& ride, Rider& rider, float dist, float range, bool kee
     RR_racerPathReset(rider);
     rider.path.node = info.node;
     rider.path.seg = RR_pathSegOfNode(info.node);
-    Vec2f out;
-    RR_pathCross(path, RR_vec3ToVec2(bike.body.pos), rider.path.seg, rider.path.offset, rider.path.t, out, rider.path.normal);
+    crossPath(ride, RR_vec3ToVec2(bike.body.pos), rider.path.seg, rider.path.offset, rider.path.t, rider.path.normal);
     // The camera has to jump with him.
     ride.send({.kind = RideEventKind::PUT_BACK, .rider = bike.racer, .place = bike.body.pos, .velocity = bike.body.vel});
     return true;
@@ -290,6 +301,9 @@ void RR_racerCatchUp(Ride& ride, Rider& rider) {
     // Players who are the police aren't brought to those whom they chase.
     if (!world.rules.catches_up || isCircuit(world.rules.mode) || modeRules(world).player_is_cop) {
         return;
+    }
+    if (approachBefore(ride, -trackPosOf(world, rider).dist)) {
+        return;  // on the way to the start everybody is as far behind as his place on the grid
     }
     const float lead = world.race.order[static_cast<std::size_t>(world.race.leader)].dist;
     if (MOST_BEHIND < lead - trackPosOf(world, rider).dist && RR_racerPutBack(ride, rider, lead - PUT_BEHIND - rider.info.node_dist, RANGE, true)) {

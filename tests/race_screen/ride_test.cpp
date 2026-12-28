@@ -3414,6 +3414,7 @@ void testReplay(Drawing& drawing, const std::string& folder) {
     RaceChoices choices = choose("base:track_milk_run");
     choices.computer_riders.count = 8;
     choices.vehicles_per_km = 40.0f;
+    choices.police = PoliceChoice{.most_riders = 2};
     std::shared_ptr<const Replay> replay;
     std::vector<Vec3f> places;  // of the player, after each step
     {
@@ -3449,6 +3450,17 @@ void testReplay(Drawing& drawing, const std::string& folder) {
     const auto ownPlace = [&](const ReplayRace& race) { return race.world().riders.find(replay->own_riders[0])->machine.draw_pos; };
     watch(ReplayPart::WHOLE_RACE, [&](ReplayRace& race, Hands& watcher) {
         watcher.go(2);
+        const auto& riders = race.world().riders;
+        expect(std::ranges::any_of(riders, [](const auto& entry) { return !entry.second.is_active; }), "some police haven't been called");
+        bool is_active = true;
+        for (std::uint32_t i = 0; i < riders.size() + 1; i++) {
+            race.watchNext(1);
+            is_active = is_active && race.watched() != nullptr && race.watched()->is_active;
+        }
+        expect(is_active, "nobody can watch them where they wait");
+        while (race.ownRiders()[0] != replay->own_riders[0]) {
+            race.watchNext(1);
+        }
         watcher.tap(SDL_SCANCODE_RIGHT);
         watcher.go(0.5);
         watcher.picture("replay");

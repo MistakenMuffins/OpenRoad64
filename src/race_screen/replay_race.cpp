@@ -114,8 +114,8 @@ void ReplayRace::update(Uint64 now_ns) {
     } else if (!showsCrashes() && m_next >= stepCount()) {
         m_is_paused = true;
     }
-    if (watched() == nullptr) {
-        watchNext(1);  // somebody has left the online game
+    if (const Rider* const rider = watched(); rider == nullptr || !rider->is_active) {
+        watchNext(1);  // he has left the online game, or he was police and isn't there any more
     }
 }
 
@@ -145,7 +145,9 @@ void ReplayRace::goTo(float seconds) { m_wanted = std::clamp(seconds, 0.0f, leng
 void ReplayRace::watchNext(int direction) {
     std::vector<RiderId> riders;
     for (const auto [id, rider] : m_world.riders) {
-        riders.push_back(id);
+        if (rider.is_active) {  // police who haven't been called wait out of sight, perhaps under the ground
+            riders.push_back(id);
+        }
     }
     if (riders.empty()) {
         return;

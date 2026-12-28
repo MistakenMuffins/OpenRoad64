@@ -363,6 +363,7 @@
     "race.lights.off": "Lights off",
     "world.title": "World Editor",
     "world.props": "Props",
+    "world.lights": "Lights",
     "world.roads": "Roads",
     "world.zones": "Zones",
     "world.new_zone": "New zone: click where it goes",

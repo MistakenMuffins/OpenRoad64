@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <format>
 #include <limits>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -93,6 +94,48 @@ std::string checkTrack(const Assets& assets, const Content& content, const TextI
     return wrong;
 }
 
+// Everybody sets off, however far behind the start he stands. The last ones once stood still until they fell over.
+std::string checkStart(const Assets& assets, const Content& content, const TextId& track, const NewRider& rider_choice) {
+    constexpr std::size_t MANY = 201;
+    constexpr int SECONDS = 5;
+    constexpr float SET_OFF = 10;  // metres
+    World world;
+    world.content = content;
+    const std::vector<NewRider> riders(MANY, rider_choice);
+    if (!startRace(world, track, riders)) {
+        return " no race";
+    }
+    const std::vector<RiderInput> inputs(MANY);
+    std::vector<RideEvent> events;
+    std::vector<Vec3f> places;
+    std::set<std::uint32_t> crashed;
+    for (int left = SECONDS * world.rules.steps_per_second; left > 0;) {
+        stepRace(world, assets.world, inputs, events);
+        for (const RideEvent& event : events) {
+            if (event.kind == RideEventKind::CRASH) {
+                crashed.insert(event.rider.index);
+            }
+        }
+        events.clear();
+        if (places.empty()) {
+            for (const auto [id, rider] : world.riders) {
+                places.push_back(rider.machine.body.pos);
+            }
+        }
+        left -= world.race.phase == RacePhase::RACING ? 1 : 0;
+    }
+    int still = 0, lost = 0;
+    std::size_t number = 0;
+    for (const auto [id, rider] : world.riders) {
+        const bool has_crashed = crashed.contains(id.index);
+        still += !has_crashed && RR_vec3Distance(rider.machine.body.pos, places[number]) < SET_OFF ? 1 : 0;
+        lost += !has_crashed && rider.path.off_since >= 0 ? 1 : 0;
+        number++;
+    }
+    constexpr int MOST = 4;  // behind a pile of others
+    return still > MOST || lost > MOST ? std::format(" {} stand still, {} don't know the way", still, lost) : "";
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -113,7 +156,7 @@ int main(int argc, char** argv) {
     for (const auto& [id, kind] : content.tracks) {
         tracks.push_back(id);
     }
-    std::vector<std::string> wrong(tracks.size());
+    std::vector<std::string> wrong(tracks.size()), not_started(tracks.size());
     std::atomic<std::size_t> next = 0;
     {
         std::vector<std::jthread> threads;
@@ -121,6 +164,7 @@ int main(int argc, char** argv) {
             threads.emplace_back([&] {
                 for (std::size_t track = next++; track < tracks.size(); track = next++) {
                     wrong[track] = checkTrack(*assets, content, tracks[track], riders);
+                    not_started[track] = checkStart(*assets, content, tracks[track], riders.front());
                 }
             });
         }
@@ -128,6 +172,7 @@ int main(int argc, char** argv) {
     expect(!tracks.empty(), "there are tracks");
     for (std::size_t i = 0; i < tracks.size(); i++) {
         expect(wrong[i].empty(), (tracks[i].text() + ": 64 riders stand on the road to the start" + wrong[i]).c_str());
+        expect(not_started[i].empty(), (tracks[i].text() + ": 201 riders set off" + not_started[i]).c_str());
     }
     return finishTest("start_grid_test");
 }
