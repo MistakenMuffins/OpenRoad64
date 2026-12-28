@@ -37,7 +37,7 @@ void testCalls() {
     expectBetween(first, "local f, t = mods.get('first'), {} local back, count = f.keep(t) assert(count == 1 and back.mine == 1 and t.mine == nil) back.mine = 5 assert(f.keep({}).mine == 1)", "");
     expectBetween(first, "assert(mods.get('nobody') == nil and mods.get('first').nothing == nil)", "");
     expectBetween(first, "mods.get('first').nothing()", "attempt to call a nil value (field 'nothing')");
-    expectBetween(first, "mods.get('first').echo(print)", "first.echo: only numbers, texts, true, false, riders and plain tables of them go to another mod, not a function");
+    expectBetween(first, "mods.get('first').echo(print)", "first.echo: only numbers, texts, true, false, riders, people, vehicles and plain tables of them go to another mod, not a function");
     expectBetween(first, "mods.get('first').echo(setmetatable({}, { __name = 'rider' }))", "not a table with a metatable");
     expectBetween(first, "local t = {} t.t = t mods.get('first').echo(t)", "if it is in itself, or 32 deep");
     expectBetween(first, "mods.offer('late', print)", "mods.offer only works while the mod loads");
