@@ -361,15 +361,18 @@ your decision in the place of one of theirs. The others stay theirs, and it hold
 | `never` | A list of buttons that they don't press, whatever they or a mod decide |
 
 A `RideButton` is `BRAKE`, `WHEELIE`, `TAUNT`, `NEXT_WEAPON`, `PUNCH`, `BACKHAND` or `KICK`. They are the ones that players have, so
-the bike does what it would do for them: a wheelie needs more than 6 metres a second, and after about 1.25 seconds most fall
-backwards. While they hold the brake because of you they let go of the throttle; `hold = { RideButton.BRAKE }` stops them.
-`rider.press(button, seconds)` holds one for a while, and `rider.press(button, 0)` ends that.
+the bike does what it would do for them: a wheelie needs more than 6 metres a second, and of those who hold it about one in
+three falls, mostly after 1.5 to 3 seconds. While they hold the brake because of you they let go of the throttle;
+`hold = { RideButton.BRAKE }` stops them. `rider.press(button, seconds)` holds one for a while, and `rider.press(button, 0)` ends that.
 
 Bikes keep to the same physics as always. Around 1 metre a second the speed wavers by about half a metre a second, and at full speed
 they are carried a few metres to the side in bends. With `most_speed` they keep to their `offset` much better.
 
-Orders do nothing for riders whom a player steers, before the start, while somebody lies on the road, and after the finish. `hold`,
-`never`, `press` and `most_speed` also count during a task and with `rider.setControls`; `offset`, `dodges` and `speed` don't.
+Orders do nothing for riders whom a player steers, before the start, while somebody lies on the road, and after the finish. They
+are kept, though: if the computer goes on for a player who has left, it follows them. Who is lost beside the road does nothing at all
+until they are back on their way, so what you press then has no effect.
+
+`hold`, `never`, `press` and `most_speed` also count during a task and with `rider.setControls`; `offset`, `dodges` and `speed` don't.
 Of several mods the last one wins; `rider.orders()` tells what the others want.
 
 `rider.wants()` tells what they decided themselves, before any orders, so that you can change it a little:

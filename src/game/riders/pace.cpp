@@ -209,7 +209,7 @@ void keepBelow(const CpuRider& self, RideButtons& held, float& throttle, float m
     throttle = RR_clampF((wanted - bike.desired_rpm * (1 - part)) / part, 0, throttle);
     if (speed > most * BRAKE_FROM + BRAKE_MARGIN) {
         throttle = RR_minF(throttle, easedThrottle(bike));
-        if (canBrake(self)) {
+        if (canBrake(self) && !self.rider.orders.kept_off.has(RideButton::BRAKE)) {
             held.set(RideButton::BRAKE, true);
         }
     }

@@ -29,7 +29,7 @@ struct CpuDecision {
 // What they decided in the last step, before a mod's orders changed it: for scripts, which look at it between two steps.
 struct CpuWants {
     bool is_known = false;  // false: they didn't ride by themselves then
-    float offset = 0;       // where they would ride with nothing in the way
+    float offset = 0;       // where they would ride with nothing in the way: metres to the right of the middle of the road, unlike wanted_offset
     float throttle = 0;     // as in RideControls
     RideButtons buttons;
 };

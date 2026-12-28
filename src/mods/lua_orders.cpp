@@ -1,5 +1,6 @@
 #include "mods/lua_orders.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 #include "game/riders/cpu_attack.hpp"
@@ -132,7 +133,8 @@ int riderPress(World& world, Rider& rider, const Args& args) {
     if (!(seconds >= 0 && seconds <= LONGEST_PRESS)) {
         fail("{} needs from 0 to {} seconds, got {}", args.call().text(), LONGEST_PRESS, seconds);
     }
-    const long steps = std::lround(seconds * static_cast<float>(world.rules.steps_per_second));
+    const long rounded = std::lround(seconds * static_cast<float>(world.rules.steps_per_second));
+    const long steps = seconds > 0 ? std::max(rounded, 1L) : 0;  // however short, it is a press
     rider.orders.press_until[static_cast<std::size_t>(button)] = world.step + static_cast<std::uint32_t>(steps);
     return 0;
 }
@@ -161,13 +163,12 @@ int riderSetControls(World&, Rider& rider, const Args& args) {
 
 int riderWants(ScriptState& state, const Rider& rider, const Args& args) {
     const CpuState& cpu = rider.cpu;
-    if (!cpu.wants.is_known || rider.info.finished || rider.control != RiderControl::COMPUTER) {
+    // Whoever has finished or left doesn't decide any more, and what is kept there is old.
+    if (!cpu.wants.is_known || !rider.is_active || rider.info.finished || rider.info.cop_finished || rider.control != RiderControl::COMPUTER) {
         return giveBack(args, sol::lua_nil);
     }
     sol::state_view lua(args.lua());
-    // They count from the riders' line, scripts from the middle of the road.
-    const float offset = cpu.wants.offset + rider.path.road_offset - rider.path.offset;
-    sol::table wants = lua.create_table_with("offset", offset, "throttle", cpu.wants.throttle / rider.machine.params.max_rpm, "brakes",
+    sol::table wants = lua.create_table_with("offset", cpu.wants.offset, "throttle", cpu.wants.throttle / rider.machine.params.max_rpm, "brakes",
                                              cpu.wants.buttons.has(RideButton::BRAKE), "buttons", buttonsForLua(lua, cpu.wants.buttons));
     for (const RiderId target : {cpu.main_target, cpu.near_target}) {
         if (wantsToHit(cpu, target) && state.world->riders.find(target) != nullptr) {

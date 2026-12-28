@@ -127,7 +127,7 @@ void RR_cpuPickOffset(CpuRider& self) {
     const bool has_just_started = self.dist() < KEEPS_START_OFFSET;
     float wanted = has_just_started ? cpu.start_offset : RR_clampF(offsetForTargets(self), cpu.left_edge + self.drive.edge_margin, cpu.right_edge - self.drive.edge_margin);
     const RiderOrders& orders = self.rider.orders;
-    cpu.wants.offset = wanted;
+    cpu.wants.offset = wanted + self.rider.path.road_offset - self.rider.path.offset;
     if (orders.has_offset) {
         wanted = orders.offset + middleOfRoad(self);
     }

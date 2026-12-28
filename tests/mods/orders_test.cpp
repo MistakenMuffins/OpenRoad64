@@ -501,7 +501,7 @@ void testWants(const Assets& assets, const Content& content) {
                 shared.known = (shared.known or 0) + 1
                 shared.brakes = (shared.brakes or 0) + (wants.brakes and 1 or 0)
                 shared.targets = (shared.targets or 0) + (wants.target and 1 or 0)
-                if wants.offset ~= wants.offset or math.abs(wants.offset) > 200 or wants.throttle < 0 or wants.throttle > 1 then error(string.format('wants %f %f', wants.offset, wants.throttle)) end
+                if wants.offset ~= wants.offset or math.abs(wants.offset) > 40 or wants.throttle < 0 or wants.throttle > 1 then error(string.format('wants %f %f', wants.offset, wants.throttle)) end
                 -- None of them ever strikes: what they would press is changed.
                 rider.setOrders({ offset = wants.offset / 2, never = wants.buttons })
             end
@@ -553,6 +553,40 @@ void testButtons(const Assets& assets, const Content& content) {
     rider.orders = {};
     stepsHeld(RideButton::BRAKE, 10 * RATE);
     check(stopped < 0.5f && rider.machine.body.speed > 15, std::format("the brake: {:.2f} m/s, and 10 seconds without it {:.1f}", stopped, rider.machine.body.speed));
+}
+
+// Nothing that is ordered keeps somebody on the ground, and `kept_off` wins over all others.
+void testControlButtons(const Assets& assets, const Content& content) {
+    const auto fall = [&](const char* more) {
+        Race race(assets, content, TRACK_BAYSIDE, std::format("events.onStep(function() for _, r in ipairs(race.riders()) do r.setControls({{ throttle = 1, buttons = {{ RideButton.WHEELIE{} }} }}) end end)", more));
+        std::pair<int, float> result;  // crashes, and the longest time that somebody lay there
+        for (int i = 0; i < 60 * RATE; i++) {
+            race.step();
+            result.first += race.count(RideEventKind::CRASH);
+            for (const auto [id, rider] : race.world.riders) {
+                result.second = std::max(result.second, rider.machine.crash_timer);
+            }
+        }
+        return result;
+    };
+    const auto [crashes, longest] = fall("");
+    const auto [taunt_crashes, taunt_longest] = fall(", RideButton.TAUNT");
+    check(crashes > RIDERS && taunt_crashes > RIDERS && taunt_longest < longest + 1,
+          std::format("they lie on the road for at most {:.1f} s after {} crashes, and {:.1f} s after {} with TAUNT held by a script", longest, crashes, taunt_longest, taunt_crashes));
+
+    const auto stepsOfBrake = [&](const char* never) {
+        Race slow(assets, content, TRACK_BAYSIDE, std::format("events.onStep(function() for _, r in ipairs(race.riders()) do r.setControls({{ throttle = 1 }}) r.setOrders({{ most_speed = race.time() > 5 and 5 or false, never = {{ {} }} }}) end end)", never));
+        int steps = 0;
+        for (int i = 0; i < 20 * RATE; i++) {
+            slow.step();
+            for (const auto [id, rider] : slow.world.riders) {
+                steps += slow.world.race.phase == RacePhase::RACING && isRidingFreely(rider) && rider.machine.brake_timer > 0;
+            }
+        }
+        return steps;
+    };
+    const int usual = stepsOfBrake(""), never = stepsOfBrake("RideButton.BRAKE");
+    check(usual > 50 && never < usual / 10, std::format("most_speed brakes in {} steps, and in {} with never = BRAKE", usual, never));
 }
 
 // Blows in a minute and a half, by riders with the original's fight styles or a mod's.
@@ -611,6 +645,7 @@ int main(int argc, char** argv) {
     testWants(*assets, content);
     testFightStyles(*assets, content);
     testButtons(*assets, content);
+    testControlButtons(*assets, content);
     check(g_script_errors == 0, "no script has failed");
     return finishTest("orders_test");
 }

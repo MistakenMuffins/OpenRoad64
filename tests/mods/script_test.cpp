@@ -407,6 +407,9 @@ void testOrders() {
     expectInRace(R"(local r = race.riders()[1]
         r.press(RideButton.KICK) r.press(RideButton.WHEELIE, 2)
         assert(#r.orders().pressed == 2)
+        r.press(RideButton.PUNCH, 0.001)  -- however short, it is a press
+        assert(#r.orders().pressed == 3)
+        r.press(RideButton.PUNCH, 0)
         r.press(RideButton.WHEELIE, 0)
         assert(#r.orders().pressed == 1 and r.orders().pressed[1] == RideButton.KICK))", "");
     expectInRace(R"(local r = race.riders()[1]

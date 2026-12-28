@@ -215,7 +215,7 @@ void followControls(CpuRider& self) {
     RR_racerSmoothUpdate(ride, rider);
     RR_racerFollowPath(ride, rider);
     rider.buttons_before = cpu.held_buttons;
-    const RideButtons buttons = withOrders(ride.world, rider, orders.buttons);
+    const RideButtons buttons = withOrders(ride.world, rider, {});
     RideControls controls = RR_racerPlayerControls(rider, {.steer = orders.steer, .pitch = orders.pitch, .throttle = orders.throttle, .buttons = buttons});
     followSpeedOrders(self, controls.held, controls.throttle, false);
     applyControls(ride, rider, controls);

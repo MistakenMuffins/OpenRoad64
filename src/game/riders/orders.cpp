@@ -68,7 +68,7 @@ void giveTask(const World& world, Rider& rider, RideTask task, const Aim& aim, f
 
 RideButtons withOrders(const World& world, const Rider& rider, RideButtons own) {
     const RiderOrders& orders = rider.orders;
-    RideButtons added = orders.held | orders.pressed;
+    RideButtons added = orders.held | orders.pressed | (orders.has_controls ? orders.buttons : RideButtons());
     for (int i = 0; i < RIDE_BUTTON_COUNT; i++) {
         if (world.step <= orders.press_until[static_cast<std::size_t>(i)]) {
             added.set(static_cast<RideButton>(i), true);
