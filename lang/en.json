@@ -923,7 +923,7 @@
     "settings.graphics.frame_rate.help": "Frames per second, in the top right corner.",
     "settings.graphics.game_heading": "Game graphics",
     "settings.graphics.draw_distance": "Draw distance",
-    "settings.graphics.draw_distance.help": "How far you can see before everything is fog.",
+    "settings.graphics.draw_distance.help": "How far you can see before everything is fog, and how far away tire marks are seen.",
     "settings.graphics.draw_distance.original": "Original",
     "settings.graphics.draw_distance.further": "Further",
     "settings.graphics.draw_distance.no_limit": "No limit",

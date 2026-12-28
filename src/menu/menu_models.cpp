@@ -36,6 +36,14 @@ Model fromItsMiddle(Model model) {
     return model;
 }
 
+// A model that wasn't made for the menus begins at its rear wheel.
+Model fromHalfItsLength(Model model) {
+    model = fromItsMiddle(std::move(model));
+    model.levels.front().bones.front().position.x = -(model.lowest.x + model.highest.x) / 2;
+    measureModel(model);
+    return model;
+}
+
 // From RR_instAddMenuRider.
 ModelNumber menuRiderModel(const RiderFigure& figure, bool is_cruiser) {
     // s_skin_menu_models: which of the two models for sports bikes. The police have the second one.
@@ -76,7 +84,7 @@ void MenuModels::take(Assets& assets, const Content& content) {
         if (const Model* const model = fine != nullptr ? fine : find(name)) {
             const BikeParams& params = kind.tuning.bike;
             const float up = kind.tuning.is_cruiser ? CRUISER_RIDER_UP : SPORT_RIDER_UP;
-            m_bikes.emplace(id, Bike{fromItsMiddle(*model), kind.tuning.is_cruiser, isPoliceBike(id), {params.rider_x, 0, params.rider_height + up}});
+            m_bikes.emplace(id, Bike{fine != nullptr ? fromItsMiddle(*model) : fromHalfItsLength(*model), kind.tuning.is_cruiser, isPoliceBike(id), {params.rider_x, 0, params.rider_height + up}});
             takeTextures(*model);
         }
     }

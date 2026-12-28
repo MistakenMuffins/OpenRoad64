@@ -181,7 +181,8 @@ private:
     void addAttachments(RaceView& view, const ShownRider& rider, AttachTo on, const TextId& wearer, const Model& model, const Instance& instance,
                         std::uint32_t poses, const RaceLook& look);
     void addLamps(RaceView& view, const ShownRider& rider, const RiderSight& state, const Model& model, const RaceLook& look);
-    void addVehicles(RaceView& view, float part_of_step, const RaceLook& look) const;
+    const Quat& frontAhead(int object_kind);
+    void addVehicles(RaceView& view, float part_of_step, const RaceLook& look);
     void addPeople(RaceView& view, float part_of_step, const RaceLook& look) const;
     void addMarks(RaceView& view, float part_of_step, const RaceLook& look) const;
     void addSprites(RaceView& view, std::span<const Particle> from_weapons) const;
@@ -213,6 +214,7 @@ private:
     std::map<TextId, std::vector<ModelPlace>> m_places;  // by the bike's or rider's model
     std::map<std::pair<TextId, TextId>, std::optional<Fitted>> m_fitted;  // by kind and wearer
     ObjectLights m_lamps;        // the race's
+    std::map<int, Quat> m_fronts_ahead;  // of vehicles, by their object kind
     ObjectLights m_usual_lights;  // of the bikes that needed them so far
     RoadLights m_road_lights;
     std::uint16_t m_signals_on = 0;  // the switches for all things

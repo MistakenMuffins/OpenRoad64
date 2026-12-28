@@ -83,7 +83,7 @@ constexpr VehicleLights VEHICLE_LIGHTS[] = {
      {{HEAD, {59.28f, 18.21f, 23.1f}}, {HEAD, {59.28f, -18.96f, 22.97f}}, {TAIL, {-63, 13.99f, 21.52f}}, {TAIL, {-63, 18.87f, 21.34f}}, {TAIL, {-63, -13.35f, 21.3f}}, {TAIL, {-63, -18.52f, 21.25f}}}},
     {{MODEL_TRUCK_HOT_DOG, -1, -1, -1},
      58,
-     {{HEAD, {29, 10.05f, 13.81f}}, {HEAD, {29, -9.4f, 13.78f}}, {TAIL, {-29, 11.4f, 6.06f}}, {TAIL, {-29, -12.33f, 5.88f}}}},
+     {{HEAD, {29, 9.5f, 13.7f}}, {HEAD, {29, -9.5f, 13.7f}}, {TAIL, {-29, 12.5f, 8}}, {TAIL, {-29, -12.5f, 8}}}},
     {{MODEL_CAR_EAGLE, -1, -1, -1},
      45,
      {{HEAD, {21.76f, -6.4f, 7.93f}}, {HEAD, {21.76f, 6.34f, 7.93f}}, {TAIL, {-21.32f, 7.98f, 8.69f}}, {TAIL, {-21.32f, -7.81f, 8.7f}}}},
@@ -155,8 +155,12 @@ const VehicleLights* findVehicle(const TextId& id) {
 
 }  // namespace
 
-// A vehicle is longer than wide. Most models have their length along x, but the dump truck that is parked has it along y.
+// A vehicle is longer than wide. Most models have their length along x, but the dump truck that is parked has it along y, and
+// the hot dog truck looks backwards: the original never lets it drive.
 float frontOf(const TextId& id, const Model& model) {
+    if (id == baseId(MODEL_TRUCK_HOT_DOG)) {
+        return 180;
+    }
     const bool is_sideways = model.highest.y - model.lowest.y > model.highest.x - model.lowest.x;
     return findVehicle(id) != nullptr && is_sideways ? 90.0f : 0.0f;
 }

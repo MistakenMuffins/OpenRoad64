@@ -70,6 +70,7 @@ struct RowPlace {
     // Where it stands instead, in a menu whose rows aren't all below each other. The ones around it leave no room for it then.
     std::optional<SDL_FRect> rect = {};
     bool is_button = false;  // its brackets are at both ends of `rect`
+    float bracket_width = 0;  // of a button; one half of it is beside `rect`
 };
 
 struct ListPlace {
@@ -98,6 +99,9 @@ public:
     bool act(const std::vector<MenuRow>& rows, const MenuPress& press);
     bool pointAt(const std::vector<MenuRow>& rows, SDL_FPoint mouse);
     bool click(const std::vector<MenuRow>& rows, SDL_FPoint mouse);
+    void leave() { m_bracket = 0; }  // the mouse goes elsewhere
+    // Which bracket of the selected CHOICE a click would use: -1 the left one, 1 the right one, 0 none.
+    int pointedBracket() const { return isLit() ? m_bracket : 0; }
     // While the button is held after a click: a slider or the scroll bar goes along.
     bool drag(const std::vector<MenuRow>& rows, SDL_FPoint mouse);
     void letGo() { m_held = Held::NOTHING; }
@@ -124,7 +128,7 @@ private:
     bool hasPlacedRows() const { return std::ranges::any_of(m_place.rows, [](const RowPlace& row) { return row.rect.has_value(); }); }
     const RowPlace* placeOf(int row) const { return row >= 0 && static_cast<std::size_t>(row) < m_place.rows.size() ? &m_place.rows[static_cast<std::size_t>(row)] : nullptr; }
     void moveTowards(const std::vector<MenuRow>& rows, int right, int down);
-    int partOfButton(int row, SDL_FPoint mouse) const;  // -1 its left end, 1 its right one, 0 between them
+    int bracketAt(const MenuRow& row, SDL_FPoint mouse) const;  // of the selected row, as pointedBracket()
     float heightOf(int row) const;  // with the gap above it
     int shownRows() const;          // how many fit from the first one that is shown
     int scrollEnd(const std::vector<MenuRow>& rows) const;
@@ -133,6 +137,7 @@ private:
     ListPlace m_place;
     int m_selected = 0;
     int m_scroll = 0;  // so many rows are above the ones that are shown
+    int m_bracket = 0;  // that the mouse is on
     Held m_held = Held::NOTHING;
     bool m_is_lit = true;
 };

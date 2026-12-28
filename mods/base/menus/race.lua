@@ -77,7 +77,13 @@ local function addRace(rows)
     table.insert(rows, {
         kind = Row.CHOICE, key = "level", label_key = "race.level", help_key = "race.level.help",
         value = race.is_level_automatic and langText("race.level.automatic", { level = level }) or level,
-        on_change = function(direction) setup.setLevel(nextOf(race.mode == GameMode.COP and POLICE_LEVELS or LEVELS, not race.is_level_automatic and race.level, direction) or nil) end,
+        on_change = function(direction)
+            local chosen = nextOf(race.mode == GameMode.COP and POLICE_LEVELS or LEVELS, not race.is_level_automatic and race.level, direction)
+            setup.setLevel(chosen or nil)
+            if chosen then
+                setup.giveBikes(chosen)
+            end
+        end,
     })
     local function isChosen(choice)
         return choice.steps_per_second == race.steps_per_second and choice.has_n64_jumps == race.has_n64_jumps

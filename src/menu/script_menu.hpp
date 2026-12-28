@@ -28,7 +28,8 @@ public:
 
     SDL_JoystickID deviceInUse() const { return m_input.deviceInUse(); }
     bool isOpen() const { return !m_ui.scripts().openMenus().empty(); }
-    void setTime(Uint64 now_ns) { m_now_ns = now_ns; }  // before each picture, for UiMenu::wait
+    // Before each picture. After a longer break, such as loading, the page goes on where it was: nobody has seen it meanwhile.
+    void setTime(Uint64 now_ns);
     // Lets the script go on if the menu has been there for as long as it lasts. While it isn't seen its time begins anew.
     void endIfOver(bool is_seen);
     void handleEvent(const SDL_Event& event);

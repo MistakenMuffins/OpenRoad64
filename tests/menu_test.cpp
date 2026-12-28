@@ -149,6 +149,14 @@ private:
         }
     }
 
+    // Pretends that this time passes, from so many seconds from now on, with pictures all the while.
+    void pass(double from, double to, bool is_seen = true) {
+        const Uint64 now = SDL_GetTicksNS();
+        for (double seconds = from; seconds <= to; seconds += 0.2) {
+            m_page.update(now + static_cast<Uint64>(seconds * 1e9), is_seen);
+        }
+    }
+
     // The logos, the title, and the demo that comes by itself.
     void testIntro() {
         check(isAt("base:intro"), "the program begins with the logos");
@@ -156,16 +164,18 @@ private:
         check(isAt("base:title"), "Enter skips them");
         settle();
         picture("title");
-        m_page.update(SDL_GetTicksNS() + 11 * SDL_NS_PER_SECOND, false);
+        pass(0, 11, false);
         check(!m_page.takeStart(), "the title waits while the settings are open");
-        m_page.update(SDL_GetTicksNS() + 22 * SDL_NS_PER_SECOND);
+        m_page.update(SDL_GetTicksNS() + 40 * SDL_NS_PER_SECOND);
+        check(!m_page.takeStart(), "it also waits while the program is busy");
+        pass(40, 52);
         const RaceChoices& choices = m_launcher.raceChoices();
         check(m_page.takeStart() && choices.demo == 0 && choices.computer_riders.count == 11, "and then the demo comes");
-        m_page.update(SDL_GetTicksNS() + 23 * SDL_NS_PER_SECOND);
+        m_page.update(SDL_GetTicksNS() + 52 * SDL_NS_PER_SECOND);
         check(m_launcher.ui().scripts().takeMessage().empty(), "the loading picture doesn't ask for it again");
         m_page.raceLeft(nullptr, true);
         check(isAt("base:title") && !choices.demo && !m_page.takeStart(), "after it there is the title again");
-        m_page.update(SDL_GetTicksNS() + 60 * SDL_NS_PER_SECOND);
+        pass(0, 12);
         check(m_page.takeStart() && choices.demo == 1, "which brings the next demo");
         m_page.raceLeft(nullptr, true);
         key(SDLK_ESCAPE);
@@ -181,9 +191,11 @@ private:
         scripts.setRace(nullptr, {});
         m_page.raceLeft(world.riders.find(own.front()), true);
         check(isAt("base:statistics"), "after a race that is over comes the rap sheet");
-        m_page.update(SDL_GetTicksNS());
-        SDL_Delay(4000);  // its lines come one by one
-        settle();
+        m_heard.clear();
+        SDL_Delay(2000);  // as if something were loading
+        settle(100);
+        check(m_heard.empty(), "it only begins once it is seen");
+        settle(4000);  // its lines come one by one
         picture(name + "_rap_sheet");
         key(SDLK_RETURN);
     }
@@ -204,13 +216,12 @@ private:
             }
             const std::vector<RideEvent> events = {{.kind = RideEventKind::BLOW, .rider = ids[0], .other = ids[1]}, {.kind = RideEventKind::BLOW, .rider = ids[0], .other = ids[1]},
                                                    {.kind = RideEventKind::STUNNED, .rider = ids[1], .other = ids[0]}, {.kind = RideEventKind::STUNNED, .rider = ids[1], .other = ids[0]}};
-            std::vector<std::string> heard;
             m_launcher.ui().setPlaySound([&](const std::string& name) {
-                heard.push_back(name);
+                m_heard.push_back(name);
                 return true;
             });
             leaveEndedRace(std::format("race_{}", count), world, {ids[1]}, events);
-            check(heard == std::vector<std::string>{"batteries", "lightning_rod"}, "each line of it has its sound, once");
+            check(m_heard == std::vector<std::string>{"batteries", "lightning_rod"}, "each line of it has its sound, once");
             m_launcher.ui().setPlaySound({});
             check(isAt("base:race_finished"), "and at last what place he has");
             settle();
@@ -266,6 +277,13 @@ private:
         }
         while (row("mode").value != langText("race.mode.thrash")) {
             clickValue("mode");
+        }
+        for (int i = 0; i < 9 && m_launcher.raceChoices().level != RaceLevel::LEVEL_5; i++) {
+            clickValue("level");
+        }
+        check(m_launcher.raceChoices().level == RaceLevel::LEVEL_5 && shopLevel(m_launcher.raceChoices().players[0].bike) == RaceLevel::LEVEL_5, "with the level comes a bike of its shop");
+        for (int i = 0; i < 9 && m_launcher.raceChoices().level != RaceLevel::LEVEL_1; i++) {
+            clickValue("level");
         }
         scrollTo("day_length");
         clickValue("day_length");
@@ -649,6 +667,13 @@ private:
         const int rider = m_launcher.raceChoices().players[0].rider;
         clickValue("bike");
         check(m_launcher.raceChoices().players[0].rider != rider, "a click between the brackets is for the rider");
+        const TextId bike = m_launcher.raceChoices().players[0].bike;
+        clickValue("bike", 1.03f);
+        check(m_launcher.raceChoices().players[0].bike != bike, "the outer half of a bracket can be clicked as well");
+        clickValue("bike", -0.03f);
+        check(m_launcher.raceChoices().players[0].bike == bike, "and so can that of the other one");
+        mouse(m_page.valueRect(rowOf("bike")), -0.03f, 0);
+        picture("bikes_bracket");
         for (int i = 0; i < 2; i++) {
             clickValue("bike", 0.98f);
         }
@@ -887,6 +912,7 @@ private:
 
     SDL_Window* m_window;
     SDL_Renderer* m_renderer;
+    std::vector<std::string> m_heard;  // the sounds
     std::string m_folder;
     Launcher m_launcher;
     RacePage& m_page;
