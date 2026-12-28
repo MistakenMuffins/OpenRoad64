@@ -111,6 +111,12 @@ float RR_racerPutBackDist(const Ride& ride, const Rider& rider) {
     if (rider.info.finished) {
         return 0;
     }
+    if (hasOwnWay(rider.orders)) {
+        // Whoever has something else to do than the race goes on where they are. Only if there is no place, a little further on.
+        constexpr float WAITS = 6;    // seconds
+        constexpr float FURTHER = 8;  // metres for each second after that
+        return RR_maxF(rider.machine.crash_timer - WAITS, 0) * FURTHER;
+    }
     const bool is_first = rider.order == 0 || (playerCount(world) >= 2 && rider.order == world.race.leader);
     return ride.level().top_speed * (is_first ? 0.1f : 0.45f) * rider.machine.crash_timer;
 }
@@ -278,7 +284,10 @@ bool RR_racerPutBack(Ride& ride, Rider& rider, float dist, float range, bool kee
     const Vec2f tangent = RR_bezier2Tangent(curve, t);
     RR_riderReset(rider.body);
     RR_bikeReset(ride, bike, *kind);
-    const float yaw = RR_angleWrap(RR_atan2Fast(tangent.y, tangent.x));
+    float yaw = RR_angleWrap(RR_atan2Fast(tangent.y, tangent.x));
+    if (ridesBackward(rider.orders)) {
+        yaw = RR_angleWrap(yaw + PI);
+    }
     const float from_height = is_on_bridge ? roadSearchHeight(path, ride.ground, node, t) : LOWEST_GROUND;
     RR_bikePlace(ride, bike, pos, yaw, RR_maxF(SLOWEST, RR_minF(put_back_speed, speed)), from_height);
     RR_bikeRiderGetOn(ride, rider);
@@ -371,6 +380,12 @@ void RR_racerRubberBand(const Ride& ride, Rider& rider) {
     Bike& bike = rider.machine;
     const float rolling = 1.0f - ride.tuning().surfaces[bike.obj[BikePoint::REAR_WHEEL].now.surface].roll_drag;
     const Rider* const player = firstPlayer(world);
+    if (ridesBackward(rider.orders)) {
+        // The further they get, the further they are behind: that is no reason to help them.
+        bike.speed_scale = rolling;
+        bike.gravity_scale = ride.level().grip * rolling * rolling;
+        return;
+    }
     if (playerCount(world) == 1 && rider.order <= wholePart(race.mean_player) && ridesAsUsual(ride, *player)) {
         bike.speed_scale = rolling;
         bike.gravity_scale = ride.level().grip * rolling * rolling;

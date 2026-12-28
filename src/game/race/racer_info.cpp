@@ -106,7 +106,10 @@ float RR_racerInfoDist(const Ride& ride, Rider& rider) {
         if (!mode.has_finish) {
             info.lap = 0;
         }
-        if (mode.scores_laps) {
+        int& rounds_back = rider.orders.task_state.rounds_back;
+        if (rounds_back > 0) {
+            rounds_back--;
+        } else if (mode.scores_laps) {
             rider.score++;
         }
         dist = info.node_dist + RR_clampF(info.t, 0, 1) * info.node_length;
@@ -151,7 +154,6 @@ void RR_racerFollowPath(Ride& ride, Rider& rider) {
 bool RR_racerTrackUpdate(Ride& ride, Rider& rider) {
     RacerInfo& info = rider.info;
     PathPos& path = rider.path;
-    const float odometer = rider.machine.odometer;
     if (!info.racing && !info.is_cop) {
         return true;
     }
@@ -172,6 +174,15 @@ bool RR_racerTrackUpdate(Ride& ride, Rider& rider) {
     }
     path.road_offset = dist;
     const float moved = RR_racerInfoAdvance(ride.path, info, path.node, t);
+    noteSkipped(ride, rider, moved, was_off_path);
+    trackPosOf(ride.world, rider).dist = approach && !info.busted && !info.wrecked ? -approach->behind : RR_racerInfoDist(ride, rider);
+    return true;
+}
+
+void noteSkipped(Ride& ride, Rider& rider, float moved, bool was_off_path) {
+    RacerInfo& info = rider.info;
+    const PathPos& path = rider.path;
+    const float odometer = rider.machine.odometer;
     const PathNode& node = ride.path.nodes[static_cast<std::size_t>(path.node)];
     const float right = roadWidth(node.right_width) + innerShoulder(node.right_shoulder) + outerShoulder(node.right_shoulder);
     const float left = roadWidth(node.left_width) + innerShoulder(node.left_shoulder) + outerShoulder(node.left_shoulder);
@@ -218,8 +229,6 @@ bool RR_racerTrackUpdate(Ride& ride, Rider& rider) {
             }
         }
     }
-    trackPosOf(ride.world, rider).dist = approach && !info.busted && !info.wrecked ? -approach->behind : RR_racerInfoDist(ride, rider);
-    return true;
 }
 
 void RR_racerLeavePath(const World& world, Rider& rider) {

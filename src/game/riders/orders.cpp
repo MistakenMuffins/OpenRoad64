@@ -30,6 +30,10 @@ const Body* bodyOf(const World& world, const Aim& aim) {
 bool hasLeft(const World& world, const Aim& aim) { return aim.kind != AimKind::NOTHING && aim.kind != AimKind::PLACE && bodyOf(world, aim) == nullptr; }
 
 bool isWithin(float value, float most) { return std::abs(value) <= most; }  // not for NaN either
+bool isSame(const Aim& a, const Aim& b) {
+    return a.kind == b.kind && a.rider == b.rider && a.person == b.person && a.vehicle == b.vehicle && RR_vec3DistanceSq(a.place, b.place) == 0;
+}
+
 bool isWhole(const Aim& aim) { return isWithin(aim.place.x, FARTHEST_ORDER) && isWithin(aim.place.y, FARTHEST_ORDER) && isWithin(aim.place.z, FARTHEST_ORDER); }
 
 }  // namespace
@@ -41,7 +45,7 @@ bool isThere(const World& world, const Aim& aim) {
     }
     if (aim.kind == AimKind::PERSON) {
         const Person* const person = world.people.find(aim.person);
-        return person != nullptr && person->isUpright();
+        return person != nullptr && person->state != PersonState::DOWN;  // but in the air, as they are when they jump aside
     }
     return aim.kind == AimKind::PLACE || bodyOf(world, aim) != nullptr;
 }
@@ -58,12 +62,41 @@ Vec3f speedOf(const World& world, const Aim& aim) {
 
 void giveTask(const World& world, Rider& rider, RideTask task, const Aim& aim, float distance, bool is_backward) {
     RiderOrders& orders = rider.orders;
+    TaskState& state = orders.task_state;
+    if (task == RideTask::TURN_ROUND) {
+        if (orders.task == RideTask::TURN_ROUND) {
+            return;  // they are turning already
+        }
+        state.next_task = orders.task;
+        state.next_aim = orders.aim;
+        state.next_distance = orders.distance;
+        state.next_speed = state.speed;
+        is_backward = !orders.is_backward;
+    } else {
+        state.next_task = RideTask::NONE;
+        state.next_aim = {};
+    }
+    // A script may give the same task again in each step. Whoever has turned round for its aim, or is about to, goes on with that.
+    if (isSame(orders.aim, aim)) {
+        is_backward = task == orders.task && aim.kind != AimKind::NOTHING ? orders.is_backward : is_backward;
+    } else {
+        state.aim_node = -1;
+        state.goes_straight = state.has_no_way = false;
+    }
     orders.task = task;
     orders.aim = aim;
     orders.distance = distance;
     orders.is_backward = is_backward;
     orders.task_step = world.step;
-    orders.task_stage = 0;
+    state.speed = 0;
+    state.is_done = false;
+}
+
+void goOnAfterTurn(const World& world, Rider& rider) {
+    const RiderOrders& orders = rider.orders;
+    const TaskState before = orders.task_state;
+    giveTask(world, rider, before.next_task, before.next_aim, before.next_distance, orders.is_backward);
+    rider.orders.task_state.speed = before.next_speed;
 }
 
 RideButtons withOrders(const World& world, const Rider& rider, RideButtons own) {
@@ -93,10 +126,28 @@ void tidyOrders(World& world) {
         if (hasLeft(world, orders.aim)) {
             giveTask(world, rider, RideTask::NONE);
         }
+        if (hasLeft(world, orders.task_state.next_aim)) {
+            orders.task_state.next_task = RideTask::NONE;
+            orders.task_state.next_aim = {};
+        }
     }
 }
 
+namespace {
+
+// Its place on the path is for world_parts.cpp, which knows the path.
+bool isWhole(const TaskState& state) {
+    constexpr float LONGEST = 1e6f;  // seconds
+    constexpr int MOST_ROUNDS = 100000;
+    const auto is_up_to = [](float number, float most) { return number >= 0 && number <= most; };
+    return is_up_to(state.speed, FASTEST_ORDER) && is_up_to(state.next_speed, FASTEST_ORDER) && is_up_to(state.next_distance, FARTHEST_ORDER) && is_up_to(state.aim_t, 1) &&
+           is_up_to(state.turn_time, LONGEST) && is_up_to(state.stuck_time, LONGEST) && state.turn_side >= -1 && state.turn_side <= 1 && state.rounds_back >= 0 &&
+           state.rounds_back <= MOST_ROUNDS && isWhole(state.next_aim);
+}
+
+}  // namespace
+
 bool isWhole(const RiderOrders& orders) {
     return isWithin(orders.offset, FARTHEST_ORDER) && orders.speed >= 0 && orders.speed <= FASTEST_ORDER && orders.most_speed >= 0 && orders.most_speed <= FASTEST_ORDER &&
-           orders.distance >= 0 && orders.distance <= FARTHEST_ORDER && orders.task_stage >= 0 && orders.task_stage <= 1000 && isWhole(orders.target) && isWhole(orders.aim);
+           orders.distance >= 0 && orders.distance <= FARTHEST_ORDER && isWhole(orders.task_state) && isWhole(orders.target) && isWhole(orders.aim);
 }

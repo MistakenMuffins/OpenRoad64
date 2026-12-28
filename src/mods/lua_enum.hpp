@@ -231,6 +231,15 @@ struct EnumNames<LightKind> {
         {"WARNING", LightKind::WARNING}, {"ARROW", LightKind::ARROW}};
 };
 
+template <>
+struct EnumNames<RideTask> {
+    static constexpr const char* NAME = "RideTask";
+    static constexpr int COUNT = RIDE_TASK_COUNT;
+    static constexpr std::pair<const char*, RideTask> VALUES[] = {{"NONE", RideTask::NONE},         {"FOLLOW", RideTask::FOLLOW}, {"CHASE", RideTask::CHASE},
+                                                                  {"OVERTAKE", RideTask::OVERTAKE}, {"FLEE", RideTask::FLEE},     {"GO_TO", RideTask::GO_TO},
+                                                                  {"TURN_ROUND", RideTask::TURN_ROUND}, {"STOP", RideTask::STOP}, {"PATROL", RideTask::PATROL}};
+};
+
 // The number of its first value: pickups begin with 1.
 template <typename Enum>
 constexpr int FIRST_VALUE = static_cast<int>(EnumNames<Enum>::VALUES[0].second);

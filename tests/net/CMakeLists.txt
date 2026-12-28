@@ -6,6 +6,11 @@ add_port_test(computer_races_test net assets)
 target_compile_definitions(computer_races_test PRIVATE TEST_ROM="${OR64_TEST_ROM}")
 set_tests_properties(computer_races_test PROPERTIES SKIP_REGULAR_EXPRESSION "skipped: no ROM" PROCESSORS 6)
 
+# The ready-made tasks for riders, on the ROM's tracks.
+add_port_test(tasks_test net assets)
+target_compile_definitions(tasks_test PRIVATE TEST_ROM="${OR64_TEST_ROM}")
+set_tests_properties(tasks_test PROPERTIES SKIP_REGULAR_EXPRESSION "skipped: no ROM" PROCESSORS 6)
+
 add_library(net_test_tools STATIC bad_network.cpp session.cpp test_scripts.cpp)
 target_link_libraries(net_test_tools PUBLIC net)
 if(MSVC)

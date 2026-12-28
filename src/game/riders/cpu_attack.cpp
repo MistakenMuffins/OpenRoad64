@@ -177,9 +177,10 @@ bool keepsHolding(CpuRider& self) {
         return true;  // or it would be a tap
     }
     const float offset = self.rider.path.offset;
+    const bool is_side_left = (attack.side < 0) != ridesBackward(self.rider.orders);  // offsets are as the race goes
     const auto is_past = [&](RiderId id) {
         const Rider* const target = self.find(id);
-        return target == nullptr || (attack.side < 0 ? offset > target->path.offset + BESIDE : offset < target->path.offset - BESIDE);
+        return target == nullptr || (is_side_left ? offset > target->path.offset + BESIDE : offset < target->path.offset - BESIDE);
     };
     if (is_past(cpu.main_target) && is_past(cpu.near_target)) {
         return false;

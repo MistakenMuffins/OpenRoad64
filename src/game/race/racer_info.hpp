@@ -25,6 +25,8 @@ float RR_racerInfoDist(const Ride& ride, Rider& rider);
 void RR_racerFollowPath(Ride& ride, Rider& rider);
 // Moves his place in the race to where he is. False if he can't be found on the track.
 bool RR_racerTrackUpdate(Ride& ride, Rider& rider);
+// The second half of that: whether he is off the track, and what he skipped there. `moved`: how far he got along the track in this step.
+void noteSkipped(Ride& ride, Rider& rider, float moved, bool was_off_path);
 // Whoever is off the path is looked for every so many steps, each rider in a step of his own.
 bool searchesNow(const World& world, RiderId id);
 // Notes when he lost the path.

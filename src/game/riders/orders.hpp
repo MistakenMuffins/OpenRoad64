@@ -45,6 +45,36 @@ enum class RideTask : std::uint8_t {
 };
 constexpr int RIDE_TASK_COUNT = 9;
 
+// How somebody who looks the wrong way comes to turn round.
+enum class TurnStage : std::uint8_t {
+    NONE,
+    WAITS,   // slowly along the edge of the road, until there is room and nobody comes
+    SWINGS,  // as tight as a bike can, across the road
+};
+constexpr int TURN_STAGE_COUNT = 3;
+
+// What tasks.cpp has to know from one step to the next. Scripts can read some of it, but only set the first.
+struct TaskState {
+    float speed = 0;       // that this task is done at, in metres a second. 0: as usual for it
+    bool is_done = false;  // the aim is reached, or the distance; what they do then is in docs/modding.md
+    int aim_node = -1;     // where the aim is on the path; -1: not looked for yet
+    float aim_t = 0;
+    bool goes_straight = false;  // across country to the aim, not along the road
+    bool has_no_way = false;     // they got stuck there: they keep to the road
+
+    // --- However the tasks change ---
+    bool has_own_way = false;  // tasks.cpp drives, also after a task until they ride along with the race again
+    TurnStage turn = TurnStage::NONE;
+    std::int8_t turn_side = 0;  // -1: to the left, 1: to the right
+    float turn_time = 0;        // seconds in this stage
+    float stuck_time = 0;       // seconds without getting anywhere
+    int rounds_back = 0;        // in a mode without a finish: how often they went back over the start, so those rounds don't count again
+    RideTask next_task = RideTask::NONE;  // that they go on with after TURN_ROUND
+    Aim next_aim;
+    float next_distance = 0;
+    float next_speed = 0;
+};
+
 struct RiderOrders {
     // --- Single decisions ---
     bool has_offset = false;
@@ -65,7 +95,7 @@ struct RiderOrders {
     float distance = 0;         // 0: as usual for the task
     bool is_backward = false;   // against the direction of the race: the path, their lane, the bends and the traffic the other way
     std::uint32_t task_step = 0;  // World::step when they began it
-    int task_stage = 0;           // how far they are with it, for tasks.cpp
+    TaskState task_state;         // how far they are with it
 
     // --- Everything ---
     bool has_controls = false;
@@ -76,16 +106,25 @@ struct RiderOrders {
 constexpr float FASTEST_ORDER = 500;    // metres a second
 constexpr float FARTHEST_ORDER = 1e6f;  // metres
 
-// Whether that one is there and can be reached now: a rider who is on the road, a person who stands.
+// Whether that one is there and can be reached now: a rider who is in the race, a person who isn't knocked down.
 bool isThere(const World& world, const Aim& aim);
 // Where it is now. Nowhere special if it isn't there.
 Vec3f placeOf(const World& world, const Aim& aim);
 Vec3f speedOf(const World& world, const Aim& aim);  // metres a second
 
-// Begins a task; NONE: back to the race. What the decisions say stays.
+// Whether tasks.cpp decides how they ride: with a task, against the race, or on their way back to it.
+inline bool hasOwnWay(const RiderOrders& orders) { return orders.task != RideTask::NONE || orders.is_backward || orders.task_state.has_own_way; }
+// Whether they ride the other way than the race now.
+inline bool ridesBackward(const RiderOrders& orders) { return orders.is_backward && orders.task_state.has_own_way; }
+
+// Begins a task; NONE: back to the race. What the decisions say stays. TURN_ROUND: is_backward becomes the other way than now, whatever
+// is given here, and after it they go on with the task that they had. While they turn, another TURN_ROUND changes nothing. The same task
+// with the same aim again: they keep the direction that they have found for it.
 void giveTask(const World& world, Rider& rider, RideTask task, const Aim& aim = {}, float distance = 0, bool is_backward = false);
 // What they hold down in this step: these, but for what the orders add and keep off.
 RideButtons withOrders(const World& world, const Rider& rider, RideButtons own);
+// The turn is done: on with the task that they had before it, or the race, in the new direction.
+void goOnAfterTurn(const World& world, Rider& rider);
 // At the end of a step: buttons for one step are over, and who or what has left the race is no aim any more.
 void tidyOrders(World& world);
 // Whether a step can work with them: they may come from another PC.
