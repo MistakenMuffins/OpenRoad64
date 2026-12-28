@@ -1,6 +1,7 @@
 // Mods in whole races, without a window and without the ROM: on this PC alone, in its replay, and online. The race has to be the
 // same everywhere, to the last bit.
 #include <cmath>
+#include <filesystem>
 #include <format>
 #include <optional>
 #include <set>
@@ -203,12 +204,15 @@ Session hostedRace(std::vector<Mod> mods, const BadNetworkSettings& network) {
     settings.make_scripts = makeLuaScripts;
     return Session(std::move(settings), network);
 }
+const std::string SENT_MODS = "net_test_mods/mods_race";
+
 TestClient& joinWith(Session& session, const std::string& name, std::vector<Mod> mods) {
     JoinSettings settings;
     settings.names = {name};
     mods.insert(mods.begin(), baseMod());
     settings.mods = std::move(mods);
     settings.make_scripts = makeLuaScripts;
+    settings.sent_mods_folder = SENT_MODS;
     return session.join(settings);
 }
 
@@ -407,6 +411,7 @@ void testTwoMods() {
 
 void testMissingMods() {
     std::puts("Who lacks a mod:");
+    std::filesystem::remove_all(SENT_MODS);
     const Mod mod = scriptMod("my_mod", EVERYTHING);
     Mod old = mod;
     old.info.version = 7;
@@ -453,5 +458,6 @@ int main(int count, char** arguments) {
     testButtons();
     testTwoMods();
     testMissingMods();
+    std::filesystem::remove_all(SENT_MODS);
     return finishTest("mods_race_test");
 }
