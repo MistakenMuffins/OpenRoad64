@@ -13,7 +13,9 @@
 
 namespace {
 
-constexpr int POLICE_CAR = 29;        // in Content::vehicles
+// In Content::vehicles.
+constexpr int POLICE_CAR = 29;
+constexpr int AMBULANCE = 31, HOT_DOG_TRUCK = 32;
 constexpr float LANE_OFFSET = 2.75f;  // from the middle of the road to the middle of a lane
 
 // RR_trafficBodyInit: 2 tons, without spheres.
@@ -47,6 +49,10 @@ int pickModel(Ride& ride) {
     // ORIGINAL BUG: this is meant to leave out the police car, but asks before the number is one of an object.
     if (model == POLICE_CAR && !ride.has(OriginalBug::POLICE_CARS_JUST_DRIVE)) {
         model = POLICE_CAR - 1 - RR_randI(random, 6);
+    }
+    // ORIGINAL BUG: what it takes for ambulances are two numbers, and the second one is the hot dog truck's.
+    if (model == HOT_DOG_TRUCK && ride.has(OriginalBug::NO_HOT_DOG_TRUCK)) {
+        model = AMBULANCE;
     }
     return model;
 }

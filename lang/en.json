@@ -834,6 +834,8 @@
     "bugs.finish_people_come_early.help": "In a ped hunt four people come to the finish with the first rider. If you are far behind, they are gone before you see them.",
     "bugs.police_cars_just_drive": "Police cars in the traffic",
     "bugs.police_cars_just_drive.help": "One in 44 ordinary cars is a police car that only drives along and is after nobody.",
+    "bugs.no_hot_dog_truck": "No hot dog truck",
+    "bugs.no_hot_dog_truck.help": "The hot dog truck never drives in the traffic: an ambulance comes in its place each time. Off lets it drive, and ambulances are half as common.",
     "bugs.front_end_sinks_in_vehicles": "Front end sinks into vehicles",
     "bugs.front_end_sinks_in_vehicles.help": "A bike whose front end is above a vehicle doesn't feel how high the vehicle is there, so its nose sinks in.",
     "bugs.front_load_on_slopes": "Wrong weight on slopes",

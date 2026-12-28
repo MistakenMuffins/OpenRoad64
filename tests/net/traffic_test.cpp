@@ -103,6 +103,30 @@ void testPoliceCars(const Content& content, const WorldMap& map) {
     check(police_cars[1] > 60 && police_cars[1] < 140 && police_cars[0] == 0, std::format("of 4400 vehicles {} are police cars that just drive, {} without that bug", police_cars[1], police_cars[0]));
 }
 
+// It has the size and looks of its own.
+void testHotDogTruck(const Content& content, const WorldMap& map) {
+    for (const bool is_on : {true, false}) {
+        World world;
+        world.content = content;
+        world.bugs.set(OriginalBug::NO_HOT_DOG_TRUCK, is_on);
+        expect(startRace(world, baseId(TRACK_BAYSIDE)), "a race");
+        std::vector<RideEvent> events;
+        const ConsoleFloats float_mode;
+        Ride ride(world, map, makeStepLength(world.rules.stepSeconds()), events);
+        int trucks = 0, ambulances = 0;
+        float length = 0;
+        for (int i = 0; i < 4400; i++) {
+            const Vehicle vehicle = RR_trafficInit(ride, i, false);
+            const bool is_truck = map.object_kinds[static_cast<std::size_t>(vehicle.object_kind)].model == baseId(MODEL_TRUCK_HOT_DOG);
+            trucks += is_truck ? 1 : 0;
+            ambulances += vehicle.kind == VehicleKind::AMBULANCE ? 1 : 0;
+            length = is_truck ? vehicle.length : length;
+        }
+        const bool is_right = is_on ? trucks == 0 && ambulances > 150 && ambulances < 250 : trucks > 60 && trucks < 140 && ambulances > 60 && ambulances < 140 && length > 3;
+        check(is_right, std::format("{} that bug {} hot dog trucks ({:.1f} m long) and {} ambulances of 4400", is_on ? "with" : "without", trucks, length, ambulances));
+    }
+}
+
 }  // namespace
 
 int main(int argument_count, char** arguments) {
@@ -116,6 +140,7 @@ int main(int argument_count, char** arguments) {
     if (assets) {
         const Content content = raceContent(*assets);
         testPoliceCars(content, assets->world);
+        testHotDogTruck(content, assets->world);
         testOnline(content, assets->world, "Online, no lag", GOOD_NETWORK);
         testOnline(content, assets->world, "Online, 50 ms each way +-10 ms, 5% lost", FAR_NETWORK);
         testOnline(content, assets->world, "Online, 100 ms each way +-30 ms, 10% lost, 5% twice, 5% out of order", WORSE_NETWORK);

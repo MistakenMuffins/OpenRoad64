@@ -57,6 +57,8 @@ ORIGINAL_BUG(EXACT_SCORE_ENDS_RACE, IN_RACE, RACE, true)
 ORIGINAL_BUG(FINISH_PEOPLE_COME_EARLY, IN_RACE, RACE, true)
 // Now and then a police car is among the ordinary traffic that only drives along and is after nobody.
 ORIGINAL_BUG(POLICE_CARS_JUST_DRIVE, IN_RACE, RACE, true)
+// The hot dog truck never drives: each time it is its turn an ambulance comes instead, so there are twice as many of those.
+ORIGINAL_BUG(NO_HOT_DOG_TRUCK, IN_RACE, RACE, true)
 // A bike that stands on a vehicle with its front end doesn't feel how high the vehicle is there.
 ORIGINAL_BUG(FRONT_END_SINKS_IN_VEHICLES, IN_RACE, CRASHES, true)
 // Where the road leans to one side, a bike's weight is shared wrongly between its wheels: the front

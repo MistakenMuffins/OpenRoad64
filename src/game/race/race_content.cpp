@@ -120,17 +120,18 @@ std::vector<VehicleModel> vehicleModels(const WorldMap& map) {
     constexpr int FIRST = 216;
     constexpr int TRUCK_END = 258;
     constexpr int LAST_TWO = 293;
-    constexpr int AMBULANCE = 247;
+    constexpr int AMBULANCE = 247, HOT_DOG_TRUCK = 248;
     constexpr float CM = 0.01f;
     const auto kind_of = [](int object) {
         const auto is_from_to = [&](int first, int last) { return first <= object && object <= last; };
-        if (is_from_to(226, 227) || is_from_to(235, 237) || is_from_to(246, 246) || is_from_to(249, 250)) {
+        // The original has no kind for the hot dog truck, as it never drives there.
+        if (is_from_to(226, 227) || is_from_to(235, 237) || is_from_to(246, 246) || is_from_to(HOT_DOG_TRUCK, 250)) {
             return VehicleKind::PICKUP_TRUCK;
         }
         if (object == 245) {
             return VehicleKind::POLICE_CAR;
         }
-        if (is_from_to(AMBULANCE, 248)) {
+        if (object == AMBULANCE) {
             return VehicleKind::AMBULANCE;
         }
         return is_from_to(255, 257) ? VehicleKind::TRUCK : VehicleKind::CAR;
@@ -138,7 +139,6 @@ std::vector<VehicleModel> vehicleModels(const WorldMap& map) {
     std::vector<VehicleModel> models;
     const auto add = [&](int object) {
         const VehicleKind kind = kind_of(object);
-        object = kind == VehicleKind::AMBULANCE ? AMBULANCE : object;
         if (object < static_cast<int>(map.object_kinds.size())) {
             const ObjectKind& size = map.object_kinds[static_cast<std::size_t>(object)];
             models.push_back({.object_kind = object,
