@@ -63,6 +63,7 @@ private:
     void tellSelected(const Shown& shown);
     float inset() const;  // to the left end of a page
     bool typeInto(const UiRow& row, const SDL_Event& event);
+    bool typeLetters(const Shown& shown, const SDL_Event& event);
     void paste(const UiRow& row);
     void setText(const UiRow& row, std::string text);
     void goBack(const std::string& id);

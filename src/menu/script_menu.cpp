@@ -57,6 +57,10 @@ MenuRow toMenuRow(const UiRow& row) {
     } else {
         result.change = row.change;
     }
+    if (row.type == RowType::CHOICE) {
+        result.use = row.use;
+        result.up_down = row.up_down;
+    }
     if (row.type == RowType::SLIDER) {
         const float range = row.most - row.least;
         result.part = std::clamp((row.number - row.least) / range, 0.0f, 1.0f);
@@ -126,7 +130,8 @@ ScriptMenu::Shown ScriptMenu::look() {
         m_list.scrollToTop();
         // The first row, or the one that was selected before another menu opened over this one.
         const auto first = std::ranges::find_if(shown.rows, canBeSelected);
-        const int before = rowWith(open.selected);
+        const int remembered = rowWith(open.selected);
+        const int before = remembered >= 0 ? remembered : rowWith(shown.menu.first);
         m_list.select(before >= 0 ? before : first != shown.rows.end() ? static_cast<int>(first - shown.rows.begin()) : 0);
         placeList(shown);
         m_list.scrollToSelected(shown.rows);
@@ -161,7 +166,7 @@ float ScriptMenu::inset() const { return std::max((m_place.width() - PAGE_WIDTH)
 
 void ScriptMenu::placeList(const Shown& shown) {
     if (shown.menu.look == MenuLook::GAME) {
-        m_list.place(GameLook(shown.menu, m_art, m_place.width()).place(shown.rows, shown.script_rows));
+        m_list.place(GameLook(shown.menu, m_ui.knowledge(), m_art, m_place.width()).place(shown.rows, shown.script_rows));
         return;
     }
     const auto count = static_cast<float>(std::max<std::size_t>(shown.rows.size(), 1));
@@ -214,7 +219,7 @@ std::optional<SDL_FRect> ScriptMenu::hintRect(bool is_back) {
     if (shown.menu.look != MenuLook::GAME) {
         return std::nullopt;
     }
-    const GameLook game(shown.menu, m_art, m_place.width());
+    const GameLook game(shown.menu, m_ui.knowledge(), m_art, m_place.width());
     return is_back ? game.backHint() : game.confirmHint();
 }
 
@@ -277,9 +282,28 @@ bool ScriptMenu::typeInto(const UiRow& row, const SDL_Event& event) {
     }
 }
 
+// The same for a menu that takes all letters, whichever row is selected.
+bool ScriptMenu::typeLetters(const Shown& shown, const SDL_Event& event) {
+    UiScripts& scripts = m_ui.scripts();
+    if (event.type == SDL_EVENT_TEXT_INPUT) {
+        scripts.typeLetters(shown.id, event.text.text);
+        return true;
+    }
+    if (event.type != SDL_EVENT_KEY_DOWN) {
+        return false;
+    }
+    switch (event.key.key) {
+        case SDLK_UP: case SDLK_DOWN: case SDLK_LEFT: case SDLK_RIGHT: case SDLK_ESCAPE: case SDLK_RETURN: case SDLK_KP_ENTER: return false;
+        case SDLK_BACKSPACE:
+        case SDLK_DELETE: scripts.eraseLetter(shown.id); return true;
+        default: return true;  // it comes as text, too
+    }
+}
+
 void ScriptMenu::listenForText() {
     const Shown shown = look();
-    const bool is_text = !shown.rows.empty() && shown.rows[m_list.selected()].kind == RowKind::TEXT;
+    const bool is_text_row = !shown.rows.empty() && shown.rows[m_list.selected()].kind == RowKind::TEXT;
+    const bool is_text = is_text_row || shown.menu.has_letters;
     if (is_text != SDL_TextInputActive(m_place.window())) {
         is_text ? SDL_StartTextInput(m_place.window()) : SDL_StopTextInput(m_place.window());
     }
@@ -320,7 +344,7 @@ bool ScriptMenu::pointAtClose(const Shown& shown, SDL_FPoint mouse) {
 bool ScriptMenu::pointAtHints(const Shown& shown, SDL_FPoint mouse) {
     m_points_at_back = m_points_at_confirm = false;
     if (shown.menu.look == MenuLook::GAME) {
-        const GameLook game(shown.menu, m_art, m_place.width());
+        const GameLook game(shown.menu, m_ui.knowledge(), m_art, m_place.width());
         const auto isOn = [&mouse](const std::optional<SDL_FRect>& hint) { return hint && SDL_PointInRectFloat(&mouse, &*hint); };
         m_points_at_back = isOn(game.backHint());
         m_points_at_confirm = isOn(game.confirmHint());
@@ -413,6 +437,10 @@ void ScriptMenu::handleEvent(const SDL_Event& event) {
         // It only moved the highlight, or used the cross.
     } else if (is_text && typeInto(shown.script_rows[row], event)) {
         // It was for the text.
+    } else if (shown.menu.has_letters && typeLetters(shown, event)) {
+        m_message.clear();
+    } else if (shown.menu.has_start && event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && event.gbutton.button == SDL_GAMEPAD_BUTTON_START) {
+        m_ui.scripts().pressStart(shown.id);
     } else if (press.action == MenuAction::BACK) {
         m_message.clear();
         goBack(shown.id);
@@ -445,13 +473,13 @@ std::string ScriptMenu::shownText(const Shown& shown) const {
 
 void ScriptMenu::drawGame(MenuPainter& painter, const Shown& shown) {
     const float width = m_place.width();
-    const GameLook game(shown.menu, m_art, width);
+    const GameLook game(shown.menu, m_ui.knowledge(), m_art, width);
     game.drawBackdrop(painter);
     UiView view;
     view.width = width / UNITS;
     view.seconds = static_cast<double>(m_now_ns - m_opened_ns) / SECOND;
     painter.drawList(m_ui.scripts().drawMenu(shown.id, view), {0, 0, width, SCREEN_HEIGHT});
-    game.draw(painter, m_list, shown.rows,
+    game.draw(painter, m_list, shown.rows, shown.script_rows,
               {view.seconds, static_cast<double>(m_now_ns) / SECOND, shownText(shown), !m_message.empty(), m_points_at_back, m_points_at_confirm});
 }
 
@@ -460,12 +488,12 @@ void ScriptMenu::draw(MenuPainter& painter, const std::function<void()>& draw_be
     if (!isOpen()) {
         return;
     }
+    if (draw_behind && (shown.menu.look != MenuLook::GAME || shown.menu.background.empty())) {
+        draw_behind();
+    }
     if (shown.menu.look == MenuLook::GAME) {
         drawGame(painter, shown);
         return;
-    }
-    if (draw_behind) {
-        draw_behind();
     }
     const UiMenu& menu = shown.menu;
     const bool is_page = menu.look == MenuLook::PAGE;

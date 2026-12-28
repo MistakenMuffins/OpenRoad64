@@ -2,6 +2,7 @@
 -- their bikes. Also what the players see of each other, and the line in which one types while riding.
 
 local choices = require("menus/choices")
+local original = require("menus/original")
 local players_box = require("menus/players_box")
 local thrash = require("menus/thrash")
 local wrap = require("menus/wrap")
@@ -103,24 +104,6 @@ local function addChat(rows)
         end
     end
     broken_lines = still_there
-end
-
-local function areWeReady()
-    for _, player in ipairs(online.players()) do
-        if player.is_own then
-            return player.is_ready
-        end
-    end
-    return false
-end
-
-local function areAllReady()
-    for _, player in ipairs(online.players()) do
-        if not player.is_ready and not player.is_away then
-            return false
-        end
-    end
-    return true
 end
 
 local function chatRow()
@@ -263,31 +246,26 @@ menu.add("base:watch", {
 
 -- --- Everybody picks a bike ---
 
--- The program opens it for all once the host has decided on a race, and closes it again.
+local function getReady()
+    online.setReady(true)
+    menu.open("base:waiting")
+end
+
+-- The program opens it for all once the host has decided on a race, and closes it again with the one below.
 menu.add("base:pick", {
     look = Look.GAME,
     background = "base:sprite_thrash_backdrop",
     title_key = "thrash.bikes",
-    top = 42, bottom = 97, size = 8,
-    has_confirm = false,
+    top = 134, bottom = 166, size = 8,
+    confirm_key = "race.ready",
     draw = function(view)
         thrash.drawShownBike(view)
         players_box(view)
     end,
     rows = function()
-        local is_ready = areWeReady()
-        local rows = thrash.bikeRows()
-        for _, row in ipairs(rows) do
-            row.is_enabled = not is_ready
-        end
-        table.insert(rows, {
-            kind = Row.ACTION, key = "ready", label_key = is_ready and "race.ready.change" or "race.ready", help_key = "race.ready.help",
-            on_use = function() online.setReady(not is_ready) end,
-        })
+        local rows = thrash.bikeRows(getReady)
+        table.insert(rows, { kind = Row.ACTION, key = "ready", label_key = "race.ready", on_use = getReady })
         if online.isHost() then
-            if is_ready and not areAllReady() then
-                table.insert(rows, { kind = Row.ACTION, key = "start", label_key = "race.start_anyway", help_key = "race.start_anyway.help", on_use = setup.start })
-            end
             table.insert(rows, { kind = Row.ACTION, key = "back", label_key = "race.other_race", on_use = online.stopPicking })
         else
             table.insert(rows, exitRow())
@@ -295,13 +273,45 @@ menu.add("base:pick", {
         return rows
     end,
     on_back = function()
-        if areWeReady() then
-            online.setReady(false)
-        elseif online.isHost() then
+        if online.isHost() then
             online.stopPicking()
         else
             goToExit()
         end
+    end,
+})
+
+-- In place of the page that covers the loading of a race alone.
+menu.add("base:waiting", {
+    look = Look.GAME,
+    background = "base:sprite_multiplayer_backdrop",
+    title_key = "thrash.go",
+    top = 150, bottom = 200, size = original.SMALL,
+    has_confirm = false, back_key = "race.ready.change",
+    draw = function(view)
+        local TOP, LINE, MOST = 74, 13, 4
+        local waited_for = {}
+        for _, player in ipairs(online.players()) do
+            if not player.is_ready and not player.is_away then
+                table.insert(waited_for, player.name)
+            end
+        end
+        local shown = #waited_for > MOST and MOST - 1 or #waited_for
+        original.box(view, 45, TOP - 4, 230, 14 + LINE * math.min(#waited_for, MOST))
+        original.text(view, langText("race.waiting_for_players"), 160, TOP - 1, { width = 222, is_centered = true })
+        for i = 1, shown do
+            original.text(view, waited_for[i], 160, TOP + 1 + i * LINE, { size = 8, width = 222, color = original.GREEN, is_centered = true })
+        end
+        if shown < #waited_for then
+            original.text(view, langText("multiplayer.more_players", { n = #waited_for - shown }), 160, TOP + 1 + MOST * LINE, { size = 8, width = 222, is_centered = true })
+        end
+    end,
+    rows = function()
+        return { online.isHost() and { kind = Row.ACTION, key = "start", label_key = "race.start_anyway", help_key = "race.start_anyway.help", on_use = setup.start } }
+    end,
+    on_back = function()
+        online.setReady(false)
+        menu.close()
     end,
 })
 
@@ -373,7 +383,7 @@ menu.add("base:talk", {
 
 menu.addRow("base:pause", function()
     return online.isOnline() and { kind = Row.ACTION, key = "talk", label_key = "race.talk", help_key = "race.talk.help", on_use = function() menu.open("base:talk") end }
-end, { after = "race.pause.camera" })
+end)
 
 -- The game opens this one when somebody presses T. He rides on meanwhile.
 menu.add("base:say", {

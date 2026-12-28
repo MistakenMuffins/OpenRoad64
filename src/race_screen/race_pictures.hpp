@@ -20,7 +20,7 @@ public:
         BitmapFont letters;
         float capital_top = 0, capital_height = 1;  // in the original's pixels
     };
-    const OriginalFont& font(const TextLook& look) const;  // not for SHARP or GAME
+    const OriginalFont& font(const TextLook& look) const;  // not for SHARP; GAME is as ORIGINAL
 
 private:
     const HudPicture* newPicture(const TextId& picture) const;  // null: the original's

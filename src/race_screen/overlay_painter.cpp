@@ -45,10 +45,12 @@ void OverlayPainter::triangles(const DrawnTriangles& triangles) {
 
 void OverlayPainter::originalText(const DrawnText& drawn) {
     constexpr float SHADOW = SCREEN_HEIGHT / Overlay::ORIGINAL_ROWS;  // one of the original's pixels, whatever the text's size
-    const RacePictures::OriginalFont& font = m_pictures.font(drawn.look);
+    TextLook look = drawn.look;
+    look.size /= SHADOW;  // fonts are chosen by the original's pixels, as when a text is measured
+    const RacePictures::OriginalFont& font = m_pictures.font(look);
     const float scale = drawn.look.size / font.capital_height;
     const float top = drawn.y - font.capital_top * scale;
-    tellTextWatcher(drawn.text, drawn.x, drawn.y, sharpStyle(drawn.look));
+    tellTextWatcher(drawn.text, {drawn.x, drawn.y, textWidth(font.letters, drawn.text, scale), drawn.look.size});
     if (drawn.look.has_shadow) {
         m_overlay.addText(font.letters, drawn.text, drawn.x + SHADOW, top + SHADOW, scale, {0, 0, 0, drawn.look.color.alpha});
     }

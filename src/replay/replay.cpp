@@ -29,6 +29,9 @@ bool isImpact(const RideEvent& event) {
 }  // namespace
 
 void ReplayRecorder::beginStep(const World& before, std::span<const RiderInput> inputs, std::span<const PartKey> changed, bool is_other) {
+    if (m_is_taken) {
+        return;
+    }
     if (m_replay.steps.empty()) {
         m_replay.track = before.track;
         m_replay.mode = before.rules.mode;
@@ -87,6 +90,7 @@ Replay ReplayRecorder::take() {
     rateCrashes();
     Replay replay = std::move(m_replay);
     raceBegins();
+    m_is_taken = true;
     return replay;
 }
 

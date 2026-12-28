@@ -260,6 +260,9 @@ public:
     void end(const std::string& id) override { input(id, "on_end", {}); }
     void turnWheel(const std::string& id, int direction) override { input(id, "on_wheel", {direction}); }
     void click(const std::string& id, float x, float y) override { input(id, "on_click", {x, y}); }
+    void typeLetters(const std::string& id, const std::string& letters) override { input(id, "on_letters", {letters}); }
+    void eraseLetter(const std::string& id) override { input(id, "on_erase", {}); }
+    void pressStart(const std::string& id) override { input(id, "on_start", {}); }
 
     std::string takeMessage() override { return std::exchange(m_state->message, {}); }
 

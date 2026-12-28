@@ -237,7 +237,6 @@ std::vector<MenuRow> SettingsMenu::gameplayRows() {
         headingRow("settings.gameplay.game_heading"),
         choiceRow("settings.gameplay.hud", m_settings.hud,
                   {{0, langText("settings.gameplay.hud.n64")}, {1, langText("settings.gameplay.hud.plain")}}, "settings.gameplay.hud.help"),
-        onOffRow("settings.gameplay.crash_highlights", m_settings.crash_highlights, "settings.gameplay.crash_highlights.help"),
         choiceRow("settings.gameplay.save_slots", m_settings.save_slots, slot_counts, "settings.gameplay.save_slots.help"),
         onOffRow("settings.gameplay.background_input", m_settings.background_input, "settings.gameplay.background_input.help"),
         headingRow("settings.gameplay.program_heading"),

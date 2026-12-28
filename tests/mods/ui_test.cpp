@@ -304,6 +304,35 @@ void testGameMenu() {
     expectText(logged(), "size", "letters of no size are an error");
 }
 
+// Rows that stand where they want, and what a page does with typed letters.
+void testPlacedRows() {
+    std::puts("A page with buttons:");
+    TestUi test("local typed = ''\n"
+                "menu.add('test_mod:page', { look = Look.GAME, background = function() return 'base:sprite_' .. (typed == '' and 'none' or 'some') end, first_key = 'b', has_back = false,\n"
+                "  on_letters = function(text) typed = typed .. text end, on_erase = function() typed = typed:sub(1, -2) end, on_start = function() typed = 'start' end,\n"
+                "  rows = function() return {\n"
+                "    { kind = Row.CHOICE, key = 'a', x = 10, y = 20, width = 100, height = 50, has_brackets = true, on_change = function() end, on_up_down = function(d) typed = typed .. d end },\n"
+                "    { kind = Row.ACTION, key = 'b', label = typed, x = 5, y = 7, on_use = function() end } } end })\n"
+                "menu.add('test_mod:wrong', { look = Look.GAME, background = function() return 'no picture' end, rows = function() return {} end })");
+    const auto rows = [&] { return test.ui->rows("test_mod:page").value_or(std::vector<UiRow>()); };
+    const std::vector<UiRow> first = rows();
+    expect(first.size() == 2 && first[0].x == 10.0f && first[0].y == 20.0f && first[0].width == 100.0f && first[0].height == 50.0f && first[0].has_brackets && first[0].up_down &&
+               first[1].x == 5.0f && !first[1].width && !first[1].has_brackets && !first[1].up_down,
+           "each stands in its place");
+    const std::optional<UiMenu> before = test.ui->menu("test_mod:page");
+    expect(before && before->first == "b" && !before->has_back && before->has_letters && before->has_start && before->background == "base:sprite_none", "and the page has its options");
+    test.ui->typeLetters("test_mod:page", "Zoe");
+    test.ui->eraseLetter("test_mod:page");
+    expect(rows()[1].label == "Zo" && test.ui->menu("test_mod:page")->background == "base:sprite_some", "it gets what is typed");
+    rows()[0].up_down(-1);
+    expect(rows()[1].label == "Zo-1", "Up is for the row");
+    test.ui->pressStart("test_mod:page");
+    expect(rows()[1].label == "start", "and Start for the page");
+    expectText(logged(), "", "no error");
+    test.ui->menu("test_mod:wrong");
+    expectText(logged(), "no picture", "a background that is no ID is an error");
+}
+
 void testEvents() {
     std::puts("Events:");
     TestUi test("local count, last, starts = 0, '', 0\n"
@@ -599,6 +628,7 @@ int main() {
     testPieces();
     testBroken();
     testGameMenu();
+    testPlacedRows();
     testEvents();
     testGuide();
     testBaseHud();

@@ -1,5 +1,5 @@
 // How a page of the main game looks (Look.GAME): the picture behind it, a heading in the picture's box, rows whose choices are
-// between [ and ], and what the buttons do in the box at the bottom. ScriptMenu shows it and has the input.
+// between [ and ], or that stand where the script wants them, and what the buttons do in the box at the bottom. ScriptMenu shows it and has the input.
 #pragma once
 #include <SDL3/SDL.h>
 
@@ -15,7 +15,7 @@
 class GameLook {
 public:
     // Without `art`, as during a race, it has neither pictures nor letters of its own. `width` is the window's, in layout units.
-    GameLook(const UiMenu& menu, const MenuArt* art, float width);
+    GameLook(const UiMenu& menu, const DrawKnowledge& knowledge, const MenuArt* art, float width);
 
     // Where the rows go. `script_rows` may have fewer of them, if the script has failed.
     ListPlace place(const std::vector<MenuRow>& rows, const std::vector<UiRow>& script_rows) const;
@@ -30,22 +30,24 @@ public:
         bool points_at_back = false, points_at_confirm = false;
     };
     void drawBackdrop(MenuPainter& painter) const;
-    void draw(MenuPainter& painter, const MenuList& list, const std::vector<MenuRow>& rows, const State& state) const;
+    void draw(MenuPainter& painter, const MenuList& list, const std::vector<MenuRow>& rows, const std::vector<UiRow>& script_rows, const State& state) const;
 
 private:
     float wide(const std::string& text, float size) const;  // of a text, in units
     float layoutX(float x) const { return m_left + x * UNIT; }
     SDL_FRect layoutRect(const DrawRect& rect) const { return {layoutX(rect.x), rect.y * UNIT, rect.width * UNIT, rect.height * UNIT}; }
     void placeHints();
+    RowPlace placeAlone(const MenuRow& row, const UiRow& script_row, float size) const;
     void write(MenuPainter& painter, const std::string& text, float x, float y, float size, const DrawColor& color, bool has_shadow = true) const;
     void drawRow(MenuPainter& painter, const MenuRow& row, const SDL_FRect& rect, const SDL_FRect& value, bool is_selected, float size,
                  const State& state) const;
+    void drawButton(MenuPainter& painter, const MenuRow& row, bool has_brackets, const SDL_FRect& rect, bool is_selected, float size, const State& state) const;
     void drawHelp(MenuPainter& painter, const State& state) const;
     void drawHints(MenuPainter& painter, const State& state) const;
 
     static constexpr float UNIT = 1080.0f / VIEW_HEIGHT;  // layout units for each of the original's
     const UiMenu& m_menu;
-    const MenuArt* m_art;
+    const DrawKnowledge& m_knowledge;
     float m_width;
     float m_left;  // of the original's screen
     BackdropPlaces m_places;

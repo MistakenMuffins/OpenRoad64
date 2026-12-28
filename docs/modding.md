@@ -491,7 +491,7 @@ Pieces are not drawn while a menu covers their window. Nothing is ever drawn out
 | `hud.move(id, right, down)` | Loading, menu | |
 | `hud.remove(id)` | Loading, menu | |
 | `hud.names()` | Always | A list of all IDs, as they are drawn |
-| `draw.text(text, x, y, { size =, color =, align =, font =, shadow = })` | Drawing | `x`, `y` is the top left corner of its capital letters, and `size` how high those are (10 without it); of the N64's fonts both count the empty row of pixels above the letters. With `Align.RIGHT` or `Align.CENTER`, `x` is its right end or its middle. `Font.SHARP` is the launcher's lettering, `Font.GAME` that of the main game's menus (the same as `SHARP` during a race); `Font.ORIGINAL_SMALL`, `ORIGINAL_MEDIUM` and `ORIGINAL_LARGE` are the N64's, and `Font.ORIGINAL` is the one of them that fits the size best. `shadow = true` puts a black copy one N64 pixel further down and right, under the N64's letters |
+| `draw.text(text, x, y, { size =, color =, align =, font =, shadow = })` | Drawing | `x`, `y` is the top left corner of its capital letters, and `size` how high those are (10 without it); of the N64's fonts both count the empty row of pixels above the letters. With `Align.RIGHT` or `Align.CENTER`, `x` is its right end or its middle. `Font.SHARP` is the launcher's lettering, `Font.GAME` that of the main game's menus (the same as `ORIGINAL` during a race); `Font.ORIGINAL_SMALL`, `ORIGINAL_MEDIUM` and `ORIGINAL_LARGE` are the N64's, and `Font.ORIGINAL` is the one of them that fits the size best. `shadow = true` puts a black copy one N64 pixel further down and right, under the N64's letters |
 | `draw.textWidth(text, { ... })` | Always | With the same options |
 | `draw.fontSize(font)` | Always | How high the letters of an N64 font are without being made larger, with the empty row above them. 0 for `Font.SHARP` |
 | `draw.box(x, y, width, height, color)` | Drawing | |
@@ -520,14 +520,14 @@ Pieces are not drawn while a menu covers their window. Nothing is ever drawn out
     end })
     menu.addRow("base:pause", function()
         return { kind = Row.ACTION, label_key = "my_mod.horn", on_use = function() menu.open("my_mod:horn") end }
-    end, { after = "race.pause.camera" })
+    end, { after = "main.options" })
 
 A menu works with mouse, keyboard and gamepad without your doing anything, and scrolls if it has more rows than fit. `rows` is
 asked again for every picture, so the rows always show what is so now.
 
 | Function | When | What |
 |---|---|---|
-| `menu.add(id, { rows =, title_key =, title =, status =, look =, width =, value_left =, top =, wait =, on_back =, on_wheel =, on_click =, lasts =, on_end =, draw = })` | Loading, menu | See below |
+| `menu.add(id, { rows =, title_key =, title =, status =, look =, width =, value_left =, top =, wait =, on_back =, on_wheel =, on_click =, first_key =, on_letters =, on_erase =, on_start =, lasts =, on_end =, draw = })` | Loading, menu | See below |
 | `menu.replace(id, { ... })` | Loading, menu | Any mod's menu |
 | `menu.addRow(id, function() return { ... } end, { before =, after = })` | Loading, menu | Adds a row to any mod's menu, beside the row with that `key`, or at the end. If the function returns `nil` there is no row |
 | `menu.removeRow(id, key)` | Loading, menu | |
@@ -538,7 +538,8 @@ asked again for every picture, so the rows always show what is so now.
 | `menu.selected()` | Always | The `key` of the selected row |
 | `menu.showMessage(text)` | Menu | Tells the player something, until he does the next thing |
 
-*Menu*: in whatever runs because the player does something: `on_use`, `on_change`, `on_text`, `on_back`, `on_wheel`, `on_click` and `on_end`.
+*Menu*: in whatever runs because the player does something: `on_use`, `on_change`, `on_text`, `on_back`, `on_wheel`, `on_click`, `on_end`,
+`on_up_down`, `on_letters`, `on_erase` and `on_start`.
 Only there can a script also change anything outside of itself, such as `game.leave()`.
 
 | Menu option | |
@@ -551,6 +552,9 @@ Only there can a script also change anything outside of itself, such as `game.le
 | `lasts`, `on_end()` | After so many seconds `on_end` is called. Only outside of a race. The time begins anew while the settings are open over it |
 | `on_back` | Instead of closing, when the player goes back |
 | `on_wheel(direction)`, `on_click(x, y)` | The mouse wheel, instead of scrolling, and Up and Down in a menu without rows; a click beside all rows |
+| `first_key` | The key of the row that is selected when it opens, instead of the first |
+| `on_letters(text)`, `on_erase()` | What is typed, whichever row is selected, and the Backspace key. For a page on which a gamepad chooses letters, such as `base:big_game_name` |
+| `on_start()` | Start on a gamepad, which otherwise is the same as A |
 | `draw(view)` | Draws below the rows. `view` is the whole window, and `view.seconds` how long the menu has been open |
 
 A page with `Look.GAME` has the original's picture behind it, its heading in the box that belongs to the picture, green `[ ]` beside
@@ -559,11 +563,11 @@ original's screen, which is 320 wide and in the middle of the window. In `draw(v
 
 | Option of a `Look.GAME` menu | |
 |---|---|
-| `background` | A picture's ID: `base:sprite_main_menu`, `sprite_options_backdrop`, `sprite_multiplayer_backdrop`, `sprite_thrash_backdrop` or `sprite_big_game_backdrop`; the painted words are taken out. Any other picture works too |
+| `background` | A picture's ID: `base:sprite_main_menu`, `sprite_options_backdrop`, `sprite_multiplayer_backdrop`, `sprite_thrash_backdrop` or `sprite_big_game_backdrop`; the painted words are taken out. Any other picture works too. Without one the race stays visible behind the menu. A function can give it |
 | `left`, `top`, `bottom`, `width` | Where the rows are. Those that don't fit above `bottom` scroll |
 | `size`, `row_height` | How high the capital letters are, and the rows |
 | `has_hints` | `false`: there are none, and a click has to do |
-| `confirm_key`, `back_key`, `has_confirm` | What the hints say instead of "OK" and "Back". Without `has_confirm` there is only one for going back |
+| `confirm_key`, `back_key`, `has_confirm` | What the hints say instead of "OK" and "Back". `has_confirm` and `has_back` are `false` if there is to be none of them |
 
 | Row option | |
 |---|---|
@@ -574,22 +578,26 @@ original's screen, which is 320 wide and in the middle of the window. In `draw(v
 | `help_key` or `help` | Shown below the menu while the row is selected |
 | `is_enabled` | `false`: shown, but it can't be used |
 | `color` | |
-| `on_use()` | Enter, a click or A |
+| `on_use()` | Enter, a click or A. Of a `CHOICE` only Enter and A, which otherwise are the next choice |
 | `on_change(direction)` | Of a `CHOICE`: -1 or 1. Of a `SLIDER`: the new number |
 | `min`, `max`, `step`, `shown` | Of a `SLIDER`, whose `value` is a number. `shown` is what is written beside it |
 | `has_left`, `has_right` | Of a `CHOICE` in a `Look.GAME` menu: `false` at the end of a list. There is no bracket on that side, and the keys stop. A click on the last choice still calls `on_change(1)`, so that the mouse gets back to the first |
 | `size`, `indent`, `gap` | In a `Look.GAME` menu: the letters' height, and room before and above the row |
+| `x`, `y` | In a `Look.GAME` menu: it stands there instead of below the others, and keys go to the nearest row in their direction |
+| `width`, `height`, `has_brackets` | With `x` and `y`: it is a button of that size. A selected one has a bracket at each end, others only with `has_brackets`. On a `CHOICE` a click on the left quarter is `on_change(-1)` and on the right one `on_change(1)` |
+| `on_up_down(direction)` | Of a `CHOICE`: Up is -1 and Down is 1, instead of going to another row. A click in the middle of such a button is 1 |
 | `text`, `max_length`, `on_text(text)` | Of a `TEXT`: what is typed so far, how many letters it can have, and what gets every change |
 
 The base game's menus are `base:main`, the main menu; `base:options`; `base:multiplayer`; `base:thrash`, the page with the level and the
-track, and `base:bikes`, which it opens; `base:race`, all settings of a race on one page; `base:pause` and `base:camera`, which it
-opens. Every race that is over is left for the same pages: `base:results`, below that the rap sheet `base:statistics`, and for a player alone `base:race_finished`,
-or in the Big Game `base:big_game_result`. The program begins with `base:intro` and `base:title`; `base:demo` is what is
+track, and `base:bikes`, which it opens; `base:race`, all settings of a race on one page; `base:pause`, which
+opens `base:pause_options`, `base:camera` and, in the Big Game, `base:pause_quit`. `base:loading` covers the loading of a race. Every
+race that is over ends in the same way: it goes on behind `base:race_end`, with the piece of the HUD `base:results` over it, and then come
+the pages `base:statistics`, the rap sheet, and for a player alone `base:race_finished`, or in the Big Game `base:big_game_result`. The program begins with `base:intro` and `base:title`; `base:demo` is what is
 drawn over the race behind the title, and `base:credits` and `base:big_game_won` are the pages with those names. A player
 alone who is out only gets `base:wrecked` or `base:busted`, or in the Big Game `base:big_game_result`. A row of your own on the main menu: `menu.addRow("base:main", ...)`.
 Online the host has `base:hosting`, where he waits for the others, `base:remove`, and `base:online_race`, which leads to `base:thrash`.
 The others have `base:join`, with the games found, and `base:watch`, where they see what the host chooses. `base:pick` is for the
-bikes of all: the program opens and closes it. `base:talk` has the players and the chat, `base:phrases` lines for whoever has no
+bikes of all: the program opens and closes it. Whoever is ready waits for the others in `base:waiting`. `base:talk` has the players and the chat, `base:phrases` lines for whoever has no
 keyboard, and `base:say` the line in which one types after pressing T: the race and the player go on behind that one.
 They are in `mods/base/menus`, where you also find their rows' keys. If `base:pause`
 can't be shown, the player gets a small one of the program's own.
@@ -605,6 +613,8 @@ can't be shown, the player gets a small one of the program's own.
 | `game.openSettings()` | Menu | Also without a race |
 | `game.openObjectEditor()` | Menu | The Object Editor. Only without a race |
 | `game.openDebug()` | Menu | The debug panel of a race, which F3 opens too. The race stands still until the player lets it go on |
+| `game.watchCrashes()` | Menu | In `base:race_end`: the best crashes of the race that is over, and then back to its end |
+| `game.isBigGame()` | Always | Whether this race belongs to the Big Game |
 | `game.player()` | Always | Which player at this PC opened the menu, from 1 |
 | `game.canStop()`, `game.canRestart()` | Always | Online the race goes on behind the menu, and only the host can restart it |
 | `camera.tilt(direction)`, `camera.zoom(direction)` | Menu | The camera of the player who opened the menu. 1 is up and farther away, -1 down and closer |
@@ -616,7 +626,7 @@ These need a race. The following ones are what the pages before it choose. The p
 |---|---|---|
 | `big_game.settings()` | Always | The Big Game's `can_play`, `save_places` and `longest_name`. Its levels, races and prices are in `mods/base/big_game`, see the readme there |
 | `big_game.saves()` | Always | A list, one for each place: `is_empty`, `is_damaged`, and of a saved game `name`, `level` and `money` |
-| `big_game.player()` | Always | Who plays the Big Game: `name`, `level`, `race` (its number), `money`, `bike`, `rider`, `is_level_done`. `nil` if nobody does |
+| `big_game.player()` | Always | Who plays the Big Game: `name`, `level`, `race` (its number), `money`, `bike`, `rider`, `gang` (`"thrashers"`, `"rumblers"` or `nil`), `is_level_done`. `nil` if nobody does |
 | `big_game.races()` | Always | Those of the player's level: `name`, `track`, `first_prize`, `is_qualified` |
 | `big_game.shop()` | Always | The bikes for sale: `id`, `price`, `rider`, `can_pay` |
 | `big_game.offer()` | Always | What a gang offers him: `kind` (`"join"`, `"rejoin"` or `"switch"`), `gang` (`"thrashers"` or `"rumblers"`), `dues`, `can_pay` |
@@ -661,6 +671,7 @@ These need a race. The following ones are what the pages before it choose. The p
 | `setup.riderCount()` | Always | How many riders there are to choose from: first the men, then as many women |
 | `setup.setName(number, name)`, `setup.setBike(number, id)`, `setup.setRider(number, rider)` | Menu | |
 | `setup.changeDevice(number, direction)` | Menu | The next or the previous one |
+| `setup.isLoading()`, `setup.isBigGame()` | Always | For `base:loading`: whether the race isn't ready yet, and whether it belongs to the Big Game |
 | `setup.start()` | Menu | Off to the race. Online only for the host, and at once, whoever is ready |
 | `settings.fillsWindow()` | Always | `false`: the race is shown in 4:3 |
 | `settings.setFillsWindow(true)`, `settings.setNewGraphics(true)` | Menu | |
