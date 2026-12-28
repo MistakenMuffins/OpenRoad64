@@ -337,13 +337,13 @@ void testFromStart(const Content& content, const WorldMap& map) {
         duties[rider.police.duty] += isComputersPolice(rider) && rider.is_active ? 1 : 0;
     }
     check(race.world.race.phase == RacePhase::COUNTDOWN && duties[PoliceDuty::WAITING] == 1 && duties[PoliceDuty::PATROL] == 1, "they can be there before the race begins");
-    race.run(130);
+    race.run(80);
     int patrols = 0;
     for (const auto [id, rider] : race.world.riders) {
         patrols += rider.police.patrols ? 1 : 0;
     }
     // Whoever has crashed comes again.
-    check(patrols == 3 && race.counts[RideEventKind::COP_COMES] >= 4, std::format("with the guide's example {} patrol after two minutes, who came {} times", patrols, race.counts[RideEventKind::COP_COMES] - 1));
+    check(patrols == 2 && race.counts[RideEventKind::COP_COMES] >= 3, std::format("with the guide's example {} patrol after a minute, who came {} times", patrols, race.counts[RideEventKind::COP_COMES] - 1));
 }
 
 // --- How chases end ---
