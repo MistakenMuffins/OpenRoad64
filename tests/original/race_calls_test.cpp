@@ -100,10 +100,10 @@ void changeRace(Call& call) {
     if (oneIn(random, 2)) {
         changeMode(call);
     }
-    // Without a finish the original looks for the leader among its racers 0 to 3. Never the police, as it has none in those
-    // modes; ours leaves them out, so in a race with fewer riders than that, police and such a mode there is nothing to compare.
-    const auto is_early_cop = [&](const TrackPos& place) { return place.rider.index < MAX_PLAYERS && world.riders.find(place.rider)->info.is_cop; };
-    if (!hasFinish(world.rules.mode) && std::ranges::any_of(world.race.order, is_early_cop)) {
+    // The original has no police in modes without a finish. Ours never makes them the leader or the race's front there, so with
+    // police there is nothing to compare.
+    const auto is_cop = [&](const TrackPos& place) { return world.riders.find(place.rider)->info.is_cop; };
+    if (!hasFinish(world.rules.mode) && std::ranges::any_of(world.race.order, is_cop)) {
         world.rules.mode = mode;
     }
     if (oneIn(random, 2)) {
