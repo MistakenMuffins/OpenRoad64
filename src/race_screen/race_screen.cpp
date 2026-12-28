@@ -79,6 +79,7 @@ RaceScreen::~RaceScreen() {
     stopRumble(true);
     closeMenu();
     m_sound.stopEffects();
+    m_sound.fadeInMusic();  // a pause has muted it, and so does the end of a replay
     m_ui.leaveRace();
 }
 

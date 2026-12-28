@@ -318,7 +318,9 @@ local STATS = { { "acceleration", "bikes.acceleration" }, { "handling", "bikes.h
 -- With its rider, who counts from 1, before that panel. Also for the Big Game's shop.
 function thrash.drawBike(view, id, rider, panel)
     local bike = entryOf(setup.bikes(), id)
-    original.picture(view, panel, 195, 143)
+    if not settings.hasNewGraphics() then
+        original.picture(view, panel, 195, 143)  -- a piece of the original's background, which the new one doesn't have
+    end
     original.text(view, langText(bike.name_key), 35, 32, { size = 0.9 * original.LARGE, width = 122, color = original.GREEN })
     for i, entry in ipairs(STATS) do
         local stat, name_key = entry[1], entry[2]

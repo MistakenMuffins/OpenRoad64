@@ -20,7 +20,7 @@ public:
     void triangles(const DrawnTriangles& triangles) override;
     void picture(const DrawnPicture& drawn) override;
     void originalText(const DrawnText& drawn) override;
-    void gameText(const DrawnText& drawn) override { originalText(drawn); }  // over a race the original's own letters
+    void gameText(const DrawnText& drawn) override;  // with the original's graphics as originalText()
 
 private:
     void letters(const std::vector<char>& letters, float x, float y, const TextStyle& style, const TextStyle& spacing);

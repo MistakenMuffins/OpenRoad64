@@ -309,13 +309,27 @@ menu.add("base:big_game_shop", {
 
 local GANG_KEYS = { thrashers = "big_game.thrashers", rumblers = "big_game.rumblers" }
 
+-- Lines below each other, all in the middle of their box. `gap` is the room above one.
 local function drawPlayer(view, player)
-    box(view, 227, 61, 57, 68)
-    text(view, levelText(player.level), 230, 63, { size = 10, width = 51 })
-    text(view, langText("big_game.you_have"), 230, 77, { size = 8, width = 51 })
-    text(view, money(player.money), 255.5, 86, { size = 14.8, width = 51, color = MONEY, is_centered = true })
-    text(view, langText(player.gang and "big_game.member" or "big_game.you_ride"), 255.5, 103, { size = 8, width = 51, is_centered = true })
-    text(view, langText(player.gang and GANG_KEYS[player.gang] or "big_game.alone"), 255.5, 114, { size = 10, width = 51, is_centered = true })
+    local LEFT, TOP, WIDTH, EDGE = 227, 61, 57, 4
+    local lines = {
+        { words = levelText(player.level), size = 10, gap = 0 },
+        { words = langText("big_game.you_have"), size = 7, gap = 6 },
+        { words = money(player.money), size = 12, gap = 3, color = MONEY },
+        { words = langText(player.gang and "big_game.member" or "big_game.you_ride"), size = 7, gap = 6 },
+        { words = langText(player.gang and GANG_KEYS[player.gang] or "big_game.alone"), size = 10, gap = 3 },
+    }
+    local height = 2 * EDGE
+    for _, line in ipairs(lines) do
+        height = height + line.gap + line.size
+    end
+    box(view, LEFT, TOP, WIDTH, height)
+    local y = TOP + EDGE - 1  -- text() begins one lower
+    for _, line in ipairs(lines) do
+        y = y + line.gap
+        text(view, line.words, LEFT + WIDTH / 2, y, { size = line.size, width = WIDTH - 2 * EDGE, color = line.color, is_centered = true })
+        y = y + line.size
+    end
 end
 
 local function drawRace(view)

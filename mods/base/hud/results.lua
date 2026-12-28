@@ -1,6 +1,7 @@
 -- Everybody's place, time and name over the race that has just ended, while the cameras go round. Places, colours and letters are the
 -- original's. Whoever has finished online sees it already while other players still ride.
 
+local letters = require("hud/letters")
 local results = require("menus/results")
 
 local LEFT, VALUE_LEFT, NAME_LEFT = 72, 100, 160
@@ -40,12 +41,11 @@ return function(view)
         return
     end
     local left = view.width / 2 - 160
-    local look = { font = Font.ORIGINAL_SMALL, size = draw.fontSize(Font.ORIGINAL_SMALL), shadow = true }
     for i, line in ipairs(shownLines()) do
         local y = TOP + (i - 1) * STEP
-        look.color = line.is_player and PLAYER or COMPUTER
-        draw.text(line.place, left + LEFT, y, look)
-        draw.text(line.value, left + (line.place == "" and LEFT or VALUE_LEFT), y, look)
-        draw.text(line.name, left + NAME_LEFT, y, look)
+        local look = letters.look(letters.SMALL, 1, line.is_player and PLAYER or COMPUTER, true)
+        letters.write(line.place, left + LEFT, y, 1, look)
+        letters.write(line.value, left + (line.place == "" and LEFT or VALUE_LEFT), y, 1, look)
+        letters.write(line.name, left + NAME_LEFT, y, 1, look)
     end
 end

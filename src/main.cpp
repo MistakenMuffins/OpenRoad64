@@ -165,11 +165,15 @@ bool runReplayInWindow(Launcher& launcher, SDL_Window* window, SDL_Renderer*& re
     return end != RaceEnd::QUIT && takeWindowBack(launcher, window, renderer, problem);
 }
 
-void showLauncher(Launcher& launcher, SDL_Window* window, SDL_Renderer* renderer) {
-    launcher.draw(SDL_GetTicks() / 1000.0f);
+void present(SDL_Window* window, SDL_Renderer* renderer) {
     if (!SDL_RenderPresent(renderer) || (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED) != 0) {
         SDL_Delay(16);  // nothing to wait for, so don't spin
     }
+}
+
+void showLauncher(Launcher& launcher, SDL_Window* window, SDL_Renderer* renderer) {
+    launcher.draw(SDL_GetTicks() / 1000.0f);
+    present(window, renderer);
 }
 
 // The first screen is silent, as it isn't the game's. The music begins with the game's own menus.
@@ -208,7 +212,11 @@ bool waitUntilRead(Launcher& launcher, SDL_Window* window, SDL_Renderer* rendere
             return false;
         }
         hearLauncher(launcher, sound);
-        showLauncher(launcher, window, renderer);
+        launcher.draw(SDL_GetTicks() / 1000.0f);
+        if (!launcher.racePage().isLoadingShown()) {
+            break;  // that picture is of the page below, which nobody should see for a moment before the race
+        }
+        present(window, renderer);
     }
     return true;
 }

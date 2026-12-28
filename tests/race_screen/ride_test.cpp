@@ -962,6 +962,32 @@ void testNewHudPictures(Drawing& drawing, const std::string& folder) {
     }
 }
 
+// With the new graphics the HUD and the pause menu have the letters of the main game's menus.
+void testNewLetters(Drawing& drawing, const std::string& folder) {
+    for (const int players : {1, 2}) {
+        Hands ride(drawing, choose("base:track_milk_run", players), folder);
+        ride.settings.graphics_style = static_cast<int>(GraphicsStyle::NEW);
+        ride.race.stage = [&](World& world) {
+            const std::span<const RiderId> own = ride.race.ownRiders();
+            for (std::size_t i = 0; i < own.size(); i++) {
+                setState(world, own[i], {7520.6f, 8250, 114.09f, 1, 0.8f, 7, 1, 4.237f, "Big Jim", 61.5f});
+            }
+        };
+        ride.race.hands = [&](const Rider& rider, std::size_t) { return roadInput(ride.world(), rider, 0); };
+        ride.race.hit = {.kind = RideEventKind::CRASH};
+        ride.waitForStart();
+        ride.go(3);
+        ride.race.has_hits = true;
+        ride.go(0.2);
+        ride.race.has_hits = false;
+        ride.picture(std::format("letters_{}", players));
+        ride.tap(SDL_SCANCODE_ESCAPE);
+        ride.picture(std::format("letters_pause_{}", players));
+        ride.clickRow("main.options");
+        ride.picture(std::format("letters_options_{}", players));
+    }
+}
+
 // The debug panel: everything it has can be clicked while the race goes on.
 void testDebugPanel(Drawing& drawing, const std::string& folder) {
     RaceChoices choices = choose("base:track_milk_run", 1);
@@ -3418,6 +3444,7 @@ void testReplay(Drawing& drawing, const std::string& folder) {
             Hands watcher(drawing, choices, folder, 60, {}, {}, race.get());
             run(*race, watcher);
         }
+        expect(silentSound().music().muted == 0, "the music comes back after it");
     };
     const auto ownPlace = [&](const ReplayRace& race) { return race.world().riders.find(replay->own_riders[0])->machine.draw_pos; };
     watch(ReplayPart::WHOLE_RACE, [&](ReplayRace& race, Hands& watcher) {
@@ -5351,6 +5378,7 @@ int main(int argc, char** argv) {
         }
         if (part == "replay") {
             testReplay(*drawing, folder);
+            testNewLetters(*drawing, folder);
             stopWatchdog();
             expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
             return finishTest("ride_test");
@@ -5401,6 +5429,7 @@ int main(int argc, char** argv) {
         }
         if (argc > 3 && std::string(argv[3]) == "new_hud") {
             testNewHudPictures(*drawing, folder);
+            testNewLetters(*drawing, folder);
             stopWatchdog();
             expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
             return finishTest("ride_test");
