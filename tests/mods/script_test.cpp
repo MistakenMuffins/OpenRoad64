@@ -122,6 +122,48 @@ void testRider() {
     expect(g_log.empty(), "a hit by nobody");
 }
 
+// That they do it is for tasks_test, on real tracks.
+void testTasks() {
+    std::puts("tasks:");
+    const std::string both = "local all = race.riders() local r, aim = all[1], all[2] ";
+    const auto expectOfComputers = [&](const std::string& code, const std::string& wanted) {
+        TestRace race("events.onStep(function() " + both + code + " end)");
+        for (auto [id, rider] : race.world.riders) {
+            rider.control = RiderControl::COMPUTER;
+        }
+        race.scripts->onStep(race.world);
+        std::string log;
+        for (const std::string& line : g_log) {
+            log += line;
+        }
+        expectText(race.error + log, wanted, code.substr(0, 110).c_str());
+        return race.world;
+    };
+    expectOfComputers("local task, whom, is_done = r.task() assert(task == RideTask.NONE and whom == nil and is_done == false and not r.isBackward())", "");
+    expectOfComputers("r.chase(aim) local task, whom = r.task() assert(task == RideTask.CHASE and whom == aim) r.endTask() assert(r.task() == RideTask.NONE)", "");
+    expectOfComputers("r.goTo({ x = 1, y = 2, z = 3 }) local task, place = r.task() assert(task == RideTask.GO_TO and place.x == 1 and place.y == 2 and place.z == 3)", "");
+    expectOfComputers("r.patrol({ backward = true }) assert(r.isBackward() and r.task() == RideTask.PATROL) r.turnRound() assert(not r.isBackward() and r.task() == RideTask.TURN_ROUND)"
+                      "r.turnRound() assert(not r.isBackward()) r.endTask() assert(not r.isBackward())", "");
+    const World world = expectOfComputers("r.follow(aim, { distance = 20 }) aim.patrol({ speed = 12 })", "");
+    const RiderOrders& follows = (*world.riders.begin()).value.orders;
+    expect(follows.task == RideTask::FOLLOW && follows.distance == 20 && follows.aim.kind == AimKind::RIDER, "the distance arrives");
+    bool has_speed = false;
+    for (const auto [id, rider] : world.riders) {
+        has_speed = has_speed || rider.orders.task_state.speed == 12;
+    }
+    expect(has_speed, "and the speed");
+    expectOfComputers("r.overtake(aim) assert(r.task() == RideTask.OVERTAKE) r.flee(aim, { distance = 500 }) assert(r.task() == RideTask.FLEE) r.stop() assert(r.task() == RideTask.STOP)", "");
+    expectOfComputers("r:chase(r)", "rider.chase: Axle can't be their own target");
+    expectOfComputers("r:follow(aim) assert(r.task() == RideTask.FOLLOW)", "");
+    expectOfComputers("r.chase()", "rider.chase takes 1 value, got 0");
+    expectOfComputers("r.chase('Crank')", "rider.chase needs a rider, a person, a vehicle or a place like { x = 1, y = 2, z = 3 }, got 'Crank'");
+    expectOfComputers("r.follow(aim, { distanec = 5 })", "rider.follow has no option 'distanec'");
+    expectOfComputers("r.follow(aim, { distance = -5 })", "rider.follow: distance must be more than 0");
+    expectOfComputers("r.patrol({ speed = 1e9 })", "rider.patrol: speed must be at most");
+    expectOfComputers("r.patrol({ backward = 1 })", "rider.patrol: backward needs true or false, got number 1");
+    expectInRace(both + "r.stop()", "rider.stop is only for riders of the computer: Axle is a player");
+}
+
 void testSky() {
     std::puts("sky and enums:");
     expectInRace("sky.changeSun({ height = 10 }) assert(sky.sunHeight() == 10)", "");
@@ -697,6 +739,7 @@ int main() {
     startTest();
     testRace();
     testRider();
+    testTasks();
     testSky();
     testCues();
     testSignals();

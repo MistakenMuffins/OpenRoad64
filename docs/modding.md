@@ -194,6 +194,17 @@ draws random numbers, only works in `main.lua`. A dot and a colon both work:
 | `rider.setLights(on)` | Race | The lights of their bike. They only shine when it is dark. Off, unless a mod switches them on |
 | `rider.hasLights()` | Race | |
 | `rider.isInRace()` | Race | `false` once the rider has left. Then every other function of the rider is an error |
+| `rider.follow(target, { distance = 15 })` | Race | He rides behind a rider, a person or a vehicle. See "Tasks for the computer's riders", also for all others down to `rider.isBackward` |
+| `rider.chase(target)` | Race | He goes after them as fast as he can, and hits them if they are a rider |
+| `rider.overtake(target, { distance = 10 })` | Race | He passes them, until he is so many metres ahead |
+| `rider.flee(target, { distance = 250 })` | Race | Away from them, until they are so many metres away |
+| `rider.goTo(target)` | Race | To a place, `{ x =, y =, z = }`, or to somebody, and stays there |
+| `rider.turnRound()` | Race | He turns on the road and does what he did in the other direction |
+| `rider.stop()` | Race | He stops at the right side of the road and stays there |
+| `rider.patrol({ speed = 25, backward = true })` | Race | Calmly along the road, after nobody. Both options can be left out |
+| `rider.endTask()` | Race | Back to the race, in its direction |
+| `rider.task()` | Race | Three values: a `RideTask`, such as `RideTask.CHASE`, or `RideTask.NONE`; his target or `nil`; and whether he has done it |
+| `rider.isBackward()` | Race | Whether he rides against the race, or is about to turn round for that |
 | `race.setVehicleLights(on)` | Race | The lights of all cars and trucks, as with `rider.setLights` |
 | `race.vehicleLights()` | Race | |
 | `race.setStreetLights(on)` | Race | The street lamps, and all other lights beside the roads but for the signals |
@@ -306,6 +317,37 @@ last. Each has a `drive_style`, a `fight_style` (one of the game's) and a `pace_
 | `pack_length_min`, `pack_length_max` | They spread out over that length behind the first of them. -1: they don't |
 
 A style or a rider that you add is a copy of the one in `like` (without it, of the first one) but for what you name.
+
+### Tasks for the computer's riders
+
+    events.onHit(function(attacker, victim)
+        if attacker and attacker.control() == RiderControl.COMPUTER then
+            attacker.flee(victim, { distance = 300 })
+        end
+    end)
+
+A computer rider can be given something else to do than the race. He does it with his own bike, as well as it can be ridden: he
+brakes for bends, keeps to the right side of the road as he sees it, and rides around others. Players can't be given a task. A new one takes the
+place of the one before, also of another mod's: ask `rider.task()` first if that matters.
+
+| Function | What he does | Done when | And then |
+|---|---|---|---|
+| `follow` | Stays `distance` metres behind them, 15 without it, and turns when they turn | He is at that distance now | He stays there; it can become `false` again |
+| `chase` | Rides to them by road, and straight across the land if they are beside it and nothing is in between. If they are behind him he turns round, or waits if they come closer by themselves. He hits a rider, and runs over a person | He is within 4 metres now | He stays with them; it can become `false` again |
+| `overtake` | Passes them | He is `distance` metres ahead, 10 without it | He rides on with the race |
+| `flee` | Rides away from them, back along the road if they are ahead | They are `distance` metres away, 250 without it | He rides on in the direction he has. Back against the race, until you tell him otherwise |
+| `goTo` | By road, and the last 70 metres straight if nothing is in between | He stands there, or as near as the road goes | He stays there |
+| `turnRound` | Waits for a gap in the traffic and turns | | He does what he did before, in the other direction. So it is never seen as done |
+| `stop` | Stops at the right side of the road, or beside it if there is room, but not on a junction | He stands | He stays there |
+| `patrol` | Rides along in his lane at `speed` metres a second, else 40 % of the level's top speed | Never | |
+
+- With `goTo` and `stop` he stays until `rider.endTask()` or another task. Cars don't brake for him if you send him to the middle of the road.
+- If his target leaves the race, or is a person who is knocked down, the task ends and he goes back to the race.
+- No bike turns in less than 16 metres. Where the road is too narrow he uses the shoulder or looks for a wider place for some seconds,
+  and then tries it anyway. That can end at a wall.
+- Whoever crashes goes on with his task, where he crashed. At the start of a track that isn't a circuit the way back ends: he stops there.
+- Metres that he rides back count: his place in the race gets worse. Rounds that he rides back and then again don't count twice.
+- You can give tasks to the police too.
 
 ## Hats, plates and other attachments
 
