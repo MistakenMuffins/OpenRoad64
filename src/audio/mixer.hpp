@@ -78,6 +78,8 @@ public:
     // How loud a sound at a place is for the nearest listener, in the original's numbers.
     float volumeAt(float volume, const Vec3f& place, float range = HEARING_RANGE) const;
     void setSpeakers(SpeakerSetup setup);  // not AUTO
+    // Of the EFFECTS: at 0.5 they are played half as fast, and so an octave lower.
+    void setEffectsSpeed(float speed);
     void setLoudness(float loudness);      // of everything, 0 to 1
 
     int channels() const;
@@ -139,6 +141,7 @@ private:
     const int m_most_mixed;
     std::uint64_t m_last_id = 0;
     std::vector<Voice> m_voices;  // in the order of starting, so by ID
+    double m_effects_speed = 1;
     std::vector<Voice*> m_order;
     std::vector<Listener> m_listeners;
     SpeakerSetup m_setup = SpeakerSetup::STEREO;

@@ -79,6 +79,8 @@ draws random numbers, only works in `main.lua`. A dot and a colon both work:
 | `race.timeText(seconds)` | Always | `"1:23.45"` |
 | `race.step()` | Race | Steps since the race began |
 | `race.stepsPerSecond()` | Race | How many steps a second has: 17, 20, 25, 30 or 60, the same for the whole race. The host chooses it |
+| `race.setTimeSpeed(speed)` | Race | Slow motion for everybody, from 0.05 to 4: with 0.25 four seconds go by for each second of the race. The race itself goes exactly as it would have, times in it too, and the effects sound deeper. It stays until you set it to 1 again, or the next race begins. Online each change costs a moment in which the players' PCs find the host's pace again, so go there in one go; alone it can also glide, a little in every step |
+| `race.timeSpeed()` | Race | |
 | `race.change(track)` | Race | Goes to another track, after this step |
 | `race.exit()` | Race | Ends the race, after this step |
 | `race.pickups()` | Race | What lies on the road to be picked up: a list of `{ kind, x, y, z }`, `kind` a `Pickup` such as `Pickup.REPAIR`, `DOUBLE_DAMAGE`, `QUAD_DAMAGE` or a weapon like `Pickup.CHAIN` |
@@ -188,6 +190,7 @@ draws random numbers, only works in `main.lua`. A dot and a colon both work:
 | `content.removeLights(id)` | Loading | It has none then |
 | `content.ignoreLighting(id)` | Loading | A bike or a model, also one of your own, that always keeps its full colours: no sun, night, lamps or shadows change it. Things to pick up are so already |
 | `events.onRaceStart(function() end)` | Loading | When a race begins. Also in `ui.lua` |
+| `events.onRaceEnd(function() end)` | Loading, only `ui.lua` | When a race is over, just before it is left for the pages after it: the last chance to ask about it. Not if the player leaves before |
 | `events.onStep(function() end)` | Loading | In every step of the race, so keep it short |
 | `events.onHit(function(attacker, victim) end)` | Loading | When `attacker` makes `victim` crash. `attacker` can be `nil` |
 | `events.onBlow(function(blow) end)` | Loading | A punch, a kick or a weapon lands, see below |
@@ -579,14 +582,15 @@ original's screen, which is 320 wide and in the middle of the window. In `draw(v
 
 The base game's menus are `base:main`, the main menu; `base:options`; `base:multiplayer`; `base:thrash`, the page with the level and the
 track, and `base:bikes`, which it opens; `base:race`, all settings of a race on one page; `base:pause` and `base:camera`, which it
-opens; and `base:results`, which goes on to `base:statistics`. The program begins with `base:intro` and `base:title`; `base:demo` is what is
+opens. Every race that is over is left for the same pages: `base:results`, below that the rap sheet `base:statistics`, and for a player alone `base:race_finished`,
+or in the Big Game `base:big_game_result`. The program begins with `base:intro` and `base:title`; `base:demo` is what is
 drawn over the race behind the title, and `base:credits` and `base:big_game_won` are the pages with those names. A player
-alone who is out gets no results: the race is left, and `base:wrecked` or `base:busted` opens, or in the Big Game `base:big_game_result`. A row of your own on the main menu: `menu.addRow("base:main", ...)`.
+alone who is out only gets `base:wrecked` or `base:busted`, or in the Big Game `base:big_game_result`. A row of your own on the main menu: `menu.addRow("base:main", ...)`.
 Online the host has `base:hosting`, where he waits for the others, `base:remove`, and `base:online_race`, which leads to `base:thrash`.
 The others have `base:join`, with the games found, and `base:watch`, where they see what the host chooses. `base:pick` is for the
 bikes of all: the program opens and closes it. `base:talk` has the players and the chat, `base:phrases` lines for whoever has no
 keyboard, and `base:say` the line in which one types after pressing T: the race and the player go on behind that one.
-They are in `mods/base/menus`, where you also find their rows' keys. Once `base:results` or `base:statistics` calls `game.leave`, the race is left. If `base:pause`
+They are in `mods/base/menus`, where you also find their rows' keys. If `base:pause`
 can't be shown, the player gets a small one of the program's own.
 
 ### What menus can do

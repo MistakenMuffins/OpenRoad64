@@ -663,7 +663,6 @@ private:
     mutable World m_shown;
 };
 
-// Each player has them in his own window, and any of these can leave.
 void testResultWindows(Drawing& drawing, const std::string& folder) {
     RaceChoices choices = choose("base:track_milk_run", 2);
     choices.has_own_windows = true;
@@ -680,29 +679,7 @@ void testResultWindows(Drawing& drawing, const std::string& folder) {
         screen.frame(0);
         screen.frame(1);
     }
-    const Size size = PICTURE_SIZES[0];
-    const ImageId image = drawing.renderer->addImage(size.width, size.height);
-    Frame frame = screen.frame(1, size.width, size.height);
-    frame.window = {};
-    frame.image = image;
-    expect(drawing.renderer->draw({&frame, 1}) == DrawResult::DRAWN, "the second window shows the results");
-    savePicture(drawing.renderer->readImage(image), folder + "/results_window_2.ppm");
-    drawing.renderer->remove(image);
-    SDL_Event click = {};
-    click.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
-    click.button.windowID = SDL_GetWindowID(screen.windows()[1]->window());
-    click.button.button = SDL_BUTTON_LEFT;
-    click.button.x = click.button.y = 100;
-    expect(!screen.isDone(), "they stay");
-    screen.handleEvent(click);
-    expect(!screen.isDone(), "a click in it goes on to the statistics");
-    for (int i = 0; i < 15; i++) {
-        screen.moveOn(at(3.2 + i * 0.1));
-        screen.frame(0);
-        screen.frame(1);
-    }
-    screen.handleEvent(click);
-    expect(screen.isDone(), "and another one leaves the race");
+    expect(screen.isDone() && screen.hasEnded(), "both windows go back to the launcher, which has the results");
 }
 
 // All that a script can draw, in one part of the window and in several. To look at.
@@ -1893,7 +1870,7 @@ void testPeoplePictures(Drawing& drawing, const std::string& folder) {
         savePicture(ride.look(1280, 720), std::format("{}/ped_hunt_{}_start.ppm", folder, players));
         int pictures = 0;
         int seen = 0;
-        for (int i = 0; i < 30 * 300 && !ride.screen.showsResults(); i++) {
+        for (int i = 0; i < 30 * 300 && !ride.screen.isRaceOver(); i++) {
             ride.go(0);
             const int score = static_cast<int>(ride.rider().score);
             if (score > seen && pictures < 8) {
@@ -1902,7 +1879,7 @@ void testPeoplePictures(Drawing& drawing, const std::string& folder) {
             }
         }
         std::printf("      %d players: %u points for the first\n", players, ride.rider().score);
-        expect(seen > 0 && ride.screen.showsResults(), "a ped hunt gives points and gets to its results");
+        expect(seen > 0 && ride.screen.isRaceOver(), "a ped hunt gives points and gets to its results");
         ride.go(1.5);
         ride.picture(std::format("ped_hunt_results_{}", players));
     }
@@ -2056,18 +2033,18 @@ void testPolicePictures(Drawing& drawing, const std::string& folder) {
             input.throttle = rider.machine.body.speed > 45 ? std::uint8_t{0} : input.throttle;
             return input;
         };
-        for (int i = 0; i < 30 * 200 && !ride.rider().info.busted && !ride.screen.showsResults(); i++) {
+        for (int i = 0; i < 30 * 200 && !ride.rider().info.busted && !ride.screen.isRaceOver(); i++) {
             ride.go(0);
         }
         expect(ride.rider().info.busted, "the player is busted");
         int pictures = 0;
-        for (int i = 0; i < 30 * 12 && !ride.screen.showsResults(); i++) {
+        for (int i = 0; i < 30 * 12 && !ride.screen.isRaceOver(); i++) {
             if (i % 10 == 0) {
                 savePicture(ride.look(1280, 720), std::format("{}/{}_{}.ppm", folder, name, pictures++));
             }
             ride.go(0);
         }
-        expect(ride.screen.showsResults() && pictures >= 14 && pictures < 22, "after some seconds on the ground the race is over");
+        expect(ride.screen.isRaceOver() && pictures >= 14 && pictures < 22, "after some seconds on the ground the race is over");
         ride.go(1.5);
         expect(watch.count({SoundList::BUSTED_MALE, SoundList::BUSTED_FEMALE}) == 1, "and the policeman says so, once");
         ride.picture(name + "_results");
@@ -2098,7 +2075,7 @@ void testPolicePictures(Drawing& drawing, const std::string& folder) {
             return sum;
         };
         int pictures = 0, seen = 0;
-        for (int i = 0; i < 30 * 300 && !ride.screen.showsResults(); i++) {
+        for (int i = 0; i < 30 * 300 && !ride.screen.isRaceOver(); i++) {
             ride.go(0);
             if (score() > seen && pictures < 24) {
                 seen = score();
@@ -2109,7 +2086,7 @@ void testPolicePictures(Drawing& drawing, const std::string& folder) {
             }
         }
         std::printf("      %d players as the police: %d busted\n", players, score());
-        expect(score() > 0 && ride.screen.showsResults(), "Cop mode gives points and gets to its results");
+        expect(score() > 0 && ride.screen.isRaceOver(), "Cop mode gives points and gets to its results");
         ride.go(1.5);
         ride.picture(std::format("cop_mode_results_{}", players));
     }
@@ -2188,7 +2165,7 @@ void testHudRaces(Drawing& drawing, const std::string& folder) {
         };
         const Uint64 start = SDL_GetTicks();
         int pictures = 0;
-        for (; pictures < 30 * 60 * 8 && !ride.screen.showsResults(); pictures++) {
+        for (; pictures < 30 * 60 * 8 && !ride.screen.isRaceOver(); pictures++) {
             ride.go(0);
             for (std::size_t i = 0; i < ride.race.ownRiders().size(); i++) {
                 UiView view;
@@ -2219,7 +2196,7 @@ void testHudRaces(Drawing& drawing, const std::string& folder) {
             }
         }
         std::printf("      %s with %d: %.0f s of race in %.0f s, %s\n", race.track, race.players, pictures / 30.0, static_cast<double>(SDL_GetTicks() - start) / 1000,
-                    ride.screen.showsResults() ? "to the results" : "not over yet");
+                    ride.screen.isRaceOver() ? "to the results" : "not over yet");
         for (const RiderId id : ride.race.ownRiders()) {
             const RacerInfo& info = ride.world().riders.find(id)->info;
             std::printf("        lap %d, finished %d, wrecked %d\n", info.lap + 1, info.finished, info.wrecked);
@@ -2882,7 +2859,7 @@ void testFinish(Drawing& drawing, const std::string& folder) {
         }
     };
     ride.waitForStart();
-    for (int i = 0; i < 60 * 240 && !ride.screen.showsResults(); i++) {
+    for (int i = 0; i < 60 * 240 && !ride.screen.isRaceOver(); i++) {
         const RiderInput wanted = roadInput(ride.world(), ride.rider(), 0);
         ride.axis(PAD_1, SDL_GAMEPAD_AXIS_LEFTX, 0);
         hold(SDL_SCANCODE_W, wanted.throttle > 0);
@@ -2898,17 +2875,9 @@ void testFinish(Drawing& drawing, const std::string& folder) {
             ride.picture("race_finished");
         }
     }
-    expect(ride.rider().info.finished && ride.screen.showsResults(), "a race ridden with keys gets to the finish and the results");
+    expect(ride.rider().info.finished && ride.screen.isRaceOver(), "a race ridden with keys gets to the finish and the results");
     std::printf("      one lap in %s\n", raceTimeText(ride.rider().info.race_time).c_str());
-    ride.tap(SDL_SCANCODE_RETURN);
-    expect(!ride.screen.isDone(), "the results can't be closed by accident");
-    ride.go(1.5);
-    ride.picture("race_results");
-    ride.tap(SDL_SCANCODE_RETURN);
-    expect(!ride.screen.isDone() && ride.ui.scripts().openMenus().back().id == "base:statistics", "Enter goes on to the statistics");
-    ride.go(1.5);
-    ride.tap(SDL_SCANCODE_RETURN);
-    expect(ride.screen.isDone(), "and again leaves the race");
+    expect(ride.screen.isDone() && ride.screen.hasEnded(), "and then the race is left");
 }
 
 // A gamepad that only SDL knows, and that remembers how it is shaken.
@@ -3148,7 +3117,7 @@ void testOnline(Drawing& drawing, const std::string& folder) {
 
     float farthest = 0;  // between what both show for the same rider at the same step
     std::map<std::uint32_t, Vec3f> places;
-    for (const Uint64 end = SDL_GetTicksNS() + 240 * SDL_NS_PER_SECOND; SDL_GetTicksNS() < end && !(screens[0]->showsResults() && screens[1]->showsResults());) {
+    for (const Uint64 end = SDL_GetTicksNS() + 240 * SDL_NS_PER_SECOND; SDL_GetTicksNS() < end && !(screens[0]->isRaceOver() && screens[1]->isRaceOver());) {
         draw();
         const RiderId shown = rides[0]->ownRiders()[0];
         for (int i = 0; i < 2; i++) {
@@ -3160,32 +3129,28 @@ void testOnline(Drawing& drawing, const std::string& folder) {
             }
         }
     }
-    if (!screens[0]->showsResults() || !screens[1]->showsResults()) {
+    if (!screens[0]->isRaceOver() || !screens[1]->isRaceOver()) {
         printState();
     }
-    expect(screens[0]->showsResults() && screens[1]->showsResults(), "both see the results");
+    expect(screens[0]->isRaceOver() && screens[1]->isRaceOver(), "both see the results");
     for (int i = 0; i < 2; i++) {
         const World& world = rides[i]->world();
         std::printf("      window %d: %s and %s, at most %.2f m between both pictures of a rider\n", i, raceTimeText(world.riders.find(rides[0]->ownRiders()[0])->info.race_time).c_str(),
                     raceTimeText(world.riders.find(rides[1]->ownRiders()[0])->info.race_time).c_str(), static_cast<double>(farthest));
     }
     expect(rides[0]->world().riders.find(rides[1]->ownRiders()[0])->info.race_time == rides[1]->world().riders.find(rides[1]->ownRiders()[0])->info.race_time, "with the same times");
-    go(1.5);
-    tap(0, SDL_SCANCODE_RETURN);
-    go(1.5);  // the statistics
-    tap(0, SDL_SCANCODE_RETURN);
-    expect(screens[0]->isDone(), "the host leaves the results");
+    expect(screens[0]->isDone() && screens[1]->isDone(), "and both go to the pages after a race");
     games[0]->leaveRace();
+    games[1]->leaveRace();
     go(1);
-    expect(!screens[1]->isDone(), "the other can still look at them");
     screens[0].reset();
     rides[0].reset();
     games[0].reset();
-    for (int i = 0; i < 100 && !screens[1]->isDone(); i++) {
-        screens[1]->draw(SDL_GetTicksNS());
+    for (int i = 0; i < 100 && !games[1]->isOver(); i++) {
+        games[1]->update(SDL_GetTicksNS());
         SDL_Delay(10);
     }
-    expect(screens[1]->isDone() && games[1]->isOver() && !games[1]->endText().empty(), ("until the host is gone: " + games[1]->endText()).c_str());
+    expect(games[1]->isOver() && !games[1]->endText().empty(), ("until the host is gone: " + games[1]->endText()).c_str());
     screens[1].reset();
     expect(playingSounds(silentSound()) == 0, "nothing of the race is heard any more");
 }
@@ -3233,6 +3198,25 @@ void saveSheet(Drawing& drawing, RaceShow& show, const World& world, const RaceL
     expect(drawing.renderer->draw({&frame, 1}) == DrawResult::DRAWN, "a picture is drawn");
     savePicture(drawing.renderer->readImage(frame.image), file);
     drawing.renderer->remove(frame.image);
+}
+
+// The same steps, only later one after the other, and the pictures glide between them.
+void testSlowMotion(Drawing& drawing, const std::string& folder) {
+    Hands ride(drawing, choose("base:track_milk_run"), folder);
+    ride.waitForStart();
+    const auto stepsIn = [&](double seconds) {
+        const std::uint32_t before = ride.world().step;
+        ride.go(seconds);
+        return static_cast<int>(ride.world().step - before);
+    };
+    const int usual = stepsIn(2);
+    ride.race.edit([](World& world, const WorldMap&) { world.time_speed = 0.1f; });
+    ride.go(0.5);
+    const int slow = stepsIn(4);
+    ride.race.edit([](World& world, const WorldMap&) { world.time_speed = 1; });
+    ride.go(0.5);
+    const int again = stepsIn(2);
+    expect(std::abs(slow * 5 - usual) <= 5 && std::abs(again - usual) <= 1, std::format("{} steps in 2 s, in slow motion {} in 4 s, and then {} again", usual, slow, again).c_str());
 }
 
 // How long a picture takes with everything on, at a player's usual settings. In real time, with as many pictures as this PC can do.
@@ -4016,14 +4000,7 @@ void testSettingsKey(Drawing& drawing, const std::string& folder) {
 
     ride.race.stage = [](World& world) { world.race.phase = RacePhase::OVER; };
     ride.go(1);
-    RaceMenu* const results = ride.screen.results();
-    expect(results != nullptr, "the race is over");
-    if (results != nullptr) {
-        f1();
-        expect(ride.screen.menu() == nullptr && results->settingsMenu().isOpen(), "F1 opens them over the results");
-        back(pad);
-        expect(!results->settingsMenu().isOpen() && ride.screen.results() == results && !ride.screen.isDone(), "and Back goes back to those");
-    }
+    expect(ride.screen.isDone(), "the race is over");
 }
 
 // Hard hits all the time: only the gamepad that somebody rides with may shake.
@@ -4085,7 +4062,7 @@ void testRumble(Drawing& drawing, const std::string& folder) {
         expect(first.is_shaking, "unless gamepads work in the background");
         ride.race.stage = [](World& world) { world.race.phase = RacePhase::OVER; };
         ride.go(SOME_STEPS);
-        expect(!first.is_shaking && ride.screen.showsResults(), "it is still once the race is over");
+        expect(!first.is_shaking && ride.screen.isRaceOver(), "it is still once the race is over");
     }
     {
         Hands ride(drawing, choose("base:track_milk_run"), folder);
@@ -4436,7 +4413,7 @@ void testSound(Drawing& drawing, const std::string& folder, const std::string& r
 
     ride.race.stage = [](World& world) { world.race.phase = RacePhase::OVER; };
     ride.go(3);
-    expect(ride.screen.showsResults() && volume() == 1, "after the race it is as loud as in the menus");
+    expect(ride.screen.isRaceOver() && volume() == 1, "after the race it is as loud as in the menus");
 
     // What the speakers get, on the left and on the right.
     const auto loudest = [&] {
@@ -4589,7 +4566,7 @@ void testRaceSounds(Drawing& drawing, const std::string& folder, const std::stri
         ride.go(0.2);
         watch.played.clear();
         ride.go(3);
-        expect(ride.screen.showsResults() && playing() > 0 && !watch.played.empty(), "with the results the race goes on behind them, and is heard");
+        expect(ride.screen.isRaceOver() && playing() > 0 && !watch.played.empty(), "with the results the race goes on behind them, and is heard");
     }
     sound.update(Hands::startSettings(), 0);
     expect(playing() == 0, "until the player leaves them");
@@ -4952,7 +4929,7 @@ void testMemory(Drawing& drawing, const std::string& folder, int races) {
 
 }  // namespace
 
-// The race behind the title, which nobody rides, and the statistics after one that somebody has ridden.
+// The race behind the title, which nobody rides.
 void testDemo(Drawing& drawing, const std::string& folder) {
     RaceChoices demo = choose("base:track_milk_run");
     demo.demo = 0;
@@ -4985,7 +4962,7 @@ void testDemo(Drawing& drawing, const std::string& folder) {
         ride.race.stage = [](World& world) { world.race.phase = RacePhase::OVER; world.phase_seconds = 0; };
         ride.go(1);
         ride.race.stage = {};
-        expect(ride.screen.results() == nullptr && !ride.screen.isDone(), "its finish is shown for a while, without results");
+        expect(!ride.screen.isDone(), "its finish is shown for a while");
         ride.go(5);
         expect(ride.screen.isDone() && ride.screen.hasEnded(), "then it ends by itself");
     }
@@ -5003,40 +4980,8 @@ void testDemo(Drawing& drawing, const std::string& folder) {
             world.race.phase = RacePhase::OVER;
         };
         ride.go(1);
-        expect(ride.screen.isDone() && ride.screen.results() == nullptr, "whoever is wrecked alone sees no results");
+        expect(ride.screen.isDone() && ride.screen.hasEnded(), "a race that is over is left by itself");
     }
-    RaceChoices ridden = choose("base:track_milk_run");
-    ridden.computer_riders.count = 3;
-    Hands ride(drawing, ridden, folder);
-    std::vector<std::string> heard;
-    ride.ui.setPlaySound([&](const std::string& name) {
-        heard.push_back(name);
-        return true;
-    });
-    ride.go(1);
-    const RiderId own = ride.race.ownRiders()[0];
-    RiderId other;
-    for (const auto [id, rider] : ride.world().riders) {
-        other = id;  // the last one
-    }
-    const std::vector<RideEvent> events = {{.kind = RideEventKind::BLOW, .rider = other, .other = own}, {.kind = RideEventKind::BLOW, .rider = other, .other = own},
-                                           {.kind = RideEventKind::CRASH, .rider = other, .other = own}, {.kind = RideEventKind::STUNNED, .rider = own, .other = other},
-                                           {.kind = RideEventKind::STUNNED, .rider = own, .other = other}, {.kind = RideEventKind::WEAPON_STOLEN, .rider = other, .other = own}};
-    ride.ui.scripts().sendRideEvents(events);
-    ride.race.stage = [](World& world) { world.race.phase = RacePhase::OVER; };
-    ride.go(1.5);
-    ride.tap(SDL_SCANCODE_RETURN);
-    expect(!ride.screen.isDone() && ride.ui.scripts().openMenus().back().id == "base:statistics", "the statistics come after the results");
-    ride.go(8);
-    savePicture(ride.look(1280, 720), folder + "/statistics.ppm");
-    const std::vector<std::string> wanted = {"batteries", "accidents", "weapons", "lightning_rod"};
-    for (const std::string& name : heard) {
-        std::printf("      heard: %s\n", name.c_str());
-    }
-    expect(heard == wanted, "each line has its sound, once");
-    ride.tap(SDL_SCANCODE_RETURN);
-    expect(ride.screen.isDone(), "and then the race is left");
-    ride.ui.setPlaySound({});
 }
 
 int main(int argc, char** argv) {
@@ -5106,6 +5051,11 @@ int main(int argc, char** argv) {
             testSignals(*drawing, folder);
             stopWatchdog();
             expect(log.problems() == 0, "nothing in the log");
+            return finishTest("ride_test");
+        }
+        if (part == "slow") {
+            testSlowMotion(*drawing, folder);
+            stopWatchdog();
             return finishTest("ride_test");
         }
         if (part == "speed") {

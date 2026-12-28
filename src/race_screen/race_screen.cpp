@@ -174,11 +174,7 @@ void RaceScreen::begin() {
     if (m_choices.demo) {
         chooseDemoCamera();
     }
-    if (!m_results.empty()) {
-        m_results.clear();
-        m_ui.scripts().closeMenus();
-    }
-    m_step_ns = SDL_NS_PER_SECOND / static_cast<Uint64>(m_driver.world().rules.steps_per_second);
+    m_step_ns = stepNs();
     m_next_step_ns = 0;
     m_can_change = false;
     m_ui.scripts().setRace(&m_driver.world(), riders);
@@ -255,7 +251,7 @@ RiderId RaceScreen::riderFor(std::size_t player) {
     watch.steer = steer;
     const Rider* const shown = world.riders.find(watch.rider.value_or(rider));
     watch.seconds_out = canRide(shown) ? 0 : watch.seconds_out + world.rules.stepSeconds();
-    if (wants_other || shown == nullptr || (watch.seconds_out > SHOWN_OUT && !showsResults())) {
+    if (wants_other || shown == nullptr || (watch.seconds_out > SHOWN_OUT && !isRaceOver())) {
         watchNext(player, wants_other ? steer : 1);
     }
     return watch.rider.value_or(rider);
@@ -306,7 +302,7 @@ void RaceScreen::tellEvents() {
 
 // Not while the race stands still or is over, nor while another program has the keyboard, unless gamepads work there too.
 bool RaceScreen::mayRumble() const {
-    return !isStopped() && !showsResults() && (m_settings.background_input || SDL_GetKeyboardFocus() != nullptr);
+    return !isStopped() && !isRaceOver() && (m_settings.background_input || SDL_GetKeyboardFocus() != nullptr);
 }
 
 void RaceScreen::stopRumble(bool all) {
@@ -394,6 +390,12 @@ float RaceScreen::standStill(Uint64 now_ns, float seconds) {
     return seconds;
 }
 
+// In slow motion they take longer. A race can change that at any time.
+Uint64 RaceScreen::stepNs() const { return static_cast<Uint64>(m_driver.stepSeconds() * 1e9); }
+
+// How much of the race goes by in a second.
+float RaceScreen::timeSpeed() const { return static_cast<float>(m_driver.world().rules.stepSeconds() / m_driver.stepSeconds()); }
+
 // All steps that are due, and how far the picture is in the last one.
 void RaceScreen::rideOn(Uint64 now_ns) {
     if (now_ns > m_next_step_ns + LONGEST_WAIT_NS) {
@@ -406,6 +408,7 @@ void RaceScreen::rideOn(Uint64 now_ns) {
     }
     while (m_next_step_ns <= now_ns) {
         takeStep(now_ns);
+        m_step_ns = stepNs();
         m_next_step_ns = m_driver.nextStep(m_next_step_ns + m_step_ns, now_ns);
     }
     if (m_can_change) {
@@ -415,8 +418,8 @@ void RaceScreen::rideOn(Uint64 now_ns) {
     m_part_of_step = std::clamp(1 - static_cast<float>(m_next_step_ns - now_ns) / static_cast<float>(m_step_ns), 0.0f, 1.0f);
     if (m_choices.demo) {
         endDemoInTime();
-    } else if (showsResults() && m_results.empty()) {
-        openResults();
+    } else if (isRaceOver() && !m_is_done) {
+        endRace();
     }
 }
 
@@ -442,11 +445,8 @@ void RaceScreen::takeStep(Uint64 now_ns) {
 // The original's race has its own volume, and once it is over that of the menus. Its pause menu is silent, but whoever chooses
 // a volume there has to hear it.
 void RaceScreen::hear(Uint64 now_ns) {
-    const MusicLevel level = m_choices.demo ? MusicLevel::INTRO : showsResults() ? MusicLevel::MENU : MusicLevel::RACE;
+    const MusicLevel level = m_choices.demo ? MusicLevel::INTRO : isRaceOver() ? MusicLevel::MENU : MusicLevel::RACE;
     std::optional<MusicLevel> tried = m_menu ? m_menu->settingsMenu().musicToHear(level) : std::nullopt;
-    for (const auto& results : m_results) {
-        tried = tried ? tried : results->settingsMenu().musicToHear(level);
-    }
     m_sound.setMusicLevel(level);
     m_sound.tryMusic(tried);
     if (isStopped() && !tried) {
@@ -462,6 +462,7 @@ void RaceScreen::hear(Uint64 now_ns) {
         }
     }
     m_sound.mixer().setListeners(listeners);
+    m_sound.mixer().setEffectsSpeed(std::sqrt(timeSpeed()));  // as deep as they really were nothing would be heard of them
     m_race_sounds.follow({
         [this](RiderId id) {
             const ShownRider* const rider = findRider(m_show->riders, id);
@@ -495,11 +496,10 @@ void RaceScreen::moveOn(Uint64 now_ns) {
     if (m_menu) {
         m_menu->setTime(now_ns);
     }
-    for (const auto& results : m_results) {
-        results->setTime(now_ns);
-    }
 
     m_last_ns = now_ns;
+    lookAround(seconds);
+    seconds *= timeSpeed();
     m_around.seconds += seconds;
     RaceLook look;
     look.bugs = m_settings.bugs.only(BugScope::LOOK_ONLY);
@@ -509,10 +509,9 @@ void RaceScreen::moveOn(Uint64 now_ns) {
     look.fog_clouds = m_weather.fogClouds(m_around);
     look.darkness = darknessOf(m_around.sunlight);
     showStandingLights(look.darkness);
-    lookAround(seconds);
     m_show->draw(m_part_of_step, seconds, look, m_views);
     hear(now_ns);
-    if (!m_menu && !m_debug && m_results.empty() && !showsPauseButton() && SDL_CursorVisible()) {
+    if (!m_menu && !m_debug && !showsPauseButton() && SDL_CursorVisible()) {
         SDL_HideCursor();
     }
 }
@@ -545,7 +544,7 @@ void RaceScreen::showSky(float seconds) {
 void RaceScreen::lookAround(float seconds) {
     for (std::size_t i = 0; i < m_views.size(); i++) {
         StickPush push = m_input.stickPushOf(static_cast<int>(i));
-        if (isInMenu(i) || !m_results.empty()) {
+        if (isInMenu(i)) {
             push = {.is_on = push.is_on};  // the stick may be for the menu
         }
         m_views[i].lookAround(push, ground(), seconds, m_part_of_step);
@@ -560,7 +559,7 @@ RaceWindow* RaceScreen::windowOf(const SDL_Event& event) {
     return found == m_windows.end() ? nullptr : found->get();
 }
 
-bool RaceScreen::showsResults() const { return m_driver.world().race.phase == RacePhase::OVER; }
+bool RaceScreen::isRaceOver() const { return m_driver.world().race.phase == RacePhase::OVER; }
 
 SDL_FRect RaceScreen::pauseButtonRect(float width) {
     constexpr float WIDTH = 220, HEIGHT = 60;
@@ -600,25 +599,15 @@ bool RaceScreen::openSettings(const SDL_Event& event, const RaceWindow* window) 
     if (m_menu && !isForOpenMenu(event, window)) {
         return true;
     }
-    if (!m_menu && m_results.empty()) {
+    if (!m_menu) {
         placeMenu(is_button ? m_input.whoHas(device) : m_input.whoHasKeys());
     }
-    RaceMenu& menu = m_menu ? *m_menu : resultsFor(event, window);
-    if (menu.settingsMenu().isOpen()) {
+    if (m_menu->settingsMenu().isOpen()) {
         return false;  // they close by themselves, or wait for a key or button
     }
-    menu.openSettings(device);
+    m_menu->openSettings(device);
     m_input.ignorePress(event);
     return true;
-}
-
-// The results are the same in every window, but the settings are open in only one. The mouse uses the window that it is in.
-RaceMenu& RaceScreen::resultsFor(const SDL_Event& event, const RaceWindow* window) {
-    auto shown = isMouse(event) ? m_results.end() : std::ranges::find_if(m_results, [](const auto& results) { return results->settingsMenu().isOpen(); });
-    if (shown == m_results.end()) {
-        shown = std::ranges::find_if(m_results, [window](const auto& results) { return &results->place() == window; });
-    }
-    return shown != m_results.end() ? **shown : *m_results[0];
 }
 
 // --- The debug panel ---
@@ -663,7 +652,7 @@ void RaceScreen::debugKeysChanged() {
 // With its key: over the ride, or instead of a menu that is open.
 bool RaceScreen::toggleDebug(const SDL_Event& event) {
     const bool is_busy = m_menu && (m_menu->settingsMenu().isOpen() || isTyping());
-    if (!opensDebug(event) || m_choices.demo || !m_results.empty() || is_busy) {
+    if (!opensDebug(event) || m_choices.demo || is_busy) {
         return false;
     }
     if (showsDebug()) {
@@ -725,36 +714,24 @@ bool RaceScreen::handleDebugEvent(const SDL_Event& event, const RaceWindow* wind
     return true;
 }
 
-bool RaceScreen::isOut() const {
-    const std::span<const RiderId> own = m_driver.ownRiders();
-    const Rider* const rider = m_driver.canStop() && own.size() == 1 ? m_driver.world().riders.find(own.front()) : nullptr;
-    return rider != nullptr && (rider->info.wrecked || rider->info.busted);
-}
-
-// Behind it the race may have ended meanwhile. Then the results come instead of the menu, but not of the settings.
-void RaceScreen::openResults() {
+// The launcher has the pages for what comes after a race. It may have ended behind a menu: that closes, but the settings may be
+// used to the end.
+void RaceScreen::endRace() {
     if (m_menu && m_menu->settingsMenu().isOpen()) {
         return;
     }
     closeMenu();
     closeDebug();
-    if (isOut()) {
-        m_is_done = true;  // no results, as in the original: the launcher has a page for that
-        return;
-    }
-    m_ui.scripts().open("base:results");
-    for (const auto& window : m_windows) {
-        m_results.push_back(makeMenu(*window));
-        m_results.back()->setTime(m_last_ns);
-        m_results.back()->rows();  // its time begins now
-    }
+    m_ui.scripts().setRace(&m_driver.world(), m_driver.ownRiders());
+    m_ui.scripts().raceEnded();
+    m_has_ended = m_is_done = true;
 }
 
 // --- The demo ---
 
 void RaceScreen::endDemoInTime() {
     constexpr float SHOWN_AFTER = 4, LONGEST = 500;  // seconds
-    if ((showsResults() && m_driver.world().phase_seconds > SHOWN_AFTER) || raceSeconds() > LONGEST) {
+    if ((isRaceOver() && m_driver.world().phase_seconds > SHOWN_AFTER) || raceSeconds() > LONGEST) {
         m_has_ended = m_is_done = true;
     }
 }
@@ -817,12 +794,12 @@ std::unique_ptr<RaceMenu> RaceScreen::makeMenu(RaceWindow& window) {
     const MenuRow go_on = {RowKind::ACTION, langText("race.pause.go_on"), "", "", [this](int) { m_actions.resume(); }};
     const MenuRow leave = {RowKind::ACTION, langText("race.pause.leave"), "", "", [this](int) { m_actions.leave(); }};
     return std::make_unique<RaceMenu>(window, m_ui, m_settings, m_settings_path, m_next_choices,
-                                      std::map<std::string, std::vector<MenuRow>>{{"base:pause", {go_on, leave}}, {"base:results", {leave}}});
+                                      std::map<std::string, std::vector<MenuRow>>{{"base:pause", {go_on, leave}}});
 }
 
 // For whoever can't ride for a moment. Online the race wouldn't wait for him, so a menu would only be in the way.
 void RaceScreen::openMenuIfItStops(int player) {
-    if (m_driver.canStop() && !m_menu && !showsResults()) {
+    if (m_driver.canStop() && !m_menu && !isRaceOver()) {
         openMenu(player);
     }
 }
@@ -840,7 +817,6 @@ void RaceScreen::closeMenu(bool brings_music_back) {
 }
 
 void RaceScreen::handleMenuEvent(RaceMenu& menu, const SDL_Event& event) {
-    const bool is_result = &menu != m_menu.get();
     const bool rides_on = isTyping();
     menu.handleEvent(event);
     if (!rides_on || !menu.isOpen()) {
@@ -855,14 +831,7 @@ void RaceScreen::handleMenuEvent(RaceMenu& menu, const SDL_Event& event) {
     }
     switch (wish) {
         case Wish::NONE: break;
-        case Wish::GO_ON:
-            // Nothing goes on once the race is over.
-            if (is_result) {
-                m_is_done = true;
-            } else {
-                closeMenu();
-            }
-            break;
+        case Wish::GO_ON: closeMenu(); break;
         case Wish::RESTART:
             closeMenu();
             m_driver.restart();
@@ -874,10 +843,8 @@ void RaceScreen::handleMenuEvent(RaceMenu& menu, const SDL_Event& event) {
         case Wish::QUIT: m_wants_quit = true; break;
         case Wish::SETTINGS: menu.openSettings(); break;
         case Wish::DEBUG:
-            if (!is_result) {
-                closeMenu(false);
-                openDebug(m_menu_player, true);
-            }
+            closeMenu(false);
+            openDebug(m_menu_player, true);
             break;
     }
 }
@@ -938,8 +905,6 @@ void RaceScreen::handleEvent(const SDL_Event& event) {
     }
     if (m_menu) {
         handleOpenMenuEvent(event, window);
-    } else if (!m_results.empty()) {
-        handleMenuEvent(resultsFor(event, window), event);
     } else if (m_choices.demo) {
         handleDemoEvent(event);
     } else {
@@ -1082,7 +1047,7 @@ void RaceScreen::drawHud(std::size_t window, float width, OverlayPainter& painte
     for (std::size_t player = 0; player < m_views.size(); player++) {
         const RaceView& view = m_views[player];
         const Rider* const rider = m_driver.world().riders.find(view.rider);
-        if (isHere(view) && isWatching(player) && rider != nullptr && m_results.empty()) {
+        if (isHere(view) && isWatching(player) && rider != nullptr && !isRaceOver()) {
             constexpr float ABOVE_END = 90, LINE = 40;
             const SDL_FRect line = {view.part.left * width, view.part.bottom * SCREEN_HEIGHT - ABOVE_END, (view.part.right - view.part.left) * width, LINE};
             painter.textCentered(langText("race.watching", {{"name", rider->name}}), line, {30, 4.8f, 0, CREAM});
@@ -1104,9 +1069,7 @@ void RaceScreen::drawOver(RaceWindow& window, std::size_t number, OverlayPainter
     } else if (!has_menu || isTyping()) {
         drawHud(number, width, painter);
     }
-    if (!m_results.empty()) {
-        m_results[number]->draw(painter);
-    } else if (!m_menu && !m_choices.demo) {
+    if (!m_menu && !m_choices.demo) {
         if (showsPauseButton()) {
             const SDL_FRect button = pauseButtonRect(width);
             painter.box(button, {0.03f, 0.015f, 0.015f, 0.80f});

@@ -1,7 +1,9 @@
--- What the players have done to others, after the results: one line after the other, each with its sound. A player alone sees
--- his own numbers, several see who was the worst. Awards only go to players who were the worst of all.
+-- The rap sheet after the results of every race: what the players have done to others, one line after the other, each with its sound.
+-- A player alone sees his own numbers, several see who was the worst. Awards only go to players who were the worst of all. Players
+-- who are the police see how many they have caught.
 
 local deeds = require("menus/deeds")
+local sheet = require("menus/sheet")
 
 local FIRST_AFTER, EACH = 0.3, 1.5  -- seconds
 
@@ -21,7 +23,7 @@ local AWARDS = {
     { name = "stunned", least = 2, sound = "lightning_rod", key = "race.statistics.lightning_rod" },
 }
 
-local lines, heard, seconds = {}, 0, 0
+local lines, heard = {}, 0  -- of the last race that was over
 
 local function isPlayer(rider) return rider.control() == RiderControl.PLAYER end
 
@@ -35,13 +37,37 @@ local function players()
     return list
 end
 
-local function makeLines()
+-- Who is wrecked is caught, too.
+local function policeLines(all)
+    local caught, at_large = 0, 0
+    for _, rider in ipairs(race.riders()) do
+        if not rider.isPolice() then
+            local is_caught = rider.isBusted() or rider.isWrecked()
+            caught = caught + (is_caught and 1 or 0)
+            at_large = at_large + (is_caught and 0 or 1)
+        end
+    end
     local list = {}
-    local all = players()
+    local function add(text, name, ink)
+        table.insert(list, { text = text, right = name, color = ink or Color.WHITE })
+    end
+    if caught > 0 then
+        add(langText("race.statistics.caught", { n = caught }))
+    end
+    for _, rider in ipairs(all) do
+        local number = rider.score()
+        add(langText(number > 0 and "race.statistics.you_got" or "race.statistics.you_got_none", { n = number }), #all > 1 and rider.name() or nil)
+    end
+    add(langText(at_large > 0 and "race.statistics.at_large" or "race.statistics.nobody_got_away", { n = at_large }), nil, sheet.YELLOW)
+    return list
+end
+
+local function racerLines(all)
+    local list = {}
     local alone = #all == 1 and all[1]
-    local function add(entry, rider, number, color)
+    local function add(entry, rider, number, ink)
         local text = langText(entry.key, { n = number })
-        table.insert(list, { text = text, name = alone and "" or rider.name(), sound = entry.sound, color = color })
+        table.insert(list, { text = text, right = not alone and rider.name() or nil, sound = entry.sound, color = ink })
     end
     for _, entry in ipairs(DEEDS) do
         local rider, number = alone, alone and deeds.of(alone, entry.name)
@@ -49,64 +75,40 @@ local function makeLines()
             rider, number = deeds.most(entry.name)
         end
         if rider and number > 0 and isPlayer(rider) then
-            add(entry, rider, number, Color.CREAM)
+            add(entry, rider, number, Color.WHITE)
         end
     end
     for _, entry in ipairs(AWARDS) do
         local rider, number = deeds.most(entry.name)
         if rider and number >= entry.least and isPlayer(rider) then
-            add(entry, rider, number, Color.RED)
+            add(entry, rider, number, sheet.YELLOW)
         end
     end
     if #list == 0 then
-        table.insert(list, { text = langText("race.statistics.nothing"), name = "", color = Color.CREAM })
+        table.insert(list, { text = langText("race.statistics.nothing"), color = Color.WHITE })
     end
     return list
 end
 
-local function shownCount()
-    return math.max(math.min(math.floor((seconds - FIRST_AFTER) / EACH) + 1, #lines), 0)
-end
+events.onRaceEnd(function()
+    local all = players()
+    lines, heard = race.mode() == GameMode.COP and policeLines(all) or racerLines(all), 0
+end)
 
-menu.add("base:statistics", {
+sheet.addPage("base:statistics", {
     title_key = "race.statistics.title",
-    help_key = "race.results.go_on",
-    width = 250,
-    top = 44,
     wait = 0.9,
-    rows = function()
-        local rows = {}
-        for number = 1, shownCount() do
-            local line = lines[number]
-            table.insert(rows, { kind = Row.INFO, key = "line_" .. number, label = line.text, right = line.name, color = line.color })
+    lines = function(seconds)
+        local shown = {}
+        for number = 1, math.min(math.floor((seconds - FIRST_AFTER) / EACH) + 1, #lines) do
+            shown[number] = lines[number]
         end
-        return rows
-    end,
-    draw = function(view)
-        seconds = view.seconds
-        while heard < shownCount() do
+        while heard < #shown do
             heard = heard + 1
             if lines[heard].sound then
                 sound.play(lines[heard].sound)
             end
         end
+        return shown
     end,
-    on_click = function() game.leave() end,
-    on_back = game.leave,
 })
-
-local statistics = {}
-
--- Not where the results have said it already, nor for a player alone who is out: he has his own page.
-function statistics.areShown()
-    local all = players()
-    local is_out = #all == 1 and (all[1].isBusted() or all[1].isWrecked())
-    return race.mode() ~= GameMode.COP and #all > 0 and not is_out
-end
-
-function statistics.open()
-    lines, heard, seconds = makeLines(), 0, 0
-    menu.open("base:statistics")
-end
-
-return statistics

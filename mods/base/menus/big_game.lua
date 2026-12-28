@@ -3,10 +3,12 @@
 
 local choices = require("menus/choices")
 local deeds = require("menus/deeds")
+local talking = require("menus/talk")
 local drawBike = require("menus/thrash").drawBike
 local nextOf, entryOf = choices.nextOf, choices.entryOf
 
-local BACKDROP = "base:sprite_big_game_backdrop"
+local BACKDROP = talking.BACKDROP
+local tell, wrapped = talking.tell, talking.wrapped
 local SMALL = 10
 local GREY = color(0.7, 0.7, 0.7)
 local MONEY = color(0.5, 1, 0.5)
@@ -20,9 +22,7 @@ local function levelText(number)
     return langText("race.level.number", { n = number })
 end
 
--- --- Somebody or something talks to the player ---
-
--- What is said: face, a picture's ID or nil; lines, a list of texts; rows; on_back.
+-- What is said now, see menus/talk.lua.
 local talk = { lines = {}, rows = {} }
 
 local function say(page)
@@ -30,69 +30,7 @@ local function say(page)
     menu.open("base:big_game_talk")
 end
 
-local function goOnRow(on_use)
-    return { kind = Row.ACTION, key = "go_on", label_key = "big_game.go_on", on_use = on_use }
-end
-
--- The text in as many lines as it needs.
-local function wrapped(text, width, look)
-    local lines, line = {}, ""
-    for word in text:gmatch("%S+") do
-        local longer = line == "" and word or line .. " " .. word
-        if line ~= "" and draw.textWidth(longer, look) > width then
-            table.insert(lines, line)
-            longer = word
-        end
-        line = longer
-    end
-    table.insert(lines, line)
-    return lines
-end
-
-local function drawTalk(page, view)
-    local left = view.width / 2 - 160
-    local look = { size = 7.5, font = Font.GAME, shadow = true }
-    local text_left = 50
-    draw.box(left + 39, 58, 243, 94, SHADE)
-    if page.face and draw.hasPictures() then
-        local width, height = draw.pictureSize(page.face)
-        draw.picture(page.face, left + 78 - width / 2, 105 - height / 2)
-        text_left = 116
-    end
-    local y = 65
-    for _, text in ipairs(page.lines) do
-        for _, line in ipairs(wrapped(text, 276 - text_left, look)) do
-            draw.text(line, left + text_left, y, look)
-            y = y + 12
-        end
-        y = y + 2
-    end
-end
-
-local function addTalk(id, pageNow)
-    menu.add(id, {
-        look = Look.GAME,
-        background = BACKDROP,
-        title_key = "main.big_game",
-        top = 162, bottom = 200, size = 12,
-        draw = function(view) drawTalk(pageNow(), view) end,
-        rows = function() return pageNow().rows end,
-        on_back = function() pageNow().on_back() end,
-    })
-end
-
-addTalk("base:big_game_talk", function() return talk end)
-
--- With one row to go on, and going back does the same.
-local function tell(face, lines, on_done)
-    local function goOn()
-        menu.close()
-        if on_done then
-            on_done()
-        end
-    end
-    return { face = face, lines = lines, rows = { goOnRow(goOn) }, on_back = goOn }
-end
+talking.addPage("base:big_game_talk", function() return talk end)
 
 -- --- A new game, or one of the saved ones ---
 
@@ -398,8 +336,8 @@ menu.add("base:big_game_save", {
 -- --- After a race ---
 
 local BILLS = {
-    busted = { face = "base:sprite_face_cop_male", said = "big_game.busted", bill = "big_game.fine" },
-    wrecked = { face = "base:sprite_face_mechanic", said = "big_game.wrecked", bill = "big_game.repair" },
+    busted = { title_key = "race.results.busted", said = "big_game.busted", bill = "big_game.fine" },
+    wrecked = { title_key = "race.hud.wrecked", said = "big_game.wrecked", bill = "big_game.repair" },
 }
 
 local function sayGameOver()
@@ -409,9 +347,9 @@ end
 
 local function billPage(result)
     local bill = BILLS[result.kind]
-    local face = result.kind == "busted" and deeds.busted_by_woman and "base:sprite_face_cop_female" or bill.face
     local left = result.is_game_over and langText("big_game.cant_pay") or langText("big_game.left", { money = money(big_game.player().money) })
-    return tell(face, { langText(bill.said), langText(bill.bill, { money = money(result.bill) }), left }, result.is_game_over and sayGameOver or nil)
+    local lines = { langText(bill.said), langText(bill.bill, { money = money(result.bill) }), left }
+    return tell(talking.faceOfOut(result.kind == "busted"), lines, result.is_game_over and sayGameOver or nil, bill.title_key)
 end
 
 -- Copies of the word go round, each at its own pace, and are brightest in the middle. After five seconds they fade away.
@@ -482,11 +420,11 @@ local function finishPage(result)
     if result.needs_bike then
         table.insert(lines, langText("big_game.needs_bike"))
     end
-    return tell(nil, lines, function() afterRace(result) end)
+    return tell(nil, lines, function() afterRace(result) end, talking.titleOfFinish(result.is_qualified))
 end
 
--- The program opens this one when the race has been left.
-addTalk("base:big_game_result", function()
+-- The program opens this one when the race has been left, below the results and the rap sheet if it was over.
+talking.addPage("base:big_game_result", function()
     local result = big_game.result()
     if BILLS[result.kind] then
         deeds.hearOut(result.kind == "busted")

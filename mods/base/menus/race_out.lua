@@ -1,26 +1,27 @@
--- What a player who rides alone gets instead of the results if the bike is wrecked or the police have caught him. In the Big
--- Game base:big_game_result comes instead, with the bill. The program opens these once the race has been left.
+-- The last page after a race that a player has ridden alone, with the same looks as the Big Game's. There base:big_game_result comes
+-- instead, with the prize or the bill. The program opens these once the race has been left.
 
 local deeds = require("menus/deeds")
+local results = require("menus/results")
+local talking = require("menus/talk")
 
-local GREEN = color(0.5, 1, 0.5)
-
-local function addPage(id, text_key, is_busted)
-    menu.add(id, {
-        look = Look.GAME,
-        background = "base:sprite_thrash_backdrop",
-        title_key = "thrash.title",
-        has_confirm = false,
-        back_key = "big_game.go_on",
-        wait = 0.5,
-        draw = function(view)
-            deeds.hearOut(is_busted)
-            draw.text(langText(text_key), view.width / 2, 106, { size = 21, align = Align.CENTER, font = Font.GAME, shadow = true, color = GREEN })
-        end,
-        on_click = function() menu.close() end,
-        on_back = menu.close,
-    })
+local function addOut(id, title_key, said_key, is_busted)
+    talking.addPage(id, function()
+        deeds.hearOut(is_busted)
+        return talking.tell(talking.faceOfOut(is_busted), { langText(said_key) }, nil, title_key)
+    end)
 end
 
-addPage("base:wrecked", "race.hud.wrecked", false)
-addPage("base:busted", "race.results.busted", true)
+addOut("base:wrecked", "race.hud.wrecked", "big_game.wrecked", false)
+addOut("base:busted", "race.results.busted", "big_game.busted", true)
+
+-- The first three are winners, as in the Big Game.
+talking.addPage("base:race_finished", function()
+    local WINNERS = 3
+    local own = results.own()
+    if not own then
+        return talking.tell(nil, {}, nil, "race.results.title")
+    end
+    local lines = { langText("big_game.placed", { n = own.place }), own.result }
+    return talking.tell(nil, lines, nil, talking.titleOfFinish(own.has_result and own.place <= WINNERS))
+end)

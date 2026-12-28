@@ -138,6 +138,10 @@ public:
         sendToAll(RaceEvent::RACE_START, [] { return 0; });
     }
 
+    void raceEnded() override {
+        sendToAll(RaceEvent::RACE_END, [] { return 0; });
+    }
+
     void sendRideEvents(std::span<const RideEvent> events) override {
         for (const RideEvent& event : events) {
             sendToAll(RaceEvent::RIDE, [this, &event] {

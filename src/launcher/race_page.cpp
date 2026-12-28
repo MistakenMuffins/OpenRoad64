@@ -25,6 +25,7 @@ constexpr const char* INTRO = "base:intro";
 constexpr const char* JOIN = "base:join";
 constexpr const char* PICK = "base:pick";
 constexpr const char* PAGES_OF_GAME[] = {"base:hosting", "base:watch"};  // with all that is opened over them
+constexpr std::string_view PAGES_AFTER_RACE[] = {"base:results", "base:statistics", "base:race_finished", "base:wrecked", "base:busted"};
 constexpr std::size_t LONGEST_TEXT = 24;  // of names and addresses, in letters
 
 std::string shortText(const UiArgs& args, std::size_t number) {
@@ -667,17 +668,34 @@ void RacePage::update(Uint64 now_ns, bool is_seen) {
     }
 }
 
+// The same after every kind of race: the results, the rap sheet, and for a player alone what became of him. That is all he gets if he
+// is out. Each page lies over the next one. The Big Game and cop mode have said the last thing in their own way.
+void RacePage::openPagesAfterRace(const Rider* player, bool has_ended) {
+    std::erase_if(m_ui.scripts().openMenus(), [](const UiScripts::OpenMenu& open) {  // online the next race may have come before he had read them
+        return std::ranges::find(PAGES_AFTER_RACE, open.id) != std::end(PAGES_AFTER_RACE);
+    });
+    const bool is_alone = !m_online && m_choices.player_count == 1 && player != nullptr;
+    const bool is_out = is_alone && (player->info.busted || player->info.wrecked);
+    if (m_choices.big_game) {
+        m_big_game.raceLeft(player);
+        savePlayers();  // the settings menu may have saved the race's only player as all there are
+    } else if (is_out) {
+        m_ui.scripts().open(player->info.busted ? "base:busted" : "base:wrecked");
+    } else if (has_ended && is_alone && m_choices.mode != GameMode::COP) {
+        m_ui.scripts().open("base:race_finished");
+    }
+    if (has_ended && !is_out) {
+        m_ui.scripts().open("base:statistics");
+        m_ui.scripts().open("base:results");
+    }
+}
+
 void RacePage::raceLeft(const Rider* player, bool has_ended) {
     if (m_usual_choices) {
         demoLeft(has_ended);
         return;
     }
-    if (m_choices.big_game) {
-        m_big_game.raceLeft(player);
-        savePlayers();  // the settings menu may have saved the race's only player as all there are
-    } else if (!m_online && m_choices.player_count == 1 && player != nullptr && (player->info.busted || player->info.wrecked)) {
-        m_ui.scripts().open(player->info.busted ? "base:busted" : "base:wrecked");
-    }
+    openPagesAfterRace(player, has_ended);
     if (m_online && !m_online->isOver()) {
         m_online->leaveRace();
     }

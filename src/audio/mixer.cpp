@@ -185,6 +185,17 @@ void Mixer::setSpeakers(SpeakerSetup setup) {
     m_setup = setup;
 }
 
+void Mixer::setEffectsSpeed(float speed) {
+    const std::lock_guard lock(m_mutex);
+    if (speed == m_effects_speed) {
+        return;
+    }
+    m_effects_speed = speed;
+    for (Voice& voice : m_voices) {
+        changeStep(voice);
+    }
+}
+
 void Mixer::setLoudness(float loudness) {
     const std::lock_guard lock(m_mutex);
     if (loudness != m_wanted_loudness) {
@@ -207,7 +218,8 @@ Mixer::Load Mixer::load() const {
 
 void Mixer::changeStep(Voice& voice) const {
     const double pitch = std::clamp(std::isfinite(voice.options.pitch) ? voice.options.pitch : 0.0f, -60.0f, 60.0f);
-    voice.step = std::llround(static_cast<double>(voice.recording->rate) / RATE * std::exp2(pitch / NOTES_PER_OCTAVE) * static_cast<double>(ONE));
+    const double speed = voice.options.group == SoundGroup::EFFECTS ? m_effects_speed : 1;
+    voice.step = std::llround(static_cast<double>(voice.recording->rate) / RATE * std::exp2(pitch / NOTES_PER_OCTAVE) * speed * static_cast<double>(ONE));
 }
 
 // As the original measures it, over the ground only.

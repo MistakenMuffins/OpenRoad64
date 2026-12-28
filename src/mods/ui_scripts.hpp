@@ -106,8 +106,9 @@ public:
     virtual void load(const std::vector<Mod>& mods, std::vector<std::string>& problems) = 0;
     // The race they look at, or null. It has to stay until the next call.
     virtual void setRace(const World* world, std::span<const RiderId> own_riders) = 0;
-    // For events.onRaceStart and events.onRide, once for each. setRace() comes first.
+    // For events.onRaceStart, onRaceEnd and onRide, once for each. setRace() comes first.
     virtual void raceStarted() = 0;
+    virtual void raceEnded() = 0;  // not if the player leaves before
     virtual void sendRideEvents(std::span<const RideEvent> events) = 0;
 
     // --- HUD ---

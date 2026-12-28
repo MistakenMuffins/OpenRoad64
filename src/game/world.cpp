@@ -32,6 +32,7 @@ bool startRace(World& world, const TextId& track) {
     world.step = 0;
     world.phase_seconds = 0;
     world.phase_steps = 0;
+    world.time_speed = 1;
     world.is_running = true;
     world.placed_objects.clear();
     world.signals = {};

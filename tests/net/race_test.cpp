@@ -200,6 +200,25 @@ void testOtherRates(const char* title, BadNetworkSettings network, float most_mi
     }
 }
 
+// In the middle of a race, there and back.
+void testSlowMotion(const char* title, BadNetworkSettings network, float most_missing) {
+    std::printf("Slow motion, %s\n", title);
+    Session session(raceSettings(), network);
+    session.joinAll({"Ann", "Bob"});
+    session.race(4);
+    for (const float speed : {0.25f, 0.05f, 1.0f}) {
+        session.host().world().time_speed = speed;
+        session.race(5);
+        const std::uint32_t before = session.host().step();
+        const ClockCheck clocks = watchClocks(session, 8);
+        const double wanted = 8.0 * session.host().world().rules.steps_per_second * static_cast<double>(speed);
+        const double steps = session.host().step() - before;
+        check(std::abs(steps - wanted) < 2 && session.client(1).world().time_speed == speed, std::format("at {} times the speed {} steps in 8 s", speed, steps));
+        check(clocks.missing < most_missing, std::format("{:.1f} % of the clients' input is missing", clocks.missing * 100));
+    }
+    session.checkAgreement();
+}
+
 // The host has already answered input for far later when the steps get longer, and the new numbers begin below that.
 void testRateAfterEarlyInput() {
     std::printf("Fewer steps per second while the clients ride far ahead, 100 ms each way, 10%% lost\n");
@@ -406,6 +425,8 @@ int main(int count, char** arguments) {
     testStalledHost("no lag", GOOD_NETWORK, 0.01f);
     testStalledHost("100 ms each way, 10% lost", WORSE_NETWORK, 0.06f);
     testNewRaces();
+    testSlowMotion("no lag", GOOD_NETWORK, 0.02f);
+    testSlowMotion("100 ms each way, 10% lost", WORSE_NETWORK, 0.06f);
     testOtherRates("no lag", GOOD_NETWORK, 0.01f, 0.3);
     testOtherRates("100 ms each way, 10% lost", WORSE_NETWORK, 0.06f, 1.5);  // the news of the change get lost too
     testRateAfterEarlyInput();

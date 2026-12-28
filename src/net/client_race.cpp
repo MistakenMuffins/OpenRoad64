@@ -380,7 +380,7 @@ void ClientRace::catchUp(double now) {
     if (!m_has_world && !takeWhole()) {
         return;
     }
-    const int rate = m_shown.rules.steps_per_second;
+    const double step_seconds = stepSeconds();
     while (m_has_world) {
         const auto next = m_news.find(m_confirmed_step + 1);
         if (next == m_news.end() || next->second.pieces.empty() || next->second.missing > 0 || !confirmStep(next->second)) {
@@ -392,7 +392,7 @@ void ClientRace::catchUp(double now) {
         return;
     }
 
-    if (m_step == 0 || m_confirmed.rules.steps_per_second != rate) {
+    if (m_step == 0 || m_confirmed.realStepSeconds() != step_seconds) {
         // The clock counts in steps, and those are of another length now.
         m_step = m_confirmed_step;
         m_clock = {};

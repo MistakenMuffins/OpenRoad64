@@ -367,9 +367,9 @@ void listMembers(Data& data, T& signals) {
 // request is only for the host.
 template <typename Data, Is<World> T>
 void listMembers(Data& data, T& world) {
-    auto& [content, track, rules, bugs, is_running, step, phase_seconds, phase_steps, riders, vehicles, people, race, placed_objects, sky, road_lights, signals, shared_values,
+    auto& [content, track, rules, bugs, is_running, step, phase_seconds, phase_steps, time_speed, riders, vehicles, people, race, placed_objects, sky, road_lights, signals, shared_values,
            request, random] = world;
-    data(track, rules, bugs, is_running, step, phase_seconds, phase_steps, race, sky, road_lights, random);
+    data(track, rules, bugs, is_running, step, phase_seconds, phase_steps, time_speed, race, sky, road_lights, random);
 }
 
 template <typename Data, Is<PathNode> T>
@@ -837,6 +837,9 @@ bool isWhole(const World& world, const WorldMap& map) {
         if (!(per_km >= 0 && per_km <= MAX_PER_KM)) {
             return false;
         }
+    }
+    if (!(world.time_speed >= SLOWEST_TIME && world.time_speed <= FASTEST_TIME)) {
+        return false;
     }
     const auto isDay = [](float minutes) { return minutes >= 0 && minutes <= LONGEST_DAY; };
     if (!(std::abs(world.rules.sun_height) <= 90) || !isDay(world.rules.day_minutes) || !isDay(world.sky.day_minutes)) {

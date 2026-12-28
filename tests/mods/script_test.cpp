@@ -125,6 +125,8 @@ void testSky() {
     expectInRace("sky.changeSun({ height = 91 })", "from -90 to 90");
     expectInRace("sky.changeSun(10)", "got number 10");
     expectInRace("log(Gang.CPOS)", "Gang has no 'CPOS'");
+    expectInRace("race.setTimeSpeed(0.25) assert(race.timeSpeed() == 0.25)", "");
+    expectInRace("race.setTimeSpeed(0)", "race.setTimeSpeed must be from 0.05 to 4");
     expectInRace("sky.setWeather({ rian = 1 })", "sky.setWeather has no option 'rian'");
     expectInRace("sky.setWeather({ rain = 1.5 })", "sky.setWeather: rain must be from 0 to 1");
     expectInRace("sky.setWeather({ rain = 0/0 })", "sky.setWeather: rain");

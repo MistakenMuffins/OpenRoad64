@@ -160,6 +160,8 @@ std::vector<MenuRow> DebugRows::skyRows() {
         slider("debug.sun_height", m_settings.has_sunlight ? "debug.sun_height.help" : time_help, sky.sun_height, -90, 90, 1, std::format("{:.0f}", sky.sun_height), [=, rises = sky.sun_rises](float height) { setSun(height, rises); }),
         onOff("debug.sun_rises", "debug.sun_rises.help", sky.sun_rises, [=, height = sky.sun_height](bool rises) { setSun(height, rises); }),
         choice("race.day_length", "race.day_length.help", std::move(days), day, [this](int chosen) { change([=](World& world) { world.sky.day_minutes = DAYS[chosen]; }); }),
+        heading("debug.time_speed.heading"),
+        slider("debug.time_speed", "debug.time_speed.help", world().time_speed, SLOWEST_TIME, FASTEST_TIME, 0.05f, percent(world().time_speed), [this](float speed) { change([=](World& world) { world.time_speed = speed; }); }),
         heading("race.weather"),
     };
     for (std::size_t i = 0; i < std::size(WEATHER_PARTS); i++) {

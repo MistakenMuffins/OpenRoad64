@@ -39,7 +39,7 @@ public:
     void update(Uint64 now_ns, bool is_seen = true);
     OnlineGame* online() { return m_online.get(); }  // null while the players are on their own
     // The race's picture has been left. `player`: the first one here as he was then, or null if there was no race.
-    // `has_ended`: a demo, by itself.
+    // `has_ended`: the race was over, and the player hasn't left it before.
     void raceLeft(const Rider* player, bool has_ended = false);
     void leaveOnline();
 
@@ -78,6 +78,7 @@ private:
     void addTitleFunctions();
     void startDemo();
     void demoLeft(bool has_ended);
+    void openPagesAfterRace(const Rider* player, bool has_ended);
     void add(const char* module, const char* name, UiUse use, std::function<UiValue(const UiArgs&)> run);
     void savePlayers();                     // how many they are, and their devices
     PlayerChoice& playerOf(const UiArgs& args);  // the first argument, which counts from 1

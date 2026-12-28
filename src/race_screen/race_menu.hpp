@@ -1,4 +1,4 @@
-// A menu over a race, in one of its windows: the script's that is open (mods/base/menus/pause.lua and results.lua), or the
+// A menu over a race, in one of its windows: the script's that is open (mods/base/menus/pause.lua), or the
 // settings, over that or alone.
 #pragma once
 

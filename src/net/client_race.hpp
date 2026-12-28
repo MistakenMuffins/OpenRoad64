@@ -127,7 +127,7 @@ private:
     };
 
     bool isOwn(const Rider& rider) const;
-    double stepSeconds() const { return m_shown.rules.stepSeconds(); }
+    double stepSeconds() const { return m_shown.realStepSeconds(); }
     OwnStep& ownStep(std::uint32_t step) { return m_own_steps[step % INPUT_HISTORY]; }
     void startOver(const char* why);
     bool takeWhole();

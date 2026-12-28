@@ -263,6 +263,8 @@ struct World {
     // The same for the part of the race that runs now, the countdown or the race itself.
     float phase_seconds = 0;
     std::uint32_t phase_steps = 0;
+    // How fast time goes by, for slow motion: the same steps, only sooner or later one after the other. 1 is as usual.
+    float time_speed = 1;
     SlotList<Rider> riders;
     SlotList<Vehicle> vehicles;
     SlotList<Person> people;
@@ -274,7 +276,11 @@ struct World {
     std::map<TextId, SharedValue> shared_values;
     std::optional<RaceRequest> request;
     Random random;
+
+    // From one step to the next on the clock on the wall. In the race itself it is always rules.stepSeconds().
+    float realStepSeconds() const { return rules.stepSeconds() / time_speed; }
 };
+constexpr float SLOWEST_TIME = 0.05f, FASTEST_TIME = 4;  // World::time_speed
 
 // Starts a race on that track with nobody in it yet. False if there is no such track.
 bool startRace(World& world, const TextId& track);

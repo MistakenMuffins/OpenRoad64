@@ -88,7 +88,7 @@ function deeds.most(name)
     return best, most
 end
 
--- What is heard on the page of a player who is out, once. Whoever rides with others has heard it with the results.
+-- What is heard on the page of a player who is out, once.
 function deeds.hearOut(is_busted)
     if not deeds.has_seen_end then
         deeds.has_seen_end = true

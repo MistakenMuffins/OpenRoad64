@@ -181,7 +181,7 @@ private:
     std::uint32_t tellChanges();
     void sendWhole(Client& client);
     void sendSteps(Client& client, double now);
-    double stepSeconds() const { return m_world.rules.stepSeconds(); }
+    double stepSeconds() const { return m_world.realStepSeconds(); }
 
     std::unique_ptr<Transport> m_transport;
     HostSettings m_settings;
@@ -192,7 +192,7 @@ private:
     std::vector<std::unique_ptr<Client>> m_clients;
 
     std::uint32_t m_step = 0;
-    int m_rate = 0;                    // steps a second in the last step
+    double m_step_seconds = 0;         // stepSeconds() in the last step
     std::uint32_t m_rate_step = 0;     // the first one with that
     WorldParts m_told;                 // the World as the clients know it after the last step
     std::vector<RiderInput> m_inputs;  // of that step, by slot

@@ -50,7 +50,7 @@ public:
 
     bool hasWindows() const { return m_has_windows; }
     bool isDone() const { return m_is_done; }
-    bool hasEnded() const { return m_has_ended; }  // a demo, by itself
+    bool hasEnded() const { return m_has_ended; }  // by itself: nobody left it before
     bool wantsQuit() const { return m_wants_quit; }  // the whole program is to end
 
     // For the test.
@@ -58,10 +58,9 @@ public:
     Frame frame(std::size_t window, int width = 0, int height = 0);  // stays right until the next one
     std::span<const std::unique_ptr<RaceWindow>> windows() const { return m_windows; }
     DebugPanel* debugPanel() { return m_debug.get(); }
-    RaceMenu* menu() { return m_menu.get(); }  // not the results
-    RaceMenu* results(std::size_t window = 0) { return window < m_results.size() ? m_results[window].get() : nullptr; }
+    RaceMenu* menu() { return m_menu.get(); }
     const RaceDriver& driver() const { return m_driver; }
-    bool showsResults() const;
+    bool isRaceOver() const;
     static SDL_FRect pauseButtonRect(float width);
 
 private:
@@ -74,6 +73,8 @@ private:
     float standStill(Uint64 now_ns, float seconds);
     void rideOn(Uint64 now_ns);
     void takeStep(Uint64 now_ns);
+    Uint64 stepNs() const;
+    float timeSpeed() const;
     void step();
     RiderId riderFor(std::size_t player);  // whom his view shows
     bool isWatching(std::size_t player) const;
@@ -93,19 +94,17 @@ private:
     void openMenu(int player, const char* id = "base:pause");
     void placeMenu(int player);  // empty so far
     bool openSettings(const SDL_Event& event, const RaceWindow* window);
-    RaceMenu& resultsFor(const SDL_Event& event, const RaceWindow* window);
     void openDebug(int player, bool has_keys);
     void closeDebug();
     bool toggleDebug(const SDL_Event& event);
     bool switchLights(const SDL_Event& event);
     bool handleDebugEvent(const SDL_Event& event, const RaceWindow* window);
     void debugKeysChanged();  // the race stands still from now on, or goes on
-    bool showsDebug() const { return m_debug && !m_menu && m_results.empty(); }
+    bool showsDebug() const { return m_debug && !m_menu; }
     bool isDebugWithKeys() const { return showsDebug() && m_debug->hasKeys(); }
     bool isTyping() const;  // to the others: then the player rides on, but without the keyboard
     void closeMenu(bool brings_music_back = true);
-    void openResults();
-    bool isOut() const;  // a player who rides alone, wrecked or caught by the police
+    void endRace();
     void endDemoInTime();
     void handleDemoEvent(const SDL_Event& event);
     void chooseDemoCamera();
@@ -169,7 +168,6 @@ private:
     int m_menu_player = 0;
     std::unique_ptr<DebugPanel> m_debug;  // behind a menu it stays, but isn't shown
     bool m_moves_camera = false;                       // the player does, in the menu
-    std::vector<std::unique_ptr<RaceMenu>> m_results;  // the same in every window, once the race is over
     RaceSounds m_race_sounds;
     std::vector<RideEvent> m_events;     // of the last step
     std::vector<RiderInput> m_inputs;    // that it was done with
@@ -198,7 +196,7 @@ private:
 
 enum class RaceEnd {
     LEFT,  // back to the launcher
-    ENDED,  // the same, but nobody did it: a demo was over
+    ENDED,  // the same, but nobody did it: the race was over
     QUIT,
     NO_WINDOW,
     LOST,  // the graphics card stopped working

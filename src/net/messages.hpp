@@ -1,6 +1,7 @@
 // What host and clients tell each other inside DATA packets.
 #pragma once
 
+#include <algorithm>
 #include <functional>
 #include <memory>
 #include <string>
@@ -17,7 +18,9 @@ constexpr std::uint32_t INPUT_HISTORY = 256;  // steps of input kept on each sid
 // then its picture waits. The host keeps no input for later than that. As it has done that last step already, no honest
 // client's input is too early for it.
 constexpr double LONGEST_AHEAD_SECONDS = 1.5;
-inline std::uint32_t mostStepsAhead(double step_seconds) { return static_cast<std::uint32_t>(LONGEST_AHEAD_SECONDS / step_seconds); }
+// In slow motion a step takes long, but the news of one can still get lost.
+constexpr std::uint32_t FEWEST_STEPS_AHEAD = 4;
+inline std::uint32_t mostStepsAhead(double step_seconds) { return std::max(static_cast<std::uint32_t>(LONGEST_AHEAD_SECONDS / step_seconds), FEWEST_STEPS_AHEAD); }
 
 // No limits of the game's design. They stop one bad packet from filling the memory.
 constexpr std::size_t MAX_PLAYERS_PER_CLIENT = 16;  // on one connection

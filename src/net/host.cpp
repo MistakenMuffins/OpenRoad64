@@ -890,6 +890,10 @@ void Host::tidyWorld() {
         LOG_WARNING("net", "a day of {} minutes", m_world.sky.day_minutes);
         m_world.sky.day_minutes = 0;
     }
+    if (!(m_world.time_speed >= SLOWEST_TIME && m_world.time_speed <= FASTEST_TIME)) {
+        LOG_WARNING("net", "time went by {} times as fast", m_world.time_speed);
+        m_world.time_speed = 1;
+    }
     for (const auto& [name, member] : WEATHER_PARTS) {
         float& part = m_world.sky.weather.*member;
         if (!(part >= 0 && part <= 1)) {
@@ -974,8 +978,8 @@ void Host::step(double now) {
         }
     }
     tidyWorld();
-    if (m_world.rules.steps_per_second != m_rate) {
-        m_rate = m_world.rules.steps_per_second;
+    if (stepSeconds() != m_step_seconds) {
+        m_step_seconds = stepSeconds();
         forgetInputs();
     }
 
@@ -988,7 +992,7 @@ void Host::step(double now) {
             sendWhole(*client);
         }
     }
-    if (m_step % static_cast<std::uint32_t>(std::lround(CHECK_SECONDS / stepSeconds())) == 0) {
+    if (m_step % static_cast<std::uint32_t>(std::lround(CHECK_SECONDS / m_world.rules.stepSeconds())) == 0) {
         news.checksum = checksumOf(m_told);
     }
 

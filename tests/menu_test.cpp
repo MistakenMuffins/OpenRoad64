@@ -9,13 +9,16 @@
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
+#include <format>
 #include <map>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "core/lang.hpp"
 #include "debug/log.hpp"
+#include "game/world.hpp"
 #include "launcher/launcher.hpp"
 #include "program/crash_message.hpp"
 #include "program/languages.hpp"
@@ -42,6 +45,7 @@ public:
         testMain();
         testRacePage();
         testCredits();
+        testEnd();
         testOut();
         testBigGame();
         testOptions();
@@ -164,6 +168,73 @@ private:
         check(m_page.takeStart() && choices.demo == 1, "which brings the next demo");
         m_page.raceLeft(nullptr, true);
         key(SDLK_ESCAPE);
+    }
+
+    // The pages after a race that was over, one after the other.
+    void leaveEndedRace(const std::string& name, World& world, const std::vector<RiderId>& own, const std::vector<RideEvent>& events) {
+        UiScripts& scripts = m_launcher.ui().scripts();
+        scripts.setRace(&world, own);
+        scripts.raceStarted();
+        scripts.sendRideEvents(events);
+        scripts.raceEnded();
+        scripts.setRace(nullptr, {});
+        m_page.raceLeft(world.riders.find(own.front()), true);
+        check(isAt("base:results"), "a race that is over has results");
+        settle();
+        picture(name + "_results");
+        key(SDLK_RETURN);
+        check(isAt("base:statistics"), "then comes the rap sheet");
+        m_page.update(SDL_GetTicksNS());
+        SDL_Delay(4000);  // its lines come one by one
+        settle();
+        picture(name + "_rap_sheet");
+        key(SDLK_RETURN);
+    }
+
+    void testEnd() {
+        for (const int count : {4, 32}) {
+            World world;
+            world.race.phase = RacePhase::OVER;
+            std::vector<RiderId> ids;
+            for (int i = 0; i < count; i++) {
+                const RiderId id = world.riders.add({});
+                Rider& rider = *world.riders.find(id);
+                rider.name = i == 2 ? "Somebody with a rather long name" : std::format("Rider {}", i + 1);
+                rider.control = i == 1 ? RiderControl::PLAYER : RiderControl::COMPUTER;
+                rider.info.finished = i < count - 1;
+                rider.info.race_time = 60000 + 1234 * static_cast<std::uint32_t>(i);
+                ids.push_back(id);
+            }
+            const std::vector<RideEvent> events = {{.kind = RideEventKind::BLOW, .rider = ids[0], .other = ids[1]}, {.kind = RideEventKind::BLOW, .rider = ids[0], .other = ids[1]},
+                                                   {.kind = RideEventKind::STUNNED, .rider = ids[1], .other = ids[0]}, {.kind = RideEventKind::STUNNED, .rider = ids[1], .other = ids[0]}};
+            std::vector<std::string> heard;
+            m_launcher.ui().setPlaySound([&](const std::string& name) {
+                heard.push_back(name);
+                return true;
+            });
+            leaveEndedRace(std::format("race_{}", count), world, {ids[1]}, events);
+            check(heard == std::vector<std::string>{"batteries", "lightning_rod"}, "each line of it has its sound, once");
+            m_launcher.ui().setPlaySound({});
+            check(isAt("base:race_finished"), "and at last what place he has");
+            settle();
+            picture(std::format("race_{}_finished", count));
+            key(SDLK_RETURN);
+            check(isAt("base:main"), "then he is where he was");
+
+            for (std::size_t i = 0; i < ids.size(); i++) {
+                Rider& rider = *world.riders.find(ids[i]);
+                rider.gang = i == 1 ? Gang::COPS : Gang::NONE;
+                rider.info.finished = false;
+                rider.info.busted = i > 2;
+                rider.score = i == 1 ? count - 3 : 0;
+            }
+            world.rules.mode = GameMode::COP;
+            RaceChoices& choices = m_launcher.raceChoices();
+            const GameMode before = std::exchange(choices.mode, GameMode::COP);
+            leaveEndedRace(std::format("cop_{}", count), world, {ids[1]}, {});
+            check(isAt("base:main"), "the rap sheet is all in cop mode");
+            choices.mode = before;
+        }
     }
 
     // A race of its own that ends badly.

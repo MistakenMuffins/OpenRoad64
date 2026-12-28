@@ -30,6 +30,8 @@ public:
     // When the next step is due, in SDL_GetTicksNS()'s time. By its own count the screen has `planned_ns`, a step after
     // the last one. Online the host's clock counts. Call it before each step.
     virtual Uint64 nextStep(Uint64 planned_ns, Uint64 /*now_ns*/) { return planned_ns; }
+    // From one step to the next.
+    virtual double stepSeconds() const { return world().realStepSeconds(); }
     // One step of world().rules.stepSeconds(). `inputs`: by player, as ownRiders(). Adds what happened to `events`, for sounds and
     // the like; they change nothing.
     virtual void step(std::span<const RiderInput> inputs, std::vector<RideEvent>& events) = 0;

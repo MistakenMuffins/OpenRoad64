@@ -1,9 +1,13 @@
--- Everybody's place and time, or their points where those decide, once the race is over. Players who are the police come first,
--- with how many they have caught, and then who got away.
+-- The first page after a race that was over: everybody's place and time, or their points where those decide. Players who are the
+-- police come first, with how many they have caught, and then who got away.
 
 local racers = require("hud/racers")
+local sheet = require("menus/sheet")
 local deeds = require("menus/deeds")
-local statistics = require("menus/statistics")
+
+-- Of the last race that was over, as nobody can ask about it once it has been left: { place =, name =, result =, has_result =,
+-- is_own = } of each rider.
+local places = {}
 
 local function resultText(rider)
     if race.mode() == GameMode.COP then
@@ -21,62 +25,42 @@ local function resultText(rider)
     return langText(rider.isWrecked() and "race.hud.wrecked" or rider.isBusted() and "race.results.busted" or "race.results.not_finished")
 end
 
--- What the police have done together. Who is wrecked is caught, too.
-local function addPoliceRows(rows)
-    local caught, at_large = 0, 0
-    for _, rider in ipairs(race.results()) do
-        if not rider.isPolice() then
-            if rider.isBusted() or rider.isWrecked() then
-                caught = caught + 1
-            else
-                at_large = at_large + 1
-            end
-        end
+events.onRaceEnd(function()
+    local is_own = {}
+    for _, rider in ipairs(race.ownRiders()) do
+        is_own[rider] = true
     end
-    local function show(key, text_key, count)
-        table.insert(rows, { kind = Row.INFO, key = key, label = "", value = langText(text_key), right = count, color = Color.CREAM })
+    places = {}
+    for place, rider in ipairs(race.results()) do
+        table.insert(places, {
+            place = place, name = rider.name(), result = resultText(rider), is_own = is_own[rider] == true,
+            has_result = rider.isFinished() or racers.hasScore(race),
+        })
     end
-    show("caught", "race.results.caught_by_all", caught)
-    if at_large > 0 then
-        show("at_large", "race.results.at_large", at_large)
-    else
-        show("at_large", "race.results.nobody_got_away", "")
-    end
-end
+end)
 
-local function goOn()
-    if statistics.areShown() then
-        statistics.open()
-    else
-        game.leave()
-    end
-end
-
-menu.add("base:results", {
+sheet.addPage("base:results", {
     title_key = "race.results.title",
-    help_key = "race.results.go_on",
-    width = 222,
-    value_left = 15,
-    top = 44,
     wait = 1,  -- whoever still rides can't close it by accident
-    rows = function()
+    lines = function()
         deeds.has_seen_end = true
-        local is_own = {}
-        for _, rider in ipairs(race.ownRiders()) do
-            is_own[rider] = true
+        local lines = {}
+        for _, entry in ipairs(places) do
+            table.insert(lines, { number = entry.place, text = entry.name, right = entry.result, color = entry.is_own and Color.WHITE or sheet.GREY })
         end
-        local rows = {}
-        for place, rider in ipairs(race.results()) do
-            table.insert(rows, {
-                kind = Row.INFO, key = "place_" .. place, label = place, value = rider.name(), right = resultText(rider),
-                color = is_own[rider] and Color.CREAM or Color.DIM,
-            })
-        end
-        if race.mode() == GameMode.COP then
-            addPoliceRows(rows)
-        end
-        return rows
+        return lines
     end,
-    on_click = goOn,
-    on_back = goOn,
 })
+
+local results = {}
+
+-- The player's own entry if he rides alone at this PC.
+function results.own()
+    for _, entry in ipairs(places) do
+        if entry.is_own then
+            return entry
+        end
+    end
+end
+
+return results

@@ -430,6 +430,22 @@ int skySunHeight(ScriptState& state, const Args& args) {
     return giveNumber(args, raceFor(state, args.call()).sky.sun_height);
 }
 
+int raceSetTimeSpeed(ScriptState& state, const Args& args) {
+    World& world = raceToChange(state, args.call());
+    args.expectCount(1);
+    const float speed = args.number("a number, 1 for the usual speed");
+    if (!(speed >= SLOWEST_TIME && speed <= FASTEST_TIME)) {
+        fail("{} must be from {} to {}", args.call().text(), SLOWEST_TIME, FASTEST_TIME);
+    }
+    world.time_speed = speed;
+    return 0;
+}
+
+int raceTimeSpeed(ScriptState& state, const Args& args) {
+    args.expectCount(0);
+    return giveNumber(args, raceFor(state, args.call()).time_speed);
+}
+
 int skySetDayLength(ScriptState& state, const Args& args) {
     World& world = raceToChange(state, args.call());
     args.expectCount(1);
@@ -975,11 +991,11 @@ int contentRemoveLights(ScriptState& state, const Args& args) {
 // --- events ---
 
 int addHandler(ScriptState& state, const Args& args, RaceEvent event) {
-    const bool is_for_ui = event == RaceEvent::RIDE || event == RaceEvent::RACE_START;
-    if (state.is_ui && !is_for_ui) {
+    const bool is_only_for_ui = event == RaceEvent::RIDE || event == RaceEvent::RACE_END;
+    if (state.is_ui && !is_only_for_ui && event != RaceEvent::RACE_START) {
         fail("{} doesn't work in ui.lua, which only shows the race: it belongs into main.lua", args.call().text());
     }
-    if (!state.is_ui && event == RaceEvent::RIDE) {
+    if (!state.is_ui && is_only_for_ui) {
         fail("{} only works in ui.lua: what it tells is for messages, sounds and the like", args.call().text());
     }
     // In a race it would add one more every time. The console is typed by hand, so there it is fine.
@@ -994,6 +1010,9 @@ int addHandler(ScriptState& state, const Args& args, RaceEvent event) {
 
 int eventsOnRaceStart(ScriptState& state, const Args& args) {
     return addHandler(state, args, RaceEvent::RACE_START);
+}
+int eventsOnRaceEnd(ScriptState& state, const Args& args) {
+    return addHandler(state, args, RaceEvent::RACE_END);
 }
 int eventsOnStep(ScriptState& state, const Args& args) {
     return addHandler(state, args, RaceEvent::STEP);
@@ -1450,6 +1469,8 @@ constexpr GameFunction GAME_FUNCTIONS[] = {
     {"race", "isRunning", raceIsRunning},
     {"race", "step", raceStep},
     {"race", "stepsPerSecond", raceStepsPerSecond},
+    {"race", "setTimeSpeed", raceSetTimeSpeed},
+    {"race", "timeSpeed", raceTimeSpeed},
     {"race", "riderCount", raceRiderCount},
     {"race", "phase", racePhase},
     {"race", "time", raceTime},
@@ -1512,6 +1533,7 @@ constexpr GameFunction GAME_FUNCTIONS[] = {
     {"content", "removeLights", contentRemoveLights},
     {"content", "ignoreLighting", contentIgnoreLighting},
     {"events", "onRaceStart", eventsOnRaceStart},
+    {"events", "onRaceEnd", eventsOnRaceEnd},
     {"events", "onStep", eventsOnStep},
     {"events", "onHit", eventsOnHit},
     {"events", "onBlow", eventsOnBlow},

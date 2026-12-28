@@ -28,7 +28,7 @@ void NetRace::step(std::span<const RiderInput> inputs, std::vector<RideEvent>& e
     client.step(now, inputs, events);
     client.send(now);
     if (client.race().step() == before) {
-        m_waits_until_ns = m_now_ns + static_cast<Uint64>(static_cast<double>(world().rules.stepSeconds()) * 1e9);
+        m_waits_until_ns = m_now_ns + static_cast<Uint64>(static_cast<double>(world().realStepSeconds()) * 1e9);
     } else {
         m_waits_until_ns = 0;
     }
