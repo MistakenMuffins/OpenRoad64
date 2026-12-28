@@ -50,7 +50,7 @@ links are left out, and the game says which. A mod can be sent to another player
     end)
 
 `main.lua` itself runs once, while the mod loads. That is the time to add content and to say which
-events you want. The functions you give to `events` run during a race, on the host only; the other
+events you want. The functions you give to `events` run during a race, on this PC if nobody else is in it, and online on the host only; the other
 players are told the result. Each function works only at its time, and says so otherwise.
 
 ## Every function
@@ -337,8 +337,7 @@ nothing farther than 100 m from the origin. The models of all mods together can 
 better, as everybody may wear one: a hat does well with 100 triangles. A file with a mistake stops your
 `main.lua`, and the log names the file and what is wrong.
 
-The game's own models can't be replaced by a file yet. Races without other players (On this PC) don't run `main.lua` yet,
-so attachments, like all other gameplay mods, only show in online races.
+The game's own models can't be replaced by a file yet.
 
 The game brings no attachments of its own: without a mod nobody wears anything. A bat on the back of whoever leads needs no
 file, as the bat is one of the game's:
@@ -436,7 +435,7 @@ rides into it and out again.
 
 A rider is where `rider.position()` says, so also when he runs beside his bike. Whoever starts inside a zone enters it with the
 first step. Whoever is put somewhere else, more than 20 metres away, doesn't ride through what lies between, and whoever is
-taken out of the race isn't said to leave. All mods are told about all zones. Like everything in `main.lua` this only works in online races yet, not in those On this PC. At most 500 zones
+taken out of the race isn't said to leave. All mods are told about all zones.  At most 500 zones
 in each file.
 
 ### Roads
@@ -454,7 +453,7 @@ in each file.
 
 The original's ground stays as it is: the road lies over it, its sides go down into it, and riders are on the road wherever
 there is one. Walls and things that stand in its way stay there. Online everybody needs the same worlds and models, which they
-get from the host with the mods. Other than `main.lua`, `world.json` counts in every race, also without other players.
+get from the host with the mods.
 
 ## Lights and the folder objects
 
@@ -507,7 +506,7 @@ game never switches one on, and has no timing for them. A mod does both:
         end
     end)
 
-As with all gameplay mods this runs in races that somebody hosts, also alone. In any race the F3 panel, on its page "Road", switches them by hand.
+Without a mod the F3 panel, on its page "Road", switches them by hand.
 
 Signals shine by day too. They all go out when the next race begins. With `content.addLight` or in the Object Editor any thing can
 have them, vehicles too: those follow the switches for all.

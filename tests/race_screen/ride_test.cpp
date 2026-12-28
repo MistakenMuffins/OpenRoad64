@@ -156,13 +156,14 @@ private:
 class Hands {
 public:
     Hands(Drawing& drawing, const RaceChoices& wanted, const std::string& folder, int pictures_per_second = 60, const fs::path& mods_folder = {}, const Controls& controls = {},
-          RaceDriver* other_race = nullptr)  // is shown instead of `race`
+          RaceDriver* other_race = nullptr,  // is shown instead of `race`
+          std::span<const Mod> mods = {})
         : settings(startSettings(controls)),
           choices(wanted),
           m_drawing(drawing),
           m_folder(folder),
           m_picture_ns(SDL_NS_PER_SECOND / static_cast<Uint64>(pictures_per_second)),
-          race(drawing.assets, choices, settings.bugs, 1),
+          race(drawing.assets, choices, settings.bugs, 1, mods),
           ui(settings, mods_folder),
           screen(drawing, other_race != nullptr ? *other_race : race, ui, settings, folder + "/settings.txt", choices, nullptr, silentSound()) {
         expect(screen.hasWindows() && static_cast<int>(race.ownRiders().size()) == choices.player_count, ("a race opens for " + choices.track.text()).c_str());
@@ -1079,9 +1080,7 @@ void testWorld(Drawing& drawing, const std::string& folder) {
     choices.computer_riders.count = 3;
     std::shared_ptr<const Replay> replay;
     {
-        Hands ride(drawing, choices, folder);
-        ride.race.setWorlds(own);
-        ride.race.restart();
+        Hands ride(drawing, choices, folder, 60, {}, {}, nullptr, own);
         ride.waitForStart();
         savePicture(ride.look(1280, 720), folder + "/world_ride_start.ppm");
         ride.key(SDL_SCANCODE_UP, true);

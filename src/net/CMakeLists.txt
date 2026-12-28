@@ -7,6 +7,7 @@ add_library(net STATIC
     host_thread.cpp
     link.cpp
     messages.cpp
+    script_steps.cpp
     transport.cpp
     world_parts.cpp)
 target_link_libraries(net PUBLIC assets game mods debug_tools)

@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <format>
 #include <initializer_list>
 #include <type_traits>
@@ -64,6 +65,10 @@ public:
         }
         m_state->loading = {};
         return true;
+    }
+
+    bool wantsEvents() const override {
+        return m_state != nullptr && std::ranges::any_of(m_state->handlers, [](const auto& handlers) { return !handlers.empty(); });
     }
 
     void onRaceStart(World& world) override {

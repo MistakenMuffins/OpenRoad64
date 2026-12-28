@@ -19,6 +19,7 @@
 #include "debug/watchdog.hpp"
 #include "game/race/race_content.hpp"
 #include "launcher/launcher.hpp"
+#include "mods/mod_content.hpp"
 #include "program/crash_message.hpp"
 #include "program/drawing.hpp"
 #include "program/game_sound.hpp"
@@ -160,12 +161,12 @@ bool runRaceInWindow(Launcher& launcher, SDL_Window* window, SDL_Renderer*& rend
         } else {
             const std::vector<Mod>& mods = launcher.ui().ownMods();
             useWorlds(*drawing, worldsOf(mods));
-            auto local = std::make_unique<LocalRace>(drawing->assets, launcher.raceChoices(), launcher.settings().bugs);
-            local->setWorlds(mods);
+            auto local = std::make_unique<LocalRace>(drawing->assets, launcher.raceChoices(), launcher.settings().bugs, std::nullopt, mods);
+            problem = local->problem();
             race = std::move(local);
         }
         if (race->ownRiders().empty()) {
-            problem = langText("race.cant_start");
+            problem = problem.empty() ? langText("race.cant_start") : problem;
         } else {
             lendWindow(launcher, renderer);
             end = runRace(*drawing, *race, launcher.ui(), launcher.settings(), settings_path, launcher.raceChoices(), window, sound);
@@ -213,7 +214,9 @@ RaceEnd showWorldEditor(Launcher& launcher, SDL_Window* window, const std::files
     // The menus get to know the new races.
     launcher.ui().readModsAgain();
     useWorlds(drawing, worldsOf(launcher.ui().ownMods()));
-    launcher.racePage().worldHasChanged(raceContent(drawing.assets));
+    Content content = raceContent(drawing.assets);
+    addModContent(launcher.ui().ownMods(), content);
+    launcher.racePage().worldHasChanged(content);
     return end;
 }
 

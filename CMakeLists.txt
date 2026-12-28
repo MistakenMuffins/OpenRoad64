@@ -66,6 +66,10 @@ add_executable(ride_test tests/race_screen/ride_test.cpp)
 target_link_libraries(ride_test PRIVATE race_screen world_editor)
 target_compile_definitions(ride_test PRIVATE PORT_FOLDER="${CMAKE_CURRENT_SOURCE_DIR}")
 
+# Mods in whole races, on this PC and online. It needs no ROM and opens no window.
+add_executable(mods_race_test tests/race_screen/mods_race_test.cpp tests/net/bad_network.cpp tests/net/session.cpp tests/net/test_scripts.cpp)
+target_link_libraries(mods_race_test PRIVATE race_screen)
+
 if(OR64_DEV_TOOLS)
     # Runs the whole viewer. Only on a desktop that nobody looks at: it opens windows.
     add_executable(viewer_test tests/viewer/viewer_test.cpp)
@@ -77,7 +81,7 @@ if(OR64_DEV_TOOLS)
 endif()
 
 if(MSVC)
-    foreach(target OpenRoad64 launcher_test menu_test ride_test)
+    foreach(target OpenRoad64 launcher_test menu_test mods_race_test ride_test)
         target_compile_options(${target} PRIVATE /W4 /utf-8)
     endforeach()
 endif()

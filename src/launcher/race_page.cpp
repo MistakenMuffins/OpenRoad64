@@ -15,6 +15,7 @@
 #include "game/race/race_content.hpp"
 #include "game/race/rules.hpp"
 #include "game/race/track_path.hpp"
+#include "mods/mod_content.hpp"
 #include "online/online_ui.hpp"
 #include "program/object_files.hpp"
 
@@ -120,7 +121,8 @@ bool RacePage::open(const std::string& rom_path) {
         }
         m_ui.load();
         addWorlds(assets->world, assets->tracks, worldsOf(m_ui.ownMods()));
-        const Content content = raceContent(*assets);
+        Content content = raceContent(*assets);
+        addModContent(m_ui.ownMods(), content);
         takeTracks(content);
         m_bikes.clear();
         for (const auto& [id, kind] : content.bikes) {

@@ -1091,8 +1091,8 @@ int logLine(ScriptState& state, const Args& args) {
 
 // The words are the main thread's, and the host's scripts run beside it. Nor would it help there:
 // each player has a language of their own, so scripts share the key and not the words.
-int langTextForLua(ScriptState&, const Args& args) {
-    if (!isLanguageThread()) {
+int langTextForLua(ScriptState& state, const Args& args) {
+    if (!isLanguageThread() || (!state.is_ui && state.moment == Moment::RACE)) {
         fail("langText doesn't work in the race's scripts, as every player has their own language: use the key itself");
     }
     if (args.count() != 1 && args.count() != 2) {

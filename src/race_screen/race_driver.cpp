@@ -3,6 +3,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <iterator>
 #include <string>
 #include <utility>
 
@@ -14,11 +15,50 @@
 #include "game/riders/pick.hpp"
 #include "worlds/added_world.hpp"
 
-LocalRace::LocalRace(const Assets& assets, const RaceChoices& choices, const OriginalBugs& bugs, std::optional<std::uint32_t> seed)
+namespace {
+
+// Of a mod without scripts the replay only needs what is in the world.
+std::vector<Mod> forReplay(std::span<const Mod> mods) {
+    std::vector<Mod> worlds = onlyWorlds(mods);
+    std::vector<Mod> result;
+    for (const Mod& mod : mods) {
+        const auto world = std::ranges::find(worlds, mod.info.id, [](const Mod& only) { return only.info.id; });
+        if (mod.info.id != "base" && mod.files.contains("main.lua")) {
+            result.push_back(mod);
+        } else if (world != worlds.end()) {
+            result.push_back(std::move(*world));
+        }
+    }
+    return result;
+}
+
+}  // namespace
+
+LocalRace::LocalRace(const Assets& assets, const RaceChoices& choices, const OriginalBugs& bugs, std::optional<std::uint32_t> seed, std::span<const Mod> mods)
     : m_assets(assets), m_choices(choices), m_seed(seed) {
     m_world.content = raceContent(assets);
     setBugs(bugs);
-    restart();
+    if (loadMods(mods)) {
+        restart();
+    }
+}
+
+bool LocalRace::loadMods(std::span<const Mod> mods) {
+    std::ranges::copy_if(mods, std::back_inserter(m_mods), [](const Mod& mod) { return mod.info.kind == ModKind::GAMEPLAY; });
+    if (m_mods.empty()) {
+        return true;
+    }
+    m_scripts = makeLuaScripts();
+    std::string error;
+    if (!m_scripts->load(m_mods, m_world, error)) {
+        LOG_WARNING("race", "a mod doesn't load: {}", error);
+        m_problem = langText("race.mod_failed", {{"problem", error}});
+        return false;
+    }
+    if (!m_scripts->wantsEvents()) {
+        m_scripts.reset();
+    }
+    return true;
 }
 
 void LocalRace::restart() {
@@ -33,6 +73,8 @@ void LocalRace::restart() {
     m_recorder.raceBegins();
     m_has_step = false;
     m_changed_steps = 0;
+    m_changed.clear();
+    m_script_steps.raceBegins();
     m_world.rules = rulesOf(m_choices);
     m_world.random.seed = m_seed.value_or(static_cast<std::uint32_t>(SDL_GetPerformanceCounter()));
     m_riders.clear();
@@ -95,15 +137,43 @@ void LocalRace::redo(std::span<const RiderInput> inputs, std::vector<RideEvent>&
 
 void LocalRace::keepStep() {
     if (m_has_step && !m_choices.demo) {
-        m_recorder.beginStep(m_before, m_inputs, {}, m_changed_steps > 0);
+        m_recorder.beginStep(m_before, m_inputs, m_changed, m_changed_steps > 0);
         m_recorder.endStep(m_events);
         m_changed_steps = std::max(m_changed_steps - 1, 0);
     }
     m_has_step = false;
 }
 
-// Without their scripts, which don't run in such a race.
-void LocalRace::setWorlds(std::span<const Mod> mods) { m_worlds = onlyWorlds(mods); }
+void LocalRace::runScripts() {
+    m_changed.clear();
+    if (m_scripts == nullptr) {
+        return;
+    }
+    const WorldParts before = partsOf(m_world);
+    m_script_steps.run(*m_scripts, m_world, m_assets.world.zones, m_events);
+    tidyWorld(m_world);
+    const WorldParts after = partsOf(m_world);
+    for (const auto& [key, part] : before) {
+        if (!after.contains(key)) {
+            m_changed.push_back(key);
+        }
+    }
+    for (const auto& [key, part] : after) {
+        const auto known = before.find(key);
+        if (known == before.end() || known->second != part) {
+            m_changed.push_back(key);
+        }
+    }
+    if (hasRaceRequest(m_world)) {
+        const std::optional<TextId> track = std::exchange(m_world.request, std::nullopt)->change_to;
+        if (track) {
+            m_choices.track = *track;
+            restart();
+        } else {
+            m_is_over = true;
+        }
+    }
+}
 
 std::optional<Replay> LocalRace::takeReplay() {
     keepStep();
@@ -112,17 +182,22 @@ std::optional<Replay> LocalRace::takeReplay() {
         return std::nullopt;
     }
     replay.own_riders = m_riders;
-    replay.mods = m_worlds;
+    replay.mods = forReplay(m_mods);
     replay.content = checksumOf(m_world.content);
     return replay;
 }
 
 void LocalRace::step(std::span<const RiderInput> inputs, std::vector<RideEvent>& events) {
-    keepStep();
+    if (m_has_step) {
+        keepStep();
+        runScripts();
+    }
     copyRace(m_world, m_before);
-    m_inputs.assign(m_world.riders.size(), {});
+    m_inputs.assign(m_world.riders.slotCount(), {});
     for (std::size_t i = 0; i < std::min(inputs.size(), m_riders.size()); i++) {
-        m_inputs[m_riders[i].index] = inputs[i];
+        if (m_world.riders.find(m_riders[i]) != nullptr) {
+            m_inputs[m_riders[i].index] = inputs[i];
+        }
     }
     m_events.clear();
     stepRace(m_world, m_assets.world, m_inputs, m_events);

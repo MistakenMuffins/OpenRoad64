@@ -5,6 +5,7 @@
 #include <SDL3/SDL.h>
 
 #include <functional>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -15,6 +16,8 @@
 #include "game/physics/ride.hpp"
 #include "game/world.hpp"
 #include "mods/mod.hpp"
+#include "mods/race_scripts.hpp"
+#include "net/script_steps.hpp"
 #include "replay/replay.hpp"
 #include "settings/race_choices.hpp"
 
@@ -86,13 +89,19 @@ public:
     // `assets` have to stay. ownRiders() is empty if there is no such race.
     // In a demo it is the computer rider who is watched. With the same `seed` and input it goes the
     // same way again; without one each race is another.
-    LocalRace(const Assets& assets, const RaceChoices& choices, const OriginalBugs& bugs, std::optional<std::uint32_t> seed = std::nullopt);
+    // `mods`: in the order to load; only the gameplay ones count. Their worlds have to be in the assets already.
+    LocalRace(const Assets& assets, const RaceChoices& choices, const OriginalBugs& bugs, std::optional<std::uint32_t> seed = std::nullopt, std::span<const Mod> mods = {});
+
+    // Why there is no race; empty if there is one, or if the track isn't there.
+    const std::string& problem() const { return m_problem; }
 
     const World& world() const override { return m_world; }
     std::span<const RiderId> ownRiders() const override { return m_riders; }
     void step(std::span<const RiderInput> inputs, std::vector<RideEvent>& events) override;
     bool canRedo() const override { return true; }
     void redo(std::span<const RiderInput> inputs, std::vector<RideEvent>& events) override;
+    std::vector<Mod> mods() const override { return m_mods; }
+    bool isOver() const override { return m_is_over; }
     bool canStop() const override { return !m_choices.demo; }
     bool canRestart() const override;  // in the Big Game only until the race has gone well or badly
     void restart() override;
@@ -102,11 +111,11 @@ public:
     void edit(const RaceEdit& edit) override;
     void restartWith(const RaceChoices& choices, const OriginalBugs& bugs) override;
     std::optional<Replay> takeReplay() override;
-    // Those whose worlds are in the assets, for the replay.
-    void setWorlds(std::span<const Mod> mods);
 
 private:
+    bool loadMods(std::span<const Mod> mods);
     void addDemoRiders();
+    void runScripts();  // after the last step, when nothing can change it any more
     void keepStep();  // the last one, for the replay: nothing can change it any more
     // Copies a race without what it has to ride, which is large and stays the same.
     static void copyRace(World& from, World& to);
@@ -120,7 +129,12 @@ private:
     std::vector<RiderId> m_riders;
     std::vector<RiderInput> m_inputs;  // by slot
     ReplayRecorder m_recorder;
-    std::vector<Mod> m_worlds;
+    std::vector<Mod> m_mods;
+    std::unique_ptr<RaceScripts> m_scripts;  // null if the mods have none that want to hear of the race
+    ScriptSteps m_script_steps;
+    std::vector<PartKey> m_changed;  // what the scripts have changed in the World before the last step
+    std::string m_problem;
+    bool m_is_over = false;          // a script has ended the race
     std::vector<RideEvent> m_events;  // of the last step
     bool m_has_step = false;          // one that isn't kept yet
     int m_changed_steps = 0;          // so many from the last one on begin with a race that was changed

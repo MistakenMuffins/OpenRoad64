@@ -767,7 +767,7 @@ void Host::beginRace() {
     }
     addComputerRiders(m_world);
     m_is_list_stale = true;
-    m_is_new_race = true;
+    m_script_steps.raceBegins();
     LOG_INFO("net", "a race on {} with {} riders, {} steps a second", m_world.track.text(), m_world.riders.size(), m_world.rules.steps_per_second);
 }
 
@@ -812,108 +812,6 @@ void Host::collectInputs() {
     for (const auto [id, rider] : m_world.riders) {
         if (rider.control == RiderControl::COMPUTER) {
             m_inputs[id.index] = {};  // every PC works that out itself
-        }
-    }
-}
-
-void Host::runScripts(std::size_t first_event) {
-    if (m_is_new_race) {
-        m_is_new_race = false;
-        m_zones.startRace();
-        m_scripts->onRaceStart(m_world);
-    }
-    for (std::size_t i = first_event; i < m_events.size(); i++) {
-        const RideEvent event = m_events[i];
-        // A script may have removed one.
-        if (m_world.riders.find(event.rider) == nullptr) {
-            continue;
-        }
-        if (event.kind == RideEventKind::FINISH) {
-            m_scripts->onFinish(m_world, event.rider);
-        } else if (event.kind == RideEventKind::CRASH && !(event.other == event.rider) && m_world.riders.find(event.other) != nullptr) {
-            m_scripts->onHit(m_world, event.other, event.rider);
-        } else if (event.kind == RideEventKind::BLOW || event.kind == RideEventKind::BIKE_KICKED || event.kind == RideEventKind::WHEEL_JAMMED) {
-            m_scripts->onBlow(m_world, event);
-        } else if (event.kind == RideEventKind::PICKED_UP) {
-            m_scripts->onPickup(m_world, event);
-        }
-    }
-    for (const ZoneEvent& event : m_zones.step(m_world, m_settings.map->zones)) {
-        if (m_world.riders.find(event.rider) != nullptr) {
-            m_scripts->onZone(m_world, m_settings.map->zones[event.zone], event);
-        }
-    }
-    m_scripts->onStep(m_world);
-}
-
-// Scripts and the console can write anything into the World. What the players' PCs would refuse is
-// put right here.
-void Host::tidyWorld() {
-    const auto is_finite = [](const Vec3f& v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); };
-    for (auto [id, rider] : m_world.riders) {
-        const Bike& bike = rider.machine;
-        if (m_world.content.bikes.find(rider.bike) == nullptr) {
-            LOG_WARNING("net", "{} had an unknown bike", rider.name);
-            rider.bike = m_world.content.bikes[0].id;
-        }
-        std::vector<TextId> worn = std::exchange(rider.attachments, {});
-        for (const TextId& kind : worn) {
-            if (m_world.content.attachments.kinds.find(kind) != nullptr) {
-                attach(rider, kind);  // each once, and no more than fit
-            }
-        }
-        rider.name = cleanName(rider.name);
-        if (!is_finite(bike.body.pos) || !is_finite(bike.body.vel) || !is_finite(rider.body.body.pos) || !std::isfinite(bike.health)) {
-            LOG_WARNING("net", "{} had an endless position, speed or health and joins anew", rider.name);
-            Rider fresh;
-            fresh.name = rider.name;
-            fresh.bike = rider.bike;
-            fresh.figure = rider.figure;
-            fresh.attachments = rider.attachments;
-            fresh.control = rider.control;
-            fresh.player = rider.player;
-            fresh.info.is_cop = rider.info.is_cop;
-            fresh.gang = rider.gang;
-            fresh.character = rider.character;
-            fresh.first_weapon = rider.first_weapon;
-            fresh.first_weapons = rider.first_weapons;
-            fresh.machine.racer = id;
-            fresh.body.racer = id;
-            rider = std::move(fresh);
-            std::erase_if(m_world.race.order, [&](const TrackPos& place) { return place.rider == id; });
-            for (std::size_t i = 0; i < m_world.race.order.size(); i++) {
-                if (Rider* const other = m_world.riders.find(m_world.race.order[i].rider)) {
-                    other->order = static_cast<int>(i);
-                }
-            }
-        }
-    }
-    if (!std::isfinite(m_world.sky.sun_height)) {
-        LOG_WARNING("net", "the sun had an endless height");
-        m_world.sky.sun_height = Sky{}.sun_height;
-    }
-    if (!(m_world.sky.day_minutes >= 0 && m_world.sky.day_minutes <= LONGEST_DAY)) {
-        LOG_WARNING("net", "a day of {} minutes", m_world.sky.day_minutes);
-        m_world.sky.day_minutes = 0;
-    }
-    if (!(m_world.time_speed >= SLOWEST_TIME && m_world.time_speed <= FASTEST_TIME)) {
-        LOG_WARNING("net", "time went by {} times as fast", m_world.time_speed);
-        m_world.time_speed = 1;
-    }
-    for (const auto& [name, member] : WEATHER_PARTS) {
-        float& part = m_world.sky.weather.*member;
-        if (!(part >= 0 && part <= 1)) {
-            LOG_WARNING("net", "the weather's {} was {}, not from 0 to 1", name, part);
-            part = part > 1 ? 1.0f : 0.0f;
-        }
-    }
-    for (auto value = m_world.shared_values.begin(); value != m_world.shared_values.end();) {
-        const std::string* const text = std::get_if<std::string>(&value->second);
-        if (text != nullptr && text->size() > MAX_SHARED_TEXT) {
-            LOG_WARNING("net", "{} is too long for a shared value", value->first.text());
-            value = m_world.shared_values.erase(value);
-        } else {
-            ++value;
         }
     }
 }
@@ -970,20 +868,13 @@ void Host::sendWhole(Client& client) {
 
 void Host::step(double now) {
     m_step++;
-    if (m_world.request) {
-        const std::string track = m_world.request->change_to ? m_world.request->change_to->text() : "";
-        const TrackKind* const kind = m_world.request->change_to ? m_world.content.tracks.find(*m_world.request->change_to) : nullptr;
-        if (m_world.request->change_to && (kind == nullptr || !kind->path)) {
-            LOG_WARNING("net", "there is no track {}", track);
-            m_world.request.reset();
-        } else {
-            applyRaceRequest(m_world);
-            const double next_step = m_next_step;
-            beginRace();
-            m_next_step = next_step;
-        }
+    if (hasRaceRequest(m_world)) {
+        applyRaceRequest(m_world);
+        const double next_step = m_next_step;
+        beginRace();
+        m_next_step = next_step;
     }
-    tidyWorld();
+    tidyWorld(m_world);
     if (stepSeconds() != m_step_seconds) {
         m_step_seconds = stepSeconds();
         forgetInputs();
@@ -1013,7 +904,7 @@ void Host::step(double now) {
         m_told = partsOf(m_world);
 
         // 3. What comes now is told before the next step.
-        runScripts(first_event);
+        m_script_steps.run(*m_scripts, m_world, m_settings.map->zones, std::span(m_events).subspan(first_event));
     }
     for (const auto& client : m_clients) {
         if (client->is_in_game && !client->is_silent) {

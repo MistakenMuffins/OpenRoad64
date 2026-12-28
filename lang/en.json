@@ -678,6 +678,7 @@
     "race.start": "Ride",
     "race.start.help": "Off to the starting line.",
     "race.loading": "Loading ...",
+    "race.mod_failed": "A mod doesn't work: {problem}",
     "race.cant_start": "Couldn't start this race. The log says why.",
     "ui.broken": "Broken menu",
     "ui.back": "Back",

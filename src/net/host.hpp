@@ -16,6 +16,7 @@
 #include "net/link.hpp"
 #include "net/lobby.hpp"
 #include "net/messages.hpp"
+#include "net/script_steps.hpp"
 
 struct HostSettings {
     const WorldMap* map = nullptr;  // has to stay
@@ -176,8 +177,6 @@ private:
     void forgetInputs();
     void takeInput(Client& client);
     void collectInputs();
-    void runScripts(std::size_t first_event);
-    void tidyWorld();
     std::uint32_t tellChanges();
     void sendWhole(Client& client);
     void sendSteps(Client& client, double now);
@@ -198,8 +197,7 @@ private:
     std::vector<RiderInput> m_inputs;  // of that step, by slot
     std::vector<Bytes> m_packed_steps = std::vector<Bytes>(INPUT_HISTORY);  // the last ones, by step
     std::vector<RideEvent> m_events;
-    bool m_is_new_race = false;       // the scripts haven't heard of it yet
-    ZoneWatch m_zones;
+    ScriptSteps m_script_steps;
     std::uint32_t m_next_player = 1;
 
     std::deque<ChatLine> m_chat;
