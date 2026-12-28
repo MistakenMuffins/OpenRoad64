@@ -29,7 +29,7 @@ const uint LIGHT_BY_NORMALS = 2u;  // and what faces the sun is brighter, with t
 const uint LAMP_TILES_ACROSS = 48u;
 const uint LAMP_TILES_DOWN = 27u;
 const uint LAMP_TILE_NUMBERS = 4u;  // two with a bit for each lamp that lights surfaces there, then two for the puddles
-const float POOL_DEEPEST = 8.0f;    // a lamp's puddle ends on ground that is so many times further below it than its floor
+const float POOL_DEEPEST = 4.0f;    // a lamp's puddle ends on ground that is so many times further below it than its floor
 
 const uint TEXTURE_REPEATS = 1u;
 
@@ -49,6 +49,12 @@ const uint SPRITE_CUT_OUT = 32u;
 const uint SPRITE_STANDS = 64u;  // see Sprite::stands_along
 const uint SPRITE_IGNORES_LIGHT = 128u;
 const uint SPRITE_CATCHES_LIGHT = 256u;  // see Sprite::catches_light
+
+// A cloud that catches light is drawn as a grid, while there are lamps: see fog_lamps.glsl
+const uint FOG_SQUARES_ACROSS = 10u;
+const uint FOG_SQUARES_DOWN = 6u;
+const uint FOG_ROW_CORNERS = 2u * (FOG_SQUARES_ACROSS + 1u) + 2u;
+const uint FOG_GRID_CORNERS = FOG_ROW_CORNERS * FOG_SQUARES_DOWN;
 
 // A lamp in the air, see beam.vert: two triangles for its glow, then its beam, a cone of bands with as many sides.
 const int GLOW_CORNERS = 6;

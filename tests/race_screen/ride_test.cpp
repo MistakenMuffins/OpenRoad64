@@ -191,6 +191,12 @@ public:
         } while (m_now < end);
     }
 
+    Uint64 now() const { return m_now; }
+    void drawAt(Uint64 now) {
+        m_now = now;
+        screen.draw(m_now);
+    }
+
     void send(SDL_Event event, std::size_t window = 0) {
         event.common.timestamp = m_now + 1;
         if (event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP) {
@@ -3208,6 +3214,64 @@ void saveSheet(Drawing& drawing, RaceShow& show, const World& world, const RaceL
     drawing.renderer->remove(frame.image);
 }
 
+// How long a picture takes with everything on, at a player's usual settings. In real time, with as many pictures as this PC can do.
+void testSpeed(Drawing& drawing, const std::string& folder) {
+    struct Scene {
+        const char* name;
+        bool bikes, lamps, windows;
+        float sun_height;
+        Weather weather;
+    };
+    Weather clouds, rain;
+    clouds.fog_clouds = 1;
+    rain.rain = rain.clouds = rain.wind = rain.wet_road = rain.fog_clouds = 1;
+    const Scene scenes[] = {{"plain", false, false, false, 45, {}},  {"day", false, false, false, 45, {}},   {"night", false, false, false, -36, {}}, {"bikes", true, false, false, -36, {}},
+                            {"lamps", false, true, false, -36, {}},  {"windows", false, false, true, -36, {}}, {"lights", true, true, true, -36, {}},     {"fog", true, true, true, -36, clouds},
+                            {"mist", false, false, false, -36, clouds},   {"rain", true, true, true, -36, rain}};
+    for (const Scene& scene : scenes) {
+        RaceChoices choices = choose("base:track_milk_run", 1);
+        choices.computer_riders.count = 11;
+        Hands ride(drawing, choices, folder);
+        ride.settings.aspect_ratio = 1;
+        ride.settings.draw_distance = 1;
+        ride.settings.detail_distance = 2;
+        ride.settings.has_sunlight = ride.settings.has_shadows = std::strcmp(scene.name, "plain") != 0;
+        ride.race.hands = [&](const Rider& rider, std::size_t) { return roadInput(ride.world(), rider, 0); };
+        ride.waitForStart();
+        World& world = const_cast<World&>(ride.world());
+        world.sky.sun_height = scene.sun_height;
+        world.sky.weather = scene.weather;
+        world.road_lights = {scene.bikes, scene.lamps, scene.windows};
+        for (auto [id, rider] : world.riders) {
+            rider.has_lights = scene.bikes;
+        }
+        drawing.renderer->setSettings(renderSettings(ride.settings));
+        SDL_SetWindowSize(ride.screen.windows()[0]->window(), 2560, 1440);
+        ride.go(2);
+        int pictures = 0;
+        double draw_ms = 0, wait_ms = 0, gpu_ms = 0;
+        constexpr double SECONDS = 4;
+        const Uint64 start = SDL_GetTicksNS(), zero = ride.now();
+        while (SDL_GetTicksNS() - start < static_cast<Uint64>(SECONDS * 1e9)) {
+            reportAlive();
+            ride.drawAt(zero + (SDL_GetTicksNS() - start));
+            const RenderStats& stats = drawing.renderer->stats();
+            pictures++;
+            draw_ms += stats.cpu_ms;
+            wait_ms += stats.wait_ms;
+            for (const RenderStats::Pass& pass : stats.passes) {
+                gpu_ms += pass.gpu_ms;
+            }
+        }
+        const double all_ms = static_cast<double>(SDL_GetTicksNS() - start) / 1e6 / pictures;
+        std::printf("      SPEED %-7s %5.0f pictures a second: %.2f ms, of that drawing %.2f and waiting %.2f; the card %.2f, %llu instances\n", scene.name, 1000 / all_ms, all_ms, draw_ms / pictures, wait_ms / pictures,
+                    gpu_ms / pictures, drawing.renderer->stats().instances_drawn);
+        for (const RenderStats::Pass& pass : drawing.renderer->stats().passes) {
+            std::printf("            %s %.2f ms\n", pass.name.c_str(), pass.gpu_ms);
+        }
+    }
+}
+
 // Hats and plates, in pictures to look at: several bikes, falls, the finish, and all levels of detail.
 void testAttachmentPictures(Drawing& drawing, const std::string& folder) {
     std::vector<std::string> problems;
@@ -5021,6 +5085,11 @@ int main(int argc, char** argv) {
             testSignals(*drawing, folder);
             stopWatchdog();
             expect(log.problems() == 0, "nothing in the log");
+            return finishTest("ride_test");
+        }
+        if (part == "speed") {
+            testSpeed(*drawing, folder);
+            stopWatchdog();
             return finishTest("ride_test");
         }
         if (part == "light" || part == "weather" || part == "debug") {

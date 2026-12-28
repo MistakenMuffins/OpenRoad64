@@ -96,7 +96,7 @@ int main() {
         }
     }
     std::printf("      %d lit places, %d in puddles, %d missed; a tile knows %.0f%% of the lamps\n", lit, puddles, missed, 100.0 * static_cast<double>(known) / static_cast<double>(all));
-    expect(lit > 10000 && puddles > 10000, "many places have light");
+    expect(lit > 10000 && puddles > 5000, "many places have light");
     expect(missed == 0, "and their tiles know the lamps that give it");
     return finishTest("lamp_tiles_test");
 }

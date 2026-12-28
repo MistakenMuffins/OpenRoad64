@@ -77,7 +77,7 @@ private:
         std::uint32_t item;            // instance or sprite
         const ModelLevel* level;       // null: a sprite
         std::uint32_t first_index = 0;  // from the level's
-        std::uint32_t index_count = 0;
+        std::uint32_t index_count = 0;  // of a sprite: its corners
     };
 
     void placeInstance(const Instance& instance, const Scene& scene, Placed& placed, GpuInstance& out);

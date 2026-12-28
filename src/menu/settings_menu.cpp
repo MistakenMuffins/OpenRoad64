@@ -276,7 +276,11 @@ std::vector<MenuRow> SettingsMenu::onlineRows() {
     }
     rows.push_back(headingRow("settings.online.network_heading"));
     rows.push_back(textRow(langText("race.port"), std::to_string(m_settings.host_port), true, "race.port.help",
-                           [this](const std::string& text) { m_settings.host_port = std::clamp(SDL_atoi(text.c_str()), 1, 65535); }));
+                           [this](const std::string& text) {
+                               // While one types, it may be empty or too large: then the last good one stays.
+                               const int port = SDL_atoi(text.c_str());
+                               m_settings.host_port = port >= 1 && port <= 65535 ? port : m_settings.host_port;
+                           }));
     MenuRow open_to = onOffRow("race.open_to", m_settings.host_for_network, m_settings.host_for_network ? "race.open_to.network.help" : "race.open_to.this_pc.help");
     open_to.choices = {langText("race.open_to.this_pc"), langText("race.open_to.network")};
     open_to.value = open_to.choices[static_cast<std::size_t>(open_to.chosen)];

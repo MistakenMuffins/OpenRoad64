@@ -452,22 +452,23 @@ void SceneDrawer::collectSprites(const PlacedScene& scene, const Scene& source, 
         // What nothing hides comes last, but still in the order of its distance.
         const float sorted_by = sprite.hidden_by_nearer ? distance : view.near_limit * (1 - view.near_limit / distance / 2);
         m_see_through_keys.push_back(std::uint64_t(farthestFirst(sorted_by)) << 32 | m_sorted.size());
-        m_sorted.push_back({scene.first_sprite + i, nullptr});
+        const bool is_grid = sprite.catches_light && sprite.stands_along && view.light_count > 0;
+        m_sorted.push_back({scene.first_sprite + i, nullptr, 0, is_grid ? FOG_GRID_CORNERS : 4});
     }
 }
 
 void SceneDrawer::addSorted(std::vector<std::uint64_t>& keys, PipelineKind model_kind, std::vector<Run>& runs, ViewDraws& draws) {
     sortKeys(keys, m_sort_space);
-    bool was_sprite = false;
+    std::uint32_t last_corners = 0;  // of the sprite before; 0: it was a model
     for (const std::uint64_t key : keys) {
         const Sorted& sorted = m_sorted[static_cast<std::uint32_t>(key)];
         const bool is_sprite = sorted.level == nullptr;
         const auto place = static_cast<std::uint32_t>(m_drawn.size());
         m_drawn.push_back(sorted.item);
         draws.instances++;
-        if (is_sprite && was_sprite) {
-            m_commands.back().instanceCount++;  // sprites next to each other are one draw
-            draws.triangles += 2;
+        if (is_sprite && last_corners == sorted.index_count) {
+            m_commands.back().instanceCount++;  // sprites of a kind next to each other are one draw
+            draws.triangles += sorted.index_count - 2;
             continue;
         }
         const PipelineKind kind = is_sprite ? PipelineKind::SPRITE : model_kind;
@@ -476,15 +477,15 @@ void SceneDrawer::addSorted(std::vector<std::uint64_t>& keys, PipelineKind model
         }
         runs.back().count++;
         if (is_sprite) {
-            // Read as a VkDrawIndirectCommand: 4 corners, 1 instance, from corner 0, from this instance.
-            m_commands.push_back({4, 1, 0, static_cast<std::int32_t>(place), 0});
-            draws.triangles += 2;
+            // Read as a VkDrawIndirectCommand: so many corners, 1 instance, from corner 0, from this instance.
+            m_commands.push_back({sorted.index_count, 1, 0, static_cast<std::int32_t>(place), 0});
+            draws.triangles += sorted.index_count - 2;
         } else {
             m_commands.push_back({sorted.index_count, 1, sorted.level->first_index + sorted.first_index,
                                   static_cast<std::int32_t>(sorted.level->first_vertex), place});
             draws.triangles += sorted.index_count / 3;
         }
-        was_sprite = is_sprite;
+        last_corners = is_sprite ? sorted.index_count : 0;
     }
 }
 

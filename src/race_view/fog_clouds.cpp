@@ -11,7 +11,7 @@ namespace {
 constexpr float SQUARE = 12;
 constexpr float LEAST_HALF_WIDTH = 3, MOST_HALF_WIDTH = 7;
 constexpr float HEIGHT_OF_WIDTH = 0.6f;
-constexpr float SUNK = 0.15f;  // of half its height, see also sprite.frag. Not more: where it goes into the ground one sees a line
+constexpr float SUNK = 0.15f;  // of half its height, see also sprite.vert. Not more: where it goes into the ground one sees a line
 constexpr float FARTHEST = 110;
 constexpr float NEAR_GONE = 1.5f, NEAR_FULL = 11;  // before the camera: it dissolves as one rides into it
 constexpr float SEARCH_ABOVE = 40;            // the camera, so that hills are found too
