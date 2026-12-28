@@ -127,6 +127,9 @@ bool DebugPanel::handleEvent(const SDL_Event& event) {
         return is_escape;
     }
     const MenuPress press = m_input.read(event);
+    if (m_has_keys && MenuInput::isTremble(event)) {
+        return true;
+    }
     if (!isMouse(event)) {
         act(press.action);
         return true;

@@ -451,7 +451,7 @@ void ScriptMenu::handleEvent(const SDL_Event& event) {
 
 void ScriptMenu::useEvent(const Shown& shown, const SDL_Event& event) {
     const MenuPress press = m_input.read(event);
-    if (isWaiting(shown.menu)) {
+    if (MenuInput::isTremble(event) || isWaiting(shown.menu)) {
         return;
     }
     const bool is_up_or_down = press.action == MenuAction::UP || press.action == MenuAction::DOWN;

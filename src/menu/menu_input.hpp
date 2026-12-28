@@ -23,6 +23,10 @@ public:
     void useDevice(SDL_JoystickID device) { m_device = device; }
     void noticeDevice(const SDL_Event& event);
 
+    // Whether this is only a mouse that trembles where it lies, while keys or a gamepad are used: a push against the desk must not
+    // take the highlight away. Ask after read(). A real move of the hand, a click or the wheel wakes the mouse.
+    static bool isTremble(const SDL_Event& event);
+
     // Ignores this push of the left stick, until it comes back to the middle.
     void ignorePush(SDL_GamepadAxis axis);
     // The same for each that is pushed now: whoever opens a menu while he steers doesn't change anything in it with that.

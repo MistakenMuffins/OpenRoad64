@@ -318,6 +318,9 @@ void Launcher::handleEvent(const SDL_Event& event) {
 
 void Launcher::handleMenuEvent(const SDL_Event& event) {
     const MenuPress press = m_input.read(event);
+    if (MenuInput::isTremble(event)) {
+        return;
+    }
     if (press.action == MenuAction::UP) {
         select(m_selected - 1);
     } else if (press.action == MenuAction::DOWN) {

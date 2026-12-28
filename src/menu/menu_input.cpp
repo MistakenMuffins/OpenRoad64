@@ -1,10 +1,37 @@
 #include "menu_input.hpp"
 
+#include <cmath>
 #include <cstdlib>
 
 namespace {
 
 constexpr int STICK_RELEASED = 10000;
+
+// There is one mouse for all menus. It rests from the moment that a key or gamepad is used.
+struct RestingMouse {
+    bool rests = false;
+    SDL_FPoint at = {};
+    Uint64 moved_ns = 0;  // the last time
+};
+RestingMouse g_mouse;
+
+void restMouse() {
+    g_mouse.rests = true;
+    SDL_GetMouseState(&g_mouse.at.x, &g_mouse.at.y);
+}
+
+// A hand moves it this far in one go; many small pushes with time between them don't add up.
+void moveMouse(const SDL_MouseMotionEvent& motion) {
+    constexpr float FAR_ENOUGH = 12;  // pixels
+    constexpr Uint64 PAUSE_NS = 300 * SDL_NS_PER_MS;
+    if (motion.timestamp > g_mouse.moved_ns + PAUSE_NS) {
+        g_mouse.at = {motion.x - motion.xrel, motion.y - motion.yrel};
+    }
+    g_mouse.moved_ns = motion.timestamp;
+    if (std::hypot(motion.x - g_mouse.at.x, motion.y - g_mouse.at.y) > FAR_ENOUGH) {
+        g_mouse.rests = false;
+    }
+}
 
 MenuAction keyAction(const SDL_KeyboardEvent& key) {
     switch (key.key) {
@@ -110,16 +137,27 @@ void MenuInput::ignorePushedSticks() {
 void MenuInput::noticeDevice(const SDL_Event& event) {
     switch (event.type) {
     case SDL_EVENT_KEY_DOWN:
-    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        restMouse();
+        m_device = KEYS_AND_MOUSE;
+        break;
     case SDL_EVENT_MOUSE_MOTION:
+        moveMouse(event.motion);
+        if (!g_mouse.rests) {
+            m_device = KEYS_AND_MOUSE;
+        }
+        break;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
     case SDL_EVENT_MOUSE_WHEEL:
+        g_mouse.rests = false;
         m_device = KEYS_AND_MOUSE;
         break;
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+        restMouse();
         m_device = event.gbutton.which;
         break;
     case SDL_EVENT_GAMEPAD_AXIS_MOTION:
         if (std::abs(static_cast<int>(event.gaxis.value)) > STICK_PUSHED) {
+            restMouse();
             m_device = event.gaxis.which;
         }
         break;
@@ -127,6 +165,8 @@ void MenuInput::noticeDevice(const SDL_Event& event) {
         break;
     }
 }
+
+bool MenuInput::isTremble(const SDL_Event& event) { return event.type == SDL_EVENT_MOUSE_MOTION && g_mouse.rests; }
 
 MenuPress MenuInput::read(const SDL_Event& event) {
     noticeDevice(event);
@@ -145,7 +185,9 @@ MenuPress MenuInput::read(const SDL_Event& event) {
         SDL_ShowCursor();
         return {event.button.button == SDL_BUTTON_RIGHT ? MenuAction::BACK : MenuAction::NONE, false};
     case SDL_EVENT_MOUSE_MOTION:
-        SDL_ShowCursor();
+        if (!isTremble(event)) {
+            SDL_ShowCursor();
+        }
         return press;
     default:
         return press;

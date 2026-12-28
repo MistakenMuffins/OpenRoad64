@@ -511,6 +511,28 @@ private:
         settle();
         picture("big_game_races");
 
+        // A mouse that lies on another row is pushed a little, as by a gamepad put down beside it.
+        const auto nudge = [&](const char* on, float by, Uint64 seconds) {
+            int height = 0;
+            SDL_GetWindowSize(m_window, nullptr, &height);
+            const SDL_FRect rect = m_page.rowRect(rowOf(on));
+            SDL_Event event = {};
+            event.type = SDL_EVENT_MOUSE_MOTION;
+            event.motion.timestamp = seconds * SDL_NS_PER_SECOND;
+            event.motion.x = (rect.x + rect.w / 2) * static_cast<float>(height) / 1080;
+            event.motion.y = (rect.y + rect.h / 2) * static_cast<float>(height) / 1080;
+            event.motion.xrel = by;
+            m_launcher.handleEvent(event);
+        };
+        for (int i = 0; i < 20 && m_page.selectedRow() != rowOf("save"); i++) {
+            press(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+        }
+        check(m_page.selectedRow() == rowOf("save"), "the gamepad gets to Save game");
+        nudge("shop", 1, 1);
+        nudge("shop", -2, 2);
+        check(m_page.selectedRow() == rowOf("save"), "a mouse that trembles beside it leaves the highlight there");
+        nudge("shop", 40, 3);
+        check(m_page.selectedRow() == rowOf("shop"), "one that a hand moves takes it");
         click("save");
         check(isAt("base:big_game_save"), "a page to save on");
         click("save_2");

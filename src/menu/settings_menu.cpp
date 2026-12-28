@@ -1120,7 +1120,7 @@ void SettingsMenu::handleEvent(const SDL_Event& event) {
         return;
     }
     const MenuPress press = m_input.read(event);
-    if (goOnFromMouse(press)) {
+    if (MenuInput::isTremble(event) || goOnFromMouse(press)) {
         return;
     }
     if (press.action != MenuAction::NONE) {
