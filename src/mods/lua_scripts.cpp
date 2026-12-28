@@ -11,7 +11,6 @@
 
 namespace {
 
-constexpr int MAX_COSTLY_ERRORS = 3;  // then the mod is switched off, or every step would be slow
 constexpr const char* MAIN_FILE = "main.lua";
 
 #if OR64_DEV_TOOLS
@@ -199,13 +198,10 @@ private:
         leave();
     }
 
+    // Not if it was another mod that this one had called: that is in the log already.
     void report(ScriptMod& mod, const ScriptError& error) {
-        logScriptError(*m_state, mod, error);
-        if (error.is_costly && ++mod.costly_errors == MAX_COSTLY_ERRORS && !mod.is_console) {
-            mod.is_off = true;
-            writeLog(LOG_LEVEL_ERROR, "lua", error.file, error.line,
-                     mod.id + " used too much time or memory " + std::to_string(MAX_COSTLY_ERRORS) +
-                         " times: its events are off until the mods are loaded again");
+        if (std::exchange(m_state->stopped_in, nullptr) == nullptr) {
+            reportScriptError(*m_state, mod, error);
         }
     }
 

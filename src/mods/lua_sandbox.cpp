@@ -375,27 +375,33 @@ std::optional<ScriptError> LuaSandbox::compile(Memory& memory, const std::string
 
 std::optional<ScriptError> LuaSandbox::call(Memory& memory, int argument_count, int result_count, const TimeLimit& limit) {
     lua_State* const lua = m_lua.lua_state();
+    m_steps_left = limit.steps;
+    m_end = std::chrono::steady_clock::now() + limit.time;
+    m_refusal_steps = limit.steps / 50;
+    m_library_steps = 0;
+    m_is_stopped = false;
+    lua_sethook(lua, onStepsDone, LUA_MASKCOUNT, STEPS_PER_LOOK);
+    LuaSandbox* const running_before = std::exchange(s_running, this);
+    m_is_running = true;
+    std::optional<ScriptError> error = callInside(memory, argument_count, result_count);
+    m_is_running = false;
+    s_running = running_before;
+    lua_sethook(lua, nullptr, 0, 0);
+    return error;
+}
+
+std::optional<ScriptError> LuaSandbox::callInside(Memory& memory, int argument_count, int result_count) {
+    lua_State* const lua = m_lua.lua_state();
     const int function = lua_absindex(lua, -argument_count - 1);
     lua_pushcfunction(lua, describeError);
     lua_insert(lua, function);
     lua_pushvalue(lua, function + 1);  // kept, to say where it is if the error can't
     lua_insert(lua, function + 1);
 
-    m_steps_left = limit.steps;
-    m_end = std::chrono::steady_clock::now() + limit.time;
-    m_refusal_steps = limit.steps / 50;
-    m_library_steps = 0;
-    m_is_stopped = false;
     m_error = {};
-    lua_sethook(lua, onStepsDone, LUA_MASKCOUNT, STEPS_PER_LOOK);
     Memory* const memory_before = std::exchange(m_memory, &memory);
-    LuaSandbox* const running_before = std::exchange(s_running, this);
-    m_is_running = true;
     const int status = lua_pcall(lua, argument_count, result_count, function);
-    m_is_running = false;
-    s_running = running_before;
     m_memory = memory_before;
-    lua_sethook(lua, nullptr, 0, 0);
 
     if (status == LUA_OK && !m_is_stopped) {
         lua_remove(lua, function);

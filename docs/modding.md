@@ -222,6 +222,10 @@ draws random numbers, only works in `main.lua`. A dot and a colon both work:
 | `events.onZoneEnter(function(event) end)` | Loading | `event.rider` rides into a zone of a world.json. `event.zone` is its name, such as `"my_mod:cow_crossing"`. See [Zones](#zones) |
 | `events.onZoneLeave(function(event) end)` | Loading | The same when he leaves it. Whoever is so fast that he is in it and out again within one step does both |
 | `events.onRide(function(event) end)` | Loading, only `ui.lua` | Whatever happens to the bikes and riders, once each; see "HUD and menus" |
+| `events.on("other_mod:arrived", function(data) end)` | Loading | When a mod sends this event, see "Mods that work together". Also in `ui.lua` |
+| `events.send("my_mod:arrived", data)` | Race | Sends an event of your own to all mods that listen. `data` is one value, or nothing. Also in `ui.lua` |
+| `mods.offer("name", function(...) end)` | Loading | Lets other mods call this function. Also in `ui.lua` |
+| `mods.get("other_mod")` | Always | What that mod offers, or `nil` if it isn't there. Also in `ui.lua` |
 | `shared.my_name = value` | Race | A value that every player's game knows, see below |
 | `random.int(count)` | Race | A whole number from 1 to `count`: `riders[random.int(#riders)]` |
 | `random.float(max)` | Race | From 0 to `max` |
@@ -602,6 +606,42 @@ It works the same for all players, also online: their presses are sent along wit
 rider never presses anything, nor does a player whose menu is open. In `ui.lua` it works too, such as
 `race.ownRiders()[1].isPressed("horn")` to light up a button. But pictures don't come as often as steps, so what must not miss a press
 belongs into `main.lua`.
+
+## Mods that work together
+
+A mod can let others use what it does. Here a taxi mod offers a function, and tells everybody when a taxi arrives:
+
+    mods.offer("call", function(rider)
+        waiting = rider
+        return 30  -- seconds
+    end)
+    events.onStep(function()
+        if waiting and race.step() % 750 == 0 then
+            events.send("taxi:arrived", { rider = waiting, price = 12 })
+            waiting = nil
+        end
+    end)
+
+Another mod calls it and listens:
+
+    local taxi = mods.get("taxi")
+    events.onRaceStart(function()
+        if taxi then shared.seconds = taxi.call(race.riders()[1]) end
+    end)
+    events.on("taxi:arrived", function(news)
+        news.rider.addScore(-news.price)
+    end)
+
+If your mod can't do without the other one, put it into `needs` in `mod.json`. If it also goes without, put it into `works_with`: then
+the other one loads first if it is there. `mods.get` gives `nil` if it isn't.
+
+- Every mod keeps its own things. What goes to another one is a copy: numbers, texts, `true` and `false`, riders, and tables of those.
+  Functions can't go along.
+- An event comes to all who listen at once, before `events.send` is over, in the order in which the mods load.
+- Only you can send events with your mod's name in front.
+- If an offered function fails, the log names the mod that it belongs to, and whoever called it gets `nil` and goes on.
+- Mods that call each other in a circle are stopped at 16 calls deep.
+- `main.lua` and `ui.lua` don't hear each other: for that there are shared values.
 
 ## Words
 

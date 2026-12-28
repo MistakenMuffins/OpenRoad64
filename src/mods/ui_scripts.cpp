@@ -6,6 +6,7 @@
 
 #include "core/lang.hpp"
 #include "debug/log.hpp"
+#include "mods/lua_talk.hpp"
 #include "mods/ui_api.hpp"
 
 namespace {
@@ -56,7 +57,7 @@ bool isBusy(const UiState& state) {
 bool runScript(UiState& state, ScriptMod& mod, Moment moment, int arguments, int results, bool* is_costly = nullptr) {
     const Turn turn(state, mod, moment);
     const std::optional<ScriptError> error = state.sandbox.call(*mod.memory, arguments, results, moment == Moment::INPUT ? EVENT_LIMIT : PIECE_LIMIT);
-    if (error) {
+    if (error && std::exchange(state.stopped_in, nullptr) == nullptr) {  // else it was another mod, which is in the log already
         logScriptError(state, mod, *error);
         if (is_costly != nullptr) {
             *is_costly = error->is_costly;
@@ -318,6 +319,8 @@ private:
             state.menus = menus;
             state.row_changes = row_changes;
             state.handlers = handlers;
+            forgetOffers(state, mod);
+            mod.is_off = true;
         }
     }
 

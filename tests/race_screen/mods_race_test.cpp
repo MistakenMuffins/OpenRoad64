@@ -357,6 +357,54 @@ void testButtons() {
     check(usual == 1 + 4 + 4 + 1 + 4 * 5 && read && read->steps == packet.steps, "nothing is sent while nobody presses one");
 }
 
+// One adds things and offers functions, the other calls them and is told of what happens.
+std::vector<Mod> twoMods() {
+    const std::string taxi = R"(
+        content.addPaceStyle("taxi:calm", { like = "base:pace_0" })
+        local riders = {}
+        mods.offer("call", function(rider, trip) riders[#riders + 1] = rider trip.price = trip.price + #trip.stops return #riders, trip end)
+        events.onStep(function()
+            if race.step() > 380 then return end  -- for the comparison at the end
+            for i, rider in ipairs(riders) do rider.addScore(i) end
+            if #riders > 0 and race.step() % 20 == 0 then events.send("taxi:arrived", { rider = riders[1], at = race.step(), luck = random.int(100) }) end
+        end)
+    )";
+    const std::string city = R"(
+        content.addPaceStyle("city:busy", { like = "taxi:calm" })
+        local taxis = mods.get("taxi")
+        events.onStep(function()
+            if race.step() % 50 == 1 and race.step() < 380 then
+                local trip = { price = 5, stops = { "a", "b" } }
+                local count, told = taxis.call(race.riders()[1], trip)
+                shared.count, shared.price, shared.kept = count, told.price, trip.price
+            end
+        end)
+        events.on("taxi:arrived", function(news) news.rider.addScore(news.luck) shared.arrived = (shared.arrived or 0) + 1 shared.at = news.at end)
+    )";
+    return {scriptMod("taxi", taxi), scriptMod("city", city, "taxi")};
+}
+
+void testTwoMods() {
+    std::puts("Two mods that work together:");
+    LocalRace race(madeUpAssets(), choose(LONG_TRACK), {}, 10, twoMods());
+    LocalRace again(madeUpAssets(), choose(LONG_TRACK), {}, 10, twoMods());
+    check(race.problem().empty(), "both load " + race.problem());
+    const std::vector<std::uint32_t> checksums = ride(race, 400, false);
+    check(ride(again, 400, true) == checksums, "always the same");
+    const World& world = race.world();
+    check(sharedNumber(world, "city:count") >= 7 && sharedNumber(world, "city:price") == 7 && sharedNumber(world, "city:kept") == 5 && sharedNumber(world, "city:arrived") >= 17,
+          std::format("one calls the other, and hears of its events: {} calls, {} arrived", sharedNumber(world, "city:count"), sharedNumber(world, "city:arrived")));
+    checkReplay(race, checksums, "with two mods");
+
+    Session session = hostedRace(twoMods(), FAR_NETWORK);
+    joinWith(session, "Ann", twoMods());
+    session.race(4);
+    joinWith(session, "Late", twoMods());
+    session.race(12);
+    session.checkAgreement();
+    check(session.host().world().step > 380 && sharedNumber(session.client(1).world(), "city:arrived") > 5, "the same online");
+}
+
 }  // namespace
 
 int main(int count, char** arguments) {
@@ -372,5 +420,6 @@ int main(int count, char** arguments) {
     testBroken();
     testOptions();
     testButtons();
+    testTwoMods();
     return finishTest("mods_race_test");
 }

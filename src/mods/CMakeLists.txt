@@ -16,7 +16,7 @@ endif()
 # Only these two have loops of their own that a script can make very long.
 set_source_files_properties(${LUA_DIR}/lstrlib.c ${LUA_DIR}/ltablib.c PROPERTIES COMPILE_DEFINITIONS OR64_COUNT_STEPS)
 
-add_library(mods STATIC lua_api.cpp lua_args.cpp lua_sandbox.cpp lua_scripts.cpp mod.cpp mod_archive.cpp mod_content.cpp mod_description.cpp mod_lang.cpp sha256.cpp ui_api.cpp ui_scripts.cpp)
+add_library(mods STATIC lua_api.cpp lua_args.cpp lua_sandbox.cpp lua_scripts.cpp lua_talk.cpp mod.cpp mod_archive.cpp mod_content.cpp mod_description.cpp mod_lang.cpp sha256.cpp ui_api.cpp ui_scripts.cpp)
 target_link_libraries(mods PUBLIC core game debug_tools PRIVATE assets lua)
 # Lua's libraries count their steps with a function in lua_sandbox.cpp.
 target_link_libraries(lua PRIVATE mods)

@@ -9,6 +9,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include <sol/sol.hpp>
 
@@ -56,6 +57,24 @@ public:
 
     // Calls the function on the stack with the arguments after it, like lua_pcall.
     std::optional<ScriptError> call(Memory& memory, int argument_count, int result_count, const TimeLimit& limit);
+
+    // The same while another call goes on, as a part of it: it uses up the same steps and time.
+    std::optional<ScriptError> callInside(Memory& memory, int argument_count, int result_count);
+    // The time of the call that goes on is up: nothing more of it runs.
+    bool isStopped() const { return m_is_stopped; }
+
+    // As long as it is there, new tables and texts belong to that mod.
+    class Owner {
+    public:
+        Owner(LuaSandbox& sandbox, Memory& memory) : m_sandbox(sandbox), m_before(std::exchange(sandbox.m_memory, &memory)) {}
+        ~Owner() { m_sandbox.m_memory = m_before; }
+        Owner(const Owner&) = delete;
+        Owner& operator=(const Owner&) = delete;
+
+    private:
+        LuaSandbox& m_sandbox;
+        Memory* m_before;
+    };
 
     // For functions of ours that do a lot of work at once. An error in the script when time is up.
     void useSteps(std::int64_t steps);

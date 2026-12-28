@@ -25,6 +25,7 @@
 #include "game/riders/cpu_rider.hpp"
 #include "game/riders/pick.hpp"
 #include "mods/lua_enum.hpp"
+#include "mods/lua_talk.hpp"
 #include "mods/mod_files.hpp"
 #include "mods/mod_lang.hpp"
 
@@ -1574,6 +1575,10 @@ constexpr GameFunction GAME_FUNCTIONS[] = {
     {"content", "addLight", contentAddLight},
     {"content", "removeLights", contentRemoveLights},
     {"content", "ignoreLighting", contentIgnoreLighting},
+    {"events", "on", eventsOn},
+    {"events", "send", eventsSend},
+    {"mods", "get", modsGet},
+    {"mods", "offer", modsOffer},
     {"events", "onRaceStart", eventsOnRaceStart},
     {"events", "onRaceEnd", eventsOnRaceEnd},
     {"events", "onStep", eventsOnStep},
@@ -1846,6 +1851,16 @@ void logScriptError(ScriptState& state, const ScriptMod& mod, const ScriptError&
     }
 }
 
+void reportScriptError(ScriptState& state, ScriptMod& mod, const ScriptError& error) {
+    constexpr int MAX_COSTLY_ERRORS = 3;  // then the mod is switched off, or every step would be slow
+    logScriptError(state, mod, error);
+    if (error.is_costly && ++mod.costly_errors == MAX_COSTLY_ERRORS && !mod.is_console) {
+        mod.is_off = true;
+        writeLog(LOG_LEVEL_ERROR, "lua", error.file, error.line,
+                 mod.id + " used too much time or memory " + std::to_string(MAX_COSTLY_ERRORS) + " times: its events are off until the mods are loaded again");
+    }
+}
+
 sol::object riderForLua(ScriptState& state, RiderId id) {
     sol::state_view lua = state.sandbox.lua();
     if (!id) {
@@ -1880,6 +1895,7 @@ sol::object riderForLua(ScriptState& state, RiderId id) {
         return found != nullptr ? "rider " + found->name : "a rider who left";
     });
     state.riders.emplace(key, rider);
+    state.rider_tables.insert(rider.pointer());
     return rider;
 }
 
@@ -1912,5 +1928,11 @@ sol::table ridersForLua(ScriptState& state, std::span<const RiderId> ids) {
 }
 
 void forgetOldRiders(ScriptState& state) {
-    std::erase_if(state.riders, [&state](const auto& entry) { return state.world->riders.find(fromKey(entry.first)) == nullptr; });
+    std::erase_if(state.riders, [&state](const auto& entry) {
+        const bool has_left = state.world->riders.find(fromKey(entry.first)) == nullptr;
+        if (has_left) {
+            state.rider_tables.erase(entry.second.pointer());
+        }
+        return has_left;
+    });
 }

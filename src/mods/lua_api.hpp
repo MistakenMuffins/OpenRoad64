@@ -10,6 +10,7 @@
 #include <deque>
 #include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <unordered_map>
@@ -69,6 +70,11 @@ struct ScriptState {
     std::unordered_map<std::uint64_t, sol::table> riders;  // each rider's table, so it is the same one every time
     std::map<std::string, unsigned> failures;              // at each file and line
     std::map<TextId, KnownOption> options;                 // of all mods
+    std::map<TextId, EventHandler> offers;                 // what mods.offer() was given
+    std::map<TextId, std::vector<EventHandler>> mod_events;  // the same of events.on()
+    std::set<const void*> rider_tables;                    // those in `riders`
+    std::vector<ScriptMod*> callers;                       // while a mod runs that others have called: those, the first one first
+    ScriptMod* stopped_in = nullptr;                       // the time was up in that one, which was called by the one that ran
     bool is_ui = false;                                    // these are the mods' ui.lua
     std::vector<RiderId> own_riders;                       // of this PC's players; only ui.lua knows them
     // Set for the time of each call:
@@ -98,6 +104,9 @@ std::optional<ScriptError> loadScripts(ScriptState& state, ScriptMod& mod, const
 // In the log at once, with Lua's call stack. A script that fails in every step or picture would fill it, so of each place
 // only the 1st, 2nd, 4th, 8th... time.
 void logScriptError(ScriptState& state, const ScriptMod& mod, const ScriptError& error);
+
+// The same, and switches off a mod that uses too much time or memory again and again.
+void reportScriptError(ScriptState& state, ScriptMod& mod, const ScriptError& error);
 
 // The rider as scripts see it, or nil for nobody.
 sol::object riderForLua(ScriptState& state, RiderId id);
