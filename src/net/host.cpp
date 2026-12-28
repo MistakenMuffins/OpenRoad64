@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
-#include <random>
 #include <utility>
 
 #include "game/race/police.hpp"
@@ -25,11 +24,7 @@ constexpr double CHECK_SECONDS = 1;              // from one checksum to the nex
 constexpr double PLAYERS_SECONDS = 0.1;          // from one list of players to the next, however often they change something
 constexpr double PINGS_SECONDS = 2;
 constexpr std::uint32_t MOST_STEPS_BEHIND = INPUT_HISTORY - 2;  // who lacks more gets the whole World again
-
-std::uint64_t randomU64() {
-    std::random_device device;
-    return static_cast<std::uint64_t>(device()) << 32 | device();
-}
+constexpr std::size_t FIND_START_BYTES = 4 + 1 + 2 + 8;  // of a FIND, before its padding: mark, kind, protocol, number
 
 // SipHash-2-4 of two numbers: short, and nobody without the key can work out a result.
 std::uint64_t keyedHash(const std::uint64_t (&key)[2], std::uint64_t first, std::uint64_t second) {
@@ -222,7 +217,7 @@ void Host::refuse(Address from, std::uint64_t salt, RefusedReason reason) {
 void Host::answerSearch(Address from, ByteReader& reader) {
     reader.readU16();  // its version: it sees from ours whether they fit
     const std::uint64_t number = reader.readU64();
-    if (!reader.isOk() || reader.left() < FIND_BYTES - 15 || !isNearby(from) || isRemoved(from)) {
+    if (!reader.isOk() || reader.left() < FIND_BYTES - FIND_START_BYTES || !isNearby(from) || isRemoved(from)) {
         return;
     }
     std::uint32_t players = 0;
@@ -997,7 +992,7 @@ void Host::step(double now) {
         news.checksum = checksumOf(m_told);
     }
 
-    // 2. The step itself. The clients do exactly the same: see ClientRace::confirm().
+    // 2. The step itself. The clients do exactly the same: see ClientRace::confirmStep().
     const std::vector<RiderInput> inputs_before = m_inputs;
     collectInputs();
     news.inputs = m_inputs;

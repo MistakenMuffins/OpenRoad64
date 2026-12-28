@@ -16,6 +16,8 @@
 using Money = std::int64_t;
 constexpr Money MOST_MONEY = 1'000'000'000'000;  // more than enough, and exact in a JSON file
 
+constexpr int SHOP_RIDER_COUNT = 20;  // as RIDER_CHOICES in settings/race_choices.hpp; in files they count from 1
+
 struct BigGameRace {
     std::string name;
     TextId track;

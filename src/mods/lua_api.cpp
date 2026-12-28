@@ -485,9 +485,13 @@ void readLike(const Options& options, const ContentList<Kind>& list, Kind& kind)
         if (like == nullptr) {
             fail("{}: there is no '{}'", options.placeOf("like").text(), id.text());
         }
-        const std::string name_key = kind.name_key;
-        kind = *like;
-        kind.name_key = name_key;
+        if constexpr (requires { kind.name_key; }) {
+            const std::string name_key = kind.name_key;
+            kind = *like;
+            kind.name_key = name_key;
+        } else {
+            kind = *like;
+        }
     }
 }
 
@@ -581,23 +585,12 @@ void readNumbers(const Options& options, std::span<const StyleNumber<Style>> num
     }
 }
 
-template <typename Style>
-void readStyleLike(const Options& options, const ContentList<Style>& list, Style& style) {
-    if (options.has("like")) {
-        const TextId id = toId(options.placeOf("like"), "an ID", options.get("like"));
-        const Style* const like = list.find(id);
-        if (like == nullptr) {
-            fail("{}: there is no '{}'", options.placeOf("like").text(), id.text());
-        }
-        style = *like;
-    }
-}
 void readDriveStyle(const Options& options, const Content& content, DriveStyle& style) {
-    readStyleLike(options, content.riders.drive_styles, style);
+    readLike(options, content.riders.drive_styles, style);
     readNumbers<DriveStyle>(options, DRIVE_NUMBERS, style);
 }
 void readPaceStyle(const Options& options, const Content& content, PaceStyle& style) {
-    readStyleLike(options, content.riders.pace_styles, style);
+    readLike(options, content.riders.pace_styles, style);
     readNumbers<PaceStyle>(options, PACE_NUMBERS, style);
     if (style.pack_length_max < style.pack_length_min) {
         fail("{} is less than pack_length_min", options.placeOf("pack_length_max").text());
@@ -617,7 +610,7 @@ void readKnown(const Options& options, const char* name, const ContentList<Kind>
 }
 
 void readProfile(const Options& options, const Content& content, RiderProfile& profile) {
-    readStyleLike(options, content.riders.profiles, profile);
+    readLike(options, content.riders.profiles, profile);
     if (options.has("name")) {
         profile.names.fill(readRiderName(options, "name"));
     }
@@ -643,15 +636,21 @@ void readProfile(const Options& options, const Content& content, RiderProfile& p
 }
 constexpr std::initializer_list<const char*> PROFILE_OPTIONS = {"like", "name", "second_name", "level", "gang", "bike", "weapon", "drive_style", "fight_style", "pace_style"};
 
+// The first value: an ID for something that the mod adds.
+TextId readNewId(const ScriptState& state, const Args& args) {
+    TextId id = toId(args.call(), "an ID", args[0]);
+    if (id.mod() != state.mod->id) {
+        fail("{}: the ID must begin with this mod's own, '{}:', got '{}'", args.call().text(), state.mod->id, id.text());
+    }
+    return id;
+}
+
 template <typename Kind>
 int addKind(ScriptState& state, const Args& args, ContentList<Kind>& list, std::initializer_list<const char*> known,
             void (*read)(const Options&, const Content&, Kind&)) {
     Content& content = contentToChange(state, args.call());
     args.expectCount(2);
-    const TextId id = toId(args.call(), "an ID", args[0]);
-    if (id.mod() != state.mod->id) {
-        fail("{}: the ID must begin with this mod's own, '{}:', got '{}'", args.call().text(), state.mod->id, id.text());
-    }
+    const TextId id = readNewId(state, args);
     const Options options(args, 1, known);
     if constexpr (requires { &Kind::name_key; }) {
         options.text("name_key");  // an error if there is none
@@ -866,10 +865,7 @@ void expectModel(ScriptState& state, const CallName& call, const TextId& model) 
 int contentAddAttachment(ScriptState& state, const Args& args) {
     Content& content = contentToChange(state, args.call());
     args.expectCount(2);
-    const TextId id = toId(args.call(), "an ID", args[0]);
-    if (id.mod() != state.mod->id) {
-        fail("{}: the ID must begin with this mod's own, '{}:', got '{}'", args.call().text(), state.mod->id, id.text());
-    }
+    const TextId id = readNewId(state, args);
     const Options options(args, 1, {"model", "on", "place", "position", "turn", "scale", "for_everybody"});
     AttachmentKind kind;
     kind.model = toId(options.placeOf("model"), "a model's ID", options.get("model"));
@@ -931,7 +927,7 @@ int contentSetPlace(ScriptState& state, const Args& args) {
     return 0;
 }
 
-// --- The bikes' lamps ---
+// --- Lights, on bikes and any other model ---
 
 // The first one takes the place of all that the thing has by itself. Whether there is such a model is only known where it is drawn.
 int contentAddLight(ScriptState& state, const Args& args) {

@@ -1,9 +1,13 @@
 # The game's own code. It knows nothing about windows, sound or networks.
 add_library(game STATIC
+    attachments.cpp
     core/angles.cpp
     core/quat.cpp
     core/vec.cpp
+    object_lights.cpp
     original_bugs.cpp
+    people/people.cpp
+    people/spawn.cpp
     physics/attack.cpp
     physics/bike.cpp
     physics/bike_step.cpp
@@ -17,8 +21,6 @@ add_library(game STATIC
     physics/ground.cpp
     physics/handling.cpp
     physics/hits.cpp
-    people/people.cpp
-    people/spawn.cpp
     physics/lying.cpp
     physics/rider_step.cpp
     physics/weapons.cpp
@@ -47,7 +49,7 @@ add_library(game STATIC
     riders/pick.cpp
     traffic/spawn.cpp
     traffic/traffic.cpp
-    world.cpp attachments.cpp object_lights.cpp)
+    world.cpp)
 target_link_libraries(game PUBLIC core)
 if(MSVC)
     target_compile_options(game PRIVATE /W4 /utf-8)

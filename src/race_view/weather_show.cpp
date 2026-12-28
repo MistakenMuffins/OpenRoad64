@@ -3,17 +3,21 @@
 #include <algorithm>
 #include <cmath>
 
+#include "game/core/angles.hpp"
+#include "mixing.hpp"
+
 namespace {
 
 constexpr float CHANGE_SECONDS = 6;  // from none to all of something
 constexpr float RAIN_FALLS = 13, SNOW_FALLS = 1.8f, STRONGEST_WIND = 11;  // metres a second
 constexpr float SNOW_WIND = 0.7f;    // of the wind; flakes are blown about, but look better if they still fall
-constexpr float REPEATS = 3200;      // metres, a multiple of the 32 of SceneWeather
+constexpr float REPEATS = 3200;      // metres: then it begins again, as large numbers are less exact. A multiple of SceneWeather's 32
 constexpr Vec2f WIND_TO = {0.8f, 0.6f};
 constexpr float CLOUD_SPEED = 0.01f, CLOUD_WIND = 0.06f;
 
 // One chance for a lightning in each of these times.
 constexpr double STRIKE_SECONDS = 3.5;
+constexpr double LATEST_BEGIN = 0.8;  // of that time: it is over before the next one can come
 constexpr float MOST_CHANCE = 0.8f;
 constexpr float NEAREST_STRIKE = 250, FARTHEST_STRIKE = 2600;
 constexpr float FLASH_SECONDS = 0.6f;
@@ -23,27 +27,24 @@ constexpr Rgba FOG_CLOUD = {0.77f, 0.79f, 0.81f, 1};  // whiter than the fog, or
 constexpr Rgba CLOUD = {0.60f, 0.62f, 0.67f, 1};
 constexpr float WHITE_FULL = 1.2f;  // snow falls: so much of it lies
 
-float between(float a, float b, float part) { return a + (b - a) * part; }
-
-Rgba between(const Rgba& a, const Rgba& b, float part) {
-    return {between(a.red, b.red, part), between(a.green, b.green, part), between(a.blue, b.blue, part), between(a.alpha, b.alpha, part)};
-}
-
 Rgba times(const Rgba& color, float part) { return {color.red * part, color.green * part, color.blue * part, color.alpha}; }
 
 Rgba plus(const Rgba& a, const Rgba& b, float part) {
     return {a.red + b.red * part, a.green + b.green * part, a.blue + b.blue * part, a.alpha};
 }
 
+// What is left to chance in each lightning.
+enum Chance : std::uint32_t { IS_THERE, BEGIN, DISTANCE, HEADING };
+
 // From 0 to 1, the same on every PC.
-float chanceOf(std::uint32_t number, std::uint32_t kind) {
+float chanceOf(std::uint32_t number, Chance kind) {
     std::uint32_t mixed = number * 1597334677u ^ (kind + 1) * 3812015801u;
     mixed = (mixed ^ mixed >> 15) * 2246822519u;
     mixed = (mixed ^ mixed >> 13) * 3266489917u;
     return static_cast<float>((mixed ^ mixed >> 16) & 0xFFFFF) / static_cast<float>(0x100000);
 }
 
-// It flickers twice and goes in steps.
+// How bright it is after so many seconds. It flickers twice and goes in steps.
 float flashAt(float age) {
     const float flash = age < 0.07f ? 1 : age < 0.13f ? 0.25f : age < 0.24f ? 0.8f : std::ceil((1 - age / FLASH_SECONDS) * 4) / 5;
     return std::max(flash, 0.0f);
@@ -60,12 +61,12 @@ std::optional<Strike> strikeAt(double race_seconds, float often) {
         return std::nullopt;
     }
     const auto number = static_cast<std::uint32_t>(race_seconds / STRIKE_SECONDS);
-    const double begins = (number + static_cast<double>(chanceOf(number, 1)) * 0.8) * STRIKE_SECONDS;
+    const double begins = (number + static_cast<double>(chanceOf(number, BEGIN)) * LATEST_BEGIN) * STRIKE_SECONDS;
     const auto age = static_cast<float>(race_seconds - begins);
-    if (chanceOf(number, 0) >= often * MOST_CHANCE || age < 0 || age >= FLASH_SECONDS) {
+    if (chanceOf(number, IS_THERE) >= often * MOST_CHANCE || age < 0 || age >= FLASH_SECONDS) {
         return std::nullopt;
     }
-    return Strike{number, age, between(NEAREST_STRIKE, FARTHEST_STRIKE, chanceOf(number, 2)), chanceOf(number, 3) * 6.2831853f};
+    return Strike{number, age, between(NEAREST_STRIKE, FARTHEST_STRIKE, chanceOf(number, DISTANCE)), chanceOf(number, HEADING) * 2 * PI};
 }
 
 void WeatherShow::begin(const Sky& sky) {

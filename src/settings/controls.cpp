@@ -57,6 +57,9 @@ PlayerControls defaultControls(int player) {
     return controls;
 }
 
+// The program's own keys, which no player can ride with.
+bool isReserved(SDL_Scancode key) { return key == SETTINGS_KEY || key == DEBUG_KEY || key == LIGHTS_KEY; }
+
 bool hasKey(const PlayerControls& controls, SDL_Scancode key) { return std::ranges::find(controls.keys, key) != controls.keys.end(); }
 
 // The first that has it, or -1.
@@ -135,7 +138,7 @@ bool hasKeys(const PlayerControls& controls) {
 }
 
 KeyTrade bindKey(Controls& controls, int player, int input, SDL_Scancode key) {
-    if (key == SETTINGS_KEY || key == DEBUG_KEY || key == LIGHTS_KEY) {
+    if (isReserved(key)) {
         return {.is_refused = true};
     }
     KeySet& own = controls.players[player].keys;
@@ -217,7 +220,7 @@ void readControl(Controls& controls, const std::string& name, const std::string&
             if (name == "key" + input_name) {
                 const SDL_Scancode key = SDL_GetScancodeFromName(value.c_str());
                 if (key != SDL_SCANCODE_UNKNOWN || value.empty()) {
-                    own.keys[input] = key != SETTINGS_KEY && key != DEBUG_KEY && key != LIGHTS_KEY ? key : SDL_SCANCODE_UNKNOWN;
+                    own.keys[input] = isReserved(key) ? SDL_SCANCODE_UNKNOWN : key;
                 }
             } else if (name == "pad" + input_name) {
                 padFromText(value, own.pad[input]);

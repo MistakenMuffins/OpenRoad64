@@ -21,8 +21,8 @@ struct TextureWindows {
 using WindowsByTexture = std::map<TextId, TextureWindows>;
 constexpr std::size_t MOST_WINDOWS = 64;  // on one texture
 
-// For the walls of buildings that our Atmos mod for the recompiled game lights too: what is blue as glass, or darker than the
-// wall around it. None for all others.
+// Found in the picture itself, for the walls of buildings: what is blue as glass, or darker than the wall around it. None
+// for all other textures.
 std::vector<TextureWindow> usualWindows(const Texture& texture);
 
 // A picture that is on walls of the world, and the metres that it takes there.

@@ -55,10 +55,11 @@ void numberBuildings(Mesh& mesh) {
 
 Mesh meshOf(const GroundMesh& ground, const UploadedAssets& uploaded) {
     Mesh mesh = {ground.vertices, ground.colors, ground.indices, {}};
+    const bool has_colors = mesh.colors.size() == mesh.vertices.size() * 4;
     for (const GroundPart& part : ground.parts) {
-        mesh.parts.push_back({part.first_index, part.index_count, {uploaded.texture(part.texture)}, part.surface == Surface::ROAD, mesh.colors.size() == mesh.vertices.size() * 4});
+        mesh.parts.push_back({part.first_index, part.index_count, {uploaded.texture(part.texture)}, part.surface == Surface::ROAD, has_colors});
     }
-    if (mesh.colors.size() == mesh.vertices.size() * 4) {
+    if (has_colors) {
         numberBuildings(mesh);
     }
     return mesh;

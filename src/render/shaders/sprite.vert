@@ -2,6 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 #include "common.glsl"
 #include "camera.glsl"
+#include "one_lamp.glsl"
 #include "fog_lamps.glsl"
 
 layout(location = 0) out vec2 out_uv;

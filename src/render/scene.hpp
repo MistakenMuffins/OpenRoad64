@@ -136,8 +136,8 @@ struct Background {
     Panorama panorama;
 };
 
-// The light of the sun, or at night the moon. Only seen with RenderSettings::has_sunlight or has_shadows,
-// or in some weather. As it is here the ground looks as in the original, which has the same light from everywhere: `direct` and `around` make 1 on it.
+// The light of the sun, or at night the moon. Only seen with RenderSettings::has_sunlight or has_shadows, or in some weather. As
+// it is here the ground looks as in the original, which has the same light from everywhere: `direct` and `around` make 1 on it.
 struct Sunlight {
     Vec3f to_light = {-0.5f, -0.5f, 0.70710678f};  // length 1
     Rgba direct = {0.32f, 0.32f, 0.32f, 1};  // on flat ground. This is what a shadow takes away
@@ -163,8 +163,9 @@ struct SceneWeather {
     std::uint32_t bolt_shape = 0;
 };
 
-// The light of a lamp on the ground: an oval on flat ground. It is cast from the lamp, so it bends with the road. Its brightness is only worked out at the
-// corners of a coarse grid, as the N64 would do it, which gives it its look. The puddles are those of our Atmos mod.
+// The light of a lamp on the ground: an oval on flat ground. It is cast from the lamp, so it bends with the road. Its brightness
+// is only worked out at the corners of a coarse grid, as the N64 would do it, which gives it its look. The puddles are those of
+// our Atmos mod.
 struct LightPool {
     float ahead = 0;               // its middle, in metres from the lamp to where it shines
     float half_width = 1;

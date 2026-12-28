@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <random>
 
 namespace {
 
@@ -28,8 +27,7 @@ Client::Client(std::unique_ptr<Transport> transport, Address host, ClientSetting
     CHECK(!m_settings.players.empty() && m_settings.players.size() <= MAX_PLAYERS_PER_CLIENT, "wrong number of players",
           m_settings.players.size());
     m_race.startWorld().content = std::move(m_settings.content);
-    std::random_device device;
-    m_salt = static_cast<std::uint64_t>(device()) << 32 | device();
+    m_salt = randomU64();
 }
 
 Client::~Client() {

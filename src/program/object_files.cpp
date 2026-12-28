@@ -425,7 +425,8 @@ void readIgnoresLight(const Json& json, const TextId& id, std::set<TextId>& igno
 }
 
 void readVehicle(const Fields& file, ObjectKind& vehicle) {
-    constexpr float LONGEST = 100, MOST_SPEED = 10;
+    constexpr float SHORTEST = 0.1f, LONGEST = 100;  // metres
+    constexpr float MOST_SPEED = 10;                 // times the original's
     float scale = vehicle.speed_scale;
     file.part("speed").read("scale", scale, true);
     if (scale <= MOST_SPEED) {
@@ -437,10 +438,10 @@ void readVehicle(const Fields& file, ObjectKind& vehicle) {
     for (const auto& [name, cm] : {std::pair("length", &vehicle.width_cm), std::pair("width", &vehicle.depth_cm), std::pair("height", &vehicle.height_cm)}) {
         float metres = static_cast<float>(*cm) / 100;
         size.read(name, metres, true);
-        if (metres <= LONGEST && metres >= 0.1f) {
+        if (metres <= LONGEST && metres >= SHORTEST) {
             *cm = static_cast<int>(std::lround(metres * 100));
         } else {
-            size.tell(name, "should be from 0.1 to 100 metres");
+            size.tell(name, std::format("should be from {} to {} metres", SHORTEST, LONGEST));
         }
     }
 }
@@ -498,7 +499,7 @@ std::vector<WorldObject> worldObjects(const Assets& assets) {
 
 namespace {
 
-// Null if there is no file yet.
+// Null if there is no file yet, which this writes, or if it can't be read.
 std::optional<Json> readOrWrite(const std::string& path, const Json& usual) {
     if (SDL_GetPathInfo(path.c_str(), nullptr)) {
         return readFile(path);
@@ -509,11 +510,7 @@ std::optional<Json> readOrWrite(const std::string& path, const Json& usual) {
     return std::nullopt;
 }
 
-}  // namespace
-
-void useObjectFiles(Assets& assets, const std::string& folder) {
-    SDL_CreateDirectory(folder.c_str());
-    assets.ignore_light.clear();
+void useBikeFiles(Assets& assets, const std::string& folder) {
     for (const auto& entry : assets.bike_tunings) {
         const TextId& id = entry.id;
         BikeTuning& tuning = *assets.bike_tunings.find(id);
@@ -526,6 +523,9 @@ void useObjectFiles(Assets& assets, const std::string& folder) {
             readIgnoresLight(*json, id, assets.ignore_light);
         }
     }
+}
+
+void useWorldObjectFiles(Assets& assets, const std::string& folder) {
     for (const auto& [id, sort] : worldObjects(assets)) {
         Model& model = *assets.models.find(id);
         const auto is_this = [&id](const ObjectKind& kind) { return kind.model == id; };
@@ -545,7 +545,10 @@ void useObjectFiles(Assets& assets, const std::string& folder) {
             readIgnoresLight(*json, id, assets.ignore_light);
         }
     }
-    // Only walls have a file from the start, but every texture may have one.
+}
+
+// Only walls have a file from the start, but every texture may have one.
+void useWindowFiles(Assets& assets, const std::string& folder) {
     assets.windows.clear();
     std::set<TextId> walls;
     for (const WallTexture& wall : wallTextures(assets.world)) {
@@ -562,6 +565,16 @@ void useObjectFiles(Assets& assets, const std::string& folder) {
             assets.windows[id] = std::move(windows);
         }
     }
+}
+
+}  // namespace
+
+void useObjectFiles(Assets& assets, const std::string& folder) {
+    SDL_CreateDirectory(folder.c_str());
+    assets.ignore_light.clear();
+    useBikeFiles(assets, folder);
+    useWorldObjectFiles(assets, folder);
+    useWindowFiles(assets, folder);
 }
 
 bool saveWindows(const std::string& folder, const TextId& texture, const TextureWindows& windows) {

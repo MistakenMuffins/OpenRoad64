@@ -197,9 +197,7 @@ void GameLook::drawRow(MenuPainter& painter, const MenuRow& row, const SDL_FRect
         const float smaller = size * std::clamp(room / std::max(wide(text, size), 0.01f), SMALLEST, 1.0f);
         std::string shown = text;
         while (!shown.empty() && wide(shown, smaller) > room + 0.5f) {
-            const char* last = shown.c_str() + shown.size();
-            SDL_StepBackUTF8(shown.c_str(), &last);
-            shown.resize(static_cast<std::size_t>(last - shown.c_str()));
+            removeLastLetter(shown);
         }
         write(painter, shown, left, y + (size - smaller) / 2 * UNIT, smaller, color, has_shadow);
         return left + wide(shown, smaller) * UNIT;

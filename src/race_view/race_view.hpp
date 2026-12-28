@@ -21,13 +21,13 @@
 #include <span>
 #include <vector>
 
-#include "object_lights.hpp"
-#include "fog_clouds.hpp"
 #include "animation/rider_animation.hpp"
 #include "assets/assets.hpp"
-#include "game/core/random.hpp"
-#include "particles.hpp"
+#include "fog_clouds.hpp"
 #include "free_look.hpp"
+#include "game/core/random.hpp"
+#include "object_lights.hpp"
+#include "particles.hpp"
 #include "race_camera.hpp"
 #include "render/asset_upload.hpp"
 #include "render/scene.hpp"
@@ -93,6 +93,10 @@ private:
     friend class RaceShow;
     void chooseMode(const ShownRider& shown);
     CameraSight look(const RaceShow& show, const ShownRider& shown) const;
+    // As place(), without what is left to catch up with after a redo().
+    CameraPlace pathPlace(float part_of_step) const;
+    // For the renderer, see View::speed.
+    Vec3f rideSpeed(float part_of_step) const;
 
     // What goes on from step to step, besides the camera.
     struct Progress {
@@ -105,19 +109,19 @@ private:
     Progress m_progress;
     Progress m_progress_before;  // the last step
     RaceCamera m_camera_before;
-    CameraPlace pathPlace(float part_of_step) const;
-    Vec3f rideSpeed(float part_of_step) const;
 
-    CameraPlace m_before;
+    CameraPlace m_before;  // where the camera was a step ago
     CatchUp m_catch_up;  // as ShownRider's
-    CameraPlace m_gap;
-    bool m_has_cut = false;  // in this step: nothing between the two
-    Vec3f m_speed;           // rideSpeed() for the picture
+    CameraPlace m_gap;       // what is missing to what the last picture showed, when the catching up began
+    bool m_has_cut = false;  // in this step: nothing between m_before and now
     bool m_is_sheltered = false;  // the camera, under a roof
     std::optional<Vec2f> m_clouds_ahead;  // where the camera looks, slowly: or fog clouds would turn with each bend
-    CameraPlace m_shown;
     FreeLook m_free_look;
     bool m_is_riding = false;
+
+    // For the picture.
+    CameraPlace m_shown;
+    Vec3f m_speed;  // rideSpeed()
     SkyPart m_sky;
     Scene m_scene;
 };
@@ -139,7 +143,7 @@ public:
     // `seconds`: since the last picture; 0 while the race is paused.
     void draw(float part_of_step, float seconds, const RaceLook& look, std::span<RaceView> views);
 
-    // For what the race doesn't draw itself too, such as the things beside the road.
+    // Marks those whose models ignore the light: for what the race doesn't draw itself, such as the things beside the road.
     void ignoreLight(std::span<Instance> instances, const Content& content);
 
     std::vector<ShownRider> riders;
@@ -165,7 +169,9 @@ private:
     };
 
     Models find(const TextId& id) const;
-    void markIgnoring(std::span<Instance> instances) const;
+    // Finds the models that ignore the light, once for the race.
+    void findIgnoring(const Content& content);
+    void markIgnoring(std::span<Instance> instances) const;  // as ignoreLight(), with what was found
     void pose(Figure& figure, const RiderSight& state, float seconds, const RaceLook& look, int view_count);
     void addRider(RaceView& view, const ShownRider& rider, const RiderSight& state, const Figure& figure, const RaceLook& look);
     // What hangs on a bike or rider that was just put into the scene. `poses`: where the bones of its best level begin there.
@@ -179,6 +185,7 @@ private:
     void addFogClouds(RaceView& view, float seconds, const FogCloudLook& look);
     // A picture that is SCREEN pixels large.
     Sprite spriteAt(SpriteNumber number, const Vec3f& place, float scale) const;
+    // Keeps what the pictures need of the world until the next step.
     void noteWorld(const World& world);
 
     // A kind of attachment on one model of a bike or rider.

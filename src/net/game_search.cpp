@@ -1,7 +1,6 @@
 #include "net/game_search.hpp"
 
 #include <algorithm>
-#include <random>
 #include <utility>
 
 #include "net/link.hpp"
@@ -18,8 +17,7 @@ constexpr std::uint32_t MOST_PLAYERS = 9999;  // that a list has to show
 }  // namespace
 
 GameSearch::GameSearch(std::unique_ptr<Transport> transport, std::vector<Address> where) : m_transport(std::move(transport)), m_where(std::move(where)) {
-    std::random_device device;
-    m_number = static_cast<std::uint64_t>(device()) << 32 | device();
+    m_number = randomU64();
 }
 
 void GameSearch::update(double now) {

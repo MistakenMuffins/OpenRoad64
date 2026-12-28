@@ -4,7 +4,11 @@
 #include <array>
 #include <cctype>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <map>
 #include <string>
+#include <vector>
 
 #include "world_map.hpp"
 
@@ -49,6 +53,21 @@ std::vector<bool> glassOf(const Texture& texture) {
     return glass;
 }
 
+// Whether a patch of `area` pixels of glass has the shape of a window, in a picture of that size.
+bool isWindow(const TextureWindow& box, int area, int width, int height) {
+    const int across = box.right - box.left, down = box.bottom - box.top;
+    const auto [least, most] = std::minmax(across, down);
+    const float wide = static_cast<float>(across) / static_cast<float>(width), high = static_cast<float>(down) / static_cast<float>(height);
+    const bool is_band = wide >= 0.4f;
+    // The edge of the roof, or the pavement.
+    const bool is_edge = across == width && (box.top == 0 || box.bottom == height);
+    const bool is_speck = area < 6 || (least < 3 && !is_band);
+    const bool is_long = static_cast<float>(most) > static_cast<float>(6 * least) + (is_band ? static_cast<float>(width) * 0.4f : 0);
+    const bool fills_box = area * 2 >= across * down;
+    const bool is_too_large = high > 0.4f || (wide > 0.7f && high > 0.25f) || wide * high > 0.3f;
+    return !is_edge && !is_speck && !is_long && fills_box && !is_too_large;
+}
+
 // The box around each patch of glass that has the shape of a window.
 std::vector<TextureWindow> panesIn(std::vector<bool> glass, int width, int height) {
     const auto at = [width](int x, int y) { return static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x); };
@@ -74,14 +93,7 @@ std::vector<TextureWindow> panesIn(std::vector<bool> glass, int width, int heigh
                     }
                 }
             }
-            const int across = box.right - box.left, down = box.bottom - box.top;
-            const auto [least, most] = std::minmax(across, down);
-            const float wide = static_cast<float>(across) / static_cast<float>(width), high = static_cast<float>(down) / static_cast<float>(height);
-            const bool is_band = wide >= 0.4f;
-            // The edge of the roof, or the pavement.
-            const bool is_edge = across == width && (box.top == 0 || box.bottom == height);
-            const bool is_long = static_cast<float>(most) > static_cast<float>(6 * least) + (is_band ? static_cast<float>(width) * 0.4f : 0);
-            if (!is_edge && area >= 6 && (least >= 3 || is_band) && !is_long && area * 2 >= across * down && high <= 0.4f && (wide <= 0.7f || high <= 0.25f) && wide * high <= 0.3f) {
+            if (isWindow(box, area, width, height)) {
                 panes.push_back(box);
             }
         }

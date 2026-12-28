@@ -29,9 +29,9 @@ vec3 turn(vec4 quat, vec3 v) { return v + 2.0 * cross(quat.xyz, cross(quat.xyz, 
 // One answer for all of a rider or a vehicle, from a few places on its way to the sun: blocks of shadow on its own small
 // parts would only flicker, and the original also gives such things one colour.
 float sunReachesWhole(GpuView view, GpuView sun, vec3 middle, float radius, vec3 to_sun) {
-    const float outside = min(radius, 3.0) + 0.3;
-    const vec3 start = middle + vec3(0.0, 0.0, min(radius, 3.0) * 0.5) + to_sun * outside;
-    const float apart = min(radius, 3.0) * 0.4;
+    const float size = min(radius, 3.0);  // metres: a truck asks no further away than that
+    const vec3 start = middle + vec3(0.0, 0.0, size * 0.5) + to_sun * (size + 0.3);  // outside of its own shadow
+    const float apart = size * 0.4;
     float sum = 0.0;
     for (int i = -1; i <= 1; i++) {
         for (int j = -1; j <= 1; j++) {

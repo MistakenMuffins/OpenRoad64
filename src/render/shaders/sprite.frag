@@ -3,6 +3,7 @@
 #include "common.glsl"
 #include "texture.glsl"
 #include "camera.glsl"
+#include "one_lamp.glsl"
 #include "fog_lamps.glsl"
 
 layout(location = 0) in vec2 in_uv;
@@ -14,7 +15,7 @@ layout(location = 0) out vec4 out_color;
 
 const float FOG_SQUARE = 1.2;       // metres: a cloud's light is worked out at the corners of such squares, as the N64 would do it
 const float ABOVE_GROUND = 1.5;     // metres, over which the light begins, or one would see the line where the cloud goes into the ground
-const float SUNK = 0.425;           // of its height: the ground is so far under its middle
+const float GROUND_BELOW = 0.425;   // of its height, from its middle: (1 - SUNK) / 2 of fog_clouds.cpp
 
 // `offset`: from its middle, in metres to the right and down.
 vec3 fogLightAt(GpuView view, GpuSprite sprite, vec2 offset) {
@@ -32,7 +33,7 @@ vec3 fogLight(GpuView view, GpuSprite sprite) {
     const float most = max(part.x, part.y), least = min(part.x, part.y);
     const vec3 light = fogLightAt(view, sprite, corner * FOG_SQUARE) * (1.0 - most) + fogLightAt(view, sprite, (corner + between) * FOG_SQUARE) * (most - least) +
                        fogLightAt(view, sprite, (corner + 1.0) * FOG_SQUARE) * least;
-    return light * clamp((size.y * SUNK - offset.y) / ABOVE_GROUND, 0.0, 1.0);
+    return light * clamp((size.y * GROUND_BELOW - offset.y) / ABOVE_GROUND, 0.0, 1.0);
 }
 
 void main() {

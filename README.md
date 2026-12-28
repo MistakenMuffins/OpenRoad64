@@ -27,7 +27,7 @@ art, and the lettering is drawn by our own code. Players bring their own ROM; it
 | `src/main.cpp` | Opens the window, runs the launcher, starts the game |
 | **`src/launcher/`** | **The first screen** |
 | `launcher.cpp` | Start, ROM choice, settings, exit |
-| `race_page.cpp` | What the page before a race does. The page itself is Lua: `mods/base/menus/race.lua` |
+| `race_page.cpp` | What the pages before a race do. The pages themselves are Lua, in `mods/base/menus/` |
 | `picture_scene.cpp` | The moving scene behind it, made from the pictures in `art/` |
 | `road_scene.cpp` | A road drawn by code, used when there is no background picture |
 | `rom.cpp` | Checks the ROM is USA v1.0, in any of the three byte orders |
@@ -55,13 +55,17 @@ art, and the lettering is drawn by our own code. Players bring their own ROM; it
 | `src/core/`, `src/debug/` | Parts for the whole game: lists, JSON, texts; log, crash handler, watchdog |
 | `src/assets/` | Models, textures, animations, tracks, the world, sounds and songs from the ROM. `asset_names.inc` names them all. Also reads the `.glb` models of mods, and finds the places on bikes and riders where things can hang (`model_places.hpp`) |
 | `src/audio/` | Mixes sounds and music for any speakers (see `docs/sound.md`) |
+| `src/game/` | The race itself: physics, riders, traffic, rules (see `docs/physics.md`). Draws nothing and knows no device |
+| `src/big_game/` | The Big Game's rules, settings and saved games |
 | `src/race_sound/` | What is heard of a race, and when (see `docs/sound.md`) |
 | `src/animation/` | Which pose riders, weapons and wheels have |
-| `src/race_screen/` | A race in its windows: the players' controls, the steps, what is written over the picture, the pause menu |
+| `src/race_screen/` | A race in its windows: the players' controls, the steps, what is written over the picture, the pause menu, the debug panel (F3) and the Bike Editor |
+| `src/race_view/` | What the pictures of a race show: cameras, riders and traffic, daylight, weather, lamps, particles |
 | `src/net/` | Races over the network: host, clients, prediction (see `docs/online.md`) |
 | `src/mods/` | Mods and their Lua scripts (see `docs/modding.md`) |
 | `src/render/` | Draws them with Vulkan, in as many windows and views as wanted |
 | `src/viewer/` | The viewer, only in builds with developer tools |
+| `mods/` | The base game's own mod, with the HUD, the menus and the Big Game's settings, and three examples |
 | `lang/` | Every word the player sees, one file per language |
 | `art/` | The launcher's own pictures (see `art/README.txt`) |
 | `icon/` | The program's icon. After changing `icon.png`, run `python icon/make_icon.py` |

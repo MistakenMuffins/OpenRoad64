@@ -184,23 +184,15 @@ std::vector<MenuRow> SettingsMenu::rowsOf(SettingsTab tab) {
 
 std::vector<MenuRow> SettingsMenu::rows() {
     switch (m_tab) {
-    case TAB_GAMEPLAY:
-        return gameplayRows();
-    case TAB_GRAPHICS:
-        return graphicsRows();
     case TAB_CONTROLS:
         return showsBoxes() ? std::vector<MenuRow>() : playerRows();
-    case TAB_BUGS:
-        return bugRows();
-    case TAB_AUDIO:
-        return audioRows();
     case TAB_ONLINE:
         return onlineRows();
-    case TAB_ABOUT:
-        return {};
-    default:
+    case TAB_MODS:
         return {{RowKind::UNUSABLE, langText("settings.mods.none_yet"), "", langText("settings.mods.none_yet.help"),
                  {}}};
+    default:
+        return rowsOf(static_cast<SettingsTab>(m_tab));
     }
 }
 
@@ -837,15 +829,13 @@ bool SettingsMenu::goOnFromMouse(const MenuPress& press) {
     return true;
 }
 
-// ---- Waiting for a key, button or device ----
+// ---- Waiting for a key, button, device or text ----
 
 void SettingsMenu::setTyped(std::string text) {
     constexpr std::size_t LONGEST = 24;  // in letters
     std::erase_if(text, [](char letter) { return static_cast<unsigned char>(letter) < ' '; });
     while (SDL_utf8strlen(text.c_str()) > LONGEST) {
-        const char* end = text.c_str() + text.size();
-        SDL_StepBackUTF8(text.c_str(), &end);  // a letter can be several bytes
-        text.resize(static_cast<std::size_t>(end - text.c_str()));
+        removeLastLetter(text);
     }
     m_typed = std::move(text);
     rows()[m_row].set_text(m_typed);
@@ -865,9 +855,9 @@ bool SettingsMenu::type(const SDL_Event& event) {
     case SDL_EVENT_TEXT_INPUT: setTyped(m_typed + event.text.text); return true;
     case SDL_EVENT_KEY_DOWN:
         if (event.key.key == SDLK_BACKSPACE) {
-            const char* end = m_typed.c_str() + m_typed.size();
-            SDL_StepBackUTF8(m_typed.c_str(), &end);
-            setTyped(m_typed.substr(0, static_cast<std::size_t>(end - m_typed.c_str())));
+            std::string text = m_typed;
+            removeLastLetter(text);
+            setTyped(std::move(text));
             return true;
         }
         if (event.key.key == SDLK_V && (event.key.mod & SDL_KMOD_CTRL) != 0) {

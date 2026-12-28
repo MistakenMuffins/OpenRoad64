@@ -206,7 +206,7 @@ bool RR_racerTrackUpdate(Ride& ride, Rider& rider) {
             if (before < finish * share && info.skipped > finish * share) {
                 ride.send({.kind = RideEventKind::SHORTCUT, .rider = rider.machine.racer, .place = rider.body.body.pos, .strength = share});
                 info.is_cheater = info.is_cheater || share == CHEATER_SHARE;
-                // In the Big Game this ends the race for him 6 seconds later: that comes with the Big Game.
+                // Left out: in the original's Big Game this ends the race for him 6 seconds later.
             }
         }
     }

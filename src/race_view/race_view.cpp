@@ -5,14 +5,15 @@
 #include <limits>
 
 #include "assets/asset_names.hpp"
-#include "figures.hpp"
 #include "debug/log.hpp"
+#include "figures.hpp"
 #include "game/core/angles.hpp"
 
 namespace {
 
 constexpr float RIDING_SPEED = 5;  // metres a second; slower, a camera that he has turned stays so
 constexpr float ORIGINAL_FRAMES_PER_SECOND = 30;
+constexpr float PACE_SECONDS = 0.3f;  // the slant of the rain follows the speed about that fast
 
 // How far one sees, in metres.
 constexpr float SIGHT_ONE_VIEW = 900;
@@ -76,6 +77,24 @@ SpriteNumber pickupSprite(PickupKind kind) {
         case PickupKind::CHAIN: return SPRITE_PICKUP_CHAIN;
     }
     return SPRITE_PICKUP_REPAIR;
+}
+
+// Whether there is something over a place that keeps the rain off, such as a bridge or a tunnel.
+bool hasRoof(const Ground& ground, const Vec3f& place) {
+    constexpr float HIGHEST = 40, LEAST = 1;  // metres above it
+    GroundPoint above;
+    above.x = place.x * GROUND_UNITS_PER_METRE;
+    above.y = place.y * GROUND_UNITS_PER_METRE;
+    above.z = (place.z + HIGHEST) * GROUND_UNITS_PER_METRE;
+    RR_objInit(above);
+    return RR_objUpdateGround(ground, above) && above.z > (place.z + LEAST) * GROUND_UNITS_PER_METRE;
+}
+
+// Which way the camera looks, level and with length 1.
+Vec3f aheadOf(const CameraPlace& camera) {
+    Vec2f ahead = RR_vec3ToVec2(RR_vec3Sub(camera.target, camera.eye));
+    RR_vec2Normalize(ahead);
+    return {ahead.x, ahead.y, 0};
 }
 
 }  // namespace
@@ -162,26 +181,6 @@ CameraSight RaceView::look(const RaceShow& show, const ShownRider& shown) const 
         sight.middle_of_riders = RR_vec3Scale(sight.middle_of_riders, 1 / weight);
     }
     return sight;
-}
-
-// Whether there is something over a place that keeps the rain off, such as a bridge or a tunnel.
-static bool hasRoof(const Ground& ground, const Vec3f& place) {
-    constexpr float HIGHEST = 40, LEAST = 1;  // metres above it
-    GroundPoint above;
-    above.x = place.x * GROUND_UNITS_PER_METRE;
-    above.y = place.y * GROUND_UNITS_PER_METRE;
-    above.z = (place.z + HIGHEST) * GROUND_UNITS_PER_METRE;
-    RR_objInit(above);
-    return RR_objUpdateGround(ground, above) && above.z > (place.z + LEAST) * GROUND_UNITS_PER_METRE;
-}
-
-constexpr float PACE_SECONDS = 0.3f;  // the slant of the rain follows the speed about that fast
-
-// Where the camera looks, level.
-static Vec3f aheadOf(const CameraPlace& camera) {
-    Vec2f ahead = RR_vec3ToVec2(RR_vec3Sub(camera.target, camera.eye));
-    RR_vec2Normalize(ahead);
-    return {ahead.x, ahead.y, 0};
 }
 
 void RaceView::step(const RaceShow& show, float race_seconds, const Ground& ground, const OriginalBugs& bugs, float step_seconds) {
@@ -314,7 +313,7 @@ void RaceShow::noteWorld(const World& world) {
     m_pickups = world.race.pickups;
     m_road_lights = world.road_lights;
     m_signals_on = world.signals.on;
-    ignoreLight({}, world.content);
+    findIgnoring(world.content);
     m_surfaces = world.content.ride_tuning.surfaces;
     m_step_seconds = world.rules.stepSeconds();
     if (m_attachments.kinds.size() != world.content.attachments.kinds.size()) {
@@ -349,20 +348,25 @@ RaceShow::Models RaceShow::find(const TextId& id) const {
     return model != m_mod_models->models.end() && uploaded != m_mod_models->uploaded.end() ? Models{&model->second, uploaded->second} : Models{};
 }
 
-void RaceShow::ignoreLight(std::span<Instance> instances, const Content& content) {
-    if (!m_ignore_light) {  // stays the same for the whole race
-        m_ignore_light.emplace();
-        for (const std::set<TextId>* const ids : {&content.ignore_light, &m_assets.ignore_light}) {
-            for (const TextId& id : *ids) {
-                const Models models = find(id).model != nullptr ? find(id) : find(bikeModel(id));
-                if (models.model != nullptr) {
-                    m_ignore_light->push_back(models.uploaded);
-                } else {
-                    LOG_WARNING("race", "'{}' should ignore the light, but there is no such bike or model", id.text());
-                }
+void RaceShow::findIgnoring(const Content& content) {
+    if (m_ignore_light) {
+        return;  // stays the same for the whole race
+    }
+    m_ignore_light.emplace();
+    for (const std::set<TextId>* const ids : {&content.ignore_light, &m_assets.ignore_light}) {
+        for (const TextId& id : *ids) {
+            const Models models = find(id).model != nullptr ? find(id) : find(bikeModel(id));
+            if (models.model != nullptr) {
+                m_ignore_light->push_back(models.uploaded);
+            } else {
+                LOG_WARNING("race", "'{}' should ignore the light, but there is no such bike or model", id.text());
             }
         }
     }
+}
+
+void RaceShow::ignoreLight(std::span<Instance> instances, const Content& content) {
+    findIgnoring(content);
     markIgnoring(instances);
 }
 
@@ -654,9 +658,8 @@ void RaceShow::addSprites(RaceView& view, std::span<const Particle> from_weapons
     }
 }
 
-// The sky moves with the camera.
 void RaceShow::addFogClouds(RaceView& view, float seconds, const FogCloudLook& look) {
-    constexpr float FOLLOW_SECONDS = 0.4f;
+    constexpr float FOLLOW_SECONDS = 0.4f;  // the clouds turn after the camera about that fast
     const Vec3f level = aheadOf(view.m_shown);
     const Vec2f now = {level.x, level.y};
     Vec2f ahead = view.m_clouds_ahead.value_or(now);
@@ -670,6 +673,7 @@ void RaceShow::addFogClouds(RaceView& view, float seconds, const FogCloudLook& l
     m_fog_clouds.add(view.m_scene.sprites, m_uploaded.fog_cloud, look, view.m_shown.eye, ahead, {m_assets.world, m_surfaces});
 }
 
+// The sky moves with the camera.
 void RaceShow::setSky(RaceView& view, std::span<const RaceView> views, const OriginalBugs& bugs) {
     SkyPart sky;
     const RaceView* whose = &view;

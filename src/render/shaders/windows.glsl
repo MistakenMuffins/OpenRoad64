@@ -1,4 +1,5 @@
 // The lit windows of buildings, and the square glow around them. Needs common.glsl; for fragment shaders.
+// GpuView::windows is a list that Renderer::windowTable makes; what is in it stands there.
 
 const float LIT = 0.4;               // so many of a building's windows
 const float WINDOW_GLOW = 5.0;       // how far it goes, in the texture's pixels

@@ -1,6 +1,7 @@
 #include "net/link.hpp"
 
 #include <algorithm>
+#include <random>
 
 namespace {
 
@@ -13,6 +14,11 @@ constexpr double MAX_ROUND_TRIP = 2;
 constexpr double KEEP_ALIVE_SECONDS = 0.25;
 
 }  // namespace
+
+std::uint64_t randomU64() {
+    std::random_device device;
+    return static_cast<std::uint64_t>(device()) << 32 | device();
+}
 
 ByteWriter beginPacket(PacketKind kind) {
     ByteWriter packet;

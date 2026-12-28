@@ -1,9 +1,9 @@
-// Named places on bikes and riders: where a hat, a license plate or a bat on the back goes, and later lamps, smoke and the
-// like. They are worked out from the model itself, by one rule for all bikes and one for all riders, so a mod's own bike has
+// Named places on bikes and riders: where a hat, a license plate or a bat on the back goes, and where its lamps
+// are. They are worked out from the model itself, by one rule for all bikes and one for all riders, so a mod's own bike has
 // them too.
 //
 //     const std::vector<ModelPlace> places = placesOf(id, model, world.content.attachments.places);
-//     if (const ModelPlace* plate = findPlace(places, "plate")) { ... placeNow(scene, instance, level, *plate) ... }
+//     if (const ModelPlace* plate = findPlace(places, "plate")) { ... placeNow(*plate, model.levels.front(), poses, instance) ... }
 //
 // placeNow(), which knows how the bike or rider moves, is in animation/pose.hpp.
 //

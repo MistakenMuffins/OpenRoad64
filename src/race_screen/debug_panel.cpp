@@ -5,6 +5,7 @@
 
 #include "core/lang.hpp"
 #include "menu/menu_style.hpp"
+#include "race_input.hpp"
 
 namespace {
 
@@ -37,7 +38,10 @@ constexpr TextStyle HELP_TEXT = {16, 2.5f, 0, CREAM, false};
 
 bool isIn(const SDL_FRect& rect, SDL_FPoint point) { return SDL_PointInRectFloat(&point, &rect); }
 
-bool isMouse(const SDL_Event& event) { return event.type >= SDL_EVENT_MOUSE_MOTION && event.type <= SDL_EVENT_MOUSE_WHEEL; }
+// Null if there is none with that number.
+const MenuRow* rowAt(const std::vector<MenuRow>& rows, int number) {
+    return number >= 0 && number < static_cast<int>(rows.size()) ? &rows[static_cast<std::size_t>(number)] : nullptr;
+}
 
 // Here a volume is a slider like all others.
 MenuRow asSlider(const MenuRow& volume) {
@@ -162,7 +166,7 @@ bool DebugPanel::handleEvent(const SDL_Event& event) {
 void DebugPanel::act(MenuAction action) {
     m_pointed = Pointed::NOTHING;
     const std::vector<MenuRow> all = rows();
-    const bool has_row = m_row >= 0 && m_row < static_cast<int>(all.size());
+    const MenuRow* const row = rowAt(all, m_row);
     switch (action) {
         case MenuAction::UP: moveRow(-1); break;
         case MenuAction::DOWN: moveRow(1); break;
@@ -170,13 +174,13 @@ void DebugPanel::act(MenuAction action) {
         case MenuAction::NEXT_TAB: openTab(m_tab + 1); break;
         case MenuAction::LEFT:
         case MenuAction::RIGHT:
-            if (has_row && (all[static_cast<std::size_t>(m_row)].kind == RowKind::CHOICE || all[static_cast<std::size_t>(m_row)].kind == RowKind::SLIDER)) {
-                change(all[static_cast<std::size_t>(m_row)], action == MenuAction::LEFT ? -1 : 1);
+            if (row != nullptr && (row->kind == RowKind::CHOICE || row->kind == RowKind::SLIDER)) {
+                change(*row, action == MenuAction::LEFT ? -1 : 1);
             }
             break;
         case MenuAction::CONFIRM:
-            if (has_row) {
-                change(all[static_cast<std::size_t>(m_row)], 1);
+            if (row != nullptr) {
+                change(*row, 1);
             }
             break;
         case MenuAction::BACK: m_wants_close = true; break;
@@ -272,9 +276,9 @@ void DebugPanel::drag(SDL_FPoint mouse) {
         return;
     }
     const std::vector<MenuRow> all = rows();
-    if (m_row >= 0 && m_row < static_cast<int>(all.size()) && all[static_cast<std::size_t>(m_row)].kind == RowKind::SLIDER) {
+    if (const MenuRow* const row = rowAt(all, m_row); row != nullptr && row->kind == RowKind::SLIDER) {
         const SDL_FRect bar = barRect(rowRect(m_row));
-        slide(all[static_cast<std::size_t>(m_row)], (mouse.x - bar.x) / bar.w);
+        slide(*row, (mouse.x - bar.x) / bar.w);
     }
 }
 
@@ -357,7 +361,8 @@ void DebugPanel::draw(MenuPainter& painter, int frame_rate) {
         painter.box(bar, BUTTON);
         painter.box({bar.x, bar.y + (bar.h - shown) * static_cast<float>(m_scroll) / static_cast<float>(end), bar.w, shown}, RED);
     }
-    const std::string help = m_row >= 0 && m_row < static_cast<int>(all.size()) ? all[static_cast<std::size_t>(m_row)].help : langText("debug.help");
+    const MenuRow* const used = rowAt(all, m_row);
+    const std::string help = used != nullptr ? used->help : langText("debug.help");
     const SDL_FRect help_place = {PANEL.x, ROWS_BOTTOM, PANEL.w, HELP_HEIGHT};
     painter.box(help_place, PLATE_LIGHT);
     painter.clipTo(help_place);

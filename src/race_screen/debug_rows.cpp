@@ -299,7 +299,7 @@ std::vector<MenuRow> DebugRows::riderRows() {
 // --- The race's rules, and another start ---
 
 void DebugRows::restart() {
-    // What was changed while it ran stays.
+    // Of what was changed while the race ran, only this stays.
     const RaceRules& rules = world().rules;
     m_next.handling = rules.handling;
     m_next.vehicles_per_km = rules.vehicles_per_km;

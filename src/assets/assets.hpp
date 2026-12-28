@@ -6,9 +6,9 @@
 // Mods add theirs to the same lists, as "my_mod:model_chopper". Sounds and songs are apart: see sound.hpp.
 #pragma once
 
-#include <set>
 #include <cstdint>
 #include <optional>
+#include <set>
 #include <vector>
 
 #include "animation.hpp"
@@ -17,12 +17,12 @@
 #include "credits.hpp"
 #include "font.hpp"
 #include "game/object_lights.hpp"
-#include "texture_windows.hpp"
 #include "game/riders/styles.hpp"
 #include "model.hpp"
 #include "ride_tuning.hpp"
 #include "rom_data.hpp"
 #include "texture.hpp"
+#include "texture_windows.hpp"
 #include "track.hpp"
 #include "world_map.hpp"
 
@@ -36,9 +36,10 @@ struct Assets {
     ContentList<Animation> animations;  // of riders, pedestrians and weapons
     ContentList<BikeTuning> bike_tunings;  // by bike: "base:bike_dumoto_500"
     ContentList<BikeStats> bike_stats;     // the same
-    WindowsByTexture windows;                   // of the walls of buildings, from their files in objects
-    std::set<TextId> ignore_light;               // the same things that object_lights has: always as bright as by day
-    ObjectLights object_lights;                  // not from the ROM: see program/object_files.hpp
+    // Not from the ROM: these three come from the files in objects, see program/object_files.hpp.
+    WindowsByTexture windows;       // of the walls of buildings
+    std::set<TextId> ignore_light;  // always as bright as by day; named as in ObjectLights
+    ObjectLights object_lights;
     RideTuning ride_tuning;                // for all of them
     RiderTables riders;                    // of the computer
     std::vector<CreditLine> credits;

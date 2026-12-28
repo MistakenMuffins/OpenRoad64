@@ -13,7 +13,8 @@
 
 namespace {
 
-constexpr int POLICE_CAR = 29;  // in Content::vehicles
+constexpr int POLICE_CAR = 29;        // in Content::vehicles
+constexpr float LANE_OFFSET = 2.75f;  // from the middle of the road to the middle of a lane
 
 // RR_trafficBodyInit: 2 tons, without spheres.
 BodyParams vehicleBody() {
@@ -63,7 +64,7 @@ void RR_trafficPlaceAt(Vehicle& car, const Vec2f& pos, const Vec2f& dir, float g
     body.pos = {pos.x, pos.y, 0};
     body.pos_next = body.pos;
     car.lane_side = car.dir;
-    car.offset = car.dir * 2.75f;
+    car.offset = car.dir * LANE_OFFSET;
     car.level_side = {-dir.y, dir.x, 0};
     body.axes = {.x = {dir.x, dir.y, 0}, .y = car.level_side, .z = car.ground_normal};
     body.axes_next = body.axes;
@@ -75,7 +76,6 @@ void RR_trafficPlaceAt(Vehicle& car, const Vec2f& pos, const Vec2f& dir, float g
 }
 
 void placeOnPath(Vehicle& car, const TrackPath& path, const RoadSpot& spot, float gravity) {
-    constexpr float LANE_OFFSET = 2.75f;  // from the middle of the road to the middle of a lane
     RacerInfo place;
     RR_racerInfoReset(path, place);
     RR_racerInfoAdvance(path, place, spot.node, spot.t);

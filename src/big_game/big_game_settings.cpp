@@ -6,6 +6,7 @@
 #include <iterator>
 #include <optional>
 
+#include "game/race/spawn_plan.hpp"
 #include "json_fields.hpp"
 
 namespace {
@@ -13,7 +14,6 @@ namespace {
 constexpr std::array<std::string_view, WEAPON_COUNT> WEAPON_NAMES = {"none",        "hands",  "spiked_club", "lead_pipe", "baseball_bat", "baton",    "hammer", "pool_cue",
                                                                      "pipe_wrench", "banana", "cattle_prod", "tazer",     "mace_spray",   "nunchaku", "chain"};
 constexpr std::pair<const char*, std::size_t> GROUP_NAMES[] = {{"own_gang", 0}, {"rival_gang", 1}, {"own_gang_2", 2}, {"rival_gang_2", 3}, {"own_solo", 4}, {"rival_solo", 5}};
-constexpr float MOST_PER_KM = 1000;
 
 Weapon readWeapon(JsonFields& fields, const char* name) {
     const std::string text = fields.text(name);
@@ -25,11 +25,10 @@ Weapon readWeapon(JsonFields& fields, const char* name) {
 }
 
 std::vector<ShopBike> readShop(JsonFields& fields, const char* name, const std::string& where, std::vector<std::string>& problems) {
-    constexpr int RIDERS = 20;
     std::vector<ShopBike> shop;
     for (const Json& json : fields.list(name)) {
         JsonFields bike(&json, where + ", bike " + std::to_string(shop.size() + 1), problems);
-        const ShopBike read = {bike.id("bike"), bike.whole("price", 0, 0, MOST_MONEY), static_cast<int>(bike.whole("rider", 1, 1, RIDERS)) - 1};
+        const ShopBike read = {bike.id("bike"), bike.whole("price", 0, 0, MOST_MONEY), static_cast<int>(bike.whole("rider", 1, 1, SHOP_RIDER_COUNT)) - 1};
         bike.tellUnknown();
         if (read.bike.empty()) {
             bike.tell("has no bike and is left out");
@@ -60,10 +59,10 @@ BigGameRace readRace(const Json& json, const std::string& where, std::vector<std
     riders.tellUnknown();
     JsonFields police = fields.fields("police");
     race.police_riders = static_cast<int>(police.whole("riders", 0, 0, MOST_POLICE_RIDERS));
-    race.police_per_km = static_cast<float>(police.number("per_km", 0, 0, MOST_PER_KM));
+    race.police_per_km = static_cast<float>(police.number("per_km", 0, 0, MAX_PER_KM));
     police.tellUnknown();
-    race.vehicles_per_km = static_cast<float>(fields.number("vehicles_per_km", 0, 0, MOST_PER_KM));
-    race.people_per_km = static_cast<float>(fields.number("people_per_km", 0, 0, MOST_PER_KM));
+    race.vehicles_per_km = static_cast<float>(fields.number("vehicles_per_km", 0, 0, MAX_PER_KM));
+    race.people_per_km = static_cast<float>(fields.number("people_per_km", 0, 0, MAX_PER_KM));
     fields.tellUnknown();
     return race;
 }

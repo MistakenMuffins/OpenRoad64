@@ -1,4 +1,4 @@
-// What a race itself puts into the world: the start and finish signs and the markers of side roads.
+// Things that never move: what stands beside the roads from the start, and what a race itself puts there.
 #pragma once
 
 #include <cstdint>
@@ -21,6 +21,7 @@ struct RoadThings {
     std::vector<TextId> placed_models;  // by PlacedObject::kind
 };
 
+// Of the race: the start and finish signs, the markers of side roads.
 struct PlacedObject {
     int kind = 0;  // in WorldMap::object_kinds
     Vec3f position;

@@ -18,6 +18,9 @@
 #include "settings/controls.hpp"
 #include "settings/race_choices.hpp"
 
+// Moved, clicked, or its wheel turned.
+inline bool isMouse(const SDL_Event& event) { return event.type >= SDL_EVENT_MOUSE_MOTION && event.type <= SDL_EVENT_MOUSE_WHEEL; }
+
 class RaceInput {
 public:
     explicit RaceInput(const Controls& controls) : m_controls(controls) {}
