@@ -144,15 +144,22 @@ void SettingsMenu::open(SDL_JoystickID device, bool is_in_race) {
     m_is_in_race = is_in_race;
     m_input.useDevice(device);
     m_input.ignorePushedSticks();
+    if (m_mod_pages) {
+        m_mod_pages->open(is_in_race);
+    }
     openTab(TAB_GAMEPLAY);
 }
 
 void SettingsMenu::close() {
+    const bool was_open = m_open;
     if (m_open) {
         SDL_QuitSubSystem(SDL_INIT_AUDIO);
     }
     endTyping();
     m_open = false;
+    if (was_open && m_mod_pages) {
+        m_mod_pages->close();
+    }
     m_listening = Listening::NOTHING;
     m_dragging_volume = false;
     m_dragging_scroll_bar = false;
@@ -189,8 +196,7 @@ std::vector<MenuRow> SettingsMenu::rows() {
     case TAB_ONLINE:
         return onlineRows();
     case TAB_MODS:
-        return {{RowKind::UNUSABLE, langText("settings.mods.none_yet"), "", langText("settings.mods.none_yet.help"),
-                 {}}};
+        return m_mod_pages ? m_mod_pages->rows() : std::vector<MenuRow>();
     default:
         return rowsOf(static_cast<SettingsTab>(m_tab));
     }
@@ -253,11 +259,7 @@ std::vector<MenuRow> SettingsMenu::gameplayRows() {
 
 MenuRow SettingsMenu::textRow(const std::string& label, const std::string& value, bool is_number, const char* help_key,
                               std::function<void(const std::string& text)> set) {
-    MenuRow row = {RowKind::TEXT, label, value, langText(help_key), [this, value](int) {
-                       m_listening = Listening::TEXT;
-                       m_typed = value;
-                       SDL_StartTextInput(m_window);
-                   }};
+    MenuRow row = {RowKind::TEXT, label, value, langText(help_key), [this, value](int) { startTyping(value); }};
     row.set_text = [is_number, set = std::move(set)](const std::string& text) {
         std::string clean = text;
         if (is_number) {
@@ -744,6 +746,14 @@ void SettingsMenu::scrollWithMouse(SDL_FPoint mouse) {
 void SettingsMenu::change(const MenuRow& row, int direction) {
     m_message.clear();
     row.change(direction);
+    if (m_tab == TAB_MODS && m_mod_pages) {
+        if (row.kind == RowKind::CONTROL) {
+            m_listening = Listening::INPUT;
+        } else if (row.kind == RowKind::TEXT) {
+            startTyping(row.value);
+        }
+        afterModPage();
+    }
     applyBackgroundInput();
     save();
 }
@@ -773,7 +783,7 @@ void SettingsMenu::moveAcross(int direction, bool repeat) {
     const MenuRow row = rows()[m_row];
     if (row.kind == RowKind::CONTROL) {
         m_column = std::clamp(m_column + direction, 0, COLUMN_COUNT - 1);
-    } else if (row.kind == RowKind::VOLUME || (row.kind == RowKind::CHOICE && !repeat)) {
+    } else if (row.kind == RowKind::VOLUME || (row.kind == RowKind::CHOICE && (!repeat || row.repeats))) {
         change(row, direction);
     }
 }
@@ -785,8 +795,21 @@ void SettingsMenu::goBack() {
         m_listening = Listening::NOTHING;
     } else if (m_tab == TAB_CONTROLS && !showsBoxes()) {
         openBoxes(m_player);
+    } else if (m_tab == TAB_MODS && m_mod_pages && m_mod_pages->goBack()) {
+        afterModPage();
     } else {
         close();
+    }
+}
+
+// What it did may have opened another of its pages.
+void SettingsMenu::afterModPage() {
+    m_message = m_mod_pages->takeMessage();
+    if (const int row = m_mod_pages->takeRowToSelect(); row >= 0) {
+        m_row = row;
+        m_scroll = 0;
+        m_column = m_input.deviceInUse() == KEYS_AND_MOUSE ? COLUMN_KEY : COLUMN_GAMEPAD;
+        scrollTo(m_row);
     }
 }
 
@@ -837,13 +860,19 @@ bool SettingsMenu::goOnFromMouse(const MenuPress& press) {
 // ---- Waiting for a key, button, device or text ----
 
 void SettingsMenu::setTyped(std::string text) {
-    constexpr std::size_t LONGEST = 24;  // in letters
+    const auto most_letters = static_cast<std::size_t>(rows()[m_row].most_letters);
     std::erase_if(text, [](char letter) { return static_cast<unsigned char>(letter) < ' '; });
-    while (SDL_utf8strlen(text.c_str()) > LONGEST) {
+    while (SDL_utf8strlen(text.c_str()) > most_letters) {
         removeLastLetter(text);
     }
     m_typed = std::move(text);
     rows()[m_row].set_text(m_typed);
+}
+
+void SettingsMenu::startTyping(const std::string& text) {
+    m_listening = Listening::TEXT;
+    m_typed = text;
+    SDL_StartTextInput(m_window);
 }
 
 void SettingsMenu::endTyping() {
@@ -960,6 +989,10 @@ void SettingsMenu::listenForDevice(const SDL_Event& event) {
 }
 
 void SettingsMenu::takeKey(SDL_Scancode key) {
+    if (m_tab == TAB_MODS) {
+        modButtonTaken(m_mod_pages->takeKey(rows()[m_row], key));
+        return;
+    }
     const KeyTrade trade = bindKey(m_settings.controls, m_player, rows()[m_row].input, key);
     if (trade.is_refused) {
         m_message = key == SETTINGS_KEY ? langText("settings.controls.for_settings", {{"input", keyLabel(key)}})
@@ -975,7 +1008,20 @@ void SettingsMenu::takeKey(SDL_Scancode key) {
     save();
 }
 
+// Else he can press another one.
+void SettingsMenu::modButtonTaken(bool is_done) {
+    m_message = m_mod_pages->takeMessage();
+    if (is_done) {
+        m_listening = Listening::NOTHING;
+        save();
+    }
+}
+
 void SettingsMenu::takePad(PadInput pad) {
+    if (m_tab == TAB_MODS) {
+        modButtonTaken(m_mod_pages->takePad(rows()[m_row], pad));
+        return;
+    }
     const PadTrade trade = bindPad(shownControls(), rows()[m_row].input, pad);
     if (trade.is_refused) {
         m_message = pad.button == SETTINGS_BUTTON ? langText("settings.controls.for_settings", {{"input", padLabel(pad)}}) : langText("settings.controls.right_stick.taken");

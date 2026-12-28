@@ -34,7 +34,16 @@ public:
     // Loads the mods unless they are.
     void load();
     void readModsAgain();  // after one of them has changed on the disk
-    const std::vector<Mod>& ownMods() const { return m_own_mods; }  // after load()
+    const std::vector<Mod>& ownMods() const { return m_own_mods; }  // after load(): those that are on
+    // For the page with the list of mods, after load(): all that are there, as arrangeMods() has them, and what is wrong with some.
+    const std::vector<Mod>& allMods() const { return m_all_mods; }
+    const std::vector<std::string>& modProblems() const { return m_problems; }
+    void noteProblem(const std::string& problem);
+    void arrangeAllMods() { m_all_mods = arrangeMods(std::move(m_all_mods), m_settings.mods); }
+    // The player has switched some on or off, or changed their order. Does nothing if not. Never while a script runs.
+    void useModSettings();
+    void setModsHaveChanged(std::function<void()> tell) { m_mods_have_changed = std::move(tell); }
+    const std::filesystem::path& folder() const { return m_folder; }
     // Online the race's mods are the host's, so theirs are shown and our other ones not. What only changes the look stays
     // each player's choice. Never while a script runs.
     void useHostMods(std::vector<Mod> mods);
@@ -62,6 +71,7 @@ public:
     void setOnlineGame(std::function<OnlineGame*()> game) { m_online_game = std::move(game); }
 
 private:
+    void chooseOwnMods();
     void reload();
     void addRaceFunctions();
 
@@ -70,7 +80,10 @@ private:
     std::unique_ptr<UiScripts> m_scripts;
     ScreenKnowledge m_own_knowledge;
     const DrawKnowledge* m_launcher_knowledge = &m_own_knowledge;
-    std::vector<Mod> m_own_mods;
+    std::vector<Mod> m_all_mods, m_own_mods;
+    std::vector<std::string> m_read_problems;  // from reading them
+    std::vector<std::string> m_problems;       // and all others
+    std::function<void()> m_mods_have_changed;
     std::optional<std::vector<Mod>> m_host_mods;
     std::vector<ModInfo> m_used;
     bool m_is_loaded = false;

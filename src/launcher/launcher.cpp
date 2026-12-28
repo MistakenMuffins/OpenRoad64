@@ -91,6 +91,8 @@ Launcher::Launcher(SDL_Window* window, SDL_Renderer* renderer, std::string setti
       m_menu_art(art_folder, m_settings),
       m_ui(m_settings),
       m_race_page(m_place, m_ui, m_menu_art, m_settings, m_settings_path, m_race_choices) {
+    m_settings_menu.setMods(m_ui);
+    m_ui.setModsHaveChanged([this] { m_race_page.modsHaveChanged(); });
     m_menu_art.useRenderer(renderer);
     m_ui.setLauncherKnowledge(m_menu_art);
     m_ui.setOpenSettings([this] { m_settings_menu.open(m_input.deviceInUse()); });

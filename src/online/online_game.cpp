@@ -14,13 +14,17 @@ constexpr Uint64 RESULTS_NS = 15 * SDL_NS_PER_SECOND;  // so long the others hav
 
 double secondsOf(Uint64 ns) { return static_cast<double>(ns) / 1e9; }
 
-std::vector<Mod> ownMods(const std::filesystem::path& folder) {
+// All that are there. With `settings` those that are on, in their order.
+std::vector<Mod> ownMods(const std::filesystem::path& folder, const ModSettings* settings) {
     std::error_code error;
     if (!std::filesystem::is_directory(folder / "mods", error)) {
         return {};
     }
     std::vector<std::string> problems;
-    std::vector<Mod> mods = orderMods(readMods(folder / "mods", problems), problems);
+    std::vector<Mod> mods = readMods(folder / "mods", problems);
+    if (settings != nullptr) {
+        mods = chooseMods(std::move(mods), *settings, problems);
+    }
     for (const std::string& problem : problems) {
         LOG_WARNING("mods", "{}", problem);
     }
@@ -48,7 +52,7 @@ std::unique_ptr<OnlineGame> OnlineGame::host(GameData data, const RaceChoices& c
         return nullptr;
     }
     std::unique_ptr<OnlineGame> game(new OnlineGame(std::move(data)));
-    game->m_mods = ownMods(game->m_data.folder);
+    game->m_mods = ownMods(game->m_data.folder, &game->m_data.mod_settings);
     game->useWorldsOf(game->m_mods);
     HostSettings settings;
     settings.map = &game->m_data.map;
@@ -83,7 +87,7 @@ std::unique_ptr<OnlineGame> OnlineGame::join(GameData data, const RaceChoices& c
         return nullptr;
     }
     std::unique_ptr<OnlineGame> game(new OnlineGame(std::move(data)));
-    game->m_mods = ownMods(game->m_data.folder);
+    game->m_mods = ownMods(game->m_data.folder, nullptr);  // also those that he has switched off: the host decides
     game->m_address = address;
     game->connect(std::move(transport), *host, choices);
     LOG_INFO("online", "joins");  // the address is nobody's business who reads the log

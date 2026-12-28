@@ -39,6 +39,10 @@ struct PadInput {
     bool operator==(const PadInput&) const = default;
 };
 
+// "a", "leftshoulder"; a stick or trigger ends in its direction: "leftx-". Nothing at all is "", and so is what there isn't.
+std::string padToText(PadInput pad);
+PadInput padFromText(const std::string& text);
+
 constexpr int MAX_SCREEN_PLAYERS = 4;  // at one PC: as many as a split screen has parts
 
 constexpr SDL_JoystickID KEYS_AND_MOUSE = 0;  // the device in use, if it is no gamepad: none has that number
@@ -53,6 +57,8 @@ bool opensDebug(const SDL_Event& event);
 // And this one all bikes' lights, for testing them: otherwise only mods do that.
 constexpr SDL_Scancode LIGHTS_KEY = SDL_SCANCODE_F4;
 bool switchesLights(const SDL_Event& event);
+// One of these three, which no player can ride with.
+bool isReserved(SDL_Scancode key);
 
 // What a player chose to ride with. Gamepads count from DEVICE_GAMEPAD on, in the order in which they were plugged in.
 enum RideDevice : int { DEVICE_AUTOMATIC, DEVICE_KEYS, DEVICE_MOUSE, DEVICE_GAMEPAD };

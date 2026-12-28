@@ -5,6 +5,7 @@
 #include "audio/speakers.hpp"
 #include "controls.hpp"
 #include "game/original_bugs.hpp"
+#include "mod_settings.hpp"
 
 constexpr int VOLUME_MAX = 10;
 constexpr int SAVE_SLOTS_MAX = 10;
@@ -68,6 +69,8 @@ struct Settings {
     std::string join_address = "127.0.0.1";
     int host_port = 7764;
     bool host_for_network = true;
+
+    ModSettings mods;  // in a file of their own
 
     bool operator==(const Settings&) const = default;
 };

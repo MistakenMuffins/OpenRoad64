@@ -28,6 +28,7 @@ struct GameData {
     ContentList<Track> tracks;
     Content content;
     std::filesystem::path folder;  // the program's, with mods/ in it
+    ModSettings mod_settings = {};  // which of them the player uses, and how
 };
 
 struct HostPlace {

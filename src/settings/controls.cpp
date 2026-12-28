@@ -57,9 +57,6 @@ PlayerControls defaultControls(int player) {
     return controls;
 }
 
-// The program's own keys, which no player can ride with.
-bool isReserved(SDL_Scancode key) { return key == SETTINGS_KEY || key == DEBUG_KEY || key == LIGHTS_KEY; }
-
 bool hasKey(const PlayerControls& controls, SDL_Scancode key) { return std::ranges::find(controls.keys, key) != controls.keys.end(); }
 
 // The first that has it, or -1.
@@ -79,17 +76,6 @@ int whoElseHas(const Controls& controls, int player, SDL_Scancode key) {
     return -1;
 }
 
-// "a", "leftshoulder"; a stick or trigger ends in its direction: "leftx-". Nothing at all is "".
-std::string padToText(PadInput pad) {
-    if (!pad.exists()) {
-        return "";
-    }
-    if (pad.button != SDL_GAMEPAD_BUTTON_INVALID) {
-        return SDL_GetGamepadStringForButton(pad.button);
-    }
-    return std::string(SDL_GetGamepadStringForAxis(pad.axis)) + (pad.direction < 0 ? "-" : "+");
-}
-
 // Changes nothing if there is no such thing.
 void padFromText(const std::string& text, PadInput& pad) {
     if (text.empty()) {
@@ -105,6 +91,24 @@ void padFromText(const std::string& text, PadInput& pad) {
 }
 
 }  // namespace
+
+std::string padToText(PadInput pad) {
+    if (!pad.exists()) {
+        return "";
+    }
+    if (pad.button != SDL_GAMEPAD_BUTTON_INVALID) {
+        return SDL_GetGamepadStringForButton(pad.button);
+    }
+    return std::string(SDL_GetGamepadStringForAxis(pad.axis)) + (pad.direction < 0 ? "-" : "+");
+}
+
+PadInput padFromText(const std::string& text) {
+    PadInput pad;
+    padFromText(text, pad);
+    return pad;
+}
+
+bool isReserved(SDL_Scancode key) { return key == SETTINGS_KEY || key == DEBUG_KEY || key == LIGHTS_KEY; }
 
 bool opensSettings(const SDL_Event& event) {
     return (event.type == SDL_EVENT_KEY_DOWN && event.key.scancode == SETTINGS_KEY && !event.key.repeat) ||

@@ -97,12 +97,39 @@ void GameUi::load() {
         return;
     }
     m_is_loaded = true;
-    std::vector<std::string> problems;
-    m_own_mods = orderMods(readMods(m_folder / "mods", problems), problems);
-    for (const std::string& problem : problems) {
+    m_read_problems.clear();
+    m_all_mods = arrangeMods(readMods(m_folder / "mods", m_read_problems), m_settings.mods);
+    chooseOwnMods();
+    for (const std::string& problem : m_problems) {
         LOG_ERROR("mods", "{}", problem);
     }
     reload();
+}
+
+void GameUi::chooseOwnMods() {
+    m_problems = m_read_problems;
+    m_own_mods = chooseMods(m_all_mods, m_settings.mods, m_problems);
+}
+
+void GameUi::useModSettings() {
+    const std::vector<std::string> before = idsOf(m_own_mods);
+    std::vector<std::string> problems = m_read_problems;
+    std::vector<Mod> wanted = chooseMods(m_all_mods, m_settings.mods, problems);
+    if (!m_is_loaded || idsOf(wanted) == before) {
+        return;
+    }
+    m_problems = std::move(problems);
+    m_own_mods = std::move(wanted);
+    reload();
+    if (m_mods_have_changed) {
+        m_mods_have_changed();
+    }
+}
+
+void GameUi::noteProblem(const std::string& problem) {
+    if (!problem.empty() && std::ranges::find(m_problems, problem) == m_problems.end()) {
+        m_problems.push_back(problem);
+    }
 }
 
 void GameUi::readModsAgain() {
@@ -146,6 +173,7 @@ void GameUi::reload() {
     }
     problems.clear();
     m_scripts->load(used, problems);  // logs them itself
+    std::ranges::for_each(problems, [this](const std::string& problem) { noteProblem(problem); });
     LOG_INFO("mods", "{} mods, {} pieces of the HUD", used.size(), m_scripts->hudNames().size());
 }
 

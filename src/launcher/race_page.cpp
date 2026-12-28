@@ -113,36 +113,41 @@ RacePage::RacePage(MenuPlace& place, GameUi& ui, MenuArt& art, Settings& setting
     addReplayFunctions();
 }
 
+bool RacePage::readLists(const std::string& rom_path) {
+    std::optional<Assets> assets = readAssets(rom_path);
+    if (!assets) {
+        return false;
+    }
+    m_ui.load();
+    addWorlds(assets->world, assets->tracks, worldsOf(m_ui.ownMods()));
+    Content content = raceContent(*assets);
+    m_ui.noteProblem(addModContent(m_ui.ownMods(), content));
+    takeTracks(content);
+    m_bikes.clear();
+    for (const auto& [id, kind] : content.bikes) {
+        const BikeStats* const stats = assets->bike_stats.find(id);
+        m_bikes.push_back({id, kind.name_key, kind.tuning.is_cruiser, stats != nullptr ? *stats : BikeStats{}});
+    }
+    if (m_tracks.empty() || m_bikes.empty()) {
+        LOG_ERROR("race", "the ROM has {} tracks and {} bikes", m_tracks.size(), m_bikes.size());
+        m_tracks.clear();
+        return false;
+    }
+    m_rom_path = rom_path;
+    m_credits = assets->credits;
+    m_big_game.take(content);
+    m_art.takePictures(std::move(*assets), content);
+    for (int i = 0; i < MAX_SCREEN_PLAYERS; i++) {
+        m_choices.players[i] = {m_bikes[0].id, i, m_choices.players[i].device, m_settings.player_names[static_cast<std::size_t>(i)]};
+    }
+    m_choices.mode = GameMode::THRASH;
+    chooseTrack(0);
+    return true;
+}
+
 bool RacePage::open(const std::string& rom_path) {
-    if (m_tracks.empty() || rom_path != m_rom_path) {
-        std::optional<Assets> assets = readAssets(rom_path);
-        if (!assets) {
-            return false;
-        }
-        m_ui.load();
-        addWorlds(assets->world, assets->tracks, worldsOf(m_ui.ownMods()));
-        Content content = raceContent(*assets);
-        addModContent(m_ui.ownMods(), content);
-        takeTracks(content);
-        m_bikes.clear();
-        for (const auto& [id, kind] : content.bikes) {
-            const BikeStats* const stats = assets->bike_stats.find(id);
-            m_bikes.push_back({id, kind.name_key, kind.tuning.is_cruiser, stats != nullptr ? *stats : BikeStats{}});
-        }
-        if (m_tracks.empty() || m_bikes.empty()) {
-            LOG_ERROR("race", "the ROM has {} tracks and {} bikes", m_tracks.size(), m_bikes.size());
-            m_tracks.clear();
-            return false;
-        }
-        m_rom_path = rom_path;
-        m_credits = assets->credits;
-        m_big_game.take(content);
-        m_art.takePictures(std::move(*assets), content);
-        for (int i = 0; i < MAX_SCREEN_PLAYERS; i++) {
-            m_choices.players[i] = {m_bikes[0].id, i, m_choices.players[i].device, m_settings.player_names[static_cast<std::size_t>(i)]};
-        }
-        m_choices.mode = GameMode::THRASH;
-        chooseTrack(0);
+    if ((m_tracks.empty() || rom_path != m_rom_path) && !readLists(rom_path)) {
+        return false;
     }
     m_big_game.open();
     m_replay_folder = saveFolder(m_settings_path).parent_path() / "replays";
@@ -170,6 +175,14 @@ void RacePage::worldHasChanged(const Content& content) {
     m_big_game.take(content);
     const auto found = std::ranges::find(m_tracks, m_choices.track, &TrackChoice::id);
     chooseTrack(found != m_tracks.end() ? static_cast<std::size_t>(found - m_tracks.begin()) : 0);
+}
+
+// The lists are read again: at once if they are shown.
+void RacePage::modsHaveChanged() {
+    const std::string rom_path = std::exchange(m_rom_path, {});
+    if (!rom_path.empty() && isOpen() && !readLists(rom_path)) {
+        showMessage(langText("rom.cant_open"));
+    }
 }
 
 void RacePage::showIntro() {
@@ -515,7 +528,7 @@ std::string RacePage::goOnline(bool as_host, const std::string& address) {
     }
     const char* const folder = SDL_GetBasePath();
     const std::string folder_text = folder != nullptr ? folder : "";
-    GameData data = {assets->world, assets->tracks, raceContent(*assets), std::u8string(folder_text.begin(), folder_text.end())};
+    GameData data = {assets->world, assets->tracks, raceContent(*assets), std::u8string(folder_text.begin(), folder_text.end()), m_settings.mods};
     m_online = as_host ? OnlineGame::host(std::move(data), m_choices, m_settings.bugs, {m_settings.host_port, m_settings.host_for_network}, problem)
                        : OnlineGame::join(std::move(data), m_choices, address, problem);
     return problem;

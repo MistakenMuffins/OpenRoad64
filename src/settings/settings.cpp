@@ -132,6 +132,11 @@ std::map<std::string, Lines>& knownLines() {
     return s_known;
 }
 
+std::map<std::string, ModSettings>& savedMods() {
+    static std::map<std::string, ModSettings> s_saved;
+    return s_saved;
+}
+
 Lines linesOf(const std::string& text) {
     Lines result;
     std::istringstream stream(text);
@@ -208,6 +213,7 @@ Settings loadSettings(const std::string& file_path) {
         readSetting(settings, name, value);
     }
     knownLines()[file_path] = lines;
+    settings.mods = savedMods()[file_path] = loadModSettings(modSettingsPath(file_path));
     return settings;
 }
 
@@ -235,5 +241,10 @@ bool saveSettings(const std::string& file_path, const Settings& settings) {
         return false;
     }
     known = own;
-    return true;
+    ModSettings& saved = savedMods()[file_path];
+    if (settings.mods == saved) {
+        return true;
+    }
+    saved = settings.mods;
+    return saveModSettings(modSettingsPath(file_path), settings.mods);
 }

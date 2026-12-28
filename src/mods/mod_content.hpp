@@ -6,5 +6,5 @@
 #include "game/world.hpp"
 #include "mods/mod.hpp"
 
-// In the order to load. If a mod is broken nothing is added, and the log says why: no race would begin with it either.
-void addModContent(std::span<const Mod> mods, Content& content);
+// In the order to load. If a mod is broken nothing is added, as no race would begin with it either: gives back what is wrong, or "".
+std::string addModContent(std::span<const Mod> mods, Content& content);

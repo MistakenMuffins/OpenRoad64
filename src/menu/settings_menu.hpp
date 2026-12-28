@@ -9,6 +9,7 @@
 #include "menu_input.hpp"
 #include "menu_list.hpp"
 #include "menu_painter.hpp"
+#include "mod_pages.hpp"
 #include "player_boxes.hpp"
 #include "settings/race_choices.hpp"
 #include "settings/settings.hpp"
@@ -25,6 +26,7 @@ class SettingsMenu {
 public:
     SettingsMenu(MenuPlace& place, Settings& settings, std::string settings_path, RaceChoices& choices);
 
+    void setMods(GameUi& ui) { m_mod_pages.emplace(ui, m_settings, m_choices); }  // it has to stay; without it there is no page for them
     void applyAll();  // once, at the start
     // With the device that opened it, see MenuInput. During a race, players are added and removed for the next one.
     void open(SDL_JoystickID device, bool is_in_race = false);
@@ -115,8 +117,11 @@ private:
     void listenForDevice(const SDL_Event& event);
     bool type(const SDL_Event& event);
     void setTyped(std::string text);
+    void startTyping(const std::string& text);
     void endTyping();
     void takeKey(SDL_Scancode key);
+    void modButtonTaken(bool is_done);
+    void afterModPage();
     void takePad(PadInput pad);
     void takeDevice(int device);
 
@@ -174,6 +179,7 @@ private:
     std::string m_settings_path;
     RaceChoices& m_choices;
     PlayerBoxes m_boxes;
+    std::optional<ModPages> m_mod_pages;
     MenuInput m_input;
     bool m_open = false;
     bool m_is_in_race = false;

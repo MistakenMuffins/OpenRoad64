@@ -48,6 +48,12 @@ file that is damaged, compressed, has a name twice, or one that leads out of it,
 says why. If a folder and a file are the same mod, the folder is used. The World Editor shows the world of a packed mod but
 changes none: for that you need its folder.
 
+## The list of mods
+
+The launcher shows all mods under Settings, Mods: which are on, their versions, and what is wrong with one that can't be used.
+Choose a mod to switch it off, to load it earlier or later, or to get to its options and controls. New mods come last and are on.
+What the player has chosen is kept in `mod_settings.json` beside the settings and never in the mod, so a new version keeps it.
+
 ## A first script
 
     content.addBike("my_mod:chopper", { name_key = "my_mod.bike.chopper", like = "base:bike_dumoto_500", mass = 250 })

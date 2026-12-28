@@ -215,7 +215,7 @@ RaceEnd showWorldEditor(Launcher& launcher, SDL_Window* window, const std::files
     launcher.ui().readModsAgain();
     useWorlds(drawing, worldsOf(launcher.ui().ownMods()));
     Content content = raceContent(drawing.assets);
-    addModContent(launcher.ui().ownMods(), content);
+    launcher.ui().noteProblem(addModContent(launcher.ui().ownMods(), content));
     launcher.racePage().worldHasChanged(content);
     return end;
 }
