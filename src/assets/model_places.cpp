@@ -39,8 +39,12 @@ struct Triangle {
     std::array<Vec3f, 3> corners;
 };
 
-// How far along the ray it is met, from either side of the triangle.
-std::optional<float> meet(const Vec3f& from, const Vec3f& direction, const Triangle& triangle) {
+struct Meeting {
+    float distance;       // along the ray
+    float second, third;  // how near it is to these corners, from 0 to 1
+};
+// From either side of the triangle.
+std::optional<Meeting> meetAt(const Vec3f& from, const Vec3f& direction, const Triangle& triangle) {
     const Vec3f& a = triangle.corners[0];
     const Vec3f ab = RR_vec3Sub(triangle.corners[1], a);
     const Vec3f ac = RR_vec3Sub(triangle.corners[2], a);
@@ -56,7 +60,11 @@ std::optional<float> meet(const Vec3f& from, const Vec3f& direction, const Trian
     if (!(u >= 0 && v >= 0 && u + v <= 1)) {
         return std::nullopt;
     }
-    return RR_vec3Dot(ac, other_side) / slope;
+    return Meeting{RR_vec3Dot(ac, other_side) / slope, u, v};
+}
+std::optional<float> meet(const Vec3f& from, const Vec3f& direction, const Triangle& triangle) {
+    const std::optional<Meeting> met = meetAt(from, direction, triangle);
+    return met ? std::optional(met->distance) : std::nullopt;
 }
 
 // The best level of a model at rest.
@@ -471,4 +479,34 @@ ModelPlace moved(ModelPlace place, const Vec3f& position, const Vec3f& turn) {
 const ModelPlace* findPlace(std::span<const ModelPlace> places, std::string_view name) {
     const auto found = std::ranges::find(places, name, &ModelPlace::name);
     return found != places.end() ? &*found : nullptr;
+}
+
+std::vector<ModelHit> hitsOf(const Model& model, const Vec3f& from, const Vec3f& direction) {
+    std::vector<ModelHit> hits;
+    if (model.levels.empty()) {
+        return hits;
+    }
+    const DetailLevel& level = model.levels.front();
+    for (const ModelPart& part : level.parts) {
+        for (std::uint32_t i = part.first_index; i + 2 < part.first_index + part.index_count; i += 3) {
+            const Vertex* const corners[] = {&level.vertices[level.indices[i]], &level.vertices[level.indices[i + 1]], &level.vertices[level.indices[i + 2]]};
+            Triangle triangle = {part.bone, {}};
+            for (std::size_t corner = 0; corner < 3; corner++) {
+                triangle.corners[corner] = placeAtRest(level, part.bone, corners[corner]->position);
+            }
+            const std::optional<Meeting> met = meetAt(from, direction, triangle);
+            if (met && met->distance >= 0) {
+                const float first = 1 - met->second - met->third;
+                hits.push_back({met->distance, &part, corners[0]->u * first + corners[1]->u * met->second + corners[2]->u * met->third,
+                                corners[0]->v * first + corners[1]->v * met->second + corners[2]->v * met->third});
+            }
+        }
+    }
+    std::ranges::stable_sort(hits, {}, &ModelHit::distance);
+    return hits;
+}
+
+std::optional<Vec3f> meetModel(const Model& model, const Vec3f& from, const Vec3f& direction) {
+    const std::vector<ModelHit> hits = hitsOf(model, from, direction);
+    return hits.empty() ? std::nullopt : std::optional(RR_vec3Add(from, RR_vec3Scale(direction, hits.front().distance)));
 }

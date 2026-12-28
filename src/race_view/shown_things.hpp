@@ -30,6 +30,8 @@ struct ShownThing {
 struct ShownVehicle : ShownThing {  // its place is on the ground, in the middle
     VehicleId id;
     int object_kind = 0;  // in WorldMap::object_kinds: its model
+    float speed = 0;
+    bool brakes = false;  // or it stands
 };
 
 struct ShownPerson : ShownThing {

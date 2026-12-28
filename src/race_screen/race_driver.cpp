@@ -98,3 +98,24 @@ void LocalRace::step(std::span<const RiderInput> inputs, std::vector<RideEvent>&
 }
 
 void LocalRace::setBugs(const OriginalBugs& bugs) { m_world.bugs = m_before.bugs = bugs.only(BugScope::IN_RACE); }
+
+// The last step may be done again, from the race before it: that one has to change in the same way.
+void LocalRace::edit(const RaceEdit& edit) {
+    if (!canEdit()) {
+        return;
+    }
+    edit(m_world, m_assets.world);
+    if (m_before.is_running) {
+        std::swap(m_world.content, m_before.content);
+        edit(m_before, m_assets.world);
+        std::swap(m_world.content, m_before.content);
+    }
+}
+
+void LocalRace::restartWith(const RaceChoices& choices, const OriginalBugs& bugs) {
+    if (canEdit()) {
+        m_choices = choices;
+        setBugs(bugs);
+        restart();
+    }
+}

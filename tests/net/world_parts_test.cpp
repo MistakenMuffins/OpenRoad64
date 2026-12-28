@@ -73,6 +73,8 @@ void testRidesOn(const Content& content, const WorldMap& map, const TextId& trac
     World world = newRace(content, track, 14, rate);
     world.shared_values[SPORT_BIKE] = std::string("a text");
     world.shared_values[CRUISER] = 1.5;
+    world.signals.setAll(LightKind::RED, true);
+    world.signals.setAt(300, LightKind::ARROW, true);
     Random random;
     WorldParts told = partsOf(world);
     std::vector<RideEvent> events;

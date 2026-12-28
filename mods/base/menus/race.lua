@@ -2,6 +2,7 @@
 -- who rides with what. setup.* has what is chosen.
 
 local choices = require("menus/choices")
+local weather = require("menus/weather")
 local nextOf, entryOf, levelText = choices.nextOf, choices.entryOf, choices.levelText
 
 local MODES = choices.MODES
@@ -115,6 +116,7 @@ local function addRace(rows)
         kind = Row.CHOICE, key = "police", label_key = "race.police", help_key = "race.police.help", value = policeText(race),
         on_change = function(direction) choices.setPolice(nextOf(POLICE, not race.is_police_automatic and race.police_riders, direction) or nil) end,
     })
+    weather.addRows(rows)
 end
 
 -- --- The players at this PC ---

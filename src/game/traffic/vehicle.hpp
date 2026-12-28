@@ -35,6 +35,7 @@ struct VehicleModel {
     float height = 1;
     float width = 3;  // all of it, not half
     float length = 6;
+    float speed_scale = 1;  // of the usual speed on the road
 };
 
 struct Vehicle {
@@ -66,6 +67,7 @@ struct Vehicle {
     // --- How it drives ---
     DriveMode mode = DriveMode::LANE;
     DriveMode new_mode = DriveMode::LANE;  // for the next step
+    float speed_scale = 1;    // as in VehicleModel
     float target_speed = 0;
     float accel = 0;       // it brakes that hard, and speeds up with a quarter of it
     float chase_time = 0;  // for how many seconds a police car still chases

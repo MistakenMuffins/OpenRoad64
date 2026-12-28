@@ -7,6 +7,8 @@ const float CELL_SIZE = 256.0f;
 
 const uint NO_TEXTURE = 0u;          // a white pixel
 const uint FROM_INSTANCE = 1u << 31;  // the other bits: which texture of the instance's set
+const uint PART_IS_ROAD = 1u << 30;   // in GpuPart::texture
+const uint PART_HAS_SEED = 1u << 29;  // the same: the alpha of its corners is Mesh::Part::has_seed's number
 const uint ONE_TEXTURE = 1u << 31;    // GpuInstance::textures is a texture, not a set
 const uint OWN_BONES = 1u << 31;      // GpuInstance::bones is in this frame's bones, not those at rest
 
@@ -14,6 +16,14 @@ const uint OWN_BONES = 1u << 31;      // GpuInstance::bones is in this frame's b
 const uint INSTANCE_NEAR_FOG = 1u;
 const uint INSTANCE_FACES_EYE = 2u;
 const uint INSTANCE_STILL_TEXTURES = 4u;
+const uint INSTANCE_ONE_SHADE = 8u;
+const uint INSTANCE_IGNORES_LIGHT = 16u;
+// What model.vert gives model.frag for those instead of how far the surface faces up.
+const float IGNORES_LIGHT = -2.0;
+
+// GpuView::light_use; 0 is the original, which has the same light from everywhere
+const uint LIGHT_SHADES = 1u;      // `around` and `direct` count
+const uint LIGHT_BY_NORMALS = 2u;  // and what faces the sun is brighter, with the sky's colours by the time of day
 
 const uint TEXTURE_REPEATS = 1u;
 
@@ -30,6 +40,9 @@ const uint SPRITE_IN_METRES = 4u;  // the lowest bits are PictureColors
 const uint SPRITE_ON_TOP = 8u;
 const uint SPRITE_IN_FOG = 16u;
 const uint SPRITE_CUT_OUT = 32u;
+const uint SPRITE_IGNORES_LIGHT = 128u;
+const uint SPRITE_STANDS = 64u;  // see Sprite::stands_along
+const uint SPRITE_CATCHES_LIGHT = 256u;  // see Sprite::catches_light
 
 struct GpuVertex {
     float x, y, z;
@@ -61,7 +74,8 @@ struct GpuInstance {
     uint textures;
     uint bones;
     uint flags;
-    uint spare_0, spare_1;
+    float radius;  // of a sphere around it
+    uint spare_0;
 };
 
 struct GpuSprite {
@@ -74,7 +88,7 @@ struct GpuSprite {
     float shrink;
     uint texture;
     uint flags;
-    uint spare_0, spare_1;
+    float along_x, along_y;  // with SPRITE_STANDS
 };
 
 struct GpuTexture {
@@ -83,6 +97,25 @@ struct GpuTexture {
     uint frame_ms;
     uint flags;
     uint spare_0, spare_1, spare_2;
+};
+
+struct GpuLight {
+    int cell_x, cell_y, cell_z;
+    uint color;
+    float x, y, z;
+    float reach;
+    float to_x, to_y, to_z;  // where it shines
+    float edge;              // the cosine of the angle from the middle of its cone to the edge
+    float brightness;
+    float beam_length, beam;
+    float glow;
+    float pool_ahead;                // from under the lamp to the middle of its puddle
+    float pool_along_x, pool_along_y, pool_along_z;  // on the floor that the puddle would lie on
+    float pool_up_x, pool_up_y, pool_up_z;           // of that floor
+    float pool_half_width, pool_half_length;
+    float pool;                      // how bright the puddle is; 0: none
+    float pool_height;               // of the lamp over that floor
+    float glow_around;               // see Light
 };
 
 // A corner of a flat picture.
@@ -102,6 +135,7 @@ layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Bo
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Instances { GpuInstance at[]; };
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Sprites { GpuSprite at[]; };
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Textures { GpuTexture at[]; };
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Lights { GpuLight at[]; };
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Corners { GpuCorner at[]; };
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer Numbers { uint at[]; };
 #endif
@@ -116,6 +150,7 @@ struct GpuView {
     ADDRESS_OF(Textures) textures;
     ADDRESS_OF(Numbers) texture_sets;  // lists of textures, one after the other
     ADDRESS_OF(Numbers) drawn;  // the numbers of the instances and sprites in view, in the order of drawing
+    ADDRESS_OF(Numbers) windows;  // see WindowTable
 
     // Where the camera is, and the length 1 vectors to its right, up and ahead.
     int eye_cell_x, eye_cell_y, eye_cell_z;
@@ -147,6 +182,44 @@ struct GpuView {
     uint time_ms;
     uint texture_filter;
     uint smooth_distance;
+
+    // The sun, or at night the moon.
+    uint light_use;
+    uint sky_light;  // the panorama's colours are multiplied with it
+    uint disc_color;
+    float stars;  // how bright
+    float to_light_x, to_light_y, to_light_z;
+    float around_red, around_green, around_blue;
+    float direct_red, direct_green, direct_blue;  // on what faces the light
+
+    // The shadows: the world as the sun sees it, without perspective, in a picture that only has depth.
+    // Its GpuView has right, up and ahead as the sun looks, zoom_x and zoom_y for 1 / half its width, and
+    // depth_near for how much the depth changes in a metre.
+    ADDRESS_OF(Views) shadow_view;
+    ADDRESS_OF(Lights) lights;  // the lamps near the view
+    uint shadow_map;  // in the list of textures; NO_TEXTURE: there are no shadows
+    uint light_count;
+
+    // The weather.
+    uint has_weather;
+    uint rain_count, snow_count;  // drops and flakes around the camera
+    uint falling_color;
+    float rain_moved_x, rain_moved_y, rain_moved_z;  // how far all of it has fallen, in metres
+    float snow_moved_x, snow_moved_y, snow_moved_z;
+    float rain_way_x, rain_way_y, rain_way_z;  // in a second, as seen from the camera
+    float clouds;  // how much of the sky they cover, from 0 to 1
+    float clouds_moved_x, clouds_moved_y;
+    uint cloud_color;
+    float haze;    // how much of the sky the fog hides
+    float wet;     // the road, from 0 to 1
+    float white;   // the ground with snow
+    float bolt;    // how bright the lightning in the sky is
+    float bolt_heading;  // in radians, from x to y
+    uint bolt_shape;     // any number: each looks different
+
+    // The lit windows.
+    uint window_count;   // so many textures are in `windows`; 0: none is lit
+    float window_light;  // how bright, from 0 to 1
 };
 
 // What changes between draws.

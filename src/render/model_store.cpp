@@ -193,6 +193,7 @@ void ModelStore::addLevel(const Source& source, RenderModel& model, std::vector<
             } else {
                 parts[p].texture = m_textures.numberOf(part.picture.texture);
             }
+            parts[p].texture |= (part.is_road ? PART_IS_ROAD : 0) | (part.has_seed ? PART_HAS_SEED : 0);
             addTriangles(source, p, vertices, indices);
         }
     }
@@ -240,7 +241,7 @@ ModelId ModelStore::add(const Mesh& mesh, std::string_view name) {
     RenderModel entry;
     Source source = {mesh.vertices, mesh.colors, mesh.indices, {}, {Bone{}}};
     for (const Mesh::Part& part : mesh.parts) {
-        source.parts.push_back({part.first_index, part.index_count, 0, part.picture});
+        source.parts.push_back({part.first_index, part.index_count, 0, part.picture, part.is_road, part.has_seed});
     }
     std::vector<GpuBone> rest_bones;
     try {

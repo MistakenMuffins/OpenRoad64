@@ -6,6 +6,7 @@
 
 #include "assets/asset_names.hpp"
 #include "figures.hpp"
+#include "debug/log.hpp"
 #include "game/core/angles.hpp"
 
 namespace {
@@ -163,6 +164,26 @@ CameraSight RaceView::look(const RaceShow& show, const ShownRider& shown) const 
     return sight;
 }
 
+// Whether there is something over a place that keeps the rain off, such as a bridge or a tunnel.
+static bool hasRoof(const Ground& ground, const Vec3f& place) {
+    constexpr float HIGHEST = 40, LEAST = 1;  // metres above it
+    GroundPoint above;
+    above.x = place.x * GROUND_UNITS_PER_METRE;
+    above.y = place.y * GROUND_UNITS_PER_METRE;
+    above.z = (place.z + HIGHEST) * GROUND_UNITS_PER_METRE;
+    RR_objInit(above);
+    return RR_objUpdateGround(ground, above) && above.z > (place.z + LEAST) * GROUND_UNITS_PER_METRE;
+}
+
+constexpr float PACE_SECONDS = 0.3f;  // the slant of the rain follows the speed about that fast
+
+// Where the camera looks, level.
+static Vec3f aheadOf(const CameraPlace& camera) {
+    Vec2f ahead = RR_vec3ToVec2(RR_vec3Sub(camera.target, camera.eye));
+    RR_vec2Normalize(ahead);
+    return {ahead.x, ahead.y, 0};
+}
+
 void RaceView::step(const RaceShow& show, float race_seconds, const Ground& ground, const OriginalBugs& bugs, float step_seconds) {
     const ShownRider* const shown = findRider(show.riders, rider);
     if (shown == nullptr) {
@@ -200,6 +221,11 @@ void RaceView::step(const RaceShow& show, float race_seconds, const Ground& grou
         m_catch_up = {};
         m_has_cut = true;
     }
+    if (!m_has_cut) {
+        const float pace = std::max(RR_vec3Dot(RR_vec3Sub(m_progress.now.eye, m_before.eye), aheadOf(m_progress.now)) / step_seconds, 0.0f);
+        m_progress.pace += (pace - m_progress.pace) * step_seconds / (step_seconds + PACE_SECONDS);
+    }
+    m_is_sheltered = hasRoof(ground, m_progress.now.eye);
 }
 
 void RaceView::redo(const RaceShow& show, float race_seconds, const Ground& ground, const OriginalBugs& bugs, float step_seconds, float part_of_step) {
@@ -220,6 +246,9 @@ CameraPlace RaceView::pathPlace(float part_of_step) const {
     return {RR_vec3Lerp(m_before.eye, now.eye, part_of_step), RR_vec3Lerp(m_before.target, now.target, part_of_step), RR_vec3Lerp(m_before.up, now.up, part_of_step),
             RR_vec3Lerp(m_before.middle, now.middle, part_of_step)};
 }
+
+// Only straight ahead: in a turn the camera also swings to the side, and all the rain would lean over with it.
+Vec3f RaceView::rideSpeed(float part_of_step) const { return RR_vec3Scale(aheadOf(place(part_of_step)), m_progress.pace); }
 
 CameraPlace RaceView::shownPlace(float part_of_step) const { return m_free_look.placeFor(place(part_of_step)); }
 
@@ -251,6 +280,8 @@ View RaceView::toView(const Scene& world) const {
     view.top = part.top;
     view.right = part.right;
     view.bottom = part.bottom;
+    view.speed = m_speed;
+    view.is_sheltered = m_is_sheltered;
     return view;
 }
 
@@ -281,10 +312,16 @@ void RaceShow::redo(const World& world, float part_of_step, std::span<const Ride
 
 void RaceShow::noteWorld(const World& world) {
     m_pickups = world.race.pickups;
+    m_road_lights = world.road_lights;
+    m_signals_on = world.signals.on;
+    ignoreLight({}, world.content);
     m_surfaces = world.content.ride_tuning.surfaces;
     m_step_seconds = world.rules.stepSeconds();
     if (m_attachments.kinds.size() != world.content.attachments.kinds.size()) {
         m_attachments = world.content.attachments;  // stays the same from here on
+    }
+    if (m_lamps.size() != world.content.object_lights.size()) {
+        m_lamps = world.content.object_lights;  // so does this
     }
     m_players.clear();
     for (const auto [id, rider] : world.riders) {
@@ -310,6 +347,32 @@ RaceShow::Models RaceShow::find(const TextId& id) const {
     const auto model = m_mod_models->models.find(id);
     const auto uploaded = m_mod_models->uploaded.find(id);
     return model != m_mod_models->models.end() && uploaded != m_mod_models->uploaded.end() ? Models{&model->second, uploaded->second} : Models{};
+}
+
+void RaceShow::ignoreLight(std::span<Instance> instances, const Content& content) {
+    if (!m_ignore_light) {  // stays the same for the whole race
+        m_ignore_light.emplace();
+        for (const std::set<TextId>* const ids : {&content.ignore_light, &m_assets.ignore_light}) {
+            for (const TextId& id : *ids) {
+                const Models models = find(id).model != nullptr ? find(id) : find(bikeModel(id));
+                if (models.model != nullptr) {
+                    m_ignore_light->push_back(models.uploaded);
+                } else {
+                    LOG_WARNING("race", "'{}' should ignore the light, but there is no such bike or model", id.text());
+                }
+            }
+        }
+    }
+    markIgnoring(instances);
+}
+
+void RaceShow::markIgnoring(std::span<Instance> instances) const {
+    if (!m_ignore_light || m_ignore_light->empty()) {
+        return;
+    }
+    for (Instance& instance : instances) {
+        instance.ignores_light = std::ranges::find(*m_ignore_light, instance.model) != m_ignore_light->end();
+    }
 }
 
 void RaceShow::pose(Figure& figure, const RiderSight& state, float seconds, const RaceLook& look, int view_count) {
@@ -350,6 +413,7 @@ void RaceShow::addRider(RaceView& view, const ShownRider& rider, const RiderSigh
         instance.rotation = rotation;
         instance.light = light;
         instance.has_near_fog = true;
+        instance.has_one_shade = true;
         return instance;
     };
     const auto setPose = [](Instance& instance, const Model& model, std::uint32_t first_pose, int level) {
@@ -365,6 +429,9 @@ void RaceShow::addRider(RaceView& view, const ShownRider& rider, const RiderSigh
         instance.textures_stand_still = look.bugs.has(OriginalBug::POLICE_LIGHTS_FROZEN);
         if (!rider.attachments.empty()) {
             addAttachments(view, rider, AttachTo::BIKE, bikeModel(rider.bike), *bike.model, Instance(instance), first_pose, look);
+        }
+        if (rider.has_lights) {
+            addLamps(view, rider, state, *bike.model, look);
         }
     }
     const TextId body_id = riderModel(state.rider.seat, rider.figure);
@@ -386,7 +453,7 @@ void RaceShow::addRider(RaceView& view, const ShownRider& rider, const RiderSigh
     }
 
     // The shadows, a little above the ground so that it doesn't hide them.
-    if (RR_vec3DistanceSq(state.rear.place, eye) < SIGHT_SHADOWS * SIGHT_SHADOWS) {
+    if (look.has_flat_shadows && RR_vec3DistanceSq(state.rear.place, eye) < SIGHT_SHADOWS * SIGHT_SHADOWS) {
         constexpr float ABOVE_GROUND = 0.1f;
         const auto addShadow = [&](ModelNumber model, const Vec3f& below, float ground, const Quat& rotation) {
             add(find(baseId(model)), {below.x, below.y, ground + ABOVE_GROUND}, rotation, DARK).decal_layer = 1;
@@ -457,16 +524,47 @@ void RaceShow::addAttachments(RaceView& view, const ShownRider& rider, AttachTo 
     }
 }
 
+// What a mod says counts first, then the bike's own file in objects.
+void RaceShow::addLamps(RaceView& view, const ShownRider& rider, const RiderSight& state, const Model& model, const RaceLook& look) {
+    constexpr float SEEN = 250;  // metres
+    if (look.darkness <= 0 || RR_vec3DistanceSq(state.bike_place, view.m_shown.eye) > SEEN * SEEN) {
+        return;
+    }
+    const std::vector<ObjectLight>* lamps = findLights(rider.kind, m_lamps, {});
+    if (lamps == nullptr) {
+        lamps = findLights(rider.bike, m_lamps, m_assets.object_lights);
+    }
+    if (lamps == nullptr) {
+        const auto [usual, is_new] = m_usual_lights.try_emplace(rider.bike);
+        if (is_new) {
+            usual->second = usualLights(bikeModel(rider.bike), model);
+        }
+        lamps = &usual->second;
+    }
+    addLights(view.m_scene.lights, *lamps, {preciseOf(state.bike_place), state.bike_rotation, model.lowest.z}, look.darkness, state.rider.brake_time > 0);
+}
+
 // As in the original: one model each, whose wheels don't turn and which has no shadow.
 void RaceShow::addVehicles(RaceView& view, float part_of_step, const RaceLook& look) const {
     for (const ShownVehicle& vehicle : vehicles) {
         const ThingPlace shown = vehicle.placeAt(part_of_step);
         Instance& instance = view.m_scene.instances.emplace_back();
-        instance.model = m_uploaded.model(m_assets.world.object_kinds[static_cast<std::size_t>(vehicle.object_kind)].model);
+        const TextId& model = m_assets.world.object_kinds[static_cast<std::size_t>(vehicle.object_kind)].model;
+        instance.model = m_uploaded.model(model);
         instance.position = preciseOf(shown.place);
         instance.rotation = shown.rotation;
         instance.light = lightOf(vehicle.color);
+        instance.has_one_shade = true;
         instance.textures_stand_still = look.bugs.has(OriginalBug::POLICE_LIGHTS_FROZEN);
+        const bool shines = m_road_lights.vehicles && look.darkness > 0;
+        const std::vector<ObjectLight>* const lights = shines || m_signals_on != 0 ? findLights(model, m_lamps, m_assets.object_lights) : nullptr;
+        if (lights != nullptr) {
+            const LitThing thing = {instance.position, shown.rotation, m_assets.models.find(model)->lowest.z};
+            if (shines) {
+                addLights(view.m_scene.lights, *lights, thing, look.darkness, vehicle.brakes);
+            }
+            addSignals(view.m_scene.lights, *lights, thing, look.darkness, m_signals_on);
+        }
     }
 }
 
@@ -487,6 +585,7 @@ void RaceShow::addPeople(RaceView& view, float part_of_step, const RaceLook& loo
         instance.position = preciseOf(shown.place);
         instance.rotation = shown.rotation;
         instance.light = lightOf(person.color);
+        instance.has_one_shade = true;
         instance.level = RR_vec3Distance(shown.place, view.m_shown.target) < NEAR * look.detail_distance ? 0 : 1;
         instance.first_pose = firstPoseOf(*models.model, first_pose, instance.level);
         instance.textures = m_uploaded.skins[static_cast<std::size_t>(person.skin)];
@@ -540,6 +639,7 @@ void RaceShow::addSprites(RaceView& view, std::span<const Particle> from_weapons
         sprite.colors = PictureColors::TWO_COLORS;
         sprite.color = {1, 0, 0, 1};
         sprite.second_color = {glow(1.5), glow(0.3), glow(3), 1};
+        sprite.ignores_light = true;  // seen as well at night
         sprite.shrink = SHRINK;
     }
     // In the mode TAG an arrow over whoever is it, but not in his own view.
@@ -555,6 +655,21 @@ void RaceShow::addSprites(RaceView& view, std::span<const Particle> from_weapons
 }
 
 // The sky moves with the camera.
+void RaceShow::addFogClouds(RaceView& view, float seconds, const FogCloudLook& look) {
+    constexpr float FOLLOW_SECONDS = 0.4f;
+    const Vec3f level = aheadOf(view.m_shown);
+    const Vec2f now = {level.x, level.y};
+    Vec2f ahead = view.m_clouds_ahead.value_or(now);
+    if (ahead.x * now.x + ahead.y * now.y < 0) {
+        ahead = now;  // the camera has jumped, or looks back
+    }
+    const float part = seconds / (seconds + FOLLOW_SECONDS);
+    ahead = {ahead.x + (now.x - ahead.x) * part, ahead.y + (now.y - ahead.y) * part};
+    RR_vec2Normalize(ahead);
+    view.m_clouds_ahead = ahead;
+    m_fog_clouds.add(view.m_scene.sprites, m_uploaded.fog_cloud, look, view.m_shown.eye, ahead, {m_assets.world, m_surfaces});
+}
+
 void RaceShow::setSky(RaceView& view, std::span<const RaceView> views, const OriginalBugs& bugs) {
     SkyPart sky;
     const RaceView* whose = &view;
@@ -586,9 +701,11 @@ void RaceShow::draw(float part_of_step, float seconds, const RaceLook& look, std
     int view_count = 1;
     for (RaceView& view : views) {
         view.m_shown = view.shownPlace(part_of_step);
+        view.m_speed = view.rideSpeed(part_of_step);
         view.m_scene.instances.clear();
         view.m_scene.poses.clear();
         view.m_scene.sprites.clear();
+        view.m_scene.lights.clear();
         view_count = std::max(view_count, view.part.count);
     }
     m_states.clear();
@@ -617,5 +734,7 @@ void RaceShow::draw(float part_of_step, float seconds, const RaceLook& look, std
         addPeople(view, part_of_step, look);
         addMarks(view, part_of_step, look);
         addSprites(view, from_weapons);
+        markIgnoring(view.m_scene.instances);
+        addFogClouds(view, seconds, look.fog_clouds);
     }
 }

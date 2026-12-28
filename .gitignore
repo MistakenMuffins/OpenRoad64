@@ -10,5 +10,8 @@ logs/
 crashes/
 settings.txt
 
+# The bikes and so on, from your own game
+objects/
+
 # Saved games
 saves/

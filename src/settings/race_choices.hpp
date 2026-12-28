@@ -60,6 +60,9 @@ struct RaceChoices {
     std::optional<float> vehicles_per_km;
     std::optional<float> people_per_km;
     std::optional<PoliceChoice> police;
+    float sun_height = RaceRules{}.sun_height;
+    float day_minutes = 0;  // 0: the sun stands still
+    Weather weather;
     std::optional<RaceLevel> level;  // nothing: that of the fastest bike, see raceLevel()
     int player_count = 1;
     bool is_count_fixed = false;  // the host of an online game has been told

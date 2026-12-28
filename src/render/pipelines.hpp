@@ -12,6 +12,10 @@ enum class PipelineKind {
     SEE_THROUGH,  // models that are mixed with what is behind
     SPRITE,
     BACKGROUND,
+    FALLING,      // rain and snow
+    BEAM,         // lamps, in the air
+    SHADOW_SOLID,    // models in the shadow map, which has only depth
+    SHADOW_CUT_OUT,
     FINISH,       // brings the views to the window's size
     OVERLAY,
 };

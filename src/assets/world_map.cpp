@@ -33,6 +33,26 @@ void checkRoom(const std::vector<T>& list, std::size_t more) {
     }
 }
 
+// Of each vertex, all its triangles' normals added up. Large triangles count more.
+std::vector<Vec3f> normalSums(const GroundMesh& mesh) {
+    std::vector<Vec3f> sums(mesh.vertices.size());
+    for (std::size_t i = 0; i < mesh.indices.size(); i += 3) {
+        const Vec3f& a = mesh.vertices[mesh.indices[i]].position;
+        const Vec3f& b = mesh.vertices[mesh.indices[i + 1]].position;
+        const Vec3f& c = mesh.vertices[mesh.indices[i + 2]].position;
+        const Vec3f normal = RR_vec3Cross(RR_vec3Sub(b, a), RR_vec3Sub(c, a));
+        for (std::size_t j = i; j < i + 3; j++) {
+            sums[mesh.indices[j]] = RR_vec3Add(sums[mesh.indices[j]], normal);
+        }
+    }
+    return sums;
+}
+
+Vec3f normalOf(const Vec3f& sum) {
+    const float length = std::sqrt(RR_vec3Dot(sum, sum));
+    return length > 0 ? RR_vec3Scale(sum, 1 / length) : Vec3f{0, 0, 1};
+}
+
 // --- A cell's file (see GridCellData, GridPart, GridBlock ... in the decomp's obj.h) ---
 
 struct CellHeader {
@@ -201,26 +221,10 @@ private:
         }
     }
 
-    // Large triangles count more.
     void makeNormals() {
-        GroundMesh& mesh = m_cell.mesh;
-        for (std::size_t i = 0; i < mesh.indices.size(); i += 3) {
-            const Vec3f& a = mesh.vertices[mesh.indices[i]].position;
-            const Vec3f& b = mesh.vertices[mesh.indices[i + 1]].position;
-            const Vec3f& c = mesh.vertices[mesh.indices[i + 2]].position;
-            const Vec3f to_b = {b.x - a.x, b.y - a.y, b.z - a.z};
-            const Vec3f to_c = {c.x - a.x, c.y - a.y, c.z - a.z};
-            for (int j = 0; j < 3; j++) {
-                Vec3f& normal = mesh.vertices[mesh.indices[i + j]].normal;
-                normal.x += to_b.y * to_c.z - to_b.z * to_c.y;
-                normal.y += to_b.z * to_c.x - to_b.x * to_c.z;
-                normal.z += to_b.x * to_c.y - to_b.y * to_c.x;
-            }
-        }
-        for (Vertex& vertex : mesh.vertices) {
-            Vec3f& normal = vertex.normal;
-            const float length = std::sqrt(RR_vec3Dot(normal, normal));
-            normal = length > 0 ? Vec3f{normal.x / length, normal.y / length, normal.z / length} : Vec3f{0, 0, 1};
+        const std::vector<Vec3f> sums = normalSums(m_cell.mesh);
+        for (std::size_t i = 0; i < sums.size(); i++) {
+            m_cell.mesh.vertices[i].normal = normalOf(sums[i]);
         }
     }
 
@@ -587,6 +591,42 @@ std::vector<PickupPlace> convertPickupPlaces(RomBytes file) {
         places.push_back(place);
     }
     return places;
+}
+
+// --- Normals ---
+
+void joinNormals(WorldMap& world) {
+    struct Corner {
+        std::int64_t place;  // the same number for the same place in the world
+        Vec3f sum;
+        Vertex* vertex;
+    };
+    std::vector<Corner> corners;
+    for (WorldCell& cell : world.cells) {
+        const std::vector<Vec3f> sums = normalSums(cell.mesh);
+        for (std::size_t i = 0; i < sums.size(); i++) {
+            Vertex& vertex = cell.mesh.vertices[i];
+            const Vec3f at = RR_vec3Add(cell.middle, vertex.position);
+            constexpr std::int64_t RANGE = 1 << 21;
+            const auto whole = [](float metres) { return std::llround(metres * 2 * GROUND_UNITS_PER_METRE) & (RANGE - 1); };
+            corners.push_back({(whole(at.x) * RANGE + whole(at.y)) * RANGE + whole(at.z), sums[i], &vertex});
+        }
+    }
+    std::ranges::stable_sort(corners, {}, &Corner::place);
+    for (auto first = corners.begin(); first != corners.end();) {
+        const auto last = std::find_if(first, corners.end(), [&](const Corner& corner) { return corner.place != first->place; });
+        for (auto corner = first; corner != last; ++corner) {
+            Vec3f sum;
+            for (auto other = first; other != last; ++other) {
+                // What looks the other way, such as the underside of a bridge, stays apart.
+                if (RR_vec3Dot(corner->sum, other->sum) > 0) {
+                    sum = RR_vec3Add(sum, other->sum);
+                }
+            }
+            corner->vertex->normal = normalOf(sum);
+        }
+        first = last;
+    }
 }
 
 // --- Areas ---

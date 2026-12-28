@@ -15,6 +15,9 @@ constexpr std::uint32_t MODEL_VERT[] = {
 constexpr std::uint32_t MODEL_FRAG[] = {
 #include "model.frag.inc"
 };
+constexpr std::uint32_t SHADOW_FRAG[] = {
+#include "shadow.frag.inc"
+};
 constexpr std::uint32_t SPRITE_VERT[] = {
 #include "sprite.vert.inc"
 };
@@ -26,6 +29,18 @@ constexpr std::uint32_t BACKGROUND_VERT[] = {
 };
 constexpr std::uint32_t BACKGROUND_FRAG[] = {
 #include "background.frag.inc"
+};
+constexpr std::uint32_t FALLING_VERT[] = {
+#include "falling.vert.inc"
+};
+constexpr std::uint32_t FALLING_FRAG[] = {
+#include "falling.frag.inc"
+};
+constexpr std::uint32_t BEAM_VERT[] = {
+#include "beam.vert.inc"
+};
+constexpr std::uint32_t BEAM_FRAG[] = {
+#include "beam.frag.inc"
 };
 constexpr std::uint32_t FINISH_VERT[] = {
 #include "finish.vert.inc"
@@ -52,6 +67,8 @@ constexpr std::int32_t ALPHA_SEE_THROUGH = 3;
 constexpr float DECAL_NEARER = 0.0002f;   // of the distance
 constexpr float DECAL_SLOPE = 1 / 64.0f;  // how far the depth changes over this part of a pixel. Above 0 is nearer
 
+constexpr float SHADOW_SLOPE = -2.5f;  // the shadow map's surfaces lie a little further from the sun, or they would hide themselves
+
 struct Shape {
     const char* name;
     std::span<const std::uint32_t> vertex;
@@ -62,6 +79,8 @@ struct Shape {
     bool writes_depth = false;
     bool is_mixed = false;  // by alpha
     bool is_decal = false;
+    bool is_shadow = false;
+    bool is_added = false;  // with is_mixed: light, which hides nothing
 };
 
 Shape shapeOf(PipelineKind kind, bool is_smooth) {
@@ -79,6 +98,14 @@ Shape shapeOf(PipelineKind kind, bool is_smooth) {
             return {"sprites", SPRITE_VERT, SPRITE_FRAG, ALPHA_SEE_THROUGH, false, true, false, true};
         case PipelineKind::BACKGROUND:
             return {"background", BACKGROUND_VERT, BACKGROUND_FRAG, ALPHA_SOLID, false, true, false};
+        case PipelineKind::FALLING:
+            return {"rain and snow", FALLING_VERT, FALLING_FRAG, ALPHA_SEE_THROUGH, false, true, false, true};
+        case PipelineKind::BEAM:
+            return {"beams", BEAM_VERT, BEAM_FRAG, ALPHA_SEE_THROUGH, false, true, false, true, false, false, true};
+        case PipelineKind::SHADOW_SOLID:
+            return {"shadows of solid models", MODEL_VERT, SHADOW_FRAG, ALPHA_SOLID, false, true, true, false, false, true};
+        case PipelineKind::SHADOW_CUT_OUT:
+            return {"shadows of cut-out models", MODEL_VERT, SHADOW_FRAG, ALPHA_CUT_OUT, false, true, true, false, false, true};
         case PipelineKind::FINISH:
             return {"finish", FINISH_VERT, FINISH_FRAG};
         case PipelineKind::OVERLAY:
@@ -103,8 +130,8 @@ VkPipelineRasterizationStateCreateInfo rasterizationOf(const Shape& shape) {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
         .cullMode = static_cast<VkCullModeFlags>(shape.only_fronts ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE),
         .frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE,
-        .depthBiasEnable = shape.is_decal,
-        .depthBiasSlopeFactor = shape.is_decal ? DECAL_SLOPE : 0,
+        .depthBiasEnable = shape.is_decal || shape.is_shadow,
+        .depthBiasSlopeFactor = shape.is_decal ? DECAL_SLOPE : shape.is_shadow ? SHADOW_SLOPE : 0,
         .lineWidth = 1,
     };
 }
@@ -123,7 +150,7 @@ VkPipelineColorBlendAttachmentState mixingOf(const Shape& shape) {
     return {
         .blendEnable = shape.is_mixed,
         .srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA,
-        .dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
+        .dstColorBlendFactor = shape.is_added ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
         .colorBlendOp = VK_BLEND_OP_ADD,
         .srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO,
         .dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE,
@@ -173,10 +200,12 @@ VkPipeline Pipelines::make(const Key& key) {
     struct Constants {
         float nearer;
         std::int32_t alpha_use;
+        VkBool32 is_shadow_map;
     };
-    const Constants constants = {shape.is_decal ? DECAL_NEARER : 0, shape.alpha_use};
-    const VkSpecializationMapEntry entries[2] = {{0, offsetof(Constants, nearer), 4}, {1, offsetof(Constants, alpha_use), 4}};
-    const VkSpecializationInfo specialization = {2, entries, sizeof(constants), &constants};
+    const Constants constants = {shape.is_decal ? DECAL_NEARER : 0, shape.alpha_use, shape.is_shadow};
+    const VkSpecializationMapEntry entries[3] = {
+        {0, offsetof(Constants, nearer), 4}, {1, offsetof(Constants, alpha_use), 4}, {2, offsetof(Constants, is_shadow_map), 4}};
+    const VkSpecializationInfo specialization = {3, entries, sizeof(constants), &constants};
 
     std::array<VkPipelineShaderStageCreateInfo, 2> stages{};
     std::array<VkShaderModule, 2> modules{};
@@ -212,7 +241,7 @@ VkPipeline Pipelines::make(const Key& key) {
     const VkPipelineColorBlendAttachmentState mixing = mixingOf(shape);
     const VkPipelineColorBlendStateCreateInfo blend = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
-        .attachmentCount = 1,
+        .attachmentCount = shape.is_shadow ? 0u : 1u,
         .pAttachments = &mixing,
     };
     const VkDynamicState dynamic_states[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
@@ -223,7 +252,7 @@ VkPipeline Pipelines::make(const Key& key) {
     };
     const VkPipelineRenderingCreateInfo rendering = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
-        .colorAttachmentCount = 1,
+        .colorAttachmentCount = shape.is_shadow ? 0u : 1u,
         .pColorAttachmentFormats = &key.format,
         .depthAttachmentFormat = is_in_view ? DEPTH_FORMAT : VK_FORMAT_UNDEFINED,
     };

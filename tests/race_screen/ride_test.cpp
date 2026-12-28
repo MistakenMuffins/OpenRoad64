@@ -26,6 +26,7 @@
 #include <fstream>
 #include <set>
 
+#include "net/world_parts.hpp"
 #include "../attachments_mod.hpp"
 #include "../highlights.hpp"
 #include "../render/render_test_tools.hpp"
@@ -36,6 +37,7 @@
 #include "debug/watchdog.hpp"
 #include "assets/asset_names.hpp"
 #include "assets/ride_tuning.hpp"
+#include "game/riders/pick.hpp"
 #include "game/core/angles.hpp"
 #include "game/people/spawn.hpp"
 #include "game/physics/bike_contacts.hpp"
@@ -49,9 +51,12 @@
 #include "game/race/track_path.hpp"
 #include "game/traffic/spawn.hpp"
 #include "mods/race_scripts.hpp"
+#include "program/object_files.hpp"
 #include "program/languages.hpp"
 #include "program/mod_models.hpp"
 #include "race_sound/sfx.hpp"
+#include "race_view/daylight.hpp"
+#include "race_screen/bike_editor.hpp"
 #include "race_screen/net_race.hpp"
 #include "race_screen/race_screen.hpp"
 
@@ -873,6 +878,761 @@ void testNewHudPictures(Drawing& drawing, const std::string& folder) {
         expect(looks[0].pixels != looks[1].pixels, "the switch shows the new pictures in the middle of a race");
         expect(looks[1].pixels != looks[2].pixels, "and takes them away again");
     }
+}
+
+// The debug panel: everything it has can be clicked while the race goes on.
+void testDebugPanel(Drawing& drawing, const std::string& folder) {
+    RaceChoices choices = choose("base:track_milk_run", 1);
+    choices.computer_riders.count = 4;
+    choices.vehicles_per_km = 0.0f;
+    choices.people_per_km = 0.0f;
+    choices.police = PoliceChoice{};
+    Hands ride(drawing, choices, folder);
+    ride.settings.aspect_ratio = 1;
+    drawing.renderer->setSettings(renderSettings(ride.settings));
+    ride.waitForStart();
+    ride.tap(DEBUG_KEY);
+    DebugPanel* panel = ride.screen.debugPanel();
+    expect(panel != nullptr, "F3 opens the debug panel");
+    if (panel == nullptr) {
+        return;
+    }
+    const World& world = ride.world();
+
+    const auto rowOf = [&](const char* label_key) {
+        const std::vector<MenuRow> rows = panel->rows();
+        const auto found = std::ranges::find_if(rows, [&](const MenuRow& row) { return canBeSelected(row) && row.label == langText(label_key); });
+        expect(found != rows.end(), label_key);
+        const int row = static_cast<int>(found - rows.begin());
+        panel->scrollTo(row);
+        return row;
+    };
+    const auto openTab = [&](DebugTab tab) { ride.click(DebugPanel::tabRect(tab), 0.5f); };
+    const auto press = [&](const char* label_key) { ride.click(panel->rowRect(rowOf(label_key)), 0.2f); };
+    const auto slide = [&](const char* label_key, float part) {
+        ride.click(DebugPanel::barRect(panel->rowRect(rowOf(label_key))), part);
+        SDL_Event up = {};
+        up.type = SDL_EVENT_MOUSE_BUTTON_UP;
+        up.button.windowID = SDL_GetWindowID(ride.screen.windows()[0]->window());
+        ride.send(up);
+    };
+    const auto choose_button = [&](const char* label_key, std::size_t number) {
+        const int row = rowOf(label_key);
+        ride.click(DebugPanel::choiceRectsOf(panel->rows()[static_cast<std::size_t>(row)], panel->rowRect(row))[number], 0.5f);
+    };
+
+    // The race goes on, and the keys ride.
+    const std::uint32_t step = world.step;
+    ride.key(SDL_SCANCODE_W, true);
+    ride.go(3);
+    ride.key(SDL_SCANCODE_W, false);
+    expect(world.step > step + 50 && ride.speed() > 5, "the race goes on behind it, and the keys still ride");
+
+    slide("race.weather.part.rain", 1);
+    slide("race.weather.part.lightning", 0.5f);
+    ride.key(SDL_SCANCODE_A, true);  // so the step is done again
+    ride.go(1);
+    ride.key(SDL_SCANCODE_A, false);
+    expect(world.sky.weather.rain == 1 && std::abs(world.sky.weather.lightning - 0.5f) < 0.03f && world.sky.weather.snow == 0, "the weather changes, and stays so");
+    slide("debug.sun_height", 0.3f);
+    expect(std::abs(world.sky.sun_height + 36) < 1.1f, "the sun goes where one wants it");
+    ride.picture("debug_sky");
+    press("debug.weather.clear");
+    expect(world.sky.weather == Weather{}, "and it is clear again");
+
+    openTab(DEBUG_ROAD);
+    slide("race.traffic", 0.5f);
+    expect(world.rules.vehicles_per_km == 25 && world.race.vehicle_plan.step > 0 && world.race.vehicle_plan.step < 60, "there is more traffic from now on");
+    press("debug.people.send");
+    expect(world.people.size() == 1, "a person comes at once");
+    press("debug.people.clear");
+    expect(world.people.size() == 0, "and goes again");
+    const std::size_t riders = world.riders.size();
+    press("debug.police.send");
+    ride.go(1);
+    bool has_police = false;
+    for (const auto [id, rider] : world.riders) {
+        has_police = has_police || (rider.info.is_cop && rider.is_active);
+    }
+    expect(has_police, "the police come");
+    choose_button("editor.red", 1);
+    expect(world.signals.on == signalBit(LightKind::RED), "the signals have their switches here");
+    ride.picture("debug_road");
+
+    openTab(DEBUG_RIDERS);
+    press("debug.riders.add_ten");
+    ride.go(1);
+    expect(world.riders.size() >= riders + 10, std::format("there are {} riders now, before there were {}", world.riders.size(), riders).c_str());
+    slide("debug.rider.bike", 0.5f);
+    expect(std::abs(healthOf(ride.rider()) - 50) < 3, "the bike has half its health");
+    press("debug.weapon.all");
+    expect(ride.rider().machine.weapon_count[Weapon::CHAIN] == 1 && ride.rider().machine.weapon_count[Weapon::TAZER] >= 1, "the player has all weapons");
+    choose_button("debug.rider.computer", 1);
+    ride.go(4);
+    expect(ride.rider().control == RiderControl::COMPUTER, "the computer rides for the player");
+    ride.picture("debug_riders");
+    choose_button("debug.rider.computer", 0);
+    choose_button("debug.rider", 1);
+    press("debug.riders.remove");
+    ride.go(0.5);
+    expect(world.riders.find(ride.race.ownRiders()[0]) != nullptr && world.riders.size() >= riders + 9, "another rider can be taken away");
+
+    openTab(DEBUG_GRAPHICS);
+    choose_button("settings.graphics.sunlight", 0);
+    expect(!ride.settings.has_sunlight && !drawing.renderer->settings().has_sunlight, "the settings count at once too");
+    choose_button("settings.graphics.sunlight", 1);
+    ride.picture("debug_graphics");
+    for (const DebugTab tab : {DEBUG_SOUND, DEBUG_BUGS, DEBUG_GAME}) {
+        openTab(tab);
+        ride.picture(std::format("debug_tab_{}", static_cast<int>(tab)));
+    }
+
+    // The race stands still, and the keys are for the panel.
+    openTab(DEBUG_SKY);
+    ride.click(DebugPanel::keysRect(), 0.5f);
+    ride.go(0.2);
+    const std::uint32_t still = world.step;
+    ride.tap(SDL_SCANCODE_DOWN);
+    ride.tap(SDL_SCANCODE_RIGHT);
+    ride.go(1);
+    expect(world.step == still, "the race stands still when it should");
+    expect(world.sky.sun_height > -36, "and the keys change what is chosen");
+    ride.click(DebugPanel::keysRect(), 0.5f);
+    ride.go(1);
+    expect(world.step > still, "it goes on again");
+
+    openTab(DEBUG_RACE);
+    const TextId track = world.track;
+    choose_button("race.track", 1);
+    slide("race.computer_riders", 0);
+    ride.picture("debug_race");
+    press("debug.restart");
+    ride.go(1);
+    expect(!(world.track == track) && world.race.phase == RacePhase::COUNTDOWN && world.riders.size() == 1, "another race begins");
+    expect(world.rules.vehicles_per_km == 25, "with the traffic that was set");
+    ride.tap(DEBUG_KEY);
+    expect(ride.screen.debugPanel() == nullptr, "F3 closes it");
+
+    // Without the mouse: from the pause menu.
+    ride.tap(SDL_SCANCODE_ESCAPE);
+    ride.clickRow("race.pause.debug");
+    panel = ride.screen.debugPanel();
+    expect(panel != nullptr && panel->hasKeys() && ride.screen.menu() == nullptr, "the pause menu opens it too, for keys and gamepads");
+    ride.tap(SDL_SCANCODE_ESCAPE);
+    expect(ride.screen.debugPanel() == nullptr, "and Escape closes it");
+    expect(drawing.renderer->stats().validation_messages == 0, "Vulkan has nothing to say");
+}
+
+// The sun, the night and the shadows, which the player can switch off.
+void testLight(Drawing& drawing, const std::string& folder) {
+    struct Place {
+        const char* name;
+        const char* track;
+        int players;
+    };
+    for (const Place& place : {Place{"road", "base:track_milk_run", 1}, Place{"town", "base:track_bayside", 1}, Place{"two", "base:track_milk_run", 2}}) {
+        RaceChoices choices = choose(place.track, place.players);
+        choices.computer_riders.count = 8;
+        choices.vehicles_per_km = 6;
+        choices.people_per_km = 12;
+        Hands ride(drawing, choices, folder);
+        ride.settings.aspect_ratio = 1;
+        ride.race.hands = [&](const Rider& rider, std::size_t) { return roadInput(ride.world(), rider, 0); };
+        ride.waitForStart();
+        ride.go(9);
+        const auto look = [&](const char* name, bool has_sunlight, bool has_shadows, float sun_height) {
+            ride.settings.has_sunlight = has_sunlight;
+            ride.settings.has_shadows = has_shadows;
+            drawing.renderer->setSettings(renderSettings(ride.settings));
+            const_cast<World&>(ride.world()).sky.sun_height = sun_height;
+            ride.go(0);
+            Picture picture = ride.look(1280, 720);
+            savePicture(picture, std::format("{}/light_{}_{}.ppm", folder, place.name, name));
+            for (const auto& pass : drawing.renderer->stats().passes) {
+                std::printf("      %s %s: %s %.2f ms\n", place.name, name, pass.name.c_str(), pass.gpu_ms);
+            }
+            return picture;
+        };
+        const Picture original = look("original", false, false, 45);
+        const Picture day = look("day", true, true, 45);
+        look("evening", true, true, 10);
+        const Picture night = look("night", true, true, -24);
+        if (place.players == 1) {  // towards the light, with the moon's stars
+            Scene around;
+            around.background.panorama.strips = drawing.uploaded.sky;
+            for (const float sun_height : {12.0f, -24.0f}) {
+                around.sunlight = sunlightAt(sun_height);
+                View view;
+                view.scene = &around;
+                view.camera.forward = around.sunlight.to_light;
+                const ImageId image = drawing.renderer->addImage(1280, 720);
+                const Frame frame = {{}, image, {view}, nullptr};
+                drawing.renderer->draw({&frame, 1});
+                savePicture(drawing.renderer->readImage(image), std::format("{}/light_{}_disc{}.ppm", folder, place.name, sun_height));
+                drawing.renderer->remove(image);
+            }
+        }
+        expect(original.pixels != day.pixels && day.pixels != night.pixels, "the light changes the picture");
+        expect(drawing.renderer->stats().validation_messages == 0, "Vulkan has nothing to say");
+    }
+}
+
+// The bikes' files, the Bike Editor, and the lights that it has put on them in a race.
+void testLights(Drawing& drawing, const std::string& folder) {
+    const std::string objects = folder + "/objects";
+    fs::remove_all(objects);
+    const std::uint32_t before = checksumOf(raceContent(drawing.assets));
+    useObjectFiles(drawing.assets, objects);  // writes them
+    useObjectFiles(drawing.assets, objects);  // reads them
+    expect(checksumOf(raceContent(drawing.assets)) == before, "the bikes ride exactly as before with their files");
+    expect(fs::exists(objects + "/bike_dumoto_500.json"), "each bike has a file");
+
+    {
+        BikeEditor editor(drawing, Hands::startSettings(), objects, nullptr);
+        expect(editor.hasWindow() && !editor.isDone(), "the Bike Editor opens");
+        Uint64 now = SDL_NS_PER_SECOND;
+        const auto go = [&](double seconds) {
+            for (const Uint64 end = now + static_cast<Uint64>(seconds * 1e9); now < end;) {
+                reportAlive();
+                now += SDL_NS_PER_SECOND / 60;
+                editor.draw(now);
+            }
+        };
+        const auto picture = [&](const char* name) {
+            const ImageId image = drawing.renderer->addImage(1280, 720);
+            Frame frame = editor.frame(1280, 720);
+            frame.window = {};
+            frame.image = image;
+            expect(drawing.renderer->draw({&frame, 1}) == DrawResult::DRAWN, "a picture is drawn");
+            savePicture(drawing.renderer->readImage(image), std::format("{}/editor_{}.ppm", folder, name));
+            drawing.renderer->remove(image);
+            editor.frame();
+        };
+        const auto mouse = [&](SDL_FPoint at, Uint32 type, Uint8 button = 0) {
+            int width = 0, height = 0;
+            SDL_GetWindowSize(editor.window().window(), &width, &height);
+            const float scale = static_cast<float>(height) / SCREEN_HEIGHT;
+            const SDL_FPoint zero = editor.window().toLayout(0, 0);
+            SDL_Event event = {};
+            event.type = type;
+            if (type == SDL_EVENT_MOUSE_MOTION) {
+                event.motion.x = (at.x - zero.x) * scale;
+                event.motion.y = (at.y - zero.y) * scale;
+            } else {
+                event.button.x = (at.x - zero.x) * scale;
+                event.button.y = (at.y - zero.y) * scale;
+                event.button.button = button;
+            }
+            editor.handleEvent(event);
+        };
+        const auto click = [&](SDL_FPoint at, Uint8 button = SDL_BUTTON_LEFT) {
+            mouse(at, SDL_EVENT_MOUSE_MOTION);
+            mouse(at, SDL_EVENT_MOUSE_BUTTON_DOWN, button);
+            mouse(at, SDL_EVENT_MOUSE_BUTTON_UP, button);
+        };
+        const auto press = [&](int button) {
+            const SDL_FRect rect = BikeEditor::buttonRect(button);
+            click({rect.x + rect.w / 2, rect.y + rect.h / 2});
+        };
+        const auto chooseKind = [&](LightKind kind) {
+            for (int i = 0; i < LIGHT_KIND_COUNT && editor.kind() != kind; i++) {
+                press(BikeEditor::BUTTON_KIND);
+            }
+        };
+        const auto turnTo = [&](float heading) {
+            constexpr float RADIANS_EACH_UNIT = 0.007f;
+            const SDL_FPoint from = {1000, 900};
+            mouse(from, SDL_EVENT_MOUSE_MOTION);
+            mouse(from, SDL_EVENT_MOUSE_BUTTON_DOWN, SDL_BUTTON_LEFT);
+            const SDL_FPoint to = {from.x - std::remainder(heading - editor.heading(), 6.2831853f) / RADIANS_EACH_UNIT, from.y};
+            mouse(to, SDL_EVENT_MOUSE_MOTION);
+            mouse(to, SDL_EVENT_MOUSE_BUTTON_UP, SDL_BUTTON_LEFT);
+        };
+        go(0.5);
+        expect(editor.lamps().size() == 2, "a bike has a head lamp and a tail light at first");
+        picture("first");
+        const ObjectLight old_head = editor.lamps()[0], old_tail = editor.lamps()[1];
+        press(BikeEditor::BUTTON_CLEAR);
+        expect(editor.lamps().empty(), "all lights come off");
+        for (const auto& [old, name] : {std::pair(old_head, "head"), std::pair(old_tail, "tail")}) {
+            turnTo(old.kind == LightKind::HEAD ? 0.6f : 2.6f);
+            const float heading = editor.heading();
+            chooseKind(old.kind);
+            press(BikeEditor::BUTTON_PLACE);
+            go(0.5);
+            expect(editor.heading() == heading, "the camera stays where it is");
+            const std::optional<SDL_FPoint> at = editor.onScreen(old.position);
+            expect(at.has_value(), "the place is in the picture");
+            mouse(*at, SDL_EVENT_MOUSE_MOTION);
+            picture(name);
+            const std::size_t count = editor.lamps().size();
+            click(*at);
+            expect(editor.lamps().size() == count + 1 && editor.lamps().back().kind == old.kind, "a click puts the light on the bike");
+            if (editor.lamps().size() == count + 1) {
+                expect(RR_vec3Length(RR_vec3Sub(editor.lamps().back().position, old.position)) < 0.12f, "where the mouse is");
+            }
+        }
+        const std::optional<SDL_FPoint> at = editor.onScreen(editor.lamps().back().position);
+        click(*at, SDL_BUTTON_RIGHT);
+        expect(editor.lamps().size() == 1, "a right click takes it off");
+        press(BikeEditor::BUTTON_OBJECT);
+        go(0.2);
+        picture("next");
+        // A car and a street lamp, and nearer to it with the wheel.
+        press(BikeEditor::BUTTON_GROUP);
+        go(0.2);
+        expect(editor.group() == 1 && editor.lamps().size() >= 4, "a car has its lights");
+        picture("car");
+        {
+            const ObjectLight tail = *std::ranges::find(editor.lamps(), LightKind::TAIL, &ObjectLight::kind);
+            press(BikeEditor::BUTTON_CLEAR);
+            turnTo(2.9f);
+            press(BikeEditor::BUTTON_PAIRS);
+            chooseKind(LightKind::TAIL);
+            press(BikeEditor::BUTTON_PLACE);
+            press(BikeEditor::BUTTON_SIZE);
+            press(BikeEditor::BUTTON_SIZE);
+            click(*editor.onScreen(tail.position));
+            expect(editor.lamps().size() == 2, "both sides get a light");
+            if (editor.lamps().size() == 2) {
+                const ObjectLight one = editor.lamps()[0], other = editor.lamps()[1];
+                const Model& car = *drawing.assets.models.find(editor.object());
+                expect(one.position.x == other.position.x && one.position.z == other.position.z && std::abs(one.position.y + other.position.y - car.lowest.y - car.highest.y) < 0.001f, "at the same place on each");
+                expect(one.glow == 2 && other.glow == 2, "with the chosen glow");
+                picture("pair");
+                click(*editor.onScreen(one.position));
+                expect(editor.lamps().empty(), "a click picks both up");
+                click(*editor.onScreen(one.position), SDL_BUTTON_RIGHT);
+                expect(editor.lamps().size() == 2, "and a right click puts them back");
+            }
+            press(BikeEditor::BUTTON_PAIRS);
+        }
+        press(BikeEditor::BUTTON_GROUP);
+        go(0.2);
+        expect(editor.group() == 2 && editor.lamps().size() == 1, "a street lamp has its light");
+        picture("street");
+        for (int i = 0; i < 9; i++) {
+            const Model& model = *drawing.assets.models.find(editor.object());
+            float widest = 0, at = 0;  // where the lamp head is
+            for (const Vertex& vertex : model.levels.front().vertices) {
+                const float aside = std::hypot(vertex.position.x, vertex.position.y);
+                if (vertex.position.z > model.highest.z * 0.7f && aside > widest) {
+                    widest = aside, at = vertex.position.z;
+                }
+            }
+            std::printf("      %s: top %.2f, widest %.2f at %.2f, light %.2f\n", editor.object().text().c_str(), model.highest.z, widest, at, editor.lamps().empty() ? 0 : editor.lamps()[0].position.z);
+            picture(std::format("street{}", i).c_str());
+            press(BikeEditor::BUTTON_OBJECT);
+        }
+        const TextId lamp = editor.object();
+        const ObjectLight light = editor.lamps()[0];
+        press(BikeEditor::BUTTON_CLEAR);
+        press(BikeEditor::BUTTON_INSIDE);
+        chooseKind(LightKind::GLOW);
+        press(BikeEditor::BUTTON_PLACE);
+        const Vec3f on_it = RR_vec3Sub(light.position, {0, 0, 0.4f});  // the light itself is over the top
+        mouse(*editor.onScreen(on_it), SDL_EVENT_MOUSE_MOTION);
+        SDL_Event wheel = {};
+        wheel.type = SDL_EVENT_MOUSE_WHEEL;
+        wheel.wheel.y = 8;
+        editor.handleEvent(wheel);
+        picture("near");
+        click(*editor.onScreen(on_it));
+        expect(editor.lamps().size() == 1, "a glow goes in it");
+        if (editor.lamps().empty()) {
+            return;
+        }
+        expect(RR_vec3Distance(editor.lamps()[0].position, on_it) < 0.6f, "near the mouse");
+        std::printf("      %s: %.2f %.2f %.2f, was %.2f %.2f %.2f\n", lamp.text().c_str(), editor.lamps()[0].position.x, editor.lamps()[0].position.y, editor.lamps()[0].position.z, light.position.x, light.position.y, light.position.z);
+        press(BikeEditor::BUTTON_GROUP);
+        go(0.2);
+        picture("other");
+        const auto showObject = [&](ModelNumber number) {
+            for (int i = 0; i < 250 && editor.object() != baseId(number); i++) {
+                press(BikeEditor::BUTTON_OBJECT);
+            }
+            expect(editor.object() == baseId(number), "it is in the editor");
+        };
+        for (const auto& [number, count] : {std::pair(MODEL_TRAFFIC_SIGN_TRAILER, 10), {MODEL_TRAFFIC_LIGHT_ARM_DOUBLE, 12}, {MODEL_TRAFFIC_LIGHT_ARM, 6}, {MODEL_TRAFFIC_LIGHT_POLE, 6}, {MODEL_BARRICADE_ORANGE_LAMP, 2}, {MODEL_RAILROAD_CROSSING, 4}}) {
+            showObject(number);
+            expect(editor.lamps().size() == static_cast<std::size_t>(count) && isSignal(editor.lamps()[0].kind), "a signal has its lamps");
+            turnTo(number == MODEL_TRAFFIC_SIGN_TRAILER ? 0.3f : -1.2f);
+            picture(std::format("signal{}", static_cast<int>(number)).c_str());
+        }
+        // This one's model lies across.
+        showObject(MODEL_DUMP_TRUCK);
+        const std::vector<ObjectLight> own(editor.lamps().begin(), editor.lamps().end());
+        expect(own.size() == 6 && own[0].turn == 90 && own[0].position.y > 5, "the dump truck shines ahead");
+        turnTo(1.2f);
+        picture("dump_truck");
+        press(BikeEditor::BUTTON_CLEAR);
+        press(BikeEditor::BUTTON_PAIRS);
+        chooseKind(LightKind::HEAD);
+        press(BikeEditor::BUTTON_PLACE);
+        click(*editor.onScreen(own[0].position));
+        expect(editor.lamps().size() == 2 && editor.lamps()[0].turn == 90 && editor.lamps()[1].turn == 90 && editor.lamps()[0].position.y == editor.lamps()[1].position.y &&
+                   editor.lamps()[0].position.x * editor.lamps()[1].position.x < 0,
+               "a pair of head lamps goes on its front");
+        picture("dump_truck_pair");
+        press(BikeEditor::BUTTON_PAIRS);
+        press(BikeEditor::BUTTON_CLEAR);
+        press(BikeEditor::BUTTON_CLEAR);
+        expect(editor.lamps().size() == own.size(), "a second click brings its own lights back");
+        press(BikeEditor::BUTTON_IGNORE);
+        picture("ignoring");
+        expect(drawing.assets.ignore_light.contains(editor.object()), "it ignores the light");
+        press(BikeEditor::BUTTON_GROUP);
+        go(0.2);
+        expect(editor.group() == 4 && editor.windowCount() > 0, "a wall with windows");
+        for (int i = 0; i < 12; i++) {
+            picture(std::format("wall{}", i).c_str());
+            std::printf("      %s: %d windows\n", editor.object().text().c_str(), static_cast<int>(editor.windowCount()));
+            press(BikeEditor::BUTTON_OBJECT);
+        }
+        const std::size_t windows = editor.windowCount();
+        press(BikeEditor::BUTTON_CLEAR);
+        expect(windows > 0 && editor.windowCount() == 0, "all windows go out");
+        press(BikeEditor::BUTTON_WINDOW);
+        click({1000, 520});
+        mouse({1100, 640}, SDL_EVENT_MOUSE_MOTION);
+        picture("marking");
+        click({1100, 640});
+        expect(editor.windowCount() == 1, "two clicks mark a window");
+        picture("marked");
+        click({1100, 640}, SDL_BUTTON_RIGHT);
+        click({1050, 580}, SDL_BUTTON_RIGHT);
+        expect(editor.windowCount() == 0, "a right click takes it off");
+        press(BikeEditor::BUTTON_WINDOW);
+        click({1000, 520});
+        click({1100, 640});
+        press(BikeEditor::BUTTON_BACK);
+        expect(editor.isDone(), "Back ends it");
+    }
+    const ObjectLights edited = drawing.assets.object_lights;
+    const auto windowsOf = [&drawing] {
+        std::size_t count = 0;
+        for (const auto& [id, windows] : drawing.assets.windows) {
+            count += windows.windows.size();
+        }
+        return count;
+    };
+    const std::size_t windows_before = windowsOf();
+    useObjectFiles(drawing.assets, objects);
+    expect(std::ranges::equal(edited, drawing.assets.object_lights, [](const auto& a, const auto& b) { return a.first == b.first && a.second.size() == b.second.size(); }), "the lights are saved");
+    expect(windowsOf() == windows_before, "and the windows");
+    updateWindows(drawing);
+    expect(checksumOf(raceContent(drawing.assets)) == before, "and nothing else has changed");
+    expect(drawing.assets.ignore_light.size() == 1, "what ignores the light is saved");
+
+    // Where most street lamps stand beside the first part of the road.
+    std::string track_id;
+    std::ptrdiff_t most = 0;
+    for (const auto& [id, track] : raceContent(drawing.assets).tracks) {
+        std::ptrdiff_t count = 0;
+        for (const WorldCell& cell : drawing.assets.world.cells) {
+            count += std::ranges::count_if(cell.scenery, [&](const SceneryItem& item) {
+                const auto& start = track.path->start_place;
+                return item.is_here && item.model.text().find("street_lamp") != std::string::npos && std::hypot(item.position.x - start.x, item.position.y - start.y) < 400;
+            });
+        }
+        if (count > most) {
+            most = count;
+            track_id = id.text();
+        }
+    }
+    std::printf("      %s has %d street lamps near its start\n", track_id.c_str(), static_cast<int>(most));
+    RaceChoices choices = choose(track_id.c_str(), 1);
+    choices.computer_riders.count = 8;
+    Hands ride(drawing, choices, folder);
+    ride.settings.aspect_ratio = 1;
+    ride.settings.has_sunlight = ride.settings.has_shadows = true;
+    ride.race.hands = [&](const Rider& rider, std::size_t) { return roadInput(ride.world(), rider, 0); };
+    ride.waitForStart();
+    ride.go(6);
+    drawing.renderer->setSettings(renderSettings(ride.settings));
+    const auto look = [&](const char* name) {
+        const Picture picture = ride.look(1280, 720);
+        savePicture(picture, std::format("{}/lights_{}.ppm", folder, name));
+        for (const auto& pass : drawing.renderer->stats().passes) {
+            std::printf("      %s: %s %.2f ms\n", name, pass.name.c_str(), pass.gpu_ms);
+        }
+        return picture;
+    };
+    const auto at_height = [&](float sun_height) { const_cast<World&>(ride.world()).sky.sun_height = sun_height; };
+    at_height(-24);
+    ride.go(0.1);
+    const Picture dark = look("off");
+    for (const auto [id, rider] : ride.world().riders) {
+        expect(!rider.has_lights, "without a mod no bike has lights");
+    }
+    ride.tap(LIGHTS_KEY);
+    ride.go(0.1);
+    const Picture lit = look("on");
+    const_cast<World&>(ride.world()).race.pickups.push_back({PickupKind::REPAIR, RR_vec3Add(ride.rider().machine.body.pos, RR_vec3Scale(ride.rider().machine.body.axes.x, 25))});
+    ride.go(0.1);
+    look("pickup");
+    expect(dark.pixels != lit.pixels && ride.rider().has_lights, "F4 switches the lights on");
+    expect(ride.world().road_lights.vehicles && ride.world().road_lights.street_lamps, "those of cars and streets too");
+    for (int i = 1; i <= 4; i++) {
+        ride.go(3);
+        look(std::format("later{}", i).c_str());
+    }
+    expect(ride.world().road_lights.windows, "the windows are lit");
+    expect(ride.world().signals.on == 0, "but no signal, as those are for mods");
+    const_cast<World&>(ride.world()).sky.weather.fog_clouds = 1;
+    for (int i = 1; i <= 4; i++) {
+        ride.go(3);
+        look(std::format("fog{}", i).c_str());
+    }
+    const_cast<World&>(ride.world()).sky.weather.fog_clouds = 0;
+    at_height(45);
+    ride.go(0.1);
+    look("day");
+    ride.tap(LIGHTS_KEY);
+    expect(!ride.rider().has_lights, "and off");
+}
+
+// The example mod switches the signals: pictures of those that the bike comes to.
+void testSignals(Drawing& drawing, const std::string& folder) {
+    const Content content = raceContent(drawing.assets);
+    // Which track passes the most traffic lights soon after its start.
+    const auto isTrafficLight = [](const StandingThing& thing) { return thing.model.text().find("traffic_light") != std::string::npos; };
+    constexpr std::size_t FIRST = 40;  // nodes of its path
+    std::string track_id;
+    std::ptrdiff_t most = 0;
+    for (const auto& [id, track] : content.tracks) {
+        const std::span nodes = std::span(track.path->nodes).first(std::min(track.path->nodes.size(), FIRST));
+        const std::ptrdiff_t count = std::ranges::count_if(content.things->standing, [&](const StandingThing& thing) {
+            return isTrafficLight(thing) && std::ranges::any_of(nodes, [&](const PathNode& node) { return std::hypot(thing.position.x - node.pos.x, thing.position.y - node.pos.y) < 25; });
+        });
+        if (count > most) {
+            most = count;
+            track_id = id.text();
+        }
+    }
+    std::printf("      %s has %d traffic lights near its start\n", track_id.c_str(), static_cast<int>(most));
+    RaceChoices choices = choose(track_id.c_str(), 1);
+    choices.computer_riders.count = 1;
+    choices.sun_height = -24;
+    choices.weather.fog_clouds = 0.4f;
+    Hands ride(drawing, choices, folder);
+    ride.settings.aspect_ratio = 1;
+    ride.settings.has_sunlight = ride.settings.has_shadows = true;
+    // As the host of an online race would run it.
+    std::vector<std::string> problems;
+    std::vector<Mod> mods = readMods(fs::path(PORT_FOLDER) / "mods", problems);
+    std::erase_if(mods, [](const Mod& mod) { return mod.info.id != "base" && mod.info.id != "example_signals"; });
+    const std::unique_ptr<RaceScripts> scripts = makeLuaScripts();
+    std::string error;
+    World& world = const_cast<World&>(ride.world());
+    expect(mods.size() == 2 && scripts->load(orderMods(mods, problems), world, error) && error.empty(), error.c_str());
+    scripts->onRaceStart(world);
+    ride.race.hands = [&](const Rider& rider, std::size_t) {
+        scripts->onStep(world);
+        return roadInput(ride.world(), rider, 0);
+    };
+    ride.waitForStart();
+    drawing.renderer->setSettings(renderSettings(ride.settings));
+    const Signals& signals = ride.world().signals;
+    expect((signals.on & signalBit(LightKind::ARROW)) != 0 && signals.of_things.size() > 100, "the mod switches the signals");
+    int pictures = 0;
+    for (int i = 0; i < 900 && pictures < 6; i++) {
+        ride.go(0.1);
+        const Body& bike = ride.rider().machine.body;
+        std::uint32_t number = 0;
+        for (const StandingThing& thing : content.things->standing) {
+            const Vec3f way = RR_vec3Sub(thing.position, bike.pos);
+            const float ahead = RR_vec3Dot(way, bike.axes.x);
+            if (isTrafficLight(thing) && ahead > 12 && ahead < 40 && RR_vec3Length(way) < 45 && std::popcount(signals.onAt(number)) >= 1) {
+                savePicture(ride.look(1280, 720), std::format("{}/signals_{}.ppm", folder, pictures++));
+                ride.go(1.5);
+                break;
+            }
+            number++;
+        }
+    }
+    expect(pictures > 0, "there are traffic lights on the way");
+}
+
+// The puddle of the head lamp where the steepest roads begin to go up.
+void testHills(Drawing& drawing, const std::string& folder) {
+    constexpr std::size_t FIRST = 12;  // curves
+    std::string track_id;
+    float steepest = 0;
+    for (const auto& [id, track] : raceContent(drawing.assets).tracks) {
+        const TrackPath& path = *track.path;
+        for (std::size_t i = 0; i + 1 < std::min(path.road_levels.size(), FIRST) && i * 2 + 2 < path.nodes.size(); i++) {
+            const auto &from = path.nodes[i * 2].pos, &to = path.nodes[i * 2 + 2].pos;
+            const float rise = (path.road_levels[i + 1].height - path.road_levels[i].height) / std::max(std::hypot(to.x - from.x, to.y - from.y), 20.0f);
+            if (rise > steepest) {
+                steepest = rise;
+                track_id = id.text();
+            }
+        }
+    }
+    std::printf("      %s goes up by %.2f\n", track_id.c_str(), steepest);
+    RaceChoices choices = choose(track_id.c_str(), 1);
+    choices.computer_riders.count = 1;
+    choices.sun_height = -24;
+    Hands ride(drawing, choices, folder);
+    ride.settings.aspect_ratio = 1;
+    ride.settings.has_sunlight = ride.settings.has_shadows = true;
+    ride.race.hands = [&](const Rider& rider, std::size_t) { return roadInput(ride.world(), rider, 0); };
+    ride.waitForStart();
+    drawing.renderer->setSettings(renderSettings(ride.settings));
+    ride.tap(LIGHTS_KEY);
+    // The bike follows the road: it turns up most where the road does.
+    float before = 0, most = 0.02f, highest = 0;
+    for (int i = 0; i < 250; i++) {
+        ride.go(0.16);
+        const Axes& axes = ride.rider().machine.body.axes;
+        const float rise = axes.x.z;
+        if (axes.z.z > 0.8f && rise - before > most) {
+            most = rise - before;
+            savePicture(ride.look(1280, 720), folder + "/hill_begins.ppm");
+        }
+        if (axes.z.z > 0.8f && rise > highest + 0.04f) {
+            highest = rise;
+            savePicture(ride.look(1280, 720), folder + "/hill_up.ppm");
+        }
+        before = rise;
+    }
+    std::printf("      the bike went up by %.2f, and turned up by %.2f\n", highest, most);
+}
+
+// Each part of the weather in the same place, and a day that goes by.
+void testWeather(Drawing& drawing, const std::string& folder) {
+    struct Look {
+        const char* name;
+        Weather weather;
+        float sun_height = 45;
+    };
+    const Look looks[] = {
+        {"clear", {}},
+        {"cloudy", {.clouds = 0.5f, .wind = 0.25f}},
+        {"fog", {.fog = 0.75f, .clouds = 0.25f}},
+        {"fog_clouds", {.fog = 0.25f, .fog_clouds = 1, .clouds = 0.25f}},
+        {"fog_clouds_night", {.fog_clouds = 1}, -24},
+        {"rain", {.rain = 0.5f, .clouds = 0.75f, .darkness = 0.25f, .wind = 0.25f, .wet_road = 1}},
+        {"storm", {.rain = 1, .clouds = 1, .darkness = 0.75f, .wind = 0.75f, .lightning = 1, .wet_road = 1}},
+        {"snow", {.snow = 0.5f, .clouds = 0.5f, .wind = 0.25f}},
+        {"blizzard", {.snow = 1, .fog = 0.5f, .clouds = 1, .wind = 1}},
+        {"night_rain", {.rain = 1, .clouds = 0.5f, .wet_road = 1}, -24},
+    };
+    RaceChoices choices = choose("base:track_milk_run", 1);
+    choices.computer_riders.count = 8;
+    choices.sun_height = 40;
+    choices.day_minutes = 3;
+    choices.weather.wind = 0.5f;
+    Hands ride(drawing, choices, folder);
+    ride.settings.aspect_ratio = 1;
+    ride.race.hands = [&](const Rider& rider, std::size_t) { return roadInput(ride.world(), rider, 0); };
+    ride.waitForStart();
+    expect(ride.world().sky.weather == choices.weather, "the race begins with the chosen weather");
+    ride.go(9);
+    const Sky& sky = ride.world().sky;
+    const float passed = static_cast<float>(ride.world().step) * ride.world().rules.stepSeconds();
+    expect(std::abs(sky.sun_height - (40 - passed)) < 0.1f, std::format("the sun has gone down to {} degrees", sky.sun_height).c_str());
+
+    const_cast<Sky&>(sky).day_minutes = 0;
+    drawing.renderer->setSettings(renderSettings(ride.settings));
+    const auto cloudsNow = [&] {
+        std::vector<Vec3d> places;
+        for (const Sprite& sprite : ride.screen.frame(0).views[0].only_here->sprites) {
+            if (sprite.texture == drawing.uploaded.fog_cloud) {
+                places.push_back(sprite.position);
+            }
+        }
+        return places;
+    };
+    std::vector<std::uint8_t> clear;
+    for (const Look& look : looks) {
+        const_cast<Sky&>(sky).weather = look.weather;
+        const_cast<Sky&>(sky).sun_height = look.sun_height;
+        ride.go(6);  // it comes slowly
+        // Until just after a lightning has begun.
+        const auto hasFlash = [&] {
+            const std::optional<Strike> strike = strikeAt(ride.world().step * static_cast<double>(ride.world().rules.stepSeconds()), look.weather.lightning);
+            return strike && strike->age >= 0.05f && strike->age < 0.1f;  // the picture is up to a step behind
+        };
+        for (int i = 0; i < 300 && look.weather.lightning > 0 && !hasFlash(); i++) {
+            ride.go(0.04);
+        }
+        const Picture picture = ride.look(1280, 720);
+        savePicture(picture, std::format("{}/weather_{}.ppm", folder, look.name));
+        for (const auto& pass : drawing.renderer->stats().passes) {
+            std::printf("      %s: %s %.2f ms\n", look.name, pass.name.c_str(), pass.gpu_ms);
+        }
+        expect(picture.pixels != clear, std::format("{} looks different", look.name).c_str());
+        clear = picture.pixels;
+        if (&look == &looks[3]) {
+            // One rides through the fog clouds: they stay where they are, however one turns.
+            int stayed = 0, seen_again = 0;
+            for (int i = 0; i < 6; i++) {
+                const std::vector<Vec3d> before = cloudsNow();
+                ride.go(0.3);
+                const std::vector<Vec3d> now = cloudsNow();
+                for (const Vec3d& place : now) {
+                    // None is between two squares: so near an old one it is the same.
+                    const auto nearest = [&](double most) { return std::ranges::any_of(before, [&](const Vec3d& old) { return std::hypot(old.x - place.x, old.y - place.y, old.z - place.z) <= most; }); };
+                    stayed += nearest(0);
+                    seen_again += nearest(0.5);
+                }
+                savePicture(ride.look(1280, 720), std::format("{}/weather_through_{}.ppm", folder, i));
+            }
+            expect(stayed > 50 && stayed == seen_again, std::format("{} of {} fog clouds have stayed in their places", stayed, seen_again).c_str());
+        }
+    }
+
+    // In turns the camera swings to the side, but the rain must not lean over with it.
+    const_cast<Sky&>(sky).weather = looks[5].weather;
+    const_cast<Sky&>(sky).sun_height = 45;
+    float most_aside = 0, most_turn = 0, fastest = 0;
+    for (int i = 0; i < 240; i++) {
+        const float steer = i / 40 % 2 == 0 ? 80.0f : -80.0f;
+        ride.race.hands = [&](const Rider& rider, std::size_t) {
+            RiderInput input = roadInput(ride.world(), rider, 0);
+            input.steer = static_cast<std::int8_t>(steer);
+            return input;
+        };
+        const Vec3d before = ride.eye();
+        ride.go(0);
+        const View seen = ride.screen.frame(0).views[0];
+        const Vec3f ahead = seen.camera.forward;
+        const float length = std::hypot(ahead.x, ahead.y);
+        const auto aside = [&](double x, double y) { return static_cast<float>(std::abs(x * ahead.y - y * ahead.x) / length); };
+        most_aside = std::max(most_aside, aside(seen.speed.x, seen.speed.y));
+        most_turn = std::max(most_turn, aside(seen.camera.eye.x - before.x, seen.camera.eye.y - before.y) * 60);
+        fastest = std::max(fastest, std::hypot(seen.speed.x, seen.speed.y));
+        if (i == 30 || i == 70) {
+            savePicture(ride.look(1280, 720), std::format("{}/weather_turn_{}.ppm", folder, i));
+        }
+    }
+    std::printf("      the camera went %.1f m/s to the side, the rain %.2f, and %.1f ahead\n", most_turn, most_aside, fastest);
+    expect(most_turn > 1 && most_aside < 0.1f && fastest > 5, "in turns the rain doesn't lean to the side");
+
+    // Towards the lightning.
+    WeatherShow show;
+    const Sky stormy = {looks[6].weather, 10};
+    show.begin(stormy);
+    double at = 0;
+    while (!strikeAt(at, 1)) {
+        at += 0.02;
+    }
+    show.update(stormy, at, 0);
+    Scene around;
+    around.background.panorama.strips = drawing.uploaded.sky;
+    around.sunlight = sunlightAt(10);
+    show.addTo(around);
+    View view;
+    view.scene = &around;
+    view.camera.forward = {std::cos(around.weather.bolt_heading), std::sin(around.weather.bolt_heading), 0.2f};
+    const ImageId image = drawing.renderer->addImage(1280, 720);
+    const Frame frame = {{}, image, {view}, nullptr};
+    drawing.renderer->draw({&frame, 1});
+    savePicture(drawing.renderer->readImage(image), folder + "/weather_bolt.ppm");
+    drawing.renderer->remove(image);
+    expect(drawing.renderer->stats().validation_messages == 0, "Vulkan has nothing to say");
 }
 
 // Fights with one to four players: the HUD with weapons, power-ups and messages, and pickups before them.
@@ -2245,6 +3005,30 @@ void testOnline(Drawing& drawing, const std::string& folder) {
     const auto& chat = games[0]->lobby().chat;
     expect(chat.size() == 1 && chat[0].player == games[1]->lobby().players[1].number && games[1]->lobby().chat.size() == 1, "and both get it there");
     expect(heard.count(SOUND_ENGINE_0_START) == 2 && heard.count(SOUND_ENGINE_0_RUN) >= 2 && playingSounds(silentSound()) > 0, "each hears their own engine start and run");
+
+    // As the debug panel does it.
+    expect(rides[0]->canEdit() && !rides[1]->canEdit(), "only the host may change the race");
+    const auto rain = [](World& world, const WorldMap&) { world.sky.weather.rain = 1; };
+    rides[1]->edit(rain);
+    go(0.5);
+    expect(rides[0]->world().sky.weather.rain == 0, "nobody else can");
+    rides[0]->edit([rain](World& world, const WorldMap& map) {
+        rain(world, map);
+        world.rules.handling = Handling::QUICK;
+        addComputerRacer(world);
+    });
+    go(1);
+    for (const auto& ride : rides) {
+        const World& world = ride->world();
+        expect(world.sky.weather.rain == 1 && world.rules.handling == Handling::QUICK && world.riders.size() == 3, "both see what the host has changed");
+    }
+    rides[0]->edit([](World& world, const WorldMap&) {
+        world.sky.weather = {};
+        world.rules.handling = Handling::ORIGINAL;
+        world.riders.remove(world.riders.idAt(2));
+    });
+    go(1);
+    expect(rides[1]->world().riders.size() == 2, "and what goes away again");
 
     const auto savePictureOf = [&](int player, const std::string& name) {
         for (const Size& size : PICTURE_SIZES) {
@@ -4228,6 +5012,21 @@ int main(int argc, char** argv) {
             testDemo(*drawing, folder);
             expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
             stopWatchdog();
+            return finishTest("ride_test");
+        }
+        const std::string part = argc > 3 ? argv[3] : "";
+        if (part == "lamps") {
+            testLights(*drawing, folder);
+            testHills(*drawing, folder);
+            testSignals(*drawing, folder);
+            stopWatchdog();
+            expect(log.problems() == 0, "nothing in the log");
+            return finishTest("ride_test");
+        }
+        if (part == "light" || part == "weather" || part == "debug") {
+            part == "light" ? testLight(*drawing, folder) : part == "weather" ? testWeather(*drawing, folder) : testDebugPanel(*drawing, folder);
+            stopWatchdog();
+            expect(log.problems() == 0, "nothing in the log");
             return finishTest("ride_test");
         }
         if (argc > 3 && std::string(argv[3]) == "ends") {

@@ -25,6 +25,7 @@ add_library(game STATIC
     physics/wheel_forces.cpp
     race/bezier2.cpp
     race/grudges.cpp
+    race/live_changes.cpp
     race/near_cells.cpp
     race/pickups.cpp
     race/police.cpp
@@ -46,7 +47,7 @@ add_library(game STATIC
     riders/pick.cpp
     traffic/spawn.cpp
     traffic/traffic.cpp
-    world.cpp attachments.cpp)
+    world.cpp attachments.cpp object_lights.cpp)
 target_link_libraries(game PUBLIC core)
 if(MSVC)
     target_compile_options(game PRIVATE /W4 /utf-8)

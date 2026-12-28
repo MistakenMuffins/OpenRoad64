@@ -4,6 +4,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -15,6 +16,9 @@
 #include "game/world.hpp"
 #include "mods/mod.hpp"
 #include "settings/race_choices.hpp"
+
+// Changes the race between two steps. It may run later, more than once and on another thread, so it has to bring everything along.
+using RaceEdit = std::function<void(World& world, const WorldMap& map)>;
 
 class RaceDriver {
 public:
@@ -52,6 +56,12 @@ public:
     // The original's bugs that the host decides. Does nothing if somebody else is the host.
     virtual void setBugs(const OriginalBugs& bugs) = 0;
 
+    // Whether the players here decide what happens in the race: not in a demo, and online only the host.
+    virtual bool canEdit() const = 0;
+    virtual void edit(const RaceEdit& edit) = 0;
+    // Another race instead of this one, with the same players. Does nothing if canEdit() is false.
+    virtual void restartWith(const RaceChoices& choices, const OriginalBugs& bugs) = 0;
+
     // Where to show riders until they have glided to where they are.
     virtual std::span<const RiderCorrection> corrections() const { return {}; }
     // There is no race any more: the host has ended it, or is gone.
@@ -78,6 +88,9 @@ public:
     void restart() override;
     std::uint32_t raceNumber() const override { return m_race_number; }
     void setBugs(const OriginalBugs& bugs) override;
+    bool canEdit() const override { return !m_choices.demo; }
+    void edit(const RaceEdit& edit) override;
+    void restartWith(const RaceChoices& choices, const OriginalBugs& bugs) override;
 
 private:
     void addDemoRiders();
@@ -85,7 +98,7 @@ private:
     static void copyRace(World& from, World& to);
 
     const Assets& m_assets;
-    const RaceChoices m_choices;
+    RaceChoices m_choices;
     const std::optional<std::uint32_t> m_seed;
     World m_world;
     World m_before;  // the last step; without its content

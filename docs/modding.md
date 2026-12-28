@@ -2,7 +2,8 @@
 
 A mod is a folder in `mods/`. It can add bikes and tracks, change existing ones, and react to what
 happens in a race. The base game is a mod too (`mods/base`), so it has nothing that yours can't use.
-`mods/example_fast_fists` is a small finished mod to copy from, and `mods/example_gap` one that adds to the HUD and the menus.
+`mods/example_fast_fists` is a small finished mod to copy from, `mods/example_gap` one that adds to the HUD and the menus,
+and `mods/example_signals` makes traffic lights and railroad crossings work.
 
     mods/my_mod/
         mod.json          what it is
@@ -141,10 +142,23 @@ draws random numbers, only works in `main.lua`. A dot and a colon both work:
 | `rider.nearest()` | Race | Two values: the rider nearest to him on the track, and how many metres that one is ahead (less than 0: behind). `nil` if there is none |
 | `rider.sign()` | Race | Two values: which way to go, such as `Turn.LEFT_SHARP`, and `true` if that is only the way back to the track. `nil` if there is no sign now |
 | `rider.waterDepth()` | Race | Grows while his bike is in water; above 0.15 it sinks |
+| `rider.setLights(on)` | Race | The lights of their bike. They only shine when it is dark. Off, unless a mod switches them on |
+| `rider.hasLights()` | Race | |
 | `rider.isInRace()` | Race | `false` once the rider has left. Then every other function of the rider is an error |
-| `sky.changeSun({ height = })` | Race | Degrees above the horizon, -90 to 90 |
+| `race.setVehicleLights(on)` | Race | The lights of all cars and trucks, as with `rider.setLights` |
+| `race.vehicleLights()` | Race | |
+| `race.setStreetLights(on)` | Race | The street lamps, and all other lights beside the roads but for the signals |
+| `race.streetLights()` | Race | |
+| `race.setWindowLights(on)` | Race | The windows of the buildings: about four in ten are lit |
+| `race.windowLights()` | Race | |
+| `race.setSignal(kind, on, thing)` | Race | Switches one kind of signal: `LightKind.RED`, `AMBER`, `GREEN`, `CROSSING_LEFT`, `CROSSING_RIGHT`, `WARNING` or `ARROW`. Without `thing` on everything that has one, else only on that one. See "Signals" |
+| `race.signal(kind, thing)` | Race | Whether it is on; without `thing` the switch for all |
+| `race.things(model)` | Race | What stands beside the roads and has that model, such as `base:model_traffic_light_arm`: a list of `{ number, model, x, y, z, heading }`, in metres and degrees. It goes through the whole world, so call it once, in `events.onRaceStart` |
+| `sky.changeSun({ height =, rises = })` | Race | Degrees above the horizon, -90 to 90. 45 is the original's day, 10 a red evening, and below -18 it is night with a moon. Shadows and colours follow at once, for players who have the sunlight on |
 | `sky.sunHeight()` | Race | |
-| `sky.setWeather({ rain =, snow =, fog =, clouds =, darkness =, wind =, lightning =, wet_road = })` | Race | Each from 0 to 1, in any mix; what you leave out stays. Nothing shows them yet |
+| `sky.setDayLength(minutes)` | Race | How long a day with its night takes, up to 1440. The sun then goes down to -45 and up to 45 again; `rises = true` in `sky.changeSun` makes it morning. 0: it stands still |
+| `sky.dayLength()` | Race | |
+| `sky.setWeather({ rain =, snow =, fog =, fog_clouds =, clouds =, darkness =, wind =, lightning =, wet_road = })` | Race | Each from 0 to 1, in any mix; what you leave out stays. It changes within some seconds. Only seen: bikes ride the same |
 | `sky.weather()` | Race | All parts, each from 0 to 1: `sky.weather().rain` |
 | `content.addBike(id, { name_key =, like =, mass =, max_torque =, max_rpm =, max_braking_torque = })` | Loading | The ID begins with your mod's: `my_mod:chopper`. `name_key` is needed. A bike has over a hundred values that fit together, so a new one is a copy of the bike in `like` (without it, of the first one) in how it looks and rides, but for what you name: `mass` in kg, torques in Nm |
 | `content.changeBike(id, { ... })` | Loading | Changes any mod's bike; what you leave out stays |
@@ -170,6 +184,9 @@ draws random numbers, only works in `main.lua`. A dot and a colon both work:
 | `content.attachment(id)` | Always | A copy of `model`, `on`, `place`, `scale` and `for_everybody` |
 | `content.attachments()` | Always | A list of all IDs |
 | `content.setPlace(model, place, { from =, position =, turn = })` | Loading | Adds a place to one bike or rider, or moves one |
+| `content.addLight(id, kind, { position = { x =, y =, z = }, glow =, turn = })` | Loading | A light on a bike, `base:bike_dumoto_500`, or on everything with a model, `base:model_car_taxi`. `kind`: `LightKind.HEAD`, `TAIL`, `STREET`, `LANTERN` or `GLOW`, which only glows and lights nothing, or one of the signals. `glow`: how large the glow is, 1 is usual and 0 none. `turn`: so many degrees further to the left it shines, 0 is usual. In metres from the model's middle: `x` ahead, `y` to the left, `z` up. The first one takes the place of all that the thing has by itself. See "Lights and the folder objects" |
+| `content.removeLights(id)` | Loading | It has none then |
+| `content.ignoreLighting(id)` | Loading | A bike or a model, also one of your own, that always keeps its full colours: no sun, night, lamps or shadows change it. Things to pick up are so already |
 | `events.onRaceStart(function() end)` | Loading | When a race begins. Also in `ui.lua` |
 | `events.onStep(function() end)` | Loading | In every step of the race, so keep it short |
 | `events.onHit(function(attacker, victim) end)` | Loading | When `attacker` makes `victim` crash. `attacker` can be `nil` |
@@ -340,6 +357,61 @@ file, as the bat is one of the game's:
             end
         end
     end)
+
+## Lights and the folder objects
+
+Every bike, vehicle, street lamp and other thing beside the road has a JSON file in the folder `objects`, beside the program,
+such as `bike_dumoto_500.json`, `car_taxi.json` and `street_lamp.json`. The game writes them from the player's ROM at its first
+start; delete one and it comes back. `lights` has the places of its lights and `bones` those of the model's parts, in metres.
+Bikes also have all of their tuning, vehicles their size and a `scale` of their speed. `ignore_lighting`: true
+keeps the thing in its full colours day and night. A change counts from the next start on.
+Online everybody needs the same files, except for lights and bones, which are only looks.
+
+A light is `[x, y, z]`, or `[x, y, z, 2]` with a glow twice as large as usual, or `[x, y, z, 2, 90]` if it is also turned 90 degrees to the left.
+The pictures on the walls of buildings have files too, such as `texture_b_apartment.json`: `windows` has the left, top, right and
+bottom of each window in the picture's pixels, and `glow` says how far the light goes around them. All walls with that picture
+have these windows.
+
+The easiest way to place lights is "Bike Editor" in the main menu: choose a thing, choose "Head lamp" and click on "Place this light", then on the thing. "Mark a window" marks one with two clicks, on a wall or on anything else.
+
+Lights stay off until a mod switches them on. To have them at night:
+
+    events.onStep(function()
+        local is_dark = sky.sunHeight() < 5
+        race.setVehicleLights(is_dark)
+        race.setStreetLights(is_dark)
+        race.setWindowLights(is_dark)
+        for _, rider in ipairs(race.riders()) do
+            rider.setLights(is_dark)
+        end
+    end)
+
+To try them without a mod, press F4 in a race: it switches all of them on or off, but for the signals.
+
+## Signals
+
+Traffic lights, railroad crossings, the barricades with a lamp and the road arrows on trailers have their lamps in place, but the
+game never switches one on, and has no timing for them. A mod does both:
+
+    events.onStep(function()
+        local is_left = race.clock() % 1.2 < 0.6
+        race.setSignal(LightKind.CROSSING_LEFT, is_left)
+        race.setSignal(LightKind.CROSSING_RIGHT, not is_left)
+    end)
+
+`race.things` finds single ones, so that each traffic light can have its own colour:
+
+    events.onRaceStart(function()
+        for _, light in ipairs(race.things("base:model_traffic_light_arm")) do
+            race.setSignal(LightKind.RED, light.heading > 180, light)
+            race.setSignal(LightKind.GREEN, light.heading <= 180, light)
+        end
+    end)
+
+As with all gameplay mods this runs in races that somebody hosts, also alone. In any race the F3 panel, on its page "Road", switches them by hand.
+
+Signals shine by day too. They all go out when the next race begins. With `content.addLight` or in the Bike Editor any thing can
+have them, vehicles too: those follow the switches for all.
 
 ## Shared values
 
@@ -526,6 +598,8 @@ can't be shown, the player gets a small one of the program's own.
 | `game.credits()` | Always | The original's, from the ROM: a list of `{ left, right, is_large, is_heading, gap }` |
 | `sound.play(name)` | Always | The sounds of the pages after a race: `"notice"`, `"race_won"`, `"race_qualified"`, `"race_lost"`, `"game_over"`, `"busted_by_man"`, `"busted_by_woman"`, `"wrecked"`, and of the statistics `"batteries"`, `"accidents"`, `"hit_and_runs"`, `"resisted"`, `"assaulted"`, `"most_wanted"`, `"punching_bag"`, `"weapons"`, `"cage_rattler"`, `"lightning_rod"` |
 | `game.openSettings()` | Menu | Also without a race |
+| `game.openBikeEditor()` | Menu | The Bike Editor. Only without a race |
+| `game.openDebug()` | Menu | The debug panel of a race, which F3 opens too. The race stands still until the player lets it go on |
 | `game.player()` | Always | Which player at this PC opened the menu, from 1 |
 | `game.canStop()`, `game.canRestart()` | Always | Online the race goes on behind the menu, and only the host can restart it |
 | `camera.tilt(direction)`, `camera.zoom(direction)` | Menu | The camera of the player who opened the menu. 1 is up and farther away, -1 down and closer |
@@ -555,7 +629,7 @@ These need a race. The following ones are what the pages before it choose. The p
 | `setup.tracksOf(level)` | Always | The IDs of the tracks of that `RaceLevel`'s races, in their order. Tracks of mods come last on every level from 1 to 5. The arenas aren't in it |
 | `setup.bikes()` | Always | A list of `{ id, name_key, is_cruiser, level, acceleration, handling, durability }`: in `GameMode.COP` only the police's, else all others. `level` is the one whose shop has it; the last three are the shop's ratings, 0 to 100 |
 | `setup.physicsChoices()` | Always | A list of `{ steps_per_second, has_n64_jumps }` |
-| `setup.race()` | Always | `{ track, mode, level, is_level_automatic, steps_per_second, has_n64_jumps, handling, computer_riders, computer_skill, vehicles_per_km, people_per_km, police_riders, police_per_km, is_people_automatic, is_traffic_automatic, is_police_automatic }` of the next race |
+| `setup.race()` | Always | `{ track, mode, level, is_level_automatic, steps_per_second, has_n64_jumps, handling, computer_riders, computer_skill, vehicles_per_km, people_per_km, police_riders, police_per_km, sun_height, day_minutes, weather, is_people_automatic, is_traffic_automatic, is_police_automatic }` of the next race |
 | `setup.setTrack(id)` | Menu | |
 | `setup.setMode(mode)` | Menu | A `GameMode`. Laps, Tag and Deathmatch need a circuit, and a road only has `THRASH`, `PED_HUNT` and `COP`. With `COP` all players get the police's sports bike, and their own again with another mode |
 | `setup.setLevel(level)` | Menu | A `RaceLevel`, or `nil` for the one that fits the fastest bike. `COP` only with `GameMode.COP` |
@@ -564,6 +638,9 @@ These need a race. The following ones are what the pages before it choose. The p
 | `setup.setComputerRiders(count)` | Menu | How many riders the computer brings, 0 to 200 |
 | `setup.setComputerSkill(percent)` | Menu | How good most of them are: 0, the original's "easiest", to 100, its "toughest" |
 | `setup.setVehicles(per_km)` | Menu | 0 to 1000, or `nil` for as many as the original has in such a race |
+| `setup.setSunHeight(degrees)` | Menu | The time of day at the start, -90 to 90, as in `sky.changeSun` |
+| `setup.setDayLength(minutes)` | Menu | As `sky.setDayLength` |
+| `setup.setWeather({ rain =, snow =, fog =, fog_clouds =, clouds =, darkness =, wind =, lightning =, wet_road = })` | Menu | Each from 0 to 1; what you leave out is 0 |
 | `setup.setPeople(per_km)` | Menu | The same for the people at the road. The original doesn't let heavy traffic and lots of people go together; only the game's own Thrash options hold to that |
 | `setup.setPolice(riders, per_km)` | Menu | How many of the computer's police can be out at once, 0 to 50, and how often one comes, for each kilometre. `nil` leaves it to the mode. The original has 0, 1, 2 or 3 with 0, 0.2, 0.25 or 1, and no lots of opponents together with the most police; only the game's own Thrash options hold to that. In Tag and Deathmatch, where the original has none, they get no points and are never "it"; if they bust who is "it", the next one in the race is |
 | `setup.giveBikes(level)` | Menu | Everybody at this PC gets a bike of that `RaceLevel`'s shop: his own if it is there, else the first of the same kind |

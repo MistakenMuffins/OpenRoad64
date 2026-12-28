@@ -16,6 +16,8 @@ using RiderGroups = std::array<int, RiderTables::GROUP_COUNT>;
 void addComputerRiders(World& world, const RiderGroups* groups = nullptr);
 // One more, who isn't out yet: for addPolice() in race/police.hpp. Nobody, if the race's level has none. Takes no random numbers.
 RiderId addPoliceRider(World& world);
+// One more who races, also during the race. Nobody, if the race's level has none. Takes no random numbers.
+RiderId addComputerRacer(World& world);
 
 // --- As the original asks for them ---
 

@@ -36,6 +36,7 @@ void setModel(Vehicle& car, const VehicleModel& model) {
     car.width = model.width;
     car.length = model.length;
     car.wheelbase = model.length * 0.666f;
+    car.speed_scale = model.speed_scale;
 }
 
 // RR_instAddTraffic.
@@ -168,13 +169,18 @@ void RR_trafficSpawn(Ride& ride, float dist, int& police_cars) {
     police_cars++;
 }
 
+float policeCarShare(const RaceRules& rules) {
+    const float police = rules.police.per_km * rules.police.car_share;
+    return police > 0 ? police / (rules.vehicles_per_km + police) : 0;
+}
+
 void planTraffic(Ride& ride) {
     const RaceRules& rules = ride.world.rules;
     RaceState& race = ride.world.race;
     const float length = ride.path.path_length;
     const auto count = static_cast<unsigned>(wholePart(length * 0.001f * (rules.vehicles_per_km + rules.police.per_km)));
     if (count != 0) {
-        race.police_car_share = rules.police.per_km * rules.police.car_share / (rules.vehicles_per_km + rules.police.per_km * rules.police.car_share);
+        race.police_car_share = policeCarShare(rules);
     }
     race.vehicle_plan = spreadOver(length, count, 400, 200, ride.world.random);
 }

@@ -69,6 +69,7 @@ struct ObjectKind {
     int width_cm = 0;         // whole numbers, as in the original: it calculates with these
     int depth_cm = 0;
     int height_cm = 0;
+    float speed_scale = 1;    // of a vehicle, from its file in objects
 };
 
 // Something that never moves. Models are always drawn in their own size and don't move their parts.
@@ -248,6 +249,9 @@ using GroundTextures = std::function<const Texture*(int number)>;
 
 // A cell's own file. Scenery comes from another one.
 WorldCell convertCell(RomBytes file, const GroundTextures& textures);
+// The ground is made of many small pieces, each with its own vertices. Where some are at the same place this gives them
+// one normal, so that the light doesn't show the seams.
+void joinNormals(WorldMap& world);
 void addScenery(WorldCell& cell, RomBytes file, const std::vector<ObjectKind>& kinds);
 std::vector<ObjectKind> convertObjectKinds(RomBytes file);
 RoadNetwork convertRoads(RomBytes file);

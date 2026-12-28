@@ -59,11 +59,19 @@ void GameUi::addRaceFunctions() {
     addAction("game", "restart", &RaceActions::restart);
     addAction("game", "leave", &RaceActions::leave);
     addAction("game", "quit", &RaceActions::quit);
+    addAction("game", "openDebug", &RaceActions::open_debug);
     m_scripts->addFunction({"game", "openSettings", UiUse::COMMAND, [this](const UiArgs& args) {
         if (m_race_actions == nullptr && !m_open_settings) {
             args.fail("there are no settings here");
         }
         m_race_actions != nullptr ? m_race_actions->open_settings() : m_open_settings();
+        return UiValue();
+    }});
+    m_scripts->addFunction({"game", "openBikeEditor", UiUse::COMMAND, [this](const UiArgs& args) {
+        if (m_race_actions != nullptr || !m_open_bike_editor) {
+            args.fail("this doesn't work during a race");
+        }
+        m_open_bike_editor();
         return UiValue();
     }});
     m_scripts->addFunction({"sound", "play", UiUse::QUESTION, [this](const UiArgs& args) {

@@ -21,6 +21,8 @@
 #include <span>
 #include <vector>
 
+#include "object_lights.hpp"
+#include "fog_clouds.hpp"
 #include "animation/rider_animation.hpp"
 #include "assets/assets.hpp"
 #include "game/core/random.hpp"
@@ -48,7 +50,10 @@ std::vector<ScreenPart> splitScreen(int players, int window = 0);
 struct RaceLook {
     OriginalBugs bugs = OriginalBugs::defaults(BugScope::LOOK_ONLY);
     float detail_distance = 1;  // as in RenderSettings
+    bool has_flat_shadows = true;  // the original's, without RenderSettings::has_shadows
     float mark_distance = 65;   // how far away skid marks are seen, in metres
+    FogCloudLook fog_clouds;
+    float darkness = 0;            // from 0 to 1: how bright lamps are
 };
 
 class RaceShow;
@@ -94,17 +99,22 @@ private:
         bool has_begun = false;
         bool had_left = false, was_finished = false, was_over = false;
         CameraPlace now;
+        float pace = 0;  // how fast the camera goes the way it looks, in metres a second, without its jerks
         Random random;  // which way to look at a fall. Never the race's numbers
     };
     Progress m_progress;
     Progress m_progress_before;  // the last step
     RaceCamera m_camera_before;
     CameraPlace pathPlace(float part_of_step) const;
+    Vec3f rideSpeed(float part_of_step) const;
 
     CameraPlace m_before;
     CatchUp m_catch_up;  // as ShownRider's
     CameraPlace m_gap;
     bool m_has_cut = false;  // in this step: nothing between the two
+    Vec3f m_speed;           // rideSpeed() for the picture
+    bool m_is_sheltered = false;  // the camera, under a roof
+    std::optional<Vec2f> m_clouds_ahead;  // where the camera looks, slowly: or fog clouds would turn with each bend
     CameraPlace m_shown;
     FreeLook m_free_look;
     bool m_is_riding = false;
@@ -129,6 +139,9 @@ public:
     // `seconds`: since the last picture; 0 while the race is paused.
     void draw(float part_of_step, float seconds, const RaceLook& look, std::span<RaceView> views);
 
+    // For what the race doesn't draw itself too, such as the things beside the road.
+    void ignoreLight(std::span<Instance> instances, const Content& content);
+
     std::vector<ShownRider> riders;
     std::vector<ShownVehicle> vehicles;
     std::vector<ShownPerson> people;
@@ -152,15 +165,18 @@ private:
     };
 
     Models find(const TextId& id) const;
+    void markIgnoring(std::span<Instance> instances) const;
     void pose(Figure& figure, const RiderSight& state, float seconds, const RaceLook& look, int view_count);
     void addRider(RaceView& view, const ShownRider& rider, const RiderSight& state, const Figure& figure, const RaceLook& look);
     // What hangs on a bike or rider that was just put into the scene. `poses`: where the bones of its best level begin there.
     void addAttachments(RaceView& view, const ShownRider& rider, AttachTo on, const TextId& wearer, const Model& model, const Instance& instance,
                         std::uint32_t poses, const RaceLook& look);
+    void addLamps(RaceView& view, const ShownRider& rider, const RiderSight& state, const Model& model, const RaceLook& look);
     void addVehicles(RaceView& view, float part_of_step, const RaceLook& look) const;
     void addPeople(RaceView& view, float part_of_step, const RaceLook& look) const;
     void addMarks(RaceView& view, float part_of_step, const RaceLook& look) const;
     void addSprites(RaceView& view, std::span<const Particle> from_weapons) const;
+    void addFogClouds(RaceView& view, float seconds, const FogCloudLook& look);
     // A picture that is SCREEN pixels large.
     Sprite spriteAt(SpriteNumber number, const Vec3f& place, float scale) const;
     void noteWorld(const World& world);
@@ -186,6 +202,11 @@ private:
     Attachments m_attachments;  // the race's kinds
     std::map<TextId, std::vector<ModelPlace>> m_places;  // by the bike's or rider's model
     std::map<std::pair<TextId, TextId>, std::optional<Fitted>> m_fitted;  // by kind and wearer
+    ObjectLights m_lamps;        // the race's
+    ObjectLights m_usual_lights;  // of the bikes that needed them so far
+    RoadLights m_road_lights;
+    std::uint16_t m_signals_on = 0;  // the switches for all things
+    std::optional<std::vector<ModelId>> m_ignore_light;  // those models; nothing: not looked for yet
     SurfaceTunings m_surfaces;
     float m_step_seconds = 0;
     std::vector<RiderId> m_players;
@@ -195,4 +216,5 @@ private:
     std::vector<ShownPerson> m_people_before;
     std::map<std::uint32_t, Figure> m_figures;  // by RiderId::index
     std::vector<RiderSight> m_states;           // of `riders`, for this picture
+    FogClouds m_fog_clouds;
 };

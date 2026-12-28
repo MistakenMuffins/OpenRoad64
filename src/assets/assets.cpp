@@ -332,6 +332,7 @@ private:
                 attempt(std::format("cell {} of the world", i), [&] { convertWorldCell(world, texture_count, i, textures); });
             }
             findAreas(world);
+            joinNormals(world);
         });
     }
 

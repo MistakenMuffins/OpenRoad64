@@ -13,6 +13,7 @@
 #pragma once
 
 #include <array>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -61,6 +62,17 @@ std::vector<ModelPlace> placesOf(const TextId& id, const Model& model, std::span
 std::vector<ModelPlace> findBikePlaces(const Model& bike);
 // None if it doesn't have the bones above.
 std::vector<ModelPlace> findRiderPlaces(const Model& rider);
+
+struct ModelHit {
+    float distance = 0;  // from where the ray starts, in metres
+    const ModelPart* part = nullptr;
+    float u = 0, v = 0;  // in the part's texture
+};
+// Every triangle of the model at rest that a ray goes through, the nearest first. `direction`: length 1.
+std::vector<ModelHit> hitsOf(const Model& model, const Vec3f& from, const Vec3f& direction);
+
+// Where a ray meets the model at rest first, in the model's own metres. Nothing if it goes past. `direction`: length 1.
+std::optional<Vec3f> meetModel(const Model& model, const Vec3f& from, const Vec3f& direction);
 
 const ModelPlace* findPlace(std::span<const ModelPlace> places, std::string_view name);
 

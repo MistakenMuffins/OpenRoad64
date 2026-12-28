@@ -17,6 +17,7 @@
 enum class LauncherResult {
     OPEN,  // still showing
     START_GAME,
+    OPEN_BIKE_EDITOR,
 #if OR64_DEV_TOOLS
     OPEN_VIEWER,
 #endif
@@ -56,7 +57,7 @@ public:
     // OPEN_VIEWER from now on, or a message if there is no ROM.
     void openViewer();
 #endif
-    // Goes back to the menu after START_GAME and OPEN_VIEWER.
+    // Goes back to the menu after everything but EXIT.
     void reopen() { m_result = LauncherResult::OPEN; }
 
     // For the test.

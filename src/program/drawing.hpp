@@ -24,11 +24,15 @@ struct Drawing {
     UploadedAssets uploaded;
     int graphics_style = 0;  // whose pictures were uploaded: Settings::graphics_style
     std::map<TextId, HudPicture> hud_pictures;
+    std::shared_ptr<const WindowTable> windows;  // for Scene::windows
 };
 
 // Loads the ROM and starts Vulkan, which takes a moment. Null if that can't work here; `problem` then
 // tells the player why, in their language.
 std::unique_ptr<Drawing> startDrawing(const Settings& settings, std::string& problem);
+
+// After a change of the assets' windows, or of the uploaded pictures.
+void updateWindows(Drawing& drawing);
 
 RenderSettings renderSettings(const Settings& settings);
 

@@ -19,6 +19,8 @@
 #include "program/drawing.hpp"
 #include "program/game_sound.hpp"
 #include "program/languages.hpp"
+#include "program/object_files.hpp"
+#include "race_screen/bike_editor.hpp"
 #include "race_screen/net_race.hpp"
 #include "race_screen/race_screen.hpp"
 #include "race_sound/page_sounds.hpp"
@@ -59,20 +61,46 @@ SDL_Window* makeWindow() {
 // What was meant for others isn't for the launcher.
 void forgetInput() { SDL_FlushEvents(SDL_EVENT_KEY_DOWN, SDL_EVENT_MOUSE_WHEEL); }
 
-// The race takes over the launcher's window, and gives it back at the end. Returns false if the whole program is to end.
-// `drawing` may be there already; what remains of it is for the next race. `renderer` is another one afterwards.
-bool runRaceInWindow(Launcher& launcher, SDL_Window* window, SDL_Renderer*& renderer, const std::string& settings_path, std::unique_ptr<Drawing>& drawing, GameSound& sound) {
-    std::string problem;
+// Loads what others need to draw, unless it is there already. That takes a second or two.
+void loadDrawing(Launcher& launcher, SDL_Renderer* renderer, std::unique_ptr<Drawing>& drawing, std::string& problem) {
     if (drawing && drawing->graphics_style != launcher.settings().graphics_style) {
         drawing.reset();  // it has the other pictures
     }
     if (!drawing) {
-        // That takes a second or two.
         launcher.showMessage(langText("race.loading"));
         launcher.draw(SDL_GetTicks() / 1000.0f);
         SDL_RenderPresent(renderer);
         drawing = startDrawing(launcher.settings(), problem);
     }
+}
+
+// Before others draw in the launcher's window.
+void lendWindow(Launcher& launcher, SDL_Renderer*& renderer) {
+    launcher.dropRenderer();
+    SDL_DestroyRenderer(renderer);
+    renderer = nullptr;
+}
+
+// And afterwards. Returns false if that doesn't work.
+bool takeWindowBack(Launcher& launcher, SDL_Window* window, SDL_Renderer*& renderer, const std::string& problem) {
+    if (renderer == nullptr) {
+        renderer = makeRenderer(window);
+        if (renderer == nullptr) {
+            LOG_ERROR("screen", "the launcher can't draw any more: {}", SDL_GetError());
+            return false;
+        }
+        launcher.useRenderer(renderer);
+    }
+    launcher.showMessage(problem);
+    forgetInput();
+    return true;
+}
+
+// The race takes over the launcher's window, and gives it back at the end. Returns false if the whole program is to end.
+// `drawing` may be there already; what remains of it is for the next race. `renderer` is another one afterwards.
+bool runRaceInWindow(Launcher& launcher, SDL_Window* window, SDL_Renderer*& renderer, const std::string& settings_path, std::unique_ptr<Drawing>& drawing, GameSound& sound) {
+    std::string problem;
+    loadDrawing(launcher, renderer, drawing, problem);
     RaceEnd end = RaceEnd::LEFT;
     if (drawing) {
         std::unique_ptr<RaceDriver> race;
@@ -84,9 +112,7 @@ bool runRaceInWindow(Launcher& launcher, SDL_Window* window, SDL_Renderer*& rend
         if (race->ownRiders().empty()) {
             problem = langText("race.cant_start");
         } else {
-            launcher.dropRenderer();
-            SDL_DestroyRenderer(renderer);
-            renderer = nullptr;
+            lendWindow(launcher, renderer);
             end = runRace(*drawing, *race, launcher.ui(), launcher.settings(), settings_path, launcher.raceChoices(), window, sound);
             problem = problemText(end == RaceEnd::NO_WINDOW, end == RaceEnd::LOST);
         }
@@ -100,17 +126,23 @@ bool runRaceInWindow(Launcher& launcher, SDL_Window* window, SDL_Renderer*& rend
     if (end == RaceEnd::QUIT) {
         return false;
     }
-    if (renderer == nullptr) {
-        renderer = makeRenderer(window);
-        if (renderer == nullptr) {
-            LOG_ERROR("screen", "the launcher can't draw any more: {}", SDL_GetError());
-            return false;
+    return takeWindowBack(launcher, window, renderer, problem);
+}
+
+// The same for the Bike Editor.
+bool runBikeEditorInWindow(Launcher& launcher, SDL_Window* window, SDL_Renderer*& renderer, std::unique_ptr<Drawing>& drawing) {
+    std::string problem;
+    loadDrawing(launcher, renderer, drawing, problem);
+    RaceEnd end = RaceEnd::LEFT;
+    if (drawing) {
+        lendWindow(launcher, renderer);
+        end = runBikeEditor(*drawing, launcher.settings(), objectFolder(), window);
+        problem = problemText(end == RaceEnd::NO_WINDOW, end == RaceEnd::LOST);
+        if (end == RaceEnd::LOST) {
+            drawing.reset();
         }
-        launcher.useRenderer(renderer);
     }
-    launcher.showMessage(problem);
-    forgetInput();
-    return true;
+    return end != RaceEnd::QUIT && takeWindowBack(launcher, window, renderer, problem);
 }
 
 #if OR64_DEV_TOOLS
@@ -189,6 +221,12 @@ bool openChosen(Launcher& launcher, SDL_Window* window, SDL_Renderer*& renderer,
     if (launcher.result() == LauncherResult::START_GAME) {
         launcher.reopen();
         if (!runRaceInWindow(launcher, window, renderer, settings_path, drawing, sound)) {
+            return false;
+        }
+    }
+    if (launcher.result() == LauncherResult::OPEN_BIKE_EDITOR) {
+        launcher.reopen();
+        if (!runBikeEditorInWindow(launcher, window, renderer, drawing)) {
             return false;
         }
     }

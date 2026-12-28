@@ -1,0 +1,7 @@
+{
+    "id": "example_signals",
+    "version": 1,
+    "name": "Example: Traffic lights and railroad crossings",
+    "kind": "gameplay",
+    "needs": ["base"]
+}

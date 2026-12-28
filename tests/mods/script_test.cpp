@@ -10,6 +10,7 @@
 #include <set>
 #include <thread>
 
+#include "game/core/angles.hpp"
 #include "mods/mod_lang.hpp"
 
 namespace {
@@ -117,6 +118,8 @@ void testSky() {
     std::puts("sky and enums:");
     expectInRace("sky.changeSun({ height = 10 }) assert(sky.sunHeight() == 10)", "");
     expectInRace("sky.setWeather({ rain = 1, fog = 0.5 }) sky.setWeather({ rain = 0.25 }) local w = sky.weather() assert(w.rain == 0.25 and w.fog == 0.5 and w.snow == 0)", "");
+    expectInRace("sky.changeSun({ height = -5, rises = true }) sky.setDayLength(6) assert(sky.dayLength() == 6)", "");
+    expectInRace("sky.setDayLength(-1)", "sky.setDayLength must be from 0 to 1440 minutes");
     expectInRace("sky.changeSun({ hight = 10 })", "sky.changeSun has no option 'hight'");
     expectInRace("sky.changeSun({})", "sky.changeSun: height needs a number of degrees, got nil");
     expectInRace("sky.changeSun({ height = 91 })", "from -90 to 90");
@@ -131,6 +134,41 @@ void testSky() {
     expectInRace("sky.setWaether({})", "sky has no 'setWaether'");
     TestRace race("events.onRaceStart(function() sky.setWeather({ snow = 1 }) sky.changeSun({ height = -5 }) end)");
     expect(race.world.sky == Sky{{.snow = 1}, -5}, "the World has it");
+}
+
+void testSignals() {
+    std::puts("signals:");
+    std::vector<Mod> mods = {makeMod("test_mod", R"(
+        events.onRaceStart(function()
+            assert(#race.things("base:model_a") == 0)
+        end)
+        events.onStep(function()
+            local lights = race.things("base:model_light")
+            assert(#lights == 2 and lights[2].x == 5 and math.abs(lights[2].heading - 270) < 0.01)
+            race.setSignal(LightKind.RED, true)
+            race.setSignal(LightKind.RED, false, lights[2])
+            race.setSignal(LightKind.GREEN, true, lights[2])
+            assert(race.signal(LightKind.RED) and race.signal(LightKind.RED, lights[1]) and not race.signal(LightKind.RED, lights[2]))
+            assert(race.signal(LightKind.GREEN, lights[2]) and not race.signal(LightKind.GREEN))
+            if race.step() == 1 then race.setSignal(LightKind.RED, true) assert(race.signal(LightKind.RED, lights[2])) end
+        end))")};
+    TestRace race(mods);
+    const auto things = std::make_shared<RoadThings>();
+    const TextId light = *TextId::parse("base:model_light"), tree = *TextId::parse("base:model_tree");
+    things->standing = {{light, 0, {}, {}}, {tree, 0, {}, {}}, {light, 0, {5, 0, 0}, RR_quatFromAxisAngle({0, 0, 1}, -PI / 2)}};
+    things->placed_models.assign(256, tree);
+    race.world.content.things = things;
+    race.scripts->onStep(race.world);
+    expect(g_log.empty(), g_log.empty() ? "things and their switches" : g_log[0].c_str());
+    expect(race.world.signals.onAt(0) == signalBit(LightKind::RED) && race.world.signals.onAt(2) == signalBit(LightKind::GREEN), "the World has them");
+    race.world.step = 1;
+    race.scripts->onStep(race.world);
+    expect(g_log.empty() && race.world.signals.onAt(2) == (signalBit(LightKind::RED) | signalBit(LightKind::GREEN)), "a switch for all is for single ones too");
+    expect(startRace(race.world, race.world.track) && race.world.signals.on == 0 && race.world.signals.of_things.empty(), "a new race begins without any");
+    expectInRace("race.setSignal(LightKind.HEAD, true)", "is for signals such as LightKind.RED");
+    expectInRace("race.setSignal(LightKind.RED, true, 5)", "needs a thing from race.things, got number 5");
+    expectInRace("race.setSignal(LightKind.RED, true, { number = 5 })", "there is no thing with the number 5");
+    expectInRace("race.setSignal(LightKind.RED)", "race.setSignal takes 2 values, got 1");
 }
 
 void testContent() {
@@ -561,6 +599,7 @@ int main() {
     testRace();
     testRider();
     testSky();
+    testSignals();
     testContent();
     testAttachments();
     testRiderCharacters();

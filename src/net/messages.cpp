@@ -128,7 +128,7 @@ std::optional<PartKey> readPartKey(ByteReader& reader) {
         }
         key.name = *name;
     }
-    const bool is_right = reader.isOk() && kind <= static_cast<std::uint8_t>(PartKind::PERSON) && key.slot < MAX_RIDER_SLOT;
+    const bool is_right = reader.isOk() && kind <= static_cast<std::uint8_t>(PartKind::SIGNALS) && key.slot < MAX_RIDER_SLOT;
     return is_right ? std::optional(key) : std::nullopt;
 }
 

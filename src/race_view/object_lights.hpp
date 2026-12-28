@@ -1,0 +1,37 @@
+// How the lights on bikes, vehicles and lamp posts shine. Their colours, and how far they reach, are those of our Atmos mod for
+// the recompiled game.
+#pragma once
+
+#include <span>
+#include <vector>
+
+#include "assets/model.hpp"
+#include "game/object_lights.hpp"
+#include "render/scene.hpp"
+
+// For a thing whose lights nobody has placed: one at the front of a bike and one at its back, all of the original's cars, and
+// one on each street lamp. None for everything else.
+std::vector<ObjectLight> usualLights(const TextId& model_id, const Model& model);
+
+// Those of a mod count before those of the files. Null: neither knows the thing.
+const std::vector<ObjectLight>* findLights(const TextId& id, const ObjectLights& from_mods, const ObjectLights& from_files);
+
+// Where a model is. `floor`: the height of its lowest point, such as the wheels, in the model.
+struct LitThing {
+    Vec3d place;
+    Quat rotation;
+    float floor = 0;
+};
+// `strength`: from 0 to 1.
+Light lightOf(const ObjectLight& light, const LitThing& thing, float strength, bool brakes);
+// All lights of a thing but for its signals.
+void addLights(std::vector<Light>& to, std::span<const ObjectLight> lights, const LitThing& thing, float strength, bool brakes);
+
+// Its signals that are on, one bit for each LightKind. They are seen by day too. `darkness`: see below.
+void addSignals(std::vector<Light>& to, std::span<const ObjectLight> lights, const LitThing& thing, float darkness, std::uint16_t on);
+
+// Which way the thing's own front is, in degrees to the left of the model's x axis: most have it there, but not all.
+float frontOf(const TextId& model_id, const Model& model);
+
+// How much lamps are needed in this light: 0 by day, 1 at night.
+float darknessOf(const Sunlight& sunlight);

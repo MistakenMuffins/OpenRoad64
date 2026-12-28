@@ -32,7 +32,8 @@ bool isSame(const RaceSetup& a, const RaceSetup& b) {
     return a.track == b.track && a.bugs == b.bugs && a.rules.mode == b.rules.mode && a.rules.level == b.rules.level && a.rules.steps_per_second == b.rules.steps_per_second &&
            a.rules.has_n64_jumps == b.rules.has_n64_jumps && a.rules.wheelie_steps == b.rules.wheelie_steps && a.rules.handling == b.rules.handling &&
            a.rules.everybodys_power == b.rules.everybodys_power && a.rules.computer_riders == b.rules.computer_riders && a.rules.vehicles_per_km == b.rules.vehicles_per_km &&
-           a.rules.people_per_km == b.rules.people_per_km && a.rules.police == b.rules.police;
+           a.rules.people_per_km == b.rules.people_per_km && a.rules.police == b.rules.police && a.rules.sun_height == b.rules.sun_height &&
+           a.rules.day_minutes == b.rules.day_minutes && a.rules.weather == b.rules.weather;
 }
 
 }  // namespace
@@ -197,6 +198,16 @@ void OnlineGame::setBugs(const OriginalBugs& bugs) {
     if (m_host && m_setup && !(m_setup->bugs == wanted)) {
         m_setup->bugs = wanted;
         m_host->run([wanted](Host& host) { host.world().bugs = wanted; });
+    }
+}
+
+void OnlineGame::editRace(std::function<void(World& world, const WorldMap& map)> edit) {
+    if (m_host) {
+        m_host->run([edit = std::move(edit), &map = std::as_const(m_data.map)](Host& host) {
+            if (host.world().is_running) {
+                edit(host.world(), map);
+            }
+        });
     }
 }
 

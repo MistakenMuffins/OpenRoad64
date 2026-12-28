@@ -33,11 +33,27 @@ bool startRace(World& world, const TextId& track, std::span<const NewRider> ride
     return true;
 }
 
+// The sun goes from its highest place down to its lowest and up again, always at the same speed.
+static void moveSun(Sky& sky, float seconds) {
+    constexpr float HIGHEST = 45;
+    if (!(sky.day_minutes > 0)) {
+        return;
+    }
+    const float degrees = 4 * HIGHEST * seconds / (sky.day_minutes * 60);
+    sky.sun_height += sky.sun_rises ? degrees : -degrees;
+    if (sky.sun_height >= HIGHEST) {
+        sky.sun_rises = false;
+    } else if (sky.sun_height <= -HIGHEST) {
+        sky.sun_rises = true;
+    }
+}
+
 // From RR_raceUpdate in the decomp's src/race/race_frame.c.
 void stepRace(World& world, const WorldMap& map, std::span<const RiderInput> inputs, std::vector<RideEvent>& events) {
     const ConsoleFloats float_mode;
     Ride ride(world, map, makeStepLength(world.rules.stepSeconds()), events);
     world.step++;
+    moveSun(world.sky, world.rules.stepSeconds());
     beginRaceStep(ride);
     collideAndPush(ride);
     for (auto [id, rider] : world.riders) {

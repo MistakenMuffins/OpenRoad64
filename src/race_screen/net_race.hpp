@@ -21,6 +21,9 @@ public:
     void restart() override { m_game.restartRace(); }
     std::uint32_t raceNumber() const override { return m_game.client().race().raceNumber(); }
     void setBugs(const OriginalBugs& bugs) override { m_game.setBugs(bugs); }
+    bool canEdit() const override { return m_game.isHost(); }
+    void edit(const RaceEdit& edit) override { m_game.editRace(edit); }
+    void restartWith(const RaceChoices& choices, const OriginalBugs& bugs) override { m_game.startRace(choices, bugs); }
     std::span<const RiderCorrection> corrections() const override { return m_game.client().race().corrections(); }
     bool isOver() const override { return m_game.isOver() || !world().is_running; }
     std::string notice() const override;

@@ -41,6 +41,10 @@ public:
     void draw(MenuPainter& painter);
     void toggleFullscreen();
 
+    // For a panel of its own that shows some of these rows: all of TAB_GAMEPLAY, TAB_GRAPHICS, TAB_BUGS or TAB_AUDIO.
+    std::vector<MenuRow> rowsOf(SettingsTab tab);
+    void change(const MenuRow& row, int direction);  // and saves it
+
     // For the test. Rectangles are in layout units.
     int tab() const { return m_tab; }
     int selectedRow() const { return m_row; }  // -1: the sections
@@ -100,7 +104,6 @@ private:
     void moveRow(int direction);
     void moveAcross(int direction, bool repeat);
     void confirm();
-    void change(const MenuRow& row, int direction);
     void goBack();
     void addPlayer();
     void removePlayer(int player);

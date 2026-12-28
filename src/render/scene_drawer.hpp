@@ -8,6 +8,7 @@
 
 #include "gpu_types.hpp"
 #include "pipelines.hpp"
+#include "shadow_maps.hpp"
 #include "renderer.hpp"
 #include "stores.hpp"
 #include "uploads.hpp"
@@ -40,12 +41,17 @@ public:
         std::vector<Run> cut_out;      // their edges are mixed with what is behind, so after all that is solid
         std::vector<Run> decals;       // the lowest layer first
         std::vector<Run> see_through;  // the farthest first
+        std::uint32_t falling = 0;     // drops and flakes
+        std::uint32_t lights = 0;      // of which the beams and glows are seen
         std::uint64_t instances = 0;
         std::uint64_t triangles = 0;
     };
     // What this view sees. `picture_height` is that of the picture the view is a part of.
+    // `shadows`: from prepareShadows() for the same view, and the map that they are drawn to; nothing without shadows.
     ViewDraws prepareView(const View& view, const PixelRect& rect, const PixelRect& picture, const RenderSettings& settings,
-                          FrameMemory& memory);
+                          FrameMemory& memory, const ViewDraws* shadows = nullptr, std::uint32_t shadow_map = 0);
+    // What the sun sees around a view.
+    ViewDraws prepareShadows(const View& view, const RenderSettings& settings, FrameMemory& memory);
 
 private:
     // An instance, or a decal, with what is needed to choose what is drawn.
@@ -76,6 +82,15 @@ private:
     void placeInstance(const Instance& instance, const Scene& scene, Placed& placed, GpuInstance& out);
     void placeSprite(const Sprite& sprite, GpuSprite& out) const;
     std::uint32_t placePoses(const Instance& instance, const RenderModel& model, const Scene& scene, Sphere& sphere);
+    // Where the shaders find everything.
+    GpuView startView();
+    void setLight(GpuView& out, const Scene& scene, const RenderSettings& settings) const;
+    void setWeather(GpuView& out, const View& view) const;
+    void setLamps(GpuView& out, const View& view, FrameMemory& memory);
+    void collectCasters(const PlacedScene& scene, const GpuView& sun, const Vec3d& middle, const Vec3d& eye, float detail_distance);
+    void addSeen(std::uint32_t instance, const ModelLevel& level);
+    // Sorts what was collected into commands, and brings all of it to the card.
+    ViewDraws arrange(GpuView& out, PipelineKind solid, PipelineKind cut_out, FrameMemory& memory);
     void collectInstances(const PlacedScene& scene, const GpuView& view, const Vec3d& eye, float detail_distance);
     void collectSprites(const PlacedScene& scene, const Scene& source, const GpuView& view, const Vec3d& eye);
     // Adds the commands for things in the order of their keys, the lowest first.

@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -53,8 +54,10 @@ struct Instance {
     // lower ones.
     int decal_layer = 0;
     bool faces_eye = false;     // turns about z in each view until its x axis points to the camera: flat trees
+    bool has_one_shade = false;  // all of it is in the shadow or in the sun: for what moves about
     bool has_near_fog = false;  // see Fog::near_far_limit
     bool textures_stand_still = false;  // animated ones show their first picture
+    bool ignores_light = false;  // always as bright as its texture: no sun, night, lamps or shade of the ground. Fog hides it still
 };
 
 // A flat picture on a surface, such as a skid mark: x of its rotation is across, y up in the
@@ -79,7 +82,7 @@ enum class SpriteUnit : std::uint8_t {
     SCREEN,  // one is a pixel of the N64's 240 rows, however far away it is
 };
 
-// A flat picture that always faces the camera: smoke, sparks, signs over a rider.
+// A flat picture that faces the camera, unless it is to stand: smoke, sparks, signs over a rider.
 struct Sprite {
     TextureId texture;
     Vec3d position;  // of its middle
@@ -87,12 +90,15 @@ struct Sprite {
     SpriteUnit unit = SpriteUnit::METRES;
     float shrink = 0;  // for SCREEN: how much smaller with the N64's depth; the original uses 0.98
     float turn = 0;    // in radians, counterclockwise
+    std::optional<Vec2f> stands_along = std::nullopt;  // for METRES: upright, with its width this way (length 1), whoever looks at it
     Rgba color;
     Rgba second_color;
     PictureColors colors = PictureColors::TINTED;
     bool mirror_x = false, mirror_y = false;
     bool hidden_by_nearer = true;  // false: seen through everything
     bool in_fog = false;           // the original's sprites aren't
+    bool ignores_light = false;    // the night doesn't make it darker
+    bool catches_light = false;    // for stands_along: fog, in which one sees the light of the lamps
 };
 
 // The original's fog: it depends on the depth value, so it comes slowly at first and is complete at
@@ -105,6 +111,8 @@ struct Fog {
     // below them, as if the far limit were here. Only for instances with has_near_fog, and only while
     // the player sees no further than on the N64. 0: they get the same as all others.
     float near_far_limit = 327.67f;
+    // The weather's, from 0 to 1: brings the fog nearer, down to some 80 m, however far the player's settings let him see.
+    float thickness = 0;
 };
 
 // Clouds and mountains far away: pictures side by side in a ring around the camera. As in the original
@@ -128,14 +136,77 @@ struct Background {
     Panorama panorama;
 };
 
+// The light of the sun, or at night the moon. Only seen with RenderSettings::has_sunlight or has_shadows,
+// or in some weather. As it is here the ground looks as in the original, which has the same light from everywhere: `direct` and `around` make 1 on it.
+struct Sunlight {
+    Vec3f to_light = {-0.5f, -0.5f, 0.70710678f};  // length 1
+    Rgba direct = {0.32f, 0.32f, 0.32f, 1};  // on flat ground. This is what a shadow takes away
+    Rgba around = {0.68f, 0.68f, 0.68f, 1};  // from the sky, so also in the shadow
+    Rgba sky;                               // the background and the fog are multiplied with it
+    Rgba disc = {1, 1, 0.85f, 1};
+    float stars = 0;                        // how bright
+};
+
+// What the weather adds to a scene. Its darker light and thicker fog are in `sunlight` and `fog`. All parts go from 0 to 1.
+struct SceneWeather {
+    bool is_on = false;
+    float rain = 0, snow = 0;  // that falls
+    Vec3f rain_speed, snow_speed;  // in metres a second
+    Vec3f rain_moved, snow_moved;  // all the way since the beginning; a multiple of 32 m less is the same
+    float clouds = 0;
+    Rgba cloud_color;
+    Vec2f clouds_moved;
+    float wet = 0;    // shining roads
+    float white = 0;  // snow on the ground
+    float bolt = 0;   // how bright the lightning is in the sky, and where: in radians from x to y
+    float bolt_heading = 0;
+    std::uint32_t bolt_shape = 0;
+};
+
+// The light of a lamp on the ground: an oval on flat ground. It is cast from the lamp, so it bends with the road. Its brightness is only worked out at the
+// corners of a coarse grid, as the N64 would do it, which gives it its look. The puddles are those of our Atmos mod.
+struct LightPool {
+    float ahead = 0;               // its middle, in metres from the lamp to where it shines
+    float half_width = 1;
+    float half_length = 1;
+    float strength = 0;            // from 0 to 1; 0: none
+    float height = 1;              // of the lamp over that flat ground, in metres
+};
+
+// A lamp. On the ground it makes its puddle, and it lights whatever else is in its cone. Its beam and its glow are seen in the
+// air. Nothing throws a shadow in its light. A view shows the nearest MOST_LIGHTS of them.
+struct Light {
+    Vec3d position;
+    Vec3f direction = {1, 0, 0};  // length 1
+    Rgba color;                   // its alpha isn't used
+    float brightness = 1;         // 1: as bright as day, close to it
+    float reach = 30;             // metres
+    float angle = 25;             // from the middle to the edge of the cone, in degrees, below 90
+    float beam_length = 0;        // metres; 0: none
+    float beam = 0;               // how well the beam is seen, from 0 to 1
+    float glow = 0;               // the radius of its glow, in metres
+    float glow_around = 0;        // how bright that is at least, from wherever one looks, from 0 to 1
+    LightPool pool;
+    Vec3f pool_along = {1, 0, 0};  // the way that the puddle is long, on that ground
+};
+constexpr std::size_t MOST_LIGHTS = 64;
+
+// All windows of a drawing that can shine, by their textures, as the shaders read them. Renderer::windowTable makes one.
+using WindowTable = std::vector<std::uint32_t>;
+
 // Everything there is to see. Several views may show the same one.
 struct Scene {
     std::vector<Instance> instances;  // models, and meshes such as the ground
     std::vector<BonePose> poses;
     std::vector<Decal> decals;
     std::vector<Sprite> sprites;
+    std::vector<Light> lights;
+    std::shared_ptr<const WindowTable> windows;  // that are lit. Null: none
+    float window_light = 0;                      // how bright they are, from 0 to 1
     Fog fog;
     Background background;
+    Sunlight sunlight;
+    SceneWeather weather;
     Rgba tint;           // colours all of it except the background
     double seconds = 0;  // for animated textures
 };
@@ -164,8 +235,10 @@ struct SkyPart {
 // One camera's picture: a whole window, or a player's part of a split screen.
 struct View {
     const Scene* scene = nullptr;
-    const Scene* only_here = nullptr;  // more things that only this view shows; its fog and so on don't count
+    const Scene* only_here = nullptr;  // more things that only this view shows, lights too; its fog and so on don't count
     Camera camera;
     float left = 0, top = 0, right = 1, bottom = 1;  // its part of the picture
     std::optional<SkyPart> sky = std::nullopt;
+    Vec3f speed = {};        // of the ride, in metres a second: rain comes towards whoever rides
+    bool is_sheltered = false;  // under a roof, where nothing falls
 };

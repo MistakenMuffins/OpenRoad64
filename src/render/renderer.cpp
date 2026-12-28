@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -13,6 +14,7 @@
 #include "pass_timer.hpp"
 #include "pipelines.hpp"
 #include "scene_drawer.hpp"
+#include "shadow_maps.hpp"
 #include "stores.hpp"
 #include "uploads.hpp"
 #include "view_images.hpp"
@@ -104,6 +106,7 @@ struct Renderer::Parts {
         std::optional<ViewImages> views;  // none if there is nothing but the overlay
         std::vector<PixelRect> rects;  // of the views
         std::vector<SceneDrawer::ViewDraws> draws;
+        std::vector<SceneDrawer::ViewDraws> shadows;  // for each view, if the player wants them
     };
 
     explicit Parts(const RendererOptions& options) : gpu(options) {}
@@ -112,8 +115,9 @@ struct Renderer::Parts {
     DrawResult draw(std::span<const Frame> frames);
     std::vector<Target> chooseTargets(std::span<const Frame> frames);
     void prepare(Target& target, Slot& slot);
+    void drawShadows(const Target& target, Slot& slot, VkCommandBuffer commands);
     void drawViews(const Target& target, Slot& slot, VkCommandBuffer commands);
-    void drawRuns(const std::vector<SceneDrawer::Run>& runs, const SceneDrawer::ViewDraws& draws, const ViewImages& images,
+    void drawRuns(const std::vector<SceneDrawer::Run>& runs, const SceneDrawer::ViewDraws& draws, VkSampleCountFlagBits samples_drawn,
                   VkCommandBuffer commands);
     void drawFinish(const Target& target, Slot& slot, VkCommandBuffer commands);
     void drawOverlay(const Target& target, Slot& slot, VkCommandBuffer commands);
@@ -146,6 +150,7 @@ struct Renderer::Parts {
     Pipelines pipelines{gpu, textures.layout()};
     SceneDrawer drawer{textures, models};
     ViewImagePool view_images{gpu, textures};
+    ShadowMaps shadow_maps{gpu, textures};
     CommandBuffers command_buffers{gpu, "frame"};
     std::array<std::unique_ptr<Slot>, FRAMES_IN_FLIGHT> slots{std::make_unique<Slot>(gpu), std::make_unique<Slot>(gpu)};
     int next_slot = 0;
@@ -178,8 +183,12 @@ VkSampleCountFlagBits Renderer::Parts::samples() const {
 // Makes the pipelines for the settings, so that the game doesn't stop for them in the middle of a race.
 void Renderer::Parts::warmUp() {
     for (const PipelineKind kind : {PipelineKind::SOLID, PipelineKind::CUT_OUT, PipelineKind::DECAL, PipelineKind::SEE_THROUGH,
-                                    PipelineKind::SPRITE, PipelineKind::BACKGROUND}) {
+                                    PipelineKind::SPRITE, PipelineKind::BACKGROUND, PipelineKind::FALLING}) {
         pipelines.get(kind, VIEW_FORMAT, samples());
+    }
+    if (settings.has_shadows) {
+        pipelines.get(PipelineKind::SHADOW_SOLID, VIEW_FORMAT, VK_SAMPLE_COUNT_1_BIT);
+        pipelines.get(PipelineKind::SHADOW_CUT_OUT, VIEW_FORMAT, VK_SAMPLE_COUNT_1_BIT);
     }
     for (const auto [id, window] : windows) {
         pipelines.get(PipelineKind::FINISH, window.target->format(), VK_SAMPLE_COUNT_1_BIT);
@@ -261,9 +270,17 @@ void Renderer::Parts::prepare(Target& target, Slot& slot) {
         target.rects.push_back(rect);
         if (rect.width() <= 0 || rect.height() <= 0 || view.scene == nullptr) {
             target.draws.emplace_back();
+            target.shadows.emplace_back();
             continue;
         }
-        target.draws.push_back(drawer.prepareView(view, rect, {0, 0, view_width, view_height}, settings, slot.memory));
+        const PixelRect all = {0, 0, view_width, view_height};
+        if (settings.has_shadows) {
+            const std::uint32_t map = shadow_maps.get(target.shadows.size()).texture;
+            const SceneDrawer::ViewDraws& shadows = target.shadows.emplace_back(drawer.prepareShadows(view, settings, slot.memory));
+            target.draws.push_back(drawer.prepareView(view, rect, all, settings, slot.memory, &shadows, map));
+        } else {
+            target.draws.push_back(drawer.prepareView(view, rect, all, settings, slot.memory));
+        }
         stats.instances_drawn += target.draws.back().instances;
         stats.triangles_drawn += target.draws.back().triangles;
     }
@@ -273,10 +290,10 @@ void Renderer::Parts::push(VkCommandBuffer commands, const GpuDraw& draw) {
     gpu.vk.CmdPushConstants(commands, pipelines.layout(), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(draw), &draw);
 }
 
-void Renderer::Parts::drawRuns(const std::vector<SceneDrawer::Run>& runs, const SceneDrawer::ViewDraws& draws, const ViewImages& images_drawn,
+void Renderer::Parts::drawRuns(const std::vector<SceneDrawer::Run>& runs, const SceneDrawer::ViewDraws& draws, VkSampleCountFlagBits samples_drawn,
                                VkCommandBuffer commands) {
     for (const SceneDrawer::Run& run : runs) {
-        gpu.vk.CmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelines.get(run.kind, VIEW_FORMAT, images_drawn.samples));
+        gpu.vk.CmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelines.get(run.kind, VIEW_FORMAT, samples_drawn));
         constexpr std::uint32_t SIZE = sizeof(VkDrawIndexedIndirectCommand);
         const std::uint64_t offset = draws.commands_offset + std::uint64_t(run.first) * SIZE;
         if (run.kind == PipelineKind::SPRITE) {
@@ -285,6 +302,51 @@ void Renderer::Parts::drawRuns(const std::vector<SceneDrawer::Run>& runs, const 
             gpu.vk.CmdDrawIndexedIndirect(commands, draws.commands, offset, run.count, SIZE);
         }
     }
+}
+
+void Renderer::Parts::drawShadows(const Target& target, Slot& slot, VkCommandBuffer commands) {
+    if (models.indices().handle == VK_NULL_HANDLE) {
+        return;
+    }
+    constexpr VkPipelineStageFlags2 DEPTH_STAGE = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
+    constexpr VkAccessFlags2 DEPTH_USE = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
+    constexpr VkPipelineStageFlags2 READERS = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+    constexpr int SIZE = static_cast<int>(SHADOW_MAP_SIZE);
+    slot.timer.begin(commands, "shadows");
+    gpu.vk.CmdBindIndexBuffer(commands, models.indices().handle, 0, VK_INDEX_TYPE_UINT32);
+    for (std::size_t i = 0; i < target.shadows.size(); i++) {
+        const SceneDrawer::ViewDraws& draws = target.shadows[i];
+        if (draws.view == 0) {
+            continue;
+        }
+        const Image map = shadow_maps.get(i).image;
+        changeLayout(gpu, commands, map, VK_IMAGE_ASPECT_DEPTH_BIT, READERS | DEPTH_STAGE, VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, DEPTH_STAGE,
+                     DEPTH_USE, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
+        const VkRenderingAttachmentInfo depth = {
+            .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+            .imageView = map.view,
+            .imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+            .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
+            .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+            .clearValue = {.depthStencil = {0, 0}},  // as far from the sun as can be
+        };
+        const VkRenderingInfo rendering = {
+            .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
+            .renderArea = {{0, 0}, {SHADOW_MAP_SIZE, SHADOW_MAP_SIZE}},
+            .layerCount = 1,
+            .pDepthAttachment = &depth,
+        };
+        gpu.vk.CmdBeginRendering(commands, &rendering);
+        setViewport(gpu, commands, {0, 0, SIZE, SIZE});
+        setScissor(gpu, commands, {0, 0, SIZE, SIZE});
+        push(commands, {.view = draws.view});
+        drawRuns(draws.solid, draws, VK_SAMPLE_COUNT_1_BIT, commands);
+        drawRuns(draws.cut_out, draws, VK_SAMPLE_COUNT_1_BIT, commands);
+        gpu.vk.CmdEndRendering(commands);
+        changeLayout(gpu, commands, map, VK_IMAGE_ASPECT_DEPTH_BIT, DEPTH_STAGE, VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, READERS,
+                     VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    }
+    slot.timer.end(commands);
 }
 
 void Renderer::Parts::drawViews(const Target& target, Slot& slot, VkCommandBuffer commands) {
@@ -347,13 +409,22 @@ void Renderer::Parts::drawViews(const Target& target, Slot& slot, VkCommandBuffe
         setViewport(gpu, commands, target.rects[i]);
         setScissor(gpu, commands, target.rects[i]);
         push(commands, {.view = draws.view});
-        drawRuns(draws.solid, draws, into, commands);
+        drawRuns(draws.solid, draws, into.samples, commands);
         // After what hides it, so that little of it is drawn in vain; before what it shines through.
         gpu.vk.CmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelines.get(PipelineKind::BACKGROUND, VIEW_FORMAT, into.samples));
         gpu.vk.CmdDraw(commands, 3, 1, 0, 0);
-        drawRuns(draws.cut_out, draws, into, commands);
-        drawRuns(draws.decals, draws, into, commands);
-        drawRuns(draws.see_through, draws, into, commands);
+        drawRuns(draws.cut_out, draws, into.samples, commands);
+        drawRuns(draws.decals, draws, into.samples, commands);
+        drawRuns(draws.see_through, draws, into.samples, commands);
+        if (draws.lights > 0) {
+            constexpr std::uint32_t BEAM_CORNERS = 6 + 8 * 12 * 6;  // see beam.vert
+            gpu.vk.CmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelines.get(PipelineKind::BEAM, VIEW_FORMAT, into.samples));
+            gpu.vk.CmdDraw(commands, BEAM_CORNERS, draws.lights, 0, 0);
+        }
+        if (draws.falling > 0) {
+            gpu.vk.CmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelines.get(PipelineKind::FALLING, VIEW_FORMAT, into.samples));
+            gpu.vk.CmdDraw(commands, 6, draws.falling, 0, 0);
+        }
     }
     gpu.vk.CmdEndRendering(commands);
     slot.timer.end(commands);
@@ -508,6 +579,9 @@ DrawResult Renderer::Parts::draw(std::span<const Frame> frames) {
     std::vector<WindowTarget*> shown;
     for (const Target& target : targets) {
         if (target.views.has_value()) {
+            if (settings.has_shadows) {
+                drawShadows(target, slot, commands);
+            }
             drawViews(target, slot, commands);
         }
         drawFinish(target, slot, commands);
@@ -574,6 +648,9 @@ void Renderer::setSettings(const RenderSettings& settings) {
     m_parts->guarded("changing the settings", false, [&] {
         m_parts->settings = settings;
         m_parts->textures.setAnisotropy(settings.anisotropy);
+        if (!settings.has_shadows) {
+            m_parts->shadow_maps.freeAll();
+        }
         m_parts->warmUp();
         return true;
     });
@@ -590,6 +667,32 @@ ModelId Renderer::addMesh(const Mesh& mesh, std::string_view name) {
 }
 TextureSetId Renderer::addTextureSet(std::span<const TextureId> textures) {
     return m_parts->guarded("adding a texture set", TextureSetId{}, [&] { return m_parts->textures.addSet(textures); });
+}
+// How many there are, where each texture's windows begin, by its number, and then all of those. 0: it has none.
+WindowTable Renderer::windowTable(std::span<const PictureWindows> pictures) const {
+    WindowTable table = {0};
+    for (const PictureWindows& picture : pictures) {
+        const std::uint32_t number = m_parts->textures.numberOf(picture.texture);
+        if (number != NO_TEXTURE && !picture.windows->windows.empty()) {
+            table.front() = std::max(table.front(), number + 1);
+        }
+    }
+    table.resize(1 + static_cast<std::size_t>(table.front()));
+    for (const PictureWindows& picture : pictures) {
+        const std::uint32_t number = m_parts->textures.numberOf(picture.texture);
+        const std::vector<TextureWindow>& windows = picture.windows->windows;
+        if (number == NO_TEXTURE || windows.empty()) {
+            continue;
+        }
+        table[1 + static_cast<std::size_t>(number)] = static_cast<std::uint32_t>(table.size());
+        table.insert(table.end(), {static_cast<std::uint32_t>(picture.width), static_cast<std::uint32_t>(picture.height),
+                                   std::bit_cast<std::uint32_t>(picture.windows->glow), static_cast<std::uint32_t>(windows.size())});
+        for (const TextureWindow& window : windows) {
+            table.push_back(static_cast<std::uint32_t>(window.left) | static_cast<std::uint32_t>(window.top) << 16);
+            table.push_back(static_cast<std::uint32_t>(window.right) | static_cast<std::uint32_t>(window.bottom) << 16);
+        }
+    }
+    return table;
 }
 void Renderer::remove(TextureId id) { m_parts->textures.remove(id); }
 void Renderer::remove(ModelId id) { m_parts->models.remove(id); }

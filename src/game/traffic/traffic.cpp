@@ -75,9 +75,9 @@ private:
 
     float wishedSpeed() const {
         switch (m_car.mode) {
-            case DriveMode::EDGE: return EDGE_SPEED;
-            case DriveMode::OVERTAKE: return m_ride.world.rules.police.car_speed;
-            default: return LANE_SPEED;
+            case DriveMode::EDGE: return EDGE_SPEED * m_car.speed_scale;
+            case DriveMode::OVERTAKE: return m_ride.world.rules.police.car_speed * m_car.speed_scale;
+            default: return LANE_SPEED * m_car.speed_scale;
         }
     }
 

@@ -9,6 +9,7 @@
 #include <SDL3/SDL.h>
 
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -72,6 +73,8 @@ public:
     void startRace(const RaceChoices& choices, const OriginalBugs& bugs);  // at once, whoever is ready
     void restartRace();
     void setBugs(const OriginalBugs& bugs);
+    // Between two steps of the race that runs, on the host's thread: it must not touch anything of this one.
+    void editRace(std::function<void(World& world, const WorldMap& map)> edit);
 
     // --- The race ---
     // One goes on that these players haven't left yet. Whoever came too late for it watches.

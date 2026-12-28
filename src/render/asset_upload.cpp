@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
+#include <map>
+#include <numeric>
 
 namespace {
 
@@ -21,10 +24,42 @@ int slotOf(SkinPicture picture) {
     return PartPicture::OWN;
 }
 
+// Instead of the alpha, which is always 255: a number for each building, or rather for each wall whose picture goes on without
+// a break. Its triangles have corners in common.
+void numberBuildings(Mesh& mesh) {
+    std::vector<std::uint32_t> firsts(mesh.vertices.size());
+    std::iota(firsts.begin(), firsts.end(), 0u);
+    const auto firstOf = [&firsts](std::uint32_t corner) {
+        while (firsts[corner] != corner) {
+            corner = firsts[corner] = firsts[firsts[corner]];
+        }
+        return corner;
+    };
+    const auto join = [&](std::uint32_t a, std::uint32_t b) {
+        const auto [first, last] = std::minmax({firstOf(a), firstOf(b)});
+        firsts[last] = first;
+    };
+    std::map<std::array<float, 5>, std::uint32_t> same;
+    for (std::uint32_t i = 0; i < mesh.vertices.size(); i++) {
+        const Vertex& vertex = mesh.vertices[i];
+        join(same.try_emplace({vertex.position.x, vertex.position.y, vertex.position.z, vertex.u, vertex.v}, i).first->second, i);
+    }
+    for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+        join(mesh.indices[i], mesh.indices[i + 1]);
+        join(mesh.indices[i], mesh.indices[i + 2]);
+    }
+    for (std::uint32_t i = 0; i < mesh.vertices.size(); i++) {
+        mesh.colors[static_cast<std::size_t>(i) * 4 + 3] = static_cast<std::uint8_t>(1 + firstOf(i) * 2654435761u % 255);
+    }
+}
+
 Mesh meshOf(const GroundMesh& ground, const UploadedAssets& uploaded) {
     Mesh mesh = {ground.vertices, ground.colors, ground.indices, {}};
     for (const GroundPart& part : ground.parts) {
-        mesh.parts.push_back({part.first_index, part.index_count, {uploaded.texture(part.texture)}});
+        mesh.parts.push_back({part.first_index, part.index_count, {uploaded.texture(part.texture)}, part.surface == Surface::ROAD, mesh.colors.size() == mesh.vertices.size() * 4});
+    }
+    if (mesh.colors.size() == mesh.vertices.size() * 4) {
+        numberBuildings(mesh);
     }
     return mesh;
 }
@@ -60,6 +95,25 @@ BitmapFont bitmapFont(const Font& font, const Assets& assets, const UploadedAsse
         }
     }
     return out;
+}
+
+// Thick in the middle and nothing at the edge, as the discs of the Atmos mod.
+Texture fogCloudPicture() {
+    constexpr int SIZE = 32;
+    constexpr float HALFWAY = 0.44f;  // how thick it is there
+    Texture picture;
+    picture.width = picture.height = SIZE;
+    picture.draw_mode = DrawMode::SEE_THROUGH;
+    picture.repeats = false;
+    for (int y = 0; y < SIZE; y++) {
+        for (int x = 0; x < SIZE; x++) {
+            constexpr float MIDDLE = (SIZE - 1) / 2.0f;
+            const float out = std::hypot(static_cast<float>(x) - MIDDLE, static_cast<float>(y) - MIDDLE) / MIDDLE;
+            const float thick = out < 0.5f ? 1 - (1 - HALFWAY) * out * 2 : std::max(HALFWAY * (1 - out) * 2, 0.0f);
+            picture.pixels.insert(picture.pixels.end(), {255, 255, 255, static_cast<std::uint8_t>(thick * 255)});
+        }
+    }
+    return picture;
 }
 
 }  // namespace
@@ -109,5 +163,6 @@ UploadedAssets uploadAssets(Renderer& renderer, const Assets& assets, const Cont
         sky.push_back(uploaded.sprite(baseId(AssetKind::SPRITE, number)));
     }
     uploaded.sky = renderer.addTextureSet(sky);
+    uploaded.fog_cloud = renderer.addTexture(fogCloudPicture(), "fog cloud");
     return uploaded;
 }

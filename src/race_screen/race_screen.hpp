@@ -24,10 +24,12 @@
 #include "program/mod_models.hpp"
 #include "race_driver.hpp"
 #include "race_input.hpp"
+#include "debug_panel.hpp"
 #include "race_menu.hpp"
 #include "race_pictures.hpp"
 #include "race_sound/race_sounds.hpp"
 #include "race_view/race_view.hpp"
+#include "race_view/weather_show.hpp"
 #include "race_window.hpp"
 #include "settings/race_choices.hpp"
 
@@ -54,6 +56,7 @@ public:
     void moveOn(Uint64 now_ns);
     Frame frame(std::size_t window, int width = 0, int height = 0);  // stays right until the next one
     std::span<const std::unique_ptr<RaceWindow>> windows() const { return m_windows; }
+    DebugPanel* debugPanel() { return m_debug.get(); }
     RaceMenu* menu() { return m_menu.get(); }  // not the results
     RaceMenu* results(std::size_t window = 0) { return window < m_results.size() ? m_results[window].get() : nullptr; }
     const RaceDriver& driver() const { return m_driver; }
@@ -64,6 +67,7 @@ private:
     void openWindows(SDL_Window* existing);
     void begin();  // the pictures of a race that has just started
     void placeAround();  // for its track
+    void addStandingLights(std::uint32_t number, const TextId& model, const Vec3f& place, const Quat& rotation);
     void startClock(Uint64 now_ns);
     void openMenuIfFocusLost();
     float standStill(Uint64 now_ns, float seconds);
@@ -80,13 +84,21 @@ private:
     bool mayRumble() const;
     void feel(const std::vector<RideEvent>& events);  // shakes the gamepads that the players ride with
     void stopRumble(bool all);  // of all gamepads, or of those that nobody rides with any more
-    enum class Wish { NONE, GO_ON, RESTART, LEAVE, QUIT, SETTINGS };
+    enum class Wish { NONE, GO_ON, RESTART, LEAVE, QUIT, SETTINGS, DEBUG };
     void setActions();  // what the menus' scripts can do here
     std::unique_ptr<RaceMenu> makeMenu(RaceWindow& window);
     void openMenu(int player, const char* id = "base:pause");
     void placeMenu(int player);  // empty so far
     bool openSettings(const SDL_Event& event, const RaceWindow* window);
     RaceMenu& resultsFor(const SDL_Event& event, const RaceWindow* window);
+    void openDebug(int player, bool has_keys);
+    void closeDebug();
+    bool toggleDebug(const SDL_Event& event);
+    bool switchLights(const SDL_Event& event);
+    bool handleDebugEvent(const SDL_Event& event, const RaceWindow* window);
+    void debugKeysChanged();  // the race stands still from now on, or goes on
+    bool showsDebug() const { return m_debug && !m_menu && m_results.empty(); }
+    bool isDebugWithKeys() const { return showsDebug() && m_debug->hasKeys(); }
     bool isTyping() const;  // to the others: then the player rides on, but without the keyboard
     void closeMenu(bool brings_music_back = true);
     void openResults();
@@ -105,10 +117,11 @@ private:
     void applySettings();
     void applyControls();
     void openMenuIfItStops(int player);
+    void showSky(float seconds);  // the time of day and the weather
     void lookAround(float seconds);
     void moveCamera(void (*move)(RaceCamera& camera, int direction), int direction);
     RaceWindow* windowOf(const SDL_Event& event);
-    bool isStopped() const { return m_menu && m_driver.canStop(); }
+    bool isStopped() const { return (m_menu || isDebugWithKeys()) && m_driver.canStop(); }
     void hear(Uint64 now_ns);  // the music, from where the players listen, and from where the sounds come
     void drawOver(RaceWindow& window, std::size_t number, OverlayPainter& painter);
     void drawHud(std::size_t window, float width, OverlayPainter& painter);
@@ -138,10 +151,19 @@ private:
     };
     std::vector<Watch> m_watches;  // by player
     Scene m_around;                 // the world that stands around the race
+    struct StandingLights {
+        std::vector<ObjectLight> lights;
+        LitThing thing;  // that they are on
+        std::uint32_t number = 0;  // see RoadThings
+        bool has_signals = false;
+    };
+    std::vector<StandingLights> m_standing_lights;
+    WeatherShow m_weather;
     RaceActions m_actions;
     Wish m_wish = Wish::NONE;  // what a script wants; done when it has ended
     std::unique_ptr<RaceMenu> m_menu;
     int m_menu_player = 0;
+    std::unique_ptr<DebugPanel> m_debug;  // behind a menu it stays, but isn't shown
     bool m_moves_camera = false;                       // the player does, in the menu
     std::vector<std::unique_ptr<RaceMenu>> m_results;  // the same in every window, once the race is over
     RaceSounds m_race_sounds;
@@ -162,6 +184,8 @@ private:
     bool m_is_in_program_window = false;  // and in no other
     bool m_is_done = false;
     bool m_has_ended = false;
+    std::string m_lights_notice;  // shown until then
+    Uint64 m_lights_notice_end = 0;
     int m_demo_camera = 0;  // which of its two; the next demo begins with the other one
     bool m_wants_quit = false;
     Uint64 m_frames_since = 0;

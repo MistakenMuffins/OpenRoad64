@@ -36,6 +36,10 @@ int ownPlayers(const OnlineGame& game) { return static_cast<int>(std::ranges::co
 }  // namespace
 
 UiValue::Fields raceFields(const TextId& track, const RaceRules& rules) {
+    UiValue::Fields weather;
+    for (const auto& [name, part] : WEATHER_PARTS) {
+        weather[name] = rules.weather.*part;
+    }
     return {{"track", track.text()},
             {"mode", scriptText(rules.mode)},
             {"level", scriptText(rules.level)},
@@ -47,7 +51,10 @@ UiValue::Fields raceFields(const TextId& track, const RaceRules& rules) {
             {"vehicles_per_km", rules.vehicles_per_km},
             {"people_per_km", rules.people_per_km},
             {"police_riders", rules.police.most_riders},
-            {"police_per_km", rules.police.per_km}};
+            {"police_per_km", rules.police.per_km},
+            {"sun_height", rules.sun_height},
+            {"day_minutes", rules.day_minutes},
+            {"weather", std::move(weather)}};
 }
 
 void addLobbyFunctions(UiScripts& scripts, std::function<OnlineGame*()> game) {

@@ -20,6 +20,7 @@
 
 #include "assets/model.hpp"
 #include "assets/texture.hpp"
+#include "assets/texture_windows.hpp"
 #include "overlay.hpp"
 #include "scene.hpp"
 
@@ -50,6 +51,9 @@ struct RenderSettings {
     int anisotropy = 16;          // for smooth_distance: keeps roads sharp; 1 is off
     DrawDistance draw_distance = DrawDistance::N64;
     float detail_distance = 1;    // times the distances at which models get simpler
+    // Ours. Without them the light is the original's.
+    bool has_sunlight = false;    // Scene::sunlight on everything that faces it, and the colours of the sky
+    bool has_shadows = false;     // made of blocks
     bool operator==(const RenderSettings&) const = default;
 };
 
@@ -85,6 +89,10 @@ struct Mesh {
         std::uint32_t first_index = 0;
         std::uint32_t index_count = 0;
         PartPicture picture;
+        bool is_road = false;  // it shines when it is wet
+        // The alpha of the corners' colours isn't one, but a number from 1 to 255, the same all over a building: it chooses
+        // which of its windows are lit.
+        bool has_seed = false;
     };
     std::vector<Vertex> vertices;
     std::vector<std::uint8_t> colors;  // RGBA for each vertex, multiplied with the texture; empty: white
@@ -159,6 +167,14 @@ public:
     ModelId addMesh(const Mesh& mesh, std::string_view name);
     // Pictures for the slots of a model, such as all of one rider's skin.
     TextureSetId addTextureSet(std::span<const TextureId> textures);
+    // For Scene::windows, of all pictures that have some. `width` and `height`: of the original's, in which the windows are
+    // measured.
+    struct PictureWindows {
+        TextureId texture;
+        int width = 1, height = 1;
+        const TextureWindows* windows = nullptr;
+    };
+    WindowTable windowTable(std::span<const PictureWindows> pictures) const;
     void remove(TextureId id);
     void remove(ModelId id);
     void remove(TextureSetId id);

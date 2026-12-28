@@ -118,7 +118,7 @@ TextureStore::TextureStore(Gpu& gpu, Uploader& uploader)
       m_set_list(gpu, uploader, "texture sets", sizeof(std::uint32_t), FIRST_CAPACITY, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT) {
     const VkDescriptorSetLayoutBinding bindings[2] = {
         {0, VK_DESCRIPTOR_TYPE_SAMPLER, SAMPLER_COUNT, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
-        {1, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, m_gpu.max_textures, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+        {1, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, m_gpu.max_textures, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
     };
     const VkDescriptorBindingFlags flags[2] = {
         0,

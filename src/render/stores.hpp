@@ -138,6 +138,8 @@ private:
         std::uint32_t index_count;
         std::uint32_t bone;
         PartPicture picture;
+        bool is_road = false;
+        bool has_seed = false;
     };
     struct Source {
         std::span<const Vertex> vertices;

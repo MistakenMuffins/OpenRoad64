@@ -10,6 +10,8 @@
 
 // At the start of a race: how many come and where. Takes a random number if any do.
 void planTraffic(Ride& ride);
+// Of all vehicles that come, how many are police cars that chase: 0 to 1.
+float policeCarShare(const RaceRules& rules);
 // Those that are due, by how far the leading player is.
 void spawnTraffic(Ride& ride, float leader_dist);
 // Takes those out of the race that are too far from every player. Of the original's traffic only what is on the part of the

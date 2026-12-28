@@ -11,6 +11,7 @@
 #include "game/physics/collisions.hpp"
 #include "game/race/track_path.hpp"
 #include "menu/menu_style.hpp"
+#include "race_view/daylight.hpp"
 
 namespace {
 
@@ -81,14 +82,35 @@ void RaceScreen::placeAround() {
         area = m_drawing.assets.world.areaAt(track->path->start_place.x, track->path->start_place.y);
     }
     m_around.instances = worldInstances(m_drawing, area);
+    m_standing_lights.clear();
+    std::uint32_t number = 0;
+    if (world.content.things) {
+        for (const StandingThing& thing : world.content.things->standing) {
+            if (isShown(m_drawing.assets.world.cells[thing.cell], area)) {
+                addStandingLights(number, thing.model, thing.position, thing.rotation);
+            }
+            number++;
+        }
+    }
     for (const PlacedObject& object : world.placed_objects) {
         Instance sign;
         sign.model = m_drawing.uploaded.model(m_drawing.assets.world.object_kinds[static_cast<std::size_t>(object.kind)].model);
         sign.position = {object.position.x, object.position.y, object.position.z};
         sign.rotation = object.rotation;
         m_around.instances.push_back(sign);
+        addStandingLights(number++, m_drawing.assets.world.object_kinds[static_cast<std::size_t>(object.kind)].model, object.position, object.rotation);
     }
+    m_show->ignoreLight(m_around.instances, world.content);
     m_around.background.panorama.strips = m_drawing.uploaded.sky;
+}
+
+void RaceScreen::addStandingLights(std::uint32_t number, const TextId& model, const Vec3f& place, const Quat& rotation) {
+    if (const std::vector<ObjectLight>* const lights = findLights(model, m_driver.world().content.object_lights, m_drawing.assets.object_lights)) {
+        const Model* const shape = m_drawing.assets.models.find(model);
+        if (!lights->empty() && shape != nullptr) {
+            m_standing_lights.push_back({*lights, {{place.x, place.y, place.z}, rotation, shape->lowest.z}, number, std::ranges::any_of(*lights, isSignal, &ObjectLight::kind)});
+        }
+    }
 }
 
 void RaceScreen::openWindows(SDL_Window* existing) {
@@ -125,12 +147,13 @@ void RaceScreen::openWindows(SDL_Window* existing) {
 void RaceScreen::begin() {
     m_race_number = m_driver.raceNumber();
     m_race_sounds.begin();
-    placeAround();
+    m_weather.begin(m_driver.world().sky);
     const Attachments& attachments = m_driver.world().content.attachments;
     if (!m_mod_models && attachments.kinds.size() > 0) {
         m_mod_models.emplace(*m_drawing.renderer, m_driver.mods(), attachments);
     }
     m_show.emplace(m_drawing.assets, m_drawing.uploaded, m_mod_models ? &m_mod_models->models() : nullptr);
+    placeAround();
     const std::vector<RaceView> before = std::exchange(m_views, {});
     m_watches.assign(m_driver.ownRiders().size(), {});
     const std::span<const RiderId> riders = m_driver.ownRiders();
@@ -260,7 +283,7 @@ void RaceScreen::redoIfChanged() {
 std::vector<RiderInput> RaceScreen::inputs() const {
     std::vector<RiderInput> result(m_views.size());
     for (std::size_t i = 0; i < result.size(); i++) {
-        const bool is_in_menu = m_menu && m_menu_player == static_cast<int>(i) && !isTyping();
+        const bool is_in_menu = (m_menu && m_menu_player == static_cast<int>(i) && !isTyping()) || (isDebugWithKeys() && m_debug->player() == static_cast<int>(i));
         // The one who types may have no keys of his own, and then he uses somebody else's.
         result[i] = is_in_menu ? RiderInput{} : m_input.inputOf(static_cast<int>(i), !isTyping());
     }
@@ -462,6 +485,7 @@ void RaceScreen::moveOn(Uint64 now_ns) {
         return;
     }
     float seconds = std::min(static_cast<float>(now_ns - m_last_ns) / 1e9f, 0.1f);
+    const float sky_seconds = showsDebug() ? seconds : 0;  // while the race stands still: there one sees what one changes
     if (isStopped()) {
         seconds = standStill(now_ns, seconds);
     } else {
@@ -480,12 +504,37 @@ void RaceScreen::moveOn(Uint64 now_ns) {
     RaceLook look;
     look.bugs = m_settings.bugs.only(BugScope::LOOK_ONLY);
     look.detail_distance = m_drawing.renderer->settings().detail_distance;
+    look.has_flat_shadows = !m_drawing.renderer->settings().has_shadows;
+    showSky(std::max(seconds, sky_seconds));
+    look.fog_clouds = m_weather.fogClouds(m_around);
+    look.darkness = darknessOf(m_around.sunlight);
+    m_around.lights.clear();
+    m_around.windows = m_driver.world().road_lights.windows ? m_drawing.windows : nullptr;
+    m_around.window_light = look.darkness;
+    const bool has_street_lamps = m_driver.world().road_lights.street_lamps && look.darkness > 0;
+    const Signals& signals = m_driver.world().signals;
+    for (const StandingLights& thing : m_standing_lights) {
+        if (has_street_lamps) {
+            addLights(m_around.lights, thing.lights, thing.thing, look.darkness, false);
+        }
+        if (thing.has_signals) {
+            addSignals(m_around.lights, thing.lights, thing.thing, look.darkness, signals.onAt(thing.number));
+        }
+    }
     lookAround(seconds);
     m_show->draw(m_part_of_step, seconds, look, m_views);
     hear(now_ns);
-    if (!m_menu && m_results.empty() && !showsPauseButton() && SDL_CursorVisible()) {
+    if (!m_menu && !m_debug && m_results.empty() && !showsPauseButton() && SDL_CursorVisible()) {
         SDL_HideCursor();
     }
+}
+
+// Without the sunlight of the settings it is always the original's day, but everybody has the same weather.
+void RaceScreen::showSky(float seconds) {
+    const Sky& sky = m_driver.world().sky;
+    m_weather.update(sky, static_cast<double>(raceSeconds()) + static_cast<double>((m_part_of_step - 1) * m_driver.world().rules.stepSeconds()), seconds);
+    m_around.sunlight = sunlightAt(m_drawing.renderer->settings().has_sunlight ? sky.sun_height : Sky{}.sun_height, sky.sun_rises);
+    m_weather.addTo(m_around);
 }
 
 // With the right sticks of those who have the camera there.
@@ -493,7 +542,7 @@ void RaceScreen::lookAround(float seconds) {
     const Ground ground = {m_drawing.assets.world, m_driver.world().content.ride_tuning.surfaces};
     for (std::size_t i = 0; i < m_views.size(); i++) {
         StickPush push = m_input.stickPushOf(static_cast<int>(i));
-        const bool is_in_menu = (m_menu && m_menu_player == static_cast<int>(i) && !isTyping()) || !m_results.empty();
+        const bool is_in_menu = (m_menu && m_menu_player == static_cast<int>(i) && !isTyping()) || !m_results.empty() || (isDebugWithKeys() && m_debug->player() == static_cast<int>(i));
         if (is_in_menu) {
             push = {.is_on = push.is_on};  // the stick may be for the menu
         }
@@ -571,6 +620,110 @@ RaceMenu& RaceScreen::resultsFor(const SDL_Event& event, const RaceWindow* windo
     return shown != m_results.end() ? **shown : *m_results[0];
 }
 
+// --- The debug panel ---
+
+void RaceScreen::openDebug(int player, bool has_keys) {
+    const int owner = std::clamp(player, 0, static_cast<int>(m_views.size()) - 1);
+    RaceWindow& window = *m_windows[static_cast<std::size_t>(m_views[static_cast<std::size_t>(owner)].part.window)];
+    m_debug = std::make_unique<DebugPanel>(window, m_driver, m_settings, m_settings_path, m_next_choices, m_choices, owner);
+    m_debug->giveKeys(has_keys);
+    if (std::ranges::any_of(m_input.devices(), &PlayerDevices::mouse)) {
+        m_input.releaseAll();  // it would steer on as it was
+    }
+    if (has_keys) {
+        debugKeysChanged();
+    }
+    SDL_ShowCursor();
+}
+
+void RaceScreen::closeDebug() {
+    if (!m_debug) {
+        return;
+    }
+    const bool had_keys = m_debug->hasKeys();
+    m_debug->giveKeys(false);
+    if (had_keys) {
+        debugKeysChanged();
+    }
+    m_debug.reset();
+}
+
+void RaceScreen::debugKeysChanged() {
+    if (m_debug->hasKeys()) {
+        m_input.releaseAll();
+        if (m_driver.canStop()) {
+            m_sound.stopEffects();
+        }
+    } else if (m_driver.canStop()) {
+        m_sound.fadeInMusic();
+    }
+}
+
+// With its key: over the ride, or instead of a menu that is open.
+bool RaceScreen::toggleDebug(const SDL_Event& event) {
+    const bool is_busy = m_menu && (m_menu->settingsMenu().isOpen() || isTyping());
+    if (!opensDebug(event) || m_choices.demo || !m_results.empty() || is_busy) {
+        return false;
+    }
+    if (showsDebug()) {
+        closeDebug();
+    } else {
+        closeMenu();
+        openDebug(m_input.whoHasKeys(), false);
+    }
+    return true;
+}
+
+// Those of all bikes, as a mod would do it.
+bool RaceScreen::switchLights(const SDL_Event& event) {
+    constexpr Uint64 SHOWN_NS = 2 * SDL_NS_PER_SECOND;
+    if (!switchesLights(event) || isTyping()) {
+        return false;
+    }
+    const RoadLights& road_lights = m_driver.world().road_lights;
+    bool was_on = road_lights.vehicles || road_lights.street_lamps || road_lights.windows;
+    for (const auto [id, rider] : m_driver.world().riders) {
+        was_on |= rider.has_lights;
+    }
+    if (m_driver.canEdit()) {
+        m_driver.edit([was_on](World& world, const WorldMap&) {
+            for (auto [id, rider] : world.riders) {
+                rider.has_lights = !was_on;
+            }
+            world.road_lights = {.vehicles = !was_on, .street_lamps = !was_on, .windows = !was_on};
+        });
+    }
+    m_lights_notice = langText(!m_driver.canEdit() ? "debug.only_host" : was_on ? "race.lights.off" : darknessOf(m_around.sunlight) > 0 ? "race.lights.on" : "race.lights.on_by_day");
+    m_lights_notice_end = m_last_ns + SHOWN_NS;
+    return true;
+}
+
+// Returns whether the event was for the panel.
+bool RaceScreen::handleDebugEvent(const SDL_Event& event, const RaceWindow* window) {
+    const bool is_mouse = event.type >= SDL_EVENT_MOUSE_MOTION && event.type <= SDL_EVENT_MOUSE_WHEEL;
+    if (!showsDebug() || (is_mouse && window != &m_debug->place())) {
+        return false;
+    }
+    const bool is_button = event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || event.type == SDL_EVENT_GAMEPAD_AXIS_MOTION;
+    const SDL_JoystickID gamepad = event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ? event.gbutton.which : event.gaxis.which;
+    if (is_button && m_input.whoHas(gamepad) >= 0 && m_input.whoHas(gamepad) != m_debug->player()) {
+        return false;  // somebody else rides with it
+    }
+    const bool had_keys = m_debug->hasKeys();
+    const bool is_pause = had_keys && event.type != SDL_EVENT_KEY_DOWN && m_input.whoPauses(event) == m_debug->player();
+    if (!is_pause && !m_debug->handleEvent(event)) {
+        return false;
+    }
+    m_input.ignorePress(event);
+    applySettings();
+    if (is_pause || m_debug->wantsClose()) {
+        closeDebug();
+    } else if (m_debug->hasKeys() != had_keys) {
+        debugKeysChanged();
+    }
+    return true;
+}
+
 bool RaceScreen::isOut() const {
     const std::span<const RiderId> own = m_driver.ownRiders();
     const Rider* const rider = m_driver.canStop() && own.size() == 1 ? m_driver.world().riders.find(own.front()) : nullptr;
@@ -583,6 +736,7 @@ void RaceScreen::openResults() {
         return;
     }
     closeMenu();
+    closeDebug();
     if (isOut()) {
         m_is_done = true;  // no results, as in the original: the launcher has a page for that
         return;
@@ -638,6 +792,7 @@ void RaceScreen::setActions() {
     m_actions.leave = wish(Wish::LEAVE);
     m_actions.quit = wish(Wish::QUIT);
     m_actions.open_settings = wish(Wish::SETTINGS);
+    m_actions.open_debug = wish(Wish::DEBUG);
     m_actions.tilt_camera = [this](int direction) { moveCamera(tiltCamera, direction); };
     m_actions.zoom_camera = [this](int direction) { moveCamera(zoomCamera, direction); };
     m_actions.reset_camera = [this] {
@@ -717,6 +872,12 @@ void RaceScreen::handleMenuEvent(RaceMenu& menu, const SDL_Event& event) {
         case Wish::LEAVE: m_is_done = true; break;
         case Wish::QUIT: m_wants_quit = true; break;
         case Wish::SETTINGS: menu.openSettings(); break;
+        case Wish::DEBUG:
+            if (!is_result) {
+                closeMenu(false);
+                openDebug(m_menu_player, true);
+            }
+            break;
     }
 }
 
@@ -763,12 +924,15 @@ void RaceScreen::applyControls() {
 }
 
 void RaceScreen::handleEvent(const SDL_Event& event) {
-    m_input.handleEvent(event, isTyping());
+    // Beside the debug panel the mouse doesn't ride.
+    if (!showsDebug() || event.type < SDL_EVENT_MOUSE_MOTION || event.type > SDL_EVENT_MOUSE_WHEEL) {
+        m_input.handleEvent(event, isTyping());
+    }
     if (handleSystemEvent(event)) {
         return;
     }
     RaceWindow* const window = windowOf(event);
-    if (openSettings(event, window)) {
+    if (openSettings(event, window) || switchLights(event) || toggleDebug(event) || handleDebugEvent(event, window)) {
         return;
     }
     if (m_menu) {
@@ -948,6 +1112,9 @@ void RaceScreen::drawOver(RaceWindow& window, std::size_t number, OverlayPainter
             painter.textCentered(langText(m_driver.canStop() ? "race.pause.button" : "race.pause.no_stop"), button, {23, 4, 0, CREAM});
         }
     }
+    if (showsDebug() && &m_debug->place() == &window) {
+        m_debug->draw(painter, m_frame_rate);
+    }
     if (has_menu) {
         m_menu->draw(painter);
     } else if (m_menu && m_driver.canStop()) {
@@ -955,6 +1122,9 @@ void RaceScreen::drawOver(RaceWindow& window, std::size_t number, OverlayPainter
     }
     if (const std::string notice = m_driver.notice(); !notice.empty() && !has_menu) {
         painter.textCentered(notice, {0, SCREEN_HEIGHT * 0.32f, width, 60}, {30, 4.8f, 0, CREAM});
+    }
+    if (m_last_ns < m_lights_notice_end) {
+        painter.textCentered(m_lights_notice, {0, SCREEN_HEIGHT * 0.2f, width, 60}, {26, 4.2f, 0, CREAM});
     }
     if (m_settings.show_frame_rate) {
         painter.textRight(std::to_string(m_frame_rate), width - 12, 8, {19, 3.1f, 0, CREAM});

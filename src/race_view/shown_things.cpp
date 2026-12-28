@@ -69,7 +69,10 @@ float ShownPerson::animAt(float part) const {
 }
 
 void updateShownVehicles(std::vector<ShownVehicle>& vehicles, const World& world) {
-    updateShown(vehicles, world.vehicles, world.rules.stepSeconds(), [](ShownVehicle& shown, const Vehicle& vehicle, const ShownVehicle*) {
+    updateShown(vehicles, world.vehicles, world.rules.stepSeconds(), [&world](ShownVehicle& shown, const Vehicle& vehicle, const ShownVehicle* known) {
+        constexpr float STANDS = 0.5f, BRAKES = 1.5f;  // metres a second, and that each second
+        shown.speed = vehicle.body.speed;
+        shown.brakes = shown.speed < STANDS || (known != nullptr && known->speed - shown.speed > BRAKES * world.rules.stepSeconds());
         shown.object_kind = vehicle.object_kind;
         shown.color = vehicle.obj[0].color;
     });

@@ -16,6 +16,7 @@ struct UploadedAssets {
     std::vector<TextureSetId> skins;  // by number, for Instance::textures of people
     std::vector<ModelId> cells;       // the ground, as WorldMap::cells; nothing where there is none
     TextureSetId sky;                 // for Panorama::strips
+    TextureId fog_cloud;              // not from the ROM
 
     TextureId texture(const TextId& id) const { return find(textures, id); }
     TextureId sprite(const TextId& id) const { return find(sprites, id); }

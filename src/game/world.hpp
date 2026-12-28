@@ -8,18 +8,22 @@
 //   - random numbers that change the race come from World::random. Sounds and particles have their own.
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <set>
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 
 #include "core/slot_list.hpp"
 #include "core/text_id.hpp"
 #include "game/attachments.hpp"
+#include "game/object_lights.hpp"
 #include "game/core/random.hpp"
 #include "game/core/vec.hpp"
 #include "game/original_bugs.hpp"
@@ -64,6 +68,9 @@ struct Content {
     RiderTables riders;
     std::vector<VehicleModel> vehicles;  // in the original's order, from which it picks by chance
     Attachments attachments;             // only looks
+    ObjectLights object_lights;                // the same
+    std::set<TextId> ignore_light;       // as in the files of objects: always as bright as by day. The same
+    std::shared_ptr<const RoadThings> things;  // null: a world without any
 };
 
 // --- The race ---
@@ -92,6 +99,7 @@ struct Rider {
     TextId bike;
     RiderFigure figure;
     std::vector<TextId> attachments;  // kinds of Content::attachments, each once. Only looks
+    bool has_lights = false;             // his bike's lamps are on. They are seen when it is dark
     RiderControl control = RiderControl::COMPUTER;
     std::uint32_t player = 0;  // online: whose rider he is, also while the computer rides for him; 0: nobody's
     std::uint32_t finish_step = 0;  // 0 while still racing
@@ -128,11 +136,13 @@ struct Rider {
 // A player's, also while the computer rides for them.
 inline bool isSomebodys(const Rider& rider) { return rider.control == RiderControl::PLAYER || rider.player != 0; }
 
-// Each part by itself, from 0 (none) to 1, in any mix: fog with rain, or only lightning. Nothing shows or feels them yet.
+// Each part by itself, from 0 (none) to 1, in any mix: fog with rain, or only lightning. It is only seen: bikes
+// ride as in the original, also on a wet road.
 struct Weather {
     float rain = 0;
     float snow = 0;
-    float fog = 0;
+    float fog = 0;         // the same everywhere
+    float fog_clouds = 0;  // patches of it to ride through
     float clouds = 0;
     float darkness = 0;
     float wind = 0;
@@ -140,12 +150,30 @@ struct Weather {
     float wet_road = 0;
     bool operator==(const Weather&) const = default;
 };
+// By their names for scripts.
+inline constexpr std::pair<const char*, float Weather::*> WEATHER_PARTS[] = {
+    {"rain", &Weather::rain},         {"snow", &Weather::snow}, {"fog", &Weather::fog},             {"fog_clouds", &Weather::fog_clouds},
+    {"clouds", &Weather::clouds},
+    {"darkness", &Weather::darkness}, {"wind", &Weather::wind}, {"lightning", &Weather::lightning}, {"wet_road", &Weather::wet_road}};
+inline bool isWhole(const Weather& weather) {
+    return std::ranges::all_of(WEATHER_PARTS, [&](const auto& part) { return weather.*part.second >= 0 && weather.*part.second <= 1; });
+}
+constexpr float LONGEST_DAY = 1440;  // minutes
 
-// The sky can change the race, such as a wet road, so the host decides it for everyone.
+// The host decides it for everyone.
 struct Sky {
     Weather weather;  // clear
     float sun_height = 45;  // degrees above the horizon
+    float day_minutes = 0;  // how long a day with its night takes in the race; 0: the sun stands still
+    bool sun_rises = false;  // it is before noon
     bool operator==(const Sky&) const = default;
+};
+
+// The lights of everything but the riders' bikes. They are seen when it is dark. Off, unless a mod wants them.
+struct RoadLights {
+    bool vehicles = false;
+    bool street_lamps = false;  // and whatever else stands beside the roads, but for the signals
+    bool windows = false;      // of the buildings
 };
 
 // A value that a mod shares with all players, named "my_mod:laps_left".
@@ -217,6 +245,10 @@ struct RaceRules {
     float people_per_km = 0;
     PoliceRules police;
     bool has_bananas = true;  // among the things to pick up
+    // World::sky begins with these: by day as in the original, and below 0 it is night.
+    float sun_height = 45;
+    float day_minutes = 0;
+    Weather weather;
 
     float stepSeconds() const { return 1.0f / static_cast<float>(steps_per_second); }
 };
@@ -237,6 +269,8 @@ struct World {
     RaceState race;
     std::vector<PlacedObject> placed_objects;
     Sky sky;
+    RoadLights road_lights;
+    Signals signals;
     std::map<TextId, SharedValue> shared_values;
     std::optional<RaceRequest> request;
     Random random;

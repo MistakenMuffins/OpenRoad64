@@ -94,6 +94,7 @@ Launcher::Launcher(SDL_Window* window, SDL_Renderer* renderer, std::string setti
     m_menu_art.useRenderer(renderer);
     m_ui.setLauncherKnowledge(m_menu_art);
     m_ui.setOpenSettings([this] { m_settings_menu.open(m_input.deviceInUse()); });
+    m_ui.setOpenBikeEditor([this] { m_result = LauncherResult::OPEN_BIKE_EDITOR; });
     if (m_settings.language != currentLanguage()) {
         useLanguage(m_settings.language);
     }

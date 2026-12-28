@@ -15,6 +15,7 @@
 #include "game/race/rules.hpp"
 #include "game/race/track_path.hpp"
 #include "online/online_ui.hpp"
+#include "program/object_files.hpp"
 
 namespace {
 
@@ -78,7 +79,11 @@ std::optional<Assets> readAssets(const std::string& rom_path) {
     }
     std::vector<std::uint8_t> rom(bytes, bytes + size);
     SDL_free(bytes);
-    return loadAssets(std::move(rom));
+    std::optional<Assets> assets = loadAssets(std::move(rom));
+    if (assets) {
+        useObjectFiles(*assets, objectFolder());
+    }
+    return assets;
 }
 
 }  // namespace
@@ -287,6 +292,35 @@ void RacePage::addSetupFunctions() {
         }
         const std::optional<float> per_km = perKmArg(args, 1);
         m_choices.police = PoliceChoice{args.whole(0, 0, MOST_POLICE_RIDERS), per_km.value_or(0.0f)};
+    });
+    command("setSunHeight", [this](const UiArgs& args) {
+        const double degrees = args.number();
+        if (!(degrees >= -90 && degrees <= 90)) {
+            args.fail("needs a number of degrees from -90 to 90");
+        }
+        m_choices.sun_height = static_cast<float>(degrees);
+    });
+    command("setDayLength", [this](const UiArgs& args) {
+        const double minutes = args.number();
+        if (!(minutes >= 0 && minutes <= static_cast<double>(LONGEST_DAY))) {
+            args.fail("needs a number of minutes from 0 to 1440");
+        }
+        m_choices.day_minutes = static_cast<float>(minutes);
+    });
+    command("setWeather", [this](const UiArgs& args) {  // what isn't named is 0
+        std::vector<std::string> names;
+        std::ranges::transform(WEATHER_PARTS, std::back_inserter(names), &std::pair<const char*, float Weather::*>::first);
+        const UiArgs parts = args.fields(0, names);
+        Weather weather;
+        for (const auto& [name, member] : WEATHER_PARTS) {
+            if (const UiArgs part = parts.field(name); !part.isNil()) {
+                weather.*member = static_cast<float>(part.number());
+            }
+        }
+        if (!isWhole(weather)) {
+            args.fail("needs numbers from 0 to 1");
+        }
+        m_choices.weather = weather;
     });
     command("start", [this](const UiArgs& args) {
         if (!m_online) {

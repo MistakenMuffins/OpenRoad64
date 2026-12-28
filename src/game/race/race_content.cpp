@@ -145,7 +145,8 @@ std::vector<VehicleModel> vehicleModels(const WorldMap& map) {
                               .kind = kind,
                               .height = static_cast<float>(size.height_cm) * CM,
                               .width = static_cast<float>(size.depth_cm) * CM,
-                              .length = static_cast<float>(size.width_cm) * CM});
+                              .length = static_cast<float>(size.width_cm) * CM,
+                              .speed_scale = size.speed_scale});
         }
     };
     for (int object = FIRST; object < TRUCK_END; object++) {
@@ -156,12 +157,32 @@ std::vector<VehicleModel> vehicleModels(const WorldMap& map) {
     return models;
 }
 
+namespace {
+
+RoadThings roadThings(const WorldMap& map) {
+    RoadThings things;
+    for (std::size_t cell = 0; cell < map.cells.size(); cell++) {
+        for (const SceneryItem& item : map.cells[cell].scenery) {
+            if (item.is_here && !item.faces_camera) {
+                things.standing.push_back({item.model, static_cast<std::uint32_t>(cell), item.position, item.rotation});
+            }
+        }
+    }
+    for (const ObjectKind& kind : map.object_kinds) {
+        things.placed_models.push_back(kind.model);
+    }
+    return things;
+}
+
+}  // namespace
+
 Content raceContent(const Assets& assets) {
     const ConsoleFloats float_mode;
     Content content;
     content.ride_tuning = assets.ride_tuning;
     content.riders = assets.riders;
     content.vehicles = vehicleModels(assets.world);
+    content.things = std::make_shared<const RoadThings>(roadThings(assets.world));
     for (const auto& [id, tuning] : assets.bike_tunings) {
         BikeKind kind;
         kind.name_key = nameKey(id);

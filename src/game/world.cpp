@@ -28,11 +28,13 @@ bool startRace(World& world, const TextId& track) {
     world.race = {};
     world.request.reset();
     world.track = track;
+    world.sky = {world.rules.weather, world.rules.sun_height, world.rules.day_minutes};
     world.step = 0;
     world.phase_seconds = 0;
     world.phase_steps = 0;
     world.is_running = true;
     world.placed_objects.clear();
+    world.signals = {};
     if (kind->path) {
         placeSigns(world, *kind->path);
     }

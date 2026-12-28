@@ -90,6 +90,24 @@ private:
         check(number >= 0, "there is a row '" + name + "'");
         return number >= 0 ? m_page.rows()[static_cast<std::size_t>(number)] : MenuRow{};
     }
+    // With the wheel, over the list, until the row can be seen.
+    void scrollTo(const std::string& name) {
+        constexpr float TOP = 200, BOTTOM = 700;  // of any page's list, in layout units
+        for (int i = 0; i < 40; i++) {
+            const SDL_FRect rect = m_page.rowRect(rowOf(name));
+            if (rect.y >= TOP && rect.y + rect.h <= BOTTOM) {
+                return;
+            }
+            SDL_Event event = {};
+            event.type = SDL_EVENT_MOUSE_WHEEL;
+            event.wheel.y = rect.y < TOP ? 1.0f : -1.0f;
+            const float before = rect.y;
+            m_launcher.handleEvent(event);
+            if (m_page.rowRect(rowOf(name)).y == before) {
+                return;  // the end of the list
+            }
+        }
+    }
     void click(const std::string& name) { mouse(m_page.rowRect(rowOf(name)), 0.2f, SDL_BUTTON_LEFT); }
     void clickValue(const std::string& name, float across = 0.5f) { mouse(m_page.valueRect(rowOf(name)), across, SDL_BUTTON_LEFT); }
     bool isAt(const std::string& id) { return m_page.openId() == id; }
@@ -180,6 +198,31 @@ private:
         }
         while (row("mode").value != langText("race.mode.thrash")) {
             clickValue("mode");
+        }
+        scrollTo("day_length");
+        clickValue("day_length");
+        check(row("day_length").value != langText("race.day_length.still"), "the time can pass");
+        scrollTo("weather");
+        for (int i = 0; i < 8 && row("weather").value != langText("race.weather.storm"); i++) {
+            clickValue("weather");
+        }
+        check(row("weather").value == langText("race.weather.storm"), "there are thunderstorms");
+        settle();
+        picture("race_weather");
+        m_launcher.ui().scripts().open("base:weather");
+        settle();
+        check(isAt("base:weather") && row("rain").value == "100 %" && row("snow").value == langText("race.amount.none"), "each part of the weather is there");
+        clickValue("snow");
+        check(row("snow").value == "25 %", "and can be changed");
+        picture("weather");
+        key(SDLK_ESCAPE);
+        check(row("weather").value == langText("race.weather.own"), "that is a weather of one's own");
+        scrollTo("weather");
+        clickValue("weather");
+        check(row("weather").value == langText("race.weather.clear"), "after which it is clear again");
+        scrollTo("day_length");
+        while (row("day_length").value != langText("race.day_length.still")) {
+            clickValue("day_length");
         }
         key(SDLK_ESCAPE);
     }

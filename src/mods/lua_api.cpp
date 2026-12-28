@@ -15,6 +15,8 @@
 #include "assets/model_places.hpp"
 #include "core/lang.hpp"
 #include "debug/log.hpp"
+#include "game/core/angles.hpp"
+#include "game/core/quat.hpp"
 #include "game/physics/weapons.hpp"
 #include "game/race/race.hpp"
 #include "game/race/racer_info.hpp"
@@ -175,6 +177,104 @@ int raceSetEverybodysPower(ScriptState& state, const Args& args) {
     return 0;
 }
 
+int raceVehicleLights(ScriptState& state, const Args& args) {
+    args.expectCount(0);
+    return giveBack(args, raceFor(state, args.call()).road_lights.vehicles);
+}
+int raceSetVehicleLights(ScriptState& state, const Args& args) {
+    raceToChange(state, args.call()).road_lights.vehicles = toBool(args.call(), "true or false", args.only());
+    return 0;
+}
+int raceStreetLights(ScriptState& state, const Args& args) {
+    args.expectCount(0);
+    return giveBack(args, raceFor(state, args.call()).road_lights.street_lamps);
+}
+int raceSetStreetLights(ScriptState& state, const Args& args) {
+    raceToChange(state, args.call()).road_lights.street_lamps = toBool(args.call(), "true or false", args.only());
+    return 0;
+}
+int raceWindowLights(ScriptState& state, const Args& args) {
+    args.expectCount(0);
+    return giveBack(args, raceFor(state, args.call()).road_lights.windows);
+}
+int raceSetWindowLights(ScriptState& state, const Args& args) {
+    raceToChange(state, args.call()).road_lights.windows = toBool(args.call(), "true or false", args.only());
+    return 0;
+}
+
+std::size_t thingCount(const World& world) { return world.content.things ? world.content.things->standing.size() + world.placed_objects.size() : 0; }
+
+// What stands beside the roads and has that model, each with the number that race.setSignal knows it by.
+int raceThings(ScriptState& state, const Args& args) {
+    constexpr int THINGS_PER_STEP = 20;  // looked through as fast as that
+    const World& world = raceFor(state, args.call());
+    const TextId wanted = args.id("a model's ID");
+    sol::table list = state.sandbox.lua().create_table();
+    state.sandbox.useSteps(static_cast<int>(thingCount(world)) / THINGS_PER_STEP);
+    std::uint32_t number = 0;
+    const auto addIfWanted = [&](const TextId& model, const Vec3f& place, const Quat& rotation) {
+        if (model == wanted) {
+            const Vec3f ahead = RR_quatRotate(rotation, {1, 0, 0});
+            const float heading = std::atan2(ahead.y, ahead.x) * 180 / PI;
+            state.sandbox.useSteps(STEPS_PER_ADDED);
+            list.add(state.sandbox.lua().create_table_with("number", number, "model", model.text(), "x", place.x, "y", place.y, "z", place.z, "heading", heading < 0 ? heading + 360 : heading));
+        }
+        number++;
+    };
+    if (world.content.things) {
+        for (const StandingThing& thing : world.content.things->standing) {
+            addIfWanted(thing.model, thing.position, thing.rotation);
+        }
+        for (const PlacedObject& object : world.placed_objects) {
+            addIfWanted(world.content.things->placed_models[static_cast<std::size_t>(object.kind)], object.position, object.rotation);
+        }
+    }
+    return giveBack(args, list);
+}
+
+LightKind toSignal(const CallName& call, const sol::object& given) {
+    const auto kind = toEnum<LightKind>(call, given);
+    if (!isSignal(kind)) {
+        fail("{} is for signals such as LightKind.RED, got {}", call.text(), describe(given));
+    }
+    return kind;
+}
+// One of those that race.things gave.
+std::uint32_t toThing(const CallName& call, const World& world, const sol::object& given) {
+    const sol::object number = given.get_type() == sol::type::table ? given.as<sol::table>().raw_get<sol::object>("number") : given;
+    if (given.get_type() != sol::type::table || number.get_type() != sol::type::number) {
+        fail("{} needs a thing from race.things, got {}", call.text(), describe(given));
+    }
+    const double value = number.as<double>();
+    if (!(value >= 0 && value < static_cast<double>(thingCount(world)))) {
+        fail("{}: there is no thing with the number {}", call.text(), value);
+    }
+    return static_cast<std::uint32_t>(value);
+}
+int raceSetSignal(ScriptState& state, const Args& args) {
+    World& world = raceToChange(state, args.call());
+    if (args.count() != 3) {
+        args.expectCount(2);
+    }
+    const LightKind kind = toSignal(args.call(), args[0]);
+    const bool is_on = toBool(args.call(), "true or false", args[1]);
+    if (args.count() == 3) {
+        world.signals.setAt(toThing(args.call(), world, args[2]), kind, is_on);
+    } else {
+        world.signals.setAll(kind, is_on);
+    }
+    return 0;
+}
+int raceSignal(ScriptState& state, const Args& args) {
+    const World& world = raceFor(state, args.call());
+    if (args.count() != 2) {
+        args.expectCount(1);
+    }
+    const LightKind kind = toSignal(args.call(), args[0]);
+    const std::uint16_t on = args.count() == 2 ? world.signals.onAt(toThing(args.call(), world, args[1])) : world.signals.on;
+    return giveBack(args, (on & signalBit(kind)) != 0);
+}
+
 int racePickups(ScriptState& state, const Args& args) {
     args.expectCount(0);
     sol::table list = state.sandbox.lua().create_table();
@@ -313,10 +413,13 @@ int raceTimeTextForLua(ScriptState&, const Args& args) {
 int skyChangeSun(ScriptState& state, const Args& args) {
     World& world = raceToChange(state, args.call());
     args.expectCount(1);
-    const Options options(args, 0, {"height"});
+    const Options options(args, 0, {"height", "rises"});
     const float height = toFloat(options.placeOf("height"), "a number of degrees", options.get("height"));
     if (height < -90 || height > 90) {
         fail("{} must be from -90 to 90 degrees", options.placeOf("height").text());
+    }
+    if (options.has("rises")) {
+        world.sky.sun_rises = toBool(options.placeOf("rises"), "true or false", options.get("rises"));
     }
     world.sky.sun_height = height;
     return 0;
@@ -327,15 +430,26 @@ int skySunHeight(ScriptState& state, const Args& args) {
     return giveNumber(args, raceFor(state, args.call()).sky.sun_height);
 }
 
-// The parts of the weather by their names in Lua.
-constexpr std::pair<const char*, float Weather::*> WEATHER_PARTS[] = {
-    {"rain", &Weather::rain},         {"snow", &Weather::snow}, {"fog", &Weather::fog},             {"clouds", &Weather::clouds},
-    {"darkness", &Weather::darkness}, {"wind", &Weather::wind}, {"lightning", &Weather::lightning}, {"wet_road", &Weather::wet_road}};
+int skySetDayLength(ScriptState& state, const Args& args) {
+    World& world = raceToChange(state, args.call());
+    args.expectCount(1);
+    const float minutes = args.number("a number of minutes");
+    if (!(minutes >= 0 && minutes <= LONGEST_DAY)) {
+        fail("{} must be from 0 to {} minutes", args.call().text(), LONGEST_DAY);
+    }
+    world.sky.day_minutes = minutes;
+    return 0;
+}
+
+int skyDayLength(ScriptState& state, const Args& args) {
+    args.expectCount(0);
+    return giveNumber(args, raceFor(state, args.call()).sky.day_minutes);
+}
 
 int skySetWeather(ScriptState& state, const Args& args) {
     World& world = raceToChange(state, args.call());
     args.expectCount(1);
-    const Options options(args, 0, {"rain", "snow", "fog", "clouds", "darkness", "wind", "lightning", "wet_road"});
+    const Options options(args, 0, {"rain", "snow", "fog", "fog_clouds", "clouds", "darkness", "wind", "lightning", "wet_road"});
     Weather weather = world.sky.weather;  // a mistake in one part changes none
     for (const auto& [name, part] : WEATHER_PARTS) {
         if (options.has(name)) {
@@ -817,6 +931,51 @@ int contentSetPlace(ScriptState& state, const Args& args) {
     return 0;
 }
 
+// --- The bikes' lamps ---
+
+// The first one takes the place of all that the thing has by itself. Whether there is such a model is only known where it is drawn.
+int contentAddLight(ScriptState& state, const Args& args) {
+    Content& content = contentToChange(state, args.call());
+    args.expectCount(3);
+    const TextId thing = toId(args.call(), "the ID of a bike or a model", args[0]);
+    ObjectLight light;
+    light.kind = toEnum<LightKind>(args.call(), args[1]);
+    const Options options(args, 2, {"position", "glow", "turn"});
+    constexpr float FARTHEST = 50;  // metres
+    readVector(options, "position", FARTHEST, light.position);
+    if (options.has("glow")) {
+        light.glow = toFloat(options.placeOf("glow"), "a number from 0 to 20", options.get("glow"));
+        if (!(light.glow >= 0 && light.glow <= LARGEST_GLOW)) {
+            fail("{}: should be from 0 to {}", options.placeOf("glow").text(), LARGEST_GLOW);
+        }
+    }
+    if (options.has("turn")) {
+        constexpr float MOST = 360;
+        light.turn = toFloat(options.placeOf("turn"), "a number of degrees", options.get("turn"));
+        if (!(std::abs(light.turn) <= MOST)) {
+            fail("{}: should be from {} to {}", options.placeOf("turn").text(), -MOST, MOST);
+        }
+    }
+    std::vector<ObjectLight>& lights = content.object_lights[thing];
+    if (lights.size() >= MOST_OBJECT_LIGHTS) {
+        fail("{}: '{}' has {} lights already", args.call().text(), thing.text(), MOST_OBJECT_LIGHTS);
+    }
+    state.sandbox.useSteps(STEPS_PER_ADDED);
+    lights.push_back(light);
+    return 0;
+}
+int contentIgnoreLighting(ScriptState& state, const Args& args) {
+    Content& content = contentToChange(state, args.call());
+    args.expectCount(1);
+    content.ignore_light.insert(args.id("the ID of a bike or a model"));
+    state.sandbox.useSteps(STEPS_PER_ADDED);
+    return 0;
+}
+int contentRemoveLights(ScriptState& state, const Args& args) {
+    contentToChange(state, args.call()).object_lights[args.id("the ID of a bike or a model")].clear();
+    return 0;
+}
+
 // --- events ---
 
 int addHandler(ScriptState& state, const Args& args, RaceEvent event) {
@@ -1064,7 +1223,13 @@ int riderDetach(World& world, Rider& rider, const Args& args) {
     return giveBack(args, detach(rider, toAttachment(world, args)));
 }
 
+int riderSetLights(World&, Rider& rider, const Args& args) {
+    rider.has_lights = toBool(args.call(), "true or false", args.only());
+    return 0;
+}
+
 // Reading. How many values they were given is looked at before.
+int riderHasLights(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.has_lights); }
 int riderName(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.name); }
 int riderBike(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.bike.text()); }
 int riderControl(const World&, const Rider& rider, const Args& args) { return giveBack(args, enumToText(rider.control)); }
@@ -1235,6 +1400,8 @@ constexpr RiderFunction RIDER_FUNCTIONS[] = {
     {"attach", nullptr, riderAttach},
     {"detach", nullptr, riderDetach},
     {"attachments", nullptr, nullptr, riderAttachments},
+    {"setLights", nullptr, riderSetLights},
+    {"hasLights", riderHasLights},
     {"name", riderName},
     {"bike", riderBike},
     {"control", riderControl},
@@ -1303,11 +1470,22 @@ constexpr GameFunction GAME_FUNCTIONS[] = {
     {"race", "exit", raceExit},
     {"race", "everybodysPower", raceEverybodysPower},
     {"race", "setEverybodysPower", raceSetEverybodysPower},
+    {"race", "vehicleLights", raceVehicleLights},
+    {"race", "setVehicleLights", raceSetVehicleLights},
+    {"race", "streetLights", raceStreetLights},
+    {"race", "setStreetLights", raceSetStreetLights},
+    {"race", "windowLights", raceWindowLights},
+    {"race", "setWindowLights", raceSetWindowLights},
+    {"race", "things", raceThings},
+    {"race", "setSignal", raceSetSignal},
+    {"race", "signal", raceSignal},
     {"race", "pickups", racePickups},
     {"race", "addPickup", raceAddPickup},
     {"race", "clearPickups", raceClearPickups},
     {"sky", "changeSun", skyChangeSun},
     {"sky", "sunHeight", skySunHeight},
+    {"sky", "setDayLength", skySetDayLength},
+    {"sky", "dayLength", skyDayLength},
     {"sky", "setWeather", skySetWeather},
     {"sky", "weather", skyWeather},
     {"content", "addBike", contentAddBike},
@@ -1334,6 +1512,9 @@ constexpr GameFunction GAME_FUNCTIONS[] = {
     {"content", "attachment", contentAttachment},
     {"content", "attachments", contentAttachments},
     {"content", "setPlace", contentSetPlace},
+    {"content", "addLight", contentAddLight},
+    {"content", "removeLights", contentRemoveLights},
+    {"content", "ignoreLighting", contentIgnoreLighting},
     {"events", "onRaceStart", eventsOnRaceStart},
     {"events", "onStep", eventsOnStep},
     {"events", "onHit", eventsOnHit},
@@ -1531,6 +1712,7 @@ ScriptMod& addScriptMod(ScriptState& state, const std::string& id, ModKind kind)
     addEnum<PickupKind>(lua, mod.globals);
     addEnum<RideEventKind>(lua, mod.globals);
     addEnum<AttachTo>(lua, mod.globals);
+    addEnum<LightKind>(lua, mod.globals);
     return mod;
 }
 

@@ -125,6 +125,9 @@ RaceRules rulesOf(const RaceChoices& choices) {
     const PoliceChoice police = choices.police.value_or(originalPolice(choices));
     rules.police.most_riders = police.most_riders;
     rules.police.per_km = police.per_km;
+    rules.sun_height = choices.sun_height;
+    rules.day_minutes = choices.day_minutes;
+    rules.weather = choices.weather;
     rules.has_bananas = !choices.big_game || choices.big_game->has_bananas;
     if (choices.mode == GameMode::COP) {
         rules.computer_riders.count = std::max(rules.computer_riders.count, 1);  // without anybody to chase it would be over at once

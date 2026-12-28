@@ -108,6 +108,13 @@ bool opensSettings(const SDL_Event& event) {
            (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && event.gbutton.button == SETTINGS_BUTTON);
 }
 
+bool opensDebug(const SDL_Event& event) { return event.type == SDL_EVENT_KEY_DOWN && event.key.scancode == DEBUG_KEY && !event.key.repeat; }
+
+// Not with Alt, which closes the window.
+bool switchesLights(const SDL_Event& event) {
+    return event.type == SDL_EVENT_KEY_DOWN && event.key.scancode == LIGHTS_KEY && !event.key.repeat && (event.key.mod & SDL_KMOD_ALT) == 0;
+}
+
 Uint16 rumbleStrength(int rumble) {
     switch (rumble) {
     case RUMBLE_OFF: return 0;
@@ -128,7 +135,7 @@ bool hasKeys(const PlayerControls& controls) {
 }
 
 KeyTrade bindKey(Controls& controls, int player, int input, SDL_Scancode key) {
-    if (key == SETTINGS_KEY) {
+    if (key == SETTINGS_KEY || key == DEBUG_KEY || key == LIGHTS_KEY) {
         return {.is_refused = true};
     }
     KeySet& own = controls.players[player].keys;
@@ -210,7 +217,7 @@ void readControl(Controls& controls, const std::string& name, const std::string&
             if (name == "key" + input_name) {
                 const SDL_Scancode key = SDL_GetScancodeFromName(value.c_str());
                 if (key != SDL_SCANCODE_UNKNOWN || value.empty()) {
-                    own.keys[input] = key != SETTINGS_KEY ? key : SDL_SCANCODE_UNKNOWN;
+                    own.keys[input] = key != SETTINGS_KEY && key != DEBUG_KEY && key != LIGHTS_KEY ? key : SDL_SCANCODE_UNKNOWN;
                 }
             } else if (name == "pad" + input_name) {
                 padFromText(value, own.pad[input]);

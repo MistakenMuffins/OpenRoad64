@@ -45,6 +45,12 @@ constexpr SDL_JoystickID KEYS_AND_MOUSE = 0;  // the device in use, if it is no 
 constexpr SDL_Scancode SETTINGS_KEY = SDL_SCANCODE_F1;
 constexpr SDL_GamepadButton SETTINGS_BUTTON = SDL_GAMEPAD_BUTTON_BACK;
 bool opensSettings(const SDL_Event& event);
+// And this one the debug panel, during a race.
+constexpr SDL_Scancode DEBUG_KEY = SDL_SCANCODE_F3;
+bool opensDebug(const SDL_Event& event);
+// And this one all bikes' lights, for testing them: otherwise only mods do that.
+constexpr SDL_Scancode LIGHTS_KEY = SDL_SCANCODE_F4;
+bool switchesLights(const SDL_Event& event);
 
 // What a player chose to ride with. Gamepads count from DEVICE_GAMEPAD on, in the order in which they were plugged in.
 enum RideDevice : int { DEVICE_AUTOMATIC, DEVICE_KEYS, DEVICE_MOUSE, DEVICE_GAMEPAD };
@@ -92,7 +98,7 @@ inline const PadSet& padsInUse(const PlayerControls& controls) { return controls
 // If something else already uses it, the two trade places.
 struct KeyTrade {
     int player = -1;          // another one who had the key
-    bool is_refused = false;  // he keeps it, because there was none to give him for it; or it is SETTINGS_KEY
+    bool is_refused = false;  // he keeps it, because there was none to give him for it; or it is one of the keys above
     int left_without = -1;    // the player's own input that had it and now has none, as there was none to give for it
 };
 KeyTrade bindKey(Controls& controls, int player, int input, SDL_Scancode key);

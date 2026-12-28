@@ -13,6 +13,10 @@ namespace {
 constexpr float N64_ROWS = 240;
 constexpr float FURTHER = 3;     // times the original's distances
 constexpr float HAZE = 8;        // for DrawDistance::NO_LIMIT: the fog starts at 2 km and is never complete
+constexpr float SHADOW_REACH = SHADOW_BLOCK * SHADOW_MAP_SIZE / 2;  // from the middle of the map to its edge
+constexpr float SHADOW_AHEAD = SHADOW_REACH * 0.7f;  // the middle lies so far in front of the camera
+constexpr float SHADOW_DEPTH = 400;                  // before and behind that, as the sun looks
+constexpr float LOWEST_LIGHT = 0.2f;                 // the sine of the height below which the sun gets no stronger on slopes
 constexpr float NO_LIMIT = std::numeric_limits<float>::infinity();
 
 float dot(const Vec3f& a, const Vec3f& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
@@ -38,6 +42,33 @@ void setPlace(T& out, const Vec3d& position) {
     split(position.y, out.cell_y, out.y);
     split(position.z, out.cell_z, out.z);
 }
+
+// Which of a model's levels is shown from that far away.
+const ModelLevel& levelAt(const RenderModel& model, std::int32_t wanted, float from_eye, float detail_distance) {
+    if (wanted != Instance::BY_DISTANCE) {
+        return model.levels[static_cast<std::size_t>(wanted)];
+    }
+    std::size_t number = 0;
+    while (number + 1 < model.levels.size() && number < model.distances.size() && from_eye >= model.distances[number] * detail_distance) {
+        number++;
+    }
+    return model.levels[number];
+}
+
+constexpr float THICK_START = 12, THICK_END = 80;  // metres: where the thickest fog begins, and where nothing is left to see
+constexpr float MOST_SIGHT = 6000;  // from there on the fog comes nearer if there was no end
+
+// Fog is full - near / distance, so these say where it begins and ends. `thickness`: see Fog.
+void thicken(float& full, float& near_part, float thickness) {
+    const float start = near_part / full;
+    const float end = full > 1 ? std::min(near_part / (full - 1), MOST_SIGHT) : MOST_SIGHT;
+    const float new_start = start * std::pow(std::min(THICK_START / start, 1.0f), thickness);
+    const float new_end = end * std::pow(std::min(THICK_END / end, 1.0f), thickness);
+    near_part = 1 / (1 / new_start - 1 / new_end);
+    full = near_part / new_start;
+}
+
+Rgba multiply(const Rgba& a, const Rgba& b) { return {a.red * b.red, a.green * b.green, a.blue * b.blue, a.alpha * b.alpha}; }
 
 // Sorts by the upper halves; equal ones keep their order. For many keys much faster than std::sort,
 // as it only counts: there may be a hundred thousand particles.
@@ -168,7 +199,7 @@ void SceneDrawer::placeInstance(const Instance& instance, const Scene& scene, Pl
     placed.is_see_through = instance.light.alpha < 1;
 
     setPlace(out, instance.position);
-    out.light = packColor(instance.light);
+    out.light = packColor(instance.ignores_light ? Rgba{1, 1, 1, instance.light.alpha} : instance.light);
     out.glow = packColor(instance.glow);
     out.turn_x = instance.rotation.x;
     out.turn_y = instance.rotation.y;
@@ -178,7 +209,8 @@ void SceneDrawer::placeInstance(const Instance& instance, const Scene& scene, Pl
     out.scale_y = instance.scale.y;
     out.scale_z = instance.scale.z;
     out.flags = (instance.has_near_fog ? INSTANCE_NEAR_FOG : 0) | (instance.faces_eye ? INSTANCE_FACES_EYE : 0) |
-                (instance.textures_stand_still ? INSTANCE_STILL_TEXTURES : 0);
+                (instance.textures_stand_still ? INSTANCE_STILL_TEXTURES : 0) | (instance.has_one_shade ? INSTANCE_ONE_SHADE : 0) |
+                (instance.ignores_light ? INSTANCE_IGNORES_LIGHT : 0);
     out.bones = model->first_bone;
     out.textures = ONE_TEXTURE | NO_TEXTURE;
     if (model->slot_count > 0 && instance.textures) {
@@ -203,6 +235,7 @@ void SceneDrawer::placeInstance(const Instance& instance, const Scene& scene, Pl
     placed.y = instance.position.y + middle.y;
     placed.z = instance.position.z + middle.z;
     placed.radius = sphere.radius * std::max({instance.scale.x, instance.scale.y, instance.scale.z});
+    out.radius = placed.radius;
     if (instance.faces_eye) {
         // Where it turns to differs from view to view, so the sphere goes all round.
         placed.x = instance.position.x;
@@ -269,6 +302,12 @@ void SceneDrawer::placeSprite(const Sprite& sprite, GpuSprite& out) const {
     out.flags |= sprite.unit == SpriteUnit::METRES ? SPRITE_IN_METRES : 0;
     out.flags |= sprite.hidden_by_nearer ? 0 : SPRITE_ON_TOP;
     out.flags |= sprite.in_fog ? SPRITE_IN_FOG : 0;
+    out.flags |= sprite.ignores_light ? SPRITE_IGNORES_LIGHT : 0;
+    out.flags |= sprite.catches_light && sprite.stands_along ? SPRITE_CATCHES_LIGHT : 0;
+    if (sprite.stands_along) {
+        out.flags |= SPRITE_STANDS;
+        out.along_x = sprite.stands_along->x, out.along_y = sprite.stands_along->y;
+    }
     out.flags |= m_textures.drawModeOf(sprite.texture) == DrawMode::CUT_OUT ? SPRITE_CUT_OUT : 0;
 }
 
@@ -294,17 +333,7 @@ void SceneDrawer::collectInstances(const PlacedScene& scene, const GpuView& view
             std::abs(dot(middle, up)) * view.zoom_y - distance > radius * side_y) {
             continue;
         }
-        std::size_t number = 0;
-        if (placed.level != Instance::BY_DISTANCE) {
-            number = static_cast<std::size_t>(placed.level);
-        } else if (placed.model->levels.size() > 1) {
-            const float from_eye = std::sqrt(dot(middle, middle));
-            const std::vector<float>& distances = placed.model->distances;
-            while (number + 1 < placed.model->levels.size() && number < distances.size() && from_eye >= distances[number] * detail_distance) {
-                number++;
-            }
-        }
-        const ModelLevel& level = placed.model->levels[number];
+        const ModelLevel& level = levelAt(*placed.model, placed.level, std::sqrt(dot(middle, middle)), detail_distance);
         if (level.index_count == 0) {
             continue;
         }
@@ -321,10 +350,37 @@ void SceneDrawer::collectInstances(const PlacedScene& scene, const GpuView& view
             m_sorted.push_back({i, &level, sorted_start, level.index_count - sorted_start});
         }
         if (sorted_start > 0) {
-            m_seen.push_back({i, &level});
-            if (m_level_counts[level.number]++ == 0) {
-                m_levels_in_view.push_back(&level);
-            }
+            addSeen(i, level);
+        }
+    }
+}
+
+void SceneDrawer::addSeen(std::uint32_t instance, const ModelLevel& level) {
+    m_seen.push_back({instance, &level});
+    if (m_level_counts[level.number]++ == 0) {
+        m_levels_in_view.push_back(&level);
+    }
+}
+
+// What may throw a shadow into the map. See-through things don't.
+void SceneDrawer::collectCasters(const PlacedScene& scene, const GpuView& sun, const Vec3d& middle, const Vec3d& eye, float detail_distance) {
+    const Vec3f right = {sun.right_x, sun.right_y, sun.right_z};
+    const Vec3f up = {sun.up_x, sun.up_y, sun.up_z};
+    const Vec3f ahead = {sun.ahead_x, sun.ahead_y, sun.ahead_z};
+    for (std::uint32_t i = scene.first_instance; i < scene.first_instance + scene.instance_count; i++) {
+        const Placed& placed = m_placed[i];
+        if (placed.model == nullptr || placed.decal_layer > 0 || placed.is_see_through) {
+            continue;
+        }
+        const Vec3f place = {static_cast<float>(placed.x - middle.x), static_cast<float>(placed.y - middle.y), static_cast<float>(placed.z - middle.z)};
+        if (std::abs(dot(place, right)) > SHADOW_REACH + placed.radius || std::abs(dot(place, up)) > SHADOW_REACH + placed.radius ||
+            std::abs(dot(place, ahead)) > SHADOW_DEPTH + placed.radius) {
+            continue;
+        }
+        const auto from_eye = static_cast<float>(std::hypot(placed.x - eye.x, placed.y - eye.y, placed.z - eye.z));
+        const ModelLevel& level = levelAt(*placed.model, placed.level, from_eye, detail_distance);
+        if (level.kind_start[DRAW_SEE_THROUGH] > 0) {
+            addSeen(i, level);
         }
     }
 }
@@ -388,12 +444,15 @@ void SceneDrawer::addSorted(std::vector<std::uint64_t>& keys, PipelineKind model
     }
 }
 
-SceneDrawer::ViewDraws SceneDrawer::prepareView(const View& view, const PixelRect& rect, const PixelRect& picture,
-                                                const RenderSettings& settings, FrameMemory& memory) {
-    const Camera& camera = view.camera;
-    const Scene& scene = *view.scene;
-    CHECK(camera.near_limit > 0 && camera.view_angle > 0 && camera.view_angle < 180, "a camera that can't see", camera.near_limit,
-          camera.view_angle);
+GpuView SceneDrawer::startView() {
+    m_seen.clear();
+    m_levels_in_view.clear();
+    m_level_counts.assign(m_models.levels().size(), 0);
+    m_sorted.clear();
+    m_decal_keys.clear();
+    m_see_through_keys.clear();
+    m_commands.clear();
+    m_drawn.clear();
 
     GpuView out = {};
     out.vertices = m_models.vertices().address;
@@ -404,7 +463,156 @@ SceneDrawer::ViewDraws SceneDrawer::prepareView(const View& view, const PixelRec
     out.sprites = m_sprites_address;
     out.textures = m_textures.list();
     out.texture_sets = m_textures.sets();
+    return out;
+}
 
+void SceneDrawer::setLight(GpuView& out, const Scene& scene, const RenderSettings& settings) const {
+    if (!settings.has_sunlight && !settings.has_shadows && !scene.weather.is_on) {
+        return;
+    }
+    const Sunlight& light = scene.sunlight;
+    out.light_use = LIGHT_SHADES;
+    const Vec3f to_light = normalized(light.to_light, {0, 0, 1});
+    out.to_light_x = to_light.x, out.to_light_y = to_light.y, out.to_light_z = to_light.z;
+    out.sky_light = packColor(light.sky);
+    out.fog_color = packColor(multiply(scene.fog.color, light.sky));
+    out.horizon = packColor(multiply(scene.background.horizon, light.sky));
+    out.above = packColor(multiply(scene.background.above, light.sky));
+    float on_ground = 1;
+    if (settings.has_sunlight) {
+        out.light_use |= LIGHT_BY_NORMALS;
+        out.disc_color = packColor(light.disc);
+        out.stars = light.stars;
+        on_ground = std::max(to_light.z, LOWEST_LIGHT);
+    }
+    out.around_red = light.around.red, out.around_green = light.around.green, out.around_blue = light.around.blue;
+    out.direct_red = light.direct.red / on_ground, out.direct_green = light.direct.green / on_ground, out.direct_blue = light.direct.blue / on_ground;
+}
+
+void SceneDrawer::setWeather(GpuView& out, const View& view) const {
+    const SceneWeather& weather = view.scene->weather;
+    if (!weather.is_on) {
+        return;
+    }
+    constexpr float MOST_DROPS = 7000, MOST_FLAKES = 9000;
+    // After so many metres it looks the same again; large numbers would be less exact.
+    constexpr float AGAIN = 32;
+    const auto within = [](float metres) { return metres - std::floor(metres / AGAIN) * AGAIN; };
+    const auto countOf = [&view](float part, float most) { return view.is_sheltered ? 0u : static_cast<std::uint32_t>(std::clamp(part, 0.0f, 1.0f) * most); };
+    out.has_weather = 1;
+    out.rain_count = countOf(weather.rain, MOST_DROPS);
+    out.snow_count = countOf(weather.snow, MOST_FLAKES);
+    const Sunlight& light = view.scene->sunlight;
+    out.falling_color = packColor({light.around.red + light.direct.red, light.around.green + light.direct.green, light.around.blue + light.direct.blue, 1});
+    out.rain_moved_x = within(weather.rain_moved.x), out.rain_moved_y = within(weather.rain_moved.y), out.rain_moved_z = within(weather.rain_moved.z);
+    out.snow_moved_x = within(weather.snow_moved.x), out.snow_moved_y = within(weather.snow_moved.y), out.snow_moved_z = within(weather.snow_moved.z);
+    out.rain_way_x = weather.rain_speed.x - view.speed.x, out.rain_way_y = weather.rain_speed.y - view.speed.y, out.rain_way_z = weather.rain_speed.z - view.speed.z;
+    out.clouds = weather.clouds;
+    out.clouds_moved_x = weather.clouds_moved.x, out.clouds_moved_y = weather.clouds_moved.y;
+    out.cloud_color = packColor(multiply(weather.cloud_color, light.sky));
+    out.haze = view.scene->fog.thickness;
+    out.wet = weather.wet;
+    out.white = weather.white;
+    out.bolt = weather.bolt;
+    out.bolt_heading = weather.bolt_heading;
+    out.bolt_shape = weather.bolt_shape;
+}
+
+void SceneDrawer::setLamps(GpuView& out, const View& view, FrameMemory& memory) {
+    constexpr float TO_RADIANS = 3.14159265f / 180;
+    const Vec3f ahead = {out.ahead_x, out.ahead_y, out.ahead_z};
+    std::vector<std::pair<float, const Light*>> near;
+    for (const Scene* const shown : {view.scene, view.only_here}) {
+        if (shown == nullptr) {
+            continue;
+        }
+        for (const Light& light : shown->lights) {
+            const Vec3f from_eye = {static_cast<float>(light.position.x - view.camera.eye.x), static_cast<float>(light.position.y - view.camera.eye.y),
+                                    static_cast<float>(light.position.z - view.camera.eye.z)};
+            const float before = dot(from_eye, ahead);
+            if ((light.brightness > 0 || light.glow > 0) && before > -light.reach && before < out.far_limit + light.reach) {
+                near.emplace_back(dot(from_eye, from_eye), &light);
+            }
+        }
+    }
+    std::ranges::stable_sort(near, {}, &std::pair<float, const Light*>::first);
+    near.resize(std::min(near.size(), MOST_LIGHTS));
+    const auto lights = memory.allocate<GpuLight>(near.size());
+    for (std::size_t i = 0; i < near.size(); i++) {
+        const Light& light = *near[i].second;
+        const Vec3f to = normalized(light.direction, {1, 0, 0});
+        GpuLight lamp = {};
+        setPlace(lamp, light.position);
+        lamp.color = packColor(light.color);
+        lamp.reach = light.reach;
+        lamp.to_x = to.x, lamp.to_y = to.y, lamp.to_z = to.z;
+        lamp.edge = std::cos(light.angle * TO_RADIANS);
+        lamp.brightness = light.brightness;
+        lamp.beam_length = light.beam_length;
+        lamp.beam = light.beam_length > 0 ? light.beam : 0;
+        lamp.glow = light.glow;
+        lamp.glow_around = light.glow_around;
+        const Vec3f along = normalized(light.pool_along, {1, 0, 0});
+        // The floor goes up and down with the lamp, but doesn't lean to a side as a bike does in a turn.
+        const Vec3f up = normalized(cross(cross(along, {0, 0, 1}), along), {0, 0, 1});
+        lamp.pool_ahead = light.pool.ahead;
+        lamp.pool_along_x = along.x, lamp.pool_along_y = along.y, lamp.pool_along_z = along.z;
+        lamp.pool_up_x = up.x, lamp.pool_up_y = up.y, lamp.pool_up_z = up.z;
+        lamp.pool_half_width = std::max(light.pool.half_width, 0.01f), lamp.pool_half_length = std::max(light.pool.half_length, 0.01f);
+        lamp.pool = light.pool.strength;
+        lamp.pool_height = std::max(light.pool.height, 0.1f);
+        lights.data[i] = lamp;
+    }
+    out.lights = lights.address;
+    out.light_count = static_cast<std::uint32_t>(near.size());
+}
+
+SceneDrawer::ViewDraws SceneDrawer::prepareShadows(const View& view, const RenderSettings& settings, FrameMemory& memory) {
+    GpuView out = startView();
+    const Vec3f to_light = normalized(view.scene->sunlight.to_light, {0, 0, 1});
+    const Vec3f ahead = {-to_light.x, -to_light.y, -to_light.z};
+    const Vec3f right = normalized(cross(ahead, {0, 0, 1}), {1, 0, 0});
+    const Vec3f up = cross(right, ahead);
+
+    // The map moves along with the camera by whole blocks only, so the shadows stand still on the ground.
+    const Vec3d& eye = view.camera.eye;
+    const Vec3f looks = normalized({view.camera.forward.x, view.camera.forward.y, 0}, {0, 0, 0});
+    const Vec3d wanted = {eye.x + static_cast<double>(looks.x * SHADOW_AHEAD), eye.y + static_cast<double>(looks.y * SHADOW_AHEAD), eye.z};
+    const auto toBlock = [&wanted](const Vec3f& along) {
+        const double at = wanted.x * static_cast<double>(along.x) + wanted.y * static_cast<double>(along.y) + wanted.z * static_cast<double>(along.z);
+        return std::floor(at / static_cast<double>(SHADOW_BLOCK)) * static_cast<double>(SHADOW_BLOCK) - at;
+    };
+    const double move_right = toBlock(right);
+    const double move_up = toBlock(up);
+    const Vec3d middle = {wanted.x + static_cast<double>(right.x) * move_right + static_cast<double>(up.x) * move_up,
+                          wanted.y + static_cast<double>(right.y) * move_right + static_cast<double>(up.y) * move_up,
+                          wanted.z + static_cast<double>(right.z) * move_right + static_cast<double>(up.z) * move_up};
+    split(middle.x, out.eye_cell_x, out.eye_x);
+    split(middle.y, out.eye_cell_y, out.eye_y);
+    split(middle.z, out.eye_cell_z, out.eye_z);
+    out.ahead_x = ahead.x, out.ahead_y = ahead.y, out.ahead_z = ahead.z;
+    out.right_x = right.x, out.right_y = right.y, out.right_z = right.z;
+    out.up_x = up.x, out.up_y = up.y, out.up_z = up.z;
+    out.zoom_x = out.zoom_y = 1 / SHADOW_REACH;
+    out.depth_near = 0.5f / SHADOW_DEPTH;
+
+    for (const Scene* const shown : {view.scene, view.only_here}) {
+        if (shown != nullptr) {
+            collectCasters(m_scenes.at(shown), out, middle, eye, std::max(settings.detail_distance, 0.0f));
+        }
+    }
+    return arrange(out, PipelineKind::SHADOW_SOLID, PipelineKind::SHADOW_CUT_OUT, memory);
+}
+
+SceneDrawer::ViewDraws SceneDrawer::prepareView(const View& view, const PixelRect& rect, const PixelRect& picture,
+                                                const RenderSettings& settings, FrameMemory& memory, const ViewDraws* shadows,
+                                                std::uint32_t shadow_map) {
+    const Camera& camera = view.camera;
+    const Scene& scene = *view.scene;
+    CHECK(camera.near_limit > 0 && camera.view_angle > 0 && camera.view_angle < 180, "a camera that can't see", camera.near_limit,
+          camera.view_angle);
+
+    GpuView out = startView();
     Vec3d eye = camera.eye;
     split(eye.x, out.eye_cell_x, out.eye_x);
     split(eye.y, out.eye_cell_y, out.eye_y);
@@ -452,11 +660,29 @@ SceneDrawer::ViewDraws SceneDrawer::prepareView(const View& view, const PixelRec
             out.near_fog_full = (full - scene.fog.start) / range;
             out.near_fog_near = full * camera.near_limit / range;
         }
+        if (scene.fog.thickness > 0 && out.fog_full > 0 && out.near_fog_full > 0) {
+            thicken(out.fog_full, out.fog_near, scene.fog.thickness);
+            thicken(out.near_fog_full, out.near_fog_near, scene.fog.thickness);
+        }
     }
     out.fog_color = packColor(scene.fog.color);
     out.tint = packColor(scene.tint);
     out.horizon = packColor(scene.background.horizon);
     out.above = packColor(scene.background.above);
+    setLight(out, scene, settings);
+    setWeather(out, view);
+    setLamps(out, view, memory);
+    if (scene.windows != nullptr && !scene.windows->empty() && scene.window_light > 0) {
+        const auto windows = memory.allocate<std::uint32_t>(scene.windows->size());
+        std::ranges::copy(*scene.windows, windows.data);
+        out.windows = windows.address;
+        out.window_count = scene.windows->front();
+        out.window_light = scene.window_light;
+    }
+    if (shadows != nullptr) {
+        out.shadow_view = shadows->view;
+        out.shadow_map = shadow_map;
+    }
     const Panorama& panorama = scene.background.panorama;
     if (const RenderTextureSet* const strips = m_textures.findSet(panorama.strips); strips != nullptr && strips->count > 0) {
         CHECK(panorama.strip_width > 0 && panorama.strip_height > 0, "a panorama without a size");
@@ -479,14 +705,6 @@ SceneDrawer::ViewDraws SceneDrawer::prepareView(const View& view, const PixelRec
     out.texture_filter = static_cast<std::uint32_t>(settings.texture_filter);
     out.smooth_distance = settings.smooth_distance;
 
-    m_seen.clear();
-    m_levels_in_view.clear();
-    m_level_counts.assign(m_models.levels().size(), 0);
-    m_sorted.clear();
-    m_decal_keys.clear();
-    m_see_through_keys.clear();
-    m_commands.clear();
-    m_drawn.clear();
     for (const Scene* const shown : {view.scene, view.only_here}) {
         if (shown != nullptr) {
             const PlacedScene& placed = m_scenes.at(shown);
@@ -494,7 +712,13 @@ SceneDrawer::ViewDraws SceneDrawer::prepareView(const View& view, const PixelRec
             collectSprites(placed, *shown, out, eye);
         }
     }
+    ViewDraws draws = arrange(out, PipelineKind::SOLID, PipelineKind::CUT_OUT, memory);
+    draws.falling = out.rain_count + out.snow_count;
+    draws.lights = out.light_count;
+    return draws;
+}
 
+SceneDrawer::ViewDraws SceneDrawer::arrange(GpuView& out, PipelineKind solid, PipelineKind cut_out, FrameMemory& memory) {
     // Where two surfaces are equally far away the later one is seen. So the order must stay the same from
     // frame to frame, whatever is in view.
     std::ranges::sort(m_levels_in_view, {}, &ModelLevel::number);
@@ -524,7 +748,7 @@ SceneDrawer::ViewDraws SceneDrawer::prepareView(const View& view, const PixelRec
         const auto count = static_cast<std::uint32_t>(m_commands.size()) - first_command;
         if (count > 0) {
             const bool is_solid = kind == DRAW_SOLID;
-            (is_solid ? draws.solid : draws.cut_out).push_back({is_solid ? PipelineKind::SOLID : PipelineKind::CUT_OUT, first_command, count});
+            (is_solid ? draws.solid : draws.cut_out).push_back({is_solid ? solid : cut_out, first_command, count});
         }
         start = first_instance;
     }

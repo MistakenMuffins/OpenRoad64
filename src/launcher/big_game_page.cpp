@@ -258,6 +258,9 @@ void BigGamePage::startRace(const UiArgs& args) {
     m_choices.computer_riders = {std::accumulate(race.riders.begin(), race.riders.end(), -1), opponentsSkill(m_settings, now)};
     m_choices.vehicles_per_km = race.vehicles_per_km;
     m_choices.people_per_km = race.people_per_km;
+    m_choices.sun_height = RaceRules{}.sun_height;
+    m_choices.day_minutes = 0;
+    m_choices.weather = {};
     m_choices.police = PoliceChoice{race.police_riders, race.police_per_km};
     m_choices.player_count = 1;
     m_choices.players[0].bike = now.bike;

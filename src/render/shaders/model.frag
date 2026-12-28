@@ -2,6 +2,11 @@
 #extension GL_GOOGLE_include_directive : require
 #include "common.glsl"
 #include "texture.glsl"
+#include "shadow.glsl"
+#include "weather.glsl"
+#include "camera.glsl"
+#include "lamps.glsl"
+#include "windows.glsl"
 
 // How the alpha is used.
 const int SOLID = 0;
@@ -16,19 +21,85 @@ layout(location = 0) in vec2 in_uv;
 layout(location = 1) in vec4 in_light;
 layout(location = 2) flat in vec4 in_glow;
 layout(location = 3) flat in uint in_texture;
-layout(location = 4) in vec3 in_normal;
+layout(location = 4) in vec4 in_sun;
 layout(location = 5) flat in vec2 in_fog;
 layout(location = 6) flat in uint in_time_ms;
+layout(location = 7) in vec4 in_ground;
+layout(location = 8) flat in uint in_is_road;
+layout(location = 9) flat in uint in_seed;  // of the building
 
 layout(location = 0) out vec4 out_color;
+
+const float PATCH = 0.5;         // of snow, and of water on a wet road, in metres
+const float PATCHES_SEEN = 45.0;  // further away their mean is enough, or they would flicker
+const vec3 SNOW = vec3(0.86, 0.9, 1.0);
+
+// How much of a place is covered if so much of all is: blocks nearby, and far away the mean.
+float coveredPart(GpuView view, float part, float block) {
+    const vec2 at = (in_ground.xy + vec2(view.eye_x, view.eye_y)) / block;
+    const float is_here = hills(floor(at * 2.0) / 5.0 + 0.1) * 0.7 + chanceAt(ivec2(floor(at)) & 511) * 0.3 < part * 1.1 - 0.05 ? 1.0 : 0.0;
+    return mix(is_here, part, clamp(length(in_ground.xyz) / PATCHES_SEEN * 1.5 - 0.5, 0.0, 1.0));
+}
+
+// Snow on what faces up. Less stays on the road, so that it can be seen.
+vec3 addSnow(GpuView view, vec3 color) {
+    const float lies = view.white * smoothstep(0.5, 0.85, in_ground.w) * (in_is_road != 0u ? 0.35 : 1.0);
+    const float shade = clamp(dot(in_light.rgb, vec3(0.45)), 0.45, 0.95);
+    return lies > 0.0 ? mix(color, SNOW * shade, coveredPart(view, lies, PATCH) * (in_is_road != 0u ? 0.6 : 0.92)) : color;
+}
+
+// Wet ground is darker, and in the puddles on the road one sees the sky.
+vec3 addWater(GpuView view, vec3 color) {
+    color *= 1.0 - (in_is_road != 0u ? 0.35 : 0.15) * view.wet;
+    if (in_is_road != 0u) {
+        const float flat_look = 1.0 - clamp(-normalize(in_ground.xyz).z, 0.0, 1.0);
+        const vec3 sky = mix(unpackUnorm4x8(view.horizon).rgb, unpackUnorm4x8(view.cloud_color).rgb, view.clouds);
+        const float puddle = 0.3 + 0.7 * coveredPart(view, view.wet * 0.5, PATCH);
+        color = mix(color, sky, view.wet * puddle * 0.6 * flat_look * flat_look * flat_look * flat_look);
+    }
+    return color;
+}
 
 void main() {
     GpuView view = draw.view.view;
     const vec4 texel = readTexture(view.textures, in_texture, in_uv, in_time_ms, view.texture_filter, view.smooth_distance != 0u);
 
     // The original's formula. It has no lamps: the light is the colour of the ground, or for the
-    // ground itself that of its corners. Lighting with in_normal would go here.
+    // ground itself that of its corners.
     vec4 color = texel * in_light + in_glow;
+
+    if (view.white > 0.0) {
+        color.rgb = addSnow(view, color.rgb);
+    }
+
+    // Our own: the sun, worked out at the corners as the N64 does it.
+    const bool has_light = in_ground.w > IGNORES_LIGHT + 0.5;  // it isn't quite the same any more between the corners
+    vec3 light = vec3(1.0);
+    if (has_light && view.light_use != 0u) {
+        const float reaches = view.shadow_map != NO_TEXTURE ? sunReaches(view.shadow_map, in_sun.xyz) : 1.0;
+        light = vec3(view.around_red, view.around_green, view.around_blue) +
+                vec3(view.direct_red, view.direct_green, view.direct_blue) * in_sun.w * reaches;
+    }
+    vec3 pools = vec3(0.0);
+    if (has_light && view.light_count > 0u) {
+        const vec3 side = cross(dFdx(in_ground.xyz), dFdy(in_ground.xyz));
+        vec3 normal = dot(side, side) > 0.0 ? normalize(side) : vec3(0.0, 0.0, 1.0);
+        normal = dot(normal, in_ground.xyz) > 0.0 ? -normal : normal;
+        if (in_ground.w >= 0.0 && normal.z >= GROUND) {  // the world itself, not what moves about
+            pools = poolsAt(view, in_ground.xyz, normal);
+        } else {
+            light += lampsAt(view, in_ground.xyz, normal);
+        }
+    }
+    color.rgb = color.rgb * light + pools;
+    if (view.window_count > 0u) {
+        const vec4 window = windowsAt(view, in_texture, in_uv, in_seed);
+        // The frames and curtains stay a little darker than the rest.
+        color.rgb = color.rgb * (1.0 - window.a) + window.rgb * mix(1.0, 0.75 + 0.5 * dot(texel.rgb, vec3(0.333)), window.a);
+    }
+    if (view.wet > 0.0 && in_ground.w > 0.7) {
+        color.rgb = addWater(view, color.rgb);
+    }
 
     if (ALPHA_USE == CUT_OUT) {
         if (view.texture_filter == FILTER_N64) {
@@ -53,6 +124,6 @@ void main() {
     }
 
     const float fog = clamp(in_fog.x - in_fog.y * gl_FragCoord.w, 0.0, 1.0);
-    color.rgb = mix(min(color.rgb, 1.0) * unpackUnorm4x8(view.tint).rgb, unpackUnorm4x8(view.fog_color).rgb, fog);
+    color.rgb = mix(min(color.rgb, 1.0) * (has_light ? unpackUnorm4x8(view.tint).rgb : vec3(1.0)), unpackUnorm4x8(view.fog_color).rgb, fog);
     out_color = color;
 }

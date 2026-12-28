@@ -194,7 +194,10 @@ RiderId addComputerRider(World& world, const TextId& id, const RiderProfile& pro
 
 }  // namespace
 
-RiderId addPoliceRider(World& world) {
+namespace {
+
+// Of those who fit, the one who rides the fewest times already.
+RiderId addLeastUsed(World& world, bool is_police) {
     const RaceLevel level = profilesLevel(world);
     const auto count_of = [&](const TextId& id) {
         int count = 0;
@@ -207,7 +210,7 @@ RiderId addPoliceRider(World& world) {
     const RiderProfile* profile = nullptr;
     int least = 0;
     for (const auto& [id, other] : world.content.riders.profiles) {
-        const bool fits = other.level == level && other.gang == Gang::COPS;
+        const bool fits = other.level == level && (other.gang == Gang::COPS) == is_police;
         if (const int count = fits ? count_of(id) : 0; fits && (chosen == nullptr || count < least)) {
             chosen = &id;
             profile = &other;
@@ -216,6 +219,11 @@ RiderId addPoliceRider(World& world) {
     }
     return chosen != nullptr ? addComputerRider(world, *chosen, *profile, least % 2) : RiderId();
 }
+
+}  // namespace
+
+RiderId addPoliceRider(World& world) { return addLeastUsed(world, true); }
+RiderId addComputerRacer(World& world) { return addLeastUsed(world, false); }
 
 void addComputerRiders(World& world, const RiderGroups* groups) {
     constexpr float SKILL_RANGE = 0.5f;  // some are so much better, and some so much worse

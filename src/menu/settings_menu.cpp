@@ -167,6 +167,21 @@ void SettingsMenu::save() {
 
 // ---- What is in each section ----
 
+std::vector<MenuRow> SettingsMenu::rowsOf(SettingsTab tab) {
+    switch (tab) {
+    case TAB_GAMEPLAY:
+        return gameplayRows();
+    case TAB_GRAPHICS:
+        return graphicsRows();
+    case TAB_BUGS:
+        return bugRows();
+    case TAB_AUDIO:
+        return audioRows();
+    default:
+        return {};
+    }
+}
+
 std::vector<MenuRow> SettingsMenu::rows() {
     switch (m_tab) {
     case TAB_GAMEPLAY:
@@ -339,6 +354,9 @@ std::vector<MenuRow> SettingsMenu::graphicsRows() {
                    {1, langText("settings.graphics.texture_filter.smooth")},
                    {2, langText("settings.graphics.texture_filter.sharp")}},
                   "settings.graphics.texture_filter.help"),
+        headingRow("settings.graphics.light_heading"),
+        onOffRow("settings.graphics.sunlight", m_settings.has_sunlight, "settings.graphics.sunlight.help"),
+        onOffRow("settings.graphics.shadows", m_settings.has_shadows, "settings.graphics.shadows.help"),
         headingRow("settings.graphics.game_heading"),
         choiceRow("settings.graphics.draw_distance", m_settings.draw_distance,
                   {{0, langText("settings.graphics.draw_distance.original")},
@@ -950,6 +968,8 @@ void SettingsMenu::takeKey(SDL_Scancode key) {
     const KeyTrade trade = bindKey(m_settings.controls, m_player, rows()[m_row].input, key);
     if (trade.is_refused) {
         m_message = key == SETTINGS_KEY ? langText("settings.controls.for_settings", {{"input", keyLabel(key)}})
+                    : key == LIGHTS_KEY ? langText("settings.controls.for_lights", {{"input", keyLabel(key)}})
+                    : key == DEBUG_KEY  ? langText("settings.controls.for_debug", {{"input", keyLabel(key)}})
                                         : langText("settings.controls.key_refused", {{"key", keyLabel(key)}, {"player", playerName(trade.player)}});
         return;  // he can press another one
     }

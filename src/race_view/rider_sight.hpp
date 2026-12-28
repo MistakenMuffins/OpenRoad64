@@ -106,6 +106,8 @@ struct ShownRider {
     bool jumped = false;  // put back on the road in this step: nothing between the two
     CatchUp catch_up;
     SightGap gap;  // what was shown, against where he really was, when the catching up began
+    TextId kind = {};  // of his bike, which may look like another one
+    bool has_lights = false;
 };
 
 // Moves on by one step: what was now becomes before. Call it after each step of the race.

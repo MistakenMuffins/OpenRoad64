@@ -11,6 +11,7 @@
 #include "assets/new_pictures.hpp"
 #include "core/lang.hpp"
 #include "debug/log.hpp"
+#include "object_files.hpp"
 
 namespace {
 
@@ -99,19 +100,32 @@ std::unique_ptr<Drawing> startDrawing(const Settings& settings, std::string& pro
         return nullptr;
     }
 
+    useObjectFiles(*assets, objectFolder());
+
     RendererStart start = Renderer::create({});
     if (!start.renderer) {
         problem = langText(start.problem_key, {{"reason", start.reason}});
         return nullptr;
     }
-    auto drawing = std::make_unique<Drawing>(Drawing{std::move(*assets), std::move(start.renderer), {}, 0, {}});
+    auto drawing = std::make_unique<Drawing>(Drawing{std::move(*assets), std::move(start.renderer), {}, 0, {}, {}});
     drawing->renderer->setSettings(renderSettings(settings));
     drawing->graphics_style = settings.graphics_style;
     const bool is_new = static_cast<GraphicsStyle>(settings.graphics_style) == GraphicsStyle::NEW;
     drawing->uploaded = uploadAssets(*drawing->renderer, drawing->assets, is_new ? readNewPictures(drawing->assets) : ContentList<Texture>());
+    updateWindows(*drawing);
     drawing->hud_pictures = uploadHudPictures(*drawing->renderer);
     LOG_INFO("render", "drawing with {}", drawing->renderer->cardName());
     return drawing;
+}
+
+void updateWindows(Drawing& drawing) {
+    std::vector<Renderer::PictureWindows> pictures;
+    for (const auto& [id, windows] : drawing.assets.windows) {
+        if (const Texture* const texture = drawing.assets.textures.find(id)) {
+            pictures.push_back({drawing.uploaded.texture(id), texture->width, texture->height, &windows});
+        }
+    }
+    drawing.windows = std::make_shared<const WindowTable>(drawing.renderer->windowTable(pictures));
 }
 
 RenderSettings renderSettings(const Settings& settings) {
@@ -125,6 +139,8 @@ RenderSettings renderSettings(const Settings& settings) {
     result.anisotropy = settings.anisotropy;
     result.draw_distance = static_cast<DrawDistance>(settings.draw_distance);
     result.detail_distance = DETAIL_DISTANCES[settings.detail_distance];
+    result.has_sunlight = settings.has_sunlight;
+    result.has_shadows = settings.has_shadows;
     return result;
 }
 

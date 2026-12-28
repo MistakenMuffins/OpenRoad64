@@ -17,7 +17,7 @@ endif()
 
 set(SHADER_DIR ${CMAKE_CURRENT_BINARY_DIR}/shaders)
 file(MAKE_DIRECTORY ${SHADER_DIR})
-foreach(shader model.vert model.frag sprite.vert sprite.frag background.vert background.frag finish.vert finish.frag
+foreach(shader model.vert model.frag shadow.frag sprite.vert sprite.frag background.vert background.frag falling.vert falling.frag beam.vert beam.frag finish.vert finish.frag
         overlay.vert overlay.frag)
     set(source ${CMAKE_CURRENT_SOURCE_DIR}/shaders/${shader})
     set(compiled ${SHADER_DIR}/${shader}.inc)
@@ -33,7 +33,7 @@ endforeach()
 
 add_library(render STATIC
     asset_upload.cpp gpu.cpp gpu_memory.cpp model_store.cpp overlay.cpp pass_timer.cpp pipelines.cpp range_allocator.cpp renderer.cpp
-    scene_drawer.cpp texture_store.cpp uploads.cpp view_images.cpp windows.cpp ${compiled_shaders})
+    scene_drawer.cpp shadow_maps.cpp texture_store.cpp uploads.cpp view_images.cpp windows.cpp ${compiled_shaders})
 target_include_directories(render PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${SHADER_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/vulkan)
 target_link_libraries(render PUBLIC assets core debug_tools PRIVATE SDL3::SDL3)

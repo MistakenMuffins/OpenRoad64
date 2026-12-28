@@ -205,6 +205,16 @@ struct EnumNames<AttachTo> {
     static constexpr std::pair<const char*, AttachTo> VALUES[] = {{"RIDER", AttachTo::RIDER}, {"BIKE", AttachTo::BIKE}};
 };
 
+template <>
+struct EnumNames<LightKind> {
+    static constexpr const char* NAME = "LightKind";
+    static constexpr int COUNT = LIGHT_KIND_COUNT;
+    static constexpr std::pair<const char*, LightKind> VALUES[] = {
+        {"HEAD", LightKind::HEAD}, {"TAIL", LightKind::TAIL}, {"STREET", LightKind::STREET}, {"LANTERN", LightKind::LANTERN}, {"GLOW", LightKind::GLOW},
+        {"RED", LightKind::RED}, {"AMBER", LightKind::AMBER}, {"GREEN", LightKind::GREEN}, {"CROSSING_LEFT", LightKind::CROSSING_LEFT}, {"CROSSING_RIGHT", LightKind::CROSSING_RIGHT},
+        {"WARNING", LightKind::WARNING}, {"ARROW", LightKind::ARROW}};
+};
+
 // The number of its first value: pickups begin with 1.
 template <typename Enum>
 constexpr int FIRST_VALUE = static_cast<int>(EnumNames<Enum>::VALUES[0].second);

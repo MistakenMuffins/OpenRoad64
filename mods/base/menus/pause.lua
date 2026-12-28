@@ -16,6 +16,7 @@ menu.add("base:pause", {
             game.canRestart() and { kind = Row.ACTION, label_key = "race.pause.restart", on_use = game.restart },
             { kind = Row.ACTION, label_key = "race.pause.camera", on_use = function() menu.open("base:camera") end },
             { kind = Row.ACTION, label_key = "race.pause.settings", on_use = game.openSettings },
+            { kind = Row.ACTION, label_key = "race.pause.debug", on_use = game.openDebug },
             { kind = Row.ACTION, key = "leave", label_key = leaveKey(), on_use = game.leave },
         }
     end,

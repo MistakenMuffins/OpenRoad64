@@ -245,7 +245,10 @@ void updateShownRiders(std::vector<ShownRider>& riders, const World& world, std:
                 correct(sight, *correction);
             }
             updateShownRider(riders, id, bike, rider.figure, sight, world.rules.stepSeconds());
-            std::ranges::find(riders, id, &ShownRider::id)->attachments = rider.attachments;
+            ShownRider& shown = *std::ranges::find(riders, id, &ShownRider::id);
+            shown.attachments = rider.attachments;
+            shown.kind = rider.bike;
+            shown.has_lights = rider.has_lights;
         }
     }
 }
