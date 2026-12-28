@@ -56,7 +56,7 @@ float RR_pathDistance(const TrackPath& path, int node, float t) {
 }
 
 bool RR_pathNodesBuild(TrackPath& path, const RoadWalk& walk) {
-    RoadPlace first;
+    NetworkPlace first;
     first.node = RR_roadNodeNearest(walk.roads, walk.track.start, first.dir);
     first.road = RR_roadOfNode(walk.roads, first.node);
     int last_dir = 1;
@@ -64,7 +64,7 @@ bool RR_pathNodesBuild(TrackPath& path, const RoadWalk& walk) {
 
     // How many curves. Coming by the first node again: a circuit.
     int curve_count = 0;
-    RoadPlace place = first;
+    NetworkPlace place = first;
     for (;; curve_count++) {
         if (curve_count > static_cast<int>(walk.roads.nodes.size())) {
             return false;
@@ -571,7 +571,9 @@ void RR_pathPlaceAt(const TrackPath& path, float dist, int from, int& node, floa
     node = from;
     if (dist >= 0) {
         sum += length;
-        while (sum < dist) {
+        // On a circuit there is no end, and a number from another PC may be so large that the sum never gets there.
+        constexpr int MOST_ROUNDS = 10;
+        for (int i = 0; sum < dist && i < MOST_ROUNDS * path.nodeCount(); i++) {
             node = RR_pathNodeNext(path, node);
             length = RR_bezier2LengthRough(path.nodeCurve(node));
             sum += length;

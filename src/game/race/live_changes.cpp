@@ -67,7 +67,11 @@ void setPoliceRules(World& world, const PoliceRules& rules) {
     for (const auto& [name, member, most] : POLICE_NUMBERS) {
         now.*member = std::clamp(rules.*member, 0.0f, most);
     }
-    for (int i = before.most_riders; i < now.most_riders; i++) {
+    int count = 0;  // also of those who were out when there were to be fewer, and stayed
+    for (const auto [id, rider] : world.riders) {
+        count += isComputersPolice(rider) ? 1 : 0;
+    }
+    for (int i = std::max(before.most_riders, count); i < now.most_riders; i++) {
         addPoliceRider(world);
     }
     std::vector<RiderId> leaving;

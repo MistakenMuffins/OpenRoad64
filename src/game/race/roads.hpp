@@ -23,12 +23,12 @@ struct RoadWalk {
 constexpr int NO_ROAD = -1;
 
 // A place on the network and the way it is ridden.
-struct RoadPlace {
+struct NetworkPlace {
     int road = 0;  // the number of its first end
     int node = 0;
     int dir = 1;
     int step = 0;  // how many junctions were passed
-    bool operator==(const RoadPlace&) const = default;
+    bool operator==(const NetworkPlace&) const = default;
 };
 
 // The road a node is on, as the number of its first end.
@@ -41,7 +41,7 @@ float curveT(const Bezier2& curve, const TrackPlace& place);
 // The road end that the track goes to at a junction, or NO_ROAD.
 int RR_junctionNext(const Track& track, int step, const RoadNode& junction);
 // One curve on, over junctions too.
-RoadPlace RR_roadNodeNext(const RoadWalk& walk, const RoadPlace& from);
+NetworkPlace RR_roadNodeNext(const RoadWalk& walk, const NetworkPlace& from);
 
 // Fills in the path's turns and signs (track_turns.cpp). False if the way never gets to the finish.
 bool RR_routeTurnsBuild(TrackPath& path, const RoadWalk& walk, const Ground& ground);

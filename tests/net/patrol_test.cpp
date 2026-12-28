@@ -678,6 +678,23 @@ void testRules(const Content& content, const WorldMap& map) {
         away += isComputersPolice(rider) && !rider.is_active ? 1 : 0;
     }
     expect(away == 0 && isWhole(race.world, map), "with fewer, those who aren't out leave the race");
+    // Whoever is out stays, and has to count when there may be more again.
+    PoliceRules more = fewer;
+    more.most_riders = 9;
+    int most = 0;
+    for (int i = 0; i < 10; i++) {
+        setPoliceRules(race.world, more);
+        for (auto [id, rider] : race.world.riders) {
+            rider.is_active = rider.is_active || isComputersPolice(rider);
+        }
+        int count = 0;
+        for (const auto [id, rider] : race.world.riders) {
+            count += isComputersPolice(rider) ? 1 : 0;
+        }
+        most = std::max(most, count);
+        setPoliceRules(race.world, fewer);
+    }
+    check(most == 9, std::format("however often that changes, there are never more than {}", most));
 
     ModRace calls(content, map, {.computer_riders = 2}, R"(
         events.onStep(function()

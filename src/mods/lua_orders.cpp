@@ -82,9 +82,9 @@ int riderSetOrders(World&, Rider& rider, const Args& args) {
     return 0;
 }
 
-int riderClearOrders(World&, Rider& rider, const Args& args) {
+int riderClearOrders(World& world, Rider& rider, const Args& args) {
     args.expectCount(0);
-    rider.orders = {};
+    clearOrders(world, rider);
     return 0;
 }
 

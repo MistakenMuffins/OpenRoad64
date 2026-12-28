@@ -13,9 +13,13 @@
 #include "../road_input.hpp"
 #include "assets/asset_names.hpp"
 #include "game/people/spawn.hpp"
+#include "game/race/patrol.hpp"
+#include "game/race/police.hpp"
 #include "game/race/race_content.hpp"
 #include "game/race/race_step.hpp"
 #include "game/riders/orders.hpp"
+#include "game/traffic/spawn.hpp"
+#include "game/traffic/traffic.hpp"
 
 namespace {
 
@@ -212,6 +216,26 @@ void testDamagedParts(const Content& content, const WorldMap& map, const TextId&
         rider.orders.has_target = true;
         rider.orders.target = targets[id.index % 4];
     }
+    // Police who patrol, wait and chase, one who is about to come, and a police car after somebody.
+    constexpr int POLICE_CAR = 29;
+    const auto placeOfRider = [&](std::size_t place) { return world.race.order[place]; };
+    int called = 0;
+    for (const PoliceDuty duty : {PoliceDuty::PATROL, PoliceDuty::WAITING, PoliceDuty::PATROL}) {
+        called += callPolice(world, {.dist = placeOfRider(0).dist + 150 + 60 * static_cast<float>(called), .duty = duty, .speed = 15, .is_backward = called == 0}) ? 1 : 0;
+    }
+    for (int i = 0; i < 5 * 25; i++) {
+        stepRace(world, map, wildInputs(world, random), events);
+    }
+    int chasing = 0;
+    for (auto [id, rider] : world.riders) {
+        chasing += isComputersPolice(rider) && chasing == 0 && startChase(world, rider, placeOfRider(1).rider) ? 1 : 0;
+    }
+    called += callPolice(world, {.dist = placeOfRider(0).dist + 200, .duty = PoliceDuty::PATROL}) ? 1 : 0;
+    if (world.content.vehicles.size() > POLICE_CAR) {
+        Vehicle* const car = world.vehicles.find(addVehicle(world, *world.content.tracks.find(track)->path, POLICE_CAR, placeOfRider(0).dist + 40, 1));
+        chasing += car != nullptr && startChase(world, *car, placeOfRider(0).rider) ? 1 : 0;
+    }
+    std::printf("      %d of the police called, %d chase\n", called, chasing);
     const WorldParts parts = partsOf(world);
     constexpr std::uint32_t ODD[] = {0, 1, 0x7FFFFFFF, 0x80000000, 0xFFFFFFFF, 0x7F7FFFFF, 0xFF7FFFFF, 0x7F800000, 0x7FC00000, 0x4B000000, 0xCB000000, 0x3F800000, 0x461C4000};
     int taken = 0, refused = 0;
@@ -302,6 +326,7 @@ int main() {
         testRidesOn(content, assets->world, baseId(TRACK_BUMPS_N_JUMPS), 120);
         testRidesOn(content, assets->world, baseId(TRACK_BAYSIDE), 90, 17);
         testDamagedParts(content, assets->world, baseId(TRACK_BUMPS_N_JUMPS));
+        testDamagedParts(content, assets->world, baseId(TRACK_FIGURE_EIGHT));  // round and round
     }
     return finishTest("world_parts_test");
 }

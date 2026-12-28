@@ -667,7 +667,13 @@ void testRounds(const Content& content) {
     ride(world, 30, count);
     all(RideTask::PATROL, true);
     ride(world, 90, count);
-    all(RideTask::NONE, false);
+    for (auto [id, rider] : world.riders) {
+        if (id.index % 2 == 0) {
+            giveTask(world, rider, RideTask::NONE);
+        } else {
+            clearOrders(world, rider);
+        }
+    }
     ride(world, 150, count);
     int wrong = 0, rounds = 0;
     for (const auto [id, rider] : world.riders) {
@@ -714,6 +720,33 @@ void testRebuilding(const Content& content) {
     });
     const int all = std::accumulate(differences.begin(), differences.end(), 0);
     check(all == 0, std::format("made anew from its parts in the middle of all tasks, a race rides on in the same way: {} steps differ", all));
+}
+
+// Whoever rides back when all orders are taken from him turns round and races on.
+void testClearing(const Content& content) {
+    int riders = 0, races_on = 0, crashes = 0;
+    for (const TextId& track : SOME_TRACKS) {
+        World world = beginRace(content, {.track = track});
+        ride(world, 45);
+        for (auto [id, rider] : world.riders) {
+            giveTask(world, rider, RideTask::PATROL, {}, 0, true);
+        }
+        ride(world, 25);
+        std::vector<RiderId> back;
+        for (auto [id, rider] : world.riders) {
+            if (looksAlong(world, rider) < -0.8f && !rider.machine.tumbling) {
+                clearOrders(world, rider);
+                back.push_back(id);
+            }
+        }
+        ride(world, 30, [&](World&, const std::vector<RideEvent>& events) { crashes += static_cast<int>(std::ranges::count(events, RideEventKind::CRASH, &RideEvent::kind)); });
+        riders += static_cast<int>(back.size());
+        races_on += static_cast<int>(std::ranges::count_if(back, [&](RiderId id) {
+            const Rider& rider = *world.riders.find(id);
+            return !hasOwnWay(rider.orders) && looksAlong(world, rider) > 0.5f;
+        }));
+    }
+    check(riders > 50 && races_on > riders * 9 / 10, std::format("of {} who rode back when their orders were cleared {} race on 30 s later, after {} crashes", riders, races_on, crashes));
 }
 
 // The police that the computer rides don't race, so they have no place in it.
@@ -788,6 +821,7 @@ int main(int argc, char** argv) {
     testWayOverStart(content);
     testGivenAgain(content);
     testRounds(content);
+    testClearing(content);
     testPolice(content);
     testRebuilding(content);
     return finishTest("tasks_test");

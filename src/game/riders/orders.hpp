@@ -121,6 +121,8 @@ inline bool ridesBackward(const RiderOrders& orders) { return orders.is_backward
 // is given here, and after it they go on with the task that they had. While they turn, another TURN_ROUND changes nothing. The same task
 // with the same aim again: they keep the direction that they have found for it.
 void giveTask(const World& world, Rider& rider, RideTask task, const Aim& aim = {}, float distance = 0, bool is_backward = false);
+// Takes back everything that mods have told them. Whoever rides against the race has to turn round first, and no round counts twice.
+void clearOrders(const World& world, Rider& rider);
 // What they hold down in this step: these, but for what the orders add and keep off.
 RideButtons withOrders(const World& world, const Rider& rider, RideButtons own);
 // The turn is done: on with the task that they had before it, or the race, in the new direction.

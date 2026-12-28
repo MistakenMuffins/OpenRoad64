@@ -23,7 +23,7 @@ inline constexpr PoliceRule<float> POLICE_NUMBERS[] = {
     {"back_after", &PoliceRules::back_after, 100000},       {"chase_seconds", &PoliceRules::chase_seconds, 100000},
     {"car_share", &PoliceRules::car_share, 1000},           {"car_chase_seconds", &PoliceRules::car_chase_seconds, 100000},
     {"car_speed", &PoliceRules::car_speed, 1000}};
-// Sets them all, within these limits. With more riders than before new ones belong to the race at once; with fewer, some of those
+// Sets them all, within these limits. With more riders than there are new ones belong to the race at once; with fewer, some of those
 // who aren't out leave it.
 void setPoliceRules(World& world, const PoliceRules& rules);
 

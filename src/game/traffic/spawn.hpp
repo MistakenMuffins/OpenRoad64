@@ -29,15 +29,15 @@ VehicleId addVehicle(World& world, const TrackPath& path, int model, float dist,
 
 // --- Parts of it ---
 
-struct RoadSpot {
+struct TrackSpot {
     int node = 0;
     float t = 0;
 };
 // The place that far along the track, or nothing where things mustn't be put: at junctions and some other places.
-std::optional<RoadSpot> RR_roadSpotFind(const TrackPath& path, float dist);
+std::optional<TrackSpot> RR_roadSpotFind(const TrackPath& path, float dist);
 // `police_cars` counts them, for the limit of PoliceRules::most_cars.
 void RR_trafficSpawn(Ride& ride, float dist, int& police_cars);
 // A new one, not on the road yet. `is_police` is one that chases. Takes random numbers.
 Vehicle RR_trafficInit(Ride& ride, int number, bool is_police);
 // Puts it on the road there. By chance it comes the other way, but police cars never do.
-void RR_trafficPlace(Ride& ride, Vehicle& car, const RoadSpot& spot);
+void RR_trafficPlace(Ride& ride, Vehicle& car, const TrackSpot& spot);

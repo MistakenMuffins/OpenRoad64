@@ -66,7 +66,7 @@ int RR_junctionNext(const Track& track, int step, const RoadNode& junction) {
     return junction.next_roads.empty() ? NO_ROAD : junction.next_roads.front();
 }
 
-RoadPlace RR_roadNodeNext(const RoadWalk& walk, const RoadPlace& from) {
+NetworkPlace RR_roadNodeNext(const RoadWalk& walk, const NetworkPlace& from) {
     int next_road = from.road;
     int next_node = from.node + from.dir * 2;
     int step = from.step;

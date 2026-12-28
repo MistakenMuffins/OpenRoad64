@@ -147,10 +147,11 @@ public:
 
     void setRace(const World* world, std::span<const RiderId> own_riders) override {
         constexpr std::size_t SPARE_RIDERS = 16;
-        constexpr std::size_t SPARE_PEOPLE = 200;
+        constexpr std::size_t SPARE_THINGS = 200;
         m_state->world = world;
         m_state->own_riders.assign(own_riders.begin(), own_riders.end());
-        if (world != nullptr && (m_state->riders.size() > world->riders.size() + SPARE_RIDERS || m_state->people.tables.size() > world->people.size() + SPARE_PEOPLE)) {
+        if (world != nullptr && (m_state->riders.size() > world->riders.size() + SPARE_RIDERS || m_state->people.tables.size() > world->people.size() + SPARE_THINGS ||
+                                 m_state->vehicles.tables.size() > world->vehicles.size() + SPARE_THINGS)) {
             forgetOldRiders(*m_state);
         }
     }

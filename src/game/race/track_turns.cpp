@@ -124,7 +124,7 @@ bool RR_routeTurnsBuild(TrackPath& path, const RoadWalk& walk, const Ground& gro
     const int finish_node = RR_roadNodeNearest(walk.roads, walk.track.finish, finish_dir);
     const int finish_road = RR_roadOfNode(walk.roads, finish_node);
     const float finish_t = RR_roadNodeT(walk, walk.track.finish, finish_node, finish_dir);
-    RoadPlace place;
+    NetworkPlace place;
     place.node = RR_roadNodeNearest(walk.roads, walk.track.start, place.dir);
     place.road = RR_roadOfNode(walk.roads, place.node);
 
@@ -137,7 +137,7 @@ bool RR_routeTurnsBuild(TrackPath& path, const RoadWalk& walk, const Ground& gro
             return false;
         }
         dist += node_length;
-        const RoadPlace next = RR_roadNodeNext(walk, place);
+        const NetworkPlace next = RR_roadNodeNext(walk, place);
         if (next.step == place.step) {
             if (next.node == place.node) {
                 return false;  // a road that leads nowhere; there the original turns round

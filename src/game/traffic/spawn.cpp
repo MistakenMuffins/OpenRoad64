@@ -80,7 +80,7 @@ void RR_trafficPlaceAt(Vehicle& car, const Vec2f& pos, const Vec2f& dir, float g
     car.accel = gravity;
 }
 
-void placeOnPath(Vehicle& car, const TrackPath& path, const RoadSpot& spot, float gravity) {
+void placeOnPath(Vehicle& car, const TrackPath& path, const TrackSpot& spot, float gravity) {
     RacerInfo place;
     RR_racerInfoReset(path, place);
     RR_racerInfoAdvance(path, place, spot.node, spot.t);
@@ -120,10 +120,10 @@ int spawnedVehicles(const World& world) {
 
 }  // namespace
 
-std::optional<RoadSpot> RR_roadSpotFind(const TrackPath& path, float dist) {
+std::optional<TrackSpot> RR_roadSpotFind(const TrackPath& path, float dist) {
     RacerInfo start;
     RR_racerInfoReset(path, start);
-    RoadSpot spot;
+    TrackSpot spot;
     RR_racerInfoPlaceAt(path, dist, start, spot.node, spot.t);
     const auto node_at = [&](int ahead) -> const PathNode& { return path.nodes[static_cast<std::size_t>(spot.node + ahead)]; };
     const bool is_at_junction = node_at(2).type != RoadNodeType::POINT && node_at(0).type != RoadNodeType::POINT;
@@ -147,7 +147,7 @@ Vehicle RR_trafficInit(Ride& ride, int number, bool is_police) {
     return car;
 }
 
-void RR_trafficPlace(Ride& ride, Vehicle& car, const RoadSpot& spot) {
+void RR_trafficPlace(Ride& ride, Vehicle& car, const TrackSpot& spot) {
     car.dir = car.kind != VehicleKind::POLICE_CAR && RR_randI(ride.world.random, 100) < 50 ? -1.0f : 1.0f;
     placeOnPath(car, ride.path, spot, ride.tuning().gravity);
 }
@@ -158,7 +158,7 @@ void RR_trafficSpawn(Ride& ride, float dist, int& police_cars) {
     if (dist > ride.path.path_length - FINISH_GAP || spawnedVehicles(world) >= mostVehicles(world) || world.content.vehicles.size() <= POLICE_CAR) {
         return;
     }
-    const std::optional<RoadSpot> spot = RR_roadSpotFind(ride.path, dist);
+    const std::optional<TrackSpot> spot = RR_roadSpotFind(ride.path, dist);
     if (!spot) {
         return;
     }
@@ -211,7 +211,7 @@ VehicleId addVehicle(World& world, const TrackPath& path, int model, float dist,
     car.dir = dir < 0 ? -1.0f : 1.0f;
     RacerInfo start;
     RR_racerInfoReset(path, start);
-    RoadSpot spot;
+    TrackSpot spot;
     RR_racerInfoPlaceAt(path, dist, start, spot.node, spot.t);
     placeOnPath(car, path, spot, world.content.ride_tuning.gravity);
     return enter(world, car);
