@@ -227,7 +227,7 @@ void testPatrolChases(const Content& content, const WorldMap& map) {
             )", is_backward));
         int turned = 0, chase_steps = 0, wrong_target = 0, wrong_sirens = 0;
         bool goes_back = false, has_to_turn = false;
-        float fastest_patrol = 0, farthest = 0, at_last = 0;
+        float fastest_patrol = 0, farthest = 0, at_last = 0, speed_afterwards = 0;
         race.run(100, [&] {
             const Rider* const cop = race.cop();
             if (cop == nullptr || !cop->is_active) {
@@ -238,6 +238,7 @@ void testPatrolChases(const Content& content, const WorldMap& map) {
             if (police.duty == PoliceDuty::PATROL) {
                 fastest_patrol = chase_steps == 0 ? std::max(fastest_patrol, cop->machine.body.speed) : fastest_patrol;
                 goes_back = goes_back || race.shared("ends") > 0;
+                speed_afterwards = goes_back ? cop->machine.body.speed : 0;
             }
             if (police.duty == PoliceDuty::CHASE) {
                 if (chase_steps == 1) {  // the step before was the script's
@@ -250,10 +251,10 @@ void testPatrolChases(const Content& content, const WorldMap& map) {
                 turned += cop->orders.task == RideTask::TURN_ROUND ? 1 : 0;
             }
         });
-        std::printf("      %s: %.0f sights, %.0f starts, %.0f ends (%.0f gave up, %.0f crashed), chase %.1f s, %d steps to turn round, siren on %d off %d, fastest on patrol %.0f m/s, %.0f m apart at most, %.0f at last\n",
+        std::printf("      %s: %.0f sights, %.0f starts, %.0f ends (%.0f gave up, %.0f crashed), chase %.1f s, %d steps to turn round, siren on %d off %d, fastest on patrol %.0f m/s, %.0f m apart at most, %.0f at last, then %.0f m/s\n",
                     is_backward ? "oncoming" : "ahead", race.shared("sights"), race.shared("starts"), race.shared("ends"), race.shared("gave_up"), race.shared("crashed"),
                     static_cast<double>(chase_steps) / RATE, turned, race.counts[RideEventKind::SIREN_ON], race.counts[RideEventKind::SIREN_OFF], static_cast<double>(fastest_patrol), static_cast<double>(farthest),
-                    static_cast<double>(at_last));
+                    static_cast<double>(at_last), static_cast<double>(speed_afterwards));
         // As long as planTask() does nothing they race on instead of riding calmly. To look at once it does: this has to be true.
         const bool is_calm = fastest_patrol < 20;
         if (race.shared("sights") == 0) {
@@ -266,7 +267,7 @@ void testPatrolChases(const Content& content, const WorldMap& map) {
         check(!has_to_turn || turned > 0, "who looks the other way first turns round");
         check(!is_calm || has_to_turn == is_backward, "as who came the other way does");
         check(!is_calm || (at_last < 60 && at_last < farthest), "they catch up");
-        check(goes_back, "and then they patrol again");
+        check(goes_back && (!is_calm || speed_afterwards < 20), "and then they patrol again");
     }
 }
 
@@ -391,6 +392,25 @@ void testFinish(const Content& content, const WorldMap& map) {
     }
     check(patrols == 2 && wanted_back == patrols && stopped == rode_beyond,
           std::format("{} of {} patrols turn round before the finish; {} rode beyond it, and {} of those stand there", wanted_back, patrols, rode_beyond, stopped));
+}
+
+// Round after round against the race, what the host sends stays right.
+void testRoundsBack(const Content& content, const WorldMap& map) {
+    ModRace race(content, map, {.track = circuitOf(content), .computer_riders = 0}, "");
+    race.world.rules.mode = GameMode::SEVEN_LAPS;
+    race.rides = false;
+    race.run(6);
+    const TrackPath& path = pathOf(race.world);
+    const RiderId id = callPolice(race.world, {.dist = path.path_length * 0.5f, .duty = PoliceDuty::PATROL, .speed = 40, .is_backward = true});
+    int wrong = 0, crashes = 0;
+    race.run(240, [&] {
+        wrong += race.world.step % 25 == 0 && !isWhole(race.world, map) ? 1 : 0;
+        crashes += race.world.riders.find(id)->machine.tumbling ? 1 : 0;
+    });
+    const Rider& cop = *race.world.riders.find(id);
+    std::printf("      from %.0f m against the race for 240 s: %.0f m now, lap %d, rode %.0f m, a round is %.0f m, %d steps crashed\n", static_cast<double>(path.path_length * 0.5f), static_cast<double>(race.distOf(cop)),
+                cop.info.lap, static_cast<double>(cop.machine.odometer), static_cast<double>(path.lap_length), crashes);
+    check(wrong == 0, "a patrol that rides round after round can be sent to everybody");
 }
 
 // In a later lap the road is as full as in the first one.
@@ -900,6 +920,7 @@ int main(int argument_count, char** arguments) {
         testWaiting(content, map);
         testFromStart(content, map);
         testFinish(content, map);
+        testRoundsBack(content, map);
         testLaterLap(content, map);
         testSaidAgain(content, map);
         testOthersRideOn(content, map);

@@ -1759,8 +1759,8 @@ int callRiderFunction(lua_State* lua) {
         ScriptState& state = stateOf(lua);
         const auto& function = entryOf<RiderFunction>(lua);
         const auto key = static_cast<std::uint64_t>(lua_tointeger(lua, lua_upvalueindex(3)));
-        const auto own = state.riders.find(key);
-        const Args args(lua, "rider", function.name, own != state.riders.end() ? own->second.pointer() : nullptr);
+        const auto self = state.riders.find(key);
+        const Args args(lua, "rider", function.name, self != state.riders.end() ? self->second.pointer() : nullptr);
         const RiderId id = fromKey(key);
         const bool is_change = function.change != nullptr || function.change_others != nullptr;
         World* const changeable = is_change ? &raceToChange(state, args.call()) : nullptr;

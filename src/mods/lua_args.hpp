@@ -63,13 +63,11 @@ Enum toEnum(const CallName& call, const sol::object& value) {
 class Args {
 public:
     // Both rider.addDamage(20) and Lua's usual rider:addDamage(20) work: with the colon, Lua passes
-    // the table before it as the first value, and that is skipped. `own` is that table, if there are several of the kind: in
-    // rider.startChase(other) the other one is no such table before it.
-    Args(lua_State* lua, const char* module, const char* function, const void* own = nullptr)
+    // the table before it as the first value, and that is skipped. `self` is that table where there are several of the kind, as
+    // rider.chase(other) is given a rider too.
+    Args(lua_State* lua, const char* module, const char* function, const void* self = nullptr)
         : m_lua(lua), m_call{module, function} {
-        if (own != nullptr) {
-            m_skipped = lua_topointer(lua, 1) == own ? 1 : 0;
-        } else if (lua_type(lua, 1) == LUA_TTABLE && *module != '\0' && luaL_getmetafield(lua, 1, "__name") != LUA_TNIL) {
+        if (lua_type(lua, 1) == LUA_TTABLE && (self == nullptr || lua_topointer(lua, 1) == self) && *module != '\0' && luaL_getmetafield(lua, 1, "__name") != LUA_TNIL) {
             m_skipped = lua_type(lua, -1) == LUA_TSTRING && std::string_view(lua_tostring(lua, -1)) == module ? 1 : 0;
             lua_pop(lua, 1);
         }
