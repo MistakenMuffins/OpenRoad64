@@ -5,6 +5,7 @@
 //     addSignals(scene.lights, running.at(scene.seconds), ...);  // for each picture
 #pragma once
 
+#include <map>
 #include <span>
 #include <vector>
 
@@ -37,7 +38,7 @@ private:
         float begin = 0, end = 1, on = 0;  // the board's ends and the light on it, in rounds
         int frame_count = 1, frame_ms = 1;
     };
-    static bool findPath(const ObjectLight& light, const DetailLevel& level, const ContentList<Texture>& textures, Path& path);
+    static bool findPath(const ObjectLight& light, const DetailLevel& level, const std::map<TextId, PictureRun>& runs, const ContentList<Texture>& textures, Path& path);
 
     std::vector<ObjectLight> m_lights;
     std::vector<Path> m_paths;

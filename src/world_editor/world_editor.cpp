@@ -219,6 +219,7 @@ void WorldEditor::updateArea() {
     m_base = worldInstances(m_drawing, m_area, &m_moving_parts);
     m_originals.clear();
     m_lights.clear();
+    m_lights_of_props.clear();
     for (const WorldCell& cell : m_drawing.assets.world.cells) {
         for (const SceneryItem& item : cell.scenery) {
             if (item.is_here && isShown(cell, m_area)) {
@@ -1265,8 +1266,12 @@ void WorldEditor::addOwnProps() {
         }
         const auto lights = m_drawing.assets.object_lights.find(prop.model);
         const Model* const model = m_drawing.assets.models.find(prop.model);
-        if (is_there && lights != m_drawing.assets.object_lights.end() && model != nullptr) {
-            addLights(m_scene.lights, RunningLights(lights->second, *model, m_drawing.assets.textures).at(m_seconds), {thing.position, item.rotation, model->lowest.z, item.scale}, darkness, false);
+        if (is_there && darkness > 0 && lights != m_drawing.assets.object_lights.end() && model != nullptr) {
+            const auto [running, is_new] = m_lights_of_props.try_emplace(prop.model);
+            if (is_new) {
+                running->second = RunningLights(lights->second, *model, m_drawing.assets.textures);
+            }
+            addLights(m_scene.lights, running->second.at(m_seconds), {thing.position, item.rotation, model->lowest.z, item.scale}, darkness, false);
         }
     };
     const std::vector<WorldProp>& props = m_document.world().props;

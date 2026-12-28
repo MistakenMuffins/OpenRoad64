@@ -53,18 +53,21 @@ PictureRun runOf(const Texture& texture) {
     return best;
 }
 
-bool RunningLights::findPath(const ObjectLight& light, const DetailLevel& level, const ContentList<Texture>& textures, Path& path) {
+bool RunningLights::findPath(const ObjectLight& light, const DetailLevel& level, const std::map<TextId, PictureRun>& runs, const ContentList<Texture>& textures, Path& path) {
     float nearest = NEAR;
     for (const ModelPart& part : level.parts) {
-        const Texture* const texture = textures.find(part.texture);
-        const PictureRun run = texture != nullptr && texture->frame_count > 1 ? runOf(*texture) : PictureRun();
-        if (!run.runs()) {
+        const auto found = runs.find(part.texture);
+        if (found == runs.end()) {
             continue;
         }
-        const auto isAlong = [&run](const Vertex& vertex) { return run.u != 0 ? vertex.u : vertex.v; };
+        const Texture* const texture = textures.find(part.texture);
+        const PictureRun run = found->second;
+        const auto along = [&run](const Vertex& vertex) { return run.u != 0 ? vertex.u : vertex.v; };
+        const auto beside = [&run](const Vertex& vertex) { return run.u != 0 ? vertex.v : vertex.u; };
         struct Face {
             Vec3f normal, round;
             float distance = 0, begin = 0, end = 0, on = 0;
+            float side_begin = 0, side_end = 0, side_on = 0;  // the same at right angles to the way of the picture
         };
         std::vector<Face> faces;  // the triangles of a board that look the same way are one
         for (std::uint32_t i = part.first_index; i + 2 < part.first_index + part.index_count; i += 3) {
@@ -78,23 +81,28 @@ bool RunningLights::findPath(const ObjectLight& light, const DetailLevel& level,
                 continue;
             }
             RR_vec3Normalize(normal);
-            // How the place on the board changes over one width of the picture, or one height of it.
-            const Vec3f whole = run.u != 0 ? RR_vec3Scale(RR_vec3Sub(RR_vec3Scale(a, bv), RR_vec3Scale(b, av)), 1 / turned)
-                                           : RR_vec3Scale(RR_vec3Sub(RR_vec3Scale(b, au), RR_vec3Scale(a, bu)), 1 / turned);
+            // How the place on the board changes over one width of the picture, and over one height of it.
+            const Vec3f width = RR_vec3Scale(RR_vec3Sub(RR_vec3Scale(a, bv), RR_vec3Scale(b, av)), 1 / turned);
+            const Vec3f height = RR_vec3Scale(RR_vec3Sub(RR_vec3Scale(b, au), RR_vec3Scale(a, bu)), 1 / turned);
+            const Vec3f &whole = run.u != 0 ? width : height, &side = run.u != 0 ? height : width;
             const Vec3f to_light = RR_vec3Sub(light.position, from);
-            const auto [low, high] = std::minmax({isAlong(*corners[0]), isAlong(*corners[1]), isAlong(*corners[2])});
+            const auto [low, high] = std::minmax({along(*corners[0]), along(*corners[1]), along(*corners[2])});
+            const auto [side_low, side_high] = std::minmax({beside(*corners[0]), beside(*corners[1]), beside(*corners[2])});
             const auto same = std::ranges::find_if(faces, [&](const Face& face) { return RR_vec3Dot(face.normal, normal) > 0.99f; });
             if (same != faces.end()) {
                 same->begin = std::min(same->begin, low);
                 same->end = std::max(same->end, high);
+                same->side_begin = std::min(same->side_begin, side_low);
+                same->side_end = std::max(same->side_end, side_high);
                 continue;
             }
             // Without a slant the way of the picture is at right angles to its other one, as on all of the original's boards.
-            faces.push_back({normal, whole, RR_vec3Dot(to_light, normal), low, high, isAlong(*corners[0]) + RR_vec3Dot(to_light, whole) / RR_vec3LengthSq(whole)});
+            faces.push_back({normal, whole, RR_vec3Dot(to_light, normal), low, high, along(*corners[0]) + RR_vec3Dot(to_light, whole) / RR_vec3LengthSq(whole),
+                             side_low, side_high, beside(*corners[0]) + RR_vec3Dot(to_light, side) / RR_vec3LengthSq(side)});
         }
         for (const Face& face : faces) {
             constexpr float BEHIND = 0.05f;
-            if (face.distance < -BEHIND || std::abs(face.distance) > nearest || face.on < face.begin || face.on > face.end) {
+            if (face.distance < -BEHIND || std::abs(face.distance) > nearest || face.on < face.begin || face.on > face.end || face.side_on < face.side_begin || face.side_on > face.side_end) {
                 continue;
             }
             nearest = std::abs(face.distance);
@@ -111,10 +119,18 @@ bool RunningLights::findPath(const ObjectLight& light, const DetailLevel& level,
 }
 
 RunningLights::RunningLights(std::vector<ObjectLight> lights, const Model& model, const ContentList<Texture>& textures) : m_lights(std::move(lights)) {
-    for (std::size_t i = 0; i < m_lights.size() && !model.levels.empty(); i++) {
+    std::map<TextId, PictureRun> runs;  // only of those that run
+    for (std::size_t i = 0; i < (model.levels.empty() || m_lights.empty() ? 0 : model.levels.front().parts.size()); i++) {
+        const TextId& id = model.levels.front().parts[i].texture;
+        const Texture* const texture = runs.contains(id) ? nullptr : textures.find(id);
+        if (const PictureRun run = texture != nullptr ? runOf(*texture) : PictureRun(); run.runs()) {
+            runs[id] = run;
+        }
+    }
+    for (std::size_t i = 0; i < m_lights.size() && !runs.empty(); i++) {
         Path path;
         path.light = i;
-        if (findPath(m_lights[i], model.levels.front(), textures, path)) {
+        if (findPath(m_lights[i], model.levels.front(), runs, textures, path)) {
             m_paths.push_back(path);
         }
     }

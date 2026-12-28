@@ -166,7 +166,7 @@ std::map<TextId, Sound> ModSounds::readSounds() const {
 
 std::optional<Sound> ModSounds::readSong(const TextId& id) const {
     const auto found = m_songs.find(id);
-    if (found == m_songs.end()) {
+    if (found == m_songs.end() || m_is_given_up) {
         return std::nullopt;
     }
     std::string problem;

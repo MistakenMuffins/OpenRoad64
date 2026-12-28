@@ -1594,6 +1594,8 @@ void testArrows(Drawing& drawing, const std::string& folder) {
     const RunningLights lights(usualLights(id, model), model, drawing.assets.textures);
     const std::vector<ObjectLight> first(lights.at(0).begin(), lights.at(0).end());
     expect(first.size() == 10 && std::ranges::equal(first, usualLights(id, model), {}, [](const ObjectLight& light) { return light.position.y; }, [](const ObjectLight& light) { return light.position.y; }), "at first they are where they were put");
+    const RunningLights beside({{LightKind::RED, {0.2f, 0.9f, 1}}, {LightKind::RED, {3, 0.9f, 5.3f}}}, model, drawing.assets.textures);
+    expect(std::ranges::equal(beside.at(0), beside.at(0.2), {}, [](const ObjectLight& light) { return light.position.y; }, [](const ObjectLight& light) { return light.position.y; }) && beside.at(0.2).size() == 2, "and what isn't on the board stays");
     const ImageId image = drawing.renderer->addImage(1280, 720);
     for (int i = 0; i < 6; i++) {
         Scene scene;

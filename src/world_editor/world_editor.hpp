@@ -6,6 +6,7 @@
 #include <SDL3/SDL.h>
 
 #include <array>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -214,6 +215,7 @@ private:
     StandingParts m_moving_parts;
     PartClock m_part_clock;
     std::vector<StandingLights> m_lights;
+    std::map<TextId, RunningLights> m_lights_of_props;  // by their models
     std::vector<SceneryItem> m_originals;
     Scene m_scene, m_preview;
 
