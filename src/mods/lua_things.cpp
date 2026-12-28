@@ -3,9 +3,12 @@
 #include <algorithm>
 #include <cmath>
 
+#include "mods/lua_people.hpp"
+#include "mods/lua_police.hpp"
+
 namespace {
 
-// Its upvalues are the state, the entry in the list, the key and the thing's name.
+// Its upvalues are the state, the entry in the list, the key, the thing's name and the list of all tables of its kind.
 int callThingFunction(lua_State* lua) {
     return runForLua(lua, [lua] {
         ScriptState& state = *static_cast<ScriptState*>(lua_touserdata(lua, lua_upvalueindex(1)));
@@ -105,4 +108,15 @@ Aim aimFromLua(const ScriptState& state, const CallName& call, const sol::object
         fail("{} needs a rider, a person, a vehicle or a place like {{ x = 1, y = 2, z = 3 }}, got {}", call.text(), describe(given));
     }
     return aim;
+}
+
+sol::object aimForLua(ScriptState& state, const Aim& aim) {
+    switch (aim.kind) {
+        case AimKind::RIDER: return riderForLua(state, aim.rider);
+        case AimKind::PERSON: return personForLua(state, aim.person);
+        case AimKind::VEHICLE: return vehicleForLua(state, aim.vehicle);
+        case AimKind::PLACE: return state.sandbox.lua().create_table_with("x", aim.place.x, "y", aim.place.y, "z", aim.place.z);
+        case AimKind::NOTHING: break;
+    }
+    return sol::make_object(state.sandbox.lua(), sol::lua_nil);
 }

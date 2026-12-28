@@ -14,6 +14,16 @@
 // All of them, at the end of a step. Those that had left the world before are gone then.
 void moveTraffic(Ride& ride);
 
+// --- Police cars by a mod's word ---
+
+// From now on it is after that one: for PoliceRules::car_chase_seconds, or until they are out of the race. False if it can't be,
+// as it is no police car or comes the other way.
+bool startChase(const World& world, Vehicle& car, RiderId rider);
+// It only drives along from now on, whoever passes.
+void endChase(Vehicle& car, ChaseEnd how = ChaseEnd::CALLED_OFF);
+// Whom it is after now. Nobody, if it only drives.
+RiderId chasedBy(const World& world, const Vehicle& car);
+
 // --- Parts of it ---
 
 void RR_trafficUpdate(Ride& ride, Vehicle& car);

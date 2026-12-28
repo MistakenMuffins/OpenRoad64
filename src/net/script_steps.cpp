@@ -13,6 +13,7 @@ void ScriptSteps::run(RaceScripts& scripts, World& world, const std::vector<Zone
     if (m_is_new_race) {
         m_is_new_race = false;
         m_zones.startRace();
+        m_police.startRace();
         scripts.onRaceStart(world);
     }
     for (const RideEvent& event : events) {
@@ -38,6 +39,9 @@ void ScriptSteps::run(RaceScripts& scripts, World& world, const std::vector<Zone
         if (world.riders.find(event.rider) != nullptr) {
             scripts.onZone(world, zones[event.zone], event);
         }
+    }
+    for (const PoliceEvent& event : m_police.step(world)) {
+        scripts.onPolice(world, event);
     }
     scripts.onStep(world);
 }

@@ -8,6 +8,7 @@
 #include "game/people/spawn.hpp"
 #include "game/race/police.hpp"
 #include "game/race/spawn_plan.hpp"
+#include "game/riders/pick.hpp"
 #include "game/traffic/spawn.hpp"
 
 namespace {
@@ -55,6 +56,35 @@ void setPolice(World& world, float per_km) {
     world.rules.police.per_km = withinLimits(per_km);
     planAgain(world, world.race.police_plan, world.rules.police.per_km);
     planVehiclesAgain(world);
+}
+
+void setPoliceRules(World& world, const PoliceRules& rules) {
+    const PoliceRules before = world.rules.police;
+    PoliceRules& now = world.rules.police;
+    for (const auto& [name, member, most] : POLICE_COUNTS) {
+        now.*member = std::clamp(rules.*member, 0, most);
+    }
+    for (const auto& [name, member, most] : POLICE_NUMBERS) {
+        now.*member = std::clamp(rules.*member, 0.0f, most);
+    }
+    for (int i = before.most_riders; i < now.most_riders; i++) {
+        addPoliceRider(world);
+    }
+    std::vector<RiderId> leaving;
+    for (const auto [id, rider] : world.riders) {
+        const bool is_waiting_for_call = rider.info.is_cop && !isSomebodys(rider) && !rider.is_active && !rider.police.is_called;
+        if (is_waiting_for_call && static_cast<int>(leaving.size()) < before.most_riders - now.most_riders) {
+            leaving.push_back(id);
+        }
+    }
+    for (const RiderId id : leaving) {
+        world.riders.remove(id);
+    }
+    if (now.per_km != before.per_km) {
+        setPolice(world, now.per_km);
+    } else if (now.car_share != before.car_share) {
+        planVehiclesAgain(world);
+    }
 }
 
 void sendVehicle(Ride& ride, float ahead) {

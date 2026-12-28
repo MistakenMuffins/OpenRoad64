@@ -8,6 +8,7 @@
 #include "game/core/numbers.hpp"
 #include "game/physics/bike_contacts.hpp"
 #include "game/physics/rider_step.hpp"
+#include "game/race/patrol.hpp"
 #include "game/race/race.hpp"
 #include "game/race/racer_info.hpp"
 #include "game/race/rules.hpp"
@@ -19,16 +20,6 @@
 
 namespace {
 
-bool isComputersPolice(const Rider& rider) { return rider.info.is_cop && !isSomebodys(rider); }
-
-// They can come, or come again somewhere else.
-bool isFree(const World& world, const Rider& rider) {
-    const PoliceRules& rules = world.rules.police;
-    const bool has_given_up = rules.chase_seconds > 0 && rider.police.chase_time >= rules.chase_seconds;
-    return rider.info.is_cop && !rider.is_out &&
-           (!rider.is_active || has_given_up || (rider.machine.tumbling && rider.machine.crash_timer > rules.back_after));
-}
-
 // On a circuit the way goes on after the end of the first round. The original has no police there.
 int lapAt(const TrackPath& path, float dist) {
     if (path.start == 0 || !(path.lap_length > 0) || !(dist > path.path_length)) {
@@ -39,19 +30,62 @@ int lapAt(const TrackPath& path, float dist) {
 
 float distInLap(const TrackPath& path, float dist) { return dist - static_cast<float>(lapAt(path, dist)) * path.lap_length; }
 
-bool comeTo(Ride& ride, Rider& cop, float dist) {
+// In their lane, instead of at the roadside.
+struct Riding {
+    float speed = 0;
+    bool is_backward = false;
+};
+
+bool place(Ride& ride, Rider& rider, float dist, const Riding* riding);
+
+void comesOut(Ride& ride, Rider& cop) {
+    cop.is_active = true;
+    cop.police.chase_time = 0;
+    ride.send({.kind = RideEventKind::COP_COMES, .rider = cop.machine.racer, .place = cop.machine.body.pos});
+}
+
+// Comes as if no mod had ever told them anything.
+bool comeAsUsual(Ride& ride, Rider& cop, float dist) {
+    if (!comeToRoadside(ride, cop, dist)) {
+        return false;
+    }
+    forgetDuty(ride.world, cop);
+    return true;
+}
+
+}  // namespace
+
+bool isFree(const World& world, const Rider& rider) {
+    const PoliceRules& rules = world.rules.police;
+    const PoliceState& police = rider.police;
+    if (police.is_called || (police.patrols && rider.is_active)) {
+        return false;  // a mod's; whoever patrols comes back to it by themselves
+    }
+    const bool has_given_up = (rules.chase_seconds > 0 && police.chase_time >= rules.chase_seconds) || hasStopped(rider);
+    return rider.info.is_cop && !rider.is_out &&
+           (!rider.is_active || has_given_up || (rider.machine.tumbling && rider.machine.crash_timer > rules.back_after));
+}
+
+bool comeToRoadside(Ride& ride, Rider& cop, float dist) {
     if (!RR_racerPlaceRoadside(ride, cop, dist)) {
         return false;
     }
     cop.controls_filter = ControlsFilter::WAIT_FOR_LEADER;
     cop.machine.engine_off = true;
-    cop.is_active = true;
-    cop.police.chase_time = 0;
-    ride.send({.kind = RideEventKind::COP_COMES, .rider = cop.machine.racer, .place = cop.machine.body.pos});
+    comesOut(ride, cop);
     return true;
 }
 
-}  // namespace
+bool comeRiding(Ride& ride, Rider& cop, float dist, float speed, bool is_backward) {
+    const Riding riding = {speed, is_backward};
+    if (!place(ride, cop, dist, &riding)) {
+        return false;
+    }
+    cop.controls_filter = ControlsFilter::NONE;
+    cop.machine.engine_off = false;
+    comesOut(ride, cop);
+    return true;
+}
 
 // --- Along the track ---
 
@@ -71,13 +105,17 @@ void spawnPolice(Ride& ride, float leader_dist) {
 void RR_copSpawn(Ride& ride, float dist) {
     for (auto [id, rider] : ride.world.riders) {
         if (isFree(ride.world, rider)) {
-            comeTo(ride, rider, dist);
+            comeAsUsual(ride, rider, dist);
             return;
         }
     }
 }
 
-bool RR_racerPlaceRoadside(Ride& ride, Rider& rider, float dist) {
+bool RR_racerPlaceRoadside(Ride& ride, Rider& rider, float dist) { return place(ride, rider, dist, nullptr); }
+
+namespace {
+
+bool place(Ride& ride, Rider& rider, float dist, const Riding* riding) {
     constexpr float TOWARDS_ROAD = 0.17453292f;  // 10 degrees
     const TrackPath& path = ride.path;
     RacerInfo& info = rider.info;
@@ -102,12 +140,21 @@ bool RR_racerPlaceRoadside(Ride& ride, Rider& rider, float dist) {
     const Bezier2 curve = path.nodeCurve(node);
     const Vec2f tangent = RR_bezier2Tangent(curve, t);
     const Vec2f normal = RR_bezier2Normal(curve, t);
-    const float offset = static_cast<float>(node_at(node).right_width) * 0.15f + 0.5f;
+    float offset = static_cast<float>(node_at(node).right_width) * 0.15f + 0.5f;
+    if (riding != nullptr) {
+        const float side = riding->is_backward ? -roadWidth(node_at(node).left_width) : roadWidth(node_at(node).right_width);
+        offset = RR_clampF(side * 0.5f, -LANE_OFFSET, LANE_OFFSET);
+    }
     Vec2f pos = RR_bezier2Point(curve, t);
     pos.x -= offset * normal.x;
     pos.y -= offset * normal.y;
     RR_bikeReset(ride, bike, *kind);
-    RR_bikePlace(ride, bike, pos, RR_angleWrap(RR_angleWrap(RR_atan2Fast(tangent.y, tangent.x)) + TOWARDS_ROAD), 0);
+    const float along = RR_angleWrap(RR_atan2Fast(tangent.y, tangent.x));
+    if (riding != nullptr) {
+        RR_bikePlace(ride, bike, pos, riding->is_backward ? RR_angleWrap(along + PI) : along, riding->speed, roadSearchHeight(path, ride.ground, node, t));
+    } else {
+        RR_bikePlace(ride, bike, pos, RR_angleWrap(along + TOWARDS_ROAD), 0);
+    }
     RR_bikeRiderGetOn(ride, rider);
     if (rider.control == RiderControl::COMPUTER) {
         CpuRider self(ride, rider);
@@ -120,6 +167,8 @@ bool RR_racerPlaceRoadside(Ride& ride, Rider& rider, float dist) {
     RR_pathCross(path, RR_vec3ToVec2(bike.body.pos), rider.path.seg, rider.path.offset, rider.path.t, out, rider.path.normal);
     return true;
 }
+
+}  // namespace
 
 // --- Players as the police ---
 
@@ -154,12 +203,11 @@ void dressPolice(const World& world, Rider& rider) {
 
 namespace {
 
-// From RR_sfxSiren in the decomp's src/audio/sfx.c: the computer's have it on as long as they are out, a player only for
-// some seconds after he has shouted.
+// From RR_sfxSiren in the decomp's src/audio/sfx.c.
 void updateSiren(Ride& ride, Rider& cop) {
     PoliceState& police = cop.police;
     police.siren_time = std::max(police.siren_time - ride.length.seconds, 0.0f);
-    const bool is_on = cop.is_active && cop.info.is_cop && (!isSomebodys(cop) || police.siren_time > 0);
+    const bool is_on = cop.is_active && cop.info.is_cop && wantsSiren(cop);
     if (is_on != police.is_siren_on) {
         police.is_siren_on = is_on;
         ride.send({.kind = is_on ? RideEventKind::SIREN_ON : RideEventKind::SIREN_OFF, .rider = cop.machine.racer, .place = cop.machine.body.pos});
@@ -219,8 +267,13 @@ void keepOutOfGame(Ride& ride, Rider& rider) {
 
 void stepPolice(Ride& ride) {
     for (auto [id, rider] : ride.world.riders) {
-        if (rider.is_active && isComputersPolice(rider)) {
-            chaseOn(ride, rider);
+        if (isComputersPolice(rider)) {
+            followDuty(ride, rider);
+        }
+        if (rider.is_active && isComputersPolice(rider) && !isCalm(rider)) {
+            if (rider.police.duty == PoliceDuty::NONE) {
+                chaseOn(ride, rider);
+            }
             tellIfNear(ride, rider);
         }
         updateSiren(ride, rider);
@@ -239,9 +292,6 @@ void copShouts(Ride& ride, Rider& cop) {
 
 // --- By a call ---
 
-namespace {
-
-// So near behind it that nobody minds.
 std::optional<float> standingPlaceFrom(const TrackPath& path, float dist) {
     constexpr float STEP = 10;
     constexpr int MOST_STEPS = 50;
@@ -253,8 +303,6 @@ std::optional<float> standingPlaceFrom(const TrackPath& path, float dist) {
     }
     return std::nullopt;
 }
-
-}  // namespace
 
 RiderId addPolice(Ride& ride, float dist) {
     World& world = ride.world;
@@ -277,7 +325,7 @@ RiderId addPolice(Ride& ride, float dist) {
         letNewRidersIn(ride);
     }
     Rider* const cop = world.riders.find(id);
-    return cop != nullptr && comeTo(ride, *cop, *place) ? id : RiderId();
+    return cop != nullptr && comeAsUsual(ride, *cop, *place) ? id : RiderId();
 }
 
 void removePolice(World& world, RiderId id) {
@@ -289,5 +337,6 @@ void removePolice(World& world, RiderId id) {
     // Back to the beginning, where those are who haven't come yet: so nobody takes them for the next rider.
     cop->is_active = false;
     cop->police.chase_time = 0;
+    forgetDuty(world, *cop);
     RR_racerInfoReset(*track->path, cop->info);
 }

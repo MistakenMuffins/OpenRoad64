@@ -231,6 +231,33 @@ draws random numbers, only works in `main.lua`. A dot and a colon both work:
 | `person.knockDown({ x =, y =, z = })` | Race | They fall, and it is nobody's fault: no event and no points. The values are a push in metres a second; without them a small one ahead |
 | `person.remove()` | Race | They are gone at once |
 | `person.isInRace()` | Race | `false` once they have left. Then every other function of the person is an error |
+| `race.addPolice({ distance =, near =, ahead =, waiting =, patrol =, speed =, backward =, profile =, bike = })` | Race | One more of the computer's police comes to the road. Gives the rider, or `nil` if there is no such place on this track. See "Police" |
+| `race.removePolice(rider)` | Race | They are gone at once. The computer can bring them again somewhere else |
+| `race.policeRules()` | Race | `{ most_riders, per_km, ahead, back_after, chase_seconds, most_cars, car_share, car_chase_seconds, car_speed }` of this race |
+| `race.setPoliceRules({ ... })` | Race | Changes them in the middle of the race; what you leave out stays. See "Police" |
+| `race.vehicles()` | Race | A list of the cars and trucks on the road |
+| `rider.startChase(other)` | Race | Only for the computer's police: from now on they are after that one and nobody else. Gives whether they do: not if they have crashed or aren't out, or if the other one is out of the race |
+| `rider.endChase()` | Race | Only for the computer's police: they are after nobody any more. Whoever patrols goes back to it, the others stop at the roadside |
+| `rider.isChasing()` | Race | |
+| `rider.chased()` | Race | Whom they chase, or `nil`. The usual police are after everybody: then it is the first one in the race |
+| `rider.policeDuty()` | Race | What one of the computer's police does: `PoliceDuty.WAITING`, `PATROL` or `CHASE`, or `NONE` for one who isn't out or has crashed, and for everybody else |
+| `rider.setSiren(on)` | Race | Only for the police, players too: `true` or `false`, and with `nil` it is as usual again |
+| `rider.hasSiren()` | Race | |
+| `vehicle.position()` | Race | Three values, in metres |
+| `vehicle.speed()` | Race | In metres per second |
+| `vehicle.distance()` | Race | Where it is along the track, in metres |
+| `vehicle.model()` | Race | Such as `base:model_car_taxi`, or `nil` |
+| `vehicle.kind()` | Race | `VehicleKind.CAR`, `PICKUP_TRUCK`, `TRUCK`, `POLICE_CAR` or `AMBULANCE` |
+| `vehicle.isPolice()` | Race | |
+| `vehicle.isOncoming()` | Race | Whether it drives against the race |
+| `vehicle.isInRace()` | Race | `false` once it has left, as they do when they are far behind all players. Then every other function of it is an error |
+| `vehicle.startChase(rider)` | Race | Only for police cars: the car is after that one now. Gives whether it is: not if it is oncoming, or the rider is out of the race |
+| `vehicle.endChase()` | Race | Only for police cars: it only drives along, whoever passes |
+| `vehicle.isChasing()` | Race | |
+| `vehicle.chased()` | Race | The rider, or `nil` |
+| `events.onPoliceSight(function(event) end)` | Loading | `event.rider` has passed one of the computer's police, `event.police`, or a police car, `event.vehicle`, within 30 metres and with `event.speed`. Once each time; not if that one is after them already |
+| `events.onChaseStart(function(event) end)` | Loading | The same values: `event.police` or `event.vehicle` begins to chase `event.rider` |
+| `events.onChaseEnd(function(event) end)` | Loading | The same when it is over. `event.reason` is `ChaseEnd.GAVE_UP`, `CAUGHT`, `CRASHED`, `LOST` (the rider has finished or left) or `CALLED_OFF` (by a mod) |
 | `race.setVehicleLights(on)` | Race | The lights of all cars and trucks, as with `rider.setLights` |
 | `race.vehicleLights()` | Race | |
 | `race.setStreetLights(on)` | Race | The street lamps, and all other lights beside the roads but for the signals |
@@ -430,7 +457,7 @@ until you change them, and `rider.setControls(nil)` lets the rider go on by them
 tires keep the grip of a computer's rider, `grip_bonus` in their drive style. Nobody but you looks at the road then. Who is
 away from it for more than 4 seconds is put back on it.
 
-### Tasks for the computer's riders
+## Tasks for the computer's riders
 
     events.onHit(function(attacker, victim)
         if attacker and attacker.control() == RiderControl.COMPUTER then
@@ -511,6 +538,57 @@ adds stay for the whole race, but for the ones that fall off the world.
 `event.kind` is `RideEvent.PERSON_RUN_OVER`, `PERSON_KNOCKED_DOWN` (a blow, with `event.weapon`) or
 `PERSON_HIT_BY_VEHICLE`. `event.rider` did it, and is `nil` for a vehicle. `event.strength` is how hard, for a blow the health it took, and `event.x`, `y`
 and `z` are where. Each person counts once.
+
+## Police
+
+Usually the police wait at the roadside until the first rider has passed, and then they are after everybody. Mods can also have them
+patrol the road and chase a certain rider. This one has a patrol come towards the first player every minute. If somebody
+passes too fast, they turn round, switch the siren on and chase them. After half a minute they give up and patrol again:
+
+    events.onRaceStart(function() race.setPoliceRules({ chase_seconds = 30 }) end)
+    events.onStep(function()
+        if race.step() % (60 * race.stepsPerSecond()) == 0 and race.phase() == RacePhase.RACING then
+            race.addPolice({ near = race.riders()[1], ahead = 500, patrol = true, speed = 20, backward = true })
+        end
+    end)
+    events.onPoliceSight(function(event)
+        if event.police and event.police.policeDuty() == PoliceDuty.PATROL and event.speed > 30 then
+            event.police.startChase(event.rider)
+        end
+    end)
+
+| `race.addPolice` | |
+|---|---|
+| `distance` | Where, in metres along the track |
+| `near`, `ahead` | Instead of it: so many metres ahead of this rider. Without all three they come where the usual ones do, ahead of the first player |
+| `waiting = true` | They wait at the roadside, whoever passes, until a mod sends them after somebody. Without this and `patrol` they are as the usual ones |
+| `patrol = true` | They come riding in their lane, and are after nobody |
+| `speed` | On patrol: in metres per second, 1 to 100. 20 without it |
+| `backward = true` | On patrol: against the race. Shortly before the finish, and at the beginning of a road that isn't a circuit, patrols turn round |
+| `profile`, `bike` | The ID of a certain rider, `content.riders()`, or a certain bike. Only the bikes of the police sound a siren |
+
+They come with the next step. A patrol comes at the first place from there on, up to 100 metres further, that no player can see and
+where the road is free. If players see all of them it only has to be free, and else they wait until it is. Until then they
+aren't out: `rider.policeDuty()` is `NONE`.
+
+`rider.startChase` for the one whom they chase already only begins their time anew. A chase ends after `chase_seconds`, when the
+rider is caught or has finished, when the police crash, or by `rider.endChase()`. Patrols then go back to their patrol, also after
+a crash. The others stop, and once they stand the computer can bring them again further ahead, as the usual ones. The siren is on
+for whoever is after somebody; `rider.setSiren` changes that.
+
+| `race.setPoliceRules` | |
+|---|---|
+| `most_riders` | How many of the computer's there are, 0 to 50. Those whom `race.addPolice` brings come on top, if all are out |
+| `per_km` | How many come for each kilometre |
+| `ahead` | So far ahead of the first player they come |
+| `back_after` | Seconds after a crash until they can come again |
+| `chase_seconds` | How long they chase; 0: until the race is over |
+| `most_cars`, `car_share` | How many police cars drive at once, and how many come for each one of `per_km`: 0.25 is usual |
+| `car_chase_seconds`, `car_speed` | How long a police car chases, and how fast it then goes on, in metres per second |
+
+A police car chases the first rider in the race once they have caught up with it. With `vehicle.startChase` it goes after another
+one, and with `vehicle.endChase` after nobody. It still drives as cars do: along the road, in the race's direction, and it brakes
+where roads cross. When a chase that a mod has begun is over, it only drives along.
 
 ## Hats, plates and other attachments
 

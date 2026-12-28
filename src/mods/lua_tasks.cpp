@@ -78,23 +78,6 @@ int endTask(World& world, Rider& rider, const Args& args) {
     return begin(world, rider, args, RideTask::NONE);
 }
 
-sol::object aimForLua(ScriptState& state, const Aim& aim) {
-    const sol::state_view lua = state.sandbox.lua();
-    // Whoever is somebody's aim was given by a script, so there is a table for them.
-    const auto thing = [&](const LuaThings& things, std::uint64_t key) -> sol::object {
-        const auto found = things.tables.find(key);
-        return found != things.tables.end() ? sol::object(found->second) : sol::make_object(lua, sol::lua_nil);
-    };
-    switch (aim.kind) {
-        case AimKind::RIDER: return riderForLua(state, aim.rider);
-        case AimKind::PERSON: return thing(state.people, keyOf(aim.person));
-        case AimKind::VEHICLE: return thing(state.vehicles, keyOf(aim.vehicle));
-        case AimKind::PLACE: return state.sandbox.lua().create_table_with("x", aim.place.x, "y", aim.place.y, "z", aim.place.z);
-        case AimKind::NOTHING: break;
-    }
-    return sol::make_object(lua, sol::lua_nil);
-}
-
 int task(ScriptState& state, const Rider& rider, const Args& args) {
     args.expectCount(0);
     const RiderOrders& orders = rider.orders;

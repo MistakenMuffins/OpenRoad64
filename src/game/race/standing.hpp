@@ -51,11 +51,44 @@ struct RacerInfo {
     int race_time = 0;     // 1/100 s until he finished or was out
 };
 
+// What a mod has one of the computer's police do: race/patrol.hpp.
+enum class PoliceDuty : std::uint8_t {
+    NONE,     // no mod has told them anything: they wait until somebody has passed, and then are after everybody
+    WAITING,  // at the roadside, whoever passes
+    PATROL,   // rides along calmly, after nobody
+    CHASE,    // after one rider
+};
+constexpr int POLICE_DUTY_COUNT = 4;
+
+enum class SirenChoice : std::uint8_t { USUAL, ON, OFF };
+constexpr int SIREN_CHOICE_COUNT = 3;
+
+// How a chase of the police ends.
+enum class ChaseEnd : std::uint8_t {
+    GAVE_UP,     // it took too long
+    CAUGHT,      // the police have them
+    CRASHED,     // the police themselves
+    LOST,        // whom they chased has finished, is out of the race or has left it, or the police car is left behind or ahead
+    CALLED_OFF,  // by a mod
+};
+constexpr int CHASE_END_COUNT = 5;
+
 // Of the police, see race/police.hpp.
 struct PoliceState {
     float chase_time = 0;      // seconds since they set off from the roadside
     float siren_time = 0;      // so long a player's siren still sounds
     bool is_siren_on = false;  // as the last step told it
+
+    // --- Only by a mod's word ---
+    PoliceDuty duty = PoliceDuty::NONE;
+    RiderId chased;                             // in a CHASE
+    ChaseEnd last_end = ChaseEnd::CALLED_OFF;   // of the last one
+    bool patrols = false;                       // after a chase, or a crash, they go back to that
+    bool patrols_backward = false;              // against the race's direction
+    float patrol_speed = 0;                     // metres a second; 0: as usual
+    SirenChoice siren = SirenChoice::USUAL;
+    bool is_called = false;                     // to come to the road there, as soon as there is room
+    float call_dist = 0;                        // metres along the track
 };
 
 // Where he is beside the path. While he is off it nobody knows, and he is looked for now and then.

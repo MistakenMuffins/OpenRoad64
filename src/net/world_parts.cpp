@@ -6,6 +6,7 @@
 #include <type_traits>
 
 #include "game/race/track_path.hpp"
+#include "game/race/live_changes.hpp"
 #include "game/race/spawn_plan.hpp"
 
 namespace {
@@ -16,6 +17,8 @@ constexpr int COUNT_OF = 0;
 template <> constexpr int COUNT_OF<AimKind> = AIM_KIND_COUNT;
 template <> constexpr int COUNT_OF<AttackMove> = ATTACK_MOVE_COUNT;
 template <> constexpr int COUNT_OF<BikeState> = 14;
+template <> constexpr int COUNT_OF<CarChase> = CAR_CHASE_COUNT;
+template <> constexpr int COUNT_OF<ChaseEnd> = CHASE_END_COUNT;
 template <> constexpr int COUNT_OF<ControlsFilter> = 5;
 template <> constexpr int COUNT_OF<GestureUse> = GESTURE_USE_COUNT;
 template <> constexpr int COUNT_OF<CueKind> = CUE_KIND_COUNT;
@@ -27,6 +30,7 @@ template <> constexpr int COUNT_OF<Gang> = GANG_COUNT;
 template <> constexpr int COUNT_OF<Handling> = HANDLING_COUNT;
 template <> constexpr int COUNT_OF<PersonState> = PERSON_STATE_COUNT + 1;
 template <> constexpr int COUNT_OF<PickupKind> = PICKUP_KIND_COUNT + 1;
+template <> constexpr int COUNT_OF<PoliceDuty> = POLICE_DUTY_COUNT;
 template <> constexpr int COUNT_OF<PowerUp> = POWER_UP_COUNT;
 template <> constexpr int COUNT_OF<RaceLevel> = static_cast<int>(RACE_LEVEL_COUNT);
 template <> constexpr int COUNT_OF<RacePhase> = 3;
@@ -34,6 +38,7 @@ template <> constexpr int COUNT_OF<RideTask> = RIDE_TASK_COUNT;
 template <> constexpr int COUNT_OF<RiderControl> = RIDER_CONTROL_COUNT;
 template <> constexpr int COUNT_OF<RiderState> = 2;
 template <> constexpr int COUNT_OF<SeatKind> = 2;
+template <> constexpr int COUNT_OF<SirenChoice> = SIREN_CHOICE_COUNT;
 template <> constexpr int COUNT_OF<Surface> = SURFACE_COUNT;
 template <> constexpr int COUNT_OF<TurnStage> = TURN_STAGE_COUNT;
 template <> constexpr int COUNT_OF<VehicleKind> = VEHICLE_KIND_COUNT + 1;
@@ -224,8 +229,8 @@ void listMembers(Data& data, T& info) {
 }
 template <typename Data, Is<PoliceState> T>
 void listMembers(Data& data, T& police) {
-    auto& [chase_time, siren_time, is_siren_on] = police;
-    data(chase_time, siren_time, is_siren_on);
+    auto& [chase_time, siren_time, is_siren_on, duty, chased, last_end, patrols, patrols_backward, patrol_speed, siren, is_called, call_dist] = police;
+    data(chase_time, siren_time, is_siren_on, duty, chased, last_end, patrols, patrols_backward, patrol_speed, siren, is_called, call_dist);
 }
 template <typename Data, Is<PathPos> T>
 void listMembers(Data& data, T& path) {
@@ -327,10 +332,10 @@ void listMembers(Data& data, T& model) {
 template <typename Data, Is<Vehicle> T>
 void listMembers(Data& data, T& vehicle) {
     auto& [object_kind, kind, number, is_driving, off_world, is_kept, dir, offset, lane_side, node, t, node_length, node_dist, dist, order,
-           wheelbase, height, width, length, mode, new_mode, speed_scale, target_speed, accel, chase_time, body, obj, ground_normal, level_side,
+           wheelbase, height, width, length, mode, new_mode, speed_scale, target_speed, accel, chase_time, chase, chased, last_end, body, obj, ground_normal, level_side,
            pass_dist_sq] = vehicle;
     data(object_kind, kind, number, is_driving, off_world, is_kept, dir, offset, lane_side, node, t, node_length, node_dist, dist, order,
-         wheelbase, height, width, length, mode, new_mode, speed_scale, target_speed, accel, chase_time, body, obj, ground_normal, level_side,
+         wheelbase, height, width, length, mode, new_mode, speed_scale, target_speed, accel, chase_time, chase, chased, last_end, body, obj, ground_normal, level_side,
          pass_dist_sq);
 }
 template <typename Data, Is<Person> T>
@@ -772,6 +777,10 @@ bool areWhole(std::span<const TextId> attachments, const Content& content) {
     });
 }
 
+bool isWhole(const PoliceState& police) {
+    return police.patrol_speed >= 0 && police.patrol_speed <= FASTEST_ORDER && std::abs(police.call_dist) <= FARTHEST_ORDER;
+}
+
 bool isWhole(const Rider& rider, const World& world, const TrackPath& path, const WorldMap& map) {
     constexpr int MOST_LAPS = 100000;
     constexpr int MOST_SKINS = 67;
@@ -787,7 +796,7 @@ bool isWhole(const Rider& rider, const World& world, const TrackPath& path, cons
            is_node(rider.info.node) && is_node(rider.path.node) && isWithin(rider.path.seg, 0, std::max(path.segCount() - 1, 0)) &&
            isWithin(rider.info.lap, -1, MOST_LAPS) && isWithin(rider.finish_pose, -1, 5) && isWithin(rider.figure.skin, 0, MOST_SKINS) &&
            isWithin(rider.order, 0, std::max(static_cast<int>(world.race.order.size()) - 1, 0)) &&
-           rider.cpu.next_obstacle <= world.race.obstacles.size() && rider.cpu.number >= 0 && isWhole(rider.orders) &&
+           rider.cpu.next_obstacle <= world.race.obstacles.size() && rider.cpu.number >= 0 && isWhole(rider.orders) && isWhole(rider.police) &&
            (rider.orders.task_state.aim_node == -1 || is_node(rider.orders.task_state.aim_node));
 }
 
@@ -807,12 +816,8 @@ bool isWhole(const Person& person, const WorldMap& map) {
 
 // The car's speed also counts how long the way is that the vehicles look ahead.
 bool isWhole(const PoliceRules& police) {
-    constexpr float FARTHEST = 100000;  // metres, or seconds
-    constexpr float FASTEST = 1000;
-    const auto is_up_to = [](float number, float most) { return number >= 0 && number <= most; };
-    return isWithin(police.most_riders, 0, MOST_POLICE_RIDERS) && isWithin(police.most_cars, 0, static_cast<int>(MAX_ON_ROAD)) && is_up_to(police.ahead, FARTHEST) &&
-           is_up_to(police.back_after, FARTHEST) && is_up_to(police.chase_seconds, FARTHEST) && is_up_to(police.car_share, 1000) &&
-           is_up_to(police.car_chase_seconds, FARTHEST) && is_up_to(police.car_speed, FASTEST);
+    return std::ranges::all_of(POLICE_COUNTS, [&](const auto& rule) { return isWithin(police.*rule.member, 0, rule.most); }) &&
+           std::ranges::all_of(POLICE_NUMBERS, [&](const auto& rule) { return police.*rule.member >= 0 && police.*rule.member <= rule.most; });
 }
 
 // In the order of their numbers, as findCue() needs them.

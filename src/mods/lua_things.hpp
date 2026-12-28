@@ -24,3 +24,5 @@ void forgetOldThings(LuaThings& things, const std::function<bool(std::uint64_t k
 
 // A rider, a person, a vehicle, or a place as { x =, y =, z = }. Anything else, and whoever has left the race, is an error.
 Aim aimFromLua(const ScriptState& state, const CallName& call, const sol::object& given);
+// The other way round. nil for nobody.
+sol::object aimForLua(ScriptState& state, const Aim& aim);

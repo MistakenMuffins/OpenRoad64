@@ -7,6 +7,7 @@
 #include "debug/log.hpp"
 #include "mods/lua_api.hpp"
 #include "mods/lua_console.hpp"
+#include "mods/lua_police.hpp"
 #include "mods/race_scripts.hpp"
 
 namespace {
@@ -113,6 +114,14 @@ public:
     void onZone(World& world, const Zone& zone, const ZoneEvent& event) override {
         send(world, event.enters ? RaceEvent::ZONE_ENTER : RaceEvent::ZONE_LEAVE, [&](lua_State* lua) {
             m_state->sandbox.lua().create_table_with("zone", zone.id.text(), "rider", riderForLua(*m_state, event.rider)).push(lua);
+            return 1;
+        });
+    }
+
+    void onPolice(World& world, const PoliceEvent& event) override {
+        constexpr RaceEvent KINDS[] = {RaceEvent::POLICE_SIGHT, RaceEvent::CHASE_START, RaceEvent::CHASE_END};
+        send(world, KINDS[static_cast<std::size_t>(event.kind)], [&](lua_State* lua) {
+            policeEventForLua(*m_state, event).push(lua);
             return 1;
         });
     }

@@ -7,6 +7,7 @@
 #include "game/physics/attack.hpp"
 #include "game/physics/bike_parts.hpp"
 #include "game/physics/weapons.hpp"
+#include "game/race/racer_info.hpp"
 #include "game/riders/cpu_rider.hpp"
 
 namespace {
@@ -165,8 +166,10 @@ void filterControls(const Ride& ride, Rider& rider, RideControls& controls) {
             break;
         case ControlsFilter::ROLL_OUT: RR_racerControlsRollOut(controls); break;
         case ControlsFilter::WAIT_FOR_LEADER: {
-            const std::vector<TrackPos>& order = ride.world.race.order;
-            RR_racerControlsWaitForLeader(rider, controls, order.front().dist > order[static_cast<std::size_t>(rider.order)].dist);
+            // Who waits by a mod's word stays.
+            const TrackPos* const first = firstInOrder(ride.world);
+            const bool has_passed = rider.police.duty == PoliceDuty::NONE && first != nullptr && first->dist > trackPosOf(ride.world, rider).dist;
+            RR_racerControlsWaitForLeader(rider, controls, has_passed);
             break;
         }
     }

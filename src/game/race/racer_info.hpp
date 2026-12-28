@@ -55,3 +55,6 @@ RacerArrow RR_racerArrow(const TrackPath& path, const World& world, const Rider&
 // Where he is in the list of all riders, and how far he got.
 inline TrackPos& trackPosOf(World& world, const Rider& rider) { return world.race.order[static_cast<std::size_t>(rider.order)]; }
 inline const TrackPos& trackPosOf(const World& world, const Rider& rider) { return world.race.order[static_cast<std::size_t>(rider.order)]; }
+// The one farthest ahead, the police too, as in the original. But not those whom a mod has patrol, wait or chase: the others
+// don't ride by them. Null if there is nobody else.
+const TrackPos* firstInOrder(const World& world);

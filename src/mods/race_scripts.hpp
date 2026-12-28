@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "game/physics/ride.hpp"
+#include "game/race/police_watch.hpp"
 #include "game/world.hpp"
 #include "game/zones.hpp"
 #include "mods/mod.hpp"
@@ -33,6 +34,7 @@ public:
     virtual void onPersonHit(World& world, const RideEvent& hit) = 0;
     virtual void onFinish(World& world, RiderId rider) = 0;
     virtual void onZone(World& world, const Zone& zone, const ZoneEvent& event) = 0;
+    virtual void onPolice(World&, const PoliceEvent&) {}
 };
 
 // With Lua.

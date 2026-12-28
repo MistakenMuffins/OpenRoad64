@@ -1176,6 +1176,8 @@ int contentRemoveLights(ScriptState& state, const Args& args) {
 
 // --- events ---
 
+}  // namespace
+
 int addHandler(ScriptState& state, const Args& args, RaceEvent event) {
     const bool is_only_for_ui = event == RaceEvent::RIDE || event == RaceEvent::RACE_END;
     if (state.is_ui && !is_only_for_ui && event != RaceEvent::RACE_START) {
@@ -1193,6 +1195,8 @@ int addHandler(ScriptState& state, const Args& args, RaceEvent event) {
     state.handlers[static_cast<std::size_t>(event)].push_back({state.mod, function});
     return 0;
 }
+
+namespace {
 
 int eventsOnRaceStart(ScriptState& state, const Args& args) {
     return addHandler(state, args, RaceEvent::RACE_START);
@@ -2046,6 +2050,9 @@ ScriptMod& addScriptMod(ScriptState& state, const std::string& id, ModKind kind)
     addEnum<LightKind>(lua, mod.globals);
     addEnum<RideTask>(lua, mod.globals);
     addEnum<PersonState>(lua, mod.globals);
+    addEnum<VehicleKind>(lua, mod.globals);
+    addEnum<PoliceDuty>(lua, mod.globals);
+    addEnum<ChaseEnd>(lua, mod.globals);
     return mod;
 }
 

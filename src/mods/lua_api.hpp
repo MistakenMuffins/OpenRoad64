@@ -28,8 +28,8 @@ constexpr std::size_t MAX_SCRIPT_LOG = 4096;    // of one line
 constexpr const char* CONSOLE_NAME = "console";
 
 // What scripts can react to. The names for Lua are in lua_api.cpp.
-enum class RaceEvent { RACE_START, STEP, HIT, BLOW, PICKUP, FINISH, ZONE_ENTER, ZONE_LEAVE, RIDE, RACE_END, PERSON_HIT };
-constexpr std::size_t RACE_EVENT_COUNT = 11;
+enum class RaceEvent { RACE_START, STEP, HIT, BLOW, PICKUP, FINISH, ZONE_ENTER, ZONE_LEAVE, RIDE, RACE_END, PERSON_HIT, POLICE_SIGHT, CHASE_START, CHASE_END };
+constexpr std::size_t RACE_EVENT_COUNT = 14;
 
 // One mod's part of the Lua state, or the console's.
 struct ScriptMod {
@@ -126,6 +126,9 @@ struct ThingFunction {
 // Adds these to a mod's globals; every module becomes a table that scripts can't change. The lists have to stay, and a module
 // has to be in one call with all its functions.
 void addModules(ScriptState& state, ScriptMod& mod, std::initializer_list<std::span<const GameFunction>> lists);
+
+// For the functions of `events` that take one. Gives 0, as they do.
+int addHandler(ScriptState& state, const Args& args, RaceEvent event);
 
 // --- The mods in a state ---
 

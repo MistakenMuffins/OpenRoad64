@@ -219,6 +219,16 @@ RiderId addLeastUsed(World& world, bool is_police) {
 }  // namespace
 
 RiderId addPoliceRider(World& world) { return addLeastUsed(world, true); }
+RiderId addPoliceRider(World& world, const TextId& profile) {
+    const RiderProfile* const found = world.content.riders.profiles.find(profile);
+    const RiderId added = found != nullptr ? addComputerRider(world, profile, *found, 0) : RiderId();
+    if (Rider* const rider = world.riders.find(added)) {
+        rider->gang = Gang::COPS;
+        rider->info.is_cop = true;
+        rider->is_active = false;
+    }
+    return added;
+}
 RiderId addComputerRacer(World& world) { return addLeastUsed(world, false); }
 
 void addComputerRiders(World& world, const RiderGroups* groups) {

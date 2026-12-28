@@ -155,14 +155,29 @@ private:
         }
     }
 
+    // Whom a mod has it chase. Null if they are out of the race: then it gives up.
+    const TrackPos* chosen() {
+        const Rider* const rider = m_ride.world.riders.find(m_car.chased);
+        if (rider != nullptr && rider->info.racing) {
+            return &trackPosOf(m_ride.world, *rider);
+        }
+        endChase(m_car, rider != nullptr && rider->info.busted ? ChaseEnd::CAUGHT : ChaseEnd::LOST);
+        return nullptr;
+    }
+
     // A police car is after the first one in the race, until it is 30 metres ahead of them. When its time is up it goes on
-    // at PoliceRules::car_speed with its siren, as nothing sends it back to its lane.
+    // at PoliceRules::car_speed with its siren, as nothing sends it back to its lane. One that a mod has sent after somebody goes
+    // back to it then.
     void chase() {
         const RaceState& race = m_ride.world.race;
-        if (m_car.kind != VehicleKind::POLICE_CAR || !(m_car.chase_time > 0) || race.order.empty()) {
+        if (m_car.kind != VehicleKind::POLICE_CAR || !(m_car.chase_time > 0) || race.order.empty() || m_car.chase == CarChase::NOBODY) {
             return;
         }
-        const TrackPos& front = race.order[static_cast<std::size_t>(race.front)];
+        const TrackPos* const wanted = m_car.chase == CarChase::CHOSEN ? chosen() : &race.order[static_cast<std::size_t>(race.front)];
+        if (wanted == nullptr) {
+            return;
+        }
+        const TrackPos& front = *wanted;
         if (m_car.dist - 10.0f < front.dist) {
             m_car.new_mode = DriveMode::OVERTAKE;
         } else if (front.dist < m_car.dist - 30.0f) {
@@ -183,6 +198,9 @@ private:
         m_car.chase_time -= m_step;
         if (m_car.chase_time < 0) {
             m_car.chase_time = 0;
+        }
+        if (m_car.chase == CarChase::CHOSEN && m_car.chase_time == 0) {
+            endChase(m_car, ChaseEnd::GAVE_UP);
         }
     }
 
@@ -326,6 +344,39 @@ private:
 };
 
 }  // namespace
+
+bool startChase(const World& world, Vehicle& car, RiderId rider) {
+    const Rider* const wanted = world.riders.find(rider);
+    if (car.kind != VehicleKind::POLICE_CAR || !(car.dir > 0) || wanted == nullptr || !wanted->info.racing || !(world.rules.police.car_chase_seconds > 0)) {
+        return false;
+    }
+    car.chase = CarChase::CHOSEN;
+    car.chased = rider;
+    car.chase_time = world.rules.police.car_chase_seconds;
+    return true;
+}
+
+void endChase(Vehicle& car, ChaseEnd how) {
+    if (car.kind != VehicleKind::POLICE_CAR) {
+        return;
+    }
+    car.chase = CarChase::NOBODY;
+    car.chased = {};
+    car.last_end = how;
+    if (car.new_mode == DriveMode::OVERTAKE) {
+        car.new_mode = DriveMode::LANE;
+    }
+}
+
+RiderId chasedBy(const World& world, const Vehicle& car) {
+    const RaceState& race = world.race;
+    const auto front = static_cast<std::size_t>(race.front);
+    if (car.chase != CarChase::USUAL) {
+        return car.chase == CarChase::CHOSEN ? car.chased : RiderId();
+    }
+    const bool is_after_first = car.kind == VehicleKind::POLICE_CAR && car.chase_time > 0 && car.new_mode == DriveMode::OVERTAKE && front < race.order.size();
+    return is_after_first ? race.order[front].rider : RiderId();
+}
 
 void RR_trafficFollowGround(const Ride& ride, Vehicle& car) {
     constexpr float SINKS_IN = 0.15f;

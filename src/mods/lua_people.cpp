@@ -292,26 +292,11 @@ int riderSetTarget(ScriptState& state, World&, Rider& rider, const Args& args) {
     return 0;
 }
 
-int giveAim(ScriptState& state, const Args& args, const Aim& aim) {
-    switch (aim.kind) {
-        case AimKind::RIDER: return giveBack(args, riderForLua(state, aim.rider));
-        case AimKind::PERSON: return giveBack(args, personForLua(state, aim.person));
-        case AimKind::VEHICLE: {
-            // Whoever gave it as a target had its table.
-            const auto found = state.vehicles.tables.find(keyOf(aim.vehicle));
-            return found != state.vehicles.tables.end() ? giveBack(args, found->second) : giveBack(args, sol::lua_nil);
-        }
-        case AimKind::PLACE: return giveBack(args, state.sandbox.lua().create_table_with("x", aim.place.x, "y", aim.place.y, "z", aim.place.z));
-        case AimKind::NOTHING: break;
-    }
-    return giveBack(args, false);
-}
-
 int riderOwnTarget(ScriptState& state, const Rider& rider, const Args& args) { return giveBack(args, riderForLua(state, ownTargetOf(*state.world, rider))); }
 // Whom they are after now, and whether a mod wants it so.
 int riderTarget(ScriptState& state, const Rider& rider, const Args& args) {
     if (rider.orders.has_target) {
-        giveAim(state, args, rider.orders.target);
+        giveBack(args, rider.orders.target.kind != AimKind::NOTHING ? aimForLua(state, rider.orders.target) : sol::make_object(args.lua(), false));
     } else {
         riderOwnTarget(state, rider, args);
     }
