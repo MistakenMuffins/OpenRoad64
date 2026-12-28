@@ -41,6 +41,8 @@ struct Drawing {
     std::vector<OwnModel> own_model_files = {};
 };
 
+std::string artFolder();  // art/, beside the program
+
 // Loads the ROM and starts Vulkan, which takes a moment. Null if that can't work here; `problem` then
 // tells the player why, in their language.
 std::unique_ptr<Drawing> startDrawing(const Settings& settings, std::string& problem);

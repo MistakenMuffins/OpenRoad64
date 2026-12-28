@@ -11,6 +11,3 @@ int modsOffer(ScriptState& state, const Args& args);
 int modsGet(ScriptState& state, const Args& args);
 int eventsSend(ScriptState& state, const Args& args);
 int eventsOn(ScriptState& state, const Args& args);
-
-// Of a mod that couldn't be loaded.
-void forgetOffers(ScriptState& state, const ScriptMod& mod);

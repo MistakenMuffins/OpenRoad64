@@ -29,4 +29,4 @@ end })
 
 menu.addRow("base:pause", function()
     return { kind = Row.ACTION, label_key = "example_gap.menu", on_use = function() menu.open("example_gap:menu") end }
-end, { after = "race.pause.camera" })
+end, { after = "main.options" })

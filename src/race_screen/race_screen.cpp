@@ -17,7 +17,9 @@ namespace {
 
 constexpr Uint64 LONGEST_WAIT_NS = SDL_NS_PER_SECOND / 4;  // after a longer one the race goes on where it was
 constexpr const char* TYPING_MENU = "base:say";
+constexpr const char* PAUSE_OPTIONS = "base:pause_options";
 constexpr const char* CAMERA_MENU = "base:camera";
+constexpr const char* END_MENU = "base:race_end";
 constexpr const char* DEMO_MENU = "base:demo";  // only drawn, in place of the HUD
 constexpr CameraMode REPLAY_CAMERAS[] = {CameraMode::FOLLOW, CameraMode::AUTO, CameraMode::ORBIT_SLOW, CameraMode::POINT};
 constexpr Uint64 CURSOR_NS = 3 * SDL_NS_PER_SECOND;        // it and the pause button go away that long after the last click
@@ -40,7 +42,8 @@ SDL_Rect placeOf(int number, int count, const Settings& settings, SDL_Window* ex
 
 }  // namespace
 
-RaceScreen::RaceScreen(Drawing& drawing, RaceDriver& driver, GameUi& ui, Settings& settings, std::string settings_path, RaceChoices& choices, SDL_Window* window, GameSound& sound)
+RaceScreen::RaceScreen(Drawing& drawing, RaceDriver& driver, GameUi& ui, Settings& settings, std::string settings_path, RaceChoices& choices, SDL_Window* window, GameSound& sound,
+                       RaceFinale* finale)
     : m_drawing(drawing),
       m_driver(driver),
       m_replay(driver.replay()),
@@ -56,6 +59,7 @@ RaceScreen::RaceScreen(Drawing& drawing, RaceDriver& driver, GameUi& ui, Setting
       m_input(m_controls),
       m_race_sounds(sound, static_cast<std::uint32_t>(SDL_GetPerformanceCounter())),
       m_vsync(settings.vsync),
+      m_finale(finale != nullptr ? *finale : m_own_finale),
       m_demo_camera(choices.demo.value_or(0)) {
     if (m_replay != nullptr) {
         m_choices.demo.reset();
@@ -75,6 +79,7 @@ RaceScreen::~RaceScreen() {
     stopRumble(true);
     closeMenu();
     m_sound.stopEffects();
+    m_sound.fadeInMusic();  // a pause has muted it, and so does the end of a replay
     m_ui.leaveRace();
 }
 
@@ -199,7 +204,12 @@ void RaceScreen::begin() {
     m_next_step_ns = 0;
     m_can_change = false;
     m_ui.scripts().setRace(&m_driver.world(), riders);
-    if (m_replay == nullptr) {
+    if (m_shows_end) {  // online the host has begun another race meanwhile
+        closeMenu(false);
+        m_shows_end = m_has_ended = false;
+    }
+    if (m_replay == nullptr && !isRaceOver()) {
+        m_finale.has_begun = false;
         m_ui.scripts().raceStarted();
     }
     takeModInputs();
@@ -444,8 +454,8 @@ void RaceScreen::rideOn(Uint64 now_ns) {
     m_part_of_step = std::clamp(1 - static_cast<float>(m_next_step_ns - now_ns) / static_cast<float>(m_step_ns), 0.0f, 1.0f);
     if (m_choices.demo) {
         endDemoInTime();
-    } else if (isRaceOver() && !m_is_done && m_replay == nullptr) {
-        endRace();
+    } else if (isRaceOver() && !m_is_done && !m_shows_end && m_replay == nullptr) {
+        showEnd();
     }
 }
 
@@ -473,6 +483,10 @@ void RaceScreen::takeStep(Uint64 now_ns) {
 void RaceScreen::hear(Uint64 now_ns) {
     const MusicLevel level = m_choices.demo ? MusicLevel::INTRO : isRaceOver() ? MusicLevel::MENU : MusicLevel::RACE;
     std::optional<MusicLevel> tried = m_menu ? m_menu->settingsMenu().musicToHear(level) : std::nullopt;
+    const std::vector<UiScripts::OpenMenu>& open = m_ui.scripts().openMenus();
+    if (m_menu && !m_menu->settingsMenu().isOpen() && !open.empty() && open.back().id == PAUSE_OPTIONS && open.back().selected == "music") {
+        tried = MusicLevel::RACE;
+    }
     m_sound.setMusicLevel(level);
     m_sound.tryMusic(tried);
     if (isStopped() && !tried) {
@@ -744,17 +758,24 @@ bool RaceScreen::handleDebugEvent(const SDL_Event& event, const RaceWindow* wind
     return true;
 }
 
-// The launcher has the pages for what comes after a race. It may have ended behind a menu: that closes, but the settings may be
-// used to the end.
-void RaceScreen::endRace() {
+// As in the original the race goes on, the cameras go round the riders, and there is a list of them, until a player goes on to the
+// launcher's pages for what comes after a race. It may have ended behind a menu: that closes, but the settings may be used to the end.
+void RaceScreen::showEnd() {
     if (m_menu && m_menu->settingsMenu().isOpen()) {
         return;
     }
     closeMenu();
     closeDebug();
     m_ui.scripts().setRace(&m_driver.world(), m_driver.ownRiders());
-    m_ui.scripts().raceEnded();
-    m_has_ended = m_is_done = true;
+    if (!m_finale.has_begun) {
+        m_finale.has_begun = true;
+        m_ui.scripts().raceEnded();
+        if (std::optional<Replay> replay = m_driver.takeReplay(); replay && m_finale.keep) {
+            m_finale.keep(std::move(*replay));
+        }
+    }
+    m_has_ended = m_shows_end = true;
+    openMenu(0, END_MENU);
 }
 
 // --- A replay ---
@@ -829,6 +850,7 @@ void RaceScreen::setActions() {
     m_actions.quit = wish(Wish::QUIT);
     m_actions.open_settings = wish(Wish::SETTINGS);
     m_actions.open_debug = wish(Wish::DEBUG);
+    m_actions.watch_crashes = wish(Wish::CRASHES);
     m_actions.tilt_camera = [this](int direction) { moveCamera(tiltCamera, direction); };
     m_actions.zoom_camera = [this](int direction) { moveCamera(zoomCamera, direction); };
     m_actions.reset_camera = [this] {
@@ -849,10 +871,11 @@ void RaceScreen::moveCamera(void (*move)(RaceCamera& camera, int direction), int
 std::unique_ptr<RaceMenu> RaceScreen::makeMenu(RaceWindow& window) {
     m_actions.can_stop = m_driver.canStop();
     m_actions.can_restart = m_driver.canRestart();
+    m_actions.is_big_game = m_choices.big_game.has_value();
     const MenuRow go_on = {RowKind::ACTION, langText("race.pause.go_on"), "", "", [this](int) { m_actions.resume(); }};
     const MenuRow leave = {RowKind::ACTION, langText("race.pause.leave"), "", "", [this](int) { m_actions.leave(); }};
     return std::make_unique<RaceMenu>(window, m_ui, m_settings, m_settings_path, m_next_choices,
-                                      std::map<std::string, std::vector<MenuRow>>{{"base:pause", {go_on, leave}}});
+                                      std::map<std::string, std::vector<MenuRow>>{{"base:pause", {go_on, leave}}, {END_MENU, {go_on}}});
 }
 
 // For whoever can't ride for a moment. Online the race wouldn't wait for him, so a menu would only be in the way.
@@ -889,7 +912,7 @@ void RaceScreen::handleMenuEvent(RaceMenu& menu, const SDL_Event& event) {
     }
     switch (wish) {
         case Wish::NONE: break;
-        case Wish::GO_ON: closeMenu(); break;
+        case Wish::GO_ON: m_shows_end ? void(m_is_done = true) : closeMenu(); break;
         case Wish::RESTART:
             closeMenu();
             m_driver.restart();
@@ -897,6 +920,7 @@ void RaceScreen::handleMenuEvent(RaceMenu& menu, const SDL_Event& event) {
                 begin();
             }  // else the host needs a moment
             break;
+        case Wish::CRASHES: m_is_done = m_wants_crashes = m_shows_end; break;
         case Wish::LEAVE: m_is_done = true; break;
         case Wish::QUIT: m_wants_quit = true; break;
         case Wish::SETTINGS: menu.openSettings(); break;
@@ -1019,6 +1043,9 @@ bool RaceScreen::isForOpenMenu(const SDL_Event& event, const RaceWindow* window)
     if (isMouse(event)) {
         return window == nullptr || window == &m_menu->place();
     }
+    if (m_shows_end) {
+        return true;
+    }
     if (event.type != SDL_EVENT_GAMEPAD_BUTTON_DOWN && event.type != SDL_EVENT_GAMEPAD_AXIS_MOTION) {
         return true;
     }
@@ -1031,7 +1058,7 @@ void RaceScreen::handleOpenMenuEvent(const SDL_Event& event, const RaceWindow* w
         return;
     }
     // The player's pause button closes it again, but not while he gives that button something else to do.
-    if (!m_menu->settingsMenu().isOpen() && event.type != SDL_EVENT_KEY_DOWN && m_input.whoPauses(event) == m_menu_player) {
+    if (!m_shows_end && !m_menu->settingsMenu().isOpen() && event.type != SDL_EVENT_KEY_DOWN && m_input.whoPauses(event) == m_menu_player) {
         const bool is_at_camera = !m_ui.scripts().openMenus().empty() && m_ui.scripts().openMenus().back().id == CAMERA_MENU;
         closeMenu(!is_at_camera || !m_settings.bugs.has(OriginalBug::NO_MUSIC_AFTER_CAMERA));
         return;
@@ -1126,7 +1153,7 @@ void RaceScreen::drawOver(RaceWindow& window, std::size_t number, OverlayPainter
         view.width = width * VIEW_HEIGHT / SCREEN_HEIGHT;
         view.seconds = m_around.seconds;
         painter.drawList(m_ui.scripts().drawMenu(DEMO_MENU, view), {0, 0, width, SCREEN_HEIGHT});
-    } else if ((!has_menu || isTyping()) && (m_replay == nullptr || !m_replay->showsCrashes())) {
+    } else if ((!has_menu || isTyping() || m_shows_end) && (m_replay == nullptr || !m_replay->showsCrashes())) {
         drawHud(number, width, painter);
     }
     if (m_replay_bar && !m_menu) {
@@ -1144,7 +1171,7 @@ void RaceScreen::drawOver(RaceWindow& window, std::size_t number, OverlayPainter
     }
     if (has_menu) {
         m_menu->draw(painter);
-    } else if (m_menu && m_driver.canStop()) {
+    } else if (m_menu && isStopped()) {
         painter.textCentered(langText("race.pause.title"), {0, 0, width, SCREEN_HEIGHT}, {44, 7.5f, 0, CREAM});
     }
     if (const std::string notice = m_driver.notice(); !notice.empty() && !has_menu) {
@@ -1193,12 +1220,12 @@ DrawResult RaceScreen::draw(Uint64 now_ns) {
 }
 
 RaceEnd runRace(Drawing& drawing, RaceDriver& driver, GameUi& ui, Settings& settings, const std::string& settings_path, RaceChoices& choices, SDL_Window* window,
-                GameSound& sound) {
+                GameSound& sound, RaceFinale* finale) {
     // Closing a window goes back to the launcher if there are several; handleEvent() decides.
     SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0");
     RaceEnd end = RaceEnd::LEFT;
     {
-        RaceScreen screen(drawing, driver, ui, settings, settings_path, choices, window, sound);
+        RaceScreen screen(drawing, driver, ui, settings, settings_path, choices, window, sound, finale);
         if (!screen.hasWindows()) {
             end = RaceEnd::NO_WINDOW;
         }
@@ -1220,7 +1247,7 @@ RaceEnd runRace(Drawing& drawing, RaceDriver& driver, GameUi& ui, Settings& sett
             }
         }
         if (end == RaceEnd::LEFT && screen.hasEnded()) {
-            end = RaceEnd::ENDED;
+            end = screen.wantsCrashes() ? RaceEnd::CRASHES : RaceEnd::ENDED;
         }
     }
     LOG_INFO("race", "left");

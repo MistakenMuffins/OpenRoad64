@@ -14,7 +14,7 @@ BitmapFont fontOf(const Drawing& drawing, FontNumber number) {
 
 }  // namespace
 
-RacePictures::RacePictures(const Drawing& drawing, const Settings& settings) : m_drawing(drawing), m_settings(settings) {
+RacePictures::RacePictures(const Drawing& drawing, const Settings& settings) : m_drawing(drawing), m_settings(settings), m_new_font(artFolder() + "/fonts") {
     const BitmapFont large = fontOf(drawing, FONT_LARGE);
     m_fonts[0].letters = withLettersOf(fontOf(drawing, FONT_SMALL), large);  // it lacks some signs
     m_fonts[1].letters = withLettersOf(fontOf(drawing, FONT_MEDIUM), large);
@@ -39,8 +39,11 @@ const RacePictures::OriginalFont& RacePictures::font(const TextLook& look) const
 }
 
 float RacePictures::textWidth(const std::string& text, const TextLook& look) const {
-    if (look.font == DrawFont::SHARP || look.font == DrawFont::GAME) {
+    if (look.font == DrawFont::SHARP) {
         return ScreenKnowledge::textWidth(text, look);
+    }
+    if (const GameFont* const new_font = look.font == DrawFont::GAME ? newFont() : nullptr) {
+        return new_font->width(text, look.size);
     }
     const OriginalFont& used = font(look);
     return ::textWidth(used.letters, text, look.size / used.capital_height);
@@ -48,14 +51,13 @@ float RacePictures::textWidth(const std::string& text, const TextLook& look) con
 
 float RacePictures::fontSize(DrawFont wanted) const {
     TextLook look;
-    look.font = wanted;
-    return wanted == DrawFont::SHARP || wanted == DrawFont::GAME ? 0 : font(look).capital_height;
+    look.font = wanted == DrawFont::GAME ? DrawFont::ORIGINAL_LARGE : wanted;
+    return wanted == DrawFont::SHARP ? 0 : font(look).capital_height;
 }
 
 const HudPicture* RacePictures::newPicture(const TextId& picture) const {
     const auto found = m_drawing.hud_pictures.find(picture);
-    const bool is_new = static_cast<GraphicsStyle>(m_settings.graphics_style) == GraphicsStyle::NEW;
-    return is_new && found != m_drawing.hud_pictures.end() ? &found->second : nullptr;
+    return hasNewGraphics() && found != m_drawing.hud_pictures.end() ? &found->second : nullptr;
 }
 
 // A new picture is as large as the one it replaces, however many pixels it has.

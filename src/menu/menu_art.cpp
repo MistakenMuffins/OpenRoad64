@@ -239,7 +239,7 @@ float MenuArt::fontSize(DrawFont font) const {
 
 std::optional<DrawKnowledge::Size> MenuArt::pictureSize(const TextId& id) const {
     if (m_models.has(id)) {
-        return Size{MenuModels::UNITS, MenuModels::UNITS};
+        return Size{m_models.unitsOf(id), m_models.unitsOf(id)};
     }
     const Texture* const found = m_sprites.find(id);
     return found != nullptr ? std::optional(Size{static_cast<float>(found->width), static_cast<float>(found->height)}) : std::nullopt;
@@ -297,6 +297,10 @@ SDL_Texture* MenuArt::original(const TextId& id) {
 SDL_Texture* MenuArt::model(const TextId& id, int rider) {
     constexpr double SECOND = 1e9;
     const ModelPicture& picture = m_models.draw(id, rider, static_cast<double>(SDL_GetTicksNS()) / SECOND);
+    if (m_model != nullptr && m_model->w != picture.size()) {
+        SDL_DestroyTexture(m_model);
+        m_model = nullptr;
+    }
     if (m_model == nullptr) {
         m_model = SDL_CreateTexture(m_renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, picture.size(), picture.size());
         SDL_SetTextureBlendMode(m_model, SDL_BLENDMODE_BLEND);

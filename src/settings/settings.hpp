@@ -24,7 +24,6 @@ struct Settings {
     bool background_input = false;
     int save_slots = SAVE_SLOTS_MAX;
     bool skip_intro = false;
-    bool crash_highlights = true;  // the best crashes are shown after a race
     int hud = 0;  // 0 like the N64's, 1 plain; the HUD's scripts ask for it
 
     // Graphics

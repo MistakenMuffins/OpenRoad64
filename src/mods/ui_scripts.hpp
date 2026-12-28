@@ -59,9 +59,14 @@ struct UiRow {
     bool has_left = true, has_right = true;  // whether a CHOICE goes on to that side, and has its bracket there
     std::optional<float> size;               // how high its capital letters are
     float indent = 0, gap = 0;               // room before it, and above it
+    // With `x` and `y` it stands there instead of below the others. With `width` too it is a button of that size, with its text in the
+    // middle and its brackets at both ends.
+    std::optional<float> x, y, width, height;
+    bool has_brackets = false;               // of a button: also while it isn't selected
     // What the script does with it; empty if it does nothing. They stay usable as long as somebody has them.
     std::function<void()> use;
     std::function<void(int direction)> change;
+    std::function<void(int direction)> up_down;  // of a CHOICE: up (-1) and down (1) do this instead of going to another row
     std::function<void(float number)> slide;
     std::function<void(const std::string& text)> type_text;
 };
@@ -80,17 +85,20 @@ struct UiMenu {
     std::optional<float> value_left;  // where the values begin
     std::optional<float> top;         // of a PANEL, instead of the middle
     // Only of a GAME menu; x counts from the left end of the original's screen, which is 320 wide and in the middle.
-    std::string background;           // a picture's ID
+    std::string background;           // a picture's ID; empty: whatever is behind the menu stays visible
     std::optional<float> left;        // of the rows
     std::optional<float> bottom;      // rows that don't fit above it scroll
     std::optional<float> size;        // of the rows' letters
     std::optional<float> row_height;
     std::string confirm, back;        // what the buttons do, for the hints; empty: as usual
-    bool has_confirm = true;          // whether there is a hint for it at all
+    bool has_confirm = true, has_back = true;  // whether there are hints for them at all
     float wait = 0;                   // so many seconds nothing in it can be used, against accidents
     bool has_hints = true;            // of a GAME menu: any hints at all
     std::optional<float> lasts;       // so many seconds; then the script goes on by itself, see UiScripts::end()
     bool has_wheel = false;           // it uses the wheel itself
+    std::string first;                // the key of the row that is selected first; empty: the topmost
+    bool has_letters = false;         // it takes what is typed, whichever row is selected
+    bool has_start = false;           // Start on a gamepad does something else than A
     bool has_click = false;           // it wants the clicks beside all rows, and Enter where no row can be selected
 };
 
@@ -140,6 +148,9 @@ public:
     virtual void end(const std::string& id) = 0;  // its time is over
     virtual void turnWheel(const std::string& id, int direction) = 0;
     virtual void click(const std::string& id, float x, float y) = 0;
+    virtual void typeLetters(const std::string& id, const std::string& letters) = 0;
+    virtual void eraseLetter(const std::string& id) = 0;
+    virtual void pressStart(const std::string& id) = 0;
 
     // What a script wants to tell the player, or that one has failed at what he did. Empty if there is nothing new.
     virtual std::string takeMessage() = 0;

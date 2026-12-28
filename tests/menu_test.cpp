@@ -253,11 +253,7 @@ private:
         scripts.raceEnded();
         scripts.setRace(nullptr, {});
         m_page.raceLeft(world.riders.find(own.front()), true);
-        check(isAt("base:results"), "a race that is over has results");
-        settle();
-        picture(name + "_results");
-        key(SDLK_RETURN);
-        check(isAt("base:statistics"), "then comes the rap sheet");
+        check(isAt("base:statistics"), "after a race that is over comes the rap sheet");
         m_page.update(SDL_GetTicksNS());
         SDL_Delay(4000);  // its lines come one by one
         settle();
@@ -409,7 +405,39 @@ private:
         m_page.raceLeft(&rider);
         check(!m_launcher.raceChoices().big_game, "afterwards the choices are those from before");
     }
-    std::string shown(const char* key, const char* number) { return langText(key, {{"money", langText("big_game.money", {{"n", number}})}}); }
+    void type(const char* text) {
+        SDL_Event event = {};
+        event.type = SDL_EVENT_TEXT_INPUT;
+        event.text.text = text;
+        m_launcher.handleEvent(event);
+    }
+    void press(SDL_GamepadButton button) {
+        SDL_Event event = {};
+        event.type = SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+        event.gbutton.button = static_cast<Uint8>(button);
+        m_launcher.handleEvent(event);
+    }
+    // With a gamepad, the keyboard and the mouse. The name itself isn't a row, so it is looked for on the saved game.
+    void testName() {
+        check(m_page.selectedRow() == rowOf("letter_A"), "a gamepad begins at the A");
+        press(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+        press(SDL_GAMEPAD_BUTTON_SOUTH);
+        check(m_page.selectedRow() == rowOf("letter_B"), "right of it is the B");
+        press(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+        check(m_page.selectedRow() == rowOf("letter_J"), "and below that the J");
+        press(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
+        press(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
+        check(m_page.selectedRow() == rowOf("letter_P"), "left of the first letter is the line's last one");
+        press(SDL_GAMEPAD_BUTTON_EAST);
+        check(isAt("base:big_game_name"), "B takes a letter away");
+        click("letter_Z");
+        settle();
+        picture("big_game_name");
+        type("oe");
+        check(m_page.selectedRow() == rowOf("done"), "whoever types is done with Enter");
+        key(SDLK_BACKSPACE);
+        type("e");
+    }
 
     void testBigGame() {
         std::filesystem::remove_all(std::filesystem::path(m_folder) / "saves");
@@ -419,20 +447,22 @@ private:
         picture("big_game");
         click("new");
         check(isAt("base:big_game_name"), "a new game asks for a name");
+        testName();
+        key(SDLK_RETURN);
+        check(isAt("base:big_game_shop"), "then there is the bike shop");
         settle();
-        picture("big_game_name");
-        click("done");
-        check(isAt("base:big_game_shop") && row("buy").label == shown("big_game.buy", "1550"), "then there is the bike shop");
+        picture("big_game_shop_first");
         clickValue("bike", 0.98f);
         clickValue("bike", 0.98f);
-        check(row("buy").label == shown("big_game.buy", "1500"), "with other bikes for other prices");
+        key(SDLK_UP);
+        check(m_page.selectedRow() == rowOf("bike"), "Up and Down are for the rider");
         settle();
         picture("big_game_shop");
-        click("buy");
+        key(SDLK_RETURN);
         check(isAt("base:big_game_talk"), "the gang doesn't want him yet");
         settle();
         picture("big_game_refused");
-        click("go_on");
+        key(SDLK_RETURN);
         check(isAt("base:big_game_races") && row("race").value == "1", "then come the races");
         clickValue("race", 0.98f);
         check(row("race").value == "2", "the next race");
@@ -450,7 +480,7 @@ private:
         check(m_launcher.raceChoices().track.text() == track_before && isAt("base:big_game_result"), "the first place has a page");
         settle();
         picture("big_game_qualified");
-        click("go_on");
+        key(SDLK_RETURN);
         check(isAt("base:big_game_races") && row("race").value == "2", "and the next race is chosen");
         settle();
         picture("big_game_races");
@@ -459,8 +489,9 @@ private:
         check(isAt("base:big_game_save"), "a page to save on");
         click("save_2");
         check(isAt("base:big_game_talk"), "it says that the game is saved");
-        click("go_on");
+        key(SDLK_RETURN);
         click("save");
+        check(row("save_2").label.starts_with("Zoe,"), "with the name that was put in");
         settle();
         picture("big_game_save");
         click("save_2");
@@ -469,26 +500,34 @@ private:
         check(isAt("base:big_game_save"), "No goes back");
         key(SDLK_ESCAPE);
 
+        ride([](Rider& rider) {
+            rider.info.finished = true;
+            rider.place = 9;
+            rider.rivals_downed = 1;
+        });
+        settle(4500);
+        picture("big_game_loser");
+        key(SDLK_RETURN);
         ride([](Rider& rider) { rider.info.busted = true; });
         check(isAt("base:big_game_result"), "a fine has a page");
         settle();
         picture("big_game_busted");
-        click("go_on");
+        key(SDLK_RETURN);
         ride([](Rider& rider) { rider.info.wrecked = true; });
         settle();
         picture("big_game_wrecked");
-        click("go_on");
+        key(SDLK_RETURN);
         check(isAt("base:big_game_races"), "and so has a repair");
         ride([](Rider&) {});
         check(isAt("base:big_game_races"), "leaving a race costs nothing");
         for (int i = 0; i < 6 && isAt("base:big_game_races"); i++) {
             ride([](Rider& rider) { rider.info.wrecked = true; });
-            click("go_on");
+            key(SDLK_RETURN);
         }
         check(isAt("base:big_game_talk"), "without money the game is over");
         settle();
         picture("big_game_over");
-        click("go_on");
+        key(SDLK_RETURN);
         check(isAt("base:big_game") && row("save_2").kind != RowKind::UNUSABLE, "back to the first page, with the saved game");
 
         click("save_2");
@@ -499,19 +538,27 @@ private:
                 rider.place = 1;
                 rider.rivals_downed = 200;
             });
-            click("go_on");
+            if (i == 5) {
+                settle();
+                picture("big_game_all_qualified");
+            }
+            key(SDLK_RETURN);
         }
         check(isAt("base:big_game_races") && m_page.selectedRow() == rowOf("shop"), "after all races it wants a new bike");
         click("shop");
-        click("buy");
+        settle();
+        picture("big_game_shop_level_2");
+        key(SDLK_RETURN);
         check(isAt("base:big_game_talk") && rowOf("solo") >= 0, "with it the gang asks him");
         settle();
         picture("big_game_offer");
         click("join");
-        check(isAt("base:big_game_talk") && rowOf("go_on") >= 0, "and level 2 welcomes him");
+        check(isAt("base:big_game_talk") && rowOf("solo") < 0, "and level 2 welcomes him");
         settle();
         picture("big_game_welcome");
-        click("go_on");
+        key(SDLK_RETURN);
+        settle();
+        picture("big_game_races_gang");
         for (int i = 0; i < 8; i++) {
             clickValue("race", 0.98f);
         }
@@ -651,6 +698,7 @@ private:
             key(SDLK_RIGHT);
         }
         testAmounts();
+        scrollTo("more");
         click("more");
         check(isAt("base:race"), "all settings are one page further");
         settle();
@@ -668,11 +716,14 @@ private:
         std::set<std::string> bikes;
         for (int i = 0; i < 12; i++) {
             bikes.insert(m_launcher.raceChoices().players[0].bike.text());
-            clickValue("bike");
+            clickValue("bike", 0.98f);
         }
         check(bikes.size() == 4, "level 1 has four bikes");
+        const int rider = m_launcher.raceChoices().players[0].rider;
+        clickValue("bike");
+        check(m_launcher.raceChoices().players[0].rider != rider, "a click between the brackets is for the rider");
         for (int i = 0; i < 2; i++) {
-            clickValue("bike");
+            clickValue("bike", 0.98f);
         }
         picture("bikes_cruiser");
         key(SDLK_ESCAPE);
@@ -768,11 +819,11 @@ private:
         click("bikes");
         std::set<std::string> riders;
         for (int i = 0; i < 7; i++) {
-            riders.insert(row("rider").value);
-            clickValue("rider");
+            key(SDLK_UP);
+            riders.insert(std::to_string(m_launcher.raceChoices().players[0].rider));
         }
         check(riders.size() == 5, "two men and three women have a uniform");
-        clickValue("bike");
+        clickValue("bike", 0.98f);
         check(m_launcher.raceChoices().players[0].bike.text() == "base:bike_police_sport", "and there is one bike");
         settle(600);
         picture("cop_mode_bikes");
@@ -830,6 +881,15 @@ private:
         click("start");
         check(m_launcher.result() == LauncherResult::START_GAME, "Go race! starts the race");
         m_launcher.reopen();
+        m_page.beginLoading();
+        settle(300);
+        picture("loading");
+        m_page.endLoading();
+        check(m_page.isLoadingShown(), "a page covers the loading");
+        picture("loading_done");
+        settle(3500);
+        m_page.update(SDL_GetTicksNS());
+        check(!m_page.isLoadingShown(), "and goes on by itself");
         key(SDLK_ESCAPE);
     }
 
@@ -877,6 +937,7 @@ private:
         click("start");
         wait([&] { return isAt("base:pick"); });
         click("ready");
+        check(isAt("base:waiting") || !isAt("base:pick"), "whoever is ready waits for the others");
         check(wait([&] { return m_page.takeStart(); }), "once all are ready the race begins");
         m_page.raceLeft(nullptr);
         check(wait([&] { return !m_page.online()->client().world().is_running && isAt("base:thrash"); }), "after it the host chooses the next one");
@@ -925,6 +986,7 @@ int main(int argc, char** argv) {
     addLogListener([](const LogRecord& record) {
         if (record.level >= LOG_LEVEL_WARNING) {
             s_warnings.emplace_back(record.message);
+            std::printf("      %s\n", s_warnings.back().c_str());
         }
     });
     check(loadLanguages(LANG_FOLDER).empty(), "the shipped languages load");

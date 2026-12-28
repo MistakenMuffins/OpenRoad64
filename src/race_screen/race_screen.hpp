@@ -35,12 +35,20 @@
 #include "replay_bar.hpp"
 #include "settings/race_choices.hpp"
 
+// What the end of a race needs of the program. While the crashes are watched there is no RaceScreen for the race itself, so what the
+// next one has to know is here.
+struct RaceFinale {
+    std::function<void(Replay replay)> keep;  // the race, as soon as it is over
+    bool has_begun = false;                   // the scripts know that it is over, and the replay is kept
+};
+
 class RaceScreen {
 public:
     // The first player rides in `window`, in which nothing else may draw meanwhile. If each has a window, the others get new
     // ones on the same screen. Without `window` all are new. All of these have to stay. What the players change in `choices`
     // counts for the next race, but their devices also for this one.
-    RaceScreen(Drawing& drawing, RaceDriver& driver, GameUi& ui, Settings& settings, std::string settings_path, RaceChoices& choices, SDL_Window* window, GameSound& sound);
+    RaceScreen(Drawing& drawing, RaceDriver& driver, GameUi& ui, Settings& settings, std::string settings_path, RaceChoices& choices, SDL_Window* window, GameSound& sound,
+               RaceFinale* finale = nullptr);
     ~RaceScreen();
     RaceScreen(const RaceScreen&) = delete;
     RaceScreen& operator=(const RaceScreen&) = delete;
@@ -52,6 +60,7 @@ public:
     bool hasWindows() const { return m_has_windows; }
     bool isDone() const { return m_is_done; }
     bool hasEnded() const { return m_has_ended; }  // by itself: nobody left it before
+    bool wantsCrashes() const { return m_wants_crashes; }  // to be watched now, and then this end of the race again
     bool wantsQuit() const { return m_wants_quit; }  // the whole program is to end
 
     // For the test.
@@ -93,7 +102,7 @@ private:
     bool mayRumble() const;
     void feel(const std::vector<RideEvent>& events);  // shakes the gamepads that the players ride with
     void stopRumble(bool all);  // of all gamepads, or of those that nobody rides with any more
-    enum class Wish { NONE, GO_ON, RESTART, LEAVE, QUIT, SETTINGS, DEBUG };
+    enum class Wish { NONE, GO_ON, RESTART, LEAVE, QUIT, SETTINGS, DEBUG, CRASHES };
     void setActions();  // what the menus' scripts can do here
     std::unique_ptr<RaceMenu> makeMenu(RaceWindow& window);
     void openMenu(int player, const char* id = "base:pause");
@@ -109,7 +118,7 @@ private:
     bool isDebugWithKeys() const { return showsDebug() && m_debug->hasKeys(); }
     bool isTyping() const;  // to the others: then the player rides on, but without the keyboard
     void closeMenu(bool brings_music_back = true);
-    void endRace();
+    void showEnd();
     void endDemoInTime();
     void handleDemoEvent(const SDL_Event& event);
     void chooseDemoCamera();
@@ -129,7 +138,7 @@ private:
     void lookAround(float seconds);
     void moveCamera(void (*move)(RaceCamera& camera, int direction), int direction);
     RaceWindow* windowOf(const SDL_Event& event);
-    bool isStopped() const { return ((m_menu || isDebugWithKeys()) && m_driver.canStop()) || (m_replay != nullptr && m_replay->isPaused()); }
+    bool isStopped() const { return (((m_menu && !m_shows_end) || isDebugWithKeys()) && m_driver.canStop()) || (m_replay != nullptr && m_replay->isPaused()); }
     void hear(Uint64 now_ns);  // the music, from where the players listen, and from where the sounds come
     void drawOver(RaceWindow& window, std::size_t number, OverlayPainter& painter);
     void drawHud(std::size_t window, float width, OverlayPainter& painter);
@@ -194,6 +203,10 @@ private:
     bool m_is_in_program_window = false;  // and in no other
     bool m_is_done = false;
     bool m_has_ended = false;
+    bool m_shows_end = false;  // the race goes on behind it, and its menu is everybody's
+    bool m_wants_crashes = false;
+    RaceFinale m_own_finale;
+    RaceFinale& m_finale;
     std::string m_lights_notice;  // what switchLights() did, or why it can't
     Uint64 m_lights_notice_end = 0;  // shown until then
     int m_demo_camera = 0;  // which of its two; the next demo begins with the other one
@@ -203,8 +216,9 @@ private:
 };
 
 enum class RaceEnd {
-    LEFT,  // back to the launcher
-    ENDED,  // the same, but nobody did it: the race was over
+    LEFT,     // back to the launcher
+    ENDED,    // the same, but the race was over
+    CRASHES,  // it was over, and the player wants to watch its crashes; then this again, with the same driver and finale
     QUIT,
     NO_WINDOW,
     LOST,  // the graphics card stopped working
@@ -212,4 +226,4 @@ enum class RaceEnd {
 
 // Shows it until the player leaves.
 RaceEnd runRace(Drawing& drawing, RaceDriver& driver, GameUi& ui, Settings& settings, const std::string& settings_path, RaceChoices& choices, SDL_Window* window,
-                GameSound& sound);
+                GameSound& sound, RaceFinale* finale = nullptr);

@@ -102,12 +102,13 @@ void testUi() {
     const std::unique_ptr<UiScripts> ui = makeUiScripts();
     std::vector<std::string> problems;
     forgetLog();
-    ui->load({uiMod("first", "mods.offer('color', function() return 'red' end)"), uiMod("broken", "mods.offer('x', print) oops()"),
+    ui->load({uiMod("first", "local kept mods.offer('color', function() local five = kept() return 'red' .. tostring(five) end) mods.offer('take', function() kept = mods.get('broken').x end)"),
+              uiMod("broken", "mods.offer('x', function() return 5 end) mods.get('first').take() oops()"),
               uiMod("second", "hud.add('second:piece', function() draw.text(mods.get('first').color() .. tostring(mods.get('broken')), 1, 1) end)")},
              problems);
     UiView view;
     const DrawList drawn = ui->drawHud(view, false);
-    expect(problems.size() == 1 && drawn.size() == 1 && std::get<DrawnText>(drawn[0]).text == "rednil", "the same, and a broken mod isn't there");
+    expect(problems.size() == 1 && drawn.size() == 1 && std::get<DrawnText>(drawn[0]).text == "rednilnil", "the same, and a broken mod isn't there, not even for who had a function of it");
 }
 
 }  // namespace

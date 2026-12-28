@@ -46,6 +46,8 @@ struct MenuRow {
     bool repeats = false;                       // a CHOICE that goes on while the key is held
     int input = 0;                              // of a CONTROL: its N64Input
     bool has_left = true, has_right = true;     // whether a CHOICE goes on to that side
+    std::function<void()> use = {};                    // of a CHOICE: what confirming does, instead of the next choice
+    std::function<void(int direction)> up_down = {};   // of a CHOICE: instead of going to another row
 };
 
 inline bool canBeSelected(const MenuRow& row) { return row.kind != RowKind::HEADING && row.kind != RowKind::INFO && row.kind != RowKind::SPACE; }
@@ -67,6 +69,9 @@ struct RowPlace {
     float gap = 0, height = 0;
     float left = 0, value_left = 0;
     float text_size = 0;  // only for whoever draws it
+    // Where it stands instead, in a menu whose rows aren't all below each other. The ones around it leave no room for it then.
+    std::optional<SDL_FRect> rect = {};
+    bool is_button = false;  // its brackets are at both ends of `rect`
 };
 
 struct ListPlace {
@@ -100,7 +105,7 @@ public:
     void letGo() { m_held = Held::NOTHING; }
 
     void draw(MenuPainter& painter, const std::vector<MenuRow>& rows) const;
-    void drawScrollBar(MenuPainter& painter, const std::vector<MenuRow>& rows) const;  // if there is one
+    void drawScrollBar(MenuPainter& painter, const std::vector<MenuRow>& rows, const SDL_FColor& color) const;  // if there is one
 
     // So many rows down; less than 0: up. False if they all fit.
     bool scroll(const std::vector<MenuRow>& rows, int count);
@@ -118,6 +123,10 @@ public:
 private:
     enum class Held { NOTHING, SLIDER, SCROLL_BAR };
     void move(const std::vector<MenuRow>& rows, int direction);
+    bool hasPlacedRows() const { return std::ranges::any_of(m_place.rows, [](const RowPlace& row) { return row.rect.has_value(); }); }
+    const RowPlace* placeOf(int row) const { return row >= 0 && static_cast<std::size_t>(row) < m_place.rows.size() ? &m_place.rows[static_cast<std::size_t>(row)] : nullptr; }
+    void moveTowards(const std::vector<MenuRow>& rows, int right, int down);
+    int partOfButton(int row, SDL_FPoint mouse) const;  // -1 its left end, 1 its right one, 0 between them
     float heightOf(int row) const;  // with the gap above it
     int shownRows() const;          // how many fit from the first one that is shown
     int scrollEnd(const std::vector<MenuRow>& rows) const;

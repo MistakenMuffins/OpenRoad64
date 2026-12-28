@@ -136,6 +136,7 @@ void BigGamePage::addQuestions() {
                                        {"money", money(m_game->money)},
                                        {"bike", m_game->bike.empty() ? UiValue() : UiValue(m_game->bike.text())},
                                        {"rider", m_game->rider + 1},
+                                       {"gang", m_game->gang == Gang::THRASHERS ? UiValue("thrashers") : m_game->gang == Gang::RUMBLERS ? UiValue("rumblers") : UiValue()},
                                        {"is_level_done", isLevelDone(m_settings, *m_game)}});
     });
     // Of the player's level.

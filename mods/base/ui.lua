@@ -8,7 +8,9 @@ require("menus/big_game")
 require("menus/multiplayer")
 require("menus/thrash")
 require("menus/race")
+require("menus/loading")
 require("menus/pause")
+require("menus/race_end")
 require("menus/results")
 require("menus/statistics")
 require("menus/race_out")
@@ -18,7 +20,7 @@ require("menus/replays")
 local STYLES = { [HudStyle.N64] = require("hud/n64"), [HudStyle.PLAIN] = require("hud/plain") }
 
 -- In the order in which they are drawn. Not every style has all of them. The style is asked for in every picture, so the
--- player can change it in the middle of a race.
+-- player can change it in the middle of a race. Once it is over there is only the list of everybody.
 local PIECES = {
     "speedometer", "health", "weapon", "sign", "time", "place", "lap", "score", "status", "it", "finish_distance", "gap", "messages",
 }
@@ -26,7 +28,7 @@ local PIECES = {
 for _, name in ipairs(PIECES) do
     hud.add("base:" .. name, function(view)
         local drawPiece = STYLES[settings.hud()][name]
-        if drawPiece then
+        if drawPiece and view.race.phase() ~= RacePhase.OVER then
             drawPiece(view)
         end
     end)
@@ -42,4 +44,5 @@ hud.add("base:countdown", function(view)
     end
 end, { whole_window = true })
 
+hud.add("base:results", require("hud/results"), { whole_window = true })
 hud.add("base:chat", require("hud/chat"), { whole_window = true })

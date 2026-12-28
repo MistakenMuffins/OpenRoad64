@@ -67,13 +67,15 @@ SDL_Window* makeWindow() {
 // What was meant for others isn't for the launcher.
 void forgetInput() { SDL_FlushEvents(SDL_EVENT_KEY_DOWN, SDL_EVENT_MOUSE_WHEEL); }
 
-// Loads what others need to draw, unless it is there already. That takes a second or two.
-void loadDrawing(Launcher& launcher, SDL_Renderer* renderer, std::unique_ptr<Drawing>& drawing, std::string& problem) {
+// Loads what others need to draw, unless it is there already. That takes a second or two. `tells`: with a line that says so.
+void loadDrawing(Launcher& launcher, SDL_Renderer* renderer, std::unique_ptr<Drawing>& drawing, std::string& problem, bool tells = true) {
     if (drawing && drawing->graphics_style != launcher.settings().graphics_style) {
         drawing.reset();  // it has the other pictures
     }
     if (!drawing) {
-        launcher.showMessage(langText("race.loading"));
+        if (tells) {
+            launcher.showMessage(langText("race.loading"));
+        }
         launcher.draw(SDL_GetTicks() / 1000.0f);
         SDL_RenderPresent(renderer);
         drawing = startDrawing(launcher.settings(), problem);
@@ -124,11 +126,28 @@ RaceEnd showReplay(Launcher& launcher, SDL_Window* window, const std::string& se
     return end;
 }
 
-// The best crashes of the race that has just ended.
-RaceEnd showHighlights(Launcher& launcher, SDL_Window* window, const std::string& settings_path, Drawing& drawing, GameSound& sound, const std::shared_ptr<const Replay>& replay,
-                       std::string& problem) {
-    const bool wants_them = launcher.settings().crash_highlights && replay != nullptr && !highlightsOf(*replay).empty();
-    return wants_them ? showReplay(launcher, window, settings_path, drawing, sound, replay, ReplayPart::CRASHES, problem) : RaceEnd::LEFT;
+// A race until the player leaves it. From its end he can watch its best crashes, as often as he likes.
+RaceEnd showRace(Launcher& launcher, SDL_Window* window, const std::string& settings_path, Drawing& drawing, GameSound& sound, RaceDriver& race, std::string& problem) {
+    std::shared_ptr<const Replay> kept;
+    RaceFinale finale;
+    finale.keep = [&](Replay replay) {
+        kept = std::make_shared<const Replay>(std::move(replay));
+        launcher.racePage().keepReplay(kept);
+    };
+    RaceEnd end = RaceEnd::CRASHES;
+    while (end == RaceEnd::CRASHES) {
+        end = runRace(drawing, race, launcher.ui(), launcher.settings(), settings_path, launcher.raceChoices(), window, sound, &finale);
+        problem = problemText(end == RaceEnd::NO_WINDOW, end == RaceEnd::LOST);
+        if (end != RaceEnd::CRASHES) {
+            break;
+        }
+        const RaceEnd replay_end = showReplay(launcher, window, settings_path, drawing, sound, kept, ReplayPart::CRASHES, problem);
+        end = replay_end == RaceEnd::QUIT || replay_end == RaceEnd::LOST ? replay_end : race.isOver() ? RaceEnd::ENDED : end;  // online the host may have ended it
+    }
+    if (std::optional<Replay> replay = race.takeReplay()) {  // he has left it before its end
+        finale.keep(std::move(*replay));
+    }
+    return end;
 }
 
 // What the player has chosen on the page for replays. As runRaceInWindow().
@@ -147,15 +166,77 @@ bool runReplayInWindow(Launcher& launcher, SDL_Window* window, SDL_Renderer*& re
     return end != RaceEnd::QUIT && takeWindowBack(launcher, window, renderer, problem);
 }
 
+void present(SDL_Window* window, SDL_Renderer* renderer) {
+    if (!SDL_RenderPresent(renderer) || (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED) != 0) {
+        SDL_Delay(16);  // nothing to wait for, so don't spin
+    }
+}
+
+void showLauncher(Launcher& launcher, SDL_Window* window, SDL_Renderer* renderer) {
+    launcher.draw(SDL_GetTicks() / 1000.0f);
+    present(window, renderer);
+}
+
+// The first screen is silent, as it isn't the game's. The music begins with the game's own menus.
+void hearLauncher(Launcher& launcher, GameSound& sound) {
+    if (launcher.romStatus() == RomStatus::READY) {
+        sound.load(launcher.settings().rom_path);
+    }
+    const std::string menu = launcher.racePage().isOpen() ? launcher.racePage().openId() : "";
+    constexpr std::string_view INTRO_MENUS[] = {"base:intro", "base:title", "base:main", "base:options", "base:credits", "base:big_game_won"};
+    const bool is_intro = std::ranges::find(INTRO_MENUS, menu) != std::end(INTRO_MENUS);
+    const bool is_silent = menu.empty() || menu == "base:wrecked" || menu == "base:busted";  // as in the original
+    const MusicLevel level = is_silent ? MusicLevel::OFF : is_intro ? MusicLevel::INTRO : MusicLevel::MENU;
+    sound.setMusicLevel(level);
+    // Whoever chooses how loud it is in a race hears that.
+    std::optional<MusicLevel> tried = launcher.settingsMenu().musicToHear(level == MusicLevel::OFF ? MusicLevel::MENU : level);
+    if (!launcher.settingsMenu().isOpen() && menu == "base:options" && launcher.racePage().selectedKey() == "music_race") {
+        tried = MusicLevel::RACE;
+    }
+    sound.tryMusic(tried);
+    if (menu == "base:main") {
+        sound.shuffleMusic();
+    }
+    sound.update(launcher.settings(), SDL_GetTicksNS());
+}
+
+// The page that has covered the loading, until the player has read it. Returns false if the whole program is to end.
+bool waitUntilRead(Launcher& launcher, SDL_Window* window, SDL_Renderer* renderer, GameSound& sound) {
+    launcher.racePage().endLoading();
+    while (launcher.racePage().isLoadingShown()) {
+        reportAlive();
+        SDL_Event event;
+        while (SDL_PollEvent(&event)) {
+            launcher.handleEvent(event);
+        }
+        if (launcher.result() == LauncherResult::EXIT) {
+            return false;
+        }
+        hearLauncher(launcher, sound);
+        launcher.draw(SDL_GetTicks() / 1000.0f);
+        if (!launcher.racePage().isLoadingShown()) {
+            break;  // that picture is of the page below, which nobody should see for a moment before the race
+        }
+        present(window, renderer);
+    }
+    return true;
+}
+
 // The race takes over the launcher's window, and gives it back at the end. Returns false if the whole program is to end.
 // `drawing` may be there already; what remains of it is for the next race. `renderer` is another one afterwards.
 bool runRaceInWindow(Launcher& launcher, SDL_Window* window, SDL_Renderer*& renderer, const std::string& settings_path, std::unique_ptr<Drawing>& drawing, GameSound& sound) {
     std::string problem;
-    loadDrawing(launcher, renderer, drawing, problem);
+    OnlineGame* const online = launcher.racePage().online();
+    const bool has_page = online == nullptr && !launcher.raceChoices().demo;  // online the race doesn't wait
+    if (has_page) {
+        launcher.racePage().beginLoading();
+        showLauncher(launcher, window, renderer);
+    }
+    loadDrawing(launcher, renderer, drawing, problem, !has_page);
     RaceEnd end = RaceEnd::LEFT;
     if (drawing) {
         std::unique_ptr<RaceDriver> race;
-        if (OnlineGame* const online = launcher.racePage().online()) {
+        if (online != nullptr) {
             useWorlds(*drawing, worldsOf(online->client().mods()));
             race = std::make_unique<NetRace>(*online);
         } else {
@@ -167,24 +248,19 @@ bool runRaceInWindow(Launcher& launcher, SDL_Window* window, SDL_Renderer*& rend
         }
         if (race->ownRiders().empty()) {
             problem = problem.empty() ? langText("race.cant_start") : problem;
+        } else if (!waitUntilRead(launcher, window, renderer, sound)) {
+            return false;
         } else {
             lendWindow(launcher, renderer);
-            end = runRace(*drawing, *race, launcher.ui(), launcher.settings(), settings_path, launcher.raceChoices(), window, sound);
-            problem = problemText(end == RaceEnd::NO_WINDOW, end == RaceEnd::LOST);
+            end = showRace(launcher, window, settings_path, *drawing, sound, *race, problem);
         }
+        launcher.racePage().closeLoading();
         launcher.racePage().raceLeft(race->ownRiders().empty() ? nullptr : race->world().riders.find(race->ownRiders().front()), end == RaceEnd::ENDED);
-        if (std::optional<Replay> replay = race->takeReplay()) {
-            const auto kept = std::make_shared<const Replay>(std::move(*replay));
-            launcher.racePage().keepReplay(kept);
-            race.reset();
-            if (end == RaceEnd::ENDED) {
-                end = showHighlights(launcher, window, settings_path, *drawing, sound, kept, problem);
-            }
-        }
         if (end == RaceEnd::LOST) {
             drawing.reset();
         }
     } else {
+        launcher.racePage().closeLoading();
         launcher.racePage().raceLeft(nullptr);
     }
     if (end == RaceEnd::QUIT) {
@@ -319,36 +395,6 @@ bool openChosen(Launcher& launcher, SDL_Window* window, SDL_Renderer*& renderer,
     }
 #endif
     return true;
-}
-
-void showLauncher(Launcher& launcher, SDL_Window* window, SDL_Renderer* renderer) {
-    launcher.draw(SDL_GetTicks() / 1000.0f);
-    if (!SDL_RenderPresent(renderer) || (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED) != 0) {
-        SDL_Delay(16);  // nothing to wait for, so don't spin
-    }
-}
-
-// The first screen is silent, as it isn't the game's. The music begins with the game's own menus.
-void hearLauncher(Launcher& launcher, GameSound& sound) {
-    if (launcher.romStatus() == RomStatus::READY) {
-        sound.load(launcher.settings().rom_path);
-    }
-    const std::string menu = launcher.racePage().isOpen() ? launcher.racePage().openId() : "";
-    constexpr std::string_view INTRO_MENUS[] = {"base:intro", "base:title", "base:main", "base:options", "base:credits", "base:big_game_won"};
-    const bool is_intro = std::ranges::find(INTRO_MENUS, menu) != std::end(INTRO_MENUS);
-    const bool is_silent = menu.empty() || menu == "base:wrecked" || menu == "base:busted";  // as in the original
-    const MusicLevel level = is_silent ? MusicLevel::OFF : is_intro ? MusicLevel::INTRO : MusicLevel::MENU;
-    sound.setMusicLevel(level);
-    // Whoever chooses how loud it is in a race hears that.
-    std::optional<MusicLevel> tried = launcher.settingsMenu().musicToHear(level == MusicLevel::OFF ? MusicLevel::MENU : level);
-    if (!launcher.settingsMenu().isOpen() && menu == "base:options" && launcher.racePage().selectedKey() == "music_race") {
-        tried = MusicLevel::RACE;
-    }
-    sound.tryMusic(tried);
-    if (menu == "base:main") {
-        sound.shuffleMusic();
-    }
-    sound.update(launcher.settings(), SDL_GetTicksNS());
 }
 
 // Until the player leaves the program. `renderer` may be another one afterwards.

@@ -92,6 +92,9 @@ SDL_FRect MenuList::rowRect(int row) const {
             top += row > m_scroll ? heightOf(above) : -heightOf(above);
         }
         const RowPlace& own = m_place.rows[number];
+        if (own.rect) {
+            return *own.rect;
+        }
         return {m_place.left + own.left, top + own.gap, m_place.width - own.left, own.height};
     }
     return {m_place.left, m_place.top + static_cast<float>(row - m_scroll) * m_place.row_height, m_place.width, m_place.row_height};
@@ -140,7 +143,10 @@ int MenuList::scrollEnd(const std::vector<MenuRow>& rows) const {
     return std::min(first, std::max(count - 1, 0));
 }
 
-bool MenuList::isShown(int row) const { return row >= m_scroll && row < m_scroll + shownRows(); }
+bool MenuList::isShown(int row) const {
+    const RowPlace* const own = placeOf(row);
+    return (own != nullptr && own->rect) || (row >= m_scroll && row < m_scroll + shownRows());
+}
 
 SDL_FRect MenuList::listRect(const std::vector<MenuRow>& rows) const {
     if (!m_place.rows.empty()) {
@@ -199,6 +205,47 @@ void MenuList::move(const std::vector<MenuRow>& rows, int direction) {
     scrollToSelected(rows);
 }
 
+// To the nearest row on that side, rather one straight ahead. Without any it goes round, to the farthest one on the other side.
+void MenuList::moveTowards(const std::vector<MenuRow>& rows, int right, int down) {
+    constexpr float BESIDE = 3;  // so much worse is a row beside the way than one as far along it
+    const SDL_FRect from = rowRect(m_selected);
+    int best = -1;
+    bool is_ahead = false;
+    float least = 0;
+    for (int row = 0; row < static_cast<int>(rows.size()); row++) {
+        if (row == m_selected || !canBeSelected(rows[static_cast<std::size_t>(row)])) {
+            continue;
+        }
+        const SDL_FRect to = rowRect(row);
+        const float across = to.x + to.w / 2 - from.x - from.w / 2;
+        const float below = to.y + to.h / 2 - from.y - from.h / 2;
+        const float ahead = right != 0 ? across * static_cast<float>(right) : below * static_cast<float>(down);
+        // Rows that lie over each other are straight ahead, however long they are.
+        const float gap = right != 0 ? std::max({from.y - to.y - to.h, to.y - from.y - from.h, 0.0f}) : std::max({from.x - to.x - to.w, to.x - from.x - from.w, 0.0f});
+        const float beside = gap + std::abs(right != 0 ? below : across) / 100;
+        const bool is_this_ahead = ahead > 1;
+        const bool is_behind = ahead < -1;
+        if (!is_this_ahead && !is_behind) {
+            continue;
+        }
+        const float distance = ahead + BESIDE * beside;
+        if (best < 0 || is_this_ahead > is_ahead || (is_this_ahead == is_ahead && distance < least)) {
+            best = row;
+            is_ahead = is_this_ahead;
+            least = distance;
+        }
+    }
+    if (best >= 0) {
+        m_selected = best;
+        scrollToSelected(rows);
+    }
+}
+
+int MenuList::partOfButton(int row, SDL_FPoint mouse) const {
+    const SDL_FRect rect = rowRect(row);
+    return mouse.x < rect.x + rect.w / 4 ? -1 : mouse.x >= rect.x + rect.w * 3 / 4 ? 1 : 0;
+}
+
 bool MenuList::act(const std::vector<MenuRow>& rows, const MenuPress& press) {
     if (rows.empty()) {
         return false;
@@ -206,17 +253,29 @@ bool MenuList::act(const std::vector<MenuRow>& rows, const MenuPress& press) {
     m_selected = std::min(m_selected, static_cast<int>(rows.size()) - 1);
     const MenuRow& row = rows[m_selected];
     switch (press.action) {
-        case MenuAction::UP: move(rows, -1); return true;
-        case MenuAction::DOWN: move(rows, 1); return true;
+        case MenuAction::UP:
+        case MenuAction::DOWN: {
+            const int down = press.action == MenuAction::DOWN ? 1 : -1;
+            row.up_down ? row.up_down(down) : hasPlacedRows() ? moveTowards(rows, 0, down) : move(rows, down);
+            return true;
+        }
         case MenuAction::LEFT:
         case MenuAction::RIGHT:
             if ((row.kind == RowKind::CHOICE || row.kind == RowKind::SLIDER) && row.change && (press.action == MenuAction::LEFT ? row.has_left : row.has_right)) {
                 row.change(press.action == MenuAction::LEFT ? -1 : 1);
+            } else if (row.kind != RowKind::CHOICE && row.kind != RowKind::SLIDER && hasPlacedRows()) {
+                moveTowards(rows, press.action == MenuAction::LEFT ? -1 : 1, 0);
             }
             return true;
         case MenuAction::CONFIRM:
             if (!canBeSelected(row)) {
                 return false;
+            }
+            if (row.use) {
+                if (!press.repeat) {
+                    row.use();
+                }
+                return true;
             }
             if (!press.repeat && row.change && row.kind != RowKind::SLIDER) {
                 row.change(1);
@@ -267,6 +326,15 @@ bool MenuList::click(const std::vector<MenuRow>& rows, SDL_FPoint mouse) {
         }
         return true;
     }
+    if (const RowPlace* const own = placeOf(m_selected); own != nullptr && own->is_button && row.kind == RowKind::CHOICE) {
+        const int part = partOfButton(m_selected, mouse);
+        if (part == 0 && row.up_down) {
+            row.up_down(1);
+        } else if (row.change) {
+            row.change(part < 0 ? -1 : 1);
+        }
+        return true;
+    }
     const bool on_left_arrow = row.kind == RowKind::CHOICE && mouse.x >= value_left && mouse.x < value_left + MENU_ARROW_WIDTH;
     const bool is_text = row.kind == RowKind::TEXT && mouse.x < noteRect(m_selected).x;
     // At its last choice a click goes round to the first, so that the mouse gets at all of them.
@@ -288,15 +356,15 @@ void MenuList::draw(MenuPainter& painter, const std::vector<MenuRow>& rows) cons
             drawMenuRow(painter, rows[row], rect, value, row == m_selected && isLit() && canBeSelected(rows[row]), m_place.style);
         }
     }
-    drawScrollBar(painter, rows);
+    drawScrollBar(painter, rows, RED);
 }
 
-void MenuList::drawScrollBar(MenuPainter& painter, const std::vector<MenuRow>& rows) const {
+void MenuList::drawScrollBar(MenuPainter& painter, const std::vector<MenuRow>& rows, const SDL_FColor& color) const {
     if (scrollEnd(rows) > 0) {
         const SDL_FRect bar = scrollBarRect();
         const float row_height = bar.h / static_cast<float>(rows.size());
         painter.box(bar, {DIM.r, DIM.g, DIM.b, 0.25f});
         painter.box({bar.x, bar.y + static_cast<float>(m_scroll) * row_height, bar.w, static_cast<float>(shownRows()) * row_height},
-                    m_held == Held::SCROLL_BAR ? CREAM : RED);
+                    m_held == Held::SCROLL_BAR ? CREAM : color);
     }
 }

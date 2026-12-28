@@ -13,12 +13,12 @@
 #include "debug/log.hpp"
 #include "object_files.hpp"
 
-namespace {
-
 std::string artFolder() {
     const char* const program = SDL_GetBasePath();
     return std::string(program != nullptr ? program : "") + "art";
 }
+
+namespace {
 
 std::filesystem::path pathOf(const std::string& folder) { return std::u8string(folder.begin(), folder.end()); }
 

@@ -3,7 +3,7 @@
 -- who are the police see how many they have caught.
 
 local deeds = require("menus/deeds")
-local sheet = require("menus/sheet")
+local original = require("menus/original")
 
 local FIRST_AFTER, EACH = 0.3, 1.5  -- seconds
 
@@ -15,12 +15,12 @@ local DEEDS = {
     { name = "cops_hit", sound = "assaulted", key = "race.statistics.assaulted" },
 }
 local AWARDS = {
-    { name = "cops_crashed", least = 1, sound = "most_wanted", key = "race.statistics.most_wanted" },
-    { name = "was_hit", least = 2, sound = "punching_bag", key = "race.statistics.punching_bag" },
-    { name = "stolen", least = 1, sound = "weapons", key = "race.statistics.master_thief" },
-    { name = "vehicles_hit", least = 2, sound = "cage_rattler", key = "race.statistics.cage_rattler" },
-    { name = "lost", least = 1, sound = "weapons", key = "race.statistics.butterfingers" },
-    { name = "stunned", least = 2, sound = "lightning_rod", key = "race.statistics.lightning_rod" },
+    { name = "cops_crashed", least = 1, sound = "most_wanted", key = "race.statistics.most_wanted", did = "race.statistics.crashed", did_once = "race.statistics.crashed.one" },
+    { name = "was_hit", least = 2, sound = "punching_bag", key = "race.statistics.punching_bag", did = "race.statistics.hit" },
+    { name = "stolen", least = 1, sound = "weapons", key = "race.statistics.master_thief", did = "race.statistics.stole", did_once = "race.statistics.stole.one" },
+    { name = "vehicles_hit", least = 2, sound = "cage_rattler", key = "race.statistics.cage_rattler", did = "race.statistics.damaged" },
+    { name = "lost", least = 1, sound = "weapons", key = "race.statistics.butterfingers", did = "race.statistics.lost", did_once = "race.statistics.lost.one" },
+    { name = "stunned", least = 2, sound = "lightning_rod", key = "race.statistics.lightning_rod", did = "race.statistics.shocked" },
 }
 
 local lines, heard = {}, 0  -- of the last race that was over
@@ -48,44 +48,44 @@ local function policeLines(all)
         end
     end
     local list = {}
-    local function add(text, name, ink)
-        table.insert(list, { text = text, right = name, color = ink or Color.WHITE })
+    local function add(text, is_small)
+        table.insert(list, { text = text, is_small = is_small })
     end
     if caught > 0 then
         add(langText("race.statistics.caught", { n = caught }))
     end
     for _, rider in ipairs(all) do
         local number = rider.score()
-        add(langText(number > 0 and "race.statistics.you_got" or "race.statistics.you_got_none", { n = number }), #all > 1 and rider.name() or nil)
+        local line = langText(number > 0 and "race.statistics.you_got" or "race.statistics.you_got_none", { n = number })
+        add(#all > 1 and langText("race.statistics.police_name", { name = rider.name(), line = line }) or line)
     end
-    add(langText(at_large > 0 and "race.statistics.at_large" or "race.statistics.nobody_got_away", { n = at_large }), nil, sheet.YELLOW)
+    add(langText(at_large > 0 and "race.statistics.at_large" or "race.statistics.nobody_got_away", { n = at_large }), true)
     return list
 end
 
 local function racerLines(all)
     local list = {}
     local alone = #all == 1 and all[1]
-    local function add(entry, rider, number, ink)
-        local text = langText(entry.key, { n = number })
-        table.insert(list, { text = text, right = not alone and rider.name() or nil, sound = entry.sound, color = ink })
-    end
     for _, entry in ipairs(DEEDS) do
         local rider, number = alone, alone and deeds.of(alone, entry.name)
         if not alone then
             rider, number = deeds.most(entry.name)
         end
         if rider and number > 0 and isPlayer(rider) then
-            add(entry, rider, number, Color.WHITE)
+            local line = langText(entry.key, { n = number })
+            table.insert(list, { text = alone and line or langText("race.statistics.by", { line = line, name = rider.name() }), sound = entry.sound })
         end
     end
     for _, entry in ipairs(AWARDS) do
         local rider, number = deeds.most(entry.name)
         if rider and number >= entry.least and isPlayer(rider) then
-            add(entry, rider, number, sheet.YELLOW)
+            local did = langText(number == 1 and entry.did_once or entry.did, { n = number })
+            local key = alone and "race.statistics.award" or "race.statistics.award_of"
+            table.insert(list, { text = langText(key, { award = langText(entry.key), name = rider.name(), did = did }), sound = entry.sound })
         end
     end
     if #list == 0 then
-        table.insert(list, { text = langText("race.statistics.nothing"), color = Color.WHITE })
+        table.insert(list, { text = langText("race.statistics.nothing") })
     end
     return list
 end
@@ -95,20 +95,39 @@ events.onRaceEnd(function()
     lines, heard = race.mode() == GameMode.COP and policeLines(all) or racerLines(all), 0
 end)
 
-sheet.addPage("base:statistics", {
+-- How large the letters are, for which that many lines still fit. The original's get smaller as the lines come.
+local function sizeFor(count)
+    local TOP, BOTTOM, STEP = 55, 200, 24
+    return math.min(0.9, (BOTTOM - TOP) / (math.max(count, 1) * STEP)), TOP, STEP
+end
+
+local function hearNew(count)
+    while heard < count do
+        heard = heard + 1
+        if lines[heard].sound then
+            sound.play(lines[heard].sound)
+        end
+    end
+end
+
+menu.add("base:statistics", {
+    look = Look.GAME,
+    background = "base:sprite_thrash_backdrop",
     title_key = "race.statistics.title",
+    has_back = false,
+    confirm_key = "big_game.go_on",
     wait = 0.9,
-    lines = function(seconds)
-        local shown = {}
-        for number = 1, math.min(math.floor((seconds - FIRST_AFTER) / EACH) + 1, #lines) do
-            shown[number] = lines[number]
+    draw = function(view)
+        deeds.has_seen_end = true
+        local count = math.min(math.max(math.floor((view.seconds - FIRST_AFTER) / EACH) + 1, 0), #lines)
+        hearNew(count)
+        local scale, y, step = sizeFor(count)
+        for i = 1, count do
+            local size = scale * (lines[i].is_small and original.SMALL or original.LARGE)
+            original.text(view, lines[i].text, 40, y, { size = size, width = 242 })
+            y = y + scale * step
         end
-        while heard < #shown do
-            heard = heard + 1
-            if lines[heard].sound then
-                sound.play(lines[heard].sound)
-            end
-        end
-        return shown
     end,
+    on_click = function() menu.close() end,
+    on_back = menu.close,
 })

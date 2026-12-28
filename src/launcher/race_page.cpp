@@ -26,8 +26,9 @@ constexpr const char* TITLE = "base:title";
 constexpr const char* INTRO = "base:intro";
 constexpr const char* JOIN = "base:join";
 constexpr const char* PICK = "base:pick";
+constexpr const char* LOADING = "base:loading";
 constexpr const char* PAGES_OF_GAME[] = {"base:hosting", "base:watch"};  // with all that is opened over them
-constexpr std::string_view PAGES_AFTER_RACE[] = {"base:results", "base:statistics", "base:race_finished", "base:wrecked", "base:busted"};
+constexpr std::string_view PAGES_AFTER_RACE[] = {"base:statistics", "base:race_finished", "base:wrecked", "base:busted"};
 constexpr std::size_t LONGEST_TEXT = 24;  // of names and addresses, in letters
 
 std::string shortText(const UiArgs& args, std::size_t number) {
@@ -626,6 +627,8 @@ void RacePage::addTitleFunctions() {
         }
         return UiValue(std::move(list));
     });
+    add("setup", "isLoading", UiUse::QUESTION, [this](const UiArgs&) { return UiValue(m_is_loading); });
+    add("setup", "isBigGame", UiUse::QUESTION, [this](const UiArgs&) { return UiValue(m_choices.big_game.has_value()); });
     add("setup", "startDemo", UiUse::COMMAND, [this](const UiArgs& args) {
         if (m_online || m_ui.isInRace() || m_choices.big_game || m_usual_choices) {
             args.fail("somebody is playing");
@@ -633,6 +636,20 @@ void RacePage::addTitleFunctions() {
         startDemo();
         return UiValue();
     });
+}
+
+void RacePage::beginLoading() {
+    m_is_loading = true;
+    m_ui.scripts().open(LOADING);
+}
+
+bool RacePage::isLoadingShown() const {
+    const std::vector<UiScripts::OpenMenu>& open = m_ui.scripts().openMenus();
+    return std::ranges::find(open, LOADING, &UiScripts::OpenMenu::id) != open.end();
+}
+
+void RacePage::closeLoading() {
+    std::erase_if(m_ui.scripts().openMenus(), [](const UiScripts::OpenMenu& open) { return open.id == LOADING; });
 }
 
 // --- Replays ---
@@ -813,7 +830,6 @@ void RacePage::openPagesAfterRace(const Rider* player, bool has_ended) {
     }
     if (has_ended && !is_out) {
         m_ui.scripts().open("base:statistics");
-        m_ui.scripts().open("base:results");
     }
 }
 

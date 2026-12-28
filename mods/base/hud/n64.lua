@@ -1,6 +1,7 @@
 -- The HUD as the N64 has it. All places and sizes are its own: pixels of a screen 320 wide and 240 high, and in a split screen
 -- of each player's part of it, 320x120 or 160x120.
 
+local letters = require("hud/letters")
 local racers = require("hud/racers")
 
 local pieces = {}
@@ -9,10 +10,7 @@ local function rgb(red, green, blue, alpha)
     return color(red / 255, green / 255, blue / 255, (alpha or 255) / 255)
 end
 
--- `cell` is the height of a letter's cell. Its first row is empty, but draw.text and draw.fontSize count it in as well.
-local SMALL = { font = Font.ORIGINAL_SMALL, cell = 12 }
-local DIGITS = { font = Font.ORIGINAL_MEDIUM, cell = 16 }
-local LARGE = { font = Font.ORIGINAL_LARGE, cell = 20 }
+local SMALL, DIGITS, LARGE = letters.SMALL, letters.DIGITS, letters.LARGE
 
 local GOLD = rgb(200, 150, 40, 200)
 local ORANGE = rgb(255, 150, 40, 200)
@@ -117,14 +115,12 @@ end
 -- `x` and `y` are in the N64's pixels. `look` has font, scale, color, box and shadow.
 local function write(view, text, x, y, look)
     local pixel, scale = view.pixel, look.scale or 1
-    local options = {
-        font = look.font.font, size = draw.fontSize(look.font.font) * scale * pixel, color = look.color, shadow = look.shadow,
-    }
+    local options = letters.look(look.font, scale * pixel, look.color, look.shadow)
     if look.box then
         local width = look.width or draw.textWidth(text, options) / pixel
         draw.box((x - 2 * scale) * pixel, (y - 3 * scale) * pixel, (width + 4 * scale) * pixel, (look.font.cell + 6) * scale * pixel, look.box)
     end
-    draw.text(text, x * pixel, y * pixel, options)
+    letters.write(text, x * pixel, y * pixel, scale * pixel, options)
 end
 
 -- --- Speed ---
@@ -413,10 +409,14 @@ function pieces.gap(view)
         return
     end
     local look = { font = SMALL, scale = 0.85, color = Color.WHITE, shadow = true }
-    local measure = { font = SMALL.font, size = draw.fontSize(SMALL.font) * look.scale }
+    local measure = letters.look(SMALL, look.scale)
     local number, x = string.format("%.1f", metres), leftOf(view, place[1], LEFT)
+    -- The name stays where it is while the digits change, as they aren't all as wide.
     local digits = #number:gsub("%.", "")
     local name_at = math.max(draw.textWidth(number, measure), digits * 10 * look.scale)
+    if measure.font == Font.GAME then
+        name_at = digits * draw.textWidth("0", measure) + draw.textWidth(". ", measure) + 2
+    end
     look.width = name_at + draw.textWidth(other.name(), measure)
     look.box = metres >= 0 and BOX_GREEN or BOX_RED
     write(view, number, x, place[2], look)

@@ -152,6 +152,18 @@ private:
     }
 };
 
+// What the launcher gives to the menus of a race in the game.
+GameUi& withLauncher(GameUi& ui, Settings& settings) {
+    const auto add = [&](const char* name, UiUse use, auto run) { ui.scripts().addFunction({"settings", name, use, run}); };
+    add("raceMusicVolume", UiUse::QUESTION, [&settings](const UiArgs&) { return UiValue(settings.music_volume_race); });
+    add("setRaceMusicVolume", UiUse::COMMAND, [&settings](const UiArgs& args) { return settings.music_volume_race = args.whole(0, 0, 10), UiValue(); });
+    add("fillsWindow", UiUse::QUESTION, [&settings](const UiArgs&) { return UiValue(settings.aspect_ratio == 1); });
+    add("setFillsWindow", UiUse::COMMAND, [&settings](const UiArgs& args) { return settings.aspect_ratio = args.boolean() ? 1 : 0, UiValue(); });
+    ui.scripts().addFunction({"replay", "last", UiUse::QUESTION, [](const UiArgs&) { return UiValue(UiValue::Fields{{"has_crashes", true}, {"is_saved", false}}); }});
+    ui.scripts().addFunction({"replay", "save", UiUse::COMMAND, [](const UiArgs&) { return UiValue(); }});
+    return ui;
+}
+
 // A race with the players' hands.
 class Hands {
 public:
@@ -165,7 +177,7 @@ public:
           m_picture_ns(SDL_NS_PER_SECOND / static_cast<Uint64>(pictures_per_second)),
           race(drawing.assets, choices, settings.bugs, 1, mods),
           ui(settings, mods_folder),
-          screen(drawing, other_race != nullptr ? *other_race : race, ui, settings, folder + "/settings.txt", choices, nullptr, silentSound()) {
+          screen(drawing, other_race != nullptr ? *other_race : race, withLauncher(ui, settings), settings, folder + "/settings.txt", choices, nullptr, silentSound()) {
         expect(screen.hasWindows() && static_cast<int>(race.ownRiders().size()) == choices.player_count, ("a race opens for " + choices.track.text()).c_str());
         go(0);
     }
@@ -565,7 +577,7 @@ void testScriptMenus(Drawing& drawing, const std::string& folder) {
             hud.add("rows:cheat", function() if not pcall(game.leave) and not pcall(camera.zoom, 1) then draw.text("no", 5, 5) end end)
             menu.addRow("base:pause", function()
                 return { kind = Row.ACTION, label = "Mine", on_use = function() menu.open("rows:menu") end }
-            end, { after = "race.pause.camera" })
+            end, { after = "main.options" })
             menu.add("rows:menu", { title = "Mine", rows = function()
                 local rows = { { kind = Row.ACTION, label = "Closer", on_use = function() camera.zoom(-1) end },
                                { kind = Row.ACTION, label = "Again", on_use = game.restart }, { kind = Row.ACTION, label = "On", on_use = game.resume },
@@ -582,7 +594,7 @@ void testScriptMenus(Drawing& drawing, const std::string& folder) {
         ride.tap(SDL_SCANCODE_ESCAPE);
         RaceMenu* menu = ride.screen.menu();
         const int own = findCaption(*menu, "Mine");
-        expect(own > 0 && menu->rows()[static_cast<std::size_t>(own) - 1].label == langText("race.pause.camera"), "a mod's row is where it wants");
+        expect(own > 0 && menu->rows()[static_cast<std::size_t>(own) - 1].label == langText("main.options"), "a mod's row is where it wants");
         ride.picture("menu_pause");
         ride.click(menu->rowRect(own));
         ride.picture("menu_mod");
@@ -606,6 +618,30 @@ void testScriptMenus(Drawing& drawing, const std::string& folder) {
         ride.click(ride.screen.menu()->rowRect(own));
         ride.click(ride.screen.menu()->rowRect(findCaption(*ride.screen.menu(), "Again")));
         expect(ride.screen.menu() == nullptr && ride.world().race.phase == RacePhase::COUNTDOWN, "game.restart() begins anew");
+    }
+    {
+        // Only in the Big Game it costs anything to leave.
+        RaceChoices choices = choose("base:track_milk_run");
+        choices.big_game = BigGameRide{};
+        Hands ride(drawing, choices, folder);
+        ride.waitForStart();
+        ride.tap(SDL_SCANCODE_ESCAPE);
+        ride.clickRow("main.options");
+        ride.picture("menu_pause_options");
+        const int volume = ride.settings.music_volume_race;
+        ride.tap(SDL_SCANCODE_LEFT);
+        expect(ride.settings.music_volume_race != volume, "the pause menu changes how loud the music is");
+        ride.clickRow("race.pause.camera");
+        ride.picture("menu_camera");
+        ride.tap(SDL_SCANCODE_ESCAPE);
+        ride.tap(SDL_SCANCODE_ESCAPE);
+        ride.clickRow("race.pause.quit");
+        ride.picture("menu_pause_quit");
+        ride.tap(SDL_SCANCODE_RETURN);
+        expect(!ride.screen.isDone() && findCaption(*ride.screen.menu(), langText("race.pause.quit")) >= 0, "it asks, and begins with No");
+        ride.clickRow("race.pause.quit");
+        ride.clickRow("big_game.yes");
+        expect(ride.screen.isDone(), "Yes leaves");
     }
     {
         // The example that the guide tells people to copy.
@@ -674,7 +710,7 @@ void testResultWindows(Drawing& drawing, const std::string& folder) {
     Settings settings = Hands::startSettings();
     EndedRace race(drawing.assets, choices, settings.bugs);
     GameUi ui(settings);
-    RaceScreen screen(drawing, race, ui, settings, folder + "/settings.txt", choices, nullptr, silentSound());
+    RaceScreen screen(drawing, race, withLauncher(ui, settings), settings, folder + "/settings.txt", choices, nullptr, silentSound());
     const auto at = [](double seconds) { return SDL_NS_PER_SECOND + static_cast<Uint64>(seconds * 1e9); };
     screen.moveOn(at(0));
     screen.moveOn(at(0.1));
@@ -684,7 +720,66 @@ void testResultWindows(Drawing& drawing, const std::string& folder) {
         screen.frame(0);
         screen.frame(1);
     }
-    expect(screen.isDone() && screen.hasEnded(), "both windows go back to the launcher, which has the results");
+    expect(!screen.isDone() && screen.menu() != nullptr && findRow(screen.menu()->rows(), langText("big_game.go_on")) >= 0, "the end of the race shows until somebody goes on");
+    screen.handleEvent(buttonEvent(PAD_2, SDL_GAMEPAD_BUTTON_SOUTH, true, at(3.2)));
+    expect(screen.isDone() && screen.hasEnded() && !screen.wantsCrashes(), "then both windows go back to the launcher");
+}
+
+// While the crashes are watched the race's screen is gone. The next one shows the end again, which nobody is told of a second time.
+void testEndTwice(Drawing& drawing, const std::string& folder) {
+    RaceChoices choices = choose("base:track_milk_run");
+    Settings settings = Hands::startSettings();
+    EndedRace race(drawing.assets, choices, settings.bugs);
+    GameUi ui(settings);
+    withLauncher(ui, settings);
+    int kept = 0;
+    RaceFinale finale;
+    finale.keep = [&kept](const Replay& replay) { kept += replay.steps.empty() ? 0 : 1; };
+    double seconds = 1;
+    for (const char* const button : {"race.end.highlights", "race.end.highlights", "big_game.go_on"}) {
+        RaceScreen screen(drawing, race, ui, settings, folder + "/settings.txt", choices, nullptr, silentSound(), &finale);
+        const auto go = [&](double how_long) {
+            for (const double end = seconds + how_long; seconds < end; seconds += 0.02) {
+                screen.moveOn(static_cast<Uint64>(seconds * 1e9));
+                screen.frame(0);
+            }
+        };
+        go(race.is_over ? 0 : 8);
+        race.is_over = true;
+        go(2);
+        const int row = screen.menu() != nullptr ? findRow(screen.menu()->rows(), langText(button)) : -1;
+        expect(row >= 0, "the end of the race shows");
+        if (row >= 0) {
+            screen.menu()->rows()[static_cast<std::size_t>(row)].change(1);
+            screen.handleEvent(keyEvent(SDL_SCANCODE_F15, true, static_cast<Uint64>(seconds * 1e9)));
+        }
+        expect(screen.isDone() && screen.hasEnded() && screen.wantsCrashes() == (std::strcmp(button, "race.end.highlights") == 0), button);
+    }
+    expect(kept == 1, "the replay is kept once");
+}
+
+// What the end of a race shows in each part of the window, and its buttons.
+void testEndScreen(Drawing& drawing, const std::string& folder) {
+    const fs::path mods = modsWith(folder, "nothing", "");  // without the examples
+    for (const int players : {1, 2, 4}) {
+        RaceChoices choices = choose("base:track_milk_run", players);
+        choices.computer_riders.count = 11;
+        EndedRace race(drawing.assets, choices, Settings().bugs);
+        Hands ride(drawing, choices, folder, 60, mods, {}, &race);
+        ride.go(12);
+        race.is_over = true;
+        ride.go(3);
+        ride.picture(std::format("race_end_{}", players));
+        const Vec3d eye = ride.eye();
+        const std::uint32_t step = race.world().step;
+        ride.go(1);
+        const Vec3d later = ride.eye();
+        expect(race.world().step > step && std::hypot(eye.x - later.x, eye.y - later.y) > 0.2, "the race goes on, and the camera around the riders");
+        ride.tap(SDL_SCANCODE_LEFT);
+        expect(!ride.screen.isDone(), "one can choose");
+        ride.clickRow(players == 1 ? "race.end.highlights" : "big_game.go_on");
+        expect(ride.screen.isDone() && ride.screen.hasEnded() && ride.screen.wantsCrashes() == (players == 1), "a click watches the crashes, or goes on");
+    }
 }
 
 // All that a script can draw, in one part of the window and in several. To look at.
@@ -868,6 +963,32 @@ void testNewHudPictures(Drawing& drawing, const std::string& folder) {
     }
 }
 
+// With the new graphics the HUD and the pause menu have the letters of the main game's menus.
+void testNewLetters(Drawing& drawing, const std::string& folder) {
+    for (const int players : {1, 2}) {
+        Hands ride(drawing, choose("base:track_milk_run", players), folder);
+        ride.settings.graphics_style = static_cast<int>(GraphicsStyle::NEW);
+        ride.race.stage = [&](World& world) {
+            const std::span<const RiderId> own = ride.race.ownRiders();
+            for (std::size_t i = 0; i < own.size(); i++) {
+                setState(world, own[i], {7520.6f, 8250, 114.09f, 1, 0.8f, 7, 1, 4.237f, "Big Jim", 61.5f});
+            }
+        };
+        ride.race.hands = [&](const Rider& rider, std::size_t) { return roadInput(ride.world(), rider, 0); };
+        ride.race.hit = {.kind = RideEventKind::CRASH};
+        ride.waitForStart();
+        ride.go(3);
+        ride.race.has_hits = true;
+        ride.go(0.2);
+        ride.race.has_hits = false;
+        ride.picture(std::format("letters_{}", players));
+        ride.tap(SDL_SCANCODE_ESCAPE);
+        ride.picture(std::format("letters_pause_{}", players));
+        ride.clickRow("main.options");
+        ride.picture(std::format("letters_options_{}", players));
+    }
+}
+
 // The debug panel: everything it has can be clicked while the race goes on.
 void testDebugPanel(Drawing& drawing, const std::string& folder) {
     RaceChoices choices = choose("base:track_milk_run", 1);
@@ -1003,6 +1124,7 @@ void testDebugPanel(Drawing& drawing, const std::string& folder) {
 
     // Without the mouse: from the pause menu.
     ride.tap(SDL_SCANCODE_ESCAPE);
+    ride.clickRow("main.options");
     ride.clickRow("race.pause.debug");
     panel = ride.screen.debugPanel();
     expect(panel != nullptr && panel->hasKeys() && ride.screen.menu() == nullptr, "the pause menu opens it too, for keys and gamepads");
@@ -2293,7 +2415,7 @@ void testEventsOnce(Drawing& drawing, const std::string& folder) {
     Settings settings = Hands::startSettings();
     ToldRace race(drawing.assets, choices, settings.bugs, 1);
     GameUi ui(settings, mods);
-    RaceScreen screen(drawing, race, ui, settings, folder + "/settings.txt", choices, nullptr, silentSound());
+    RaceScreen screen(drawing, race, withLauncher(ui, settings), settings, folder + "/settings.txt", choices, nullptr, silentSound());
     const auto at = [](double seconds) { return SDL_NS_PER_SECOND + static_cast<Uint64>(seconds * 1e9); };
     screen.handleEvent(keyEvent(SDL_SCANCODE_W, true, at(0)));
     for (int picture = 0; picture < 60 * 30; picture++) {
@@ -2880,6 +3002,7 @@ void testRace(Drawing& drawing, const std::string& folder) {
     expect(ride.screen.menu() != nullptr, "and pauses");
 
     // The camera.
+    ride.clickRow("main.options");
     ride.clickRow("race.pause.camera");
     const Vec3d eye_before = ride.eye();
     ride.clickRow("race.camera.distance", 0.75f);
@@ -2921,7 +3044,7 @@ void testRace(Drawing& drawing, const std::string& folder) {
     ride.key(SDL_SCANCODE_U, false);
     expect(ride.speed() > 5, "the changed key is the throttle at once");
     ride.tap(SDL_SCANCODE_ESCAPE);
-    ride.clickRow("race.pause.leave");
+    ride.clickRow("race.pause.quit");
     expect(ride.screen.isDone(), "Leave leaves");
 }
 
@@ -2953,6 +3076,10 @@ void testFinish(Drawing& drawing, const std::string& folder) {
         }
     }
     expect(ride.rider().info.finished && ride.screen.isRaceOver(), "a race ridden with keys gets to the finish and the results");
+    ride.go(2);
+    ride.picture("race_end");
+    expect(!ride.screen.isDone(), "which stay");
+    ride.tap(SDL_SCANCODE_RETURN);
     std::printf("      one lap in %s\n", raceTimeText(ride.rider().info.race_time).c_str());
     expect(ride.screen.isDone() && ride.screen.hasEnded(), "and then the race is left");
 }
@@ -3050,7 +3177,7 @@ void testOnline(Drawing& drawing, const std::string& folder) {
     for (int i = 0; i < 2; i++) {
         rides[i].emplace(*games[i]);
         uis[i].emplace(settings).setOnlineGame([&games, i] { return games[i].get(); });
-        screens[i] = std::make_unique<RaceScreen>(drawing, *rides[i], uis[i].value(), settings, folder + "/settings.txt", choices[i], nullptr, silentSound());
+        screens[i] = std::make_unique<RaceScreen>(drawing, *rides[i], withLauncher(uis[i].value(), settings), settings, folder + "/settings.txt", choices[i], nullptr, silentSound());
     }
     const auto draw = [&] {
         reportAlive();
@@ -3216,6 +3343,10 @@ void testOnline(Drawing& drawing, const std::string& folder) {
                     raceTimeText(world.riders.find(rides[1]->ownRiders()[0])->info.race_time).c_str(), static_cast<double>(farthest));
     }
     expect(rides[0]->world().riders.find(rides[1]->ownRiders()[0])->info.race_time == rides[1]->world().riders.find(rides[1]->ownRiders()[0])->info.race_time, "with the same times");
+    go(1.5);
+    savePictureOf(1, "online_end");
+    tap(0, SDL_SCANCODE_RETURN);
+    tap(1, SDL_SCANCODE_RETURN);
     expect(screens[0]->isDone() && screens[1]->isDone(), "and both go to the pages after a race");
     games[0]->leaveRace();
     games[1]->leaveRace();
@@ -3312,6 +3443,7 @@ void testReplay(Drawing& drawing, const std::string& folder) {
             Hands watcher(drawing, choices, folder, 60, {}, {}, race.get());
             run(*race, watcher);
         }
+        expect(silentSound().music().muted == 0, "the music comes back after it");
     };
     const auto ownPlace = [&](const ReplayRace& race) { return race.world().riders.find(replay->own_riders[0])->machine.draw_pos; };
     watch(ReplayPart::WHOLE_RACE, [&](ReplayRace& race, Hands& watcher) {
@@ -3632,7 +3764,7 @@ void testAttachmentsOnline(Drawing& drawing, const std::string& folder) {
     for (int i = 0; i < 2; i++) {
         rides[i].emplace(*games[i]);
         uis[i].emplace(settings).setOnlineGame([&games, i] { return games[i].get(); });
-        screens[i] = std::make_unique<RaceScreen>(drawing, *rides[i], uis[i].value(), settings, folder + "/settings.txt", choices[i], nullptr, silentSound());
+        screens[i] = std::make_unique<RaceScreen>(drawing, *rides[i], withLauncher(uis[i].value(), settings), settings, folder + "/settings.txt", choices[i], nullptr, silentSound());
     }
     const auto go = [&](double seconds) {
         for (const Uint64 end = SDL_GetTicksNS() + static_cast<Uint64>(seconds * 1e9); SDL_GetTicksNS() < end;) {
@@ -4178,7 +4310,7 @@ void testSettingsKey(Drawing& drawing, const std::string& folder) {
 
     ride.race.stage = [](World& world) { world.race.phase = RacePhase::OVER; };
     ride.go(1);
-    expect(ride.screen.isDone(), "the race is over");
+    expect(ride.screen.hasEnded() && ride.screen.menu() != nullptr && !ride.screen.isDone(), "the race is over, and its end shows");
 }
 
 // Hard hits all the time: only the gamepad that somebody rides with may shake.
@@ -4292,6 +4424,7 @@ void testRumble(Drawing& drawing, const std::string& folder) {
         ride.button(first.id, SDL_GAMEPAD_BUTTON_START, true);
         ride.go(0);
         expect(!first.is_shaking && !second.is_shaking, "both are still again");
+        ride.clickRow("main.options");
         ride.clickRow("race.pause.settings");
         SettingsMenu& menu = ride.screen.menu()->settingsMenu();
         const auto choose_rumble = [&](int player, int rumble) {
@@ -4575,6 +4708,7 @@ void testSound(Drawing& drawing, const std::string& folder, const std::string& r
     for (const bool has_bug : {true, false}) {
         ride.settings.bugs.set(OriginalBug::NO_MUSIC_AFTER_CAMERA, has_bug);
         start();
+        ride.clickRow("main.options");
         ride.clickRow("race.pause.camera");
         start();
         ride.go(2);
@@ -4582,6 +4716,7 @@ void testSound(Drawing& drawing, const std::string& folder, const std::string& r
     }
     ride.settings.bugs.set(OriginalBug::NO_MUSIC_AFTER_CAMERA, true);
     start();
+    ride.clickRow("main.options");
     ride.clickRow("race.pause.camera");
     start();
     start();
@@ -5242,6 +5377,7 @@ int main(int argc, char** argv) {
         }
         if (part == "replay") {
             testReplay(*drawing, folder);
+            testNewLetters(*drawing, folder);
             stopWatchdog();
             expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
             return finishTest("ride_test");
@@ -5292,6 +5428,7 @@ int main(int argc, char** argv) {
         }
         if (argc > 3 && std::string(argv[3]) == "new_hud") {
             testNewHudPictures(*drawing, folder);
+            testNewLetters(*drawing, folder);
             stopWatchdog();
             expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
             return finishTest("ride_test");
@@ -5324,6 +5461,16 @@ int main(int argc, char** argv) {
         }
         if (argc > 3 && std::string(argv[3]) == "listen") {
             writeRaceSounds(*drawing, folder, argv[1]);
+            stopWatchdog();
+            return finishTest("ride_test");
+        }
+        if (argc > 3 && std::string(argv[3]) == "menus") {
+            testResultWindows(*drawing, folder);
+            testEndScreen(*drawing, folder);
+            testEndTwice(*drawing, folder);
+            testScriptMenus(*drawing, folder);
+            testFinish(*drawing, folder);
+            testOnline(*drawing, folder);
             stopWatchdog();
             return finishTest("ride_test");
         }
@@ -5383,6 +5530,8 @@ int main(int argc, char** argv) {
         testScriptPictures(*drawing, folder);
         testHudCost(*drawing, folder);
         testResultWindows(*drawing, folder);
+        testEndScreen(*drawing, folder);
+        testEndTwice(*drawing, folder);
         expect(log.problems() == 0, "no warnings and errors in the log so far");
         testScriptMenus(*drawing, folder);
         expect(log.takeProblems() > 0, "the log tells of the broken scripts");

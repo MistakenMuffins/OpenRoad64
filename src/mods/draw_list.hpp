@@ -23,7 +23,7 @@ struct DrawRect {
     bool operator==(const DrawRect&) const = default;
 };
 
-// SHARP is the launcher's own lettering, GAME that of the main game's menus (SHARP during a race). The others are the
+// SHARP is the launcher's own lettering, GAME that of the main game's menus (as ORIGINAL during a race). The others are the
 // original's, from the player's ROM; ORIGINAL is the one of them that comes nearest to the size wanted.
 enum class DrawFont { SHARP, GAME, ORIGINAL, ORIGINAL_SMALL, ORIGINAL_MEDIUM, ORIGINAL_LARGE };
 constexpr int DRAW_FONT_COUNT = 6;

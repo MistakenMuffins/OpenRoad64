@@ -38,6 +38,11 @@ public:
     void showIntro();  // over the main menu: the title, and before it the logos unless the player skips them
     void close();
     bool isOpen() const { return m_menu.isOpen(); }
+    // The page that covers the loading of a race. It stays until the player goes on, or has had the time to read it.
+    void beginLoading();
+    void endLoading() { m_is_loading = false; }
+    bool isLoadingShown() const;
+    void closeLoading();
     bool takeStart() { return std::exchange(m_wants_start, false); }  // the player wants to ride now
 
     // Every race is kept until the next one, to be watched again on the page for that, and to be saved there.
@@ -133,6 +138,7 @@ private:
     ScriptMenu m_menu;
     BigGamePage m_big_game;
     bool m_wants_start = false;
+    bool m_is_loading = false;
     std::filesystem::path m_replay_folder;
     std::vector<ReplayInfo> m_replays;  // the saved ones
     std::shared_ptr<const Replay> m_last_race;

@@ -173,7 +173,7 @@ int modsGet(ScriptState& state, const Args& args) {
         const std::optional<TextId> id = name.get_type() == sol::type::string ? TextId::parse(mod + ":" + name.as<std::string>()) : std::nullopt;
         const auto offer = id ? state.offers.find(*id) : state.offers.end();
         lua_State* const raw = functions.lua_state();
-        if (offer == state.offers.end()) {
+        if (offer == state.offers.end() || offer->second.mod->is_off) {
             return sol::make_object(raw, sol::lua_nil);
         }
         lua_pushlightuserdata(raw, &state);
@@ -222,11 +222,4 @@ int eventsSend(ScriptState& state, const Args& args) {
         }
     }
     return 0;
-}
-
-void forgetOffers(ScriptState& state, const ScriptMod& mod) {
-    std::erase_if(state.offers, [&mod](const auto& entry) { return entry.second.mod == &mod; });
-    for (auto& [name, handlers] : state.mod_events) {
-        std::erase_if(handlers, [&mod](const EventHandler& handler) { return handler.mod == &mod; });
-    }
 }
