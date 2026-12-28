@@ -212,12 +212,13 @@ const std::vector<ObjectLight>* findLights(const TextId& id, const ObjectLights&
 
 Light lightOf(const ObjectLight& light, const LitThing& thing, float strength, bool brakes) {
     const auto toWorld = [&](const Vec3f& way) { return RR_quatRotate(thing.rotation, turnLeft(way, light.turn)); };
-    const Vec3f from_thing = RR_quatRotate(thing.rotation, light.position);
+    const Vec3f& scale = thing.scale;
+    const Vec3f from_thing = RR_quatRotate(thing.rotation, {light.position.x * scale.x, light.position.y * scale.y, light.position.z * scale.z});
     Light shown;
     shown.position = {thing.place.x + from_thing.x, thing.place.y + from_thing.y, thing.place.z + from_thing.z};
     const Vec3f ahead = toWorld({light.kind == TAIL ? -1.0f : 1.0f, 0, 0});
     shown.pool_along = ahead;
-    const float above_floor = light.position.z - thing.floor;
+    const float above_floor = (light.position.z - thing.floor) * scale.z;
     switch (light.kind) {
         case HEAD:
             shown.direction = toWorld({0.9703f, 0, -0.2419f});  // 14 degrees down, so that the beam ends on the road

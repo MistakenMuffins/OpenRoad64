@@ -104,13 +104,14 @@ constexpr Name NAMES[] = {
     {"base:track_terminal_ride", "track.terminal_ride"},
 };
 
-std::string nameKey(const TextId& id) {
+// `other`: for one of a mod's.
+std::string nameKey(const TextId& id, const std::string& other = "") {
     for (const Name& name : NAMES) {
         if (name.id == id.text()) {
             return std::string(name.key);
         }
     }
-    return id.text();
+    return other.empty() ? id.text() : other;
 }
 
 }  // namespace
@@ -164,7 +165,7 @@ RoadThings roadThings(const WorldMap& map) {
     for (std::size_t cell = 0; cell < map.cells.size(); cell++) {
         for (const SceneryItem& item : map.cells[cell].scenery) {
             if (item.is_here && !item.faces_camera) {
-                things.standing.push_back({item.model, static_cast<std::uint32_t>(cell), item.position, item.rotation});
+                things.standing.push_back({item.model, static_cast<std::uint32_t>(cell), item.position, item.rotation, item.scale});
             }
         }
     }
@@ -192,7 +193,7 @@ Content raceContent(const Assets& assets) {
     const Ground ground = {assets.world, assets.ride_tuning.surfaces};
     for (const auto& [id, track] : assets.tracks) {
         TrackKind kind;
-        kind.name_key = nameKey(id);
+        kind.name_key = nameKey(id, track.own_roads ? track.title : "");
         kind.path = buildTrackPath(track, ground);
         if (kind.path) {
             content.tracks.add(id, kind);

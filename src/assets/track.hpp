@@ -2,10 +2,13 @@
 // the traffic and the money come from is a race's business and not here.
 #pragma once
 
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "rom_data.hpp"
+
+struct RoadNetwork;  // world_map.hpp
 
 struct TrackPlace {
     float x = 0, y = 0;  // in metres, as in WorldMap
@@ -21,6 +24,8 @@ struct Track {
     // If the way comes past the start again before the finish, the track is a circuit.
     TrackPlace start;
     TrackPlace finish;
+    // Of a road that a mod has drawn: it isn't joined to the original's. Null: WorldMap::roads.
+    std::shared_ptr<const RoadNetwork> own_roads;
 };
 
 // Track number `number` in the ROM's list. Throws DamagedData.

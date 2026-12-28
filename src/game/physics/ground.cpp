@@ -50,7 +50,7 @@ std::optional<Sample> RR_vtxTriangleSample(const GroundCorner& p, const GroundCo
     return sample;
 }
 
-std::optional<Sample> sampleTriangle(const WorldCell& cell, const std::array<std::uint32_t, 3>& corners, const GroundPoint& point) {
+std::optional<Sample> sampleAlone(const WorldCell& cell, const std::array<std::uint32_t, 3>& corners, const GroundPoint& point) {
     return RR_vtxTriangleSample(cell.ground_corners[corners[0]], cell.ground_corners[corners[1]], cell.ground_corners[corners[2]],
                                 point.x - cell.middle.x * GROUND_UNITS_PER_METRE, point.y - cell.middle.y * GROUND_UNITS_PER_METRE);
 }
@@ -96,6 +96,21 @@ ListPart RR_objFindItem(const WorldMap& map, const WorldCell& cell, const Ground
     return x <= LAST && y <= LAST ? cell.square(x, y).ground : cell.square(LAST, LAST).ground;
 }
 
+// The number of the mod's road that a corner belongs to, or 0.
+int roadOf(const WorldCell& cell, std::uint32_t corner) {
+    int road = 0;
+    for (const RoadCorners& corners : cell.road_corners) {
+        road = corner >= corners.first ? corners.road : road;
+    }
+    return road;
+}
+
+// Not where a road of a mod covers the triangle.
+std::optional<Sample> sampleTriangle(const WorldMap& map, const GroundTriangle& triangle, const GroundPoint& point) {
+    const std::optional<Sample> sample = sampleAlone(map.cells[triangle.cell], triangle.corners, point);
+    return sample && isUnderRoad(map, triangle, point.x, point.y, sample->height / GROUND_UNITS_PER_METRE) ? std::nullopt : sample;
+}
+
 // Looks at all triangles of the square that (x, y) is in. In a group, the first one lower than the point
 // ends the search there; of those from several groups the highest wins. If none is lower, it takes the
 // lowest one above. Triangles seen from below don't count.
@@ -112,7 +127,7 @@ bool RR_objFindGround(const Ground& ground, int cell_number, GroundPoint& point)
         const GroundGroup& group = cell.ground_groups[list.first + i];
         for (std::uint32_t j = 0; j < group.triangle_count; j++) {
             const std::array<std::uint32_t, 3>& corners = cell.ground_triangles[group.first_triangle + j];
-            const std::optional<Sample> sample = sampleTriangle(cell, corners, point);
+            const std::optional<Sample> sample = sampleTriangle(ground.map, {cell_number, corners}, point);
             if (!sample) {
                 continue;
             }
@@ -154,6 +169,32 @@ bool RR_objFindGround(const Ground& ground, int cell_number, GroundPoint& point)
 
 }  // namespace
 
+bool isUnderRoad(const WorldMap& map, const GroundTriangle& triangle, float x, float y, float height) {
+    constexpr float FAR_ABOVE = 2.5f, FAR_BELOW = 6.5f;  // metres: a bridge over the road stays, and what it leads over
+    GroundPoint point;
+    point.x = x;
+    point.y = y;
+    const int cell_number = RR_objFindCell(map, point);
+    if (cell_number == GroundTriangle::NO_CELL || map.cells[cell_number].road_corners.empty()) {
+        return false;
+    }
+    const WorldCell& cell = map.cells[cell_number];
+    const int own_road = roadOf(map.cells[triangle.cell], triangle.corners[0]);
+    const ListPart list = RR_objFindItem(map, cell, point);
+    for (std::uint32_t i = 0; i < list.count; i++) {
+        const GroundGroup& group = cell.ground_groups[list.first + i];
+        for (std::uint32_t j = 0; group.covers && group.road > own_road && j < group.triangle_count; j++) {
+            if (const std::optional<Sample> road = sampleAlone(cell, cell.ground_triangles[group.first_triangle + j], point)) {
+                const float above = height - road->height / GROUND_UNITS_PER_METRE;
+                if (above < FAR_ABOVE && above > -FAR_BELOW) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
 void RR_objReset(GroundPoint& point) {
     point.before = {};
 }
@@ -179,10 +220,10 @@ bool RR_objUpdateGround(const Ground& ground, GroundPoint& point) {
         point.searched_cell = cell_number;
         std::optional<Sample> sample;
         if (is_same_cell) {
-            sample = sampleTriangle(ground.map.cells[cell_number], point.now.triangle.corners, point);
+            sample = sampleTriangle(ground.map, point.now.triangle, point);
         }
         if (!sample && point.before.triangle) {
-            sample = sampleTriangle(ground.map.cells[point.before.triangle.cell], point.before.triangle.corners, point);
+            sample = sampleTriangle(ground.map, point.before.triangle, point);
             if (sample) {
                 point.now = point.before;
             }

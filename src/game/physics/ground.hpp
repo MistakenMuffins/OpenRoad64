@@ -46,6 +46,10 @@ struct GroundPoint {
 
 constexpr float LOWEST_GROUND = -250;  // metres; all ground is above it, so a search from there finds the lowest
 
+// Whether a road of a mod lies over a triangle of a cell at this place. The place is in ground units, and `height` is that of
+// the triangle there, in metres. Always false in the original's world.
+bool isUnderRoad(const WorldMap& map, const GroundTriangle& triangle, float x, float y, float height);
+
 void RR_objInit(GroundPoint& point);   // nothing found yet; x, y and z stay
 void RR_objReset(GroundPoint& point);  // forgets only what was found before
 // Hands on what `from` has found as the thing that `to` tries first. For points close to each other, like

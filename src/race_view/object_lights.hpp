@@ -21,6 +21,7 @@ struct LitThing {
     Vec3d place;
     Quat rotation;
     float floor = 0;
+    Vec3f scale = {1, 1, 1};
 };
 // `strength`: from 0 to 1.
 Light lightOf(const ObjectLight& light, const LitThing& thing, float strength, bool brakes);

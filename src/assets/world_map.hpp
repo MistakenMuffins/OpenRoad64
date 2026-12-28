@@ -72,7 +72,7 @@ struct ObjectKind {
     float speed_scale = 1;    // of a vehicle, from its file in objects
 };
 
-// Something that never moves. Models are always drawn in their own size and don't move their parts.
+// Something that never moves, nor do its parts.
 struct SceneryItem {
     TextId model;
     int kind = 0;               // in WorldMap::object_kinds
@@ -82,6 +82,7 @@ struct SceneryItem {
     bool is_here = true;
     Vec3f position;
     Quat rotation;
+    Vec3f scale = {1, 1, 1};  // the original's are all as large as their models; others are in worlds of mods
     float radius = 0;  // how far the computer's riders keep away
     float height = 0;  // of a post; boxes have the kind's
 };
@@ -99,6 +100,16 @@ struct GroundGroup {
     Surface surface = Surface::NONE;
     std::uint32_t first_triangle = 0;
     std::uint32_t triangle_count = 0;
+    // Only for the roads that mods add, which are numbered from 1; 0: the original's ground. What is below a covering one
+    // isn't there for the physics: neither the original's ground nor roads with lower numbers.
+    int road = 0;
+    bool covers = false;
+};
+
+// From this corner on, a cell's corners are those of a road that a mod has added.
+struct RoadCorners {
+    std::uint32_t first = 0;
+    int road = 0;
 };
 
 enum class WallKind : std::uint8_t {
@@ -147,6 +158,7 @@ struct WorldCell {
     // Numbers of corners, clockwise seen from above, in the order of the original's calculations.
     std::vector<std::array<std::uint32_t, 3>> ground_triangles;
     std::vector<GroundGroup> ground_groups;
+    std::vector<RoadCorners> road_corners;  // in their order; the original has none
     std::vector<Wall> walls;
     std::vector<std::uint32_t> wall_numbers;
     std::vector<std::uint32_t> scenery_numbers;

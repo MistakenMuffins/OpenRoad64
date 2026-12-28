@@ -520,7 +520,7 @@ void findRoadLevels(TrackPath& path, const Ground& ground) {
 }  // namespace
 
 std::shared_ptr<const TrackPath> buildTrackPath(const Track& track, const Ground& ground) {
-    const RoadWalk walk = {ground.map.roads, track};
+    const RoadWalk walk = {track.own_roads ? *track.own_roads : ground.map.roads, track};
     auto path = std::make_shared<TrackPath>();
     path->start_place = track.start;
     if (!hasAllRoads(track, walk.roads) || !RR_pathNodesBuild(*path, walk)) {

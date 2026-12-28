@@ -180,15 +180,15 @@ void collideSquare(Ride& ride, const SquareGrid::Square& square, const Thing& th
 }
 
 // a and b are the lower corners of its front side.
-Wall boxOf(const ObjectKind& kind, const Vec3f& position, const Quat& rotation) {
-    const float half_width = static_cast<float>(kind.width_cm) * HALF_IN_METRES;
-    const float half_depth = static_cast<float>(kind.depth_cm) * HALF_IN_METRES;
+Wall boxOf(const ObjectKind& kind, const Vec3f& position, const Quat& rotation, const Vec3f& scale = {1, 1, 1}) {
+    const float half_width = static_cast<float>(kind.width_cm) * HALF_IN_METRES * scale.x;
+    const float half_depth = static_cast<float>(kind.depth_cm) * HALF_IN_METRES * scale.y;
     Wall box;
     box.kind = WallKind::BOX;
     box.a = RR_vec3Add(RR_quatRotate(rotation, {-half_width, -half_depth, 0}), position);
     box.b = RR_vec3Add(RR_quatRotate(rotation, {half_width, -half_depth, 0}), position);
-    box.height = static_cast<float>(kind.height_cm) * IN_METRES;
-    box.thickness = static_cast<float>(kind.depth_cm) * IN_METRES;
+    box.height = static_cast<float>(kind.height_cm) * IN_METRES * scale.z;
+    box.thickness = static_cast<float>(kind.depth_cm) * IN_METRES * scale.y;
     return box;
 }
 
@@ -205,13 +205,13 @@ void collideWithPost(Ride& ride, const SquareGrid::Square& square, int object_ki
 void collideWithScenery(Ride& ride, const SquareGrid::Square& square, const SceneryItem& item) {
     const ObjectKind& kind = ride.ground.map.object_kinds[item.kind];
     if (kind.is_box) {
-        collideWithBox(ride, square, item.kind, boxOf(kind, item.position, item.rotation));
+        collideWithBox(ride, square, item.kind, boxOf(kind, item.position, item.rotation, item.scale));
         return;
     }
     const bool is_young_tree = kind.group == ObjectGroup::TREES && item.height < YOUNG_TREE_HEIGHT;
     collideWithPost(ride, square, item.kind,
                     {.place = item.position,
-                     .radius = static_cast<float>(kind.width_cm) * SQUARE_TO_CIRCLE * HALF_IN_METRES,
+                     .radius = static_cast<float>(kind.width_cm) * SQUARE_TO_CIRCLE * HALF_IN_METRES * item.scale.x,
                      .height = item.height,
                      .hardness = is_young_tree ? YOUNG_TREE_HARDNESS : 1.0f});
 }

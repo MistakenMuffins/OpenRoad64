@@ -14,6 +14,7 @@ struct StandingThing {
     std::uint32_t cell = 0;  // in WorldMap::cells
     Vec3f position;
     Quat rotation;
+    Vec3f scale = {1, 1, 1};
 };
 // The same on every PC. Each thing has a number: first come these, then the race's World::placed_objects.
 struct RoadThings {
