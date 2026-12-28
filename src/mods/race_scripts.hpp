@@ -29,6 +29,8 @@ public:
     // A blow that lands: BLOW on a rider, BIKE_KICKED or WHEEL_JAMMED.
     virtual void onBlow(World& world, const RideEvent& blow) = 0;
     virtual void onPickup(World& world, const RideEvent& pickup) = 0;
+    // Somebody on foot falls: by a blow, a bike or a vehicle, each of them once.
+    virtual void onPersonHit(World& world, const RideEvent& hit) = 0;
     virtual void onFinish(World& world, RiderId rider) = 0;
     virtual void onZone(World& world, const Zone& zone, const ZoneEvent& event) = 0;
 };

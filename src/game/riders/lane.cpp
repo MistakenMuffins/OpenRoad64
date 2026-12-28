@@ -4,6 +4,7 @@
 
 #include "game/core/numbers.hpp"
 #include "game/riders/cpu_attack.hpp"
+#include "game/riders/ordered_target.hpp"
 
 namespace {
 
@@ -73,21 +74,31 @@ float RR_cpuTargetOffset(const CpuRider& self, const Rider& target, float beside
     return target.path.offset + side;
 }
 
-// The offset between the usual one and the one beside a target that they want to hit; the nearer they are, the more of
+// For whom a mod wants them to hit. As below, but from further away than most of them would come, and also if their style knows no
+// target at all.
+float offsetForOrderedRider(const CpuRider& self, const Rider& target) {
+    constexpr float RANGE = 40;  // metres, both of these
+    constexpr float LEAST_SIDE = 0.7f;
+    constexpr float BIKE_LENGTH = 1.8f;
+    const float dist = std::fabs(RR_racerGap(self.ride.world, self.rider, target));
+    const float cruise_share = RR_clampF((dist - BIKE_LENGTH) / RANGE, 0, 1);
+    return cruise_share * self.cpu.cruise_offset + (1.0f - cruise_share) * RR_cpuTargetOffset(self, target, RR_maxF(self.fight.main_side, LEAST_SIDE), dist);
+}
+
+// The offset between the usual one and the one beside a target that they themselves want to hit; the nearer they are, the more of
 // the second.
 float offsetForTargets(const CpuRider& self) {
     constexpr float NOBODY = 100000;
     constexpr float BIKE_LENGTH = 1.8f;
     const CpuState& cpu = self.cpu;
     const FightStyle& fight = self.fight;
-    const Rider* const main = self.find(cpu.main_target);
-    const Rider* const near = self.find(cpu.near_target);
+    const auto [main, near] = ownWantedBy(self);
     const auto dist_to = [&](const Rider* target) { return target != nullptr ? std::fabs(RR_racerGap(self.ride.world, self.rider, *target)) : NOBODY; };
     const auto is_player = [](const Rider* target) { return target->control == RiderControl::PLAYER; };
     const float main_dist = dist_to(main);
     const float near_dist = dist_to(near);
-    const bool wants_main = main != nullptr && wantsToHit(cpu, cpu.main_target);
-    const bool wants_nearest = near != nullptr && wantsToHit(cpu, cpu.near_target);
+    const bool wants_main = main != nullptr;
+    const bool wants_nearest = near != nullptr;
     bool goes_to_main = false;
     bool goes_to_near = false;
     if (wants_main && wants_nearest) {
@@ -124,17 +135,24 @@ void RR_cpuPickOffset(CpuRider& self) {
     if (self.ride.world.step % EDGE_STEPS == self.rider.machine.racer.index % EDGE_STEPS) {
         findRoadEdges(self);
     }
-    const bool has_just_started = self.dist() < KEEPS_START_OFFSET;
-    float wanted = has_just_started ? cpu.start_offset : RR_clampF(offsetForTargets(self), cpu.left_edge + self.drive.edge_margin, cpu.right_edge - self.drive.edge_margin);
+    const auto on_road = [&](float offset) { return RR_clampF(offset, cpu.left_edge + self.drive.edge_margin, cpu.right_edge - self.drive.edge_margin); };
     const RiderOrders& orders = self.rider.orders;
+    const bool has_just_started = self.dist() < KEEPS_START_OFFSET;
+    float wanted = has_just_started ? cpu.start_offset : on_road(offsetForTargets(self));
     cpu.wants.offset = wanted + self.rider.path.road_offset - self.rider.path.offset;
+    bool may_leave_road = false;
     if (orders.has_offset) {
         wanted = orders.offset + middleOfRoad(self);
+    } else if (orders.has_target && !has_just_started) {
+        const std::optional<float> at_target = offsetForOrder(self);
+        const Rider* const target = orderedRider(self.ride.world, self.rider);
+        wanted = at_target ? *at_target : on_road(target != nullptr ? offsetForOrderedRider(self, *target) : cpu.cruise_offset);
+        may_leave_road = at_target.has_value();
     }
     if (has_just_started) {
         cpu.wanted_offset = wanted;
     } else if (orders.dodges) {
-        cpu.wanted_offset = RR_cpuAvoidTraffic(self, self.rider.path.offset, wanted);
+        cpu.wanted_offset = RR_cpuAvoidTraffic(self, self.rider.path.offset, wanted, may_leave_road);
     } else {
         cpu.wanted_offset = wanted;
         cpu.steer_stiffness = self.drive.steer_stiffness;
@@ -392,10 +410,25 @@ public:
         }
     }
 
-    float choose(float offset, float wanted) {
+    // `may_leave_road`: they have a place to go to, and it soon passes by.
+    float choose(float offset, float wanted, bool may_leave_road) {
+        constexpr float HURRY = 2;  // harder than this they get there more often, but crash far more often too
         if (m_in_way == 0) {
             m_self.cpu.steer_stiffness = m_self.drive.steer_stiffness;
+            if (may_leave_road) {
+                m_self.cpu.steer_stiffness *= HURRY;
+                return wanted;
+            }
             return RR_clampF(wanted, m_left + m_self.drive.edge_margin, m_right - m_self.drive.edge_margin);
+        }
+        if (may_leave_road) {
+            // The original stays where it is as long as nothing is in front of it. These go as far as the gap does.
+            for (const Vec2f& gap : m_gaps) {
+                if (gap.x <= offset && offset <= gap.y) {
+                    m_self.cpu.steer_stiffness = m_self.drive.steer_stiffness * HURRY;
+                    return RR_clampF(wanted, gap.x, gap.y);
+                }
+            }
         }
         return RR_cpuPickGap(m_self, offset, wanted, m_gaps, m_clear_gaps, m_last_strip);
     }
@@ -436,11 +469,11 @@ float middleOfRoad(CpuRider& self) {
     return WayThrough(self).middleAt(seconds);
 }
 
-float RR_cpuAvoidTraffic(CpuRider& self, float offset, float wanted) {
+float RR_cpuAvoidTraffic(CpuRider& self, float offset, float wanted, bool may_leave_road) {
     self.cpu.flip_buttons.set(RideButton::WHEELIE, false);
     WayThrough way(self);
     way.findRoad();
     way.avoidVehicles(offset);
     way.avoidObstacles();
-    return way.choose(offset, wanted);
+    return way.choose(offset, wanted, may_leave_road);
 }

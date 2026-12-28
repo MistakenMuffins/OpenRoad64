@@ -17,6 +17,15 @@ void RR_attackHitProp(Ride& ride, Rider& rider, PersonId id, float damage);
 // Only the first time counts. `impulse` is how hard, for the event.
 void RR_racerRunOverProp(Ride& ride, Rider& rider, PersonId id, float impulse);
 
+// --- What scripts do to them ---
+
+// They walk that way, or run, from the next step on, and later go on as they like. Only on their feet.
+void sendWalking(Person& person, WalkKind kind, float heading);
+// They stay where they are for so many seconds.
+void letStand(Person& person, float seconds);
+// They fall by nobody's fault, pushed by that speed in metres a second.
+void knockDown(Person& person, const Vec3f& push);
+
 // --- Parts of it ---
 
 void RR_propUpdate(Ride& ride, Person& person);

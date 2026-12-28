@@ -292,6 +292,40 @@ void movePeople(Ride& ride) {
     }
 }
 
+// --- What scripts do to them ---
+
+void sendWalking(Person& person, WalkKind kind, float heading) {
+    constexpr float SECONDS = 3;
+    if (person.isUpright()) {
+        beginToWalk(person, kind, SECONDS, heading);
+        person.state = person.new_state;
+        person.walk_timer = 0;
+    }
+}
+
+void letStand(Person& person, float seconds) {
+    if (person.isUpright()) {
+        beginToStand(person, seconds);
+        person.state = person.new_state;
+        person.stand_timer = 0;
+    }
+}
+
+void knockDown(Person& person, const Vec3f& push) {
+    if (!person.isUpright()) {
+        return;
+    }
+    Body& body = person.body;
+    person.state = person.new_state = PersonState::DOWN;
+    person.health = 0;
+    body.at_rest = false;
+    // At the head, so that they tip over instead of sliding away on their feet.
+    const Vec3f arm = RR_vec3Scale(body.axes.z, person.height * 0.5f);
+    const Vec3f impulse = RR_vec3Scale(push, body.params.mass);
+    body.impulse = RR_vec3AddMaxLength(body.impulse, impulse);
+    body.ang_impulse = RR_vec3AddMaxLength(body.ang_impulse, RR_vec3Scale(RR_vec3Cross(arm, impulse), 0.25f));
+}
+
 // --- What riders do to them ---
 
 namespace {

@@ -9,6 +9,7 @@
 #include "game/race/grudges.hpp"
 #include "game/race/police.hpp"
 #include "game/race/rules.hpp"
+#include "game/riders/ordered_target.hpp"
 
 namespace {
 
@@ -172,10 +173,14 @@ bool pickMove(Ride& ride, Rider& rider, RideButtons held, RideButtons changed) {
     return true;
 }
 
-// The nearest rider. But the next one, if close, when only that one is a player, or only that one is of another gang.
+// Whom a mod wants them to hit, if that one is near. Else the nearest rider. But the next one, if close, when only that one is
+// a player, or only that one is of another gang.
 Rider* findTarget(Ride& ride, const Rider& rider) {
     constexpr float NEAR_PLAYER = 5;
     const RiderBody& self = rider.body;
+    if (Rider* const ordered = orderedVictim(ride.world, rider)) {
+        return ordered;
+    }
     Rider* const nearest = ride.world.riders.find(self.nearest);
     Rider* const next = ride.world.riders.find(self.next_nearest);
     if (nearest == nullptr || next == nullptr) {
@@ -210,7 +215,9 @@ void startMove(Ride& ride, Rider& rider, RideButtons held, RideButtons changed, 
     attack.timing = attack.move;
     attack.time = timingOf(tuning, rider.body).speed * ride.length.seconds;
     attack.timer = ride.length.seconds;
-    if (Rider* const target = findTarget(ride, rider)) {
+    if (const std::optional<float> side = sideOfOrderedPerson(ride.world, rider)) {
+        attack.side = *side;
+    } else if (Rider* const target = findTarget(ride, rider)) {
         RR_grudgeAttack(ride, rider, *target);
         attack.side = sideTowards(rider, *target, RR_vec3Sub(target->body.body.pos_next, rider.body.body.pos_next));
     } else {

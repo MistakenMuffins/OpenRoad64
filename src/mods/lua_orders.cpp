@@ -170,11 +170,8 @@ int riderWants(ScriptState& state, const Rider& rider, const Args& args) {
     sol::state_view lua(args.lua());
     sol::table wants = lua.create_table_with("offset", cpu.wants.offset, "throttle", cpu.wants.throttle / rider.machine.params.max_rpm, "brakes",
                                              cpu.wants.buttons.has(RideButton::BRAKE), "buttons", buttonsForLua(lua, cpu.wants.buttons));
-    for (const RiderId target : {cpu.main_target, cpu.near_target}) {
-        if (wantsToHit(cpu, target) && state.world->riders.find(target) != nullptr) {
-            wants.raw_set("target", riderForLua(state, target));
-            break;
-        }
+    if (const RiderId target = ownTargetOf(*state.world, rider)) {
+        wants.raw_set("target", riderForLua(state, target));
     }
     return giveBack(args, wants);
 }

@@ -12,11 +12,22 @@
 const CpuDecision* findDecision(const CpuState& cpu, RiderId other);
 CpuDecision& decisionOn(CpuState& cpu, RiderId other);
 bool wantsToHit(const CpuState& cpu, RiderId other);
+// The two, each null if they don't want to hit that one. With a mod's order it is only the one that this names, as the main one.
+struct WantedRiders {
+    const Rider* main;
+    const Rider* near;
+};
+WantedRiders wantedBy(const CpuRider& self);
+WantedRiders ownWantedBy(const CpuRider& self);  // whatever a mod says
+// Whom they have decided to hit themselves, whatever a mod says: of two the nearer one. Nobody if they want to hit neither.
+RiderId ownTargetOf(const World& world, const Rider& rider);
 
 // Once a step, after they have chosen their way and speed: presses the buttons for it.
 void RR_cpuAttack(CpuRider& self, RideButtons& held);
 
-// The parts of it. Which side to hit on: 1 left, -1 right.
+// The parts of it. When they may strike again.
+void waitForNextAttack(CpuRider& self);
+// Which side to hit on: 1 left, -1 right.
 float RR_attackSide(CpuRider& self);
 // Where such a blow would land now.
 Vec3f RR_attackPoint(CpuRider& self, AttackMove move);

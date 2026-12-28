@@ -7,6 +7,7 @@
 #include "game/race/grudges.hpp"
 #include "game/race/rules.hpp"
 #include "game/riders/lane.hpp"
+#include "game/riders/ordered_target.hpp"
 
 namespace {
 
@@ -149,16 +150,6 @@ float reachOf(const CpuRider& self, const Rider& target) {
     return self.ride.tuning().attack_moves[self.rider.body.seat][self.cpu.next_attack].radius + target.body.body.params.max_radius;
 }
 
-// The two in turn, null for whom they don't want to hit.
-struct Wanted {
-    const Rider* main;
-    const Rider* near;
-};
-Wanted wantedBy(const CpuRider& self) {
-    const auto wanted = [&](RiderId id) { return wantsToHit(self.cpu, id) ? self.find(id) : nullptr; };
-    return {wanted(self.cpu.main_target), wanted(self.cpu.near_target)};
-}
-
 // With a button down. An arm that is up comes down when the blow would hit, or when nobody is on that side any more.
 // False: they let go.
 bool keepsHolding(CpuRider& self) {
@@ -178,14 +169,15 @@ bool keepsHolding(CpuRider& self) {
     }
     const float offset = self.rider.path.offset;
     const bool is_side_left = (attack.side < 0) != ridesBackward(self.rider.orders);  // offsets are as the race goes
-    const auto is_past = [&](RiderId id) {
-        const Rider* const target = self.find(id);
+    const auto is_past = [&](const Rider* target) {
         return target == nullptr || (is_side_left ? offset > target->path.offset + BESIDE : offset < target->path.offset - BESIDE);
     };
-    if (is_past(cpu.main_target) && is_past(cpu.near_target)) {
+    const auto [main, near] = wantedBy(self);
+    // The original also waits beside somebody whom they don't want to hit any more.
+    const bool is_ordered = orderedTarget(self.rider) != nullptr;
+    if (is_past(is_ordered ? main : self.find(cpu.main_target)) && is_past(is_ordered ? near : self.find(cpu.near_target))) {
         return false;
     }
-    const auto [main, near] = wantedBy(self);
     // For the nearest one they don't wait until the blow would reach. First that: distanceAtBlow may take a random number.
     if (near != nullptr || (main != nullptr && isWithin(self, *main, NEAR) && distanceAtBlow(self, *main, true) < reachOf(self, *main))) {
         return let_go();
@@ -217,7 +209,8 @@ bool tauntsNow(CpuRider& self, float& time, float chance) {
     if (RR_rand01(self.ride.randomOf(rider.machine.racer)) > chance) {
         return false;
     }
-    const bool is_in_fight = std::fabs(rider.info.nearest_gap) < self.fight.taunt_gap && wantsToHit(self.cpu, self.cpu.near_target);
+    const bool wants_hit = orderedTarget(rider) != nullptr ? wantedBy(self).main != nullptr : wantsToHit(self.cpu, self.cpu.near_target);
+    const bool is_in_fight = std::fabs(rider.info.nearest_gap) < self.fight.taunt_gap && wants_hit;
     return !is_in_fight && !(std::fabs(rider.machine.body.euler.x) > MOST_LEAN);
 }
 
@@ -236,6 +229,37 @@ bool wantsToHit(const CpuState& cpu, RiderId other) {
     return decision != nullptr && decision->wants_hit;
 }
 
+WantedRiders wantedBy(const CpuRider& self) {
+    if (orderedTarget(self.rider) != nullptr) {
+        return {orderedRider(self.ride.world, self.rider), nullptr};
+    }
+    return ownWantedBy(self);
+}
+
+WantedRiders ownWantedBy(const CpuRider& self) {
+    const auto wanted = [&](RiderId id) { return wantsToHit(self.cpu, id) ? self.find(id) : nullptr; };
+    return {wanted(self.cpu.main_target), wanted(self.cpu.near_target)};
+}
+
+RiderId ownTargetOf(const World& world, const Rider& rider) {
+    RiderId nearest;
+    float nearest_gap = NO_GAP;
+    for (const RiderId id : {rider.cpu.main_target, rider.cpu.near_target}) {
+        const Rider* const target = world.riders.find(id);
+        const bool is_wanted = rider.control == RiderControl::COMPUTER && target != nullptr && wantsToHit(rider.cpu, id);
+        if (const float gap = is_wanted ? std::fabs(RR_racerGap(world, rider, *target)) : NO_GAP; gap < nearest_gap) {
+            nearest = id;
+            nearest_gap = gap;
+        }
+    }
+    return nearest;
+}
+
+void waitForNextAttack(CpuRider& self) {
+    const FightStyle& fight = self.fight;
+    self.cpu.attack_time = self.ride.world.race.clock + fight.attack_delay_min + RR_randF(self.ride.randomOf(self.rider.machine.racer), fight.attack_delay_max - fight.attack_delay_min);
+}
+
 void RR_cpuAttack(CpuRider& self, RideButtons& held) {
     // By steps, as in the original: with more of them a second they taunt sooner after it was time.
     constexpr std::uint32_t TAUNT_STEPS = 16;
@@ -248,6 +272,11 @@ void RR_cpuAttack(CpuRider& self, RideButtons& held) {
     }
     decide(self, cpu.main_target, self.fight.main_chance);
     decide(self, cpu.near_target, self.fight.near_chance);
+    // What they have decided stays theirs also while a mod has other plans.
+    if (const Person* const person = orderedPerson(self.ride.world, self.rider)) {
+        strikeAtPerson(self, *person, held);
+        return;
+    }
     if (cpu.next_attack == AttackMove::NONE) {
         planAttack(self);
     }
@@ -260,13 +289,15 @@ void RR_cpuAttack(CpuRider& self, RideButtons& held) {
     }
     if (self.rider.body.attack.can_attack && cpu.attack_time < race.clock && strikesNow(self)) {
         held = held | buttons;
-        const FightStyle& fight = self.fight;
-        cpu.attack_time = race.clock + fight.attack_delay_min + RR_randF(self.ride.randomOf(self.rider.machine.racer), fight.attack_delay_max - fight.attack_delay_min);
+        waitForNextAttack(self);
     }
 }
 
 float RR_attackSide(CpuRider& self) {
     const RiderBody& body = self.rider.body;
+    if (const Rider* const victim = orderedVictim(self.ride.world, self.rider)) {
+        return sideTowards(self.rider, *victim, RR_vec3Sub(victim->body.body.pos, body.body.pos));
+    }
     const Rider* const nearest = self.find(body.nearest);
     if (nearest == nullptr) {
         return RR_rand01(self.ride.randomOf(body.racer)) < 0.5f ? 1.0f : -1.0f;

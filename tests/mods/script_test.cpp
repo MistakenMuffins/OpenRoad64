@@ -1,5 +1,6 @@
 // Every function that scripts have, used right and wrong; broken mods; the console; the example mod;
 // and what a step costs.
+#include "game/people/spawn.hpp"
 #include "script_helper.hpp"
 #include "../attachments_mod.hpp"
 #include "../moving_glb.hpp"
@@ -510,6 +511,54 @@ void testMoments() {
     expectText(TestRace(std::vector<Mod>{visual}).error, "looks is a visual mod", "nor add bikes");
 }
 
+void testPeople() {
+    const std::string bo = "local bo = race.addPerson({ x = 5, y = 7, z = 1, look = 3, heading = 90 }) ";
+    const std::string rider = "local rider, other = race.riders()[2], race.riders()[1] ";
+    expectInRace(bo + "local x, y, z = bo.position() assert(x == 5 and y == 7 and z >= 1 and #race.people() == 1 and race.people()[1] == bo)", "");
+    expectInRace(bo + "assert(bo.look() == 3 and bo.isUpright() and bo:isInRace() and bo.speed() == 0 and bo.health() > 0) bo.setLook(21) assert(bo.look() == 21)", "");
+    expectInRace(bo + "bo.stand() assert(bo.state() == PersonState.STANDING) bo.walk({ heading = 45 }) assert(bo.state() == PersonState.WALKING) bo.walk({ runs = true }) bo.stand(2)", "");
+    expectInRace(bo + "bo.knockDown() assert(bo.state() == PersonState.DOWN and bo.health() == 0 and not bo.isUpright()) bo.knockDown({ x = 5, z = 3 })", "");
+    expectInRace(bo + "bo.remove() assert(not bo.isInRace() and #race.people() == 0) bo.speed()", "person.speed: this person is no longer in the race");
+    expectInRace(bo + "local al = race.addPerson({ x = 9, y = 7, stays = true }) local near = race.peopleNear({ x = 10, y = 7, z = 0 }, 10) assert(#near == 2 and near[1] == al and near[2] == bo) "
+                      "assert(#race.peopleNear(al, 10) == 1 and #race.peopleNear({ x = 500, y = 0, z = 0 }, 10) == 0)", "");
+    expectInRace("race.addPerson({ x = 5 })", "race.addPerson: y needs a number, got nil");
+    expectInRace("race.addPerson({ x = 5, y = 0 / 0 })", "y needs a number");
+    expectInRace("race.addPerson({ x = 5, y = 1e9 })", "must be from");
+    expectInRace("race.addPerson({ x = 5, y = 5, look = 22 })", "must be a whole number from 1 to 21");
+    expectInRace("race.addPerson({ x = 5, y = 5, walks = true, stays = true })", "only one of `walks`, `runs` and `stays`");
+    expectInRace("race.peopleNear(5, 10)", "race.peopleNear");
+    expectWhileLoading("race.addPerson({ x = 5, y = 5 })", "race.addPerson");
+
+    expectInRace(rider + "local who, is_mods = rider.target() assert(who == nil and is_mods == false and rider.ownTarget() == nil) "
+                         "rider.setTarget(other) who, is_mods = rider.target() assert(who == other and is_mods) rider:setTarget(false) assert(rider.target() == false) "
+                         "rider:setTarget(nil) who, is_mods = rider.target() assert(who == nil and not is_mods)", "");
+    expectInRace(bo + rider + "rider.setTarget(bo) assert(rider.target() == bo) rider.setTarget({ x = 1, y = 2, z = 3 }) assert(rider.target().y == 2)", "");
+    expectInRace(rider + "rider.setTarget(rider)", "rider.setTarget takes 1 value, got 0");  // as with a colon
+    expectInRace(rider + "rider:setTarget(rider)", "nobody can go for themselves");
+    expectInRace(rider + "rider.setTarget()", "rider.setTarget takes 1 value, got 0");
+    expectInRace(rider + "rider.setTarget(5)", "rider.setTarget");
+    expectInRace(bo + rider + "bo.remove() rider.setTarget(bo)", "rider.setTarget");
+    expectInRace(rider + "rider.nearestPerson({ ahead = -1 })", "must be from 0");
+
+    // A visual mod only looks.
+    Mod visual = makeMod("looks", "events.onStep(function() local r = race.riders()[2] assert(r.target() == nil and #race.people() == 1) race.people()[1].remove() end) "
+                                  "events.onPersonHit(function() race.riders()[2].setTarget(false) end)");
+    visual.info.kind = ModKind::VISUAL;
+    TestRace looks(std::vector<Mod>{visual});
+    const PersonId watched = addPerson(looks.world, {}, 0, FIRST_PERSON_SKIN);
+    looks.scripts->onStep(looks.world);
+    looks.scripts->onPersonHit(looks.world, {.kind = RideEventKind::PERSON_RUN_OVER, .rider = looks.axle, .person = watched});
+    expect(countLogged("person.remove changes the race, and looks is a visual mod") == 1 && countLogged("rider.setTarget changes the race, and looks is a visual mod") == 1 &&
+               looks.world.people.size() == 1 && !looks.world.riders.find(looks.crank)->orders.has_target,
+           "a visual mod can look at people but not change them");
+
+    TestRace race("events.onRaceStart(function() race.addPerson({ x = 1, y = 1 }) end) events.onPersonHit(function(event) log('hit', event.kind, event.rider and event.rider.name(), event.person.look(), event.strength) end)");
+    const PersonId person = race.world.people.idAt(0);
+    race.scripts->onPersonHit(race.world, {.kind = RideEventKind::PERSON_RUN_OVER, .rider = race.axle, .person = person, .strength = 4});
+    race.scripts->onPersonHit(race.world, {.kind = RideEventKind::PERSON_HIT_BY_VEHICLE, .person = person});
+    expect(countLogged("hit RideEvent.PERSON_RUN_OVER Axle 1 4") == 1 && countLogged("hit RideEvent.PERSON_HIT_BY_VEHICLE nil 1 0") == 1, "events.onPersonHit");
+}
+
 void testShared() {
     std::puts("shared:");
     TestRace race({makeMod("one", "events.onRaceStart(function() shared.a = 2 shared.b = 'text' shared.c = true shared.d = 5 shared.d = nil end)"),
@@ -661,7 +710,7 @@ void testGuide() {
     for (std::size_t at = guide.find("\n| `", chapter); at < chapter_end; at = guide.find("\n| `", at + 1)) {
         std::string name = guide.substr(at + 4, guide.find_first_of("(` =", at + 4) - at - 4);
         listed.insert(name);
-        const std::string code = name.starts_with("rider.") ? "race.riders()[1]" + name.substr(5) : name;
+        const std::string code = name.starts_with("rider.") ? "race.riders()[1]" + name.substr(5) : name.starts_with("person.") ? "race.addPerson({ x = 0, y = 0 })" + name.substr(6) : name;
         if (name.starts_with("shared.")) {
             continue;
         }
@@ -807,6 +856,7 @@ int main() {
     testOrders();
     testFightStyles();
     testMoments();
+    testPeople();
     testShared();
     testRest();
     testBroken();

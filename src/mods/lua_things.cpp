@@ -12,7 +12,9 @@ int callThingFunction(lua_State* lua) {
         const auto& function = *static_cast<const ThingFunction*>(lua_touserdata(lua, lua_upvalueindex(2)));
         const auto key = static_cast<std::uint64_t>(lua_tointeger(lua, lua_upvalueindex(3)));
         const auto* const what = static_cast<const char*>(lua_touserdata(lua, lua_upvalueindex(4)));
-        return function.run(state, key, Args(lua, what, function.name));
+        const auto& things = *static_cast<const LuaThings*>(lua_touserdata(lua, lua_upvalueindex(5)));
+        const auto self = things.tables.find(key);
+        return function.run(state, key, Args(lua, what, function.name, self != things.tables.end() ? self->second.pointer() : nullptr));
     });
 }
 
@@ -24,7 +26,7 @@ sol::object thingForLua(ScriptState& state, LuaThings& things, const char* what,
     }
     sol::state_view lua = state.sandbox.lua();
     // Made when a script first asks for them, as most are never used.
-    const sol::object missing = sol::make_object(lua, sol::as_function([&state, what, key, functions](sol::table made, const sol::object& name) -> sol::object {
+    const sol::object missing = sol::make_object(lua, sol::as_function([&state, &things, what, key, functions](sol::table made, const sol::object& name) -> sol::object {
         const std::string wanted = name.get_type() == sol::type::string ? name.as<std::string>() : "";
         const auto function = std::ranges::find_if(functions, [&](const ThingFunction& each) { return wanted == each.name; });
         if (function == functions.end()) {
@@ -35,7 +37,8 @@ sol::object thingForLua(ScriptState& state, LuaThings& things, const char* what,
         lua_pushlightuserdata(raw, const_cast<ThingFunction*>(&*function));
         lua_pushinteger(raw, static_cast<lua_Integer>(key));
         lua_pushlightuserdata(raw, const_cast<char*>(what));
-        lua_pushcclosure(raw, callThingFunction, 4);
+        lua_pushlightuserdata(raw, &things);
+        lua_pushcclosure(raw, callThingFunction, 5);
         const sol::object object(raw, -1);
         lua_pop(raw, 1);
         made.raw_set(wanted, object);
