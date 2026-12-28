@@ -42,10 +42,17 @@ struct Mod {
     std::vector<ModOption> options;
     std::vector<ModInput> inputs;
     std::map<std::string, std::string> files;  // "main.lua", "lang/en.json" -> what is in them
+    // What the player has set, as optionToText(), by the option's ID; online the host for what changes the race. It isn't part of
+    // the packed mod. What isn't here, or makes no sense, is as the mod wants it.
+    std::map<std::string, std::string> chosen;
     // Only for mods read from this PC's mods folder:
     std::string place;       // the folder's or the file's name there
     bool is_packed = false;  // it is one file
 };
+
+OptionValue valueOf(const Mod& mod, const ModOption& option);
+// It only changes what this player sees, so each has his own value. Of a visual mod that is every option.
+inline bool isPersonal(const Mod& mod, const ModOption& option) { return option.is_personal || mod.info.kind == ModKind::VISUAL; }
 
 // Every mod in the folder: its own folders, and the files that end in .or64mod. Broken ones are left out, with an entry in
 // `problems`. If a folder and a file are the same mod, it is the folder.

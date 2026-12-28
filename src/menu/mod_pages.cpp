@@ -35,9 +35,7 @@ void ModPages::open(bool is_in_race) {
 }
 
 void ModPages::close() {
-    if (!m_is_in_race) {
-        m_ui.useModSettings();
-    }
+    m_is_in_race ? m_ui.usePersonalOptions() : m_ui.useModSettings();
 }
 
 const Mod* ModPages::mod() const {
@@ -257,7 +255,7 @@ MenuRow ModPages::optionRow(const Mod& mod, const ModOption& option) {
             };
             break;
     }
-    if (!option.is_personal && mod.info.kind == ModKind::GAMEPLAY) {
+    if (!isPersonal(mod, option)) {
         row.help += (row.help.empty() ? "" : " ") + langText(m_is_in_race ? "settings.mods.option.next_race" : "settings.mods.option.host");
     }
     return row;

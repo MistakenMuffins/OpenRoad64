@@ -180,6 +180,66 @@ void testBroken() {
     check(race.ownRiders().empty() && race.problem().find("my_mod/main.lua:2") != std::string::npos, "there is no race, and it says why: " + race.problem());
 }
 
+// A mod with options, as the player has set them.
+Mod withOptions(const std::string& main, std::map<std::string, std::string> chosen) {
+    Mod mod = scriptMod("my_mod", main);
+    ModOption points = {"points", "my_mod.points", "", OptionKind::NUMBER, 10.0};
+    points.max = 500;
+    ModOption big = {"big", "my_mod.big", "", OptionKind::SWITCH, false};
+    ModOption color = {"color", "my_mod.color", "", OptionKind::TEXT, std::string("red")};
+    color.is_personal = true;
+    mod.options = {points, big, color};
+    mod = unpackMod(packMod(mod)).value();
+    mod.chosen = std::move(chosen);
+    return mod;
+}
+
+// Everybody has these mods, and the host's Lua decides.
+Session hostedRace(std::vector<Mod> mods, const BadNetworkSettings& network) {
+    HostSettings settings = raceSettings(2);
+    mods.insert(mods.begin(), baseMod());
+    settings.mods = std::move(mods);
+    settings.make_scripts = makeLuaScripts;
+    return Session(std::move(settings), network);
+}
+TestClient& joinWith(Session& session, const std::string& name, std::vector<Mod> mods) {
+    JoinSettings settings;
+    settings.names = {name};
+    mods.insert(mods.begin(), baseMod());
+    settings.mods = std::move(mods);
+    settings.make_scripts = makeLuaScripts;
+    return session.join(settings);
+}
+
+const std::string READS_OPTIONS = R"(
+    if options.big then content.addPaceStyle('my_mod:my_pace', { like = 'base:pace_0' }) end
+    events.onStep(function() shared.points = options.points; shared.other = options["nobody:here"] == nil
+        shared.refused = not pcall(function() return options.color end) and not pcall(function() return options.nothing end) end)
+)";
+
+void testOptions() {
+    std::puts("Options:");
+    LocalRace race(madeUpAssets(), choose(LONG_TRACK), {}, 9, std::vector{withOptions(READS_OPTIONS, {{"points", "70"}, {"big", "on"}, {"gone", "x"}})});
+    LocalRace usual(madeUpAssets(), choose(LONG_TRACK), {}, 9, std::vector{withOptions(READS_OPTIONS, {{"points", "lots"}})});
+    const std::vector<std::uint32_t> checksums = ride(race, 100, true);
+    ride(usual, 100, true);
+    check(sharedNumber(race.world(), "my_mod:points") == 70 && sharedNumber(usual.world(), "my_mod:points") == 10, "the player's values, or the usual ones");
+    check(std::get<bool>(race.world().shared_values.at(textId("my_mod:other"))) && std::get<bool>(race.world().shared_values.at(textId("my_mod:refused"))),
+          "another mod that isn't there, and options that the race can't know");
+    check(checksumOf(race.world().content) != checksumOf(usual.world().content), "they are part of what has to be the same");
+    checkReplay(race, checksums, "with options");
+
+    Session session = hostedRace({withOptions(READS_OPTIONS, {{"points", "300"}, {"big", "on"}, {"color", "blue"}})}, FAR_NETWORK);
+    joinWith(session, "Ann", {withOptions(READS_OPTIONS, {{"points", "5"}})});
+    session.race(3);
+    joinWith(session, "Late", {withOptions(READS_OPTIONS, {})});
+    session.race(2);
+    session.checkAgreement();
+    const std::vector<Mod> mods = session.client(1).mods();
+    check(sharedNumber(session.client(1).world(), "my_mod:points") == 300 && mods.size() == 2 && mods[1].chosen.at("points") == "300" && !mods[1].chosen.contains("color"),
+          "online everybody has the host's, also who comes later");
+}
+
 }  // namespace
 
 int main(int count, char** arguments) {
@@ -193,5 +253,6 @@ int main(int count, char** arguments) {
     testNoScripts();
     testRequests();
     testBroken();
+    testOptions();
     return finishTest("mods_race_test");
 }

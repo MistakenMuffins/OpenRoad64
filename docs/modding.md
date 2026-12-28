@@ -28,6 +28,7 @@ and `mods/example_signals` makes traffic lights and railroad crossings work.
 | `kind` | `gameplay` (the default) changes the race, so every player in it needs the mod. `visual` is only for this player: it can look at the race but not change it |
 | `needs` | Mods that must load before yours, such as one whose bikes you change. Optional |
 | `works_with` | Mods that load before yours if they are there, for one that adds something to them but also goes without. Optional |
+| `options` | What players can set, see "Options". Optional |
 
 `base` always loads first, then what a mod needs or works with, otherwise in the order of the player's list. If two mods replace
 the same thing, the last one wins.
@@ -538,6 +539,37 @@ This is a value called `my_mod:score_multiplier`, and every player's game gets i
 `false`, a number, or a text of at most 16384 bytes; `nil` removes it. You can read another mod's
 with `shared["other_mod:laps"]`, but only that mod can set it. One that was never set is `nil`.
 Shared values stay when the next race begins, so set yours in `events.onRaceStart`.
+
+## Options
+
+Something that players can set for your mod, such as how many laps a chase takes, or whether a horn is loud. You only list them in
+`mod.json`, and the launcher makes the page for it (Settings, Mods, your mod, Options):
+
+    "options": [
+        { "id": "laps", "kind": "number", "label_key": "my_mod.laps", "help_key": "my_mod.laps.help", "default": 3, "min": 1, "max": 9, "step": 1 },
+        { "id": "is_loud", "kind": "switch", "label_key": "my_mod.is_loud", "default": true },
+        { "id": "color", "kind": "choice", "label_key": "my_mod.color", "default": "red", "only_for_player": true,
+          "choices": [{ "value": "red", "label_key": "my_mod.red" }, { "value": "blue", "label_key": "my_mod.blue" }] },
+        { "id": "team", "kind": "text", "label_key": "my_mod.team", "default": "Rats" }
+    ]
+
+The words for the keys are in your `lang/en.json`. In a script the values are in `options`, by their `id`:
+
+    if options.is_loud then log("loud, for", options.laps, "laps") end
+
+| Entry | What |
+|---|---|
+| `id` | Small letters, digits and `_` |
+| `kind` | `switch` (`true` or `false`), `choice` (the `value` of one of its `choices`), `number` or `text` (at most 200 bytes) |
+| `label_key`, `help_key` | The words for it, and a text that explains it. The second one is optional |
+| `default` | What it is until the player sets something else |
+| `min`, `max`, `step` | Of a `number`: the least, the most, and how far one press goes |
+| `choices` | Of a `choice`: each with its `value` and `label_key` |
+| `only_for_player` | `true`: it only changes what this player sees or hears. Only `ui.lua` can read it. In a visual mod all options are like that |
+
+Without `only_for_player` an option may change the race. So online the host's values count for everybody, also for who comes later, and
+a race always keeps those that it began with. Another mod's option is `options["other_mod:laps"]`, or `nil` if that mod isn't there.
+What a player has set stays when you bring out a new version. If the value isn't possible any more, he has your `default` again.
 
 ## Words
 

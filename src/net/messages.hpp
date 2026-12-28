@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -31,7 +32,7 @@ constexpr std::size_t MAX_LISTED_PLAYERS = 10000;
 // as he stays: Rider::player.
 enum class HostMessage : std::uint8_t {
     WELCOME,    // rejoin key u64, one player u32 for each at that PC, number of mods var
-    MOD_ENTRY,  // ID, version u32, size u32, hash
+    MOD_ENTRY,  // ID, version u32, size u32, hash, number of options var, then for each of those that change the race: ID, value as text
     MOD_DATA,   // mod var, the next piece of it
     PLAYERS,    // whether they pick their bikes now u8, then everybody who is there. For each PC: PcFlags u8, ping in ms var, number of players u8, then for each of those
                 // player u32, is ready u8, wish
@@ -72,6 +73,10 @@ std::string cleanName(std::string_view name);  // never empty
 void writeWishes(ByteWriter& writer, std::span<const RiderWish> wishes);
 // Always as many as `count`. The caller checks the reader.
 std::vector<RiderWish> readWishes(ByteReader& reader, std::size_t count);
+
+// The mod's options that change the race, as they are set.
+void writeOptions(ByteWriter& writer, const Mod& mod);
+std::map<std::string, std::string> readOptions(ByteReader& reader);
 
 void writePartKey(ByteWriter& writer, const PartKey& key);
 std::optional<PartKey> readPartKey(ByteReader& reader);

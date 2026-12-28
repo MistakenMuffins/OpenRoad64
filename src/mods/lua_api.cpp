@@ -1644,6 +1644,14 @@ CallName callName(const TextId& id) {
     return {"shared", id.text().c_str() + id.mod().size() + 1};
 }
 
+sol::object toLuaValue(sol::state_view lua, const SharedValue& value) {
+    const double* const number = std::get_if<double>(&value);
+    if (number != nullptr && *number == std::floor(*number) && std::abs(*number) < 1e15) {
+        return sol::make_object(lua, static_cast<lua_Integer>(*number));
+    }
+    return std::visit([&lua](const auto& given) { return sol::make_object(lua, given); }, value);
+}
+
 sol::object readShared(const ScriptState& state, sol::state_view lua, const sol::object& key) {
     const TextId id = sharedId(state, key, false);
     const World& world = raceFor(state, callName(id));
@@ -1651,11 +1659,7 @@ sol::object readShared(const ScriptState& state, sol::state_view lua, const sol:
     if (found == world.shared_values.end()) {
         return sol::make_object(lua, sol::lua_nil);
     }
-    const double* const number = std::get_if<double>(&found->second);
-    if (number != nullptr && *number == std::floor(*number) && std::abs(*number) < 1e15) {
-        return sol::make_object(lua, static_cast<lua_Integer>(*number));
-    }
-    return std::visit([&lua](const auto& value) { return sol::make_object(lua, value); }, found->second);
+    return toLuaValue(lua, found->second);
 }
 
 // Nothing if a value of that type can't be shared.
@@ -1703,7 +1707,46 @@ sol::table makeShared(ScriptState& state) {
     return shared;
 }
 
+// --- options: what the player has set. A mod's `options.laps` is "my_mod:laps", and it can read another's by that name ---
+
+// During a race those that change it are in its content: online they are the host's.
+sol::object readOption(const ScriptState& state, sol::state_view lua, const sol::object& key) {
+    const std::string name = toText({"", "options"}, "an option's name", key);
+    std::optional<TextId> id = TextId::parse(name);
+    id = id ? id : TextId::parse(state.mod->id + ":" + name);
+    const auto known = id ? state.options.find(*id) : state.options.end();
+    if (known == state.options.end()) {
+        if (id && id->mod() != state.mod->id) {
+            return sol::make_object(lua, sol::lua_nil);  // that mod isn't there, or is another version
+        }
+        fail("{} has no option '{}' in its mod.json", state.mod->id, name.substr(0, 60));
+    }
+    if (known->second.is_personal && !state.is_ui) {
+        fail("options['{}'] is only for each player himself, so the race can't know it: read it in ui.lua", id->text());
+    }
+    if (state.world != nullptr && !known->second.is_personal) {
+        if (const auto in_race = state.world->content.mod_options.find(*id); in_race != state.world->content.mod_options.end()) {
+            return toLuaValue(lua, in_race->second);
+        }
+    }
+    return toLuaValue(lua, known->second.value);
+}
+
+sol::table makeOptions(ScriptState& state) {
+    sol::state_view lua = state.sandbox.lua();
+    const sol::object read = sol::make_object(lua, sol::as_function([&state](const sol::object&, const sol::object& key, sol::this_state now) { return readOption(state, now.L, key); }));
+    return strictTable(lua, "options", lua.create_table(), read);
+}
+
 }  // namespace
+
+void takeOptions(ScriptState& state, std::span<const Mod> mods) {
+    for (const Mod& mod : mods) {
+        for (const ModOption& option : mod.options) {
+            state.options[*TextId::parse(mod.info.id + ":" + option.id)] = {valueOf(mod, option), isPersonal(mod, option)};
+        }
+    }
+}
 
 void addModules(ScriptState& state, ScriptMod& mod, std::span<const GameFunction> functions) {
     sol::state_view lua = state.sandbox.lua();
@@ -1737,6 +1780,7 @@ ScriptMod& addScriptMod(ScriptState& state, const std::string& id, ModKind kind)
     mod.globals = state.sandbox.makeGlobals();
     addModules(state, mod, GAME_FUNCTIONS);
     mod.globals.raw_set("shared", makeShared(state));
+    mod.globals.raw_set("options", makeOptions(state));
     sol::state_view lua = state.sandbox.lua();
     addEnum<RiderControl>(lua, mod.globals);
     addEnum<Gang>(lua, mod.globals);

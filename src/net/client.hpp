@@ -90,6 +90,7 @@ public:
 private:
     struct WantedMod {
         ModInfo info;
+        std::map<std::string, std::string> options;  // as the host has set them
         std::optional<Mod> mod;  // once we have it
         std::string received;
     };

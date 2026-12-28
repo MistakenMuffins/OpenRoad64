@@ -511,6 +511,11 @@ std::vector<Mod> orderMods(std::vector<Mod> mods, std::vector<std::string>& prob
     return ordered;
 }
 
+OptionValue valueOf(const Mod& mod, const ModOption& option) {
+    const auto chosen = mod.chosen.find(option.id);
+    return chosen != mod.chosen.end() ? optionFromText(option, chosen->second).value_or(option.usual) : option.usual;
+}
+
 std::vector<std::string> idsOf(std::span<const Mod> mods) {
     std::vector<std::string> ids;
     std::ranges::transform(mods, std::back_inserter(ids), [](const Mod& mod) { return mod.info.id; });

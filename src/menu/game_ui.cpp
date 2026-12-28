@@ -111,11 +111,33 @@ void GameUi::chooseOwnMods() {
     m_own_mods = chooseMods(m_all_mods, m_settings.mods, m_problems);
 }
 
+std::vector<GameUi::UsedMod> GameUi::usedMods(std::span<const Mod> mods) {
+    std::vector<UsedMod> used;
+    std::ranges::transform(mods, std::back_inserter(used), [](const Mod& mod) { return UsedMod{mod.info, mod.chosen}; });
+    return used;
+}
+
+void GameUi::usePersonalOptions() {
+    std::map<TextId, OptionValue> values;
+    const auto add = [&](std::vector<Mod> mods) {
+        for (Mod& mod : mods) {
+            takeOptions(mod, m_settings.mods, true);
+            for (const ModOption& option : mod.options) {
+                if (isPersonal(mod, option)) {
+                    values[*TextId::parse(mod.info.id + ":" + option.id)] = valueOf(mod, option);
+                }
+            }
+        }
+    };
+    add(m_own_mods);
+    add(m_host_mods.value_or(std::vector<Mod>()));
+    m_scripts->changeOptions(values);
+}
+
 void GameUi::useModSettings() {
-    const std::vector<std::string> before = idsOf(m_own_mods);
     std::vector<std::string> problems = m_read_problems;
     std::vector<Mod> wanted = chooseMods(m_all_mods, m_settings.mods, problems);
-    if (!m_is_loaded || idsOf(wanted) == before) {
+    if (!m_is_loaded || usedMods(wanted) == usedMods(m_own_mods)) {
         return;
     }
     m_problems = std::move(problems);
@@ -158,15 +180,13 @@ void GameUi::reload() {
         std::erase_if(used, [](const Mod& mod) { return mod.info.kind == ModKind::GAMEPLAY && mod.info.id != BASE_MOD; });
         std::ranges::copy_if(*m_host_mods, std::back_inserter(used), [](const Mod& mod) { return mod.info.id != BASE_MOD; });
         used = orderMods(std::move(used), problems);
+        std::ranges::for_each(used, [this](Mod& mod) { takeOptions(mod, m_settings.mods, true); });
     }
-    std::vector<ModInfo> infos;
-    for (const Mod& mod : used) {
-        infos.push_back(mod.info);
-    }
-    if (infos == m_used && !infos.empty()) {
+    std::vector<UsedMod> now = usedMods(used);
+    if (now == m_used && !now.empty()) {
         return;
     }
-    m_used = std::move(infos);
+    m_used = std::move(now);
     addModLanguages(used, problems);
     for (const std::string& problem : problems) {
         LOG_ERROR("mods", "{}", problem);
@@ -203,4 +223,5 @@ void GameUi::leaveRace() {
     m_scripts->openMenus() = std::move(m_menus_before);
     m_scripts->setRace(nullptr, {});
     m_scripts->setKnowledge(m_launcher_knowledge);
+    useModSettings();  // options that were set during the race
 }

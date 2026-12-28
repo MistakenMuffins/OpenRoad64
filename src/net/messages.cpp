@@ -104,6 +104,29 @@ std::vector<RiderWish> readWishes(ByteReader& reader, std::size_t count) {
     return wishes;
 }
 
+void writeOptions(ByteWriter& writer, const Mod& mod) {
+    ByteWriter options;
+    std::uint32_t count = 0;
+    for (const ModOption& option : mod.options) {
+        if (!isPersonal(mod, option)) {
+            options.writeText(option.id);
+            options.writeText(optionToText(valueOf(mod, option)));
+            count++;
+        }
+    }
+    writer.writeVar(count);
+    writer.writeBytes(options.bytes());
+}
+
+std::map<std::string, std::string> readOptions(ByteReader& reader) {
+    std::map<std::string, std::string> options;
+    for (std::uint32_t left = reader.readVar(); left > 0 && reader.isOk(); left--) {
+        std::string id = reader.readText(MAX_NAME_LENGTH);
+        options[std::move(id)] = reader.readText(MAX_OPTION_TEXT);
+    }
+    return options;
+}
+
 bool hasSlot(PartKind kind) { return kind == PartKind::RIDER || kind == PartKind::VEHICLE || kind == PartKind::PERSON; }
 
 void writePartKey(ByteWriter& writer, const PartKey& key) {

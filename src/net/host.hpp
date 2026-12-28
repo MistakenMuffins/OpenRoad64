@@ -186,6 +186,7 @@ private:
     HostSettings m_settings;
     std::vector<ModInfo> m_mods;             // the gameplay ones, in the order to load
     std::vector<std::string> m_packed_mods;  // the same ones
+    std::vector<ByteWriter> m_mod_options;   // how they are set, see writeOptions()
     std::unique_ptr<RaceScripts> m_scripts;
     World m_world;
     std::vector<std::unique_ptr<Client>> m_clients;

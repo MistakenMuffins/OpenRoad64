@@ -150,7 +150,23 @@ std::vector<Mod> arrangeMods(std::vector<Mod> mods, const ModSettings& settings)
 
 std::vector<Mod> chooseMods(std::vector<Mod> mods, const ModSettings& settings, std::vector<std::string>& problems) {
     std::erase_if(mods, [&settings](const Mod& mod) { return !settings.isOn(mod.info.id); });
-    return orderMods(std::move(mods), problems, settings.order);
+    mods = orderMods(std::move(mods), problems, settings.order);
+    std::ranges::for_each(mods, [&settings](Mod& mod) { takeOptions(mod, settings, false); });
+    return mods;
+}
+
+void takeOptions(Mod& mod, const ModSettings& settings, bool only_personal) {
+    for (const ModOption& option : mod.options) {
+        if (only_personal && !isPersonal(mod, option)) {
+            continue;
+        }
+        const auto chosen = settings.options.find(mod.info.id + ":" + option.id);
+        if (chosen != settings.options.end()) {
+            mod.chosen[option.id] = chosen->second;
+        } else {
+            mod.chosen.erase(option.id);
+        }
+    }
 }
 
 ModButton buttonOf(const ModSettings& settings, int player, const std::string& mod, const ModInput& input) {

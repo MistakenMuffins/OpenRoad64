@@ -42,6 +42,7 @@ public:
     void arrangeAllMods() { m_all_mods = arrangeMods(std::move(m_all_mods), m_settings.mods); }
     // The player has switched some on or off, or changed their order. Does nothing if not. Never while a script runs.
     void useModSettings();
+    void usePersonalOptions();  // at once, also during a race
     void setModsHaveChanged(std::function<void()> tell) { m_mods_have_changed = std::move(tell); }
     const std::filesystem::path& folder() const { return m_folder; }
     // Online the race's mods are the host's, so theirs are shown and our other ones not. What only changes the look stays
@@ -71,6 +72,12 @@ public:
     void setOnlineGame(std::function<OnlineGame*()> game) { m_online_game = std::move(game); }
 
 private:
+    struct UsedMod {
+        ModInfo info;
+        std::map<std::string, std::string> options;
+        bool operator==(const UsedMod&) const = default;
+    };
+    static std::vector<UsedMod> usedMods(std::span<const Mod> mods);
     void chooseOwnMods();
     void reload();
     void addRaceFunctions();
@@ -85,7 +92,7 @@ private:
     std::vector<std::string> m_problems;       // and all others
     std::function<void()> m_mods_have_changed;
     std::optional<std::vector<Mod>> m_host_mods;
-    std::vector<ModInfo> m_used;
+    std::vector<UsedMod> m_used;
     bool m_is_loaded = false;
     bool m_is_in_race = false;
     const RaceActions* m_race_actions = nullptr;

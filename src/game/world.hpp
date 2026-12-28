@@ -61,6 +61,9 @@ struct TrackKind {
     std::shared_ptr<const TrackPath> path = nullptr;  // from buildTrackPath; without it nobody finds his way
 };
 
+// A value that a mod shares with all players, named "my_mod:laps_left".
+using SharedValue = std::variant<bool, double, std::string>;
+
 struct Content {
     ContentList<BikeKind> bikes;
     ContentList<TrackKind> tracks;
@@ -72,6 +75,7 @@ struct Content {
     std::set<TextId> ignore_light;       // bikes and models that are always as bright as by day; the same
     std::shared_ptr<const RoadThings> things;  // null: a world without any
     std::uint32_t added_world = 0;             // WorldMap::added: online everybody has to have the same
+    std::map<TextId, SharedValue> mod_options;  // "my_mod:laps": what the mods' options are set to that change the race
 };
 
 // --- The race ---
@@ -176,9 +180,6 @@ struct RoadLights {
     bool street_lamps = false;  // and whatever else stands beside the roads, but for the signals
     bool windows = false;       // of the buildings
 };
-
-// A value that a mod shares with all players, named "my_mod:laps_left".
-using SharedValue = std::variant<bool, double, std::string>;
 
 // What a script or the host asked for. It waits for the end of the step, because whoever asked may
 // still be using the race.

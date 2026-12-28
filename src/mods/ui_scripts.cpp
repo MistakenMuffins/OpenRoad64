@@ -114,6 +114,7 @@ public:
         const std::shared_ptr<UiState> old = std::exchange(m_state, makeState());
         m_state->world = old->world;
         m_state->own_riders = old->own_riders;
+        takeOptions(*m_state, mods);
         for (const Mod& mod : mods) {
             if (mod.files.contains(UI_FILE)) {
                 loadMod(mod, problems);
@@ -180,6 +181,13 @@ public:
             names.push_back(piece.id);
         }
         return names;
+    }
+
+    void changeOptions(const std::map<TextId, OptionValue>& values) override {
+        for (auto& [name, option] : m_state->options) {
+            const auto found = values.find(name);
+            option.value = found != values.end() ? found->second : option.value;
+        }
     }
 
     // --- Menus ---

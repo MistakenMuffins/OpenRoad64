@@ -56,6 +56,11 @@ struct EventHandler {
     sol::object function;
 };
 
+struct KnownOption {
+    OptionValue value;
+    bool is_personal = false;
+};
+
 // Everything the functions work on.
 struct ScriptState {
     LuaSandbox sandbox;
@@ -63,6 +68,7 @@ struct ScriptState {
     std::array<std::vector<EventHandler>, RACE_EVENT_COUNT> handlers;
     std::unordered_map<std::uint64_t, sol::table> riders;  // each rider's table, so it is the same one every time
     std::map<std::string, unsigned> failures;              // at each file and line
+    std::map<TextId, KnownOption> options;                 // of all mods
     bool is_ui = false;                                    // these are the mods' ui.lua
     std::vector<RiderId> own_riders;                       // of this PC's players; only ui.lua knows them
     // Set for the time of each call:
@@ -85,6 +91,8 @@ void addModules(ScriptState& state, ScriptMod& mod, std::span<const GameFunction
 
 // With its own memory and globals.
 ScriptMod& addScriptMod(ScriptState& state, const std::string& id, ModKind kind);
+// Before any of them is loaded, as one can read another's options.
+void takeOptions(ScriptState& state, std::span<const Mod> mods);
 // Takes over its scripts and runs one of them, if it has that. Set the state's `world` before.
 std::optional<ScriptError> loadScripts(ScriptState& state, ScriptMod& mod, const Mod& source, const std::string& main_file);
 // In the log at once, with Lua's call stack. A script that fails in every step or picture would fill it, so of each place

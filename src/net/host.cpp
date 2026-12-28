@@ -71,6 +71,7 @@ std::unique_ptr<Host> Host::start(std::unique_ptr<Transport> transport, HostSett
     for (const Mod& mod : mods) {
         host->m_mods.push_back(mod.info);
         host->m_packed_mods.push_back(packMod(mod));
+        writeOptions(host->m_mod_options.emplace_back(), mod);
         CHECK(host->m_packed_mods.back().size() == mod.info.size, "a mod's size is wrong", mod.info.id, mod.info.size);
     }
     std::string error;
@@ -327,12 +328,14 @@ void Host::sendWelcome(Client& client) {
     }
     welcome.writeVar(static_cast<std::uint32_t>(m_mods.size()));
     client.link.sendReliable(welcome);
-    for (const ModInfo& info : m_mods) {
+    for (std::size_t i = 0; i < m_mods.size(); i++) {
+        const ModInfo& info = m_mods[i];
         ByteWriter entry = beginMessage(HostMessage::MOD_ENTRY);
         entry.writeText(info.id);
         entry.writeU32(info.version);
         entry.writeU32(info.size);
         entry.writeBytes(info.hash);
+        entry.writeBytes(m_mod_options[i].bytes());
         client.link.sendReliable(entry);
     }
 }

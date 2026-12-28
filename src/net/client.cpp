@@ -227,6 +227,7 @@ bool Client::receiveModEntry(ByteReader& reader) {
     wanted.info.version = reader.readU32();
     wanted.info.size = reader.readU32();
     const auto hash = reader.readBytes(wanted.info.hash.size());
+    wanted.options = readOptions(reader);
     const bool is_new = std::none_of(m_mods.begin(), m_mods.end(),
                                      [&](const WantedMod& other) { return other.info.id == wanted.info.id; });
     if (!reader.isFinished() || !isSafeName(wanted.info.id) || !is_new || m_state != ClientState::CONNECTING ||
@@ -255,6 +256,7 @@ std::vector<Mod> Client::mods() const {
     for (const WantedMod& wanted : m_mods) {
         if (wanted.mod) {
             mods.push_back(*wanted.mod);
+            mods.back().chosen = wanted.options;
         }
     }
     return mods;
@@ -353,10 +355,7 @@ bool Client::receiveModData(ByteReader& reader) {
 
 // Every mod is here, to the byte as the host has it.
 void Client::startPlaying() {
-    std::vector<Mod> mods;
-    for (WantedMod& wanted : m_mods) {
-        mods.push_back(*wanted.mod);
-    }
+    const std::vector<Mod> mods = this->mods();
     if (m_settings.change_world) {
         m_settings.change_world(mods, m_race.startWorld().content);
     }

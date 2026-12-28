@@ -110,6 +110,7 @@ Bytes packReplay(const Replay& replay) {
         const std::string packed = packMod(mod);
         writer.writeU32(static_cast<std::uint32_t>(packed.size()));
         writer.writeBytes({reinterpret_cast<const std::uint8_t*>(packed.data()), packed.size()});
+        writeOptions(writer, mod);
     }
     writer.writeVar(static_cast<std::uint32_t>(replay.own_riders.size()));
     for (const RiderId id : replay.own_riders) {
@@ -162,6 +163,7 @@ std::optional<Replay> unpackReplay(std::span<const std::uint8_t> bytes) {
         if (!reader.isOk() || !mod) {
             return std::nullopt;
         }
+        mod->chosen = readOptions(reader);
         replay.mods.push_back(std::move(*mod));
     }
     const std::uint32_t riders = reader.readVar();

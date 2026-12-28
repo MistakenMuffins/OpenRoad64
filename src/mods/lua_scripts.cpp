@@ -54,6 +54,13 @@ public:
         m_state = std::make_unique<ScriptState>();
         m_state->loading = mods;
         const Content before = world.content;
+        takeOptions(*m_state, mods);
+        world.content.mod_options.clear();
+        for (const auto& [name, option] : m_state->options) {
+            if (!option.is_personal) {
+                world.content.mod_options.emplace(name, option.value);
+            }
+        }
         for (const Mod& mod : mods) {
             if (const std::optional<ScriptError> problem = loadMod(mod, world)) {
                 report(m_state->mods.back(), *problem);

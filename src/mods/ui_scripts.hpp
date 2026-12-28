@@ -6,6 +6,7 @@
 #pragma once
 
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -104,6 +105,8 @@ public:
     virtual void setKnowledge(const DrawKnowledge* knowledge) = 0;
     // Forgets the ones before. A mod whose ui.lua is broken is left out: the log says why, and so does `problems`.
     virtual void load(const std::vector<Mod>& mods, std::vector<std::string>& problems) = 0;
+    // The player has set some of the mods' options anew.
+    virtual void changeOptions(const std::map<TextId, OptionValue>& values) = 0;
     // The race they look at, or null. It has to stay until the next call.
     virtual void setRace(const World* world, std::span<const RiderId> own_riders) = 0;
     // For events.onRaceStart, onRaceEnd and onRide, once for each. setRace() comes first.

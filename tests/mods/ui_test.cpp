@@ -328,6 +328,18 @@ void testEvents() {
     expectText(logged(), "", "no error");
 }
 
+void testOptions() {
+    std::puts("Options:");
+    Mod mod = makeUiMod("test_mod", "local first = options.color\nhud.add('test_mod:piece', function(view) draw.text(first .. ' ' .. options.color .. ' ' .. tostring(options['other:laps']), 1, 2) end)");
+    mod.options = {{.id = "color", .label_key = "test_mod.color", .kind = OptionKind::TEXT, .usual = std::string("red")}};
+    mod.chosen = {{"color", "blue"}};
+    TestUi test({mod});
+    expectText(test.text(), "blue blue nil\n", "as the player has set it");
+    test.ui->changeOptions({{*TextId::parse("test_mod:color"), std::string("green")}});
+    expectText(test.text(), "blue green nil\n", "and what he sets during the race");
+    expectText(logged(), "", "no error");
+}
+
 // Every function of ui_api.cpp is in the guide's tables, and everything in them is there.
 void testGuide() {
     const auto read = [](const char* path) {
@@ -600,6 +612,7 @@ int main() {
     testBroken();
     testGameMenu();
     testEvents();
+    testOptions();
     testGuide();
     testBaseHud();
     testBaseMessages();
