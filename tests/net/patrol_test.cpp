@@ -208,14 +208,14 @@ void testPatrolChases(const Content& content, const WorldMap& map) {
         ModRace race(content, map, {.computer_riders = 0}, LISTENS + std::format(R"(
             local cop
             events.onStep(function()
-                if race.time() > 3 and not cop then cop = race.addPolice({{ near = race.riders()[1], ahead = 350, patrol = true, speed = 12, backward = {} }}) race.setPoliceRules({{ chase_seconds = 6 }}) end
+                if race.time() > 3 and not cop then cop = race.addPolice({{ near = race.riders()[1], ahead = 350, patrol = true, speed = 12, backward = {} }}) race.setPoliceRules({{ chase_seconds = 30 }}) end
                 if cop then shared.duty = cop.policeDuty() shared.siren = cop.hasSiren() and 1 or 0 end
             end)
             events.onPoliceSight(function(event) if not shared.told then shared.told = 1 shared.does = event.police.startChase(event.rider) and 1 or 0 end end)
             )", is_backward));
         int turned = 0, chase_steps = 0, wrong_target = 0, wrong_sirens = 0;
         bool goes_back = false, has_to_turn = false;
-        float fastest_patrol = 0;
+        float fastest_patrol = 0, farthest = 0, at_last = 0;
         race.run(100, [&] {
             const Rider* const cop = race.cop();
             if (cop == nullptr || !cop->is_active) {
@@ -224,32 +224,36 @@ void testPatrolChases(const Content& content, const WorldMap& map) {
             const PoliceState& police = cop->police;
             wrong_sirens += police.is_siren_on != (police.duty == PoliceDuty::CHASE) ? 1 : 0;
             if (police.duty == PoliceDuty::PATROL) {
-                fastest_patrol = std::max(fastest_patrol, cop->machine.body.speed);
+                fastest_patrol = chase_steps == 0 ? std::max(fastest_patrol, cop->machine.body.speed) : fastest_patrol;
                 goes_back = goes_back || race.shared("ends") > 0;
             }
             if (police.duty == PoliceDuty::CHASE) {
                 if (chase_steps == 1) {  // the step before was the script's
                     has_to_turn = headingOf(race.world, *cop) * (cop->orders.is_backward ? -1.0f : 1.0f) < -0.5f;
                 }
+                at_last = std::fabs(race.distOf(*race.world.riders.find(race.player)) - race.distOf(*cop));
+                farthest = std::max(farthest, at_last);
                 chase_steps++;
                 wrong_target += cop->orders.has_target && cop->orders.target.rider == race.player ? 0 : 1;
                 turned += cop->orders.task == RideTask::TURN_ROUND ? 1 : 0;
             }
         });
-        std::printf("      %s: %.0f sights, %.0f starts, %.0f ends (%.0f gave up, %.0f crashed), chase %.1f s, %d steps to turn round, siren on %d off %d, fastest on patrol %.0f m/s\n",
+        std::printf("      %s: %.0f sights, %.0f starts, %.0f ends (%.0f gave up, %.0f crashed), chase %.1f s, %d steps to turn round, siren on %d off %d, fastest on patrol %.0f m/s, %.0f m apart at most, %.0f at last\n",
                     is_backward ? "oncoming" : "ahead", race.shared("sights"), race.shared("starts"), race.shared("ends"), race.shared("gave_up"), race.shared("crashed"),
-                    static_cast<double>(chase_steps) / RATE, turned, race.counts[RideEventKind::SIREN_ON], race.counts[RideEventKind::SIREN_OFF], static_cast<double>(fastest_patrol));
+                    static_cast<double>(chase_steps) / RATE, turned, race.counts[RideEventKind::SIREN_ON], race.counts[RideEventKind::SIREN_OFF], static_cast<double>(fastest_patrol), static_cast<double>(farthest),
+                    static_cast<double>(at_last));
+        // As long as planTask() does nothing they race on instead of riding calmly. To look at once it does: this has to be true.
+        const bool is_calm = fastest_patrol < 20;
         if (race.shared("sights") == 0) {
-            // Only while planTask() lets a patrol race on, away from the player.
-            check(!is_backward && fastest_patrol > 30, "a patrol that isn't as calm as it should be is never passed");
+            check(!is_backward && !is_calm, "a patrol that isn't as calm as it should be is never passed");
             continue;
         }
         check(race.shared("does") == 1 && race.shared("starts") == 1 && race.shared("ends") == 1, "passed once, they begin one chase, and end it");
         check(wrong_sirens <= 2 && race.counts[RideEventKind::SIREN_ON] == 1 && race.counts[RideEventKind::SIREN_OFF] == 1, "with the siren on only in the chase, a step later at most");
         check(wrong_target == 0 && chase_steps > 0, "after nobody but the one who passed");
         check(!has_to_turn || turned > 0, "who looks the other way first turns round");
-        // To look at once planTask() drives patrols: those who came the other way have to.
-        check(!is_backward || has_to_turn || fastest_patrol > 30, "as who came the other way does");
+        check(!is_calm || has_to_turn == is_backward, "as who came the other way does");
+        check(!is_calm || (at_last < 60 && at_last < farthest), "they catch up");
         check(goes_back, "and then they patrol again");
     }
 }
@@ -382,6 +386,11 @@ void testEnds(const Content& content, const WorldMap& map) {
         const Rider& cop = *race.cop();
         const bool is_over = cop.police.duty == PoliceDuty::WAITING && !cop.police.chased && !cop.police.is_siren_on && cop.orders.target.kind == AimKind::NOTHING;
         check(race.shared("starts") == 1 && race.shared("ends") == 1 && race.shared(reason) == 1 && is_over, std::format("{}: told once, and it is over", reason));
+        if (reason == "called_off") {
+            // To look at once planTask() has them stop: this has to be true then.
+            std::printf("      told to stop 8 seconds ago they ride at %.0f m/s\n", static_cast<double>(cop.machine.body.speed));
+            expect(hasStopped(cop) || cop.machine.body.speed >= 1, "once they stand they can come again somewhere else");
+        }
         if (reason == "gave_up" || reason == "lost") {
             expect(cop.machine.body.speed < 2 && isFree(race.world, cop), "they stand, and can come again somewhere else");
         }
@@ -593,7 +602,11 @@ void testSentOn(const Content& content, const WorldMap& map) {
         race.world.rules.police.chase_seconds = 7;
         for (int i = 0; i < 90 * RATE && race.world.race.phase != RacePhase::OVER; i++) {
             race.step();
-            if (i % 77 != 0) {
+            bool is_one_called = false;
+            for (const auto [id, rider] : race.world.riders) {
+                is_one_called = is_one_called || rider.police.is_called;
+            }
+            if (i % 77 != 0 && !is_one_called) {
                 continue;
             }
             times++;
