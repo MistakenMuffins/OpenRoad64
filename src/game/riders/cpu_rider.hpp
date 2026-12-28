@@ -16,6 +16,7 @@ struct CpuRider {
     const DriveStyle& drive;
     const FightStyle& fight;
     const PaceStyle& pace;
+    float most_speed = 0;  // that their task needs in this step, in metres a second. 0: no such limit
 
     CpuRider(Ride& in_ride, Rider& who);
 

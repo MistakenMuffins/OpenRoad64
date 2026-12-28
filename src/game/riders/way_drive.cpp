@@ -9,6 +9,7 @@
 #include "game/core/numbers.hpp"
 #include "game/physics/bike_parts.hpp"
 #include "game/riders/cpu_drive.hpp"
+#include "game/riders/pace.hpp"
 
 namespace {
 
@@ -62,7 +63,7 @@ void setSpeed(CpuRider& self, float wanted, RideControls& controls) {
     const float missing = wanted - speed;
     const bool has_grip = self.drive.rear_slip_limit * rear.max_sin_slip_angle > bike.sin_slip_angle && self.cpu.slip_time <= 0;
     if (missing > FULL_BELOW && has_grip) {
-        controls.throttle = max_rpm * (self.pace.throttle * 0.25f + 0.75f);
+        controls.throttle = max_rpm * throttleShare(self);
     } else if (missing > 0 && has_grip) {
         controls.throttle = RR_clampF(bike.rpm + missing * RPM_FOR_SPEED, IDLE_RPM, max_rpm);
     } else {

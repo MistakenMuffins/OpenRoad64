@@ -8,6 +8,8 @@ void RR_cpuSetThrottle(CpuRider& self, RideButtons& held, float& throttle);
 // What a mod has ordered instead: RiderOrders::speed, without a thought for the others, and never above most_speed. The first only
 // if they ride as they like, and don't do a task.
 void followSpeedOrders(CpuRider& self, RideButtons& held, float& throttle, bool rides_freely);
+// The part of the throttle that they open at most.
+float throttleShare(const CpuRider& self);
 
 // --- The parts of that, for the tests ---
 

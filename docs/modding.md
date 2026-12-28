@@ -196,7 +196,7 @@ draws random numbers, only works in `main.lua`. A dot and a colon both work:
 | `rider.isInRace()` | Race | `false` once the rider has left. Then every other function of the rider is an error |
 | `rider.setOrders({ offset =, dodges =, speed =, most_speed =, hold =, never = })` | Race | What one of the computer's riders does instead of what they decide themselves; see "Telling riders what to do". Changes only what you name; `false` takes one back |
 | `rider.orders()` | Race | A copy of what is ordered now: `dodges`, `hold`, `never`, `pressed`, and if they are set `offset`, `speed`, `most_speed` and `controls` |
-| `rider.clearOrders()` | Race | Takes back everything that mods have told them, also a target, a task and `setControls` |
+| `rider.clearOrders()` | Race | Takes back everything that mods have told them, also a target, a task and `setControls`. Who rides back then turns round, and police go on with their patrol or chase |
 | `rider.press(button, seconds)` | Race | They hold a `RideButton` for that long; without `seconds` for one step |
 | `rider.setControls({ steer =, pitch =, throttle =, buttons = })` | Race | Rides for one of the computer's riders; see "Riding for them". `nil` instead of the table: they go on by themselves |
 | `rider.wants()` | Race | What they decided themselves in the last step: `offset`, `throttle`, `brakes`, `buttons` and `target`. `nil` if they decided nothing |
@@ -455,7 +455,7 @@ don't ride by themselves.
 list, and `pitch` from -1 to 1, which in the air lifts the bike's nose below 0 and lowers it above. What you don't name is 0. They stay so
 until you change them, and `rider.setControls(nil)` lets the rider go on by themselves. The bike does what a player's would do, but its
 tires keep the grip of a computer's rider, `grip_bonus` in their drive style. Nobody but you looks at the road then. Who is
-away from it for more than 4 seconds is put back on it.
+away from it for more than 4 seconds is put back on it, but nobody whom a task has turned against the race.
 
 ## Tasks for the computer's riders
 
@@ -480,7 +480,8 @@ place of the one before, also of another mod's: ask `rider.task()` first if that
 | `stop` | Stops at the right side of the road, or beside it if there is room, but not on a junction | He stands | He stays there |
 | `patrol` | Rides along in his lane at `speed` metres a second, else 40 % of the level's top speed | Never | |
 
-- A chase is no faster than the race: whoever rides as fast as they can, on a bike as good as his, may stay ahead of him.
+- In `chase`, `follow` and `overtake` he gives all that his bike has, and doesn't wait for the players as he does in the race. But it
+  is no faster than that: whoever races on a bike as good as his may stay ahead of him.
 - After the finish nobody does a task any more, and at the start they begin when the race does.
 - With `goTo` and `stop` he stays until `rider.endTask()` or another task. Cars don't brake for him if you send him to the middle of the road.
 - If his target leaves the race, or is a person who is knocked down, the task ends and he goes back to the race.
@@ -488,7 +489,9 @@ place of the one before, also of another mod's: ask `rider.task()` first if that
   and then tries it anyway. That can end at a wall.
 - Whoever crashes goes on with his task, where he crashed. At the start of a track that isn't a circuit the way back ends: he stops there.
 - Metres that he rides back count: his place in the race gets worse. Rounds that he rides back and then again don't count twice.
-- You can give tasks to the police too.
+- You can give tasks to the police too. But they still go for whom they went for before: nobody on patrol. To send them after
+  somebody, with the siren on, take `rider.startChase`.
+
 ## Whom they go for
 
     -- In a Ped Hunt the computer's riders hunt too, and hit no other rider.

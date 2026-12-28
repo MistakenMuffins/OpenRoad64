@@ -27,14 +27,21 @@ void setOff(Rider& cop) {
     cop.machine.engine_off = false;
 }
 
+float patrolSpeed(const Rider& cop) { return cop.police.patrol_speed > 0 ? cop.police.patrol_speed : PATROL_SPEED; }
+
+// The speed is one of the task and not an order, so that whatever else they are told to do isn't as slow.
+void givePatrol(const World& world, Rider& cop, bool is_backward) {
+    giveTask(world, cop, RideTask::PATROL, {}, 0, is_backward);
+    cop.orders.task_state.speed = patrolSpeed(cop);
+}
+
 void beginPatrol(World& world, Rider& cop) {
     PoliceState& police = cop.police;
     police.duty = PoliceDuty::PATROL;
     police.chased = {};
     setOff(cop);
     setTarget(cop, {});
-    cop.orders.speed = police.patrol_speed > 0 ? police.patrol_speed : PATROL_SPEED;
-    giveTask(world, cop, RideTask::PATROL, {}, 0, police.patrols_backward);
+    givePatrol(world, cop, police.patrols_backward);
 }
 
 // Only with the brake, as when the usual ones give up.
@@ -106,7 +113,12 @@ void rideOn(Ride& ride, Rider& cop, RideTask task, const Aim& aim, bool goes_bac
         return;
     }
     // A turn is always to the other way than now, and what they did before goes on after it.
-    giveTask(ride.world, cop, task, aim, 0, is_right_way ? goes_backward : !goes_backward);
+    const bool now_backward = is_right_way ? goes_backward : !goes_backward;
+    if (task == RideTask::PATROL) {
+        givePatrol(ride.world, cop, now_backward);
+    } else {
+        giveTask(ride.world, cop, task, aim, 0, now_backward);
+    }
     if (!is_right_way) {
         giveTask(ride.world, cop, RideTask::TURN_ROUND, {}, 0, goes_backward);
     }
@@ -211,8 +223,7 @@ void comeIfPossible(Ride& ride, Rider& cop) {
         return;
     }
     const std::optional<float> place = freePlace(ride, cop);
-    const float speed = police.patrol_speed > 0 ? police.patrol_speed : PATROL_SPEED;
-    if (place && comeRiding(ride, cop, *place, speed, police.patrols_backward)) {
+    if (place && comeRiding(ride, cop, *place, patrolSpeed(cop), police.patrols_backward)) {
         police.is_called = false;
         beginPatrol(ride.world, cop);
     }
@@ -233,6 +244,9 @@ void lieThere(Ride& ride, Rider& cop) {
         police.call_dist = std::min(own_dist, endOfPatrols(ride.world, ride.path).value_or(own_dist));
     }
 }
+
+// Than those that whoever waits has.
+bool hasOtherTask(const RiderOrders& orders) { return orders.task != RideTask::NONE && orders.task != RideTask::STOP; }
 
 }  // namespace
 
@@ -291,7 +305,6 @@ bool startChase(World& world, Rider& cop, RiderId rider) {
     setOff(cop);
     setTarget(cop, {.kind = AimKind::RIDER, .rider = rider});
     if (is_new) {
-        cop.orders.speed = 0;  // that of the patrol
         giveTask(world, cop, RideTask::NONE, {}, 0, cop.orders.is_backward);  // the next step knows the way: chaseOn()
     }
     return true;
@@ -335,15 +348,22 @@ void followDuty(Ride& ride, Rider& cop) {
     }
     if (cop.police.is_called) {
         comeIfPossible(ride, cop);
-    } else if (cop.police.duty == PoliceDuty::NONE || !cop.is_active) {
         return;
-    } else if (cop.machine.tumbling) {
+    }
+    if (cop.police.duty == PoliceDuty::NONE || !cop.is_active) {
+        return;
+    }
+    if (!cop.orders.has_target) {
+        // A mod has taken its own back, or that one is gone.
+        setTarget(cop, cop.police.duty == PoliceDuty::CHASE ? Aim{.kind = AimKind::RIDER, .rider = cop.police.chased} : Aim());
+    }
+    if (cop.machine.tumbling) {
         lieThere(ride, cop);
     } else if (cop.police.duty == PoliceDuty::CHASE) {
         chaseOn(ride, cop);
     } else if (cop.police.duty == PoliceDuty::PATROL) {
         patrolOn(ride, cop);
-    } else if (cop.controls_filter == ControlsFilter::NONE && cop.machine.body.speed < STANDS) {
+    } else if (cop.controls_filter == ControlsFilter::NONE && cop.machine.body.speed < STANDS && !hasOtherTask(cop.orders)) {
         standThere(ride.world, cop);  // endChase() had them stop
     }
 }

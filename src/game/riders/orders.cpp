@@ -110,9 +110,10 @@ void goOnAfterTurn(const World& world, Rider& rider) {
 
 void clearOrders(const World& world, Rider& rider) {
     giveTask(world, rider, RideTask::NONE);
-    const TaskState state = rider.orders.task_state;
-    rider.orders = {};
-    rider.orders.task_state = state;
+    RiderOrders none;
+    none.task_step = rider.orders.task_step;
+    none.task_state = rider.orders.task_state;
+    rider.orders = none;
 }
 
 RideButtons withOrders(const World& world, const Rider& rider, RideButtons own) {

@@ -74,6 +74,12 @@ float RR_cpuTargetOffset(const CpuRider& self, const Rider& target, float beside
     return target.path.offset + side;
 }
 
+// Whom their task sends them after.
+const Rider* chasedRider(const CpuRider& self) {
+    const RiderOrders& orders = self.rider.orders;
+    return orders.task == RideTask::CHASE && orders.aim.kind == AimKind::RIDER ? self.find(orders.aim.rider) : nullptr;
+}
+
 // For whom a mod wants them to hit. As below, but from further away than most of them would come, and also if their style knows no
 // target at all.
 float offsetForOrderedRider(const CpuRider& self, const Rider& target) {
@@ -143,9 +149,9 @@ void RR_cpuPickOffset(CpuRider& self) {
     bool may_leave_road = false;
     if (orders.has_offset) {
         wanted = orders.offset + middleOfRoad(self);
-    } else if (orders.has_target && !has_just_started) {
+    } else if ((orders.has_target || chasedRider(self) != nullptr) && !has_just_started) {
         const std::optional<float> at_target = offsetForOrder(self);
-        const Rider* const target = orderedRider(self.ride.world, self.rider);
+        const Rider* const target = orders.has_target ? orderedRider(self.ride.world, self.rider) : chasedRider(self);
         wanted = at_target ? *at_target : on_road(target != nullptr ? offsetForOrderedRider(self, *target) : cpu.cruise_offset);
         may_leave_road = at_target.has_value();
     }
