@@ -83,8 +83,13 @@ void rideOn(Ride& ride, Rider& cop, RideTask task, const Aim& aim, bool goes_bac
     const float along = RR_vec2Dot(RR_vec3ToVec2(cop.machine.forward_axis), roadAhead(ride.path, cop)) * (goes_backward ? -1.0f : 1.0f);
     const bool is_right_way = along > (orders.task == RideTask::TURN_ROUND ? TURNED : WRONG_WAY);
     const RideTask next = is_right_way ? task : RideTask::TURN_ROUND;
-    if (orders.task != next || orders.is_backward != goes_backward) {
-        giveTask(ride.world, cop, next, aim, 0, goes_backward);
+    if (orders.task == next && orders.is_backward == goes_backward) {
+        return;
+    }
+    // A turn is always to the other way than now, and what they did before goes on after it.
+    giveTask(ride.world, cop, task, aim, 0, is_right_way ? goes_backward : !goes_backward);
+    if (!is_right_way) {
+        giveTask(ride.world, cop, RideTask::TURN_ROUND, {}, 0, goes_backward);
     }
 }
 
@@ -259,7 +264,7 @@ bool startChase(World& world, Rider& cop, RiderId rider) {
     setOff(cop);
     setTarget(cop, {.kind = AimKind::RIDER, .rider = rider});
     cop.orders.speed = 0;  // that of the patrol
-    giveTask(world, cop, RideTask::NONE);  // the next step knows the way: chaseOn()
+    giveTask(world, cop, RideTask::NONE, {}, 0, cop.orders.is_backward);  // the next step knows the way: chaseOn()
     return true;
 }
 
@@ -278,7 +283,7 @@ void endChase(World& world, Rider& cop) {
     police.chased = {};
     setTarget(cop, {});
     const bool stands_already = cop.controls_filter != ControlsFilter::NONE;
-    giveTask(world, cop, stands_already ? RideTask::NONE : RideTask::STOP);
+    giveTask(world, cop, stands_already ? RideTask::NONE : RideTask::STOP, {}, 0, cop.orders.is_backward);
 }
 
 RiderId chasedBy(const World& world, const Rider& cop) {
