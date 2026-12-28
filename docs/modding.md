@@ -341,6 +341,8 @@ place of the one before, also of another mod's: ask `rider.task()` first if that
 | `stop` | Stops at the right side of the road, or beside it if there is room, but not on a junction | He stands | He stays there |
 | `patrol` | Rides along in his lane at `speed` metres a second, else 40 % of the level's top speed | Never | |
 
+- A chase is no faster than the race: whoever rides as fast as they can, on a bike as good as his, may stay ahead of him.
+- After the finish nobody does a task any more, and at the start they begin when the race does.
 - With `goTo` and `stop` he stays until `rider.endTask()` or another task. Cars don't brake for him if you send him to the middle of the road.
 - If his target leaves the race, or is a person who is knocked down, the task ends and he goes back to the race.
 - No bike turns in less than 16 metres. Where the road is too narrow he uses the shoulder or looks for a wider place for some seconds,

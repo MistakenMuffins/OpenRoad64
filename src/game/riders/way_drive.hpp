@@ -16,7 +16,6 @@ struct WayPlan {
     float speed = 0;   // at most
     Aim goes_for;      // that they don't get out of the way of
     bool dodges = true;
-    float curve_margin = 1;  // how much of the grip that they use in bends: DriveStyle::corner_grip and this
 };
 
 // So far ahead that they see all that matters at their speed.

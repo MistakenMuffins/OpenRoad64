@@ -76,8 +76,10 @@ void giveTask(const World& world, Rider& rider, RideTask task, const Aim& aim, f
         state.next_task = RideTask::NONE;
         state.next_aim = {};
     }
-    // A script may give the same task again in each step.
-    if (!isSame(orders.aim, aim)) {
+    // A script may give the same task again in each step. Whoever has turned round for its aim, or is about to, goes on with that.
+    if (isSame(orders.aim, aim)) {
+        is_backward = task == orders.task && aim.kind != AimKind::NOTHING ? orders.is_backward : is_backward;
+    } else {
         state.aim_node = -1;
         state.goes_straight = state.has_no_way = false;
     }

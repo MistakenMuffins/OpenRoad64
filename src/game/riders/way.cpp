@@ -61,15 +61,21 @@ void takeNearer(Nearest& best, const Nearest& other) {
     }
 }
 
+// On a circuit number 0 and `start` are the same curve, and the way round only ever comes to one of the two.
+bool isSameCurve(const TrackPath& path, int a, int b) {
+    const auto first = [&](int node) { return node == path.start ? 0 : node; };
+    return first(a) == first(b);
+}
+
 // How many curves on it is from one node to another, below 0: back. Whichever is less.
 int curvesBetween(const TrackPath& path, int from, int to) {
     int ahead = from;
     int behind = from;
     for (int i = 0; i <= path.nodeCount(); i++) {
-        if (ahead == to) {
+        if (isSameCurve(path, ahead, to)) {
             return i;
         }
-        if (behind == to) {
+        if (isSameCurve(path, behind, to)) {
             return -i;
         }
         ahead = ahead != NO_NODE ? nextNode(path, ahead, false) : NO_NODE;
@@ -199,6 +205,7 @@ void updatePlace(Ride& ride, Rider& rider) {
     findSegment(path, pos, place, RR_bezier2Normal(path.nodeCurve(there.node), there.t));
     if (info.racing || info.is_cop) {
         const float moved = moveTo(path, info, there);
+        pos.node = info.node;  // the same curve, but the original's code wants the same number too
         info.has_reached_path = true;
         noteSkipped(ride, rider, moved, was_off_path);
         if (!hasFinish(ride.world.rules.mode) && info.node_dist + info.t * info.node_length < 0) {

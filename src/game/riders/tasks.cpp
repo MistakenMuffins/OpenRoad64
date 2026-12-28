@@ -72,12 +72,25 @@ private:
     // Somebody who is out or who lies there is nobody to ride after.
     bool keepsAim() const { return m_orders.aim.kind == AimKind::NOTHING || m_orders.task == RideTask::GO_TO || isThere(m_ride.world, m_orders.aim); }
 
-    bool ridesAsRace() const {
+    bool ridesAsRace() {
         const bool is_free = m_orders.task == RideTask::NONE || ((m_orders.task == RideTask::OVERTAKE || m_orders.task == RideTask::FLEE) && m_state.is_done);
-        return is_free && !m_orders.is_backward;
+        return !m_orders.is_backward && (is_free || isFarBehindAim());
     }
 
-    bool isBackOnWay() const {
+    // Then nothing gets them there sooner than riding as in the race. Not if a mod says how fast: the race's pace is another.
+    bool isFarBehindAim() {
+        constexpr float FAR = 50;           // metres
+        constexpr float FAR_AT_FIRST = 40;  // more than that, so that they don't change to and fro
+        constexpr float SECONDS = 2;        // to brake for whoever is slower
+        const bool has_speed = m_orders.speed > 0 || m_orders.most_speed > 0 || m_state.speed > 0;
+        if (has_speed || (m_orders.task != RideTask::CHASE && m_orders.task != RideTask::OVERTAKE)) {
+            return false;
+        }
+        const AimView aim = lookForAim();
+        return aim.gap > FAR + (m_state.has_own_way ? FAR_AT_FIRST : 0) + SECONDS * RR_maxF(ownSpeed() - aim.speed, 0);
+    }
+
+    bool isBackOnWay() {
         constexpr float LOOKS_ALONG = 0.8f;
         if (!ridesAsRace() || m_state.turn != TurnStage::NONE) {
             return false;
@@ -132,23 +145,35 @@ private:
     RideControls along(const RoadAhead& road, WayPlan plan) {
         plan.speed = limited(plan.speed);
         // The way back ends at the start of a track that isn't a circuit.
-        constexpr float END = 12;  // metres
+        constexpr float END = 12;    // metres
+        constexpr float NEAR = 80;   // here they ride to the edge, and whoever has to stop behind others stays there
+        constexpr float STANDS = 1;  // metres a second
         if (m_orders.is_backward && m_ride.path.start == 0) {
             const float left = m_rider.info.node_dist + m_rider.info.t * m_rider.info.node_length - END;
-            if (left < 1) {
-                return standAtEdge(road);
+            const bool wants_to_aim = m_orders.task == RideTask::FOLLOW || m_orders.task == RideTask::CHASE || m_orders.task == RideTask::GO_TO;
+            const bool is_at_end = left < NEAR && !wants_to_aim;
+            if (left < 1 || (is_at_end && ownSpeed() < STANDS)) {
+                return stand();
+            }
+            if (is_at_end) {
+                plan.offset = edgeOf(road.here());
             }
             plan.speed = RR_minF(plan.speed, RR_maxF(speedToStop(left), 1.5f));
         }
         return rideAlong(m_self, road, plan);
     }
 
-    // At the right side, off the road if there is a shoulder. Not on a junction.
-    RideControls standAtEdge(const RoadAhead& road) {
+    // Where they stop at the right side: off the road if there is a shoulder.
+    static float edgeOf(const RoadSpot& here) {
         constexpr float BESIDE_ROAD = 0.8f;
+        return here.right_side > BESIDE_ROAD ? here.right + BESIDE_ROAD : here.right - BESIDE_ROAD;
+    }
+
+    // Not on a junction.
+    RideControls standAtEdge(const RoadAhead& road) {
         constexpr float NEAR = 0.6f;
         const RoadSpot& here = road.here();
-        const float edge = here.right_side > BESIDE_ROAD ? here.right + BESIDE_ROAD : here.right - BESIDE_ROAD;
+        const float edge = edgeOf(here);
         const float own = here.offsetOf(ownPlace());
         const float missing = edge - own;
         // Something may stand at the edge: then beside that.

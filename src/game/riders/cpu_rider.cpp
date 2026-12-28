@@ -121,6 +121,11 @@ void takeOver(CpuRider& self) {
 
 void giveBack(Ride& ride, Rider& rider) {
     rider.cpu = {};
+    // What a mod had the computer do isn't for a player: they would be put back looking the wrong way, for example.
+    giveTask(ride.world, rider, RideTask::NONE);
+    TaskState state;
+    state.rounds_back = rider.orders.task_state.rounds_back;
+    rider.orders.task_state = state;
     gripWith(ride, rider.machine, 0, 0);
     rider.machine.grip = lowerGrip(rider.machine);
 }

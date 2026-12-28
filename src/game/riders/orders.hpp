@@ -104,7 +104,7 @@ struct RiderOrders {
 constexpr float FASTEST_ORDER = 500;    // metres a second
 constexpr float FARTHEST_ORDER = 1e6f;  // metres
 
-// Whether that one is there and can be reached now: a rider who is on the road, a person who stands.
+// Whether that one is there and can be reached now: a rider who is in the race, a person who isn't knocked down.
 bool isThere(const World& world, const Aim& aim);
 // Where it is now. Nowhere special if it isn't there.
 Vec3f placeOf(const World& world, const Aim& aim);
@@ -116,7 +116,8 @@ inline bool hasOwnWay(const RiderOrders& orders) { return orders.task != RideTas
 inline bool ridesBackward(const RiderOrders& orders) { return orders.is_backward && orders.task_state.has_own_way; }
 
 // Begins a task; NONE: back to the race. What the decisions say stays. TURN_ROUND: is_backward becomes the other way than now, whatever
-// is given here, and after it they go on with the task that they had. While they turn, another TURN_ROUND changes nothing.
+// is given here, and after it they go on with the task that they had. While they turn, another TURN_ROUND changes nothing. The same task
+// with the same aim again: they keep the direction that they have found for it.
 void giveTask(const World& world, Rider& rider, RideTask task, const Aim& aim = {}, float distance = 0, bool is_backward = false);
 // The turn is done: on with the task that they had before it, or the race, in the new direction.
 void goOnAfterTurn(const World& world, Rider& rider);

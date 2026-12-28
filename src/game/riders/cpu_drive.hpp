@@ -20,9 +20,9 @@ void carryOut(CpuRider& self, RideControls controls);
 
 // Three times slow beside the road.
 bool RR_cpuIsStuck(CpuRider& self);
-// Where they will be after that many seconds.
 // The longer both wheels are short of grip, the less they lean.
 float easeOff(CpuRider& self, float lean);
+// Where they will be after that many seconds.
 Vec2f RR_racerPredictPos(const Rider& rider, float seconds);
 float RR_racerForwardSpeed(const Rider& rider);
 // CpuState::smooth_speed and smooth_accel.

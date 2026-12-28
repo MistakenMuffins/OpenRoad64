@@ -77,15 +77,15 @@ void setSpeed(CpuRider& self, float wanted, RideControls& controls) {
 // --- Bends ---
 
 // How fast they may ride now for all bends that they see. Of the line that they follow, not of the road's middle.
-float speedForBends(const CpuRider& self, const RoadAhead& road, const WayPlan& plan) {
+float speedForBends(const CpuRider& self, const RoadAhead& road, float offset) {
     constexpr std::size_t REACH = 2;  // spots before and behind one, for the circle through the three
     const std::span<const RoadSpot> spots = road.spots();
-    const float side_accel = self.rider.machine.grip * gravityOn(self) * plan.curve_margin;
+    const float side_accel = self.rider.machine.grip * gravityOn(self);
     float most = NO_SPEED;
     for (std::size_t i = REACH; i + REACH < spots.size(); i++) {
-        const Vec2f before = spots[i - REACH].at(plan.offset);
-        const Vec2f there = spots[i].at(plan.offset);
-        const Vec2f after = spots[i + REACH].at(plan.offset);
+        const Vec2f before = spots[i - REACH].at(offset);
+        const Vec2f there = spots[i].at(offset);
+        const Vec2f after = spots[i + REACH].at(offset);
         const Vec2f a = RR_vec2Sub(there, before);
         const Vec2f b = RR_vec2Sub(after, there);
         const Vec2f c = RR_vec2Sub(after, before);
@@ -290,8 +290,7 @@ RideControls rideAlong(CpuRider& self, const RoadAhead& road, const WayPlan& pla
     self.cpu.wanted_offset = now.offset;
     RideControls controls;
     controls.steer.x = leanFor(self, curveTo(self.rider, ahead.at(own + RR_clampF(now.offset - own, -MOST_CHANGE, MOST_CHANGE))));
-    now.offset = own;
-    setSpeed(self, RR_minF(now.speed, speedForBends(self, road, now)), controls);
+    setSpeed(self, RR_minF(now.speed, speedForBends(self, road, own)), controls);
     return controls;
 }
 

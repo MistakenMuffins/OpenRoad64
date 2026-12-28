@@ -3,6 +3,7 @@
 // Needs the player's ROM.
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <format>
@@ -288,6 +289,12 @@ void testChase(const Content& content) {
         world.riders.find(leader)->orders.speed = 40;
         return chase(world, placed(world, 100), leader);
     });
+    // All bikes are about as fast, so this takes the whole skill of the race, and often longer than the race.
+    onTracks(content, "the last one catches one who races, a few places ahead; seconds", 0.5f, isInTime, [&](World& world) {
+        const RiderId aim = placed(world, 9);
+        giveTask(world, *world.riders.find(aim), RideTask::NONE);
+        return chase(world, placed(world, 100), aim);
+    });
     onTracks(content, "the leader turns round for one who stands behind them; seconds", 0.9f, isInTime, [&](World& world) {
         const RiderId last = placed(world, 100);
         giveTask(world, *world.riders.find(last), RideTask::STOP);
@@ -534,6 +541,89 @@ void testStandings(const Content& content) {
              });
 }
 
+// On a track that isn't a circuit the way back ends at its start.
+void testStartOfTrack(const Content& content) {
+    onTracks(content, "riding back to the start: how many stand there, of 13", 0.9f, [](float count) { return count >= 12; }, [](World& world) {
+        if (pathOf(world).start != 0) {
+            return 13.0f;  // there the way goes on
+        }
+        for (auto [id, rider] : world.riders) {
+            giveTask(world, rider, RideTask::PATROL, {}, 0, true);
+            rider.orders.task_state.speed = 40;
+        }
+        ride(world, 120);
+        float count = 0;
+        for (const auto [id, rider] : world.riders) {
+            count += trackPosOf(world, rider).dist < 150 && rider.machine.body.speed < 0.5f && !rider.machine.tumbling ? 1 : 0;
+        }
+        return count;
+    });
+}
+
+// What it costs: all of very many riders at once with a task, or without.
+void testTime(const Content& content) {
+    const auto milliseconds = [&](bool has_tasks) {
+        World world = beginRace(content, {.track = SOME_TRACKS[0], .riders = 150, .vehicles_per_km = 2});
+        ride(world, 15);
+        if (has_tasks) {
+            for (auto [id, rider] : world.riders) {
+                giveTask(world, rider, RideTask::PATROL, {}, 0, id.index % 2 == 0);
+            }
+        }
+        const auto start = std::chrono::steady_clock::now();
+        ride(world, 20);
+        return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() / (20 * RATE);
+    };
+    const double without = milliseconds(false), with = milliseconds(true);
+    std::printf("      150 riders: %.2f ms a step in the race, %.2f ms with tasks\n", without, with);
+}
+
+// The first curve of a circuit has two numbers: the way over the start is as short as any other, whichever somebody has.
+void testWayOverStart(const Content& content) {
+    constexpr float ROUGH = 5;  // metres that a place on a long curve may be off
+    int circuits = 0, wrong = 0;
+    for (const auto& [id, kind] : content.tracks) {
+        const TrackPath& path = *kind.path;
+        if (path.start == 0) {
+            continue;
+        }
+        circuits++;
+        for (const int first : {0, path.start}) {
+            for (float from = -60; from <= 60; from += 10) {
+                for (float to = -60; to <= 60; to += 10) {
+                    const WayPlace a = placeFrom(path, {first, 0}, from);
+                    const WayPlace b = nearestPlace(path, middleAt(path, placeFrom(path, {0, 0}, to)));
+                    wrong += std::fabs(wayBetween(path, a, b) - (to - from)) > ROUGH || std::fabs(wayBetween(path, b, a) - (from - to)) > ROUGH ? 1 : 0;
+                }
+            }
+        }
+    }
+    check(circuits > 0 && wrong == 0, std::format("the way over the start of {} circuits: {} are wrong", circuits, wrong));
+}
+
+// Whoever chases somebody turns round for them, also if a script says so anew in each step; and a player who gets their bike back has no task.
+void testGivenAgain(const Content& content) {
+    onTracks(content, "chasing one who stands behind, told so in every step; seconds", 0.9f, isInTime, [](World& world) {
+        const RiderId last = placed(world, 100), first = placed(world, 0);
+        giveTask(world, *world.riders.find(last), RideTask::STOP);
+        ride(world, 15);
+        return secondsUntil(world, 120, [&](const World& now) {
+            const bool is_there = isDone(now, first);
+            giveTask(world, *world.riders.find(first), RideTask::CHASE, at(last));
+            return is_there;
+        });
+    });
+    World world = beginRace(content, {.track = SOME_TRACKS[0]});
+    ride(world, 10);
+    Rider& rider = *world.riders.find(placed(world, 3));
+    giveTask(world, rider, RideTask::PATROL, {}, 0, true);
+    ride(world, 20);
+    const bool was_backward = ridesBackward(rider.orders);
+    rider.control = RiderControl::PLAYER;
+    ride(world, 0.2f);
+    check(was_backward && !hasOwnWay(rider.orders), "a player who rides again for himself has no task");
+}
+
 // Where every round counts a point, those that they rode back and then forward again don't count twice.
 void testRounds(const Content& content) {
     World world;
@@ -546,6 +636,7 @@ void testRounds(const Content& content) {
     startRace(world, baseId(TRACK_FIGURE_EIGHT), {});
     addComputerRiders(world);
     const float lap = pathOf(world).lap_length;
+    const float first_round = pathOf(world).path_length;  // to the finish, which is a little further on than the start
     struct Ridden {
         float last = 0, now = 0, farthest = 0;
     };
@@ -580,7 +671,7 @@ void testRounds(const Content& content) {
     ride(world, 150, count);
     int wrong = 0, rounds = 0;
     for (const auto [id, rider] : world.riders) {
-        const int expected = static_cast<int>(std::floor(ridden[id.index].farthest / lap));
+        const int expected = static_cast<int>(std::floor((ridden[id.index].farthest - first_round) / lap)) + 1;
         wrong += static_cast<int>(rider.score) - downs[id.index] != expected ? 1 : 0;
         rounds += rider.score - downs[id.index];
     }
@@ -692,6 +783,10 @@ int main(int argc, char** argv) {
     testGoTo(content);
     testStop(content);
     testStandings(content);
+    testStartOfTrack(content);
+    testTime(content);
+    testWayOverStart(content);
+    testGivenAgain(content);
     testRounds(content);
     testPolice(content);
     testRebuilding(content);
