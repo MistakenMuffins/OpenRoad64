@@ -237,6 +237,7 @@ RoadAhead::RoadAhead(const TrackPath& path, const WayPlace& from, bool is_backwa
         spot.dist = static_cast<float>(m_count) * SPACE;
         spot.middle = middleAt(path, place);
         spot.along = RR_bezier2Tangent(path.nodeCurve(place.node), place.t);
+        m_widest_gap = m_count > 0 ? RR_maxF(m_widest_gap, RR_vec2Distance(spot.middle, m_spots[m_count - 1].middle)) : 0;
         spot.left = roadWidth(node.left_width);
         spot.right = roadWidth(node.right_width);
         spot.left_side = innerShoulder(node.left_shoulder);
@@ -266,5 +267,19 @@ RoadSpot RoadAhead::spotAt(float dist) const {
 }
 
 const RoadSpot& RoadAhead::nearestTo(const Vec2f& pos) const {
-    return *std::ranges::min_element(spots(), {}, [&](const RoadSpot& spot) { return RR_vec2DistanceSq(spot.middle, pos); });
+    // So many spots on from one that is far away, none can be nearer than the best one yet.
+    const float gap = m_widest_gap * 1.01f + 0.01f;
+    std::size_t best = 0;
+    float best_dist = RR_vec2Distance(m_spots[0].middle, pos);
+    float dist = best_dist;
+    for (std::size_t i = 1; i < m_count;) {
+        dist = RR_vec2Distance(m_spots[i].middle, pos);
+        if (dist < best_dist) {
+            best = i;
+            best_dist = dist;
+        }
+        const float skipped = (dist - best_dist) / gap;
+        i += skipped > 1 ? static_cast<std::size_t>(RR_minF(skipped, static_cast<float>(m_spots.size()))) : 1;
+    }
+    return m_spots[best];
 }

@@ -68,5 +68,6 @@ public:
 private:
     std::array<RoadSpot, 48> m_spots;
     std::size_t m_count = 0;
+    float m_widest_gap = 0;  // between two spots in a row, in a straight line
     bool m_is_backward;
 };

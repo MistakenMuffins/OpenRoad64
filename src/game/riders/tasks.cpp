@@ -94,7 +94,7 @@ private:
         if (!ridesAsRace() || m_state.turn != TurnStage::NONE) {
             return false;
         }
-        const RoadSpot here = lookAhead(m_self, false).here();
+        const RoadSpot here = RoadAhead(m_ride.path, placeOf(m_rider), false, 0).here();
         const float offset = m_rider.path.road_offset;
         return headingAlong(m_rider, here.along) > LOOKS_ALONG && offset > -here.left - here.left_side && offset < here.right + here.right_side;
     }

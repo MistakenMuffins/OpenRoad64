@@ -81,7 +81,7 @@ RideControls waitForGap(CpuRider& self) {
     constexpr float LONGEST = 18;  // seconds
     TaskState& state = self.rider.orders.task_state;
     // As they look now, not as they want to.
-    const bool looks_back = headingAlong(self.rider, lookAhead(self, false).here().along) < 0;
+    const bool looks_back = headingAlong(self.rider, RoadAhead(self.ride.path, placeOf(self.rider), false, 0).here().along) < 0;
     const RoadAhead road = lookAhead(self, looks_back);
     const RoadSpot& here = road.here();
     const float own = here.offsetOf(RR_vec3ToVec2(self.rider.machine.body.pos));
@@ -126,7 +126,7 @@ std::optional<RideControls> turnTo(CpuRider& self, bool is_backward) {
     constexpr float LOOKS_ALONG = 0.6f;
     constexpr float LONGEST_SWING = 12;  // seconds
     TaskState& state = self.rider.orders.task_state;
-    const float looks = headingAlong(self.rider, lookAhead(self, is_backward).here().along);
+    const float looks = headingAlong(self.rider, RoadAhead(self.ride.path, placeOf(self.rider), is_backward, 0).here().along);
     const auto begin = [&](TurnStage stage) {
         state.turn = stage;
         state.turn_time = 0;

@@ -166,6 +166,41 @@ std::vector<Thing> thingsAhead(const CpuRider& self, const RoadAhead& road, cons
     return things;
 }
 
+// One of them, once it is clear when they would pass it.
+struct Passing {
+    const Thing* thing;
+    float from, to;  // seconds
+    float reach;     // metres along the road at which the two would touch
+};
+
+// Whatever they meet in the next seconds.
+std::vector<Passing> passingsOf(const std::vector<Thing>& things, float speed, float own_half_length, float look) {
+    std::vector<Passing> passings;
+    passings.reserve(things.size());
+    for (const Thing& thing : things) {
+        const float closing = speed - thing.along_speed;
+        const float reach = thing.half_length + own_half_length;
+        float from = 0, to = 0;
+        if (std::fabs(closing) > 0.5f) {
+            from = (thing.along - reach) / closing;
+            to = (thing.along + reach) / closing;
+            if (from > to) {
+                std::swap(from, to);
+            }
+        } else if (std::fabs(thing.along) < reach) {
+            to = 1;
+        } else {
+            continue;
+        }
+        if (to < 0 || from > look) {
+            continue;
+        }
+        from = RR_maxF(from, 0);
+        passings.push_back({&thing, from, RR_minF(to, from + 1), reach});
+    }
+    return passings;
+}
+
 struct WayThrough {
     float offset = 0;
     float speed = NO_SPEED;  // that is still all right for it
@@ -203,32 +238,18 @@ WayThrough findWayThrough(const CpuRider& self, const RoadAhead& road, const Way
         left_side = RR_minF(left_side, spot.left_side);
         right_side = RR_minF(right_side, spot.right_side);
     }
+    const std::vector<Passing> passings = passingsOf(things, speed, OWN_HALF_LENGTH, LOOK);
     float best_cost = std::numeric_limits<float>::max();
     const auto try_line = [&](float line) {
         const float seconds_to_line = SIDE_DELAY + std::fabs(line - own) / SIDE_SPEED;
         float cost = std::fabs(line - plan.offset) + CHANGE_COST * std::fabs(line - own);
         cost += SHOULDER_COST * RR_maxF(RR_outsideRange(line, -left, right), 0) + (line < -left || line > right ? SHOULDER_COST : 0);
         float most_speed = NO_SPEED;
-        for (const Thing& thing : things) {
-            const float closing = speed - thing.along_speed;
-            const float reach = thing.half_length + OWN_HALF_LENGTH;
-            float from = 0, to = 0;
-            if (std::fabs(closing) > 0.5f) {
-                from = (thing.along - reach) / closing;
-                to = (thing.along + reach) / closing;
-                if (from > to) {
-                    std::swap(from, to);
-                }
-            } else if (std::fabs(thing.along) < reach) {
-                to = 1;
-            } else {
-                continue;
+        for (const auto& [passed, from, to, reach] : passings) {
+            if (!(cost < best_cost)) {
+                return;  // it only gets more
             }
-            if (to < 0 || from > LOOK) {
-                continue;
-            }
-            from = RR_maxF(from, 0);
-            to = RR_minF(to, from + 1);
+            const Thing& thing = *passed;
             float space = std::numeric_limits<float>::max();
             for (const float time : {from, (from + to) * 0.5f, to}) {
                 const float own_side = own + (line - own) * RR_minF(time / seconds_to_line, 1);
