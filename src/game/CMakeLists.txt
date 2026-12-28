@@ -38,6 +38,7 @@ add_library(game STATIC
     race/race_content.cpp
     race/race_step.cpp
     race/racer_info.cpp
+    race/road_place.cpp
     race/roads.cpp
     race/score.cpp
     race/approach.cpp
@@ -48,6 +49,7 @@ add_library(game STATIC
     riders/cpu_drive.cpp
     riders/cpu_rider.cpp
     riders/lane.cpp
+    riders/ordered_target.cpp
     riders/orders.cpp
     riders/pace.cpp
     riders/pick.cpp

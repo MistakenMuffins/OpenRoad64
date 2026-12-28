@@ -29,6 +29,15 @@ const Body* bodyOf(const World& world, const Aim& aim) {
 
 bool hasLeft(const World& world, const Aim& aim) { return aim.kind != AimKind::NOTHING && aim.kind != AimKind::PLACE && bodyOf(world, aim) == nullptr; }
 
+// Whoever goes for them has done it, or can't any more: people never get up again, and who is out doesn't come back.
+bool isOver(const World& world, const Aim& target) {
+    if (target.kind == AimKind::PERSON) {
+        return !isThere(world, target);
+    }
+    const Rider* const rider = target.kind == AimKind::RIDER ? world.riders.find(target.rider) : nullptr;
+    return hasLeft(world, target) || (rider != nullptr && rider->is_out);
+}
+
 bool isWithin(float value, float most) { return std::abs(value) <= most; }  // not for NaN either
 bool isWhole(const Aim& aim) { return isWithin(aim.place.x, FARTHEST_ORDER) && isWithin(aim.place.y, FARTHEST_ORDER) && isWithin(aim.place.z, FARTHEST_ORDER); }
 
@@ -70,8 +79,8 @@ void tidyOrders(World& world) {
     for (auto [id, rider] : world.riders) {
         RiderOrders& orders = rider.orders;
         orders.pressed = {};
-        // A target that is gone: they choose for themselves again.
-        if (hasLeft(world, orders.target)) {
+        // Then they choose for themselves again.
+        if (isOver(world, orders.target)) {
             orders.target = {};
             orders.has_target = false;
         }

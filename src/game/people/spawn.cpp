@@ -148,4 +148,7 @@ PersonId addPerson(World& world, const Vec3f& place, float heading, int skin) {
     return putNumbered(world.people, person);
 }
 
+// As if they came back from where there is none: then RR_propKeepOnGround doesn't ask how deep it is.
+void putOnGround(Person& person) { person.off_world = true; }
+
 void removePerson(World& world, PersonId id) { world.people.remove(id); }
