@@ -1,6 +1,7 @@
 #include "mod_pages.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <utility>
 
 #include "core/lang.hpp"
@@ -32,6 +33,7 @@ void ModPages::open(bool is_in_race) {
     m_is_in_race = is_in_race;
     m_page = Page::LIST;
     m_ui.load();
+    m_host_mods = m_ui.modsOnlyOfHost();
 }
 
 void ModPages::close() {
@@ -39,9 +41,23 @@ void ModPages::close() {
 }
 
 const Mod* ModPages::mod() const {
-    const std::vector<Mod>& all = m_ui.allMods();
-    const auto found = std::ranges::find(all, m_mod, [](const Mod& known) { return known.info.id; });
-    return m_page == Page::LIST || found == all.end() ? nullptr : &*found;
+    for (const std::vector<Mod>* const mods : {&m_ui.allMods(), &m_host_mods}) {
+        const auto found = std::ranges::find(*mods, m_mod, [](const Mod& known) { return known.info.id; });
+        if (m_page != Page::LIST && found != mods->end()) {
+            return &*found;
+        }
+    }
+    return nullptr;
+}
+
+bool ModPages::isOfHost(const Mod& mod) const {
+    return std::ranges::any_of(m_host_mods, [&mod](const Mod& other) { return other.info.id == mod.info.id; });
+}
+
+std::vector<Mod> ModPages::usedMods() const {
+    std::vector<Mod> used = m_host_mods;
+    std::ranges::copy_if(m_ui.allMods(), std::back_inserter(used), [this](const Mod& mod) { return m_settings.mods.isOn(mod.info.id); });
+    return used;
 }
 
 void ModPages::show(Page page, std::string selected) {
@@ -128,6 +144,12 @@ std::vector<MenuRow> ModPages::listRows() {
     if (rows.size() == 1) {
         rows.push_back({RowKind::UNUSABLE, langText("settings.mods.none"), "", langText("settings.mods.none.help"), {}});
     }
+    for (const Mod& mod : m_host_mods) {
+        rows.push_back(door(mod.info.id, mod.name, langText("settings.mods.of_host"), [this, id = mod.info.id] {
+            m_mod = id;
+            show(Page::MOD, "back");
+        }));
+    }
     // Those that couldn't even be read, and files that were left out.
     bool has_heading = false;
     for (const std::string& problem : m_ui.modProblems()) {
@@ -187,10 +209,10 @@ std::vector<MenuRow> ModPages::modRows(const Mod& mod) {
         }
     }
     for (MenuRow* const row : {&on, &earlier, &later}) {
-        if (m_is_in_race) {
+        if (m_is_in_race || isOfHost(mod)) {
             row->kind = RowKind::UNUSABLE;
             row->change = {};
-            row->help = langText("settings.mods.not_in_race");
+            row->help = langText(isOfHost(mod) ? "settings.mods.of_host" : "settings.mods.not_in_race");
         }
         rows.push_back(std::move(*row));
     }
@@ -200,7 +222,7 @@ std::vector<MenuRow> ModPages::modRows(const Mod& mod) {
     if (!mod.inputs.empty()) {
         rows.push_back(door("buttons", langText("settings.mods.buttons"), langText("settings.mods.buttons.help"), [this] { show(Page::BUTTONS, "back"); }));
     }
-    if (!mod.is_packed) {
+    if (!mod.is_packed && !isOfHost(mod)) {
         rows.push_back(door("pack", langText("settings.mods.pack"), langText("settings.mods.pack.help"), [this, &mod] { pack(mod); }));
     }
     return rows;
@@ -280,6 +302,7 @@ std::vector<MenuRow> ModPages::optionRows(const Mod& mod) {
 // Of the same player, a gamepad's button; of anybody at this PC, a key.
 std::string ModPages::whoElseUses(const std::string& name, SDL_Scancode key, const PadInput& pad) const {
     std::string found;
+    const std::vector<Mod> mods = usedMods();
     const auto add = [&](int player, const std::string& what) {
         found += (found.empty() ? "" : ", ") + (player == m_player ? what : what + " (" + langText("race.player", {{"n", std::to_string(player + 1)}}) + ")");
     };
@@ -291,8 +314,8 @@ std::string ModPages::whoElseUses(const std::string& name, SDL_Scancode key, con
                 add(player, inputLabel(input));
             }
         }
-        for (const Mod& other : m_ui.allMods()) {
-            for (const ModInput& input : m_settings.mods.isOn(other.info.id) ? other.inputs : std::vector<ModInput>()) {
+        for (const Mod& other : mods) {
+            for (const ModInput& input : other.inputs) {
                 const ModButton button = buttonOf(m_settings.mods, player, other.info.id, input);
                 const bool is_same = player == m_player && other.info.id + ":" + input.id == name;
                 if (!is_same && ((key != SDL_SCANCODE_UNKNOWN && button.key == key) || (player == m_player && pad.exists() && button.pad == pad))) {

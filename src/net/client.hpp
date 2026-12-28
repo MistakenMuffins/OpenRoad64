@@ -131,6 +131,7 @@ private:
     double m_now = 0;  // of the last receive()
     std::vector<RideEvent> m_events;
     std::vector<RideButtons> m_pressed;  // since the last step, by player
+    std::vector<ModButtons> m_mod_pressed;  // the same of the mods' buttons
     double m_last_input = -1;            // when it was sent
     int m_times_sent = 0;                // the input of the newest step
     std::uint32_t m_step_sent = 0;

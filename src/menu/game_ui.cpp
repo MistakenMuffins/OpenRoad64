@@ -148,6 +148,12 @@ void GameUi::useModSettings() {
     }
 }
 
+std::vector<Mod> GameUi::modsOnlyOfHost() const {
+    std::vector<Mod> mods = m_host_mods.value_or(std::vector<Mod>());
+    std::erase_if(mods, [this](const Mod& mod) { return mod.info.id == BASE_MOD || std::ranges::any_of(m_all_mods, [&mod](const Mod& own) { return own.info.id == mod.info.id; }); });
+    return mods;
+}
+
 void GameUi::noteProblem(const std::string& problem) {
     if (!problem.empty() && std::ranges::find(m_problems, problem) == m_problems.end()) {
         m_problems.push_back(problem);

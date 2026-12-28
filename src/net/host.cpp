@@ -723,6 +723,9 @@ void Host::receiveInput(Client& client, ByteReader& reader) {
                 const auto which = static_cast<RideButton>(button);
                 player.late_buttons.set(which, player.late_buttons.has(which) || (given[p].buttons.has(which) && !player.input.buttons.has(which)));
             }
+            ModButtons tapped = given[p].mod_buttons;
+            tapped.remove(player.input.mod_buttons);
+            player.late_mod_buttons.add(tapped);
         }
         stored = {step, given};
     }
@@ -763,6 +766,7 @@ void Host::beginRace() {
     for (const auto& client : m_clients) {
         for (Player& player : client->players) {
             player.late_buttons = {};
+            player.late_mod_buttons = {};
             player.is_ready = false;  // that was for this race
             if (client->is_in_game) {
                 placeRider(player, client->is_silent ? RiderControl::COMPUTER : RiderControl::PLAYER);
@@ -800,6 +804,8 @@ void Host::takeInput(Client& client) {
             input.buttons.set(which, input.buttons.has(which) || player.late_buttons.has(which));
         }
         player.late_buttons = {};
+        input.mod_buttons.add(std::exchange(player.late_mod_buttons, {}));
+        input.mod_buttons.keepFirst(m_world.content.mod_inputs.size());
         if (m_world.riders.find(player.rider) != nullptr) {
             m_inputs[player.rider.index] = input;
         }

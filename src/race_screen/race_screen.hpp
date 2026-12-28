@@ -86,6 +86,7 @@ private:
     void redoIfChanged();  // the last step, if a player does something else by now
     bool isInMenu(std::size_t player) const;  // what he presses is for a menu or the debug panel, not for his bike
     std::vector<RiderInput> inputs() const;
+    void takeModInputs();  // the buttons that this race's mods have added
     Ground ground() const { return {m_drawing.assets.world, m_driver.world().content.ride_tuning.surfaces}; }
     float raceSeconds() const;
     void tellEvents();  // those of the last step, once that is certain

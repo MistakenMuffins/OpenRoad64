@@ -16,14 +16,23 @@
 #include "game/world.hpp"
 #include "race_view/free_look.hpp"
 #include "settings/controls.hpp"
+#include "settings/mod_settings.hpp"
 #include "settings/race_choices.hpp"
 
 // Moved, clicked, or its wheel turned.
 inline bool isMouse(const SDL_Event& event) { return event.type >= SDL_EVENT_MOUSE_MOTION && event.type <= SDL_EVENT_MOUSE_WHEEL; }
 
+struct ModInputOf {
+    std::string mod;  // its ID
+    ModInput input;
+};
+
 class RaceInput {
 public:
     explicit RaceInput(const Controls& controls) : m_controls(controls) {}
+
+    // The buttons that mods have added, in the race's order. `settings` has what the players have made of them; it has to stay.
+    void setModInputs(const ModSettings& settings, std::vector<ModInputOf> inputs);
 
     void setDevices(std::vector<PlayerDevices> devices);
     const std::vector<PlayerDevices>& devices() const { return m_devices; }
@@ -78,12 +87,16 @@ private:
         std::array<Axis, SDL_GAMEPAD_AXIS_COUNT> axes;
     };
 
+    static bool isDown(const Gamepad& gamepad, const PadInput& pad);
+
     struct WaitingEvent {
         SDL_Event event;
         bool is_typing;
     };
 
     void beginStep();
+    void takeModButtons();
+    ModButtons modButtonsOf(int player, bool with_keys) const;
     void applyUntil(Uint64 time_ns);
     void apply(const SDL_Event& event, bool is_typing);
     void useKey(SDL_Scancode key);
@@ -92,6 +105,10 @@ private:
     float strengthOf(int player, int input, bool with_keys) const;  // of an N64Input: 0 to 1
 
     const Controls& m_controls;
+    const ModSettings* m_mod_settings = nullptr;
+    std::vector<ModInputOf> m_mod_inputs;
+    std::vector<std::array<ModButton, MAX_SCREEN_PLAYERS>> m_mod_buttons;  // for each of those, by player
+    decltype(ModSettings::buttons) m_known_buttons;                        // the settings that they were made of
     std::vector<PlayerDevices> m_devices;  // by player
     std::vector<SDL_JoystickID> m_in_use;  // by player, see deviceInUse()
     std::deque<WaitingEvent> m_events;     // that no step has seen yet

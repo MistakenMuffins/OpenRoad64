@@ -270,9 +270,9 @@ void listMembers(Data& data, T& deeds) {
 }
 template <typename Data, Is<Rider> T>
 void listMembers(Data& data, T& rider) {
-    auto& [name, bike, figure, attachments, has_lights, control, player, finish_step, place, finish_pose, is_out, score, score_place, people_hit, rivals_downed, police_knocked_out, order, is_active, machine, body, buttons_before,
+    auto& [name, bike, figure, attachments, has_lights, control, player, finish_step, place, finish_pose, is_out, score, score_place, people_hit, rivals_downed, police_knocked_out, order, is_active, machine, body, buttons_before, mod_buttons, mod_buttons_before,
            controls_filter, info, police, path, gang, first_weapon, first_weapons, deeds, random, character, cpu] = rider;
-    data(name, bike, figure, attachments, has_lights, control, player, finish_step, place, finish_pose, is_out, score, score_place, people_hit, rivals_downed, police_knocked_out, order, is_active, machine, body, buttons_before,
+    data(name, bike, figure, attachments, has_lights, control, player, finish_step, place, finish_pose, is_out, score, score_place, people_hit, rivals_downed, police_knocked_out, order, is_active, machine, body, buttons_before, mod_buttons, mod_buttons_before,
          controls_filter, info, police, path, gang, first_weapon, first_weapons, deeds, random, character, cpu);
 }
 
@@ -499,6 +499,10 @@ private:
     void write(const std::string& text) { m_out.writeText(text); }
     void write(const TextId& id) { m_out.writeText(id.text()); }
     void write(const RideButtons& buttons) { m_out.writeU16(buttons.bits()); }
+    void write(const ModButtons& buttons) {
+        m_out.writeVar(static_cast<std::uint32_t>(buttons.bytes().size()));
+        m_out.writeBytes(buttons.bytes());
+    }
     void write(const OriginalBugs& bugs) { m_out.writeU64(bugs.bits()); }
     template <typename List>
     void writeEach(const List& values) {
@@ -568,6 +572,7 @@ private:
         id = parsed.value_or(TextId());
     }
     void read(RideButtons& buttons) { buttons = RideButtons::fromBits(m_in.readU16()); }
+    void read(ModButtons& buttons) { buttons = ModButtons::fromBytes(m_in.readBytes(m_in.readVar())); }
     void read(OriginalBugs& bugs) { bugs = OriginalBugs::fromBits(m_in.readU64(), BugScope::IN_RACE); }
     template <typename List>
     void readEach(List& values) {
@@ -942,6 +947,9 @@ std::uint32_t checksumOf(const Content& content) {
     for (const auto& [name, value] : content.mod_options) {
         checksum.add(asBytes(name.text()));
         checksum.add(valuePart(value));
+    }
+    for (const TextId& name : content.mod_inputs) {
+        checksum.add(asBytes(name.text()));
     }
     checksum.add(bytesOf(content.ride_tuning));
     checksum.add(bytesOf(content.vehicles));

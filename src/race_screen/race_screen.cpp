@@ -152,6 +152,19 @@ void RaceScreen::openWindows(SDL_Window* existing) {
     SDL_RaiseWindow(m_windows[0]->window());
 }
 
+void RaceScreen::takeModInputs() {
+    const std::vector<TextId>& names = m_driver.world().content.mod_inputs;
+    std::vector<ModInputOf> inputs(names.size());
+    for (const Mod& mod : names.empty() ? std::vector<Mod>() : m_driver.mods()) {
+        for (const ModInput& input : mod.inputs) {
+            if (const auto found = std::ranges::find(names, mod.info.id + ":" + input.id, &TextId::text); found != names.end()) {
+                inputs[static_cast<std::size_t>(found - names.begin())] = {mod.info.id, input};
+            }
+        }
+    }
+    m_input.setModInputs(m_settings.mods, std::move(inputs));
+}
+
 void RaceScreen::begin() {
     m_race_number = m_driver.raceNumber();
     m_race_sounds.begin();
@@ -189,6 +202,7 @@ void RaceScreen::begin() {
     if (m_replay == nullptr) {
         m_ui.scripts().raceStarted();
     }
+    takeModInputs();
     step();  // puts everybody on the grid
 }
 

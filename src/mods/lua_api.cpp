@@ -1379,6 +1379,26 @@ int riderNearest(ScriptState& state, const Rider& rider, const Args& args) {
     giveBack(args, rider.info.nearest_gap);
     return 2;
 }
+// The number of the button, or nothing if another mod has it that isn't there. "horn" is the script's own mod's.
+std::optional<std::size_t> buttonNumber(const ScriptState& state, const Args& args) {
+    const std::string name = toText(args.call(), "a button's name", args.only());
+    std::optional<TextId> id = TextId::parse(name);
+    id = id ? id : TextId::parse(state.mod->id + ":" + name);
+    const std::vector<TextId>& known = state.world->content.mod_inputs;
+    const auto found = id ? std::ranges::find(known, *id) : known.end();
+    if (found == known.end() && (!id || id->mod() == state.mod->id)) {
+        fail("{}: {} has no input '{}' in its mod.json", args.call().text(), state.mod->id, name.substr(0, 60));
+    }
+    return found != known.end() ? std::optional(static_cast<std::size_t>(found - known.begin())) : std::nullopt;
+}
+int riderIsPressed(ScriptState& state, const Rider& rider, const Args& args) {
+    const std::optional<std::size_t> button = buttonNumber(state, args);
+    return giveBack(args, button && rider.mod_buttons.has(*button));
+}
+int riderWasPressed(ScriptState& state, const Rider& rider, const Args& args) {
+    const std::optional<std::size_t> button = buttonNumber(state, args);
+    return giveBack(args, button && rider.mod_buttons.has(*button) && !rider.mod_buttons_before.has(*button));
+}
 // Which way to go, and whether that is only the way back to the track.
 int riderSign(const World& world, const Rider& rider, const Args& args) {
     const TrackPath* const path = pathOf(world);
@@ -1417,7 +1437,8 @@ struct RiderFunction {
     const char* name;
     int (*read)(const World&, const Rider&, const Args&);
     int (*change)(World&, Rider&, const Args&) = nullptr;
-    int (*read_others)(ScriptState&, const Rider&, const Args&) = nullptr;  // that gives other riders, or a list
+    int (*read_others)(ScriptState&, const Rider&, const Args&) = nullptr;  // that gives other riders, or a list, or needs to know the mod
+    bool has_value = false;  // it reads something that it is given a name of
 };
 constexpr RiderFunction RIDER_FUNCTIONS[] = {
     {"addDamage", nullptr, riderAddDamage},
@@ -1453,6 +1474,8 @@ constexpr RiderFunction RIDER_FUNCTIONS[] = {
     {"isStunned", riderIsStunned},
     {"isBlinded", riderIsBlinded},
     {"isIt", riderIsIt},
+    {"isPressed", nullptr, nullptr, riderIsPressed, true},
+    {"wasPressed", nullptr, nullptr, riderWasPressed, true},
     {"position", riderPosition},
     {"score", riderScore},
     {"peopleHit", riderPeopleHit},
@@ -1606,7 +1629,7 @@ int callRiderFunction(lua_State* lua) {
         World* const changeable = function.change != nullptr ? &raceToChange(state, args.call()) : nullptr;
         const World& world = raceFor(state, args.call());
         const Rider* const rider = world.riders.find(id);
-        if (function.change == nullptr) {
+        if (function.change == nullptr && !function.has_value) {
             args.expectCount(0);
         }
         if (function.read == nullptr && function.change == nullptr && function.read_others == nullptr) {

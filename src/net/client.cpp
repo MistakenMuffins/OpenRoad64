@@ -23,7 +23,8 @@ Client::Client(std::unique_ptr<Transport> transport, Address host, ClientSetting
       m_settings(std::move(settings)),
       m_rejoin_key(m_settings.rejoin_key),
       m_race(*m_settings.map, m_settings.players.size()),
-      m_pressed(m_settings.players.size()) {
+      m_pressed(m_settings.players.size()),
+      m_mod_pressed(m_settings.players.size()) {
     CHECK(!m_settings.players.empty() && m_settings.players.size() <= MAX_PLAYERS_PER_CLIENT, "wrong number of players",
           m_settings.players.size());
     m_race.startWorld().content = std::move(m_settings.content);
@@ -479,6 +480,7 @@ void Client::update(double now, std::span<const RiderInput> inputs) {
             const auto which = static_cast<RideButton>(button);
             m_pressed[i].set(which, m_pressed[i].has(which) || inputs[i].buttons.has(which));
         }
+        m_mod_pressed[i].add(inputs[i].mod_buttons);
     }
     for (int i = 0; i < MOST_STEPS && nextStepTime() <= now; i++) {
         std::vector<RiderInput> given(inputs.begin(), inputs.end());
@@ -486,6 +488,7 @@ void Client::update(double now, std::span<const RiderInput> inputs) {
         for (std::size_t player = 0; player < given.size(); player++) {
             given[player].buttons = m_pressed[player];
             m_pressed[player] = player < inputs.size() ? inputs[player].buttons : RideButtons{};
+            given[player].mod_buttons = std::exchange(m_mod_pressed[player], player < inputs.size() ? inputs[player].mod_buttons : ModButtons());
         }
         const std::uint32_t before = m_race.step();
         step(now, given, m_events);

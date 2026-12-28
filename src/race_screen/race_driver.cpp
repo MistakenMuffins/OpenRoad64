@@ -17,13 +17,13 @@
 
 namespace {
 
-// Of a mod without scripts and options the replay only needs what is in the world.
+// Of a mod without scripts, options and buttons the replay only needs what is in the world.
 std::vector<Mod> forReplay(std::span<const Mod> mods) {
     std::vector<Mod> worlds = onlyWorlds(mods);
     std::vector<Mod> result;
     for (const Mod& mod : mods) {
         const auto world = std::ranges::find(worlds, mod.info.id, [](const Mod& only) { return only.info.id; });
-        if (mod.info.id != "base" && (mod.files.contains("main.lua") || !mod.options.empty())) {
+        if (mod.info.id != "base" && (mod.files.contains("main.lua") || !mod.options.empty() || !mod.inputs.empty())) {
             result.push_back(mod);
         } else if (world != worlds.end()) {
             result.push_back(std::move(*world));

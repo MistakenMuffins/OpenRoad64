@@ -8,7 +8,8 @@
 namespace {
 
 constexpr float LEAD_UNITS = 256;  // per step
-constexpr std::size_t INPUT_BYTES = 5;  // writeInputChanges has one bit for each
+constexpr std::size_t INPUT_BYTES = 5;  // writeInputChanges has one bit for each, and one for the mods' buttons
+constexpr std::uint8_t MOD_BUTTONS_BIT = 1 << INPUT_BYTES;
 
 std::array<std::uint8_t, INPUT_BYTES> toBytes(const RiderInput& input) {
     return {static_cast<std::uint8_t>(input.steer), static_cast<std::uint8_t>(input.pitch), input.throttle,
@@ -18,6 +19,12 @@ RiderInput fromBytes(const std::array<std::uint8_t, INPUT_BYTES>& bytes) {
     return {static_cast<std::int8_t>(bytes[0]), static_cast<std::int8_t>(bytes[1]), bytes[2],
             RideButtons::fromBits(static_cast<RideButtons::Bits>(bytes[3] | bytes[4] << 8))};
 }
+
+void writeModButtons(ByteWriter& writer, const ModButtons& buttons) {
+    writer.writeVar(static_cast<std::uint32_t>(buttons.bytes().size()));
+    writer.writeBytes(buttons.bytes());
+}
+ModButtons readModButtons(ByteReader& reader) { return ModButtons::fromBytes(reader.readBytes(reader.readVar())); }
 
 // With these two names could look the same, or a line like somebody else's.
 bool isInvisible(std::uint32_t letter) {
@@ -157,6 +164,35 @@ std::optional<PartKey> readPartKey(ByteReader& reader) {
 
 // --- Input ---
 
+// For each player, from the newest step back: 0 if they are the same as in the step after it, else how many bytes there are plus
+// one, and those. Mostly nobody presses one, and then there is nothing at all.
+void writeModButtonsOf(ByteWriter& body, const InputPacket& packet) {
+    const auto isHeld = [](const RiderInput& input) { return !input.mod_buttons.isEmpty(); };
+    if (std::ranges::none_of(packet.steps, [&](const std::vector<RiderInput>& step) { return std::ranges::any_of(step, isHeld); })) {
+        return;
+    }
+    for (std::size_t i = 0; i < packet.steps.size(); i++) {
+        for (std::size_t player = 0; player < packet.steps[i].size(); player++) {
+            const ModButtons& now = packet.steps[i][player].mod_buttons;
+            if (now == (i > 0 ? packet.steps[i - 1][player].mod_buttons : ModButtons())) {
+                body.writeVar(0);
+            } else {
+                body.writeVar(static_cast<std::uint32_t>(now.bytes().size()) + 1);
+                body.writeBytes(now.bytes());
+            }
+        }
+    }
+}
+
+void readModButtonsOf(ByteReader& reader, InputPacket& packet) {
+    for (std::size_t i = 0; i < packet.steps.size() && reader.left() > 0; i++) {
+        for (std::size_t player = 0; player < packet.steps[i].size(); player++) {
+            const std::uint32_t size = reader.readVar();
+            packet.steps[i][player].mod_buttons = size > 0 ? ModButtons::fromBytes(reader.readBytes(size - 1)) : i > 0 ? packet.steps[i - 1][player].mod_buttons : ModButtons();
+        }
+    }
+}
+
 ByteWriter writeInputPacket(const InputPacket& packet) {
     ByteWriter body;
     body.writeU8(static_cast<std::uint8_t>(BodyKind::INPUT));
@@ -168,6 +204,7 @@ ByteWriter writeInputPacket(const InputPacket& packet) {
             body.writeBytes(toBytes(input));
         }
     }
+    writeModButtonsOf(body, packet);
     return body;
 }
 
@@ -176,7 +213,7 @@ std::optional<InputPacket> readInputPacket(ByteReader& reader, std::size_t playe
     packet.newest_step = reader.readU32();
     packet.confirmed = reader.readU32();
     const std::size_t count = reader.readU8();
-    if (!reader.isOk() || reader.left() != count * players * INPUT_BYTES) {
+    if (!reader.isOk() || reader.left() < count * players * INPUT_BYTES) {
         return std::nullopt;
     }
     packet.steps.assign(count, std::vector<RiderInput>(players));
@@ -185,24 +222,32 @@ std::optional<InputPacket> readInputPacket(ByteReader& reader, std::size_t playe
             input = fromBytes({reader.readU8(), reader.readU8(), reader.readU8(), reader.readU8(), reader.readU8()});
         }
     }
+    readModButtonsOf(reader, packet);
+    if (!reader.isFinished()) {
+        return std::nullopt;
+    }
     return packet;
 }
 
-// How many changed, then for each: how many slots were skipped, one bit for each byte that differs, and those bytes.
+// How many changed, then for each: how many slots were skipped, one bit for each byte that differs, those bytes, and the mods'
+// buttons if they differ.
 void writeInputChanges(ByteWriter& writer, std::span<const RiderInput> inputs, std::span<const RiderInput> inputs_before) {
     ByteWriter changes;
     std::uint32_t count = 0;
     std::size_t next = 0;  // behind the last one that changed
     for (std::size_t slot = 0; slot < inputs.size(); slot++) {
         const auto now = toBytes(inputs[slot]);
-        const auto before = toBytes(slot < inputs_before.size() ? inputs_before[slot] : RiderInput{});
-        if (now == before) {
+        const RiderInput nothing;
+        const RiderInput& last = slot < inputs_before.size() ? inputs_before[slot] : nothing;
+        const auto before = toBytes(last);
+        const bool has_new_buttons = inputs[slot].mod_buttons != last.mod_buttons;
+        if (now == before && !has_new_buttons) {
             continue;
         }
         changes.writeVar(static_cast<std::uint32_t>(slot - next));
         next = slot + 1;
         count++;
-        std::uint8_t which = 0;
+        std::uint8_t which = has_new_buttons ? MOD_BUTTONS_BIT : 0;
         for (std::size_t i = 0; i < INPUT_BYTES; i++) {
             which |= static_cast<std::uint8_t>((now[i] != before[i]) << i);
         }
@@ -211,6 +256,9 @@ void writeInputChanges(ByteWriter& writer, std::span<const RiderInput> inputs, s
             if (now[i] != before[i]) {
                 changes.writeU8(now[i]);
             }
+        }
+        if (has_new_buttons) {
+            writeModButtons(changes, inputs[slot].mod_buttons);
         }
     }
     writer.writeVar(count);
@@ -235,7 +283,9 @@ bool readInputChanges(ByteReader& reader, std::vector<RiderInput>& inputs) {
         for (std::size_t byte = 0; byte < INPUT_BYTES; byte++) {
             bytes[byte] = (which >> byte & 1) != 0 ? reader.readU8() : bytes[byte];
         }
+        ModButtons mod_buttons = (which & MOD_BUTTONS_BIT) != 0 ? readModButtons(reader) : std::move(inputs[slot].mod_buttons);
         inputs[slot] = fromBytes(bytes);
+        inputs[slot].mod_buttons = std::move(mod_buttons);
     }
     return reader.isOk();
 }

@@ -61,6 +61,18 @@ public:
                 world.content.mod_options.emplace(name, option.value);
             }
         }
+        world.content.mod_inputs.clear();
+        for (const Mod& mod : mods) {
+            for (const ModInput& input : mod.inputs) {
+                world.content.mod_inputs.push_back(*TextId::parse(mod.info.id + ":" + input.id));
+            }
+        }
+        if (world.content.mod_inputs.size() > MAX_MOD_INPUTS) {
+            error = "the mods have more than " + std::to_string(MAX_MOD_INPUTS) + " inputs";
+            world.content = before;
+            m_state.reset();
+            return false;
+        }
         for (const Mod& mod : mods) {
             if (const std::optional<ScriptError> problem = loadMod(mod, world)) {
                 report(m_state->mods.back(), *problem);

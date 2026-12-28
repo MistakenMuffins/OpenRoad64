@@ -98,6 +98,7 @@ private:
         RiderId rider;
         RiderInput input;             // of the last step
         RideButtons late_buttons;  // pressed in a step whose input came too late
+        ModButtons late_mod_buttons;
         bool is_ready = false;     // for the next race
     };
     struct SentStep {

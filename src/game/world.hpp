@@ -35,6 +35,7 @@
 #include "game/race/gang.hpp"
 #include "game/race/grudges.hpp"
 #include "game/race/standing.hpp"
+#include "game/mod_buttons.hpp"
 #include "game/ride_buttons.hpp"
 #include "game/rider_id.hpp"
 #include "game/riders/cpu_state.hpp"
@@ -76,6 +77,7 @@ struct Content {
     std::shared_ptr<const RoadThings> things;  // null: a world without any
     std::uint32_t added_world = 0;             // WorldMap::added: online everybody has to have the same
     std::map<TextId, SharedValue> mod_options;  // "my_mod:laps": what the mods' options are set to that change the race
+    std::vector<TextId> mod_inputs;             // "my_mod:horn": the buttons that they have added, see mod_buttons.hpp
 };
 
 // --- The race ---
@@ -93,6 +95,7 @@ struct RiderInput {
     std::int8_t pitch = 0;      // -127 stick pulled down to 127 up; turns the bike in the air
     std::uint8_t throttle = 0;  // 255 is full, which was all that the N64's button could do
     RideButtons buttons = {};
+    ModButtons mod_buttons = {};
     bool operator==(const RiderInput&) const = default;
 };
 
@@ -125,6 +128,7 @@ struct Rider {
     Bike machine;  // `bike` is the name of its kind
     RiderBody body;
     RideButtons buttons_before;  // what the player held in the last step
+    ModButtons mod_buttons, mod_buttons_before;  // what he holds in this step, and in the one before. Only mods look at them
     ControlsFilter controls_filter = ControlsFilter::NONE;
     RacerInfo info;  // how he stands in the race
     PoliceState police;

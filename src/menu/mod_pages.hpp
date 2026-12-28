@@ -36,6 +36,8 @@ private:
     enum class Page { LIST, MOD, OPTIONS, BUTTONS };
 
     const Mod* mod() const;  // whose page it is; null on the list, or if it is gone
+    bool isOfHost(const Mod& mod) const;  // not in the player's own folder
+    std::vector<Mod> usedMods() const;    // all whose buttons count
     void show(Page page, std::string selected);
     std::vector<MenuRow> listRows();
     std::vector<MenuRow> modRows(const Mod& mod);
@@ -54,6 +56,7 @@ private:
     Settings& m_settings;
     const RaceChoices& m_choices;
     bool m_is_in_race = false;
+    std::vector<Mod> m_host_mods;  // that he doesn't have himself
     Page m_page = Page::LIST;
     std::string m_mod;       // its ID
     int m_player = 0;        // whose buttons are shown

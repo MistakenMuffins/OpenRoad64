@@ -91,7 +91,7 @@ struct InputPacket {
 };
 
 ByteWriter writeInputPacket(const InputPacket& packet);
-// Whatever comes in is a possible input.
+// Whatever comes in is a possible input. Behind the inputs come the mods' buttons, only if one of them is held in any step.
 std::optional<InputPacket> readInputPacket(ByteReader& reader, std::size_t players);
 
 // --- From the host, in every step: what everybody did. That is all that a client needs to do the step itself ---

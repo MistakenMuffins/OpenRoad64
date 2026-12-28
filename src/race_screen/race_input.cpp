@@ -51,6 +51,52 @@ void RaceInput::handleEvent(const SDL_Event& event, bool is_typing) {
     }
 }
 
+void RaceInput::setModInputs(const ModSettings& settings, std::vector<ModInputOf> inputs) {
+    m_mod_settings = &settings;
+    m_mod_inputs = std::move(inputs);
+    m_mod_buttons.clear();
+    takeModButtons();
+}
+
+// The player may have chosen others, also during the race.
+void RaceInput::takeModButtons() {
+    if (m_mod_inputs.empty() || (!m_mod_buttons.empty() && m_known_buttons == m_mod_settings->buttons)) {
+        return;
+    }
+    m_known_buttons = m_mod_settings->buttons;
+    m_mod_buttons.assign(m_mod_inputs.size(), {});
+    for (std::size_t i = 0; i < m_mod_inputs.size(); i++) {
+        for (int player = 0; player < MAX_SCREEN_PLAYERS; player++) {
+            m_mod_buttons[i][static_cast<std::size_t>(player)] = buttonOf(*m_mod_settings, player, m_mod_inputs[i].mod, m_mod_inputs[i].input);
+        }
+    }
+}
+
+// With any device of his, whichever he rides with: they don't change that.
+ModButtons RaceInput::modButtonsOf(int player, bool with_keys) const {
+    ModButtons pressed;
+    const PlayerDevices& devices = m_devices[static_cast<std::size_t>(player)];
+    for (std::size_t i = 0; i < m_mod_buttons.size(); i++) {
+        const ModButton& button = m_mod_buttons[i][static_cast<std::size_t>(player)];
+        bool is_down = with_keys && devices.hasKeys() && button.key != SDL_SCANCODE_UNKNOWN && m_keys[button.key].counts();
+        for (const SDL_JoystickID id : devices.gamepads) {
+            const auto gamepad = m_gamepads.find(id);
+            is_down |= gamepad != m_gamepads.end() && isDown(gamepad->second, button.pad);
+        }
+        if (is_down) {
+            pressed.press(i);
+        }
+    }
+    return pressed;
+}
+
+bool RaceInput::isDown(const Gamepad& gamepad, const PadInput& pad) {
+    if (pad.button != SDL_GAMEPAD_BUTTON_INVALID) {
+        return gamepad.buttons[pad.button].counts();
+    }
+    return pad.exists() && gamepad.axes[pad.axis].value() * static_cast<float>(pad.direction) >= PRESSED;
+}
+
 void RaceInput::advanceTo(Uint64 time_ns) {
     if (!m_has_looked) {
         beginStep();
@@ -68,6 +114,7 @@ void RaceInput::lookAt(Uint64 time_ns) {
 }
 
 void RaceInput::beginStep() {
+    takeModButtons();
     for (Button& key : m_keys) {
         key.was_pressed = false;
     }
@@ -232,6 +279,7 @@ RiderInput RaceInput::inputOf(int player, bool with_keys) const {
     input.buttons.set(RideButton::PUNCH, is_held(N64_C_RIGHT));
     input.buttons.set(RideButton::BACKHAND, is_held(N64_C_DOWN));
     input.buttons.set(RideButton::KICK, is_held(N64_C_LEFT));
+    input.mod_buttons = modButtonsOf(player, with_keys);
     return input;
 }
 
@@ -276,6 +324,10 @@ int RaceInput::whoTalks(const SDL_Event& event) const {
         return -1;
     }
     for (const PlayerDevices& devices : m_devices) {
+        const auto player = static_cast<std::size_t>(&devices - m_devices.data());
+        if (devices.hasKeys() && std::ranges::any_of(m_mod_buttons, [&](const auto& buttons) { return buttons[player].key == KEY; })) {
+            return -1;
+        }
         for (int set = 0; set < MAX_SCREEN_PLAYERS; set++) {
             if (devices.keys[set] && std::ranges::find(m_controls.players[set].keys, KEY) != m_controls.players[set].keys.end()) {
                 return -1;

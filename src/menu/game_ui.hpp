@@ -37,6 +37,7 @@ public:
     const std::vector<Mod>& ownMods() const { return m_own_mods; }  // after load(): those that are on
     // For the page with the list of mods, after load(): all that are there, as arrangeMods() has them, and what is wrong with some.
     const std::vector<Mod>& allMods() const { return m_all_mods; }
+    std::vector<Mod> modsOnlyOfHost() const;  // of the online game that he is in: he may choose their buttons too
     const std::vector<std::string>& modProblems() const { return m_problems; }
     void noteProblem(const std::string& problem);
     void arrangeAllMods() { m_all_mods = arrangeMods(std::move(m_all_mods), m_settings.mods); }

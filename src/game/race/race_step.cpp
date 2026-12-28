@@ -60,9 +60,12 @@ void stepRace(World& world, const WorldMap& map, std::span<const RiderInput> inp
     moveSun(world.sky, world.rules.stepSeconds());
     beginRaceStep(ride);
     collideAndPush(ride);
+    const RiderInput nothing;
     for (auto [id, rider] : world.riders) {
+        const RiderInput& input = id.index < inputs.size() ? inputs[id.index] : nothing;
+        rider.mod_buttons_before = std::exchange(rider.mod_buttons, rider.control == RiderControl::PLAYER ? input.mod_buttons : nothing.mod_buttons);
         if (rider.is_active) {
-            driveRider(ride, rider, id.index < inputs.size() ? inputs[id.index] : RiderInput{});
+            driveRider(ride, rider, input);
         }
     }
     moveRiders(ride);

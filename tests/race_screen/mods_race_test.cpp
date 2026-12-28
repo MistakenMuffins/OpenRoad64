@@ -12,6 +12,7 @@
 #include "game/race/race_content.hpp"
 #include "mods/mod_lang.hpp"
 #include "race_screen/race_driver.hpp"
+#include "race_screen/race_input.hpp"
 #include "race_screen/replay_race.hpp"
 
 namespace {
@@ -240,6 +241,122 @@ void testOptions() {
           "online everybody has the host's, also who comes later");
 }
 
+Mod withButtons(const std::string& main) {
+    Mod mod = scriptMod("my_mod", main);
+    for (int i = 0; i < 20; i++) {
+        mod.inputs.push_back({"button_" + std::to_string(i), "my_mod.button", i == 17 ? "H" : "", i == 17 ? "leftstick" : ""});
+    }
+    return unpackMod(packMod(mod)).value();
+}
+
+const std::string COUNTS_PRESSES = R"(
+    events.onStep(function()
+        for _, rider in ipairs(race.riders()) do
+            local who = rider.control() == RiderControl.COMPUTER and "computer" or "player"
+            if rider.wasPressed("button_17") then shared[who .. "_presses"] = (shared[who .. "_presses"] or 0) + 1 rider.addScore(1) end
+            if rider.isPressed("my_mod:button_17") then shared[who .. "_steps"] = (shared[who .. "_steps"] or 0) + 1 end
+            if rider.isPressed("button_3") or rider.isPressed("nobody:horn") then shared.wrong = 1 end
+        end
+        shared.refused = pcall(race.riders()[1].isPressed, "oops") and 0 or 1
+    end)
+)";
+
+SDL_Event deviceEvent(SDL_EventType type, Uint64 time, SDL_Scancode key, SDL_GamepadButton button = SDL_GAMEPAD_BUTTON_INVALID) {
+    SDL_Event event = {};
+    event.type = type;
+    event.common.timestamp = time;
+    if (button == SDL_GAMEPAD_BUTTON_INVALID) {
+        event.key.scancode = key;
+    } else {
+        event.gbutton.which = 1;
+        event.gbutton.button = static_cast<Uint8>(button);
+    }
+    return event;
+}
+
+// Keys and gamepads, as the player has chosen them.
+void testDevices(const Mod& mod) {
+    const Controls controls;
+    ModSettings settings;
+    RaceInput input(controls);
+    input.setDevices(assignDevices(choose(LONG_TRACK), controls, std::vector<SDL_JoystickID>{1}));
+    std::vector<ModInputOf> inputs;
+    for (const ModInput& each : mod.inputs) {
+        inputs.push_back({"my_mod", each});
+    }
+    input.setModInputs(settings, inputs);
+    Uint64 time = 10;
+    const auto presses = [&](SDL_Event event) {
+        event.common.timestamp = time;
+        input.handleEvent(event);
+        input.advanceTo(time += 10);
+        const ModButtons pressed = input.inputOf(0).mod_buttons;
+        input.advanceTo(time += 10);
+        return pressed;
+    };
+    ModButtons wanted;
+    wanted.press(17);
+    check(presses(deviceEvent(SDL_EVENT_KEY_DOWN, 0, SDL_SCANCODE_H)) == wanted, "the key that the mod suggests");
+    presses(deviceEvent(SDL_EVENT_KEY_UP, 0, SDL_SCANCODE_H));
+    check(presses(deviceEvent(SDL_EVENT_GAMEPAD_BUTTON_DOWN, 0, SDL_SCANCODE_UNKNOWN, SDL_GAMEPAD_BUTTON_LEFT_STICK)) == wanted, "and the gamepad's button");
+    presses(deviceEvent(SDL_EVENT_GAMEPAD_BUTTON_UP, 0, SDL_SCANCODE_UNKNOWN, SDL_GAMEPAD_BUTTON_LEFT_STICK));
+    settings.buttons[0]["my_mod:button_17"] = {SDL_SCANCODE_J, {}};
+    check(presses(deviceEvent(SDL_EVENT_KEY_DOWN, 0, SDL_SCANCODE_H)).isEmpty() && presses(deviceEvent(SDL_EVENT_KEY_DOWN, 0, SDL_SCANCODE_J)) == wanted, "then the one that the player chose");
+}
+
+void testButtons() {
+    std::puts("Buttons:");
+    const Mod mod = withButtons(COUNTS_PRESSES);
+    testDevices(mod);
+    // Held for 10 steps in every 50.
+    const auto press = [](RiderInput input, std::uint32_t step) {
+        if (step % 50 < 10) {
+            input.mod_buttons.press(17);
+        }
+        return input;
+    };
+    LocalRace race(madeUpAssets(), choose(LONG_TRACK, 2), {}, 9, std::vector{mod});
+    std::vector<std::uint32_t> checksums;
+    std::vector<RideEvent> events;
+    for (std::uint32_t i = 0; i < 501; i++) {
+        race.step(std::vector<RiderInput>(2), events);
+        race.redo(std::vector{press(steer(i), i), steer(i)}, events);
+        checksums.push_back(checksumOf(partsOf(race.world())));
+    }
+    const World& world = race.world();
+    check(sharedNumber(world, "my_mod:player_presses") == 10 && sharedNumber(world, "my_mod:player_steps") == 100 && sharedNumber(world, "my_mod:computer_presses") == 0 &&
+              sharedNumber(world, "my_mod:wrong") == 0 && sharedNumber(world, "my_mod:refused") == 1,
+          std::format("each press counts once: {} presses, {} steps", sharedNumber(world, "my_mod:player_presses"), sharedNumber(world, "my_mod:player_steps")));
+    checkReplay(race, checksums, "with buttons");
+
+    Session session = hostedRace({mod}, FAR_NETWORK);
+    joinWith(session, "Ann", {mod});
+    joinWith(session, "Bob", {mod});
+    session.idle(2);
+    const double before = sharedNumber(session.host().world(), "my_mod:player_presses");
+    // Ann taps it for one picture only, ten times.
+    int pictures = 0;
+    session.run(10.0f, [&](TestClient& client, std::size_t) {
+        RiderInput input;
+        if (&client == session.clients()[0].get() && pictures++ % 144 == 0) {
+            input.mod_buttons.press(17);
+        }
+        return input;
+    });
+    session.checkAgreement();
+    const double presses = sharedNumber(session.client(1).world(), "my_mod:player_presses") - before;
+    check(presses == 10, std::format("online none is lost: {} of 10", presses));
+
+    InputPacket packet = {9, 8, {{{}, {}}, {{}, {}}}};
+    const std::size_t usual = writeInputPacket(packet).size();
+    packet.steps[1][1].mod_buttons.press(300);
+    const ByteWriter written = writeInputPacket(packet);
+    ByteReader reader(written.bytes());
+    reader.readU8();
+    const std::optional<InputPacket> read = readInputPacket(reader, 2);
+    check(usual == 1 + 4 + 4 + 1 + 4 * 5 && read && read->steps == packet.steps, "nothing is sent while nobody presses one");
+}
+
 }  // namespace
 
 int main(int count, char** arguments) {
@@ -254,5 +371,6 @@ int main(int count, char** arguments) {
     testRequests();
     testBroken();
     testOptions();
+    testButtons();
     return finishTest("mods_race_test");
 }

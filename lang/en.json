@@ -1013,6 +1013,7 @@
     "settings.mods.is_last": "It is the last one already.",
     "settings.mods.moved": "Now it is number {n} of {all}.",
     "settings.mods.must_stay": "It can't change places with {other}, as one of them needs the other.",
+    "settings.mods.of_host": "It is the host's, for the online game that you are in.",
     "settings.mods.not_in_race": "This can only be changed before a race.",
     "settings.mods.options": "Options",
     "settings.mods.options.help": "What this mod lets you set.",

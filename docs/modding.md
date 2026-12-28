@@ -29,6 +29,7 @@ and `mods/example_signals` makes traffic lights and railroad crossings work.
 | `needs` | Mods that must load before yours, such as one whose bikes you change. Optional |
 | `works_with` | Mods that load before yours if they are there, for one that adds something to them but also goes without. Optional |
 | `options` | What players can set, see "Options". Optional |
+| `inputs` | Keys and buttons for your mod, see "Controls". Only for gameplay mods. Optional |
 
 `base` always loads first, then what a mod needs or works with, otherwise in the order of the player's list. If two mods replace
 the same thing, the last one wins.
@@ -163,6 +164,8 @@ draws random numbers, only works in `main.lua`. A dot and a colon both work:
 | `rider.metresBehindLeader()` | Race | Behind the first player who is still in the race |
 | `rider.nearest()` | Race | Two values: the rider nearest to him on the track, and how many metres that one is ahead (less than 0: behind). `nil` if there is none |
 | `rider.sign()` | Race | Two values: which way to go, such as `Turn.LEFT_SHARP`, and `true` if that is only the way back to the track. `nil` if there is no sign now |
+| `rider.isPressed("my_mod:horn")` | Race | Whether he holds this button of a mod, see "Controls". Never of a computer rider. For your own mod's `"horn"` is enough |
+| `rider.wasPressed("my_mod:horn")` | Race | The same, but only in the step in which he began to press it |
 | `rider.waterDepth()` | Race | Grows while his bike is in water; above 0.15 it sinks |
 | `rider.setLights(on)` | Race | The lights of their bike. They only shine when it is dark. Off, unless a mod switches them on |
 | `rider.hasLights()` | Race | |
@@ -570,6 +573,35 @@ The words for the keys are in your `lang/en.json`. In a script the values are in
 Without `only_for_player` an option may change the race. So online the host's values count for everybody, also for who comes later, and
 a race always keeps those that it began with. Another mod's option is `options["other_mod:laps"]`, or `nil` if that mod isn't there.
 What a player has set stays when you bring out a new version. If the value isn't possible any more, he has your `default` again.
+
+## Controls
+
+A mod can have buttons of its own, as many as it needs. List them in `mod.json`:
+
+    "inputs": [
+        { "id": "horn", "label_key": "my_mod.horn", "key": "H", "gamepad": "leftstick" },
+        { "id": "wave", "label_key": "my_mod.wave" }
+    ]
+
+Then the launcher has a page for them (Settings, Mods, your mod, Controls), where every player at this PC chooses his own, and is
+told if something else has the same one. `key` and `gamepad` are only what you suggest, and can be left out. `key` is a name as on
+the keyboard, such as `H`, `Left Shift` or `F5`, and only the first player begins with it. `gamepad` is one of `a`, `b`, `x`, `y`, `back`,
+`leftshoulder`, `rightshoulder`, `leftstick`, `rightstick` (pressing them), `dpup`, `dpdown`, `dpleft`, `dpright`, or a trigger or
+stick with its direction: `lefttrigger+`, `righttrigger+`, `rightx-`.
+
+In `main.lua` ask for them in every step:
+
+    events.onStep(function()
+        for _, rider in ipairs(race.riders()) do
+            if rider.wasPressed("horn") then shared.honks = (shared.honks or 0) + 1 end
+            if rider.isPressed("wave") then rider.addScore(1) end
+        end
+    end)
+
+It works the same for all players, also online: their presses are sent along with their steering, and none is lost. A computer
+rider never presses anything, nor does a player whose menu is open. In `ui.lua` it works too, such as
+`race.ownRiders()[1].isPressed("horn")` to light up a button. But pictures don't come as often as steps, so what must not miss a press
+belongs into `main.lua`.
 
 ## Words
 
