@@ -79,10 +79,12 @@ void Link::flush(double now) {
             is_resending |= piece.times_sent > 0;
         }
     }
-    if (is_resending) {
+    if (is_resending && now - m_slowed_at >= m_round_trip) {
         // Perhaps not lost, only slower than we think. Without this, everything on a slow
-        // connection would be sent twice, and its real time never measured.
-        m_round_trip = std::min(m_round_trip * 1.1, MAX_ROUND_TRIP);
+        // connection would be sent twice, and its real time never measured. Only once in a round trip:
+        // where packets get lost all the time, we would soon wait for seconds before we send again.
+        m_round_trip = std::min(m_round_trip * 1.25, MAX_ROUND_TRIP);
+        m_slowed_at = now;
     }
     std::size_t next = 0;
     for (int i = 0; i < MAX_PACKETS_PER_FLUSH && next < due.size(); i++) {

@@ -132,6 +132,11 @@ void Session::race(double seconds) {
 
 void Session::checkAgreement(std::uint64_t most_disagreements) {
     idle(1);
+    // On a bad network a message may get lost three times in a row.
+    const auto isBehind = [&](const auto& test_client) { return m_host->step() - test_client->client->race().confirmedStep() > 10; };
+    for (int i = 0; i < 4 && std::ranges::any_of(m_clients, isBehind); i++) {
+        idle(0.25);
+    }
     // The test's scripts change things after the step, which the clients hear of before the next one.
     bool is_playing = true, is_same = true, is_near = true, same_values = true;
     std::uint64_t disagreements = 0;

@@ -103,5 +103,6 @@ private:
     double m_last_sent = -1;
     double m_round_trip = 0.2;  // a guess until the first answer
     bool m_is_measured = false;
+    double m_slowed_at = -1;  // when m_round_trip last grew without being measured
     TrafficCount m_sent;
 };
