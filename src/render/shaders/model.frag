@@ -86,7 +86,7 @@ void main() {
         vec3 normal = dot(side, side) > 0.0 ? normalize(side) : vec3(0.0, 0.0, 1.0);
         normal = dot(normal, in_ground.xyz) > 0.0 ? -normal : normal;
         if (in_ground.w >= 0.0 && normal.z >= GROUND) {  // the world itself, not what moves about
-            pools = poolsAt(view, in_ground.xyz, normal);
+            pools = poolsAt(view, in_ground.xyz);
         } else {
             light += lampsAt(view, in_ground.xyz, normal);
         }

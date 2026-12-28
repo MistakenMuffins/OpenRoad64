@@ -32,7 +32,7 @@ foreach(shader model.vert model.frag shadow.frag sprite.vert sprite.frag backgro
 endforeach()
 
 add_library(render STATIC
-    asset_upload.cpp gpu.cpp gpu_memory.cpp model_store.cpp overlay.cpp pass_timer.cpp pipelines.cpp range_allocator.cpp renderer.cpp
+    asset_upload.cpp gpu.cpp gpu_memory.cpp lamp_tiles.cpp model_store.cpp overlay.cpp pass_timer.cpp pipelines.cpp range_allocator.cpp renderer.cpp
     scene_drawer.cpp shadow_maps.cpp texture_store.cpp uploads.cpp view_images.cpp windows.cpp ${compiled_shaders})
 target_include_directories(render PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${SHADER_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/vulkan)

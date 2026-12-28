@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "gpu_types.hpp"
+#include "lamp_tiles.hpp"
 #include "pipelines.hpp"
 #include "shadow_maps.hpp"
 #include "renderer.hpp"
@@ -86,7 +87,7 @@ private:
     GpuView startView();
     void setLight(GpuView& out, const Scene& scene, const RenderSettings& settings) const;
     void setWeather(GpuView& out, const View& view) const;
-    void setLamps(GpuView& out, const View& view, FrameMemory& memory);
+    void setLamps(GpuView& out, const View& view, const PixelRect& rect, FrameMemory& memory);
     void collectCasters(const PlacedScene& scene, const GpuView& sun, const Vec3d& middle, const Vec3d& eye, float detail_distance);
     void addSeen(std::uint32_t instance, const ModelLevel& level);
     // Sorts what was collected into commands, and brings all of it to the card.
@@ -117,5 +118,7 @@ private:
     std::vector<std::uint64_t> m_see_through_keys;
     std::vector<std::uint64_t> m_sort_space;
     std::vector<VkDrawIndexedIndirectCommand> m_commands;
+    std::vector<GpuLight> m_lamps;
+    LampTiles m_lamp_tiles;
     std::vector<std::uint32_t> m_drawn;               // for GpuView::drawn
 };

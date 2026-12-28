@@ -19,6 +19,8 @@ endfunction()
 
 add_port_test(range_allocator_test render)
 target_include_directories(range_allocator_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../src/render)
+add_port_test(lamp_tiles_test render)
+target_include_directories(lamp_tiles_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../src/render ${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/vulkan)
 add_render_test(render_image_test)
 add_render_test(render_window_test)
 add_render_test(render_world_test)

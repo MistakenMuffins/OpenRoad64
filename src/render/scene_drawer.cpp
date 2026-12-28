@@ -7,6 +7,7 @@
 #include <limits>
 
 #include "debug/check.hpp"
+#include "vectors.hpp"
 
 namespace {
 
@@ -18,15 +19,6 @@ constexpr float SHADOW_AHEAD = SHADOW_REACH * 0.7f;  // the middle lies so far i
 constexpr float SHADOW_DEPTH = 400;                  // before and behind that, as the sun looks
 constexpr float LOWEST_LIGHT = 0.2f;                 // the sine of the height below which the sun gets no stronger on slopes
 constexpr float NO_LIMIT = std::numeric_limits<float>::infinity();
-
-float dot(const Vec3f& a, const Vec3f& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
-
-Vec3f cross(const Vec3f& a, const Vec3f& b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
-
-Vec3f normalized(const Vec3f& v, const Vec3f& otherwise) {
-    const float length = std::sqrt(dot(v, v));
-    return length > 0 && std::isfinite(length) ? Vec3f{v.x / length, v.y / length, v.z / length} : otherwise;
-}
 
 // Splits a place into its cell and the rest, see CELL_SIZE.
 void split(double value, std::int32_t& cell, float& rest) {
@@ -518,7 +510,7 @@ void SceneDrawer::setWeather(GpuView& out, const View& view) const {
     out.bolt_shape = weather.bolt_shape;
 }
 
-void SceneDrawer::setLamps(GpuView& out, const View& view, FrameMemory& memory) {
+void SceneDrawer::setLamps(GpuView& out, const View& view, const PixelRect& rect, FrameMemory& memory) {
     constexpr float TO_RADIANS = 3.14159265f / 180;
     const Vec3f ahead = {out.ahead_x, out.ahead_y, out.ahead_z};
     std::vector<std::pair<float, const Light*>> near;
@@ -537,7 +529,7 @@ void SceneDrawer::setLamps(GpuView& out, const View& view, FrameMemory& memory) 
     }
     std::ranges::stable_sort(near, {}, &std::pair<float, const Light*>::first);
     near.resize(std::min(near.size(), MOST_LIGHTS));
-    const auto lights = memory.allocate<GpuLight>(near.size());
+    m_lamps.clear();
     for (std::size_t i = 0; i < near.size(); i++) {
         const Light& light = *near[i].second;
         const Vec3f to = normalized(light.direction, {1, 0, 0});
@@ -561,10 +553,23 @@ void SceneDrawer::setLamps(GpuView& out, const View& view, FrameMemory& memory) 
         lamp.pool_half_width = std::max(light.pool.half_width, 0.01f), lamp.pool_half_length = std::max(light.pool.half_length, 0.01f);
         lamp.pool = light.pool.strength;
         lamp.pool_height = std::max(light.pool.height, 0.1f);
-        lights.data[i] = lamp;
+        m_lamps.push_back(lamp);
     }
+    out.light_count = static_cast<std::uint32_t>(m_lamps.size());
+    if (m_lamps.empty()) {
+        return;
+    }
+    const auto lights = memory.allocate<GpuLight>(m_lamps.size());
+    std::ranges::copy(m_lamps, lights.data);
     out.lights = lights.address;
-    out.light_count = static_cast<std::uint32_t>(near.size());
+    // Not worked out in the frame's memory itself: that is very slow to read.
+    fillLampTiles(out, m_lamps, m_lamp_tiles);
+    const auto tiles = memory.allocate<LampTile>(m_lamp_tiles.size());
+    std::ranges::copy(m_lamp_tiles, tiles.data);
+    out.lamp_tiles = tiles.address;
+    out.tiles_left = static_cast<float>(rect.left), out.tiles_top = static_cast<float>(rect.top);
+    out.tiles_x = static_cast<float>(LAMP_TILES_ACROSS) / static_cast<float>(rect.width());
+    out.tiles_y = static_cast<float>(LAMP_TILES_DOWN) / static_cast<float>(rect.height());
 }
 
 SceneDrawer::ViewDraws SceneDrawer::prepareShadows(const View& view, const RenderSettings& settings, FrameMemory& memory) {
@@ -671,7 +676,7 @@ SceneDrawer::ViewDraws SceneDrawer::prepareView(const View& view, const PixelRec
     out.above = packColor(scene.background.above);
     setLight(out, scene, settings);
     setWeather(out, view);
-    setLamps(out, view, memory);
+    setLamps(out, view, rect, memory);
     if (scene.windows != nullptr && !scene.windows->empty() && scene.window_light > 0) {
         const auto windows = memory.allocate<std::uint32_t>(scene.windows->size());
         std::ranges::copy(*scene.windows, windows.data);

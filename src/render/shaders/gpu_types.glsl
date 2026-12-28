@@ -25,6 +25,12 @@ const float IGNORES_LIGHT = -2.0;
 const uint LIGHT_SHADES = 1u;      // `around` and `direct` count
 const uint LIGHT_BY_NORMALS = 2u;  // and what faces the sun is brighter, with the sky's colours by the time of day
 
+// A view is divided into tiles, and each knows which lamps can reach it: see lamp_tiles.hpp
+const uint LAMP_TILES_ACROSS = 48u;
+const uint LAMP_TILES_DOWN = 27u;
+const uint LAMP_TILE_NUMBERS = 4u;  // two with a bit for each lamp that lights surfaces there, then two for the puddles
+const float POOL_DEEPEST = 8.0f;    // a lamp's puddle ends on ground that is so many times further below it than its floor
+
 const uint TEXTURE_REPEATS = 1u;
 
 const uint FILTER_N64 = 0u;
@@ -197,6 +203,7 @@ struct GpuView {
     // depth_near for how much the depth changes in a metre.
     ADDRESS_OF(Views) shadow_view;
     ADDRESS_OF(Lights) lights;  // the lamps near the view
+    ADDRESS_OF(Numbers) lamp_tiles;  // row by row from the top left
     uint shadow_map;  // in the list of textures; NO_TEXTURE: there are no shadows
     uint light_count;
 
@@ -220,6 +227,10 @@ struct GpuView {
     // The lit windows.
     uint window_count;   // so many textures are in `windows`; 0: none is lit
     float window_light;  // how bright, from 0 to 1
+
+    // From a pixel of the picture to its lamp tile.
+    float tiles_left, tiles_top;  // the view's first pixel
+    float tiles_x, tiles_y;       // so many tiles for each pixel
 };
 
 // What changes between draws.
