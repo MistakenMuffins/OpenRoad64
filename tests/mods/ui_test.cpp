@@ -119,6 +119,9 @@ void testReading() {
     expectInHud("assert(view.column == 2 and view.row == 1)", "");
     expectInHud("local r = view.rider assert(r.name() == 'Axle' and r:health() == 100 and r.maxHealth() == 100 and r.isOnBike() ~= nil)", "");
     expectInHud("assert(view.race.riderCount() == 2 and race.riders()[2].name() == 'Crank' and view.race.phase() == RacePhase.COUNTDOWN)", "");
+    expectInHud("assert(#race.people() == 0 and view.rider.nearestPerson() == nil and race.riders()[2].target() == nil)", "");
+    expectInHud("race.addPerson({ x = 1, y = 1 })", "race.addPerson");
+    expectInHud("race.riders()[2].setTarget(false)", "rider.setTarget");
     expectInHud("assert(#race.ownRiders() == 1 and race.ownRiders()[1] == view.rider and race.isRunning())", "");
     expectInHud("assert(race.mode() == GameMode.THRASH and race.level() == RaceLevel.LEVEL_1 and race.laps() == 1 and not race.isCircuit())", "");
     expectInHud("assert(race.timeText(83.45) == '1:23.45' and race.timeText(0) == '0:00.00')", "");

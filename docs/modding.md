@@ -330,7 +330,7 @@ A style or a rider that you add is a copy of the one in `like` (without it, of t
 
 ## Whom they go for
 
-    -- In a Ped Hunt the computer's riders hunt too, and nobody hits the first player.
+    -- In a Ped Hunt the computer's riders hunt too, and hit no other rider.
     events.onStep(function()
         if race.mode() ~= GameMode.PED_HUNT or race.step() % 5 ~= 0 then return end
         for _, rider in ipairs(race.riders()) do

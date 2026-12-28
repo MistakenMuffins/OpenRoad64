@@ -74,6 +74,7 @@ public:
         }
         m_count = lua_gettop(lua) - m_skipped;
     }
+
     lua_State* lua() const { return m_lua; }
     const CallName& call() const { return m_call; }
     int count() const { return m_count; }

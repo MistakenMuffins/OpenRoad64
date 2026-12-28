@@ -1,5 +1,6 @@
 // Every function that scripts have, used right and wrong; broken mods; the console; the example mod;
 // and what a step costs.
+#include "game/people/spawn.hpp"
 #include "script_helper.hpp"
 #include "../attachments_mod.hpp"
 #include "../moving_glb.hpp"
@@ -439,6 +440,18 @@ void testPeople() {
     expectInRace(rider + "rider.setTarget(5)", "rider.setTarget");
     expectInRace(bo + rider + "bo.remove() rider.setTarget(bo)", "rider.setTarget");
     expectInRace(rider + "rider.nearestPerson({ ahead = -1 })", "must be from 0");
+
+    // A visual mod only looks.
+    Mod visual = makeMod("looks", "events.onStep(function() local r = race.riders()[2] assert(r.target() == nil and #race.people() == 1) race.people()[1].remove() end) "
+                                  "events.onPersonHit(function() race.riders()[2].setTarget(false) end)");
+    visual.info.kind = ModKind::VISUAL;
+    TestRace looks(std::vector<Mod>{visual});
+    const PersonId watched = addPerson(looks.world, {}, 0, FIRST_PERSON_SKIN);
+    looks.scripts->onStep(looks.world);
+    looks.scripts->onPersonHit(looks.world, {.kind = RideEventKind::PERSON_RUN_OVER, .rider = looks.axle, .person = watched});
+    expect(countLogged("person.remove changes the race, and looks is a visual mod") == 1 && countLogged("rider.setTarget changes the race, and looks is a visual mod") == 1 &&
+               looks.world.people.size() == 1 && !looks.world.riders.find(looks.crank)->orders.has_target,
+           "a visual mod can look at people but not change them");
 
     TestRace race("events.onRaceStart(function() race.addPerson({ x = 1, y = 1 }) end) events.onPersonHit(function(event) log('hit', event.kind, event.rider and event.rider.name(), event.person.look(), event.strength) end)");
     const PersonId person = race.world.people.idAt(0);

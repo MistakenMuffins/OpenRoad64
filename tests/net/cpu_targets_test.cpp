@@ -193,6 +193,116 @@ void testTargets(const Content& content, const WorldMap& map) {
     }
 }
 
+// How many places or vehicles they passed, and how many of them close by.
+struct Passes {
+    int count = 0;
+    int close = 0;
+    int crashes = 0;
+
+    void add(float metres_beside) {
+        constexpr float CLOSE = 5;
+        count++;
+        close += metres_beside < CLOSE ? 1 : 0;
+    }
+    void addCrashes(const std::vector<RideEvent>& events) {
+        crashes += static_cast<int>(std::ranges::count(events, RideEventKind::CRASH, &RideEvent::kind));
+    }
+    double closeShare() const { return count > 0 ? static_cast<double>(close) / count : 0; }
+};
+
+// Each rider gets the next place on their way as the target, first one at the left shoulder, then one at the right, and so on.
+Passes passPlaces(const Content& content, const WorldMap& map, const Setting& setting, bool is_ordered) {
+    constexpr float BETWEEN = 300;
+    Race race(content, setting, "");
+    const TrackPath& path = *race.world.content.tracks.find(race.world.track)->path;
+    std::map<std::uint32_t, int> next;  // by the rider's index
+    Passes passes;
+    for (int step = 0; step < 100 * setting.steps_per_second; step++) {
+        for (auto [id, rider] : race.world.riders) {
+            int& number = next.try_emplace(id.index, 1).first->second;
+            const float dist = static_cast<float>(number) * BETWEEN;
+            if (dist > path.path_length - 50) {
+                rider.orders.has_target = false;
+                continue;
+            }
+            int node = 0;
+            float t = 0;
+            RR_pathPlaceAt(path, dist, 0, node, t);
+            const PathNode& road = path.nodes[static_cast<std::size_t>(node)];
+            const float offset = number % 2 == 0 ? roadWidth(road.right_width) : -roadWidth(road.left_width);
+            if (rider.info.node_dist + rider.info.t * rider.info.node_length >= dist) {
+                passes.add(std::fabs(rider.path.road_offset - offset));
+                number++;
+                continue;
+            }
+            const Vec2f middle = RR_bezier2Point(path.nodeCurve(node), t);
+            const Vec2f to_left = RR_bezier2Normal(path.nodeCurve(node), t);
+            rider.orders.has_target = is_ordered;
+            rider.orders.target = {.kind = AimKind::PLACE, .place = {middle.x - to_left.x * offset, middle.y - to_left.y * offset, 0}};
+        }
+        race.step(map);
+        passes.addCrashes(race.events);
+    }
+    return passes;
+}
+
+// The target is the nearest vehicle ahead, until they are beside it.
+Passes passVehicles(const Content& content, const WorldMap& map, const Setting& setting, bool is_ordered) {
+    constexpr float AHEAD = 150;
+    Race race(content, setting, "");
+    std::map<std::uint32_t, VehicleId> targets;  // by the rider's index
+    Passes passes;
+    for (int step = 0; step < 100 * setting.steps_per_second; step++) {
+        for (auto [id, rider] : race.world.riders) {
+            const Vec2f pos = RR_vec3ToVec2(rider.machine.body.pos);
+            const Vec2f way = RR_vec3ToVec2(rider.machine.forward_axis);
+            VehicleId& target = targets[id.index];
+            if (const Vehicle* const vehicle = race.world.vehicles.find(target)) {
+                const Vec2f to = RR_vec2Sub(RR_vec3ToVec2(vehicle->body.pos), pos);
+                if (RR_vec2Dot(to, way) > 0) {
+                    continue;
+                }
+                passes.add(std::fabs(way.x * to.y - way.y * to.x));
+            }
+            target = {};
+            float nearest = AHEAD;
+            for (const auto [vehicle_id, vehicle] : race.world.vehicles) {
+                const Vec2f to = RR_vec2Sub(RR_vec3ToVec2(vehicle.body.pos), pos);
+                const float dist = std::hypot(to.x, to.y);
+                if (vehicle.is_driving && dist < nearest && RR_vec2Dot(to, way) > 0.95f * dist) {
+                    nearest = dist;
+                    target = vehicle_id;
+                }
+            }
+            rider.orders.has_target = is_ordered && target;
+            rider.orders.target = target ? Aim{.kind = AimKind::VEHICLE, .vehicle = target} : Aim{};
+        }
+        race.step(map);
+        passes.addCrashes(race.events);
+    }
+    return passes;
+}
+
+// They only have to ride up to these.
+void testPlacesAndVehicles(const Content& content, const WorldMap& map) {
+    std::puts("Places at the road's edges and vehicles as targets, three races each:");
+    using Pass = Passes (*)(const Content&, const WorldMap&, const Setting&, bool);
+    for (const auto& [what, pass] : {std::pair<const char*, Pass>("places", passPlaces), {"vehicles", passVehicles}}) {
+        Passes sums[2];
+        for (const TrackNumber track : {TRACK_BAYSIDE, TRACK_CAKEWALK, TRACK_THE_EDGE}) {
+            for (const bool is_ordered : {false, true}) {
+                const Passes one = pass(content, map, {.track = track, .vehicles_per_km = 9}, is_ordered);
+                sums[is_ordered].count += one.count;
+                sums[is_ordered].close += one.close;
+                sums[is_ordered].crashes += one.crashes;
+            }
+        }
+        const auto& [usual, ordered] = sums;
+        check(usual.count > 100 && ordered.count > 100 && ordered.closeShare() > usual.closeShare() * 1.5,
+              std::format("{}: {} of {} passed within 5 m instead of {} of {}; {} crashes instead of {}", what, ordered.close, ordered.count, usual.close, usual.count, ordered.crashes, usual.crashes));
+    }
+}
+
 // What race.addPerson and the functions of a person do on a real road.
 void testPeople(const Content& content, const WorldMap& map) {
     const TrackPath& path = *content.tracks.find(baseId(TRACK_BAYSIDE))->path;
@@ -214,6 +324,19 @@ void testPeople(const Content& content, const WorldMap& map) {
     check(person(1).state == PersonState::DOWN && std::fabs(person(1).body.axes.z.z) < 0.5f && std::fabs(person(1).body.pos.z - second.z) < 2, "somebody who was knocked down lies on the road");
     check(person(2).isUpright() && RR_vec3Distance(person(2).body.pos, third) > 3, "somebody who runs");
     check(isWhole(race.world, map), "that can be sent");
+
+    // The road is up to hundreds of metres higher than the 0 that they come with.
+    for (const TrackNumber track : {TRACK_BAYSIDE, TRACK_CAKEWALK, TRACK_BRIDGE_TOLL, TRACK_RUSH_HOUR, TRACK_TWISTYLAND, TRACK_THE_EDGE}) {
+        Race many(content, {.track = track, .riders = 1, .people = 50}, "");
+        const std::size_t added = many.world.people.size();
+        many.step(map);
+        many.step(map);
+        int upright = 0;
+        for (const auto [id, each] : many.world.people) {
+            upright += each.isUpright() ? 1 : 0;
+        }
+        check(static_cast<std::size_t>(upright) == added, std::format("{} of {} people stand on the ground", upright, added));
+    }
 }
 
 // Saved and loaded in the middle of the orders, it goes on the same without any script: as the other PCs and replays ride it.
@@ -307,6 +430,7 @@ int main() {
     if (assets) {
         const Content content = raceContent(*assets);
         testTargets(content, assets->world);
+        testPlacesAndVehicles(content, assets->world);
         testPeople(content, assets->world);
         testRebuilt(content, assets->world);
         testCost(content, assets->world);

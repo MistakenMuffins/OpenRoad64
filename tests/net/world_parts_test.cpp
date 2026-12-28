@@ -191,6 +191,14 @@ void testDamagedParts(const Content& content, const WorldMap& map, const TextId&
     for (int i = 0; i < 20 * 25; i++) {
         stepRace(world, map, wildInputs(world, random), events);
     }
+    // With somebody to go for, so that those numbers are used too.
+    const PersonId person = addPerson(world, world.riders.find(world.race.order[0].rider)->machine.body.pos, 1, FIRST_PERSON_SKIN);
+    for (auto [id, rider] : world.riders) {
+        const Aim targets[] = {{.kind = AimKind::RIDER, .rider = world.race.order[0].rider}, {.kind = AimKind::PERSON, .person = person},
+                               {.kind = AimKind::VEHICLE, .vehicle = world.race.traffic.empty() ? VehicleId() : world.race.traffic[0]}, {.kind = AimKind::PLACE, .place = rider.machine.body.pos}};
+        rider.orders.has_target = true;
+        rider.orders.target = targets[id.index % 4];
+    }
     const WorldParts parts = partsOf(world);
     constexpr std::uint32_t ODD[] = {0, 1, 0x7FFFFFFF, 0x80000000, 0xFFFFFFFF, 0x7F7FFFFF, 0xFF7FFFFF, 0x7F800000, 0x7FC00000, 0x4B000000, 0xCB000000, 0x3F800000, 0x461C4000};
     int taken = 0, refused = 0;
