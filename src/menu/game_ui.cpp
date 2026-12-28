@@ -180,9 +180,12 @@ void GameUi::useOwnMods() {
     }
 }
 
-// Does nothing if they are the same mods as before, so that the scripts keep what they remember.
-void GameUi::reload() {
+std::vector<Mod> GameUi::modsInUse() const {
     std::vector<std::string> problems;
+    return modsInUse(problems);
+}
+
+std::vector<Mod> GameUi::modsInUse(std::vector<std::string>& problems) const {
     std::vector<Mod> used = m_own_mods;
     if (m_host_mods) {
         std::erase_if(used, [](const Mod& mod) { return mod.info.kind == ModKind::GAMEPLAY && mod.info.id != BASE_MOD; });
@@ -190,6 +193,13 @@ void GameUi::reload() {
         used = orderMods(std::move(used), problems);
         std::ranges::for_each(used, [this](Mod& mod) { takeOptions(mod, m_settings.mods, true); });
     }
+    return used;
+}
+
+// Does nothing if they are the same mods as before, so that the scripts keep what they remember.
+void GameUi::reload() {
+    std::vector<std::string> problems;
+    const std::vector<Mod> used = modsInUse(problems);
     std::vector<UsedMod> now = usedMods(used);
     if (now == m_used && !now.empty()) {
         return;

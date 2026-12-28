@@ -123,6 +123,7 @@ void GlowOutlines::add(std::vector<Instance>& to, const TextId& model, const Ins
     const int width = std::clamp(static_cast<int>(std::lround(std::log2(distance * WIDE / scale / THINNEST))), 0, WIDTHS - 1);
     Instance rim = thing;
     rim.model = hull(model, width, thing.faces_eye);
+    rim.first_pose = Instance::AT_REST;  // the hull is one piece
     if (!rim.model) {
         return;
     }

@@ -15,15 +15,6 @@ const std::vector<float> PEOPLE_DISTANCES = {13.7f, 37};
 // Where each picture of a skin is in its texture set.
 constexpr std::array SKIN_SLOTS = {SkinPicture::HEAD, SkinPicture::TORSO, SkinPicture::FAR_AWAY};
 
-int slotOf(SkinPicture picture) {
-    for (std::size_t slot = 0; slot < SKIN_SLOTS.size(); slot++) {
-        if (SKIN_SLOTS[slot] == picture) {
-            return static_cast<int>(slot);
-        }
-    }
-    return PartPicture::OWN;
-}
-
 // Instead of the alpha, which is always 255: a number for each building, or rather for each wall whose picture goes on without
 // a break. Its triangles have corners in common.
 void numberBuildings(Mesh& mesh) {
@@ -118,6 +109,15 @@ Texture fogCloudPicture() {
 }
 
 }  // namespace
+
+int slotOf(SkinPicture picture) {
+    for (std::size_t slot = 0; slot < SKIN_SLOTS.size(); slot++) {
+        if (SKIN_SLOTS[slot] == picture) {
+            return static_cast<int>(slot);
+        }
+    }
+    return PartPicture::OWN;
+}
 
 UploadedAssets uploadAssets(Renderer& renderer, const Assets& assets, const ContentList<Texture>& instead) {
     UploadedAssets uploaded;

@@ -34,6 +34,9 @@ struct BoneTrack {
 struct Animation {
     std::vector<BoneTrack> tracks;  // of a model's second bone, its third and so on; the first is the whole model
     float length = 0;               // the last key's time; 256 are about a second (a guess: 17 between most keys)
+    // Only of a mod's: how long it takes, and which bones it moves. Those that keep still in it can go on with what they do.
+    float seconds = 0;
+    std::vector<bool> moves = {};
 };
 
 constexpr int RIDER_BONE_COUNT = 11;  // riders and pedestrians, without the first bone

@@ -41,6 +41,9 @@ struct Mod {
     std::vector<std::string> works_with;       // the same, but only if they are there
     std::vector<ModOption> options;
     std::vector<ModInput> inputs;
+    // Models and animations of the game that look like its own ones: "base:model_car_taxi" -> "my_mod:model_taxi". Of several
+    // mods the last one wins. Only looks: what one crashes into stays as it is.
+    std::map<std::string, std::string> replaces;
     std::map<std::string, std::string> files;  // "main.lua", "lang/en.json" -> what is in them
     // What the player has set, as optionToText(), by the option's ID; online the host for what changes the race. It isn't part of
     // the packed mod. What isn't here, or makes no sense, is as the mod wants it.

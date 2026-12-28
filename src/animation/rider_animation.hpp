@@ -22,6 +22,7 @@ struct RiderPose {
     std::array<BonePose, RIDER_BONE_COUNT> bones;
     float lean = 0;       // follows RiderLook::wanted_lean
     float rest_time = 0;  // since he slid the last time, or since the crash
+    std::optional<std::array<BonePose, RIDER_BONE_COUNT>> without_gesture = std::nullopt;  // what he does below that of a mod
 };
 
 // `seconds`: since the last call for this rider; 0 while the game is paused.

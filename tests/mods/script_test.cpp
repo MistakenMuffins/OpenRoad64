@@ -2,6 +2,7 @@
 // and what a step costs.
 #include "script_helper.hpp"
 #include "../attachments_mod.hpp"
+#include "../moving_glb.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -209,6 +210,48 @@ void testContent() {
     expectWhileLoading("content.changeBike('other:x', { mass = 5 })", "there is no 'other:x'");
     expectWhileLoading("content.bike('base:x')", "there is no 'base:x'");
     expectWhileLoading("for i = 1, 5000 do content.addBike('test_mod:b' .. i, { name_key = 'x' }) end assert(#content.bikes() == 5001)", "");
+}
+
+void testAnimations() {
+    std::puts("animations:");
+    const std::string fist = movingGlb({{"torso", -1, {}, 0}, {"right_upper_arm", 0, {}, 0}}, "right_upper_arm");
+    const std::string box = movingGlb({{"box", -1, {}, 1}}, "box");
+    const auto race = [&](const std::string& script) {
+        return TestRace(std::vector<Mod>{makeMod("test_mod", script, {{"anims/anim_fist.glb", fist}, {"anims/anim_box.glb", box}})});
+    };
+    const std::string add = "content.addAnimation('test_mod:fist', { animation = 'test_mod:anim_fist' })\n";
+    TestRace good = race(add + "content.addAnimation('test_mod:slow', { animation = 'test_mod:anim_fist', cruiser = 'test_mod:anim_fist' })\n"
+                               "content.addToGroup('base:rider_taunts', 'test_mod:fist', { weight = 1000 })\n"
+                               "content.addToGroup('test_mod:joy', 'test_mod:slow', { seat = SeatKind.CRUISER, min_speed = 900 })\n"
+                               "assert(#content.animations() == 2)\n"
+                               "events.onRaceStart(function()\n"
+                               "  local axle, crank = race.riders()[1], race.riders()[2]\n"
+                               "  assert(axle.animation() == nil and axle.playAnimation('test_mod:fist') and axle.animation() == 'test_mod:fist')\n"
+                               "  assert(not crank.playFrom('test_mod:joy') and crank.playFrom('base:rider_taunts') and crank.animation() == 'test_mod:fist')\n"
+                               "  crank.stopAnimation()\n"
+                               "  assert(crank.animation() == nil)\n"
+                               "end)");
+    expectText(good.error, "", "loads");
+    expect(g_log.empty(), g_log.empty() ? "the functions of riders" : g_log[0].c_str());
+    Rider& axle = *good.world.riders.find(good.axle);
+    expect(axle.gesture.kind.text() == "test_mod:fist" && good.world.content.gestures.kinds.find(axle.gesture.kind)->seconds == 1, "he makes it");
+    good.world.step += 24;
+    stepGestures(good.world);
+    expect(!axle.gesture.kind.empty(), "for a second");
+    good.world.step += 1;
+    stepGestures(good.world);
+    expect(axle.gesture.kind.empty(), "and no longer");
+    startGesture(good.world, axle, *TextId::parse("test_mod:fist"));
+    axle.body.stun_time = 1;
+    stepGestures(good.world);
+    expect(axle.gesture.kind.empty(), "a stunned rider makes none");
+
+    const auto expectWrong = [&](const std::string& script, const std::string& wanted) { expectText(race(script).error, wanted, script.substr(0, 110).c_str()); };
+    expectWrong("content.addAnimation('test_mod:x', { animation = 'test_mod:anim_none' })",
+                "test_mod/main.lua:1: content.addAnimation: animation: there is no file anims/anim_none.glb in test_mod");
+    expectWrong("content.addToGroup('base:nothing', 'test_mod:fist')", "test_mod/main.lua:1: content.addToGroup: the game has no group 'base:nothing'");
+    expectWrong("content.addToGroup('base:rider_taunts', 'test_mod:fist')", "test_mod/main.lua:1: content.addToGroup: there is no animation 'test_mod:fist'");
+    expect(!race("content.addAnimation('test_mod:x', { animation = 'test_mod:anim_box' })").error.empty(), "a file without his bones is refused");
 }
 
 void testAttachments() {
@@ -610,6 +653,7 @@ int main() {
     testSky();
     testSignals();
     testContent();
+    testAnimations();
     testAttachments();
     testRiderCharacters();
     testMoments();

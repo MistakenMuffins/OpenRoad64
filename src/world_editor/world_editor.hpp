@@ -210,6 +210,8 @@ private:
     ShownArea m_area;
     bool m_is_built = false;
     std::vector<Instance> m_base;
+    StandingParts m_moving_parts;
+    PartClock m_part_clock;
     std::vector<StandingLights> m_lights;
     std::vector<SceneryItem> m_originals;
     Scene m_scene, m_preview;

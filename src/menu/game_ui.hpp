@@ -36,6 +36,8 @@ public:
     // Loads the mods unless they are.
     void load();
     void readModsAgain();  // after one of them has changed on the disk
+    // Those that this player sees now, in their order: online the host's, with his own that are only for him.
+    std::vector<Mod> modsInUse() const;
     const std::vector<Mod>& ownMods() const { return m_own_mods; }  // after load(): those that are on
     // For the page with the list of mods, after load(): all that are there, as arrangeMods() has them, and what is wrong with some.
     const std::vector<Mod>& allMods() const { return m_all_mods; }
@@ -81,6 +83,7 @@ private:
         std::map<std::string, std::string> options;
         bool operator==(const UsedMod&) const = default;
     };
+    std::vector<Mod> modsInUse(std::vector<std::string>& problems) const;
     static std::vector<UsedMod> usedMods(std::span<const Mod> mods);
     void chooseOwnMods();
     void reload();

@@ -434,7 +434,7 @@ int main() {
         racerCheck("RR_racerWayBack", [](Call& call, Rider& rider) { RR_racerWayBack(call.ride(), rider); }, changeForPath, 4, 3),
         racerCheck("RR_racerWayAhead", [](Call& call, Rider& rider) { RR_racerWayAhead(call.ride(), rider); }, changeForPath, 4, 3),
         racerCheck("RR_racerPutBackDist", [](Call& call, Rider& rider) { call.result(RR_racerPutBackDist(call.ride(), rider)); }, changeForPutBack, 10, 1),
-        racerCheck("RR_racerPutBackSpeed", [](Call& call, Rider& rider) { call.result(RR_racerPutBackSpeed(rider)); }, changeForPutBack, 2, 1),
+        racerCheck("RR_racerPutBackSpeed", [](Call& call, Rider& rider) { call.result(RR_racerPutBackSpeed(call.world(), rider)); }, changeForPutBack, 2, 1),
         racerCheck("RR_racerPutBack", putBack, changeForPutBack, 40, 1),
         racerCheck("RR_racerCheckRespawn", checkRespawn, changeForRespawn, 4, 41),
         racerCheck("RR_racerRubberBand", rubberBand, changeForRubberBand, 4, 23),

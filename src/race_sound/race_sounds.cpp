@@ -22,9 +22,8 @@ void RaceSounds::begin() {
     RaceSfx fresh(*m_sfx.player, 1);
     fresh.picker = m_sfx.picker;  // goes on, so that not every race sounds alike
     m_sfx = std::move(fresh);
-    m_out.clear();
     m_step = 0;
-    m_page = Page::RACE;
+    m_end = End::NOT_YET;
     m_is_first = true;
 }
 
@@ -37,13 +36,12 @@ void RaceSounds::tell(const World& world, std::span<const RideEvent> events, con
     // Online nothing moves while the host is silent. Then nobody asks for the lasting sounds, and they stop.
     const bool has_moved = world.step != m_step;
     m_step = world.step;
-    std::ranges::for_each(events, [this](const RideEvent& event) { noteOut(event); });
     if (world.race.phase != RacePhase::OVER) {
-        m_page = Page::RACE;
-    } else if (m_page == Page::RACE) {
+        m_end = End::NOT_YET;
+    } else if (m_end == End::NOT_YET) {
         endRace();
     }
-    if (m_page != Page::ANOTHER) {
+    if (m_end != End::SILENT) {
         std::ranges::for_each(events, [this](const RideEvent& event) { tellEvent(event); });
         updateLasting(has_moved);
     }
@@ -161,18 +159,9 @@ void RaceSounds::tellFight(const RideEvent& event, const Rider& rider, const Rid
     }
 }
 
-void RaceSounds::noteOut(const RideEvent& event) {
-    if (event.kind == RideEventKind::WRECKED) {
-        m_out[RaceSfx::keyOf(event.rider)] = std::nullopt;
-    } else if (event.kind == RideEventKind::BUSTED) {
-        const Rider* const cop = m_sfx.world->riders.find(event.other);
-        m_out[RaceSfx::keyOf(event.rider)] = cop == nullptr ? CopPicture::NONE : cop->figure.is_woman ? CopPicture::FEMALE : CopPicture::MALE;
-    }
-}
-
-// After a finish the original shows the results over the race, which goes on and is heard until the player leaves them. Two
-// other pages come instead of them, and those stop all sounds first: a card for a player alone who was wrecked or busted, and
-// the statistics when all of several players were wrecked before anybody finished.
+// After a finish the original shows the results over the race, which goes on and is heard until the player leaves them. In two
+// cases it stops all sounds first: for a player alone who was wrecked or busted, and when all of several players were wrecked
+// before anybody finished. What is said to whoever is out is heard on his own page after the results, see menus/deeds.lua.
 void RaceSounds::endRace() {
     const World& world = *m_sfx.world;
     const int players = playerCount(world);
@@ -182,15 +171,10 @@ void RaceSounds::endRace() {
     }
     const Rider* const own = players == 1 && m_sfx.listeners.size() == 1 ? world.riders.find(m_sfx.listeners[0]) : nullptr;
     const bool is_out = own != nullptr && (own->info.wrecked || own->info.busted);
-    const auto out = is_out ? m_out.find(RaceSfx::keyOf(m_sfx.listeners[0])) : m_out.end();
-    const bool shows_card = out != m_out.end();
-    const bool shows_statistics = players > 1 && wrecked == players && finishedCount(world) == 0;
-    m_page = shows_card || shows_statistics ? Page::ANOTHER : Page::RESULTS;
-    if (m_page == Page::ANOTHER) {
+    const bool are_all_wrecked = players > 1 && wrecked == players && finishedCount(world) == 0;
+    m_end = is_out || are_all_wrecked ? End::SILENT : End::HEARD;
+    if (m_end == End::SILENT) {
         m_sfx.player->stopEffects();
-    }
-    if (shows_card) {
-        out->second ? RR_sfxBusted(m_sfx, *out->second) : RR_sfxWrecked(m_sfx);
     }
 }
 

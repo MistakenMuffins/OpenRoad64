@@ -23,6 +23,7 @@
 #include "core/slot_list.hpp"
 #include "core/text_id.hpp"
 #include "game/attachments.hpp"
+#include "game/gestures.hpp"
 #include "game/core/random.hpp"
 #include "game/core/vec.hpp"
 #include "game/object_lights.hpp"
@@ -72,6 +73,7 @@ struct Content {
     RiderTables riders;
     std::vector<VehicleModel> vehicles;  // in the original's order, from which it picks by chance
     Attachments attachments;             // only looks
+    Gestures gestures;                   // the same
     ObjectLights object_lights;          // the same
     std::set<TextId> ignore_light;       // bikes and models that are always as bright as by day; the same
     std::shared_ptr<const RoadThings> things;  // null: a world without any
@@ -107,6 +109,7 @@ struct Rider {
     TextId bike;
     RiderFigure figure;
     std::vector<TextId> attachments;  // kinds of Content::attachments, each once. Only looks
+    RiderGesture gesture;             // the movement of a mod that he makes. Only looks
     bool has_lights = false;          // his bike's lamps are on. They are seen when it is dark
     RiderControl control = RiderControl::COMPUTER;
     std::uint32_t player = 0;  // online: whose rider he is, also while the computer rides for him; 0: nobody's

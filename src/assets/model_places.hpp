@@ -52,6 +52,10 @@ enum RiderBone : int {
     BONE_RIGHT_LOWER_LEG,
 };
 
+// How they are called in the files of mods, in the same order.
+constexpr std::array<std::string_view, 11> RIDER_BONE_NAMES = {"torso", "left_upper_arm", "left_forearm", "right_upper_arm", "right_forearm", "neck",
+                                                               "head",  "left_thigh",     "left_lower_leg", "right_thigh",   "right_lower_leg"};
+
 // The game's own, told from others by their names.
 bool isBikeModel(const TextId& id);
 bool isRiderModel(const TextId& id);

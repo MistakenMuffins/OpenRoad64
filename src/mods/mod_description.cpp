@@ -195,6 +195,23 @@ std::string findNamesProblem(const std::vector<std::string>& ids, const char* en
     return "";
 }
 
+// Of the game a model or an animation, and of the mod itself the same.
+std::string findReplacesProblem(const Mod& mod) {
+    if (mod.replaces.size() > MAX_ENTRIES) {
+        return "\"replaces\" has more than 1000 entries";
+    }
+    for (const auto& [original, own] : mod.replaces) {
+        const std::optional<TextId> from = TextId::parse(original), to = TextId::parse(own);
+        const auto kindOf = [](const std::optional<TextId>& id) { return id ? id->text().substr(id->mod().size() + 1, sizeof("model")) : ""; };
+        const bool is_model = kindOf(from) == "model_" && kindOf(to) == "model_";
+        const bool is_animation = kindOf(from).starts_with("anim_") && kindOf(to).starts_with("anim_");
+        if (!from || !to || from->mod() != "base" || to->mod() != mod.info.id || !(is_model || is_animation)) {
+            return "\"replaces\" needs entries such as \"base:model_car_taxi\": \"" + (isSafeName(mod.info.id) ? mod.info.id : "my_mod") + ":model_taxi\"";
+        }
+    }
+    return "";
+}
+
 Json list(const std::vector<std::string>& texts) {
     Json::List result;
     std::ranges::transform(texts, std::back_inserter(result), [](const std::string& text) { return Json{text}; });
@@ -234,6 +251,14 @@ std::string readDescription(std::string_view text, Mod& mod) {
             ids->push_back(known != nullptr ? *known : "");  // an empty one is refused later
         }
     }
+    Json::Object replaces;
+    entry.take("replaces", replaces, "an object: { \"base:model_car_taxi\": \"my_mod:model_taxi\" }");
+    for (const auto& [original, own] : replaces) {
+        const std::string* const id = own.as<std::string>();
+        if (!mod.replaces.emplace(original, id != nullptr ? *id : "").second) {  // an empty one is refused later
+            return "\"replaces\" has \"" + original + "\" twice";
+        }
+    }
     Json::List options, inputs;
     entry.take("options", options, "a list");
     entry.take("inputs", inputs, "a list");
@@ -264,6 +289,9 @@ std::string findDescriptionProblem(const Mod& mod) {
         if (const std::string problem = findNamesProblem(*ids, name); !problem.empty()) {
             return problem;
         }
+    }
+    if (const std::string problem = findReplacesProblem(mod); !problem.empty()) {
+        return problem;
     }
     if (mod.options.size() > MAX_ENTRIES || mod.inputs.size() > MAX_ENTRIES) {
         return "has more than 1000 options or inputs";
@@ -303,6 +331,13 @@ std::string writeDescription(const Mod& mod) {
     }
     if (!mod.works_with.empty()) {
         object.emplace_back("works_with", list(mod.works_with));
+    }
+    if (!mod.replaces.empty()) {
+        Json::Object replaces;
+        for (const auto& [original, own] : mod.replaces) {
+            replaces.emplace_back(original, Json{own});
+        }
+        object.emplace_back("replaces", Json{replaces});
     }
     Json::List options;
     for (const ModOption& option : mod.options) {

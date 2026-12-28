@@ -136,6 +136,34 @@ std::string checkStart(const Assets& assets, const Content& content, const TextI
     return still > MOST || lost > MOST ? std::format(" {} stand still, {} don't know the way", still, lost) : "";
 }
 
+// Laps in an arena that is full: whoever comes past the start again is still on the path, and nobody is put back at a mad speed.
+void checkLaps(const Assets& assets, const Content& content, const NewRider& rider_choice) {
+    constexpr std::size_t MANY = 201;
+    constexpr int SECONDS = 80;
+    constexpr float FASTEST = 46;  // the original's last place
+    World world;
+    world.content = content;
+    world.rules.mode = GameMode::THREE_LAPS;
+    expect(startRace(world, *TextId::parse("base:track_sewers"), std::vector<NewRider>(MANY, rider_choice)), "a race in the sewers starts");
+    const std::vector<RiderInput> inputs(MANY);
+    std::vector<RideEvent> events;
+    float fastest = 0;
+    for (int left = SECONDS * world.rules.steps_per_second; left > 0; left -= world.race.phase == RacePhase::RACING ? 1 : 0) {
+        events.clear();
+        stepRace(world, assets.world, inputs, events);
+        for (const RideEvent& event : events) {
+            fastest = event.kind == RideEventKind::PUT_BACK ? std::max(fastest, RR_vec3Length(event.velocity)) : fastest;
+        }
+    }
+    int laps = 0;
+    for (const auto [id, rider] : world.riders) {
+        laps += rider.info.lap;
+    }
+    std::printf("sewers: %d laps, put back at %.0f m/s at most\n", laps, fastest);
+    expect(laps >= 20, "riders come round in a full arena");
+    expect(fastest > 0 && fastest <= FASTEST, "nobody is put back faster than the original's last place");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -174,5 +202,6 @@ int main(int argc, char** argv) {
         expect(wrong[i].empty(), (tracks[i].text() + ": 64 riders stand on the road to the start" + wrong[i]).c_str());
         expect(not_started[i].empty(), (tracks[i].text() + ": 201 riders set off" + not_started[i]).c_str());
     }
+    checkLaps(*assets, content, riders.front());
     return finishTest("start_grid_test");
 }

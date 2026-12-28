@@ -15,12 +15,13 @@ struct ApproachPlace {
     float behind = 0;  // metres to the start
 };
 
-// Where `pos` is on the way to the start. Nothing if it isn't there, but on the path.
-std::optional<ApproachPlace> approachAt(const Ride& ride, const Vec2f& pos);
+// Where `pos` is on the way to the start. Nothing if it isn't there, but on the path, or if he has already been on the path: in a
+// circuit he comes past here again in each lap.
+std::optional<ApproachPlace> approachAt(const Ride& ride, const Rider& rider, const Vec2f& pos);
 // The middle of that way, so many metres before the start. Nothing if that is on the path.
 std::optional<ApproachPlace> approachBefore(const Ride& ride, float behind);
 // Whether he hasn't come to the path yet, by how far he got in the race.
 bool isOnApproach(const Ride& ride, const Rider& rider);
 
 // RR_pathCross for a rider: on the way to the start he is at the beginning of the path, beside it as far as he is beside that way.
-bool crossPath(const Ride& ride, const Vec2f& pos, int& seg, float& dist, float& t, Vec2f& dir);
+bool crossPath(const Ride& ride, const Rider& rider, const Vec2f& pos, int& seg, float& dist, float& t, Vec2f& dir);

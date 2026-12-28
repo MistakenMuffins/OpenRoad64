@@ -1,0 +1,52 @@
+// The parts of mods' models that move by themselves: the blades of a windmill, or whatever is animated in the model's own file.
+// They are only seen: what one crashes into stays as it is.
+//
+//     PartClock clock;
+//     clock.advance(seconds, weather.wind);                        // each picture, by the race's time
+//     instance.first_pose = addMovingPoses(scene, model, clock);   // for one thing
+//     standing.pose(scene, clock);                                 // for all that stands around
+#pragma once
+
+#include <cstdint>
+#include <span>
+#include <vector>
+
+#include "assets/model.hpp"
+#include "render/scene.hpp"
+
+struct PartClock {
+    double seconds = 0;
+    double wind_seconds = 0;  // go faster the more wind there is, but never stop
+
+    void advance(double by, float wind) {
+        constexpr double CALM = 0.3;  // how fast, compared with a storm
+        seconds += by;
+        wind_seconds += by * (CALM + (1 - CALM) * static_cast<double>(wind));
+    }
+};
+
+// Moves the bones of a model that has such parts; `poses` are those of its only level of detail. Things with another `phase`
+// move the same way, but not at the same time.
+void moveParts(std::span<BonePose> poses, const Model& model, const PartClock& clock, int phase = 0);
+// Returns Instance::first_pose: at rest for a model without such parts.
+std::uint32_t addMovingPoses(Scene& scene, const Model& model, const PartClock& clock, int phase = 0);
+
+// What stands in the world, where many things have the same model.
+class StandingParts {
+public:
+    static constexpr int PHASES = 8;
+
+    void clear() { m_moving.clear(); }
+    // The scene's instance with this number has this model, which has to stay.
+    void add(std::size_t instance, const Model& model, const Vec3d& place);
+    // For a scene that has no other poses.
+    void pose(Scene& scene, const PartClock& clock) const;
+
+private:
+    struct Moving {
+        std::size_t instance;
+        const Model* model;
+        int phase;
+    };
+    std::vector<Moving> m_moving;
+};

@@ -129,9 +129,27 @@ WorldProp readProp(const Json& json, std::size_t number) {
 }
 
 // Its lights are only looks, and are looked at later.
+ModelTurn readTurn(const Json& json, std::size_t number) {
+    const Members members(json, std::format("object {}, turns", number));
+    members.onlyThese({"part", "axis", "speed", "wind"});
+    const std::string* const part = members.get<std::string>("part");
+    if (part == nullptr || part->empty()) {
+        members.fail("needs the name of a part");
+    }
+    ModelTurn turn;
+    turn.part = *part;
+    turn.axis = members.vector("axis", turn.axis, -1000, 1000);
+    if (RR_vec3Dot(turn.axis, turn.axis) < 1e-6f) {
+        members.fail("'axis' can't be all 0");
+    }
+    turn.speed = members.number("speed", turn.speed, -ModelTurn::FASTEST, ModelTurn::FASTEST);
+    turn.with_wind = members.flag("wind", turn.with_wind);
+    return turn;
+}
+
 WorldModel readObject(const Json& json, std::size_t number) {
     const Members members(json, std::format("object {}", number));
-    members.onlyThese({"model", "shape", "size", "lights", "ignore_lighting"});
+    members.onlyThese({"model", "shape", "size", "turns", "lights", "ignore_lighting"});
     const std::string* const model = members.get<std::string>("model");
     const std::optional<TextId> id = model != nullptr ? TextId::parse(*model) : std::nullopt;
     if (!id || id->mod() == "base") {
@@ -149,6 +167,12 @@ WorldModel readObject(const Json& json, std::size_t number) {
     }
     if (members.get<Json::List>("size") != nullptr) {
         object.size = members.vector("size", {}, 0.01f, WorldModel::LARGEST);
+    }
+    if (const Json::List* const turns = members.get<Json::List>("turns")) {
+        if (turns->size() > WorldModel::MOST_TURNS) {
+            members.fail(std::format("has more than {} turns", WorldModel::MOST_TURNS));
+        }
+        std::ranges::transform(*turns, std::back_inserter(object.turns), [&](const Json& turn) { return readTurn(turn, number); });
     }
     return object;
 }

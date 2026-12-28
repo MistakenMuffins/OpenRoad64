@@ -324,9 +324,17 @@ private:
         for (const bool is_busted : {false, true}) {
             rider.info.busted = is_busted;
             rider.info.wrecked = !is_busted;
-            m_page.raceLeft(&rider);
+            m_heard.clear();
+            m_launcher.ui().setPlaySound([&](const std::string& name) {
+                m_heard.push_back(name);
+                return true;
+            });
+            m_launcher.ui().scripts().raceStarted();
+            m_page.raceLeft(&rider, true);
             check(isAt(is_busted ? "base:busted" : "base:wrecked"), "whoever is out has a page");
             settle();
+            check(m_heard == std::vector<std::string>{is_busted ? "busted_by_man" : "wrecked"}, "which says so, once");
+            m_launcher.ui().setPlaySound({});
             picture(is_busted ? "busted" : "wrecked");
             key(SDLK_RETURN);
             check(isAt("base:main"), "and then goes on");

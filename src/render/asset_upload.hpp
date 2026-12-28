@@ -1,6 +1,7 @@
 // Gives all assets to a renderer, and remembers under which IDs.
 #pragma once
 
+#include <array>
 #include <map>
 #include <vector>
 
@@ -34,7 +35,11 @@ private:
 struct ExtraModels {
     std::map<TextId, Model> models;
     std::map<TextId, ModelId> uploaded;
+    std::vector<std::array<Animation, 2>> gestures;  // GestureAnimations, in the order of Content::gestures
 };
+
+// Which of UploadedAssets::skins' pictures goes on such a part: PartPicture::slot.
+int slotOf(SkinPicture picture);
 
 // `instead` has pictures that are drawn in place of the assets' own ones with the same names.
 UploadedAssets uploadAssets(Renderer& renderer, const Assets& assets, const ContentList<Texture>& instead = {});

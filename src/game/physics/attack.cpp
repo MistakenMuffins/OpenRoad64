@@ -158,6 +158,8 @@ bool pickMove(Ride& ride, Rider& rider, RideButtons held, RideButtons changed) {
         // The original picks one by the number of the frame, not by chance.
         const int kind = static_cast<int>(ride.world.step & 3);
         setMove(attack, static_cast<AttackMove>(static_cast<int>(AttackMove::TAUNT_1) + kind), attack.selected, {RideButton::TAUNT});
+        constexpr int TAUNTS = 4;
+        startFromGroup(ride.world, rider, ride.randomOf(rider.machine.racer), RIDER_TAUNTS, TAUNTS, GestureUse::TAUNT);
     } else if (held.has(RideButton::PUNCH)) {
         setMove(attack, RR_attackFirstMove(attack.selected), attack.selected, {RideButton::PUNCH});
     } else if (held.has(RideButton::BACKHAND)) {
@@ -197,6 +199,7 @@ void startMove(Ride& ride, Rider& rider, RideButtons held, RideButtons changed, 
     attack.hold_from = 0;
     attack.shows_weapon = false;
     attack.combo_window = COMBO_WINDOW;
+    rider.gesture = {};
     if (!pickMove(ride, rider, held, changed)) {
         stopAttack(attack, true);
         attack.anim_time = 0;

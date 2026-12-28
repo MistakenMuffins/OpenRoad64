@@ -228,7 +228,8 @@ is reported with its race, its time, the member and both numbers:
   `many_riders_test` compares it with 1000 riders.
 - **As many riders as you like, who come and go.** The grid goes on backwards along the road behind the original's 14
   places. The original only knows riders up to two curves behind the start, so for those further back
-  that road is a way of its own (`approach.hpp`), with more than 15 riders only. The original has nobody who joins or leaves, so those rules are ours.
+  that road is a way of its own (`approach.hpp`), with more than 15 riders only, and until they have reached the path. Who is put back after a crash gets
+  faster with every place that he is behind; with more riders the last one is as fast as the original's last. The original has nobody who joins or leaves, so those rules are ours.
 - **`RR_randI` never gives its upper limit.** The original's did once in 33 million, and whoever used it
   then read past the end of a list.
 - **All steps of a race are equally long.** The original's are as long as its last frames took. Much in it

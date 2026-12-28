@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <vector>
 
 #include "core/text_id.hpp"
@@ -52,8 +53,33 @@ struct DetailLevel {
     std::vector<std::uint32_t> indices;
 };
 
+// A part of a mod's model that moves over and over by itself, as in its file: a pose from its parent for each moment, at even
+// distances. The first is its place at the beginning, the last at the end.
+struct PartMotion {
+    int bone = 0;
+    float seconds = 1;  // from the first to the last
+    std::vector<Vec3f> positions;
+    std::vector<Quat> rotations;  // as many
+};
+
+// One that turns around its own origin, such as the blades of a windmill.
+struct PartTurn {
+    int bone = 0;
+    Vec3f axis;       // from its parent, as its place at rest; length 1
+    float speed = 0;  // radians a second
+    bool with_wind = false;
+};
+
 struct Model {
     std::vector<DetailLevel> levels;  // the best first
+    // Only models of mods have these, and only one level of detail.
+    std::vector<PartMotion> motions;
+    std::vector<PartTurn> turns;
+    // In degrees from its x: where the front is, if it is known. A mod's model that replaces one of the game's looks the same way.
+    std::optional<float> front;
+
+    bool movesByItself() const { return !motions.empty() || !turns.empty(); }
+
     // The corners of the box around the best level at rest.
     Vec3f lowest;
     Vec3f highest;

@@ -115,9 +115,13 @@ float RR_racerPutBackDist(const Ride& ride, const Rider& rider) {
     return ride.level().top_speed * (is_first ? 0.1f : 0.45f) * rider.machine.crash_timer;
 }
 
-float RR_racerPutBackSpeed(const Rider& rider) {
+float RR_racerPutBackSpeed(const World& world, const Rider& rider) {
     constexpr float FOR_EACH_PLACE = 3.5f;
-    return FOR_EACH_PLACE * static_cast<float>(rider.order);
+    constexpr float LAST_PLACE = 13;  // of the original's 14 riders
+    const float speed = FOR_EACH_PLACE * static_cast<float>(rider.order);
+    // Among more riders the last one is as fast as the original's last, and the others in between.
+    const float last_place = static_cast<float>(world.race.order.size()) - 1;
+    return last_place > LAST_PLACE ? speed * LAST_PLACE / last_place : speed;
 }
 
 namespace {
@@ -211,7 +215,7 @@ bool RR_racerPutBack(Ride& ride, Rider& rider, float dist, float range, bool kee
     if (info.busted || info.wrecked || !world.race.can_put_back || kind == nullptr) {
         return false;
     }
-    const float put_back_speed = RR_racerPutBackSpeed(rider);
+    const float put_back_speed = RR_racerPutBackSpeed(world, rider);
     const float node_start = trackPosOf(world, rider).dist - RR_clampF(info.t, 0, 1) * info.node_length;
     const bool is_late = bike.crash_timer > LATE;
     const bool is_forced = bike.crash_timer > FORCE;
@@ -285,7 +289,7 @@ bool RR_racerPutBack(Ride& ride, Rider& rider, float dist, float range, bool kee
     RR_racerPathReset(rider);
     rider.path.node = info.node;
     rider.path.seg = RR_pathSegOfNode(info.node);
-    crossPath(ride, RR_vec3ToVec2(bike.body.pos), rider.path.seg, rider.path.offset, rider.path.t, rider.path.normal);
+    crossPath(ride, rider, RR_vec3ToVec2(bike.body.pos), rider.path.seg, rider.path.offset, rider.path.t, rider.path.normal);
     // The camera has to jump with him.
     ride.send({.kind = RideEventKind::PUT_BACK, .rider = bike.racer, .place = bike.body.pos, .velocity = bike.body.vel});
     return true;

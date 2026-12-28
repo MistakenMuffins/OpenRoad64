@@ -29,6 +29,7 @@
 
 #include "net/world_parts.hpp"
 #include "../attachments_mod.hpp"
+#include "../moving_glb.hpp"
 #include "../highlights.hpp"
 #include "../render/render_test_tools.hpp"
 #include "../road_input.hpp"
@@ -57,6 +58,7 @@
 #include "program/mod_models.hpp"
 #include "race_sound/sfx.hpp"
 #include "race_view/daylight.hpp"
+#include "race_view/figures.hpp"
 #include "race_screen/object_editor.hpp"
 #include "race_screen/net_race.hpp"
 #include "race_screen/replay_race.hpp"
@@ -1747,6 +1749,20 @@ void testWeather(Drawing& drawing, const std::string& folder) {
         }
         expect(picture.pixels != clear, std::format("{} looks different", look.name).c_str());
         clear = picture.pixels;
+        if (&look == &looks[5]) {
+            const auto shownSpeed = [&] {
+                const auto& speed = ride.screen.frame(0).views[0].speed;
+                return std::hypot(speed.x, speed.y);
+            };
+            const auto riding = shownSpeed();
+            ride.tap(SDL_SCANCODE_ESCAPE);
+            ride.go(1);
+            expect(ride.screen.menu() != nullptr && riding > 5 && shownSpeed() == 0, "the rain stands upright in the pause");
+            savePicture(ride.look(1280, 720), folder + "/weather_rain_paused.ppm");
+            ride.tap(SDL_SCANCODE_ESCAPE);
+            ride.go(1);
+            expect(ride.screen.menu() == nullptr && shownSpeed() > 5, "and leans over again when one rides on");
+        }
         if (&look == &looks[3]) {
             // One rides through the fog clouds: they stay where they are, however one turns.
             int stayed = 0, seen_again = 0;
@@ -3408,6 +3424,65 @@ void saveSheet(Drawing& drawing, RaceShow& show, const World& world, const RaceL
     drawing.renderer->remove(frame.image);
 }
 
+// Mods' models and animations in the place of the game's, and new movements for riders. A folder "replacing" beside the pictures
+// can have a mod.json and files to look at instead.
+void testReplacing(Drawing& drawing, const std::string& folder) {
+    Mod mod;
+    mod.info = {.id = "test_mod"};
+    std::vector<std::string> problems;
+    if (const fs::path own = fs::path(folder) / "replacing"; fs::exists(own)) {
+        for (Mod& read : readMods(own, problems)) {
+            mod = std::move(read);
+        }
+        expect(problems.empty(), problems.empty() ? "reads the mod" : problems.front().c_str());
+    } else {
+        std::vector<TestNode> arms;
+        for (const std::string_view name : RIDER_BONE_NAMES) {
+            arms.push_back({std::string(name), arms.empty() ? -1 : 0, {}, 0.3f});
+        }
+        mod.files = {{"models/model_bike.glb", movingGlb({{"body", -1, {}, 1.5f}, {"rear_wheel", 0, {0, 0.3f, -0.7f}, 0.3f}, {"front_wheel", 0, {0, 0.3f, 0.7f}, 0.3f}}, "")},
+                     {"models/model_rider.glb", movingGlb(arms, "", "skin_torso")},
+                     {"models/model_taxi.glb", movingGlb({{"body", -1, {}, 3}, {"flag", 0, {0, 3, 0}, 1}}, "flag")},
+                     {"anims/anim_fist.glb", movingGlb(arms, "right_upper_arm")},
+                     {"main.lua", "content.addAnimation('test_mod:fist', { animation = 'test_mod:anim_fist' })\n"
+                                  "events.onStep(function() for _, r in ipairs(race.riders()) do if not r.animation() then r.playAnimation('test_mod:fist') end end end)"}};
+        mod.replaces = {{"base:model_rider_sport_man", "test_mod:model_rider"}, {"base:model_car_taxi", "test_mod:model_taxi"}, {"base:anim_rider_sport_wheelie", "test_mod:anim_fist"}};
+        for (const auto& entry : drawing.assets.bike_tunings) {
+            mod.replaces.emplace(bikeModel(entry.id).text(), "test_mod:model_bike");
+        }
+    }
+    const std::vector<Mod> mods = {mod};
+    const auto ride = [&](std::span<const Mod> with, const char* name) {
+        useReplacements(drawing, with);
+        RaceChoices choices = choose("base:track_milk_run");
+        choices.computer_riders.count = 6;
+        choices.vehicles_per_km = 20;
+        Hands hands(drawing, choices, folder, 60, {}, {}, nullptr, with);
+        hands.race.hands = [&](const Rider& rider, std::size_t) { return roadInput(hands.world(), rider, 0); };
+        hands.waitForStart();
+        hands.go(6);
+        Picture picture = hands.look(1280, 720);
+        savePicture(picture, std::format("{}/replacing_{}.ppm", folder, name));
+        bool moves = false;
+        for (int i = 0; i < 3; i++) {
+            hands.go(0.25);
+            savePicture(hands.look(1280, 720), std::format("{}/replacing_{}_{}.ppm", folder, name, i));
+            moves |= !hands.rider().gesture.kind.empty();
+        }
+        expect(hands.race.problem().empty(), hands.race.problem().empty() ? "the mod loads" : hands.race.problem().c_str());
+        expect(moves == !with.empty(), "he makes the mod's movement if there is one");
+        std::printf("      %s: %d steps, at %.2f\n", name, static_cast<int>(hands.world().step), hands.rider().machine.body.pos.x);
+        return std::pair{std::move(picture), hands.rider().machine.body.pos};
+    };
+    const auto before = ride({}, "before");
+    const auto with = ride(mods, "with");
+    const auto after = ride({}, "after");
+    expect(before.first.pixels != with.first.pixels, "they are seen");
+    expect(before.first.pixels == after.first.pixels, "without the mod everything is as before");
+    expect(RR_vec3Distance(before.second, with.second) == 0, "and he rides the same way with it");
+    expect(drawing.renderer->stats().validation_messages == 0, "Vulkan has nothing to say");
+}
+
 // A race that was really ridden, watched again, with everything that one can do meanwhile.
 void testReplay(Drawing& drawing, const std::string& folder) {
     RaceChoices choices = choose("base:track_milk_run");
@@ -4915,8 +4990,7 @@ void testRaceSounds(Drawing& drawing, const std::string& folder, const std::stri
         };
         ride.go(0.3);
         ride.go(5);
-        expect(watch.count({is_busted ? SoundList::BUSTED : SoundList::WRECKED}) == 1 && playing() == 0,
-               is_busted ? "somebody who was busted hears that at the end, and then nothing" : "somebody whose bike was wrecked hears that at the end, and then nothing");
+        expect(watch.count({is_busted ? SoundList::BUSTED : SoundList::WRECKED}) == 0 && playing() == 0, "nothing is heard behind the results of somebody who is out: his own page comes next");
     }
     {
         Hands ride(drawing, chooseLively("base:track_milk_run"), folder);
@@ -5396,6 +5470,12 @@ int main(int argc, char** argv) {
             testNewLetters(*drawing, folder);
             stopWatchdog();
             expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
+            return finishTest("ride_test");
+        }
+        if (part == "replacing") {
+            testReplacing(*drawing, folder);
+            stopWatchdog();
+            expect(log.problems() == 0, "nothing in the log");
             return finishTest("ride_test");
         }
         if (part == "slow") {

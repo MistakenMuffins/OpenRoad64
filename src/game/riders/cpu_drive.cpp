@@ -67,7 +67,7 @@ bool findPlace(CpuRider& self) {
         int seg = path.seg;
         float offset = 0;
         float t = 0;
-        if (!crossPath(ride, pos, seg, offset, t, path.normal) || !RR_racerTrackUpdate(ride, rider)) {
+        if (!crossPath(ride, rider, pos, seg, offset, t, path.normal) || !RR_racerTrackUpdate(ride, rider)) {
             RR_racerLeavePath(ride.world, rider);
             return false;
         }
@@ -84,7 +84,7 @@ bool findPlace(CpuRider& self) {
         return true;  // full throttle, as if they were still where they left it
     }
     path.normal = RR_vec3ToVec2(rider.machine.level_side);
-    if (!crossPath(ride, pos, seg, path.offset, path.t, path.normal) || !RR_racerTrackUpdate(ride, rider)) {
+    if (!crossPath(ride, rider, pos, seg, path.offset, path.t, path.normal) || !RR_racerTrackUpdate(ride, rider)) {
         return false;
     }
     path.seg = seg;
@@ -154,12 +154,12 @@ std::optional<RideControls> planRide(CpuRider& self) {
     float offset_ahead = 0;
     float t_ahead = 0;
     const Vec2f pos_ahead = RR_racerPredictPos(rider, LOOK_AHEAD);
-    if (!crossPath(ride, pos_ahead, seg_ahead, offset_ahead, t_ahead, path.normal_ahead)) {
+    if (!crossPath(ride, rider, pos_ahead, seg_ahead, offset_ahead, t_ahead, path.normal_ahead)) {
         RR_racerLeavePath(world, rider);
         return std::nullopt;
     }
     RR_cpuPickOffset(self);
-    const std::optional<ApproachPlace> approach = seg_ahead == 0 ? approachAt(ride, pos_ahead) : std::nullopt;
+    const std::optional<ApproachPlace> approach = seg_ahead == 0 ? approachAt(ride, rider, pos_ahead) : std::nullopt;
     const float lean = approach ? wantedLean(self, approach->curve, approach->t) : wantedLean(self, ride.path.segs[static_cast<std::size_t>(seg_ahead)].curve, t_ahead);
     cpu.wanted_lean = easeOff(self, lean);
     cpu.lead_player = world.race.order[static_cast<std::size_t>(world.race.leader)].rider;

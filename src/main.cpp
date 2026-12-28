@@ -117,6 +117,12 @@ RaceEnd showReplay(Launcher& launcher, SDL_Window* window, const std::string& se
         return !online->isOver() && !online->wantsRace() && !online->lobby().is_picking;
     };
     useWorlds(drawing, worldsOf(replay->mods));
+    // Those of his own that only change what he sees count too.
+    std::vector<Mod> mods = replay->mods;
+    std::ranges::copy_if(launcher.ui().ownMods(), std::back_inserter(mods), [&](const Mod& own) {
+        return own.info.kind == ModKind::VISUAL && std::ranges::none_of(replay->mods, [&](const Mod& mod) { return mod.info.id == own.info.id; });
+    });
+    useReplacements(drawing, mods);
     const std::unique_ptr<ReplayRace> race = ReplayRace::open(drawing.assets, replay, part, goes_on, problem);
     if (!race) {
         return RaceEnd::LEFT;
@@ -238,10 +244,12 @@ bool runRaceInWindow(Launcher& launcher, SDL_Window* window, SDL_Renderer*& rend
         std::unique_ptr<RaceDriver> race;
         if (online != nullptr) {
             useWorlds(*drawing, worldsOf(online->client().mods()));
+            useReplacements(*drawing, launcher.ui().modsInUse());
             race = std::make_unique<NetRace>(*online);
         } else {
             const std::vector<Mod>& mods = launcher.ui().ownMods();
             useWorlds(*drawing, worldsOf(mods));
+            useReplacements(*drawing, mods);
             auto local = std::make_unique<LocalRace>(drawing->assets, launcher.raceChoices(), launcher.settings().bugs, std::nullopt, mods);
             problem = local->problem();
             race = std::move(local);
@@ -286,6 +294,7 @@ bool runEditorInWindow(Launcher& launcher, SDL_Window* window, SDL_Renderer*& re
 }
 
 RaceEnd showWorldEditor(Launcher& launcher, SDL_Window* window, const std::filesystem::path& folder, Drawing& drawing) {
+    useReplacements(drawing, launcher.ui().ownMods());
     const RaceEnd end = runWorldEditor(drawing, launcher.settings(), folder / "mods", window);
     // The menus get to know the new races.
     launcher.ui().readModsAgain();
@@ -378,7 +387,10 @@ bool openChosen(Launcher& launcher, SDL_Window* window, SDL_Renderer*& renderer,
     }
     if (launcher.result() == LauncherResult::OPEN_OBJECT_EDITOR) {
         launcher.reopen();
-        if (!runEditorInWindow(launcher, window, renderer, drawing, [&](Drawing& with) { return runObjectEditor(with, launcher.settings(), objectFolder(), window); })) {
+        if (!runEditorInWindow(launcher, window, renderer, drawing, [&](Drawing& with) {
+                useReplacements(with, {});  // it is about the game's own things
+                return runObjectEditor(with, launcher.settings(), objectFolder(), window);
+            })) {
             return false;
         }
     }

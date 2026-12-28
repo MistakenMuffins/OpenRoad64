@@ -68,6 +68,7 @@ void resetStanding(const Ride& ride, Rider& rider) {
     rider.police_knocked_out = 0;
     rider.finish_step = 0;
     rider.finish_pose = -1;
+    rider.gesture = {};
     rider.is_out = false;
     rider.cpu = {};
     rider.is_active = !is_cop || isSomebodys(rider);  // the computer's police comes later
@@ -512,6 +513,10 @@ private:
         rider.machine.engine_off = true;
         m_race.last_finish_time = m_race.clock;
         rider.finish_pose = finishPose(rider);
+        constexpr int FINISHES = 2;  // the original picks one of two
+        if (rider.finish_pose >= 0 && startFromGroup(m_world, rider, m_ride.randomOf(rider.machine.racer), RIDER_FINISHES, FINISHES, GestureUse::FINISH)) {
+            rider.finish_pose = -1;
+        }
         info.race_time += wholePart(finishTime(number) * 100.0f);
         const RideEvent event{.kind = RideEventKind::FINISH, .rider = rider.machine.racer, .place = rider.machine.body.pos, .velocity = rider.machine.body.vel};
         m_ride.send(event);

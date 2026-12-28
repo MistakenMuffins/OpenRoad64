@@ -3,7 +3,7 @@
 
 local deeds = {
     busted_by_woman = false,  -- the player at this PC, by a policewoman
-    has_seen_end = false,     -- the race's end has been shown, and heard
+    has_heard_out = false,    -- what is said to a player who is out
 }
 local counts = {}
 
@@ -66,7 +66,7 @@ end)
 events.onRaceStart(function()
     counts = {}
     deeds.busted_by_woman = false
-    deeds.has_seen_end = false
+    deeds.has_heard_out = false
 end)
 
 function deeds.of(rider, name)
@@ -90,8 +90,8 @@ end
 
 -- What is heard on the page of a player who is out, once.
 function deeds.hearOut(is_busted)
-    if not deeds.has_seen_end then
-        deeds.has_seen_end = true
+    if not deeds.has_heard_out then
+        deeds.has_heard_out = true
         sound.play(not is_busted and "wrecked" or deeds.busted_by_woman and "busted_by_woman" or "busted_by_man")
     end
 end

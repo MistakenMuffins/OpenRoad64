@@ -486,6 +486,8 @@ std::optional<View> WorldEditor::previewOf(float width) {
     thing.model = m_drawing.uploaded.model(kind->model);
     thing.faces_eye = kind->group == static_cast<int>(ObjectGroup::TREES);
     thing.level = 0;
+    m_preview.poses.clear();
+    thing.first_pose = addMovingPoses(m_preview, model, m_part_clock);
     m_preview.instances = {thing};
     m_preview.fog.is_on = false;
     m_preview.background.horizon = m_preview.background.above = {0.30f, 0.33f, 0.40f, 1};

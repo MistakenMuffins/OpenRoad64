@@ -15,7 +15,7 @@ bool RR_racerPutBack(Ride& ride, Rider& rider, float dist, float range, bool kee
 // How far ahead somebody who has crashed is put back: some of the way that he has missed.
 float RR_racerPutBackDist(const Ride& ride, const Rider& rider);
 // And how fast he is then: the further back in the race, the faster.
-float RR_racerPutBackSpeed(const Rider& rider);
+float RR_racerPutBackSpeed(const World& world, const Rider& rider);
 
 // Brings a player who has fallen far behind back to the others, at the cost of some of his bike's health. The
 // original does it once a step for each player in races of two and more, before the forces.

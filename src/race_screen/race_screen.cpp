@@ -94,7 +94,7 @@ void RaceScreen::placeAround() {
     if (track != nullptr && track->path) {
         area = m_drawing.assets.world.areaAt(track->path->start_place.x, track->path->start_place.y);
     }
-    m_around.instances = worldInstances(m_drawing, area);
+    m_around.instances = worldInstances(m_drawing, area, &m_standing_parts);
     m_standing_lights.clear();
     std::uint32_t number = 0;
     if (world.content.things) {
@@ -110,6 +110,9 @@ void RaceScreen::placeAround() {
         sign.model = m_drawing.uploaded.model(m_drawing.assets.world.object_kinds[static_cast<std::size_t>(object.kind)].model);
         sign.position = {object.position.x, object.position.y, object.position.z};
         sign.rotation = object.rotation;
+        if (const Model* const model = m_drawing.assets.models.find(m_drawing.assets.world.object_kinds[static_cast<std::size_t>(object.kind)].model)) {
+            m_standing_parts.add(m_around.instances.size(), *model, sign.position);
+        }
         m_around.instances.push_back(sign);
         addStandingLights(number++, m_drawing.assets.world.object_kinds[static_cast<std::size_t>(object.kind)].model, object.position, object.rotation);
     }
@@ -175,8 +178,11 @@ void RaceScreen::begin() {
     m_race_sounds.begin();
     m_weather.begin(m_driver.world().sky);
     const Attachments& attachments = m_driver.world().content.attachments;
-    if (!m_mod_models && attachments.kinds.size() > 0) {
-        m_mod_models.emplace(*m_drawing.renderer, m_driver.mods(), attachments);
+    const Gestures& gestures = m_driver.world().content.gestures;
+    if (!m_mod_models && (attachments.kinds.size() > 0 || gestures.kinds.size() > 0)) {
+        const std::vector<Mod> mods = m_driver.mods();
+        m_mod_models.emplace(*m_drawing.renderer, mods, attachments);
+        m_mod_models->addGestures(mods, gestures, m_drawing.assets);
     }
     m_show.emplace(m_drawing.assets, m_drawing.uploaded, m_mod_models ? &m_mod_models->models() : nullptr);
     placeAround();
@@ -530,6 +536,10 @@ void RaceScreen::moveOn(Uint64 now_ns) {
     }
     float seconds = std::min(static_cast<float>(now_ns - m_last_ns) / 1e9f, 0.1f);
     const float sky_seconds = showsDebug() ? seconds : 0;  // while the race stands still: there one sees what one changes
+    // Rain falls sideways because one rides through it. So it doesn't while nobody rides on, although the camera's speed is kept.
+    const bool rides_on = !isStopped() && (m_replay == nullptr || !m_replay->isPaused());
+    constexpr float UPRIGHT_SECONDS = 0.3f;
+    m_rain_slant = std::clamp(m_rain_slant + (rides_on ? seconds : -seconds) / UPRIGHT_SECONDS, 0.0f, 1.0f);
     if (isStopped()) {
         seconds = standStill(now_ns, seconds);
     } else {
@@ -544,7 +554,11 @@ void RaceScreen::moveOn(Uint64 now_ns) {
     lookAround(seconds);
     seconds *= timeSpeed();
     m_around.seconds += seconds;
+    m_part_clock.advance(seconds, m_driver.world().sky.weather.wind);
+    m_standing_parts.pose(m_around, m_part_clock);
     RaceLook look;
+    look.parts = m_part_clock;
+    look.rain_slant = m_rain_slant;
     look.bugs = m_settings.bugs.only(BugScope::LOOK_ONLY);
     look.detail_distance = m_drawing.renderer->settings().detail_distance;
     constexpr float MARK_DISTANCES[] = {65, 200, 400};  // for each DrawDistance

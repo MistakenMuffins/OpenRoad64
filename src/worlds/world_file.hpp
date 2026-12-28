@@ -50,13 +50,25 @@ struct WorldRoad {
 enum class ModelShape : std::uint8_t { BOX, POST, NONE };  // NONE: one goes through it
 constexpr int MODEL_SHAPE_COUNT = 3;
 
+// A part of a model that turns all the time, such as the blades of a windmill. It is only seen.
+struct ModelTurn {
+    static constexpr float FASTEST = 3600;  // degrees a second
+
+    std::string part;          // the name of its object in the model's file; it turns around that object's origin
+    Vec3f axis = {1, 0, 0};    // of the whole model: x is ahead, y to the left, z up. Any length
+    float speed = 90;          // degrees a second; below 0 the other way round
+    bool with_wind = false;    // the more wind, the faster; `speed` is that in a storm
+};
+
 // One of the mod's own models, for things that stand beside the roads.
 struct WorldModel {
     static constexpr float LARGEST = 200;  // metres
+    static constexpr std::size_t MOST_TURNS = 32;
 
     TextId model;
     ModelShape shape = ModelShape::BOX;
     std::optional<Vec3f> size;  // along its x, y and z, in metres. Without it that of the model
+    std::vector<ModelTurn> turns;
     Json look;                  // the whole entry: its "lights" and "ignore_lighting" are read by whoever draws it
 };
 

@@ -2,14 +2,23 @@
 // and for those that a host has sent.
 #pragma once
 
+#include <functional>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 
+#include "assets/assets.hpp"
+#include "assets/glb.hpp"
 #include "game/attachments.hpp"
+#include "game/gestures.hpp"
 #include "mods/mod.hpp"
 #include "render/asset_upload.hpp"
 #include "render/renderer.hpp"
+#include "worlds/world_file.hpp"
+
+// For readGlb().
+std::optional<GlbPixels> readModPng(std::span<const std::uint8_t> png);
 
 class ModModels {
 public:
@@ -17,11 +26,16 @@ public:
         TextId id;
         std::string name;  // for the log: "my_mod/models/model_hat.glb"
         std::string_view glb;
+        std::vector<ModelTurn> turns = {};
+        std::vector<std::string> parts = {};             // more objects that have to stay apart
+        std::function<void(GlbModel&)> change = nullptr;  // before it is given to the renderer
     };
     ModModels(Renderer& renderer, std::span<const File> files);
     // Those that attachments need. What can't be used is left out, and the log says why. The renderer has to stay.
     ModModels(Renderer& renderer, std::span<const Mod> mods, const Attachments& attachments);
     ~ModModels();
+    // The movements that they add for riders.
+    void addGestures(std::span<const Mod> mods, const Gestures& gestures, const Assets& assets);
     ModModels(const ModModels&) = delete;
     ModModels& operator=(const ModModels&) = delete;
 

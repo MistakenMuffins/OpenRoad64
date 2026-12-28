@@ -9,6 +9,9 @@
 #include <vector>
 
 #include "../check_test.hpp"
+#include "../moving_glb.hpp"
+#include "assets/fit_model.hpp"
+#include "assets/model_places.hpp"
 #include "assets/glb.hpp"
 #include "assets/inflated_size.hpp"
 #include "game/core/random.hpp"
@@ -160,6 +163,71 @@ void testGoodFile() {
     const Texture& texture = read_model->textures[0];
     expect(level.parts.size() == 1 && level.parts[0].texture == glbTexture(0) && texture.width == 2 && texture.pixels.size() == 16 && texture.draw_mode == DrawMode::SOLID && texture.pixels[3] == 255,
            "its picture comes along, and is solid whatever its alpha says");
+}
+
+// Parts of their own, animations, and what replaces one of the game's.
+void testMovingFiles() {
+    std::string problem;
+    const std::vector<TestNode> mill = {{"tower", -1, {0, 0, 0}, 1}, {"blades", 0, {0, 3, 0}, 1}};
+    const std::optional<GlbModel> still = readGlb(movingGlb(mill, ""), pretendToRead, problem);
+    expect(still && still->model.levels[0].bones.size() == 1 && !still->model.movesByItself(), "what never moves is one piece");
+    const std::vector<std::string> blades = {"blades"};
+    const std::optional<GlbModel> apart = readGlb(movingGlb(mill, ""), pretendToRead, problem, blades);
+    expect(apart && apart->model.levels[0].bones.size() == 2 && isAt(apart->model.levels[0].bones[1].position, {0, 0, 3}) && apart->bone_names[1] == "blades", "a part that is asked for stays apart");
+    expect(apart && still && isAt(apart->model.highest, still->model.highest), "and is where it was");
+    const std::optional<GlbModel> moving = readGlb(movingGlb(mill, "blades"), pretendToRead, problem);
+    expect(moving && moving->model.motions.size() == 1 && moving->model.movesByItself() && moving->model.motions[0].seconds == 1, "an animated object is a part that moves");
+
+    std::vector<TestNode> body;
+    for (const std::string_view name : RIDER_BONE_NAMES) {
+        body.push_back({std::string(name), body.empty() ? -1 : 0, {0, 1, 0}, 0});
+    }
+    DetailLevel skeleton;
+    skeleton.bones.resize(RIDER_BONE_NAMES.size() + 1);
+    for (std::size_t bone = 1; bone < skeleton.bones.size(); bone++) {
+        skeleton.bones[bone].parent = bone == 1 ? 0 : 1;
+        skeleton.bones[bone].position = {0, 0, 1};
+        skeleton.bones[bone].rotation = {0, 0, 0, 1};
+    }
+    skeleton.bones[0].rotation = {0, 0, 0, 1};
+    const std::string fist = movingGlb(body, "right_forearm");
+    const std::optional<Animation> animation = readGlbAnimation(fist, {&skeleton, RIDER_BONE_NAMES}, "", problem);
+    expect(problem.empty(), "an animation of a rider");
+    expect(animation && animation->tracks.size() == RIDER_BONE_NAMES.size() && animation->seconds == 1 && std::ranges::count(animation->moves, true) == 1 &&
+               animation->moves[BONE_RIGHT_FOREARM - 1],
+           "only the bone that moves counts, although all have keys");
+    const std::optional<Animation> checked = readGlbAnimation(fist, {nullptr, RIDER_BONE_NAMES}, "", problem);
+    expect(checked && checked->seconds == 1, "it can be checked without a body");
+    expect(!readGlbAnimation(movingGlb({{"box", -1, {}, 1}}, "box"), {nullptr, RIDER_BONE_NAMES}, "", problem) && !problem.empty(), "one that moves none of his bones is refused");
+
+    const std::vector<TestNode> man = {{"torso", -1, {0, 1, 0}, 1}, {"head", 0, {0, 1, 0}, 1}, {"hat", 1, {0, 1, 0}, 1}};
+    std::optional<GlbModel> rider = readGlb(movingGlb(man, ""), pretendToRead, problem, std::vector<std::string>{RIDER_BONE_NAMES.begin(), RIDER_BONE_NAMES.end()});
+    expect(rider.has_value(), "a rider is read");
+    if (rider) {
+        const Vec3f highest = rider->model.highest;
+        fitToSkeleton(*rider, skeleton, RIDER_BONE_NAMES, BONE_TORSO);
+        const DetailLevel& level = rider->model.levels[0];
+        const auto on = [&](int bone) { return std::ranges::any_of(level.parts, [bone](const ModelPart& part) { return part.bone == bone; }); };
+        expect(level.bones.size() == skeleton.bones.size() && on(BONE_TORSO) && on(BONE_HEAD) && isAt(rider->model.highest, highest), "it gets the game's bones and stays as it was");
+    }
+
+    Model original;
+    original.levels.push_back({});
+    original.levels[0].bones = {skeleton.bones[0]};
+    for (const Vec3f& corner : {Vec3f{10, 20, 5}, Vec3f{14, 20, 5}, Vec3f{10, 22, 7}}) {
+        Vertex vertex = {};
+        vertex.position = corner;
+        original.levels[0].indices.push_back(static_cast<std::uint16_t>(original.levels[0].vertices.size()));
+        original.levels[0].vertices.push_back(vertex);
+    }
+    ModelPart part;
+    part.first_index = 0;
+    part.index_count = 3;
+    original.levels[0].parts.push_back(part);
+    measureModel(original);
+    Model own = readGlb(movingGlb({{"box", -1, {0, 0, 0}, 1}}, ""), pretendToRead, problem)->model;
+    standLike(own, original, 90, true);
+    expect(isAt(own.levels[0].bones[0].position, {12, 21, 5}) && own.front == 90.0f && std::abs(own.lowest.x - 11) < 1e-4f, "one in its place stands and looks like the original");
 }
 
 void testKindsOfFile() {
@@ -366,6 +434,7 @@ void testInflatedSize() {
 
 int main() {
     testGoodFile();
+    testMovingFiles();
     testKindsOfFile();
     testWrongFiles();
     testInflatedSize();

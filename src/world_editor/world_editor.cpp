@@ -216,7 +216,7 @@ void WorldEditor::updateArea() {
         return;
     }
     m_is_built = true;
-    m_base = worldInstances(m_drawing, m_area);
+    m_base = worldInstances(m_drawing, m_area, &m_moving_parts);
     m_originals.clear();
     m_lights.clear();
     for (const WorldCell& cell : m_drawing.assets.world.cells) {
@@ -841,7 +841,9 @@ void WorldEditor::setFlying(bool flies) {
 
 void WorldEditor::moveOn(float seconds) {
     constexpr float STICK_LOOK = 420, STICK_POINTER = 700;  // layout units a second
+    constexpr float WIND = 0.5f;  // for windmills: there is no weather here
     m_seconds += seconds;
+    m_part_clock.advance(seconds, WIND);
     const auto held = [this](std::size_t more, std::size_t less) { return static_cast<float>(m_held[more]) - static_cast<float>(m_held[less]); };
     FlyPush push = {held(0, 1), held(2, 3), held(4, 5), m_held[6]};
     if (isBusy() && m_uses_gamepad) {
@@ -1253,7 +1255,10 @@ void WorldEditor::addOwnProps() {
             return;
         }
         const SceneryItem item = sceneryOf(m_drawing.assets.world, *kind, prop);
-        const Instance thing = instanceOf(m_drawing, item);
+        Instance thing = instanceOf(m_drawing, item);
+        if (const Model* const model = m_drawing.assets.models.find(prop.model)) {
+            thing.first_pose = addMovingPoses(m_scene, *model, m_part_clock);
+        }
         m_scene.instances.push_back(thing);
         if (rim) {
             m_outlines.add(m_scene.instances, prop.model, thing, eye, *rim);
@@ -1304,6 +1309,7 @@ void WorldEditor::buildScene() {
     updateArea();
     updateLines();
     m_scene.instances = m_base;
+    m_moving_parts.pose(m_scene, m_part_clock);
     m_scene.lights.clear();
     m_scene.sprites.clear();
     m_scene.fog.is_on = false;

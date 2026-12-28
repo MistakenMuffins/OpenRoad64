@@ -6,6 +6,7 @@ add_library(assets STATIC
     buildings.cpp
     credits.cpp
     font.cpp
+    fit_model.cpp
     glb.cpp
     inflated_size.cpp
     mod_assets.cpp

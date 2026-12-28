@@ -169,6 +169,8 @@ private:
     };
     std::vector<Watch> m_watches;  // by player
     Scene m_around;                 // the world that stands around the race
+    StandingParts m_standing_parts;  // of it
+    PartClock m_part_clock;
     struct StandingLights {
         std::vector<ObjectLight> lights;
         LitThing thing;  // that they are on
@@ -177,6 +179,7 @@ private:
     };
     std::vector<StandingLights> m_standing_lights;
     WeatherShow m_weather;
+    float m_rain_slant = 1;  // RaceLook::rain_slant
     RaceActions m_actions;
     Wish m_wish = Wish::NONE;  // what a script wants; done when it has ended
     std::unique_ptr<RaceMenu> m_menu;

@@ -16,6 +16,7 @@ constexpr int COUNT_OF = 0;
 template <> constexpr int COUNT_OF<AttackMove> = ATTACK_MOVE_COUNT;
 template <> constexpr int COUNT_OF<BikeState> = 14;
 template <> constexpr int COUNT_OF<ControlsFilter> = 5;
+template <> constexpr int COUNT_OF<GestureUse> = GESTURE_USE_COUNT;
 template <> constexpr int COUNT_OF<DriveMode> = DRIVE_MODE_COUNT + 1;
 template <> constexpr int COUNT_OF<FallPose> = 5;
 template <> constexpr int COUNT_OF<FrictionKind> = static_cast<int>(FRICTION_KIND_COUNT);
@@ -212,9 +213,9 @@ void listMembers(Data& data, T& rider) {
 
 template <typename Data, Is<RacerInfo> T>
 void listMembers(Data& data, T& info) {
-    auto& [node, t, node_length, node_dist, lap, off_track, off_track_ridden, off_track_gain, skipped, is_cheater, nearest, ahead, behind,
+    auto& [node, t, node_length, node_dist, lap, has_reached_path, off_track, off_track_ridden, off_track_gain, skipped, is_cheater, nearest, ahead, behind,
            nearest_gap, ahead_gap, behind_gap, racing, is_cop, busted, wrecked, finished, cop_finished, is_it, race_time] = info;
-    data(node, t, node_length, node_dist, lap, off_track, off_track_ridden, off_track_gain, skipped, is_cheater, nearest, ahead, behind,
+    data(node, t, node_length, node_dist, lap, has_reached_path, off_track, off_track_ridden, off_track_gain, skipped, is_cheater, nearest, ahead, behind,
          nearest_gap, ahead_gap, behind_gap, racing, is_cop, busted, wrecked, finished, cop_finished, is_it, race_time);
 }
 template <typename Data, Is<PoliceState> T>
@@ -268,11 +269,16 @@ void listMembers(Data& data, T& deeds) {
     auto& [riders, gangs] = deeds;
     data(riders, gangs);
 }
+template <typename Data, Is<RiderGesture> T>
+void listMembers(Data& data, T& gesture) {
+    auto& [kind, start_step, use] = gesture;
+    data(kind, start_step, use);
+}
 template <typename Data, Is<Rider> T>
 void listMembers(Data& data, T& rider) {
-    auto& [name, bike, figure, attachments, has_lights, control, player, finish_step, place, finish_pose, is_out, score, score_place, people_hit, rivals_downed, police_knocked_out, order, is_active, machine, body, buttons_before, mod_buttons, mod_buttons_before,
+    auto& [name, bike, figure, attachments, gesture, has_lights, control, player, finish_step, place, finish_pose, is_out, score, score_place, people_hit, rivals_downed, police_knocked_out, order, is_active, machine, body, buttons_before, mod_buttons, mod_buttons_before,
            controls_filter, info, police, path, gang, first_weapon, first_weapons, deeds, random, character, cpu] = rider;
-    data(name, bike, figure, attachments, has_lights, control, player, finish_step, place, finish_pose, is_out, score, score_place, people_hit, rivals_downed, police_knocked_out, order, is_active, machine, body, buttons_before, mod_buttons, mod_buttons_before,
+    data(name, bike, figure, attachments, gesture, has_lights, control, player, finish_step, place, finish_pose, is_out, score, score_place, people_hit, rivals_downed, police_knocked_out, order, is_active, machine, body, buttons_before, mod_buttons, mod_buttons_before,
          controls_filter, info, police, path, gang, first_weapon, first_weapons, deeds, random, character, cpu);
 }
 
@@ -439,6 +445,16 @@ template <typename Data, Is<AttachmentKind> T>
 void listMembers(Data& data, T& kind) {
     auto& [model, on, place, position, turn, scale, for_everybody] = kind;
     data(model, on, place, position, turn, scale, for_everybody);
+}
+template <typename Data, Is<GestureKind> T>
+void listMembers(Data& data, T& kind) {
+    auto& [animation, on_cruiser, seconds] = kind;
+    data(animation, on_cruiser, seconds);
+}
+template <typename Data, Is<GestureMember> T>
+void listMembers(Data& data, T& member) {
+    auto& [gesture, weight, min_speed, max_speed, on_sport, on_cruiser] = member;
+    data(gesture, weight, min_speed, max_speed, on_sport, on_cruiser);
 }
 template <typename Data, Is<PlaceChange> T>
 void listMembers(Data& data, T& change) {
@@ -714,7 +730,8 @@ bool isWhole(const Rider& rider, const World& world, const TrackPath& path, cons
     const auto has_ground = [&](const GroundPoint& point) { return isFound(point.now.triangle, map) && isFound(point.before.triangle, map); };
     const auto is_node = [&](int node) { return isWithin(node, 0, std::max(path.lastCurve(), 0)) && node % 2 == 0; };
     const auto has_spheres = [](const Body& body) { return isWithin(body.params.sphere_count, 0, BodyParams::MAX_SPHERES); };
-    return world.content.bikes.find(rider.bike) != nullptr && areWhole(rider.attachments, world.content) && std::ranges::all_of(bike.obj, has_ground) &&
+    return world.content.bikes.find(rider.bike) != nullptr && areWhole(rider.attachments, world.content) &&
+           (rider.gesture.kind.empty() || world.content.gestures.kinds.find(rider.gesture.kind) != nullptr) && std::ranges::all_of(bike.obj, has_ground) &&
            std::ranges::all_of(rider.body.obj, has_ground) && has_spheres(bike.body) && has_spheres(rider.body.body) && has_spheres(rider.body.attack.body) &&
            isWithin(bike.params.min_gear, 0, BikeParams::GEAR_COUNT - 1) && isWithin(bike.params.max_gear, 0, BikeParams::GEAR_COUNT - 1) &&
            isWithin(bike.gear, 0, BikeParams::GEAR_COUNT - 1) && isWithin(bike.hop_step, 0, 3) && isWithin(bike.slide_anim, 0, 1) &&
@@ -982,6 +999,11 @@ std::uint32_t checksumOf(const Content& content) {
     add_all(content.riders.pace_styles);
     add_all(content.attachments.kinds);
     checksum.add(bytesOf(content.attachments.places));
+    add_all(content.gestures.kinds);
+    for (const auto& [group, members] : content.gestures.groups) {
+        checksum.add(asBytes(group.text()));
+        checksum.add(bytesOf(members));
+    }
     for (const auto& [bike, lamps] : content.object_lights) {
         checksum.add(asBytes(bike.text()));
         checksum.add(bytesOf(lamps));

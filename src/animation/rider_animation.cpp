@@ -143,9 +143,45 @@ void poseAfterFinish(const AnimationSet& animations, const RiderAnims& anims, co
     }
 }
 
+// A mod's animation over what he does anyway, with a soft beginning and end.
+void addGesture(const AnimationSet& animations, const RiderLook& look, RiderPose& pose) {
+    constexpr float FADE = 0.15f;  // seconds
+    const Animation& gesture = animations.gesture(look.gesture, look.seat);
+    if (gesture.tracks.empty() || !(gesture.seconds > 0)) {
+        return;
+    }
+    const float left = look.gesture_stays ? FADE : gesture.seconds - look.gesture_time;
+    const float weight = std::clamp(std::min(look.gesture_time, left) / FADE, 0.0f, 1.0f);
+    const float place = std::clamp(look.gesture_time / gesture.seconds, 0.0f, 1.0f);
+    std::array<BonePose, RIDER_BONE_COUNT> moved = pose.bones;
+    RR_animPoseBlend(gesture, place, weight, moved);
+    for (std::size_t i = 0; i < moved.size() && i < gesture.moves.size(); i++) {
+        if (gesture.moves[i]) {
+            // Both: the game's bones all turn around the body's middle, and their positions keep them at their joints.
+            pose.bones[i] = moved[i];
+        }
+    }
+}
+
+void poseWithoutGesture(const AnimationSet& animations, const RiderLook& look, float seconds, const OriginalBugs& bugs, RiderPose& pose);
+
 }  // namespace
 
 void poseRider(const AnimationSet& animations, const RiderLook& look, float seconds, const OriginalBugs& bugs, RiderPose& pose) {
+    if (pose.without_gesture) {
+        pose.bones = *pose.without_gesture;
+        pose.without_gesture.reset();
+    }
+    poseWithoutGesture(animations, look, seconds, bugs, pose);
+    if (look.gesture != RiderLook::NO_GESTURE && !look.is_tumbling) {
+        pose.without_gesture = pose.bones;
+        addGesture(animations, look, pose);
+    }
+}
+
+namespace {
+
+void poseWithoutGesture(const AnimationSet& animations, const RiderLook& look, float seconds, const OriginalBugs& bugs, RiderPose& pose) {
     const int build = look.seat == SeatKind::CRUISER ? 1 : 0;
     const RiderAnims& anims = RIDER_ANIMS[build];
     if (look.is_tumbling) {
@@ -158,7 +194,7 @@ void poseRider(const AnimationSet& animations, const RiderLook& look, float seco
         RR_animPose(animations[anims.blinded], look.dazed_for / look.blind_time, pose.bones);
     } else if (look.stun_time != 0) {
         RR_animPose(animations[anims.stunned], look.dazed_for / look.stun_time, pose.bones);
-    } else if (look.is_attacking) {
+    } else if (look.is_attacking && !look.gesture_hides_attack) {
         const AnimNumber attack = ATTACK_ANIMS[static_cast<int>(look.attack) % ATTACK_MOVE_COUNT].rider[build];
         RR_animPose(animations[attack], look.attack_side * look.attack_place, pose.bones);
     } else if (look.start_time != 0) {
@@ -172,11 +208,13 @@ void poseRider(const AnimationSet& animations, const RiderLook& look, float seco
     }
 }
 
+}  // namespace
+
 std::optional<WeaponPose> poseWeapon(const AnimationSet& animations, const RiderLook& look) {
     const int model = WEAPON_MODELS[static_cast<int>(look.weapon) % WEAPON_COUNT];
     const AttackAnims& attack = ATTACK_ANIMS[static_cast<int>(look.attack) % ATTACK_MOVE_COUNT];
     const AnimNumber animation = attack.weapon[look.seat == SeatKind::CRUISER ? 1 : 0];
-    if (!look.is_attacking || !look.shows_weapon || model == NO_MODEL || animation == NO_WEAPON_ANIM) {
+    if (!look.is_attacking || look.gesture_hides_attack || !look.shows_weapon || model == NO_MODEL || animation == NO_WEAPON_ANIM) {
         return std::nullopt;
     }
     WeaponPose pose = {static_cast<ModelNumber>(model), {}};

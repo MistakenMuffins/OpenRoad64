@@ -38,9 +38,9 @@ float behindAt(int row, float t) { return BEGINS + (static_cast<float>(row) + 0.
 
 }  // namespace
 
-std::optional<ApproachPlace> approachAt(const Ride& ride, const Vec2f& pos) {
+std::optional<ApproachPlace> approachAt(const Ride& ride, const Rider& rider, const Vec2f& pos) {
     constexpr float MOST_DIST = 100;  // as RR_pathCross
-    if (!isNeeded(ride)) {
+    if (rider.info.has_reached_path || !isNeeded(ride)) {
         return std::nullopt;
     }
     const std::vector<TrackPlace>& rows = ride.path.start_rows;
@@ -73,11 +73,11 @@ std::optional<ApproachPlace> approachBefore(const Ride& ride, float behind) {
     return ApproachPlace{.curve = rowCurve(ride.path, row), .t = t, .offset = 0, .behind = behind};
 }
 
-bool isOnApproach(const Ride& ride, const Rider& rider) { return rider.info.node == 0 && approachBefore(ride, -trackPosOf(ride.world, rider).dist); }
+bool isOnApproach(const Ride& ride, const Rider& rider) { return !rider.info.has_reached_path && approachBefore(ride, -trackPosOf(ride.world, rider).dist); }
 
-bool crossPath(const Ride& ride, const Vec2f& pos, int& seg, float& dist, float& t, Vec2f& dir) {
+bool crossPath(const Ride& ride, const Rider& rider, const Vec2f& pos, int& seg, float& dist, float& t, Vec2f& dir) {
     if (seg == 0) {
-        if (const std::optional<ApproachPlace> place = approachAt(ride, pos)) {
+        if (const std::optional<ApproachPlace> place = approachAt(ride, rider, pos)) {
             dist = place->offset;
             t = 0;
             dir = RR_bezier2Normal(place->curve, place->t);

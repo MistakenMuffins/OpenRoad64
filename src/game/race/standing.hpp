@@ -24,6 +24,7 @@ struct RacerInfo {
     float node_length = 0;  // of that curve
     float node_dist = 0;    // from the start of the path to the node
     int lap = 0;            // 0 is the first
+    bool has_reached_path = false;  // before that he is on the way to the start, see approach.hpp
 
     // Off the track is more than 8 m beside its shoulders. What he gains there counts as skipped.
     bool off_track = false;

@@ -119,7 +119,7 @@ void RR_weaponAnimPose(const Animation& animation, float place, std::span<BonePo
     poseBones(animation, place, AnimEnd::STAYS, Body::WEAPON, bones, setPose);
 }
 
-AnimationSet::AnimationSet(const ContentList<Animation>& animations) {
+AnimationSet::AnimationSet(const ContentList<Animation>& animations, std::span<const GestureAnimations> gestures) : m_gestures(gestures) {
     for (const AssetName& asset : assetNames()) {
         if (asset.kind == AssetKind::ANIM) {
             if (const Animation* const animation = animations.find(baseId(asset.kind, asset.number))) {
@@ -129,8 +129,15 @@ AnimationSet::AnimationSet(const ContentList<Animation>& animations) {
     }
 }
 
+namespace {
+const Animation NOTHING;
+}
+
+const Animation& AnimationSet::gesture(int number, SeatKind seat) const {
+    return number >= 0 && static_cast<std::size_t>(number) < m_gestures.size() ? m_gestures[static_cast<std::size_t>(number)][static_cast<std::size_t>(seat)] : NOTHING;
+}
+
 const Animation& AnimationSet::operator[](AnimNumber number) const {
-    static const Animation NOTHING;
     const auto found = m_animations.find(number);
     return found != m_animations.end() ? *found->second : NOTHING;
 }

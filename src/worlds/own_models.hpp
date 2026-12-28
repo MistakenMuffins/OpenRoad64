@@ -9,6 +9,7 @@
 #include <string_view>
 #include <vector>
 
+#include "assets/glb.hpp"
 #include "assets/world_map.hpp"
 #include "mods/mod.hpp"
 #include "world_file.hpp"
@@ -24,5 +25,11 @@ struct OwnModel {
 // How a thing with this model collides. Without a word about it: as a box around the model. Nothing if the file is no good;
 // `problem` then says why.
 std::optional<ObjectKind> kindOf(const TextId& id, std::string_view glb, const WorldModel* object, std::string& problem);
+// The names of the parts that turn, which readGlb() has to keep apart.
+std::vector<std::string> partsOf(std::span<const ModelTurn> turns);
+// Lets them turn. Returns the names that aren't in the model.
+std::vector<std::string> setTurns(GlbModel& model, std::span<const ModelTurn> turns);
+// What its mod's world.json says about a model; nothing if it isn't in there.
+std::optional<WorldModel> objectOf(const Mod& mod, const TextId& model);
 // Those that a mod has files of, sorted.
 std::vector<TextId> modelsIn(const Mod& mod);

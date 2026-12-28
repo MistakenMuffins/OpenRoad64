@@ -3,6 +3,10 @@
 //     std::string problem;
 //     std::optional<GlbModel> hat = readGlb(bytes, readPng, problem);   // problem: "the picture 'felt' is larger than ..."
 //
+// All of it becomes one bone, but for what moves: whatever the file's own animations or an armature move, the objects that
+// `parts` names, and the wheels of a bike. Skin that belongs to several bones goes with the one that counts most for each triangle, as the game's own
+// figures are made of stiff parts too.
+//
 // glTF is y up and a thing's front looks along its z. Here x is ahead, y left and z up, so (x, y, z) of the file becomes
 // (z, x, y). In Blender, which is z up, the front is what Numpad 1 shows: it looks along -y.
 //
@@ -18,12 +22,16 @@
 #include <string_view>
 #include <vector>
 
+#include "animation.hpp"
 #include "model.hpp"
 #include "texture.hpp"
 
 constexpr std::size_t MAX_GLB_CORNERS = 65'536;     // of all meshes, as often as they are used
 constexpr std::size_t MAX_GLB_TRIANGLES = 65'536;
 constexpr std::size_t MAX_GLB_NODES = 1'000;
+constexpr std::size_t MAX_GLB_BONES = 128;
+constexpr std::string_view FRONT_WHEEL = "front_wheel", REAR_WHEEL = "rear_wheel";
+constexpr float MAX_GLB_SECONDS = 60;               // of one animation
 constexpr std::size_t MAX_GLB_MATERIALS = 16;       // that something is drawn with
 constexpr int MAX_GLB_PICTURE = 1'024;              // pixels, in either direction
 constexpr std::size_t MAX_GLB_PIXELS = 4 * 1'024 * 1'024;  // of all materials together
@@ -37,12 +45,23 @@ struct GlbPixels {
 using PngReader = std::function<std::optional<GlbPixels>(std::span<const std::uint8_t> png)>;
 
 struct GlbModel {
-    // One level of detail with one bone. Its parts name their textures by glbTexture().
+    // One level of detail. Its parts name their textures by glbTexture().
     Model model;
     std::vector<Texture> textures;
+    std::vector<std::string> materials;   // the names of the materials that these are of
+    std::vector<std::string> bone_names;  // of its bones; the first one, which is the whole model, has none
 };
 TextId glbTexture(std::size_t number);
 
 // Everything is checked but what is inside the pictures, which stay white: for looking whether a file is any good.
-std::optional<GlbModel> checkGlb(std::string_view file, std::string& problem);
-std::optional<GlbModel> readGlb(std::string_view file, const PngReader& read_png, std::string& problem);
+std::optional<GlbModel> checkGlb(std::string_view file, std::string& problem, std::span<const std::string> parts = {});
+std::optional<GlbModel> readGlb(std::string_view file, const PngReader& read_png, std::string& problem, std::span<const std::string> parts = {});
+
+// What an animation is for: the game's own skeleton, at rest, with a name for each bone after the first one.
+struct Skeleton {
+    const DetailLevel* level = nullptr;  // null: the file is only checked, and one gets to know how long it takes
+    std::span<const std::string_view> names;
+};
+// The movement of a rider or another person. The file's bones can lie in any direction: only how they move from their rest counts.
+// Of several animations in the file it takes the one called `name`, or else the first one that moves somebody.
+std::optional<Animation> readGlbAnimation(std::string_view file, const Skeleton& skeleton, std::string_view name, std::string& problem);

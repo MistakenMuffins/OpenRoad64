@@ -7,6 +7,7 @@
 #include <format>
 #include <limits>
 #include <map>
+#include <set>
 #include <stdexcept>
 #include <utility>
 
@@ -132,6 +133,42 @@ Transform combine(const Transform& a, const Transform& b) {
     return both;
 }
 
+// How glTF usually says where a node is, and the only way that it can be moved.
+struct Placing {
+    Vec3f move;
+    Quat turn;
+    Vec3f scale = {1, 1, 1};
+};
+
+Transform transformOf(const Placing& placing) {
+    Transform transform;
+    const Vec3f& scale = placing.scale;
+    const std::array<Vec3f, 3> columns = {RR_quatRotate(placing.turn, {scale.x, 0, 0}), RR_quatRotate(placing.turn, {0, scale.y, 0}), RR_quatRotate(placing.turn, {0, 0, scale.z})};
+    for (int column = 0; column < 3; column++) {
+        transform.rows[0][column] = columns[static_cast<std::size_t>(column)].x;
+        transform.rows[1][column] = columns[static_cast<std::size_t>(column)].y;
+        transform.rows[2][column] = columns[static_cast<std::size_t>(column)].z;
+    }
+    transform.rows[0][3] = placing.move.x;
+    transform.rows[1][3] = placing.move.y;
+    transform.rows[2][3] = placing.move.z;
+    return transform;
+}
+
+Quat rotationFrom(const std::array<float, 4>& turn) {
+    const float length = std::sqrt(turn[0] * turn[0] + turn[1] * turn[1] + turn[2] * turn[2] + turn[3] * turn[3]);
+    if (!(length > 0.5f && length < 2)) {
+        refuse("a node is turned by what is no rotation");
+    }
+    return {turn[0] / length, turn[1] / length, turn[2] / length, turn[3] / length};
+}
+
+Placing placingOf(const Json& node) {
+    const auto move = numbersOf<3>(node, "translation", {0, 0, 0});
+    const auto scale = numbersOf<3>(node, "scale", {1, 1, 1});
+    return {{move[0], move[1], move[2]}, rotationFrom(numbersOf<4>(node, "rotation", {0, 0, 0, 1})), {scale[0], scale[1], scale[2]}};
+}
+
 Transform transformOf(const Json& node) {
     Transform transform;
     if (isThere(member(node, "matrix"))) {
@@ -143,24 +180,64 @@ Transform transformOf(const Json& node) {
         }
         return transform;
     }
-    const auto move = numbersOf<3>(node, "translation", {0, 0, 0});
-    const auto turn = numbersOf<4>(node, "rotation", {0, 0, 0, 1});
-    const auto scale = numbersOf<3>(node, "scale", {1, 1, 1});
-    const float length = std::sqrt(turn[0] * turn[0] + turn[1] * turn[1] + turn[2] * turn[2] + turn[3] * turn[3]);
-    if (!(length > 0.5f && length < 2)) {
-        refuse("a node is turned by what is no rotation");
+    return transformOf(placingOf(node));
+}
+
+// --- Bones ---
+
+// From the file's axes to ours.
+Vec3f ours(const Vec3f& of_file) { return {of_file.z, of_file.x, of_file.y}; }
+
+// A place and a direction without any scale, in our axes.
+struct Rigid {
+    Vec3f position;
+    Quat rotation;
+
+    Vec3f operator()(const Vec3f& point) const { return RR_vec3Add(RR_quatRotate(rotation, point), position); }
+};
+Quat conjugate(const Quat& q) { return {-q.x, -q.y, -q.z, q.w}; }
+// Where `inner` is, seen from `outer`.
+Rigid seenFrom(const Rigid& outer, const Rigid& inner) {
+    const Quat back = conjugate(outer.rotation);
+    return {RR_quatRotate(back, RR_vec3Sub(inner.position, outer.position)), RR_quatNormalize(RR_quatMul(back, inner.rotation))};
+}
+Rigid combine(const Rigid& outer, const Rigid& inner) { return {outer(inner.position), RR_quatNormalize(RR_quatMul(outer.rotation, inner.rotation))}; }
+
+// `x`, `y`, `z`: where the axes go, each 1 long.
+Quat rotationTo(const Vec3f& x, const Vec3f& y, const Vec3f& z) {
+    const float trace = x.x + y.y + z.z;
+    Quat q;
+    if (trace > 0) {
+        q = {y.z - z.y, z.x - x.z, x.y - y.x, trace + 1};
+    } else if (x.x > y.y && x.x > z.z) {
+        q = {1 + x.x - y.y - z.z, y.x + x.y, z.x + x.z, y.z - z.y};
+    } else if (y.y > z.z) {
+        q = {y.x + x.y, 1 + y.y - x.x - z.z, z.y + y.z, z.x - x.z};
+    } else {
+        q = {z.x + x.z, z.y + y.z, 1 + z.z - x.x - y.y, x.y - y.x};
     }
-    const Quat rotation = {turn[0] / length, turn[1] / length, turn[2] / length, turn[3] / length};
-    const std::array<Vec3f, 3> columns = {RR_quatRotate(rotation, {scale[0], 0, 0}), RR_quatRotate(rotation, {0, scale[1], 0}), RR_quatRotate(rotation, {0, 0, scale[2]})};
-    for (int column = 0; column < 3; column++) {
-        transform.rows[0][column] = columns[static_cast<std::size_t>(column)].x;
-        transform.rows[1][column] = columns[static_cast<std::size_t>(column)].y;
-        transform.rows[2][column] = columns[static_cast<std::size_t>(column)].z;
+    return RR_quatNormalize(q);
+}
+
+Rigid rigidOf(const Transform& transform) {
+    const auto column = [&](int i) { return ours({transform.rows[0][i], transform.rows[1][i], transform.rows[2][i]}); };
+    const auto lengthOf = [](const Vec3f& v) { return std::sqrt(RR_vec3Dot(v, v)); };
+    constexpr float NOTHING_LEFT = 1e-6f;
+    Rigid rigid = {column(3), {}};
+    // The file's x is our y and so on: the columns are where the file's axes go.
+    const Vec3f across = column(0);
+    const Vec3f upwards = column(1);
+    if (lengthOf(across) < NOTHING_LEFT) {
+        return rigid;
     }
-    for (std::size_t row = 0; row < 3; row++) {
-        transform.rows[row][3] = move[row];
+    const Vec3f y = RR_vec3Scale(across, 1 / lengthOf(across));
+    const Vec3f rest = RR_vec3Sub(upwards, RR_vec3Scale(y, RR_vec3Dot(y, upwards)));
+    if (lengthOf(rest) < NOTHING_LEFT * lengthOf(upwards) || lengthOf(rest) < NOTHING_LEFT) {
+        return rigid;
     }
-    return transform;
+    const Vec3f z = RR_vec3Scale(rest, 1 / lengthOf(rest));
+    rigid.rotation = rotationTo(RR_vec3Cross(y, z), y, z);
+    return rigid;
 }
 
 // --- The file ---
@@ -225,7 +302,7 @@ float toShown(float light) {
 
 class GlbReader {
 public:
-    GlbReader(ByteSpan file, const PngReader* read_png) : m_read_png(read_png) {
+    GlbReader(ByteSpan file, const PngReader* read_png, std::span<const std::string> parts = {}) : m_read_png(read_png), m_wanted_parts(parts) {
         constexpr std::uint32_t GLB = 0x46546C67, JSON = 0x4E4F534A, BIN = 0x004E4942;
         constexpr std::size_t MAX_JSON = 1024 * 1024;
         constexpr std::size_t HEADER = 12, CHUNK_HEADER = 8;
@@ -264,30 +341,58 @@ public:
             const bool is_draco = name != nullptr && name->find("draco") != std::string::npos;
             refuse("it needs {}", is_draco ? "Draco's compression: switch off 'Compression' when exporting" : "an extension of glTF that the game doesn't know");
         }
-        m_level.bones.emplace_back();
-        readNodes();
+        placeNodes();
+        addBones();
+        for (std::size_t i = 0; i < m_nodes.size(); i++) {
+            readMeshOf(m_nodes[i]);
+        }
         if (m_triangle_count == 0) {
             refuse("there is no triangle in it");
         }
         setNormals();
-        // One part for each material, whatever meshes it is on.
-        for (const auto& [material, corners] : m_triangles) {
-            m_level.parts.push_back({0, glbTexture(m_out.textures.size()), SkinPicture::NONE, static_cast<std::uint32_t>(m_level.indices.size()), static_cast<std::uint32_t>(corners.size())});
+        // One part for each material on each bone, whatever meshes it is on.
+        std::optional<std::size_t> last;
+        for (const auto& [place, corners] : m_triangles) {
+            const auto [material, bone] = place;
+            if (material != last) {
+                m_out.textures.push_back(textureOf(material));
+                const std::string* const name = material != NO_MATERIAL ? member(entry("materials", material), "name").as<std::string>() : nullptr;
+                m_out.materials.push_back(name != nullptr ? *name : "");
+                last = material;
+            }
+            m_level.parts.push_back({bone, glbTexture(m_out.textures.size() - 1), SkinPicture::NONE, static_cast<std::uint32_t>(m_level.indices.size()), static_cast<std::uint32_t>(corners.size())});
             m_level.indices.insert(m_level.indices.end(), corners.begin(), corners.end());
-            m_out.textures.push_back(textureOf(material));
         }
         // What one sees through comes last.
         std::ranges::stable_partition(m_level.parts, [&](const ModelPart& part) {
             const auto is_its = [&](const Texture& texture) { return glbTexture(static_cast<std::size_t>(&texture - m_out.textures.data())) == part.texture; };
             return std::ranges::find_if(m_out.textures, is_its)->draw_mode != DrawMode::SEE_THROUGH;
         });
+        readMotions();
         m_out.model.levels.push_back(std::move(m_level));
         measureModel(m_out.model);
         return std::move(m_out);
     }
 
+    // See readGlbAnimation().
+    Animation readMovement(const Skeleton& skeleton, std::string_view name) {
+        placeNodes();
+        return movementOn(skeleton, name);
+    }
+
 private:
     static constexpr std::size_t NO_MATERIAL = SIZE_MAX;
+
+    // An object, bone or whatever else of the file's scene, after the one that it belongs to.
+    struct Node {
+        std::size_t number;  // in the file
+        int parent;          // in m_nodes; NONE: the scene itself
+        Transform from_parent, place;  // at rest
+        int bone = 0;        // what is on it moves with this one
+    };
+    static constexpr int NONE = -1;
+    static constexpr std::size_t MOST_KEYS = 100'000;
+    static constexpr std::size_t MOST_WORK = 2'000'000;  // nodes that are placed
 
     const Json& entry(std::string_view list, std::size_t number) const {
         const Json::List& entries = listOf(m_json, list);
@@ -329,7 +434,7 @@ private:
         if (each == 0) {
             refuse("its {} are numbers of a kind that the game doesn't know", what);
         }
-        const std::size_t size = each * (type == "VEC3" ? 3 : type == "VEC2" ? 2 : 1);
+        const std::size_t size = each * (type == "MAT4" ? 16 : type == "VEC4" ? 4 : type == "VEC3" ? 3 : type == "VEC2" ? 2 : 1);
         column.count = countOf(json, "count");
         const ByteSpan view = bufferView(countOf(json, "bufferView"), &column.stride);
         column.stride = column.stride == 0 ? size : column.stride;
@@ -344,17 +449,17 @@ private:
 
     // --- Meshes ---
 
-    void readNodes() {
+    void placeNodes() {
         const Json::List& nodes = listOf(m_json, "nodes");
         if (nodes.size() > MAX_GLB_NODES) {
             refuse("it has {} nodes, but at most {} are allowed", nodes.size(), MAX_GLB_NODES);
         }
         struct Waiting {
             std::size_t node;
-            Transform parent;
+            int parent;
         };
         std::vector<Waiting> waiting;
-        const auto add = [&](const Json::List& list, const Transform& parent) {
+        const auto add = [&](const Json::List& list, int parent) {
             for (auto node = list.rbegin(); node != list.rend(); ++node) {
                 waiting.push_back({countFrom(*node, "nodes"), parent});
             }
@@ -362,7 +467,7 @@ private:
         if (!isThere(member(m_json, "scenes"))) {
             refuse("there is no scene in it");
         }
-        add(listOf(entry("scenes", countOf(m_json, "scene", 0)), "nodes"), {});
+        add(listOf(entry("scenes", countOf(m_json, "scene", 0)), "nodes"), NONE);
         std::vector<bool> is_done(nodes.size());
         while (!waiting.empty()) {
             const Waiting next = waiting.back();
@@ -372,18 +477,184 @@ private:
                 refuse("its {} is in two places at once", shownName(node, "node", next.node));
             }
             is_done[next.node] = true;
-            const Transform transform = combine(next.parent, transformOf(node));
-            if (isThere(member(node, "mesh"))) {
-                const std::size_t mesh = countOf(node, "mesh");
-                for (const Json& primitive : listOf(entry("meshes", mesh), "primitives")) {
-                    readTriangles(primitive, transform, shownName(entry("meshes", mesh), "mesh", mesh));
-                }
-            }
-            add(listOf(node, "children"), transform);
+            const Transform from_parent = transformOf(node);
+            m_nodes.push_back({next.node, next.parent, from_parent, next.parent == NONE ? from_parent : combine(m_nodes[static_cast<std::size_t>(next.parent)].place, from_parent)});
+            add(listOf(node, "children"), static_cast<int>(m_nodes.size()) - 1);
         }
     }
 
-    void readTriangles(const Json& primitive, const Transform& transform, const std::string& mesh) {
+    const std::string* nameOf(const Node& node) const { return member(entry("nodes", node.number), "name").as<std::string>(); }
+
+    // The first one is the whole model.
+    void addBones() {
+        m_level.bones.emplace_back();
+        m_out.bone_names.emplace_back();
+        m_bones_at_rest.emplace_back();
+        std::set<std::size_t> moving;  // nodes of the file
+        for (const Json& skin : listOf(m_json, "skins")) {
+            for (const Json& joint : listOf(skin, "joints")) {
+                moving.insert(countFrom(joint, "joints"));
+            }
+        }
+        for (const Json& animation : listOf(m_json, "animations")) {
+            for (const Json& channel : listOf(animation, "channels")) {
+                const Json& target = member(channel, "target");
+                if (isThere(member(target, "node")) && isMovement(textOf(target, "path", ""))) {
+                    moving.insert(countOf(target, "node"));
+                }
+            }
+        }
+        const auto addBone = [&](Node& node, int above, const Rigid& at_rest) {
+            if (m_level.bones.size() > MAX_GLB_BONES) {
+                refuse("it has more than {} parts that move by themselves", MAX_GLB_BONES);
+            }
+            node.bone = static_cast<int>(m_level.bones.size());
+            const Rigid from_parent = seenFrom(m_bones_at_rest[static_cast<std::size_t>(above)], at_rest);
+            m_bones_at_rest.push_back(at_rest);
+            m_level.bones.push_back({above, from_parent.position, from_parent.rotation});
+            const std::string* const name = nameOf(node);
+            m_out.bone_names.push_back(name != nullptr ? *name : "");
+        };
+        // The game turns them itself, about the axis across the bike, and wants the rear one first.
+        for (const std::string_view wheel : {REAR_WHEEL, FRONT_WHEEL}) {
+            const auto node = std::ranges::find_if(m_nodes, [&](const Node& any) { return nameOf(any) != nullptr && *nameOf(any) == wheel; });
+            if (node != m_nodes.end()) {
+                addBone(*node, 0, {rigidOf(node->place).position, {}});
+                m_level.bones.back().is_wheel = true;
+            }
+        }
+        for (Node& node : m_nodes) {
+            if (node.bone != 0) {
+                continue;
+            }
+            const int above = node.parent == NONE ? 0 : m_nodes[static_cast<std::size_t>(node.parent)].bone;
+            node.bone = above;
+            const std::string* const name = nameOf(node);
+            const bool is_wanted = name != nullptr && std::ranges::find(m_wanted_parts, *name) != m_wanted_parts.end();
+            if (is_wanted || moving.contains(node.number)) {
+                addBone(node, above, rigidOf(node.place));
+            }
+        }
+    }
+
+    void readMeshOf(const Node& node) {
+        const Json& json = entry("nodes", node.number);
+        if (!isThere(member(json, "mesh"))) {
+            return;
+        }
+        const std::optional<Skin> skin = isThere(member(json, "skin")) ? std::optional(skinOf(countOf(json, "skin"))) : std::nullopt;
+        const std::size_t mesh = countOf(json, "mesh");
+        for (const Json& primitive : listOf(entry("meshes", mesh), "primitives")) {
+            const std::string name = shownName(entry("meshes", mesh), "mesh", mesh);
+            readTriangles(primitive, node, skin && isThere(member(member(primitive, "attributes"), "JOINTS_0")) ? &*skin : nullptr, name);
+        }
+    }
+
+    // --- Skin that several bones pull at ---
+
+    struct Skin {
+        struct Joint {
+            int bone;
+            Transform to_place;  // from where a corner is in the mesh to where this bone brings it
+        };
+        std::vector<Joint> joints;
+    };
+
+    Skin skinOf(std::size_t number) const {
+        const Json& json = entry("skins", number);
+        const Json::List& joints = listOf(json, "joints");
+        std::optional<Column> from_mesh;
+        if (isThere(member(json, "inverseBindMatrices"))) {
+            from_mesh = column(countOf(json, "inverseBindMatrices"), "MAT4", "bones");
+            if (from_mesh->component != F32 || from_mesh->count < joints.size()) {
+                refuse("its bones are damaged");
+            }
+        }
+        Skin skin;
+        for (std::size_t i = 0; i < joints.size(); i++) {
+            const std::size_t joint = countFrom(joints[i], "joints");
+            const auto node = std::ranges::find(m_nodes, joint, &Node::number);
+            if (node == m_nodes.end()) {
+                refuse("a bone of its armature isn't in the scene");
+            }
+            Transform inverse;
+            for (int row = 0; row < 3 && from_mesh; row++) {
+                for (int col = 0; col < 4; col++) {
+                    inverse.rows[row][col] = finite(f32At(from_mesh->bytes, from_mesh->at(i) + static_cast<std::size_t>(col * 4 + row) * 4), "bones");
+                }
+            }
+            skin.joints.push_back({node->bone, combine(node->place, inverse)});
+        }
+        return skin;
+    }
+
+    static float finite(float number, std::string_view what) {
+        if (!(std::abs(number) < 1e9f)) {
+            refuse("its {} are damaged", what);
+        }
+        return number;
+    }
+
+    // Whole numbers count as parts of their largest one.
+    static float partAt(const Column& column, std::size_t at, std::size_t i) {
+        return column.component == F32   ? finite(f32At(column.bytes, at + i * 4), "weights")
+               : column.component == U8  ? static_cast<float>(column.bytes[at + i]) / 255
+               : column.component == U16 ? static_cast<float>(column.bytes[at + i * 2] | column.bytes[at + i * 2 + 1] << 8) / 65535
+                                         : 0;
+    }
+
+    struct SkinCorner {
+        Vec3f place;  // in the file's axes
+        std::array<std::pair<int, float>, 4> pulls;  // bones, and how much each counts
+    };
+    std::vector<SkinCorner> placeSkin(const Json& attributes, const Skin& skin, const Column& places, const std::string& mesh) const {
+        const Column joints = column(countOf(attributes, "JOINTS_0"), "VEC4", "bones");
+        const Column weights = column(countOf(attributes, "WEIGHTS_0"), "VEC4", "weights");
+        if ((joints.component != U8 && joints.component != U16) || joints.count != places.count || weights.count != places.count) {
+            refuse("the {} doesn't fit its bones", mesh);
+        }
+        std::vector<SkinCorner> corners(places.count);
+        for (std::size_t i = 0; i < places.count; i++) {
+            const std::size_t at = places.at(i);
+            const Vec3f place = {f32At(places.bytes, at), f32At(places.bytes, at + 4), f32At(places.bytes, at + 8)};
+            float sum = 0;
+            for (std::size_t k = 0; k < 4; k++) {
+                const std::size_t from = joints.at(i) + k * (joints.component == U8 ? 1 : 2);
+                const std::size_t joint = joints.component == U8 ? joints.bytes[from] : joints.bytes[from] | joints.bytes[from + 1] << 8;
+                const float weight = partAt(weights, weights.at(i), k);
+                if (!(weight >= 0) || (weight > 0 && joint >= skin.joints.size())) {
+                    refuse("the {} doesn't fit its bones", mesh);
+                }
+                if (weight > 0) {
+                    corners[i].pulls[k] = {skin.joints[joint].bone, weight};
+                    corners[i].place = RR_vec3Add(corners[i].place, RR_vec3Scale(skin.joints[joint].to_place(place), weight));
+                    sum += weight;
+                }
+            }
+            if (!(sum > 0.01f)) {
+                refuse("a corner of the {} belongs to no bone", mesh);
+            }
+            corners[i].place = RR_vec3Scale(corners[i].place, 1 / sum);
+        }
+        return corners;
+    }
+
+    static int strongestBone(const std::vector<SkinCorner>& corners, const std::array<std::size_t, 3>& triangle) {
+        std::map<int, float> sums;
+        for (const std::size_t corner : triangle) {
+            for (const auto& [bone, weight] : corners[corner].pulls) {
+                sums[bone] += weight;
+            }
+        }
+        return std::ranges::max_element(sums, {}, [](const auto& sum) { return sum.second; })->first;
+    }
+
+    // --- Triangles ---
+
+    // The same corner once for each bone that it is on: a list of what is in m_level.vertices already.
+    using KnownCorners = std::map<std::pair<std::size_t, int>, std::uint32_t>;
+
+    void readTriangles(const Json& primitive, const Node& node, const Skin* skin, const std::string& mesh) {
         constexpr std::size_t TRIANGLES = 4;
         if (countOf(primitive, "mode", TRIANGLES) != TRIANGLES) {
             refuse("the {} has points or lines, or its triangles are in strips", mesh);
@@ -408,19 +679,23 @@ private:
             refuse("the {} has a picture, but no UV map that says where on it", mesh);
         }
 
-        const std::size_t first = m_level.vertices.size();
-        if (places.count > MAX_GLB_CORNERS - first) {
-            refuse("it has more than {} corners", MAX_GLB_CORNERS);
-        }
-        for (std::size_t i = 0; i < places.count; i++) {
+        const std::vector<SkinCorner> skin_corners = skin != nullptr ? placeSkin(attributes, *skin, places, mesh) : std::vector<SkinCorner>();
+        const Transform& transform = node.place;
+        const auto addCorner = [&](std::size_t i, int bone) {
+            if (m_level.vertices.size() >= MAX_GLB_CORNERS) {
+                refuse("it has more than {} corners", MAX_GLB_CORNERS);
+            }
             const std::size_t at = places.at(i);
-            const Vec3f place = transform({f32At(places.bytes, at), f32At(places.bytes, at + 4), f32At(places.bytes, at + 8)});
+            const Vec3f place = skin != nullptr ? skin_corners[i].place : transform({f32At(places.bytes, at), f32At(places.bytes, at + 4), f32At(places.bytes, at + 8)});
             Vertex& vertex = m_level.vertices.emplace_back();
-            vertex.position = {place.z, place.x, place.y};
+            vertex.position = ours(place);
             for (const float distance : {place.x, place.y, place.z}) {
                 if (!(std::abs(distance) <= MAX_GLB_SIZE)) {
                     refuse("the {} goes further than {} metres from the middle", mesh, MAX_GLB_SIZE);
                 }
+            }
+            if (bone != 0) {
+                vertex.position = seenFrom(m_bones_at_rest[static_cast<std::size_t>(bone)], {vertex.position, {}}).position;
             }
             if (on_picture) {
                 const std::size_t uv = on_picture->at(i);
@@ -430,7 +705,12 @@ private:
                     refuse("the places on the picture of the {} are damaged", mesh);
                 }
             }
+        };
+        const std::size_t first = m_level.vertices.size();
+        for (std::size_t i = 0; i < places.count && skin == nullptr; i++) {
+            addCorner(i, node.bone);
         }
+        KnownCorners known;
 
         std::optional<Column> order;
         if (isThere(member(primitive, "indices"))) {
@@ -446,24 +726,37 @@ private:
             refuse("{}", count % 3 != 0 ? std::format("the triangles of the {} are damaged", mesh) : std::format("it has more than {} triangles", MAX_GLB_TRIANGLES));
         }
         m_triangle_count += triangles;
-        if (!m_triangles.contains(material) && m_triangles.size() == MAX_GLB_MATERIALS) {
+        m_materials.insert(material);
+        if (m_materials.size() > MAX_GLB_MATERIALS) {
             refuse("it has more than {} materials", MAX_GLB_MATERIALS);
         }
-        std::vector<std::uint32_t>& corners = m_triangles[material];
-        const bool is_mirrored = transform.isMirrored();
+        const bool is_mirrored = skin == nullptr && transform.isMirrored();
         for (std::size_t i = 0; i < count; i += 3) {
-            std::array<std::uint32_t, 3> triangle;
+            std::array<std::size_t, 3> numbers;
             for (std::size_t corner = 0; corner < 3; corner++) {
-                const std::size_t number = order ? indexAt(*order, i + corner) : i + corner;
-                if (number >= places.count) {
+                numbers[corner] = order ? indexAt(*order, i + corner) : i + corner;
+                if (numbers[corner] >= places.count) {
                     refuse("the triangles of the {} are damaged", mesh);
                 }
-                triangle[corner] = static_cast<std::uint32_t>(first + number);
+            }
+            const int bone = skin != nullptr ? strongestBone(skin_corners, numbers) : node.bone;
+            std::array<std::uint32_t, 3> triangle;
+            for (std::size_t corner = 0; corner < 3; corner++) {
+                if (skin == nullptr) {
+                    triangle[corner] = static_cast<std::uint32_t>(first + numbers[corner]);
+                    continue;
+                }
+                const auto [found, is_new] = known.try_emplace({numbers[corner], bone}, static_cast<std::uint32_t>(m_level.vertices.size()));
+                if (is_new) {
+                    addCorner(numbers[corner], bone);
+                }
+                triangle[corner] = found->second;
             }
             if (is_mirrored) {
                 std::swap(triangle[1], triangle[2]);
             }
             addNormal(triangle);
+            std::vector<std::uint32_t>& corners = m_triangles[{material, bone}];
             corners.insert(corners.end(), triangle.begin(), triangle.end());
             if (has_back) {
                 corners.insert(corners.end(), {triangle[0], triangle[2], triangle[1]});
@@ -489,6 +782,266 @@ private:
             const float length = std::sqrt(RR_vec3Dot(vertex.normal, vertex.normal));
             vertex.normal = length > 0 ? RR_vec3Scale(vertex.normal, 1 / length) : Vec3f{0, 0, 1};
         }
+    }
+
+    // --- What moves ---
+
+    // The game moves and turns things, but doesn't make them larger.
+    static bool isMovement(std::string_view path) { return path == "translation" || path == "rotation"; }
+
+    // How one node of the file moves.
+    struct Channel {
+        std::size_t node;  // in m_nodes
+        bool turns = false;
+        bool jumps = false;  // from one value to the next, without anything between them
+        std::vector<float> times;
+        std::vector<std::array<float, 4>> values;
+
+        std::array<float, 4> at(float time) const {
+            const auto after = std::ranges::upper_bound(times, time);
+            if (after == times.begin()) {
+                return values.front();
+            }
+            const auto before = static_cast<std::size_t>(after - times.begin()) - 1;
+            if (after == times.end() || jumps) {
+                return values[before];
+            }
+            const float part = (time - times[before]) / (times[before + 1] - times[before]);
+            const std::array<float, 4>&a = values[before], &b = values[before + 1];
+            if (turns) {
+                const Quat turn = RR_quatSlerp(part, {a[0], a[1], a[2], a[3]}, {b[0], b[1], b[2], b[3]});
+                return {turn.x, turn.y, turn.z, turn.w};
+            }
+            return {a[0] + (b[0] - a[0]) * part, a[1] + (b[1] - a[1]) * part, a[2] + (b[2] - a[2]) * part, 0};
+        }
+    };
+    struct Movement {
+        std::vector<Channel> channels;
+        float begins = 0, seconds = 0;
+        std::size_t moments = 0;  // that it is looked at, at even distances
+
+        float timeOf(std::size_t moment) const { return begins + seconds * static_cast<float>(moment) / static_cast<float>(moments - 1); }
+    };
+
+    Channel channelOf(const Json& animation, const Json& json, std::size_t node, bool turns) const {
+        const Json::List& samplers = listOf(animation, "samplers");
+        const std::size_t number = countOf(json, "sampler");
+        if (number >= samplers.size()) {
+            refuse("an animation of it is damaged");
+        }
+        const Json& sampler = samplers[number];
+        const Column times = column(countOf(sampler, "input"), "SCALAR", "moments of an animation");
+        const Column values = column(countOf(sampler, "output"), turns ? "VEC4" : "VEC3", "poses of an animation");
+        const std::string_view kind = textOf(sampler, "interpolation", "LINEAR");
+        const std::size_t each = kind == "CUBICSPLINE" ? 3 : 1;  // of which the middle one is the pose
+        if (times.component != F32 || values.component != F32 || times.count > MOST_KEYS || values.count != times.count * each) {
+            refuse("an animation of it is damaged, or stored in a way that the game doesn't know");
+        }
+        Channel channel = {.node = node, .turns = turns, .jumps = kind == "STEP", .times = {}, .values = {}};
+        for (std::size_t i = 0; i < times.count; i++) {
+            const float time = f32At(times.bytes, times.at(i));
+            if (!(time >= 0 && time <= MAX_GLB_SECONDS) || (i > 0 && !(time > channel.times.back()))) {
+                refuse("an animation of it is damaged or takes longer than {} seconds", MAX_GLB_SECONDS);
+            }
+            channel.times.push_back(time);
+            const std::size_t at = values.at(i * each + each / 2);
+            std::array<float, 4>& value = channel.values.emplace_back();
+            for (std::size_t k = 0; k < (turns ? 4u : 3u); k++) {
+                value[k] = finite(f32At(values.bytes, at + k * 4), "animations");
+            }
+            if (turns) {
+                const Quat turn = rotationFrom(value);
+                value = {turn.x, turn.y, turn.z, turn.w};
+            }
+        }
+        return channel;
+    }
+
+    Movement movementOf(const Json& animation) {
+        constexpr float MOMENTS_A_SECOND = 30;
+        Movement movement;
+        float ends = 0;
+        movement.begins = MAX_GLB_SECONDS;
+        for (const Json& channel : listOf(animation, "channels")) {
+            const Json& target = member(channel, "target");
+            const std::string_view path = textOf(target, "path", "");
+            const auto node = isThere(member(target, "node")) ? std::ranges::find(m_nodes, countOf(target, "node"), &Node::number) : m_nodes.end();
+            if (node == m_nodes.end() || !isMovement(path) || isThere(member(entry("nodes", node->number), "matrix"))) {
+                continue;
+            }
+            m_channel_count += 1;
+            if (m_channel_count > MAX_GLB_NODES * 8) {
+                refuse("it has too many animations");
+            }
+            movement.channels.push_back(channelOf(animation, channel, static_cast<std::size_t>(node - m_nodes.begin()), path == "rotation"));
+            movement.begins = std::min(movement.begins, movement.channels.back().times.front());
+            ends = std::max(ends, movement.channels.back().times.back());
+        }
+        movement.seconds = std::max(ends - movement.begins, 0.0f);
+        movement.moments = static_cast<std::size_t>(std::lround(movement.seconds * MOMENTS_A_SECOND)) + 1;
+        movement.moments = std::max<std::size_t>(movement.moments, 2);
+        // A small file can ask for a lot of work.
+        m_work += movement.channels.empty() ? 0 : movement.moments * m_nodes.size();
+        if (m_work > MOST_WORK) {
+            refuse("its animations are too long together");
+        }
+        return movement;
+    }
+
+    // Where every node is at that time.
+    std::vector<Transform> placesAt(const Movement& movement, float time) const {
+        std::map<std::size_t, Placing> moved;
+        for (const Channel& channel : movement.channels) {
+            const auto [placing, is_new] = moved.try_emplace(channel.node);
+            if (is_new) {
+                placing->second = placingOf(entry("nodes", m_nodes[channel.node].number));
+            }
+            const std::array<float, 4> value = channel.at(time);
+            if (channel.turns) {
+                placing->second.turn = {value[0], value[1], value[2], value[3]};
+            } else {
+                placing->second.move = {value[0], value[1], value[2]};
+            }
+        }
+        std::vector<Transform> places(m_nodes.size());
+        for (std::size_t i = 0; i < m_nodes.size(); i++) {
+            const auto placing = moved.find(i);
+            const Transform from_parent = placing != moved.end() ? transformOf(placing->second) : m_nodes[i].from_parent;
+            places[i] = m_nodes[i].parent == NONE ? from_parent : combine(places[static_cast<std::size_t>(m_nodes[i].parent)], from_parent);
+        }
+        return places;
+    }
+
+    static bool isSame(const Rigid& a, const Rigid& b) {
+        constexpr float CLOSE = 0.002f;     // metres
+        constexpr float SAME_WAY = 0.99999f;  // half a degree
+        const float along = a.rotation.x * b.rotation.x + a.rotation.y * b.rotation.y + a.rotation.z * b.rotation.z + a.rotation.w * b.rotation.w;
+        return RR_vec3Distance(a.position, b.position) < CLOSE && std::abs(along) > SAME_WAY;
+    }
+
+    // All animations of the file go on at the same time, each over and over.
+    void readMotions() {
+        std::set<int> has_one;
+        for (const Json& animation : listOf(m_json, "animations")) {
+            const Movement movement = movementOf(animation);
+            std::map<int, PartMotion> motions;  // by bone
+            for (const Channel& channel : movement.channels) {
+                const int bone = m_nodes[channel.node].bone;
+                if (movement.seconds > 0 && !m_level.bones[static_cast<std::size_t>(bone)].is_wheel && has_one.insert(bone).second) {
+                    motions[bone] = {bone, movement.seconds, {}, {}};
+                }
+            }
+            if (motions.empty()) {
+                continue;
+            }
+            std::vector<Rigid> bones(m_level.bones.size());
+            for (std::size_t moment = 0; moment < movement.moments; moment++) {
+                const std::vector<Transform> places = placesAt(movement, movement.timeOf(moment));
+                for (std::size_t i = 0; i < m_nodes.size(); i++) {
+                    const int bone = m_nodes[i].bone;
+                    const int above = m_nodes[i].parent == NONE ? 0 : m_nodes[static_cast<std::size_t>(m_nodes[i].parent)].bone;
+                    if (bone != above) {
+                        bones[static_cast<std::size_t>(bone)] = rigidOf(places[i]);
+                    }
+                }
+                for (auto& [bone, motion] : motions) {
+                    const int above = m_level.bones[static_cast<std::size_t>(bone)].parent;
+                    const Rigid from_parent = seenFrom(bones[static_cast<std::size_t>(above)], bones[static_cast<std::size_t>(bone)]);
+                    motion.positions.push_back(from_parent.position);
+                    motion.rotations.push_back(from_parent.rotation);
+                }
+            }
+            for (auto& [bone, motion] : motions) {
+                const Bone& rest = m_level.bones[static_cast<std::size_t>(bone)];
+                for (std::size_t i = 0; i < motion.positions.size(); i++) {
+                    if (!isSame({motion.positions[i], motion.rotations[i]}, {rest.position, rest.rotation})) {
+                        m_out.model.motions.push_back(std::move(motion));
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    // --- How people move ---
+
+    Animation movementOn(const Skeleton& skeleton, std::string_view wanted) {
+        // The nodes that are its bones, and where those of the game are at rest.
+        const std::size_t count = skeleton.names.size();
+        std::vector<int> nodes(count, NONE);
+        for (std::size_t i = 0; i < m_nodes.size(); i++) {
+            const std::string* const name = nameOf(m_nodes[i]);
+            const auto bone = name != nullptr ? std::ranges::find(skeleton.names, std::string_view(*name)) : skeleton.names.end();
+            if (bone != skeleton.names.end() && nodes[static_cast<std::size_t>(bone - skeleton.names.begin())] == NONE) {
+                nodes[static_cast<std::size_t>(bone - skeleton.names.begin())] = static_cast<int>(i);
+            }
+        }
+        const auto isBone = [&](std::size_t node) { return std::ranges::find(nodes, static_cast<int>(node)) != nodes.end(); };
+        std::optional<Movement> chosen;
+        for (const Json& animation : listOf(m_json, "animations")) {
+            const std::string* const name = member(animation, "name").as<std::string>();
+            const bool is_wanted = name != nullptr && *name == wanted;
+            if (chosen && !is_wanted) {
+                continue;
+            }
+            Movement movement = movementOf(animation);
+            if (movement.seconds > 0 && std::ranges::any_of(movement.channels, isBone, &Channel::node)) {
+                chosen = std::move(movement);
+                if (is_wanted) {
+                    break;
+                }
+            }
+        }
+        if (!chosen) {
+            refuse("there is no animation in it that moves a bone such as '{}'", skeleton.names.front());
+        }
+        Animation animation;
+        animation.seconds = chosen->seconds;
+        if (skeleton.level == nullptr) {
+            return animation;
+        }
+        const std::vector<Bone>& bones = skeleton.level->bones;
+        std::vector<Rigid> rests(count + 1);  // the game's own, as `bones`
+        for (std::size_t i = 0; i <= count; i++) {
+            const Rigid from_parent = {bones[i].position, bones[i].rotation};
+            rests[i] = bones[i].parent == Bone::NONE ? from_parent : combine(rests[static_cast<std::size_t>(bones[i].parent)], from_parent);
+        }
+        animation.tracks.resize(count);
+        animation.moves.resize(count);
+        std::vector<Rigid> now(count + 1), first(count + 1);
+        for (std::size_t moment = 0; moment < chosen->moments; moment++) {
+            const std::vector<Transform> places = placesAt(*chosen, chosen->timeOf(moment));
+            now[0] = rests[0];
+            for (std::size_t i = 0; i < count; i++) {
+                const Bone& bone = bones[i + 1];
+                const Rigid& parent = now[static_cast<std::size_t>(bone.parent)];
+                if (nodes[i] == NONE) {
+                    now[i + 1] = combine(parent, {bone.position, bone.rotation});
+                } else {
+                    // However the file's bone lies: ours is fixed to it as it is at rest.
+                    const auto node = static_cast<std::size_t>(nodes[i]);
+                    now[i + 1] = combine(rigidOf(places[node]), seenFrom(rigidOf(m_nodes[node].place), rests[i + 1]));
+                }
+                const Rigid from_parent = seenFrom(parent, now[i + 1]);
+                first[i + 1] = moment == 0 ? from_parent : first[i + 1];
+                animation.moves[i] = animation.moves[i] || !isSame(from_parent, first[i + 1]);
+                addKeys(animation, i, from_parent, chosen->seconds * static_cast<float>(moment) / static_cast<float>(chosen->moments - 1));
+            }
+        }
+        return animation;
+    }
+
+    // As the game keeps its own.
+    static void addKeys(Animation& animation, std::size_t bone, const Rigid& pose, float seconds) {
+        constexpr float CENTIMETRES = 100, TIME_UNITS = 256;
+        BoneTrack& track = animation.tracks[bone];
+        const float time = seconds * TIME_UNITS;
+        track.rotations.push_back({pose.rotation, time});
+        if (!track.positions.empty()) {
+            track.positions.back().original_span = time - track.positions.back().time;
+        }
+        track.positions.push_back({RR_vec3Scale(pose.position, CENTIMETRES / KEY_UNIT), time, 0});
+        animation.length = time;
     }
 
     // --- Pictures ---
@@ -565,16 +1118,25 @@ private:
     ByteSpan m_bin;
     Json m_json;
     DetailLevel m_level;
-    std::map<std::size_t, std::vector<std::uint32_t>> m_triangles;  // by material, three corners each
+    std::span<const std::string> m_wanted_parts;  // the nodes that have to be bones
+    std::vector<Node> m_nodes;
+    std::vector<Rigid> m_bones_at_rest;  // as m_level.bones, but from the model's origin
+    std::map<std::pair<std::size_t, int>, std::vector<std::uint32_t>> m_triangles;  // by material and bone, three corners each
+    std::set<std::size_t> m_materials;
+    std::size_t m_channel_count = 0, m_work = 0;
     std::size_t m_triangle_count = 0;
     std::map<std::size_t, GlbPixels> m_pixels;  // by the picture's number
     std::size_t m_pixel_count = 0;
     GlbModel m_out;
 };
 
-std::optional<GlbModel> read(std::string_view file, const PngReader* read_png, std::string& problem) {
+GlbReader readerOf(std::string_view file, const PngReader* read_png, std::span<const std::string> parts = {}) {
+    return GlbReader({reinterpret_cast<const std::uint8_t*>(file.data()), file.size()}, read_png, parts);
+}
+
+std::optional<GlbModel> read(std::string_view file, const PngReader* read_png, std::span<const std::string> parts, std::string& problem) {
     try {
-        return GlbReader({reinterpret_cast<const std::uint8_t*>(file.data()), file.size()}, read_png).read();
+        return readerOf(file, read_png, parts).read();
     } catch (const BadGlb& bad) {
         problem = bad.what();
         return std::nullopt;
@@ -585,5 +1147,16 @@ std::optional<GlbModel> read(std::string_view file, const PngReader* read_png, s
 
 TextId glbTexture(std::size_t number) { return TextId::parse(std::format("glb:{}", number)).value_or(TextId()); }
 
-std::optional<GlbModel> checkGlb(std::string_view file, std::string& problem) { return read(file, nullptr, problem); }
-std::optional<GlbModel> readGlb(std::string_view file, const PngReader& read_png, std::string& problem) { return read(file, &read_png, problem); }
+std::optional<GlbModel> checkGlb(std::string_view file, std::string& problem, std::span<const std::string> parts) { return read(file, nullptr, parts, problem); }
+std::optional<GlbModel> readGlb(std::string_view file, const PngReader& read_png, std::string& problem, std::span<const std::string> parts) {
+    return read(file, &read_png, parts, problem);
+}
+
+std::optional<Animation> readGlbAnimation(std::string_view file, const Skeleton& skeleton, std::string_view name, std::string& problem) {
+    try {
+        return readerOf(file, nullptr).readMovement(skeleton, name);
+    } catch (const BadGlb& bad) {
+        problem = bad.what();
+        return std::nullopt;
+    }
+}

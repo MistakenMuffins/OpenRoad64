@@ -287,7 +287,8 @@ View RaceView::toView(const Scene& world) const {
 // --- The race ---
 
 RaceShow::RaceShow(const Assets& assets, const UploadedAssets& uploaded, const ExtraModels* mod_models)
-    : m_assets(assets), m_uploaded(uploaded), m_mod_models(mod_models), m_animations(assets.animations) {}
+    : m_assets(assets), m_uploaded(uploaded), m_mod_models(mod_models),
+      m_animations(assets.animations, mod_models != nullptr ? std::span<const GestureAnimations>(mod_models->gestures) : std::span<const GestureAnimations>()) {}
 
 void RaceShow::step(const World& world, std::span<const RiderCorrection> corrections) {
     m_riders_before = riders;
@@ -427,6 +428,7 @@ void RaceShow::addRider(RaceView& view, const ShownRider& rider, const RiderSigh
 
     if (const Models bike = find(bikeModel(rider.bike)); bike.model != nullptr) {
         const std::uint32_t first_pose = addWheelPoses(scene, *bike.model, figure.wheels, look.bugs);
+        moveParts(std::span(scene.poses).subspan(first_pose), *bike.model, look.parts);
         Instance& instance = add(bike, state.bike_place, state.bike_rotation, lightOf(state.bike_color));
         setPose(instance, *bike.model, first_pose, levels.bike);
         instance.has_near_fog = levels.bike < 2;
@@ -523,7 +525,7 @@ void RaceShow::addAttachments(RaceView& view, const ShownRider& rider, AttachTo 
         thing.rotation = place.rotation;
         thing.scale = {fitted->scale, fitted->scale, fitted->scale};
         thing.textures = {};
-        thing.first_pose = Instance::AT_REST;
+        thing.first_pose = addMovingPoses(scene, *fitted->models.model, look.parts);
         thing.level = std::min(instance.level, static_cast<int>(fitted->models.model->levels.size()) - 1);
     }
 }
@@ -568,6 +570,9 @@ void RaceShow::addVehicles(RaceView& view, float part_of_step, const RaceLook& l
         const TextId& model = m_assets.world.object_kinds[static_cast<std::size_t>(vehicle.object_kind)].model;
         shown.rotation = RR_quatMul(shown.rotation, frontAhead(vehicle.object_kind));
         instance.model = m_uploaded.model(model);
+        if (const Model* const shape = m_assets.models.find(model)) {
+            instance.first_pose = addMovingPoses(view.m_scene, *shape, look.parts, static_cast<int>(vehicle.id.index % StandingParts::PHASES));
+        }
         instance.position = preciseOf(shown.place);
         instance.rotation = shown.rotation;
         instance.light = lightOf(vehicle.color);
@@ -603,7 +608,7 @@ void RaceShow::addPeople(RaceView& view, float part_of_step, const RaceLook& loo
         instance.rotation = shown.rotation;
         instance.light = lightOf(person.color);
         instance.has_one_shade = true;
-        instance.level = RR_vec3Distance(shown.place, view.m_shown.target) < NEAR * look.detail_distance ? 0 : 1;
+        instance.level = RR_vec3Distance(shown.place, view.m_shown.target) < NEAR * look.detail_distance ? 0 : std::min(1, static_cast<int>(models.model->levels.size()) - 1);
         instance.first_pose = firstPoseOf(*models.model, first_pose, instance.level);
         instance.textures = m_uploaded.skins[static_cast<std::size_t>(person.skin)];
     }
@@ -721,7 +726,7 @@ void RaceShow::draw(float part_of_step, float seconds, const RaceLook& look, std
     int view_count = 1;
     for (RaceView& view : views) {
         view.m_shown = view.shownPlace(part_of_step);
-        view.m_speed = view.rideSpeed(part_of_step);
+        view.m_speed = RR_vec3Scale(view.rideSpeed(part_of_step), look.rain_slant);
         view.m_scene.instances.clear();
         view.m_scene.poses.clear();
         view.m_scene.sprites.clear();

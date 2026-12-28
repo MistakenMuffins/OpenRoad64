@@ -118,7 +118,6 @@ menu.add("base:statistics", {
     confirm_key = "big_game.go_on",
     wait = 0.9,
     draw = function(view)
-        deeds.has_seen_end = true
         local count = math.min(math.max(math.floor((view.seconds - FIRST_AFTER) / EACH) + 1, 0), #lines)
         hearNew(count)
         local scale, y, step = sizeFor(count)

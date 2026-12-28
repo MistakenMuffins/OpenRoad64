@@ -90,7 +90,7 @@ RiderSight pathBetween(const ShownRider& rider, float part) {
     state.rider_color = colorBetween(before.rider_color, now.rider_color, part);
     for (float RiderLook::* const time : {&RiderLook::brake_time, &RiderLook::wheelie_time, &RiderLook::airborne_time, &RiderLook::slide_time,
                                           &RiderLook::start_time, &RiderLook::dazed_for, &RiderLook::attack_place, &RiderLook::finish_time,
-                                          &RiderLook::crash_time}) {
+                                          &RiderLook::crash_time, &RiderLook::gesture_time}) {
         state.rider.*time = timeBetween(before.rider.*time, now.rider.*time, part);
     }
     return state;
@@ -165,6 +165,14 @@ RiderSight riderSightOf(const World& world, const Rider& rider) {
     if (rider.finish_step != 0) {
         look.finish_time = static_cast<float>(world.step - rider.finish_step + 1) * world.rules.stepSeconds();
         look.finish_pose = rider.finish_pose;
+    }
+    if (!rider.gesture.kind.empty()) {
+        if (const std::optional<std::uint32_t> number = world.content.gestures.kinds.numberOf(rider.gesture.kind)) {
+            look.gesture = static_cast<int>(*number);
+            look.gesture_time = gestureSeconds(world, rider);
+            look.gesture_stays = rider.gesture.use == GestureUse::FINISH;
+            look.gesture_hides_attack = rider.gesture.use == GestureUse::TAUNT;
+        }
     }
     look.is_tumbling = bike.tumbling;
     look.crash_time = bike.crash_timer;

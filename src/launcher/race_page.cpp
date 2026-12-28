@@ -18,6 +18,7 @@
 #include "mods/mod_content.hpp"
 #include "online/online_ui.hpp"
 #include "program/object_files.hpp"
+#include "program/replacements.hpp"
 
 namespace {
 
@@ -120,6 +121,7 @@ bool RacePage::readLists(const std::string& rom_path) {
         return false;
     }
     m_ui.load();
+    replaceForMenus(m_ui.ownMods(), *assets);
     addWorlds(assets->world, assets->tracks, worldsOf(m_ui.ownMods()));
     Content content = raceContent(*assets);
     m_ui.noteProblem(addModContent(m_ui.ownMods(), content));

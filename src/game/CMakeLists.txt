@@ -1,6 +1,7 @@
 # The game's own code. It knows nothing about windows, sound or networks.
 add_library(game STATIC
     attachments.cpp
+    gestures.cpp
     core/angles.cpp
     core/quat.cpp
     core/vec.cpp

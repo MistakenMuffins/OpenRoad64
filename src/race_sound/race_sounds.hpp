@@ -45,17 +45,14 @@ public:
 private:
     void tellEvent(const RideEvent& event);
     void tellFight(const RideEvent& event, const Rider& rider, const Rider* other);
-    void noteOut(const RideEvent& event);
     void updateLasting(bool has_moved);
     void endRace();
 
-    // What the player looks at. Behind the results the race goes on, behind another page nothing is heard of it.
-    enum class Page { RACE, RESULTS, ANOTHER };
+    // Whether the race is over, and if so, whether it is still heard behind the results.
+    enum class End { NOT_YET, HEARD, SILENT };
 
     RaceSfx m_sfx;
     std::uint32_t m_step = 0;  // the last one that was told
     bool m_is_first = true;    // nothing has moved yet
-    Page m_page = Page::RACE;
-    // How somebody left the race: by which policeman, or with a wrecked bike.
-    std::map<std::uint64_t, std::optional<CopPicture>> m_out;
+    End m_end = End::NOT_YET;
 };

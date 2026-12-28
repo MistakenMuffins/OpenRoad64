@@ -158,6 +158,9 @@ const VehicleLights* findVehicle(const TextId& id) {
 // A vehicle is longer than wide. Most models have their length along x, but the dump truck that is parked has it along y, and
 // the hot dog truck looks backwards: the original never lets it drive.
 float frontOf(const TextId& id, const Model& model) {
+    if (model.front) {
+        return *model.front;
+    }
     if (id == baseId(MODEL_TRUCK_HOT_DOG)) {
         return 180;
     }

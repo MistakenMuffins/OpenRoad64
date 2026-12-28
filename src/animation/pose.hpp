@@ -21,6 +21,7 @@
 #include "assets/asset_names.hpp"
 #include "assets/model_places.hpp"
 #include "core/text_id.hpp"
+#include "game/physics/tuning.hpp"
 #include "render/scene.hpp"
 
 enum class AnimEnd { STAYS, STARTS_AGAIN };
@@ -38,17 +39,23 @@ void RR_animPoseAdd(const Animation& animation, float place, std::span<BonePose>
 // For what a rider holds. Mirrored, its bones don't change places as those of riders do.
 void RR_weaponAnimPose(const Animation& animation, float place, std::span<BonePose> bones);
 
+// One that a mod has added, by SeatKind.
+using GestureAnimations = std::array<Animation, 2>;
+
 // The original's animations by number, without searching for each.
 class AnimationSet {
 public:
     // Keeps pointers into the list, which has to stay as it is.
-    explicit AnimationSet(const ContentList<Animation>& animations);
+    explicit AnimationSet(const ContentList<Animation>& animations, std::span<const GestureAnimations> gestures = {});
 
     // An empty one if it isn't there; posing with that changes nothing.
     const Animation& operator[](AnimNumber number) const;
+    // By their numbers in Content::gestures.
+    const Animation& gesture(int number, SeatKind seat) const;
 
 private:
     std::unordered_map<int, const Animation*> m_animations;
+    std::span<const GestureAnimations> m_gestures;
 };
 
 // Puts the bones into the scene for all levels of detail of the model. Returns Instance::first_pose.

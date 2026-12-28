@@ -40,6 +40,13 @@ struct RiderLook {
     float finish_time = 0;  // 0: not there yet
     int finish_pose = NO_FINISH_POSE;  // 0 to 5
 
+    // What a mod lets him do
+    static constexpr int NO_GESTURE = -1;
+    int gesture = NO_GESTURE;  // its number in Content::gestures
+    float gesture_time = 0;
+    bool gesture_stays = false;     // at its end
+    bool gesture_hides_attack = false;
+
     // Off the bike
     bool is_tumbling = false;
     float crash_time = 0;

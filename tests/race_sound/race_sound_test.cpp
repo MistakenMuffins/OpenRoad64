@@ -233,10 +233,9 @@ void testVehicles() {
 
 void testEnd() {
     // How the race of one or two players ends for the first one: what is heard from then on.
-    const auto end = [](RideEventKind kind, bool is_woman, int players, bool has_winner) {
+    const auto end = [](RideEventKind kind, int players, bool has_winner) {
         Race race;
         const RiderId own = race.addRider(0, RiderControl::PLAYER), cop = race.addRider(5, players > 1 ? RiderControl::PLAYER : RiderControl::COMPUTER);
-        race.rider(cop).figure.is_woman = is_woman;
         race.listeners = {own};
         if (players > 1) {
             race.listeners.push_back(cop);
@@ -255,18 +254,13 @@ void testEnd() {
         }
         return race.player;
     };
-    const auto isOf = [](SoundList list, const NotedPlayer& player) {
-        const Heard& last = player.heard.back();
-        return player.stops == 1 && player.playing() == 1 && std::ranges::find(soundsOf(list), last.sound) != soundsOf(list).end() && last.options.delay == 0.75;
-    };
-    expect(isOf(SoundList::WRECKED, end(RideEventKind::WRECKED, false, 1, true)), "whoever rode alone and wrecked their bike hears that, and nothing of the race any more");
-    expect(isOf(SoundList::BUSTED_MALE, end(RideEventKind::BUSTED, false, 1, false)) && isOf(SoundList::BUSTED_FEMALE, end(RideEventKind::BUSTED, true, 1, false)),
-           "whoever was busted hears that policeman or policewoman");
+    const auto isSilent = [](const NotedPlayer& player) { return player.stops == 1 && player.playing() == 0; };
+    expect(isSilent(end(RideEventKind::WRECKED, 1, true)) && isSilent(end(RideEventKind::BUSTED, 1, false)),
+           "whoever rode alone and is out hears nothing behind the results: what is said to him comes on the next page");
     const auto goesOn = [](const NotedPlayer& player) { return player.stops == 0 && player.count(SOUND_CRASH_2) > 0 && player.isHeard(SOUND_CAR_ENGINE_1); };
-    expect(goesOn(end(RideEventKind::FINISH, false, 1, true)) && goesOn(end(RideEventKind::FINISH, false, 2, false)), "after a finish the race goes on behind the results, and is heard");
-    expect(goesOn(end(RideEventKind::WRECKED, false, 2, true)), "also when several players are out and somebody has finished");
-    const NotedPlayer all_out = end(RideEventKind::WRECKED, false, 2, false);
-    expect(all_out.stops == 1 && all_out.playing() == 0, "but not when nobody has");
+    expect(goesOn(end(RideEventKind::FINISH, 1, true)) && goesOn(end(RideEventKind::FINISH, 2, false)), "after a finish the race goes on behind the results, and is heard");
+    expect(goesOn(end(RideEventKind::WRECKED, 2, true)), "also when several players are out and somebody has finished");
+    expect(isSilent(end(RideEventKind::WRECKED, 2, false)), "but not when nobody has");
 }
 
 // People at the road, and the police's button.

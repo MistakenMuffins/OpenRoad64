@@ -915,6 +915,85 @@ int contentAddAttachment(ScriptState& state, const Args& args) {
     return 0;
 }
 
+// How many seconds it takes. Stops the script if there is no such file or something is wrong with it.
+float expectAnimation(ScriptState& state, const CallName& call, const TextId& animation) {
+    const ModAsset asset = findModAsset(state.loading, animation);
+    if (asset.mod == nullptr || !asset.path.starts_with("anims/") || !asset.path.ends_with(".glb")) {
+        fail("{}: there is no file {}.glb in {}", call.text(), assetPath(animation), animation.mod());
+    }
+    std::string problem;
+    const std::optional<Animation> read = readGlbAnimation(asset.mod->files.at(asset.path), {nullptr, RIDER_BONE_NAMES}, "", problem);
+    if (!read) {
+        fail("{}: {}/{}: {}", call.text(), asset.mod->info.id, asset.path, problem);
+    }
+    return read->seconds;
+}
+
+int contentAddAnimation(ScriptState& state, const Args& args) {
+    Content& content = contentToChange(state, args.call());
+    args.expectCount(2);
+    const TextId id = readNewId(state, args);
+    const Options options(args, 1, {"animation", "cruiser"});
+    GestureKind kind;
+    kind.animation = toId(options.placeOf("animation"), "an animation's ID", options.get("animation"));
+    kind.seconds = expectAnimation(state, options.placeOf("animation"), kind.animation);
+    if (options.has("cruiser")) {
+        kind.on_cruiser = toId(options.placeOf("cruiser"), "an animation's ID", options.get("cruiser"));
+        // Both take as long as the longer one, so that the race goes the same way on every bike.
+        kind.seconds = std::max(kind.seconds, expectAnimation(state, options.placeOf("cruiser"), kind.on_cruiser));
+    }
+    state.sandbox.useSteps(STEPS_PER_ADDED);
+    if (!content.gestures.kinds.add(id, std::move(kind))) {
+        fail("{}: '{}' is there already", args.call().text(), id.text());
+    }
+    return 0;
+}
+
+int contentAnimations(ScriptState& state, const Args& args) { return listIds(state, args, contentToRead(state, args.call()).gestures.kinds); }
+
+int contentAddToGroup(ScriptState& state, const Args& args) {
+    Content& content = contentToChange(state, args.call());
+    if (args.count() != 2) {
+        args.expectCount(3);
+    }
+    const TextId group = toId(args.call(), "a group's ID", args[0]);
+    if (group.mod() == "base" && group.text() != RIDER_TAUNTS && group.text() != RIDER_FINISHES) {
+        fail("{}: the game has no group '{}'", args.call().text(), group.text());
+    }
+    GestureMember member;
+    member.gesture = toId(args.call(), "an animation's ID", args[1]);
+    if (content.gestures.kinds.find(member.gesture) == nullptr) {
+        fail("{}: there is no animation '{}'", args.call().text(), member.gesture.text());
+    }
+    if (args.count() == 3) {
+        const Options options(args, 2, {"weight", "seat", "min_speed", "max_speed"});
+        constexpr float MOST = 1000;
+        options.readPositive("weight", member.weight);
+        if (member.weight > MOST) {
+            fail("{} can't be more than {}", options.placeOf("weight").text(), MOST);
+        }
+        if (options.has("seat")) {
+            const SeatKind seat = toEnum<SeatKind>(options.placeOf("seat"), options.get("seat"));
+            member.on_sport = seat == SeatKind::SPORT;
+            member.on_cruiser = seat == SeatKind::CRUISER;
+        }
+        for (const auto& [name, speed] : {std::pair{"min_speed", &member.min_speed}, std::pair{"max_speed", &member.max_speed}}) {
+            *speed = options.has(name) ? toFloat(options.placeOf(name), "a number", options.get(name)) : *speed;
+        }
+        if (member.min_speed > member.max_speed) {
+            fail("{} can't be more than max_speed", options.placeOf("min_speed").text());
+        }
+    }
+    constexpr std::size_t MOST_MEMBERS = 1000;
+    std::vector<GestureMember>& members = content.gestures.groups[group];
+    if (members.size() >= MOST_MEMBERS) {
+        fail("{}: '{}' has {} animations already", args.call().text(), group.text(), MOST_MEMBERS);
+    }
+    state.sandbox.useSteps(STEPS_PER_ADDED);
+    members.push_back(std::move(member));
+    return 0;
+}
+
 int contentAttachments(ScriptState& state, const Args& args) {
     return listIds(state, args, contentToRead(state, args.call()).attachments.kinds);
 }
@@ -1258,6 +1337,32 @@ int riderDetach(World& world, Rider& rider, const Args& args) {
     return giveBack(args, detach(rider, toAttachment(world, args)));
 }
 
+bool canGesture(const Rider& rider) { return !rider.machine.tumbling; }
+// Whether he makes it now.
+int riderPlayAnimation(World& world, Rider& rider, const Args& args) {
+    const TextId id = args.id("an animation's ID");
+    if (world.content.gestures.kinds.find(id) == nullptr) {
+        fail("{}: there is no animation '{}'", args.call().text(), id.text());
+    }
+    if (canGesture(rider)) {
+        startGesture(world, rider, id);
+    }
+    return giveBack(args, canGesture(rider));
+}
+// Whether there was one for him.
+int riderPlayFrom(World& world, Rider& rider, const Args& args) {
+    const TextId group = args.id("a group's ID");
+    if (!world.content.gestures.groups.contains(group)) {
+        fail("{}: no mod has added anything to a group '{}'", args.call().text(), group.text());
+    }
+    return giveBack(args, canGesture(rider) && startFromGroup(world, rider, world.random, group.text(), 0, GestureUse::PLAIN));
+}
+int riderStopAnimation(World&, Rider& rider, const Args& args) {
+    args.expectCount(0);
+    rider.gesture = {};
+    return 0;
+}
+
 int riderSetLights(World&, Rider& rider, const Args& args) {
     rider.has_lights = toBool(args.call(), "true or false", args.only());
     return 0;
@@ -1265,6 +1370,9 @@ int riderSetLights(World&, Rider& rider, const Args& args) {
 
 // Reading. How many values they were given is looked at before.
 int riderHasLights(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.has_lights); }
+int riderAnimation(const World&, const Rider& rider, const Args& args) {
+    return rider.gesture.kind.empty() ? giveBack(args, sol::lua_nil) : giveBack(args, rider.gesture.kind.text());
+}
 int riderName(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.name); }
 int riderBike(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.bike.text()); }
 int riderControl(const World&, const Rider& rider, const Args& args) { return giveBack(args, enumToText(rider.control)); }
@@ -1454,6 +1562,10 @@ constexpr RiderFunction RIDER_FUNCTIONS[] = {
     {"selectWeapon", nullptr, riderSelectWeapon},
     {"givePowerUp", nullptr, riderGivePowerUp},
     {"attach", nullptr, riderAttach},
+    {"playAnimation", nullptr, riderPlayAnimation},
+    {"playFrom", nullptr, riderPlayFrom},
+    {"stopAnimation", nullptr, riderStopAnimation},
+    {"animation", riderAnimation},
     {"detach", nullptr, riderDetach},
     {"attachments", nullptr, nullptr, riderAttachments},
     {"setLights", nullptr, riderSetLights},
@@ -1571,6 +1683,9 @@ constexpr GameFunction GAME_FUNCTIONS[] = {
     {"content", "addAttachment", contentAddAttachment},
     {"content", "attachment", contentAttachment},
     {"content", "attachments", contentAttachments},
+    {"content", "addAnimation", contentAddAnimation},
+    {"content", "animations", contentAnimations},
+    {"content", "addToGroup", contentAddToGroup},
     {"content", "setPlace", contentSetPlace},
     {"content", "addLight", contentAddLight},
     {"content", "removeLights", contentRemoveLights},
@@ -1823,6 +1938,7 @@ ScriptMod& addScriptMod(ScriptState& state, const std::string& id, ModKind kind)
     addEnum<PickupKind>(lua, mod.globals);
     addEnum<RideEventKind>(lua, mod.globals);
     addEnum<AttachTo>(lua, mod.globals);
+    addEnum<SeatKind>(lua, mod.globals);
     addEnum<LightKind>(lua, mod.globals);
     return mod;
 }

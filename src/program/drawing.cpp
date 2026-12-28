@@ -160,7 +160,7 @@ void useOwnModels(Drawing& drawing, std::span<const ModWorld> worlds) {
     }
     std::vector<ModModels::File> files;
     for (const OwnModel& model : drawing.own_model_files) {
-        files.push_back({model.id, model.mod + "/" + model.path, *model.glb});
+        files.push_back({model.id, model.mod + "/" + model.path, *model.glb, model.object ? model.object->turns : std::vector<ModelTurn>()});
     }
     drawing.own_models = std::make_unique<ModModels>(*drawing.renderer, files);
     const ExtraModels& extra = drawing.own_models->models();
@@ -206,6 +206,8 @@ void useWorlds(Drawing& drawing, std::span<const ModWorld> worlds) {
     }
 }
 
+void useReplacements(Drawing& drawing, std::span<const Mod> mods) { drawing.replacements.use(mods, drawing.assets, drawing.uploaded, *drawing.renderer); }
+
 RenderSettings renderSettings(const Settings& settings) {
     constexpr float DETAIL_DISTANCES[] = {1, 2, 4};  // Settings::detail_distance
     RenderSettings result;
@@ -222,7 +224,10 @@ RenderSettings renderSettings(const Settings& settings) {
     return result;
 }
 
-std::vector<Instance> worldInstances(const Drawing& drawing, ShownArea area) {
+std::vector<Instance> worldInstances(const Drawing& drawing, ShownArea area, StandingParts* parts) {
+    if (parts != nullptr) {
+        parts->clear();
+    }
     constexpr float BRIGHTNESS = 5 / 255.0f;  // the original adds this to the ground's colours
     std::vector<Instance> instances;
     const std::vector<WorldCell>& cells = drawing.assets.world.cells;
@@ -246,6 +251,9 @@ std::vector<Instance> worldInstances(const Drawing& drawing, ShownArea area) {
                 thing.rotation = item.faces_camera ? Quat{} : item.rotation;
                 thing.faces_eye = item.faces_camera;
                 thing.scale = item.scale;
+                if (const Model* const model = parts != nullptr ? drawing.assets.models.find(item.model) : nullptr) {
+                    parts->add(instances.size(), *model, thing.position);
+                }
                 instances.push_back(thing);
             }
         }

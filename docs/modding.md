@@ -28,6 +28,7 @@ and `mods/example_signals` makes traffic lights and railroad crossings work.
 | `kind` | `gameplay` (the default) changes the race, so every player in it needs the mod. `visual` is only for this player: it can look at the race but not change it |
 | `needs` | Mods that must load before yours, such as one whose bikes you change. Optional |
 | `works_with` | Mods that load before yours if they are there, for one that adds something to them but also goes without. Optional |
+| `replaces` | Your models and animations in the place of the game's: `{ "base:model_car_taxi": "my_mod:model_taxi" }`, see [Replacing the game's own](#replacing-the-games-own). Optional |
 | `options` | What players can set, see "Options". Optional |
 | `inputs` | Keys and buttons for your mod, see "Controls". Only for gameplay mods. Optional |
 
@@ -141,6 +142,10 @@ draws random numbers, only works in `main.lua`. A dot and a colon both work:
 | `rider.attach(id)` | Race | Puts an attachment on him or his bike, see "Hats, plates and other attachments". `true` if he has it now, `false` if he has 16 already |
 | `rider.detach(id)` | Race | Takes it off. `false` if he didn't have it |
 | `rider.attachments()` | Race | A list of the IDs that he has, his bike's included |
+| `rider.playAnimation(id)` | Race | He makes a movement of a mod, see [New animations](#new-animations). `false` if he can't now, as he lies on the ground |
+| `rider.playFrom(group)` | Race | He makes one of a group, by chance. `false` if none of them fits his bike and speed |
+| `rider.stopAnimation()` | Race | He goes on as usual |
+| `rider.animation()` | Race | The ID of the one that he makes, or `nil` |
 | `rider.powerUp()` | Race | Two values: its kind, and how many seconds are left |
 | `rider.isAttacking()` | Race | Also while he only holds his arm up |
 | `rider.isStunned()` | Race | By a tazer or a cattle prod: he can't steer |
@@ -215,6 +220,9 @@ draws random numbers, only works in `main.lua`. A dot and a colon both work:
 | `content.addAttachment(id, { model =, on =, place =, position =, turn =, scale =, for_everybody = })` | Loading | Something to wear, or for a bike; see "Hats, plates and other attachments". `model`, `on` and `place` are needed |
 | `content.attachment(id)` | Always | A copy of `model`, `on`, `place`, `scale` and `for_everybody` |
 | `content.attachments()` | Always | A list of all IDs |
+| `content.addAnimation(id, { animation =, cruiser = })` | Loading | A new movement for riders, see [New animations](#new-animations). `cruiser`: another file for riders on cruisers |
+| `content.animations()` | Always | A list of the IDs of all that mods have added |
+| `content.addToGroup(group, id, { weight =, seat =, min_speed =, max_speed = })` | Loading | Puts an animation into a group, of which one is picked by chance. The options can be left out |
 | `content.setPlace(model, place, { from =, position =, turn = })` | Loading | Adds a place to one bike or rider, or moves one |
 | `content.addLight(id, kind, { position = { x =, y =, z = }, glow =, turn =, color = { red =, green =, blue = } })` | Loading | A light on a bike, `base:bike_dumoto_500`, or on everything with a model, `base:model_car_taxi`. `kind`: `LightKind.HEAD`, `TAIL`, `STREET`, `LANTERN` or `GLOW`, which only glows and lights nothing, or one of the signals. `glow`: how large the glow is, 1 is usual and 0 none. `turn`: so many degrees further to the left it shines, 0 is usual. `color`: each from 0 to 1, such as `{ red = 1 }`; without it the light has the colour of its kind. In metres from the model's middle: `x` ahead, `y` to the left, `z` up. The first one takes the place of all that the thing has by itself. See "Lights and the folder objects" |
 | `content.removeLights(id)` | Loading | It has none then |
@@ -364,14 +372,93 @@ The file for `my_mod:model_hat` is `models/model_hat.glb`. Its name must begin w
    Automatic (which keeps a PNG a PNG) and Compression off, and switch Apply Modifiers on.
 
 The game shows the base color, the image and its alpha. As with its own models, light and shadow on the sides have to be in
-the image: only the ground below makes all of it brighter or darker. It leaves out vertex colors, metal, roughness, glow,
-animations and bones.
+the image: only the ground below makes all of it brighter or darker. It leaves out vertex colors, metal, roughness and glow.
 At most 65,536 triangles and as many corners, 1000 objects and 16 materials, 4 million pixels for all images together, and
 nothing farther than 100 m from the origin. The models of all mods together can take 256 MB on the graphics card. Fewer are
 better, as everybody may wear one: a hat does well with 100 triangles. A file with a mistake stops your
 `main.lua`, and the log names the file and what is wrong.
 
-The game's own models can't be replaced by a file yet.
+### Parts that move
+
+A model can have parts that move, wherever it is used. There are two ways:
+
+- **An animation in the file.** Animate objects or an armature in Blender, and leave Animation switched on when you export. The
+  first animation plays over and over, at most 60 seconds long. With an armature each triangle goes with the one bone that has
+  the most weight; there can be 128 bones.
+- **A part that turns.** Make it an object of its own with its origin where it turns, such as the hub of a windmill's blades,
+  and name it in `turns` in your [world.json](#worldjson). It needs no animation.
+
+        "objects": [{ "model": "my_mod:model_windmill", "turns": [{ "part": "blades", "axis": [1, 0, 0], "speed": 60, "wind": true }] }]
+
+| Entry of `turns` | What |
+|---|---|
+| `part` | The object's name in Blender |
+| `axis` | What it turns around: x is ahead, y to the left, z up. `[1, 0, 0]` if it isn't there, right for a windmill that looks ahead |
+| `speed` | Degrees a second, 90 if it isn't there. Less than 0 turns it the other way |
+| `wind` | `true`: slower when there is no wind |
+
+What one crashes into doesn't move with them.
+
+### Replacing the game's own
+
+`replaces` in the `mod.json` puts your models in the place of the game's, and needs no script:
+
+    "replaces": {
+        "base:model_car_taxi": "my_mod:model_taxi",
+        "base:anim_rider_sport_wheelie": "my_mod:anim_wheelie"
+    }
+
+It works in gameplay and in visual mods. A visual one changes it only for its player, also online. They only look different: how a
+bike rides and what one crashes into stay as they are. If two mods replace the same thing, the last one wins.
+
+Make it like any other model: its front looks at you in Blender's front view, it stands on the ground, and its origin is below its
+middle. The game puts it where the original stood. Its lights, turning parts and `ignore_lighting` come from its entry
+in `world.json`; without `lights` it keeps those of the original. Some things need objects with certain names:
+
+| What | Objects |
+|---|---|
+| Bikes | `front_wheel` and `rear_wheel`, each with its origin at the axle, turn as they ride. The rear one goes where the original's is. Without them the wheels stand still |
+| Riders and people | `torso`, `left_upper_arm`, `left_forearm`, `right_upper_arm`, `right_forearm`, `neck`, `head`, `left_thigh`, `left_lower_leg`, `right_thigh`, `right_lower_leg`, as objects or as bones. Whatever is on none of them goes with the torso. The model has to sit as the original does on its bike, with the origin in the same place, and people have to stand as theirs do: begin with the original. A material called `skin_head` or `skin_torso` shows the clothes of whoever it is |
+| Weapons | `grip`, `part_2`, `part_3` and `part_4` for those that swing, such as the chain |
+
+The menus have finer models of bikes and riders, such as `base:model_bike_dumoto_500_menu`. Your bike is in the menus too;
+replace that one as well if you have a finer one yourself.
+
+The file for `my_mod:anim_wheelie` is `anims/anim_wheelie.glb`, made as in [New animations](#new-animations). All of its bones
+count, and the game decides how fast it plays. The animations of weapons can't be replaced.
+
+### New animations
+
+A new movement for riders, such as a raised fist, is a file in the folder `anims` whose name begins with `anim_`. In it are
+objects or bones with the names of a rider's from the table above, and one animation of at most 60 seconds. Those that keep
+still in it go on with what the rider does anyway: animate only an arm, and he still leans into the turns. It begins and
+ends softly by itself. The bones' rest pose has to be how a rider sits on his bike: only how they move from there counts.
+
+    content.addAnimation("my_mod:fist_pump", { animation = "my_mod:anim_fist_pump" })
+    content.addToGroup("base:rider_finishes", "my_mod:fist_pump", { weight = 2 })
+
+    events.onFinish(function(rider)
+        rider.playAnimation("my_mod:fist_pump")
+    end)
+
+It is only seen, and changes nothing about how he rides. It ends when its time is over, when he falls, is stunned, or strikes.
+
+Of a group, one is picked by chance. The game has two, in which its own movements are too:
+
+| Group | When |
+|---|---|
+| `base:rider_taunts` | He shakes his weapon at somebody. The original has 4 |
+| `base:rider_finishes` | He finishes and cheers or is angry. The original has 2. He stays as he is at its end |
+
+Any other name makes a group of your own, for `rider.playFrom("my_mod:joy")`; other mods can add to it.
+
+| Option of `content.addToGroup` | What |
+|---|---|
+| `weight` | How often it comes: 1 if it isn't there, as often as each of the original's. At most 1000 |
+| `seat` | `SeatKind.SPORT` or `SeatKind.CRUISER`: only on such bikes |
+| `min_speed`, `max_speed` | Only at such a speed, in metres a second |
+
+### An example without a file
 
 The game brings no attachments of its own: without a mod nobody wears anything. A bat on the back of whoever leads needs no
 file, as the bat is one of the game's:
@@ -444,6 +531,7 @@ crashes into a box around it.
 | `size` | Along its x (ahead), y (to the left) and z (up), in metres, around its origin. Without it that of the model. A post is as thick as the larger of the first two |
 | `lights` | As in the files in the folder [objects](#lights-and-the-folder-objects) |
 | `ignore_lighting` | `true`: always in its full colors, day and night |
+| `turns` | Parts that turn, see [Parts that move](#parts-that-move) |
 
 A thing that leans is still hit as if it stood upright. To place models of another mod, name that mod in `needs`.
 

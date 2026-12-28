@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "animation/rider_animation.hpp"
+#include "animation/moving_parts.hpp"
 #include "assets/assets.hpp"
 #include "fog_clouds.hpp"
 #include "free_look.hpp"
@@ -57,6 +58,8 @@ struct RaceLook {
     float mark_distance = 65;   // how far away skid marks are seen, in metres
     FogCloudLook fog_clouds;
     float darkness = 0;            // from 0 to 1: how bright lamps are
+    PartClock parts;               // for what moves by itself
+    float rain_slant = 1;          // how much of the speed one rides at leans the rain over: 0 while the race stands still
 };
 
 class RaceShow;

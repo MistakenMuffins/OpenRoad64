@@ -80,8 +80,10 @@ void MenuModels::take(Assets& assets, const Content& content) {
         // "base:bike_rattler_600" is "base:model_bike_rattler_600", with a finer one for the menus.
         std::string name = id.text();
         name.insert(name.find(':') + 1, "model_");
-        const Model* const fine = find(name + "_menu");
-        if (const Model* const model = fine != nullptr ? fine : find(name)) {
+        // One that a mod has put in its place is as fine as it gets.
+        const Model* const usual = find(name);
+        const Model* const fine = usual != nullptr && usual->front ? nullptr : find(name + "_menu");
+        if (const Model* const model = fine != nullptr ? fine : usual) {
             const BikeParams& params = kind.tuning.bike;
             const float up = kind.tuning.is_cruiser ? CRUISER_RIDER_UP : SPORT_RIDER_UP;
             m_bikes.emplace(id, Bike{fine != nullptr ? fromItsMiddle(*model) : fromHalfItsLength(*model), kind.tuning.is_cruiser, isPoliceBike(id), {params.rider_x, 0, params.rider_height + up}});

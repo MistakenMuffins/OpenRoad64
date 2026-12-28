@@ -7,10 +7,12 @@
 #include <optional>
 #include <string>
 
+#include "animation/moving_parts.hpp"
 #include "assets/assets.hpp"
 #include "mod_models.hpp"
 #include "render/asset_upload.hpp"
 #include "render/renderer.hpp"
+#include "replacements.hpp"
 #include "settings/settings.hpp"
 #include "worlds/added_world.hpp"
 
@@ -39,6 +41,7 @@ struct Drawing {
     // The mods' own models, which are in `assets` and `uploaded` too, with their lights.
     std::unique_ptr<ModModels> own_models = {};
     std::vector<OwnModel> own_model_files = {};
+    Replacements replacements = {};  // of the game's own things
 };
 
 std::string artFolder();  // art/, beside the program
@@ -53,6 +56,9 @@ void updateWindows(Drawing& drawing);
 // From now on the world has what these mods add to it, and nothing of others. It takes a moment if that isn't so already.
 void useWorlds(Drawing& drawing, std::span<const ModWorld> worlds);
 
+// The same for the game's own models and animations that they replace.
+void useReplacements(Drawing& drawing, std::span<const Mod> mods);
+
 RenderSettings renderSettings(const Settings& settings);
 
 // What of the world is drawn: one area, such as the island or the arena that a race is in (see
@@ -60,5 +66,5 @@ RenderSettings renderSettings(const Settings& settings);
 using ShownArea = std::optional<int>;
 inline bool isShown(const WorldCell& cell, ShownArea area) { return cell.exists && (!area || cell.area == *area); }
 
-// The ground and everything that stands on it, for a scene.
-std::vector<Instance> worldInstances(const Drawing& drawing, ShownArea area);
+// The ground and everything that stands on it, for a scene. `parts` gets what moves there; it needs drawing.assets as it is now.
+std::vector<Instance> worldInstances(const Drawing& drawing, ShownArea area, StandingParts* parts = nullptr);
