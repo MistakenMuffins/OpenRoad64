@@ -71,7 +71,7 @@ private:
     void updateReplay(Uint64 now_ns);
     void handleReplayEvent(const SDL_Event& event, const RaceWindow* window);
     void placeAround();  // for its track
-    void addStandingLights(std::uint32_t number, const TextId& model, const Vec3f& place, const Quat& rotation);
+    void addStandingLights(std::uint32_t number, const TextId& model, const Vec3f& place, const Quat& rotation, const Vec3f& scale = {1, 1, 1});
     void startClock(Uint64 now_ns);
     void openMenuIfFocusLost();
     float standStill(Uint64 now_ns, float seconds);

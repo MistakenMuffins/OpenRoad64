@@ -118,13 +118,11 @@ bool RacePage::open(const std::string& rom_path) {
         if (!assets) {
             return false;
         }
+        m_ui.load();
+        addWorlds(assets->world, assets->tracks, worldsOf(m_ui.ownMods()));
         const Content content = raceContent(*assets);
-        m_tracks.clear();
+        takeTracks(content);
         m_bikes.clear();
-        for (const auto& [id, kind] : content.tracks) {
-            const bool is_circuit = kind.path->start != 0;
-            m_tracks.push_back({id, kind.name_key, is_circuit, is_circuit ? kind.path->lap_length : kind.path->path_length});
-        }
         for (const auto& [id, kind] : content.bikes) {
             const BikeStats* const stats = assets->bike_stats.find(id);
             m_bikes.push_back({id, kind.name_key, kind.tuning.is_cruiser, stats != nullptr ? *stats : BikeStats{}});
@@ -152,6 +150,24 @@ bool RacePage::open(const std::string& rom_path) {
     m_ui.scripts().open(PAGE);
     m_menu.rows();  // what is there to say from here on is for this page
     return true;
+}
+
+void RacePage::takeTracks(const Content& content) {
+    m_tracks.clear();
+    for (const auto& [id, kind] : content.tracks) {
+        const bool is_circuit = kind.path->start != 0;
+        m_tracks.push_back({id, kind.name_key, is_circuit, is_circuit ? kind.path->lap_length : kind.path->path_length});
+    }
+}
+
+void RacePage::worldHasChanged(const Content& content) {
+    if (m_tracks.empty()) {
+        return;  // nothing was read yet
+    }
+    takeTracks(content);
+    m_big_game.take(content);
+    const auto found = std::ranges::find(m_tracks, m_choices.track, &TrackChoice::id);
+    chooseTrack(found != m_tracks.end() ? static_cast<std::size_t>(found - m_tracks.begin()) : 0);
 }
 
 void RacePage::showIntro() {
@@ -497,7 +513,7 @@ std::string RacePage::goOnline(bool as_host, const std::string& address) {
     }
     const char* const folder = SDL_GetBasePath();
     const std::string folder_text = folder != nullptr ? folder : "";
-    GameData data = {assets->world, raceContent(*assets), std::u8string(folder_text.begin(), folder_text.end())};
+    GameData data = {assets->world, assets->tracks, raceContent(*assets), std::u8string(folder_text.begin(), folder_text.end())};
     m_online = as_host ? OnlineGame::host(std::move(data), m_choices, m_settings.bugs, {m_settings.host_port, m_settings.host_for_network}, problem)
                        : OnlineGame::join(std::move(data), m_choices, address, problem);
     return problem;

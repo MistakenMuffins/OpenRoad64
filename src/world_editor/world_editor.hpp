@@ -1,0 +1,239 @@
+// The World Editor: the whole world as a race shows it, through which one flies or moves as in Blender. One puts props into it
+// and draws roads, which are saved in the world.json of a mod, and looks at where the races go. What is the original's own
+// can be looked at and copied, but never changed.
+#pragma once
+
+#include <SDL3/SDL.h>
+
+#include <array>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "editor_camera.hpp"
+#include "glow_outline.hpp"
+#include "menu/menu_input.hpp"
+#include "race_lines.hpp"
+#include "race_screen/race_pictures.hpp"
+#include "race_screen/race_screen.hpp"
+#include "race_screen/race_window.hpp"
+#include "race_view/object_lights.hpp"
+#include "worlds/world_edit.hpp"
+
+class WorldEditor {
+public:
+    enum class Tab { PROPS, ROADS, RACES };
+    enum class Tool { MOVE, TURN, SCALE };
+    enum class Axis { FREE, X, Y, Z };
+    // What the panel has. The rows of the list follow behind LIST_ROW.
+    enum ControlId : int {
+        TAB_PROPS, TAB_ROADS, TAB_RACES, TIME,
+        SEARCH, GROUP, NEW_ROAD, ADD_POINTS,
+        ROAD_WIDTH, ROAD_COLOR, ROAD_LINE_COLOR, ROAD_MIDDLE, ROAD_EDGES, ROAD_LOOP, ROAD_RACE, INSERT_POINT,
+        SHOW_TRAFFIC, SHOW_PEOPLE, SHOW_POLICE, SHOW_PICKUPS, GO_TO_START,
+        MOVE, TURN, SCALE, AXIS, COPY, DELETE_IT, UNDO, REDO, FRAME, ALL, NONE,
+        WORLD, SAVE, BACK,
+        LIST_ROW
+    };
+    struct Control {
+        enum class Kind { BUTTON, CHOICE, SLIDER, ROW, TEXT };  // CHOICE: its left quarter goes back
+
+        int id = 0;
+        SDL_FRect rect = {};
+        std::string label;
+        Kind kind = Kind::BUTTON;
+        bool is_on = false;
+        float value = 0;  // of a slider, from 0 to 1
+    };
+
+    // The drawing and the settings have to stay. `mods`: the folder with all of them.
+    WorldEditor(Drawing& drawing, const Settings& settings, const std::filesystem::path& mods, SDL_Window* window);
+    ~WorldEditor();
+    WorldEditor(const WorldEditor&) = delete;
+    WorldEditor& operator=(const WorldEditor&) = delete;
+
+    void handleEvent(const SDL_Event& event);
+    DrawResult draw(Uint64 now_ns);  // SDL_GetTicksNS()'s time
+
+    bool hasWindow() const { return m_window.isOpen(); }
+    bool isDone() const { return m_is_done; }
+    bool wantsQuit() const { return m_wants_quit; }
+
+    // For the test.
+    Frame frame(int width = 0, int height = 0);
+    void moveOn(float seconds);
+    const RaceWindow& window() const { return m_window; }
+    EditorCamera& camera() { return m_camera; }
+    const WorldDocument& document() const { return m_document; }
+    const EditSelection& selection() const { return m_selection; }
+    std::vector<Control> controls() const;
+    bool isFlying() const { return m_is_flying; }
+    float hour() const { return m_hour; }
+    const RaceLines* lines() const { return m_lines ? &*m_lines : nullptr; }
+    const std::string& message() const { return m_message; }
+
+private:
+    // A kind of thing that can be placed.
+    struct PropKind {
+        TextId model;
+        std::string name;
+        ObjectGroup group;
+    };
+    struct RaceEntry {
+        TextId id;
+        std::string name;
+    };
+    // What the mouse is on.
+    struct Pointed {
+        std::optional<std::size_t> prop = std::nullopt;
+        std::optional<std::size_t> road = std::nullopt, point = std::nullopt;
+        std::optional<SceneryItem> original = std::nullopt;
+        std::optional<Vec3f> place = std::nullopt;  // on the ground, on a road or on the thing
+    };
+    // Something that follows the mouse until it is confirmed.
+    struct Operation {
+        Tool tool = Tool::MOVE;
+        WorldFile before;
+        Vec3f middle;
+        std::optional<SDL_FPoint> from;  // where the mouse was at first
+        Axis axis = Axis::FREE;
+        std::string typed;
+    };
+    struct StandingLights {
+        std::vector<ObjectLight> lights;
+        LitThing thing;
+    };
+
+    // world_editor.cpp
+    void loadLists();
+    void updateWorld();   // puts the document's roads into the drawing
+    void updateArea();
+    void updateLines();
+    std::optional<float> groundHeight(float x, float y, float z) const;
+    std::optional<Vec3f> groundUnder(SDL_FPoint mouse) const;
+    Pointed pointedAt(SDL_FPoint mouse) const;
+    void changeSelected(WorldFile world);
+    void select(const Pointed& pointed, bool adds);
+    void selectAll(bool all);
+    void frameSelected();
+    void begin(Tool tool);
+    void applyOperation();
+    void finish(bool keeps);
+    void copy();
+    void deleteThem();
+    void undo(bool again);
+    void takeProp(const TextId& model);
+    void placeProp();
+    void newRoad();
+    void addPoint();
+    void insertPoint();
+    void changeRoad(const std::function<void(WorldRoad&)>& change);
+    void save();
+    void leave(bool may_lose);  // unsaved changes: only after a warning, and only with the button. Esc is pressed too easily
+    void setFlying(bool flies);
+    void stopInHand();
+    bool isBusy() const { return m_operation || m_in_hand || m_draws_road; }
+
+    void handleKey(const SDL_KeyboardEvent& key);
+    bool handleOperationKey(const SDL_KeyboardEvent& key);
+    void handleMouse(const SDL_Event& event);
+    void clickWorld(bool adds);
+    void handleGamepad(const SDL_Event& event);
+    void movePointer(SDL_FPoint to);
+
+    void buildScene();
+    void addOwnProps();
+    void addLines(OverlayPainter& painter) const;
+    void addHandles(OverlayPainter& painter) const;
+    void addPickups();
+    float sunHeight() const;
+
+    // editor_panel.cpp
+    void press(int id, int direction);
+    void slide(int id, float value);
+    void pressRow(std::size_t number);
+    void activateFocus();
+    void moveFocus(int across, int down);
+    void scroll(int rows);
+    std::vector<std::string> listNames() const;
+    std::optional<std::size_t> listChoice() const;
+    std::size_t rowsShown() const;
+    float listTop() const;
+    std::vector<std::size_t> shownKinds() const;  // those that the search finds
+    void addEditButtons(std::vector<Control>& to) const;
+    void search(bool on);
+    const Control* controlAt(const std::vector<Control>& controls, SDL_FPoint mouse) const;
+    const PropKind* previewed() const;  // the prop in the list that the mouse is on, or the chosen one
+    std::optional<View> previewOf(float width);
+    void drawPanel(OverlayPainter& painter);
+    void drawHelp(OverlayPainter& painter) const;
+    std::string selectionText() const;
+
+    Drawing& m_drawing;
+    const Settings& m_settings;
+    LetterPictures m_letters;
+    RacePictures m_pictures;
+    RaceWindow m_window;
+    MenuInput m_input;
+    GlowOutlines m_outlines;
+    WorldDocument m_document;
+    EditorCamera m_camera;
+
+    std::vector<PropKind> m_kinds;
+    std::vector<RaceEntry> m_races;
+    std::uint32_t m_races_of = 0;  // the world whose list this is
+
+    // The world as it is drawn, but for the props.
+    std::string m_roads_drawn;
+    std::uint32_t m_revision = 0;
+    Uint64 m_next_roads_ns = 0;
+    std::uint32_t m_roads_number = 0;
+    ShownArea m_area;
+    bool m_is_built = false;
+    std::vector<Instance> m_base;
+    std::vector<StandingLights> m_lights;
+    std::vector<SceneryItem> m_originals;
+    Scene m_scene, m_preview;
+
+    Tab m_tab = Tab::PROPS;
+    std::string m_search;
+    bool m_is_searching = false;
+    int m_group = -1;  // -1: all
+    std::size_t m_scroll = 0;
+    std::optional<std::size_t> m_kind, m_race;  // chosen in the list
+    float m_hour = 12;
+    bool m_shows_traffic = true, m_shows_people = false, m_shows_police = false, m_shows_pickups = true;
+    std::optional<RaceLines> m_lines;
+
+    EditSelection m_selection;
+    std::optional<SceneryItem> m_original;  // selected to look at
+    Pointed m_pointed;
+    std::optional<Operation> m_operation;
+    std::optional<WorldProp> m_in_hand;
+    bool m_is_dragged = false;  // the thing in the hand, with the button down
+    bool m_draws_road = false;
+    Axis m_axis = Axis::FREE;
+
+    SDL_FPoint m_pointer = {};
+    bool m_has_pointer = false;  // it is over the world
+    int m_focus = TAB_PROPS;
+    std::optional<int> m_slider;  // that the mouse holds
+    enum class Drag { NONE, ORBIT, PAN } m_drag = Drag::NONE;
+    bool m_is_flying = false;
+    float m_speed = 40;  // metres a second
+    std::array<bool, 7> m_held{};  // right, left, ahead, back, up, down, fast
+    SDL_FPoint m_left_stick = {}, m_right_stick = {};
+    float m_right_trigger = 0, m_left_trigger = 0;
+    bool m_uses_gamepad = false;
+
+    std::string m_message;
+    bool m_may_leave = false;  // he was told that it isn't saved
+    double m_seconds = 0;
+    Uint64 m_last_ns = 0;
+    bool m_is_done = false;
+    bool m_wants_quit = false;
+};
+
+// Shows it in the program's window until the player leaves.
+RaceEnd runWorldEditor(Drawing& drawing, const Settings& settings, const std::filesystem::path& mods, SDL_Window* window);

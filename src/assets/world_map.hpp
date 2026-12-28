@@ -245,6 +245,7 @@ struct WorldMap {
     std::vector<ObjectKind> object_kinds;
     RoadNetwork roads;
     std::vector<PickupPlace> pickup_places;
+    std::uint32_t added = 0;  // a checksum of what mods have added; 0: it is the original's
 
     const WorldCell& cell(int x, int y) const { return cells[static_cast<std::size_t>(x) * width + y]; }
     // The area of the cell at a place in metres, such as a track's start. NO_AREA where nothing is.

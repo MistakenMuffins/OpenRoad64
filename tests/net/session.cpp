@@ -75,6 +75,9 @@ TestClient& Session::join(JoinSettings settings) {
     client.sent_mods_folder = settings.sent_mods_folder;
     client.make_scripts = settings.make_scripts;
     client.rejoin_key = settings.rejoin_key;
+    client.map = settings.map != nullptr ? settings.map : client.map;
+    client.content = settings.content ? std::move(*settings.content) : std::move(client.content);
+    client.change_world = settings.change_world;
     joined->client = std::make_unique<Client>(std::move(network), address(), std::move(client));
     m_clients.push_back(std::move(joined));
     return *m_clients.back();

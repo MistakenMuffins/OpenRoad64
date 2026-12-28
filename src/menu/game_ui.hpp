@@ -33,6 +33,8 @@ public:
 
     // Loads the mods unless they are.
     void load();
+    void readModsAgain();  // after one of them has changed on the disk
+    const std::vector<Mod>& ownMods() const { return m_own_mods; }  // after load()
     // Online the race's mods are the host's, so theirs are shown and our other ones not. What only changes the look stays
     // each player's choice. Never while a script runs.
     void useHostMods(std::vector<Mod> mods);
@@ -53,8 +55,9 @@ public:
     void setPlaySound(std::function<bool(const std::string& name)> play) { m_play_sound = std::move(play); }
     // What game.openSettings() does without a race.
     void setOpenSettings(std::function<void()> open) { m_open_settings = std::move(open); }
-    // And game.openObjectEditor().
+    // And game.openObjectEditor() and game.openWorldEditor().
     void setOpenObjectEditor(std::function<void()> open) { m_open_object_editor = std::move(open); }
+    void setOpenWorldEditor(std::function<void()> open) { m_open_world_editor = std::move(open); }
     // Where online.* finds the game that is played online, or null while there is none.
     void setOnlineGame(std::function<OnlineGame*()> game) { m_online_game = std::move(game); }
 
@@ -76,6 +79,7 @@ private:
     std::function<OnlineGame*()> m_online_game;
     std::function<void()> m_open_settings;
     std::function<void()> m_open_object_editor;
+    std::function<void()> m_open_world_editor;
     std::function<bool(const std::string& name)> m_play_sound;
     std::vector<UiScripts::OpenMenu> m_menus_before;  // the launcher's, during a race
 };

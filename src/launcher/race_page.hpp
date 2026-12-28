@@ -32,6 +32,8 @@ public:
 
     // Reads the tracks and bikes from the ROM the first time. False if that can't be done.
     bool open(const std::string& rom_path);
+    // Mods have other worlds now, so there are other tracks.
+    void worldHasChanged(const Content& content);
     void showIntro();  // over the main menu: the title, and before it the logos unless the player skips them
     void close();
     bool isOpen() const { return m_menu.isOpen(); }
@@ -102,6 +104,7 @@ private:
     void openPagesOfGame();           // and closes those that no longer fit what goes on in the online game
     void takeHostsRace();
     const TrackChoice& track() const { return m_tracks[m_track]; }
+    void takeTracks(const Content& content);
     void chooseTrack(std::size_t track);
     // Also the bikes: where players are the police they ride theirs, and afterwards those from before.
     void chooseMode(GameMode mode);

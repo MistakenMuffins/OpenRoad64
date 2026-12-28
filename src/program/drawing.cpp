@@ -128,6 +128,31 @@ void updateWindows(Drawing& drawing) {
     drawing.windows = std::make_shared<const WindowTable>(drawing.renderer->windowTable(pictures));
 }
 
+void useWorlds(Drawing& drawing, std::span<const ModWorld> worlds) {
+    if (drawing.worlds.checksum == checksumOf(worlds)) {
+        return;
+    }
+    for (const DrawnRoad& road : drawing.roads) {
+        drawing.renderer->remove(road.model);
+        drawing.renderer->remove(road.picture);
+    }
+    drawing.roads.clear();
+    removeWorlds(drawing.assets.world, drawing.assets.tracks, drawing.worlds);
+    if (worlds.empty()) {
+        return;
+    }
+    drawing.worlds = addWorlds(drawing.assets.world, drawing.assets.tracks, worlds);
+    for (const RoadMesh& road : drawing.worlds.roads) {
+        DrawnRoad& drawn = drawing.roads.emplace_back();
+        drawn.picture = drawing.renderer->addTexture(road.picture, "road of a mod");
+        drawn.origin = road.origin;
+        const auto side_indices = static_cast<std::uint32_t>(road.indices.size()) - road.road_indices;
+        Mesh mesh = {road.vertices, road.colors, road.indices, {}};
+        mesh.parts = {{road.road_indices, side_indices, {drawing.uploaded.texture(road.side_picture), PartPicture::OWN}}, {0, road.road_indices, {drawn.picture, PartPicture::OWN}, true}};
+        drawn.model = drawing.renderer->addMesh(mesh, "road of a mod");
+    }
+}
+
 RenderSettings renderSettings(const Settings& settings) {
     constexpr float DETAIL_DISTANCES[] = {1, 2, 4};  // Settings::detail_distance
     RenderSettings result;
@@ -167,8 +192,18 @@ std::vector<Instance> worldInstances(const Drawing& drawing, ShownArea area) {
                 thing.position = {item.position.x, item.position.y, item.position.z};
                 thing.rotation = item.faces_camera ? Quat{} : item.rotation;
                 thing.faces_eye = item.faces_camera;
+                thing.scale = item.scale;
                 instances.push_back(thing);
             }
+        }
+    }
+    for (const DrawnRoad& road : drawing.roads) {
+        if (!area || drawing.assets.world.areaAt(road.origin.x, road.origin.y) == *area) {
+            Instance drawn;
+            drawn.model = road.model;
+            drawn.position = {road.origin.x, road.origin.y, road.origin.z};
+            drawn.glow = {BRIGHTNESS, BRIGHTNESS, BRIGHTNESS, 0};
+            instances.push_back(drawn);
         }
     }
     return instances;

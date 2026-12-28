@@ -16,7 +16,6 @@ namespace {
 // In Content::vehicles.
 constexpr int POLICE_CAR = 29;
 constexpr int AMBULANCE = 31, HOT_DOG_TRUCK = 32;
-constexpr float LANE_OFFSET = 2.75f;  // from the middle of the road to the middle of a lane
 
 // RR_trafficBodyInit: 2 tons, without spheres.
 BodyParams vehicleBody() {

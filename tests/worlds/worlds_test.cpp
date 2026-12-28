@@ -1,6 +1,8 @@
 // world.json, and what it adds to a made-up world: props that one crashes into, and roads that one can ride on and race over.
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <set>
 
 #include "../check_test.hpp"
@@ -10,6 +12,7 @@
 #include "road_checks.hpp"
 #include "worlds/added_world.hpp"
 #include "worlds/road_ground.hpp"
+#include "worlds/world_edit.hpp"
 
 namespace {
 
@@ -214,10 +217,81 @@ void testRoads() {
     expect(shapeRoad(before, makeRoad({{1, 1}})).sections.empty() && shapeRoad(before, makeRoad({{1, 1}, {1, 1}})).sections.empty(), "one point is no road");
 }
 
+bool isAt(const Vec3f& place, const Vec3f& wanted) { return RR_vec3Distance(place, wanted) < 0.001f; }
+
+void testEdit() {
+    const GroundHeight flat = [](float x, float, float) { return x < 1000 ? std::optional(x > 50 ? 10.0f : 0.0f) : std::nullopt; };
+    WorldFile world;
+    world.props.push_back({CRATE, {0, 0, 0}, {}, {1, 1, 1}});
+    world.props.push_back({CRATE, {20, 0, 2}, {}, {1, 1, 1}});
+    world.roads.push_back(makeRoad({{0, 100}, {30, 100}}));
+    world.roads[0].points[0].position.z = world.roads[0].points[1].position.z = 0;
+    EditSelection both = {.props = {0, 1}, .road = {}, .points = {}};
+    expect(middleOf(world, both) && isAt(*middleOf(world, both), {10, 0, 1}) && !middleOf(world, {}), "the middle of what is selected");
+    moveSelected(world, both, {40, 0, 0}, flat);
+    expect(isAt(world.props[0].position, {40, 0, 0}) && isAt(world.props[1].position, {60, 0, 12}), "what is moved stays as high above the ground");
+    moveSelected(world, both, {-40, 0, 1}, flat);
+    expect(isAt(world.props[0].position, {0, 0, 1}) && isAt(world.props[1].position, {20, 0, 3}), "or is lifted");
+    moveSelected(world, both, {0, 0, -1}, flat);
+    turnSelected(world, both, {10, 0, 0}, {0, 0, 1}, 90, flat);
+    expect(isAt(world.props[0].position, {10, -10, 0}) && std::fabs(world.props[0].turn.z - 90) < 0.01f, "they turn around their middle");
+    turnSelected(world, both, {10, 0, 0}, {0, 0, 1}, -90, flat);
+    scaleSelected(world, both, {10, 0, 0}, {2, 2, 2}, flat);
+    expect(world.props[0].scale.x == 2 && isAt(world.props[0].position, {-10, 0, 0}) && isAt(world.props[1].position, {30, 0, 2}), "and grow away from it");
+    scaleSelected(world, {.props = {0}, .road = {}, .points = {}}, {0, 0, 0}, {100, 1, 0.001f}, flat);
+    expect(world.props[0].scale.x == WorldFile::LARGEST && world.props[0].scale.y == 2 && world.props[0].scale.z == WorldFile::SMALLEST, "but not without end");
+    WorldFile far_away = world;
+    moveSelected(far_away, both, {1e6f, 0, 1e6f}, flat);
+    std::string error;
+    expect(readWorld(writeWorld(far_away), error).has_value(), "nor so far away that the file can't have it");
+    EditSelection point = {.props = {}, .road = 0, .points = {1}};
+    moveSelected(world, point, {30, 0, 5}, flat);
+    expect(world.roads[0].points[1].position.x == 60 && world.roads[0].points[1].position.z == 10 && world.roads[0].points[1].lift == 5, "a road's point stays on the ground, and the road above it");
+    EditSelection copied = {.props = {1}, .road = {}, .points = {}};
+    expect(copySelected(world, copied) && world.props.size() == 3 && copied.props == std::set<std::size_t>{2}, "a copy is selected");
+    deleteSelected(world, copied);
+    expect(world.props.size() == 2 && copied.isEmpty(), "and gone");
+    copied.road = 0;
+    deleteSelected(world, copied);
+    expect(world.roads.empty(), "a road too");
+    WorldFile full;
+    full.props.assign(WorldFile::MOST_PROPS, {CRATE, {}, {}, {1, 1, 1}});
+    EditSelection one = {.props = {0}, .road = {}, .points = {}};
+    expect(!copySelected(full, one) && full.props.size() == WorldFile::MOST_PROPS, "but there is an end to copies");
+
+    const std::filesystem::path folder = "worlds_test_mods";
+    std::filesystem::remove_all(folder);
+    {
+        WorldDocument document(folder);
+        expect(document.mod() == WorldDocument::FIRST_MOD && document.world().isEmpty() && document.isSaved(), "a new world");
+        document.change(world);
+        expect(!document.isSaved() && document.undo() && document.world().isEmpty() && document.isSaved() && document.redo() && !document.redo(), "undo and redo");
+        expect(document.save() && document.isSaved(), "saved");
+    }
+    {
+        WorldDocument document(folder);
+        expect(writeWorld(document.world()) == writeWorld(world), "and opened again");
+        std::vector<std::string> problems;
+        const std::vector<Mod> mods = readMods(folder, problems);
+        expect(problems.empty() && mods.size() == 1 && worldsOf(mods).size() == 1, "it is a mod that the game reads");
+        document.openNext(1);
+        expect(document.mod() != WorldDocument::FIRST_MOD && document.world().isEmpty(), "and there can be another one");
+    }
+    const std::filesystem::path file = folder / WorldDocument::FIRST_MOD / WORLD_FILE;
+    std::ofstream(file) << "{ broken";
+    {
+        WorldDocument document(folder);
+        expect(!document.problem().empty() && !document.save(), "a broken file isn't written over");
+        expect(std::filesystem::file_size(file) == 8, "it stays as it is");
+    }
+    std::filesystem::remove_all(folder);
+}
+
 }  // namespace
 
 int main() {
     testFile();
+    testEdit();
     testProps();
     testRoads();
     rideOld();

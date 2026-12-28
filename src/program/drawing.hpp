@@ -11,11 +11,19 @@
 #include "render/asset_upload.hpp"
 #include "render/renderer.hpp"
 #include "settings/settings.hpp"
+#include "worlds/added_world.hpp"
 
 // One of art/hud. They are always there beside the original's, so that the player can switch during a race.
 struct HudPicture {
     TextureId texture;
     float width = 0, height = 0;  // in its own pixels
+};
+
+// A road that a mod has added, on the graphics card.
+struct DrawnRoad {
+    ModelId model;
+    TextureId picture;
+    Vec3f origin;
 };
 
 struct Drawing {
@@ -25,6 +33,8 @@ struct Drawing {
     int graphics_style = 0;  // whose pictures were uploaded: Settings::graphics_style
     std::map<TextId, HudPicture> hud_pictures;
     std::shared_ptr<const WindowTable> windows;  // for Scene::windows
+    AddedWorlds worlds = {};       // what is in assets.world and assets.tracks beside the original's
+    std::vector<DrawnRoad> roads = {};  // in the order of worlds.roads
 };
 
 // Loads the ROM and starts Vulkan, which takes a moment. Null if that can't work here; `problem` then
@@ -33,6 +43,9 @@ std::unique_ptr<Drawing> startDrawing(const Settings& settings, std::string& pro
 
 // After a change of the assets' windows, or of the uploaded pictures.
 void updateWindows(Drawing& drawing);
+
+// From now on the world has what these mods add to it, and nothing of others. It takes a moment if that isn't so already.
+void useWorlds(Drawing& drawing, std::span<const ModWorld> worlds);
 
 RenderSettings renderSettings(const Settings& settings);
 

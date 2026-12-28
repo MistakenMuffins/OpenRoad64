@@ -67,13 +67,17 @@ void GameUi::addRaceFunctions() {
         m_race_actions != nullptr ? m_race_actions->open_settings() : m_open_settings();
         return UiValue();
     }});
-    m_scripts->addFunction({"game", "openObjectEditor", UiUse::COMMAND, [this](const UiArgs& args) {
-        if (m_race_actions != nullptr || !m_open_object_editor) {
-            args.fail("this doesn't work during a race");
-        }
-        m_open_object_editor();
-        return UiValue();
-    }});
+    const auto addEditor = [this](const char* name, const std::function<void()>& open) {
+        m_scripts->addFunction({"game", name, UiUse::COMMAND, [this, &open](const UiArgs& args) {
+            if (m_race_actions != nullptr || !open) {
+                args.fail("this doesn't work during a race");
+            }
+            open();
+            return UiValue();
+        }});
+    };
+    addEditor("openObjectEditor", m_open_object_editor);
+    addEditor("openWorldEditor", m_open_world_editor);
     m_scripts->addFunction({"sound", "play", UiUse::QUESTION, [this](const UiArgs& args) {
         if (m_play_sound && !m_play_sound(args.text(0))) {
             args.fail("there is no sound '" + args.text(0).substr(0, 100) + "'");
@@ -99,6 +103,11 @@ void GameUi::load() {
         LOG_ERROR("mods", "{}", problem);
     }
     reload();
+}
+
+void GameUi::readModsAgain() {
+    m_is_loaded = false;
+    load();
 }
 
 void GameUi::useHostMods(std::vector<Mod> mods) {

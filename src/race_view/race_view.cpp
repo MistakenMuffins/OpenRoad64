@@ -56,7 +56,26 @@ std::uint32_t firstPoseOf(const Model& model, std::uint32_t first, int level) {
     return first;
 }
 
-// Where the decomp has it in g_item_sprites.
+// Whether there is something over a place that keeps the rain off, such as a bridge or a tunnel.
+bool hasRoof(const Ground& ground, const Vec3f& place) {
+    constexpr float HIGHEST = 40, LEAST = 1;  // metres above it
+    GroundPoint above;
+    above.x = place.x * GROUND_UNITS_PER_METRE;
+    above.y = place.y * GROUND_UNITS_PER_METRE;
+    above.z = (place.z + HIGHEST) * GROUND_UNITS_PER_METRE;
+    RR_objInit(above);
+    return RR_objUpdateGround(ground, above) && above.z > (place.z + LEAST) * GROUND_UNITS_PER_METRE;
+}
+
+// Which way the camera looks, level and with length 1.
+Vec3f aheadOf(const CameraPlace& camera) {
+    Vec2f ahead = RR_vec3ToVec2(RR_vec3Sub(camera.target, camera.eye));
+    RR_vec2Normalize(ahead);
+    return {ahead.x, ahead.y, 0};
+}
+
+}  // namespace
+
 SpriteNumber pickupSprite(PickupKind kind) {
     switch (kind) {
         case PickupKind::DOUBLE_DAMAGE: return SPRITE_PICKUP_DOUBLE_DAMAGE;
@@ -78,26 +97,6 @@ SpriteNumber pickupSprite(PickupKind kind) {
     }
     return SPRITE_PICKUP_REPAIR;
 }
-
-// Whether there is something over a place that keeps the rain off, such as a bridge or a tunnel.
-bool hasRoof(const Ground& ground, const Vec3f& place) {
-    constexpr float HIGHEST = 40, LEAST = 1;  // metres above it
-    GroundPoint above;
-    above.x = place.x * GROUND_UNITS_PER_METRE;
-    above.y = place.y * GROUND_UNITS_PER_METRE;
-    above.z = (place.z + HIGHEST) * GROUND_UNITS_PER_METRE;
-    RR_objInit(above);
-    return RR_objUpdateGround(ground, above) && above.z > (place.z + LEAST) * GROUND_UNITS_PER_METRE;
-}
-
-// Which way the camera looks, level and with length 1.
-Vec3f aheadOf(const CameraPlace& camera) {
-    Vec2f ahead = RR_vec3ToVec2(RR_vec3Sub(camera.target, camera.eye));
-    RR_vec2Normalize(ahead);
-    return {ahead.x, ahead.y, 0};
-}
-
-}  // namespace
 
 std::vector<ScreenPart> splitScreen(int players, int window) {
     if (players <= 1) {

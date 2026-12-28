@@ -18,12 +18,14 @@
 #include "net/client.hpp"
 #include "net/host_thread.hpp"
 #include "settings/race_choices.hpp"
+#include "worlds/added_world.hpp"
 
 constexpr int DEFAULT_PORT = 7764;
 
 // What the game's rules need of the ROM. Every PC has the same.
 struct GameData {
     WorldMap map;
+    ContentList<Track> tracks;
     Content content;
     std::filesystem::path folder;  // the program's, with mods/ in it
 };
@@ -84,10 +86,12 @@ public:
 
 private:
     OnlineGame(GameData data) : m_data(std::move(data)) {}
+    void useWorldsOf(std::span<const Mod> mods);  // puts what they add into the data
     void connect(std::unique_ptr<Transport> transport, Address host, const RaceChoices& choices);
     std::vector<RiderWish> wishesOf(const RaceChoices& choices) const;
 
     GameData m_data;
+    AddedWorlds m_worlds;  // that are in it
     std::vector<Mod> m_mods;
     std::unique_ptr<HostThread> m_host;  // before the client, so that it goes last
     std::unique_ptr<Client> m_client;

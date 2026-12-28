@@ -7,6 +7,8 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -47,6 +49,9 @@ struct JoinSettings {
     std::uint64_t rejoin_key = 0;
     BadNetworkSettings network = GOOD_NETWORK;
     MakeScripts make_scripts = makeTestScripts();
+    const WorldMap* map = nullptr;  // null: the host's
+    std::optional<Content> content;
+    std::function<void(std::span<const Mod>, Content&)> change_world;
 };
 
 // On the made-up road, unless map and content are set to others.

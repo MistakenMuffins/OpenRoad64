@@ -177,21 +177,13 @@ RoadThings roadThings(const WorldMap& map) {
 
 }  // namespace
 
-Content raceContent(const Assets& assets) {
+void takeWorld(Content& content, const WorldMap& world, const ContentList<Track>& tracks) {
     const ConsoleFloats float_mode;
-    Content content;
-    content.ride_tuning = assets.ride_tuning;
-    content.riders = assets.riders;
-    content.vehicles = vehicleModels(assets.world);
-    content.things = std::make_shared<const RoadThings>(roadThings(assets.world));
-    for (const auto& [id, tuning] : assets.bike_tunings) {
-        BikeKind kind;
-        kind.name_key = nameKey(id);
-        kind.tuning = tuning;
-        content.bikes.add(id, kind);
-    }
-    const Ground ground = {assets.world, assets.ride_tuning.surfaces};
-    for (const auto& [id, track] : assets.tracks) {
+    content.things = std::make_shared<const RoadThings>(roadThings(world));
+    content.added_world = world.added;
+    content.tracks = {};
+    const Ground ground = {world, content.ride_tuning.surfaces};
+    for (const auto& [id, track] : tracks) {
         TrackKind kind;
         kind.name_key = nameKey(id, track.own_roads ? track.title : "");
         kind.path = buildTrackPath(track, ground);
@@ -199,5 +191,19 @@ Content raceContent(const Assets& assets) {
             content.tracks.add(id, kind);
         }
     }
+}
+
+Content raceContent(const Assets& assets) {
+    Content content;
+    content.ride_tuning = assets.ride_tuning;
+    content.riders = assets.riders;
+    content.vehicles = vehicleModels(assets.world);
+    for (const auto& [id, tuning] : assets.bike_tunings) {
+        BikeKind kind;
+        kind.name_key = nameKey(id);
+        kind.tuning = tuning;
+        content.bikes.add(id, kind);
+    }
+    takeWorld(content, assets.world, assets.tracks);
     return content;
 }

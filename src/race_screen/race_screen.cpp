@@ -95,7 +95,7 @@ void RaceScreen::placeAround() {
     if (world.content.things) {
         for (const StandingThing& thing : world.content.things->standing) {
             if (isShown(m_drawing.assets.world.cells[thing.cell], area)) {
-                addStandingLights(number, thing.model, thing.position, thing.rotation);
+                addStandingLights(number, thing.model, thing.position, thing.rotation, thing.scale);
             }
             number++;
         }
@@ -112,11 +112,11 @@ void RaceScreen::placeAround() {
     m_around.background.panorama.strips = m_drawing.uploaded.sky;
 }
 
-void RaceScreen::addStandingLights(std::uint32_t number, const TextId& model, const Vec3f& place, const Quat& rotation) {
+void RaceScreen::addStandingLights(std::uint32_t number, const TextId& model, const Vec3f& place, const Quat& rotation, const Vec3f& scale) {
     if (const std::vector<ObjectLight>* const lights = findLights(model, m_driver.world().content.object_lights, m_drawing.assets.object_lights)) {
         const Model* const shape = m_drawing.assets.models.find(model);
         if (!lights->empty() && shape != nullptr) {
-            m_standing_lights.push_back({*lights, {{place.x, place.y, place.z}, rotation, shape->lowest.z}, number, std::ranges::any_of(*lights, isSignal, &ObjectLight::kind)});
+            m_standing_lights.push_back({*lights, {{place.x, place.y, place.z}, rotation, shape->lowest.z, scale}, number, std::ranges::any_of(*lights, isSignal, &ObjectLight::kind)});
         }
     }
 }

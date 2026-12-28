@@ -49,6 +49,8 @@ struct WorldRoad {
 struct WorldFile {
     static constexpr std::size_t MOST_PROPS = 5000, MOST_ROADS = 100, MOST_POINTS = 500;
     static constexpr float SMALLEST = 0.1f, LARGEST = 10;  // scales
+    static constexpr float FARTHEST = 20000;               // metres; the world ends long before
+    static constexpr float HIGHEST_LIFT = 200;
 
     std::vector<WorldProp> props;
     std::vector<WorldRoad> roads;

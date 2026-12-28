@@ -46,6 +46,9 @@ struct ScreenPart {
 // corner is there for a view of whomever one likes.
 std::vector<ScreenPart> splitScreen(int players, int window = 0);
 
+// The sign over a thing to pick up. Where the decomp has it in g_item_sprites.
+SpriteNumber pickupSprite(PickupKind kind);
+
 // The player's own settings.
 struct RaceLook {
     OriginalBugs bugs = OriginalBugs::defaults(BugScope::LOOK_ONLY);

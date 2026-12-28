@@ -20,6 +20,9 @@ struct ModWorld {
 // Those of the gameplay mods, in their order. One that is broken is left out, and the log says why.
 std::vector<ModWorld> worldsOf(std::span<const Mod> mods);
 
+// 0: there is nothing in them.
+std::uint32_t checksumOf(std::span<const ModWorld> worlds);
+
 struct AddedWorlds {
     std::uint32_t checksum = 0;  // of all that was added; 0: nothing
     std::vector<RoadMesh> roads;

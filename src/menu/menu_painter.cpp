@@ -75,8 +75,17 @@ void MenuPainter::choiceButton(const std::string& label, const SDL_FRect& rect, 
     textInside(label, {rect.x + BUTTON_INSET / 2, rect.y, rect.w - BUTTON_INSET, rect.h}, style, true);
 }
 
+constexpr float KEY_INSET = 10, KEY_GAP = 6, TEXT_GAP = 12, HINT_GAP = 36;
+
+float hintWidth(const Hint& hint) {
+    float width = TEXT_GAP - KEY_GAP + textWidth(hint.text, HINT_TEXT) + HINT_GAP;
+    for (const std::string& key : hint.keys) {
+        width += textWidth(key, HINT_TEXT) + KEY_INSET * 2 + KEY_GAP;
+    }
+    return width;
+}
+
 void MenuPainter::hintLine(const std::vector<Hint>& hints, const SDL_FRect& rect) {
-    constexpr float KEY_INSET = 10, KEY_GAP = 6, TEXT_GAP = 12, HINT_GAP = 36;
     constexpr float KEY_HEIGHT = 32;
     TextStyle style = HINT_TEXT;
     const float text_top = rect.y + (rect.h - style.height) / 2;

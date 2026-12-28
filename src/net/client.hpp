@@ -4,6 +4,7 @@
 
 #include <cmath>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <span>
 #include <vector>
@@ -20,6 +21,9 @@ struct ClientSettings {
     std::vector<Mod> mods;           // the player's own, from readMods()
     std::filesystem::path sent_mods_folder;  // where mods from hosts are kept
     MakeScripts make_scripts;
+    // Puts what the host's mods add to the world into `map` and the content, before their scripts are loaded. Null: they
+    // add nothing.
+    std::function<void(std::span<const Mod>, Content&)> change_world;
     std::uint64_t rejoin_key = 0;  // from an earlier Client, to get the same riders back
 };
 

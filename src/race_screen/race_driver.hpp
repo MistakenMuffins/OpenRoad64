@@ -102,6 +102,8 @@ public:
     void edit(const RaceEdit& edit) override;
     void restartWith(const RaceChoices& choices, const OriginalBugs& bugs) override;
     std::optional<Replay> takeReplay() override;
+    // Those whose worlds are in the assets, for the replay.
+    void setWorlds(std::span<const Mod> mods);
 
 private:
     void addDemoRiders();
@@ -118,6 +120,7 @@ private:
     std::vector<RiderId> m_riders;
     std::vector<RiderInput> m_inputs;  // by slot
     ReplayRecorder m_recorder;
+    std::vector<Mod> m_worlds;
     std::vector<RideEvent> m_events;  // of the last step
     bool m_has_step = false;          // one that isn't kept yet
     int m_changed_steps = 0;          // so many from the last one on begin with a race that was changed

@@ -936,6 +936,9 @@ std::uint32_t checksumOf(const WorldParts& parts) {
 
 std::uint32_t checksumOf(const Content& content) {
     Checksum checksum;
+    if (content.added_world != 0) {  // without one it is as it always was, so older replays go on working
+        checksum.add(content.added_world);
+    }
     checksum.add(bytesOf(content.ride_tuning));
     checksum.add(bytesOf(content.vehicles));
     for (const auto& [id, bike] : content.bikes) {

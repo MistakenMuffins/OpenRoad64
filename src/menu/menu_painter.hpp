@@ -54,6 +54,8 @@ public:
     void hintLine(const std::vector<Hint>& hints, const SDL_FRect& rect);
 };
 
+float hintWidth(const Hint& hint);  // in a hintLine, with the gap behind it
+
 // Where the buttons of all choices go, side by side, up to the right end of `row`.
 std::vector<SDL_FRect> choiceRects(const std::vector<std::string>& choices, const SDL_FRect& row);
 

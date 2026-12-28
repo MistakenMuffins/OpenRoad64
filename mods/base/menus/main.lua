@@ -3,7 +3,7 @@
 menu.add("base:main", {
     look = Look.GAME,
     background = "base:sprite_main_menu",
-    left = 124, top = 86, bottom = 184, size = 16, row_height = 19,
+    left = 124, top = 86, bottom = 184, size = 14, row_height = 16,
     has_confirm = false,
     rows = function()
         return {
@@ -12,6 +12,7 @@ menu.add("base:main", {
             { kind = Row.ACTION, key = "replays", label_key = "main.replays", color = Color.BLACK, on_use = function() menu.open("base:replays") end },
             { kind = Row.ACTION, key = "options", label_key = "main.options", color = Color.BLACK, on_use = function() menu.open("base:options") end },
             { kind = Row.ACTION, key = "object_editor", label_key = "main.object_editor", color = Color.BLACK, on_use = game.openObjectEditor },
+            { kind = Row.ACTION, key = "world_editor", label_key = "main.world_editor", color = Color.BLACK, on_use = game.openWorldEditor },
         }
     end,
 })

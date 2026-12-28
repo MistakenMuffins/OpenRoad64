@@ -4,6 +4,7 @@
 
 #include "core/lang.hpp"
 #include "debug/log.hpp"
+#include "game/race/race_content.hpp"
 #include "mods/mod.hpp"
 #include "mods/race_scripts.hpp"
 
@@ -48,6 +49,7 @@ std::unique_ptr<OnlineGame> OnlineGame::host(GameData data, const RaceChoices& c
     }
     std::unique_ptr<OnlineGame> game(new OnlineGame(std::move(data)));
     game->m_mods = ownMods(game->m_data.folder);
+    game->useWorldsOf(game->m_mods);
     HostSettings settings;
     settings.map = &game->m_data.map;
     settings.content = game->m_data.content;
@@ -97,7 +99,23 @@ void OnlineGame::connect(std::unique_ptr<Transport> transport, Address host, con
     settings.mods = m_mods;
     settings.sent_mods_folder = m_data.folder / "mods_from_hosts";
     settings.make_scripts = makeLuaScripts;
+    settings.change_world = [this](std::span<const Mod> mods, Content& content) {
+        useWorldsOf(mods);
+        content.tracks = m_data.content.tracks;
+        content.things = m_data.content.things;
+        content.added_world = m_data.content.added_world;
+    };
     m_client = std::make_unique<Client>(std::move(transport), host, std::move(settings));
+}
+
+// The host's thread reads the same map. Its own player has the same mods, so nothing is changed for him.
+void OnlineGame::useWorldsOf(std::span<const Mod> mods) {
+    const std::vector<ModWorld> worlds = worldsOf(mods);
+    if (checksumOf(worlds) != m_worlds.checksum) {
+        removeWorlds(m_data.map, m_data.tracks, m_worlds);
+        m_worlds = addWorlds(m_data.map, m_data.tracks, worlds);
+        takeWorld(m_data.content, m_data.map, m_data.tracks);
+    }
 }
 
 std::vector<RiderWish> OnlineGame::wishesOf(const RaceChoices& choices) const {

@@ -357,6 +357,9 @@ void Client::startPlaying() {
     for (WantedMod& wanted : m_mods) {
         mods.push_back(*wanted.mod);
     }
+    if (m_settings.change_world) {
+        m_settings.change_world(mods, m_race.startWorld().content);
+    }
     m_scripts = m_settings.make_scripts();
     std::string error;
     if (!m_scripts->load(mods, m_race.startWorld(), error)) {

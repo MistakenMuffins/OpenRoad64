@@ -5,6 +5,7 @@
 #include <charconv>
 #include <cmath>
 #include <format>
+#include <limits>
 #include <iterator>
 #include <stdexcept>
 
@@ -14,8 +15,6 @@
 namespace {
 
 constexpr float RADIANS = PI / 180;
-constexpr float FARTHEST = 20000;  // metres; the world ends long before
-constexpr float HIGHEST_LIFT = 200;
 constexpr std::size_t LONGEST_NAME = 40;  // bytes
 constexpr std::array<const char*, MIDDLE_LINE_COUNT> MIDDLE_NAMES = {"none", "dashed", "solid", "double"};
 
@@ -99,10 +98,12 @@ public:
 
 private:
     float within(std::string_view name, double value, float least, float most) const {
-        if (!(value >= least && value <= most)) {
+        // As floats: the file has 0.1, which is a little less than 0.1f.
+        const float number = std::fabs(value) < 1e9 ? static_cast<float>(value) : std::numeric_limits<float>::infinity();
+        if (!(number >= least && number <= most)) {
             fail(std::format("'{}' has to be from {} to {}", name, least, most));
         }
-        return static_cast<float>(value);
+        return number;
     }
 
     const Json& m_json;
@@ -119,7 +120,7 @@ WorldProp readProp(const Json& json, std::size_t number) {
     }
     WorldProp prop;
     prop.model = *id;
-    prop.position = members.vector("place", {}, -FARTHEST, FARTHEST);
+    prop.position = members.vector("place", {}, -WorldFile::FARTHEST, WorldFile::FARTHEST);
     prop.turn = members.vector("turn", {}, -360, 360);
     prop.scale = members.vector("scale", {1, 1, 1}, WorldFile::SMALLEST, WorldFile::LARGEST);
     return prop;
@@ -145,9 +146,9 @@ WorldRoad readRoad(const Json& json, std::size_t number) {
             members.fail("each point needs three or four numbers");
         }
         RoadPoint& added = road.points.emplace_back();
-        added.position = {members.part("points", *list, 0, -FARTHEST, FARTHEST), members.part("points", *list, 1, -FARTHEST, FARTHEST),
-                          members.part("points", *list, 2, -FARTHEST, FARTHEST)};
-        added.lift = list->size() == 4 ? members.part("points", *list, 3, 0, HIGHEST_LIFT) : 0;
+        added.position = {members.part("points", *list, 0, -WorldFile::FARTHEST, WorldFile::FARTHEST), members.part("points", *list, 1, -WorldFile::FARTHEST, WorldFile::FARTHEST),
+                          members.part("points", *list, 2, -WorldFile::FARTHEST, WorldFile::FARTHEST)};
+        added.lift = list->size() == 4 ? members.part("points", *list, 3, 0, WorldFile::HIGHEST_LIFT) : 0;
     }
     const WorldRoad usual;
     road.is_loop = members.flag("loop", usual.is_loop);

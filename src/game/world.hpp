@@ -71,6 +71,7 @@ struct Content {
     ObjectLights object_lights;          // the same
     std::set<TextId> ignore_light;       // bikes and models that are always as bright as by day; the same
     std::shared_ptr<const RoadThings> things;  // null: a world without any
+    std::uint32_t added_world = 0;             // WorldMap::added: online everybody has to have the same
 };
 
 // --- The race ---

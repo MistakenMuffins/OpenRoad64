@@ -60,6 +60,7 @@
 #include "race_screen/net_race.hpp"
 #include "race_screen/replay_race.hpp"
 #include "race_screen/race_screen.hpp"
+#include "world_part.hpp"
 
 namespace fs = std::filesystem;
 
@@ -1060,6 +1061,49 @@ void testLight(Drawing& drawing, const std::string& folder) {
         expect(original.pixels != day.pixels && day.pixels != night.pixels, "the light changes the picture");
         expect(drawing.renderer->stats().validation_messages == 0, "Vulkan has nothing to say");
     }
+}
+
+// What has been made in the World Editor, in a race.
+void testWorld(Drawing& drawing, const std::string& folder) {
+    const fs::path mods = fs::path(folder) / "world_mods";
+    testWorldEditor(drawing, Hands::startSettings(), mods, folder);
+
+    std::vector<std::string> problems;
+    const std::vector<Mod> own = readMods(mods, problems);
+    expect(problems.empty() && worldsOf(own).size() == 1, "the game reads the mod");
+    const std::uint32_t original = checksumOf(raceContent(drawing.assets));
+    useWorlds(drawing, worldsOf(own));
+    expect(checksumOf(raceContent(drawing.assets)) != original && drawing.roads.size() == 1, "the race's world has what the mod adds");
+    RaceChoices choices = choose("my_world:road_1");
+    choices.computer_riders.count = 3;
+    std::shared_ptr<const Replay> replay;
+    Vec3f end;
+    {
+        Hands ride(drawing, choices, folder);
+        ride.race.setWorlds(own);
+        ride.race.restart();
+        ride.waitForStart();
+        savePicture(ride.look(1280, 720), folder + "/world_ride_start.ppm");
+        ride.key(SDL_SCANCODE_UP, true);
+        ride.go(8);
+        savePicture(ride.look(1280, 720), folder + "/world_ride.ppm");
+        ride.key(SDL_SCANCODE_UP, false);
+        end = ride.rider().machine.draw_pos;
+        const auto places = ride.race.ownRiders();
+        expect(ride.speed() > 5 && places.size() == 1, "one rides over the new road");
+        std::optional<Replay> taken = ride.race.takeReplay();
+        expect(taken && taken->mods.size() == 1 && taken->mods[0].files.size() == 1, "its replay has the world, and no scripts");
+        replay = std::make_shared<const Replay>(std::move(*taken));
+    }
+    std::string problem;
+    useWorlds(drawing, {});
+    expect(checksumOf(raceContent(drawing.assets)) == original && drawing.roads.empty(), "without the mod nothing of it is left");
+    expect(ReplayRace::open(drawing.assets, replay, ReplayPart::WHOLE_RACE, {}, problem) == nullptr, "a replay doesn't run in the wrong world");
+    problem.clear();
+    useWorlds(drawing, worldsOf(replay->mods));
+    const std::unique_ptr<ReplayRace> again = ReplayRace::open(drawing.assets, replay, ReplayPart::WHOLE_RACE, {}, problem);
+    expect(again != nullptr, ("the replay can be watched " + problem).c_str());
+    useWorlds(drawing, {});
 }
 
 // The bikes' files, the Object Editor, and the lights that it has put on them in a race.
@@ -2976,7 +3020,7 @@ void testOnline(Drawing& drawing, const std::string& folder) {
     const FakeGamepad pad;
     RaceChoices choices[] = {choose("base:track_pit_of_despair", 1, GameMode::ONE_LAP), choose("base:track_milk_run")};
     Settings settings = Hands::startSettings();
-    const auto data = [&] { return GameData{drawing.assets.world, raceContent(drawing.assets), fs::path(folder) / "no_mods_here"}; };
+    const auto data = [&] { return GameData{drawing.assets.world, drawing.assets.tracks, raceContent(drawing.assets), fs::path(folder) / "no_mods_here"}; };
     std::string problem;
     std::unique_ptr<OnlineGame> games[2];
     // Another of these tests may run on this PC.
@@ -3558,7 +3602,7 @@ void testAttachmentsOnline(Drawing& drawing, const std::string& folder) {
     RaceChoices choices[] = {choose("base:track_milk_run"), choose("base:track_milk_run", 2)};  // two at the guest's PC
     choices[0].computer_riders.count = 6;
     Settings settings = Hands::startSettings();
-    const auto data = [&](const fs::path& own) { return GameData{drawing.assets.world, raceContent(drawing.assets), own}; };
+    const auto data = [&](const fs::path& own) { return GameData{drawing.assets.world, drawing.assets.tracks, raceContent(drawing.assets), own}; };
     std::string problem;
     std::unique_ptr<OnlineGame> games[2];
     int port = 18865;
@@ -3653,7 +3697,7 @@ void testOnlineSplit(Drawing& drawing, const std::string& folder) {
     std::unique_ptr<OnlineGame> game;
     for (int port = 18775; !game && port < 18785; port++) {
         problem.clear();
-        game = OnlineGame::host({drawing.assets.world, raceContent(drawing.assets), fs::path(folder) / "no_mods_here"}, choices, settings.bugs, {port, false}, problem);
+        game = OnlineGame::host({drawing.assets.world, drawing.assets.tracks, raceContent(drawing.assets), fs::path(folder) / "no_mods_here"}, choices, settings.bugs, {port, false}, problem);
     }
     expect(game != nullptr, ("two players host at one PC " + problem).c_str());
     const auto waitFor = [&](const auto& is_done) {
@@ -3738,7 +3782,7 @@ void testOnlineSplit(Drawing& drawing, const std::string& folder) {
 
     // Somebody comes while they ride.
     RaceChoices late_choices = choose("base:track_bayside");
-    const std::unique_ptr<OnlineGame> late = OnlineGame::join({drawing.assets.world, raceContent(drawing.assets), fs::path(folder) / "no_mods_here"}, late_choices, game->address(), problem);
+    const std::unique_ptr<OnlineGame> late = OnlineGame::join({drawing.assets.world, drawing.assets.tracks, raceContent(drawing.assets), fs::path(folder) / "no_mods_here"}, late_choices, game->address(), problem);
     expect(late != nullptr && waitFor([&] {
                late->update(SDL_GetTicksNS());
                return late->wantsRace();
@@ -5187,6 +5231,12 @@ int main(int argc, char** argv) {
             testSignals(*drawing, folder);
             stopWatchdog();
             expect(log.problems() == 0, "nothing in the log");
+            return finishTest("ride_test");
+        }
+        if (part == "world") {
+            testWorld(*drawing, folder);
+            stopWatchdog();
+            expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
             return finishTest("ride_test");
         }
         if (part == "replay") {

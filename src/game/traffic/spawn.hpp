@@ -8,6 +8,8 @@
 
 #include "game/physics/ride.hpp"
 
+constexpr float LANE_OFFSET = 2.75f;  // from the middle of the road to the middle of a lane
+
 // At the start of a race: how many come and where. Takes a random number if any do.
 void planTraffic(Ride& ride);
 // Of all vehicles that come, how many are police cars that chase: 0 to 1.

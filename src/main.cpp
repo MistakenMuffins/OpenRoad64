@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <functional>
 #include <iterator>
 #include <memory>
 #include <optional>
@@ -16,6 +17,7 @@
 #include "core/lang.hpp"
 #include "debug/log.hpp"
 #include "debug/watchdog.hpp"
+#include "game/race/race_content.hpp"
 #include "launcher/launcher.hpp"
 #include "program/crash_message.hpp"
 #include "program/drawing.hpp"
@@ -26,6 +28,7 @@
 #include "race_screen/net_race.hpp"
 #include "race_screen/race_screen.hpp"
 #include "race_sound/page_sounds.hpp"
+#include "world_editor/world_editor.hpp"
 #if OR64_DEV_TOOLS
 #include "viewer/viewer.hpp"
 #endif
@@ -110,6 +113,7 @@ RaceEnd showReplay(Launcher& launcher, SDL_Window* window, const std::string& se
         online->update(now_ns);
         return !online->isOver() && !online->wantsRace() && !online->lobby().is_picking;
     };
+    useWorlds(drawing, worldsOf(replay->mods));
     const std::unique_ptr<ReplayRace> race = ReplayRace::open(drawing.assets, replay, part, goes_on, problem);
     if (!race) {
         return RaceEnd::LEFT;
@@ -151,9 +155,14 @@ bool runRaceInWindow(Launcher& launcher, SDL_Window* window, SDL_Renderer*& rend
     if (drawing) {
         std::unique_ptr<RaceDriver> race;
         if (OnlineGame* const online = launcher.racePage().online()) {
+            useWorlds(*drawing, worldsOf(online->client().mods()));
             race = std::make_unique<NetRace>(*online);
         } else {
-            race = std::make_unique<LocalRace>(drawing->assets, launcher.raceChoices(), launcher.settings().bugs);
+            const std::vector<Mod>& mods = launcher.ui().ownMods();
+            useWorlds(*drawing, worldsOf(mods));
+            auto local = std::make_unique<LocalRace>(drawing->assets, launcher.raceChoices(), launcher.settings().bugs);
+            local->setWorlds(mods);
+            race = std::move(local);
         }
         if (race->ownRiders().empty()) {
             problem = langText("race.cant_start");
@@ -183,20 +192,29 @@ bool runRaceInWindow(Launcher& launcher, SDL_Window* window, SDL_Renderer*& rend
     return takeWindowBack(launcher, window, renderer, problem);
 }
 
-// The same for the Object Editor.
-bool runObjectEditorInWindow(Launcher& launcher, SDL_Window* window, SDL_Renderer*& renderer, std::unique_ptr<Drawing>& drawing) {
+// The same for one of the editors.
+bool runEditorInWindow(Launcher& launcher, SDL_Window* window, SDL_Renderer*& renderer, std::unique_ptr<Drawing>& drawing, const std::function<RaceEnd(Drawing&)>& run) {
     std::string problem;
     loadDrawing(launcher, renderer, drawing, problem);
     RaceEnd end = RaceEnd::LEFT;
     if (drawing) {
         lendWindow(launcher, renderer);
-        end = runObjectEditor(*drawing, launcher.settings(), objectFolder(), window);
+        end = run(*drawing);
         problem = problemText(end == RaceEnd::NO_WINDOW, end == RaceEnd::LOST);
         if (end == RaceEnd::LOST) {
             drawing.reset();
         }
     }
     return end != RaceEnd::QUIT && takeWindowBack(launcher, window, renderer, problem);
+}
+
+RaceEnd showWorldEditor(Launcher& launcher, SDL_Window* window, const std::filesystem::path& folder, Drawing& drawing) {
+    const RaceEnd end = runWorldEditor(drawing, launcher.settings(), folder / "mods", window);
+    // The menus get to know the new races.
+    launcher.ui().readModsAgain();
+    useWorlds(drawing, worldsOf(launcher.ui().ownMods()));
+    launcher.racePage().worldHasChanged(raceContent(drawing.assets));
+    return end;
 }
 
 #if OR64_DEV_TOOLS
@@ -281,7 +299,13 @@ bool openChosen(Launcher& launcher, SDL_Window* window, SDL_Renderer*& renderer,
     }
     if (launcher.result() == LauncherResult::OPEN_OBJECT_EDITOR) {
         launcher.reopen();
-        if (!runObjectEditorInWindow(launcher, window, renderer, drawing)) {
+        if (!runEditorInWindow(launcher, window, renderer, drawing, [&](Drawing& with) { return runObjectEditor(with, launcher.settings(), objectFolder(), window); })) {
+            return false;
+        }
+    }
+    if (launcher.result() == LauncherResult::OPEN_WORLD_EDITOR) {
+        launcher.reopen();
+        if (!runEditorInWindow(launcher, window, renderer, drawing, [&](Drawing& with) { return showWorldEditor(launcher, window, folder, with); })) {
             return false;
         }
     }
@@ -290,8 +314,6 @@ bool openChosen(Launcher& launcher, SDL_Window* window, SDL_Renderer*& renderer,
         launcher.reopen();
         return runViewerWindows(launcher, window, folder);
     }
-#else
-    (void)folder;
 #endif
     return true;
 }
