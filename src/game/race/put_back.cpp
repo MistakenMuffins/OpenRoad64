@@ -240,9 +240,10 @@ bool RR_racerPutBack(Ride& ride, Rider& rider, float dist, float range, bool kee
     int node = 0;
     float t = 0;
     // Those who crash on their way to the start go on there.
-    const std::optional<ApproachPlace> approach = info.node == 0 ? approachBefore(ride, -(node_start + dist)) : std::nullopt;
+    const bool comes_from_approach = isOnApproach(ride, rider);
+    const std::optional<ApproachPlace> approach = comes_from_approach ? approachBefore(ride, -(node_start + dist)) : std::nullopt;
     if (!approach) {
-        RR_racerInfoPlaceAt(path, node_start < 0 ? RR_maxF(node_start + dist, 0) : dist, info, node, t);
+        RR_racerInfoPlaceAt(path, comes_from_approach ? RR_maxF(node_start + dist, 0) : dist, info, node, t);
     }
     // ORIGINAL BUG: it only knows the lowest ground, so nobody is put on the big bridge.
     const bool is_on_bridge = !ride.has(OriginalBug::LONG_WAIT_ON_BRIDGE) && path.is_bridge[static_cast<std::size_t>(node / 2)] != 0;
@@ -302,7 +303,7 @@ void RR_racerCatchUp(Ride& ride, Rider& rider) {
     if (!world.rules.catches_up || isCircuit(world.rules.mode) || modeRules(world).player_is_cop) {
         return;
     }
-    if (approachBefore(ride, -trackPosOf(world, rider).dist)) {
+    if (isOnApproach(ride, rider)) {
         return;  // on the way to the start everybody is as far behind as his place on the grid
     }
     const float lead = world.race.order[static_cast<std::size_t>(world.race.leader)].dist;

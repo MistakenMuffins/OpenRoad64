@@ -3451,7 +3451,11 @@ void testReplay(Drawing& drawing, const std::string& folder) {
     watch(ReplayPart::WHOLE_RACE, [&](ReplayRace& race, Hands& watcher) {
         watcher.go(2);
         const auto& riders = race.world().riders;
-        expect(std::ranges::any_of(riders, [](const auto& entry) { return !entry.second.is_active; }), "some police haven't been called");
+        bool has_waiting = false;
+        for (const auto [id, rider] : riders) {
+            has_waiting = has_waiting || !rider.is_active;
+        }
+        expect(has_waiting, "some police haven't been called");
         bool is_active = true;
         for (std::uint32_t i = 0; i < riders.size() + 1; i++) {
             race.watchNext(1);

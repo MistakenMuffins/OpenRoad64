@@ -1,8 +1,10 @@
 // The World Editor's panel at the left, and the keys that are shown over the world. controls() is the one list of what there
 // is: it is drawn, clicked, and gone through with the arrows or a gamepad.
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <format>
+#include <numeric>
 
 #include "core/lang.hpp"
 #include "menu/menu_style.hpp"
@@ -171,8 +173,16 @@ std::vector<WorldEditor::Control> WorldEditor::controls() const {
     const auto choice = [](const std::string& text) { return "<  " + text + "  >"; };
     constexpr std::pair<ControlId, const char*> TABS[] = {{TAB_PROPS, "world.props"}, {TAB_LIGHTS, "world.lights"}, {TAB_ROADS, "world.roads"}, {TAB_ZONES, "world.zones"}, {TAB_RACES, "world.races"}};
     static_assert(std::size(TABS) == TAB_COUNT);
+    // Each as wide as its name needs, so that all are readable.
+    constexpr float TABS_ROOM = INNER - GAP * (TAB_COUNT - 1), AROUND_NAME = 10;
+    std::array<float, TAB_COUNT> widths;
+    std::ranges::transform(TABS, widths.begin(), [](const auto& tab) { return textWidth(langText(tab.second), SMALL) + AROUND_NAME; });
+    const float scale = TABS_ROOM / std::accumulate(widths.begin(), widths.end(), 0.0f);
+    float left = INSET;
     for (int i = 0; i < TAB_COUNT; i++) {
-        all.push_back({TABS[i].first, part(66, 36, i, TAB_COUNT), langText(TABS[i].second), Kind::BUTTON, static_cast<int>(m_tab) == i});
+        const float width = widths[static_cast<std::size_t>(i)] * scale;
+        all.push_back({TABS[i].first, {left, 66, width, 36}, langText(TABS[i].second), Kind::BUTTON, static_cast<int>(m_tab) == i});
+        left += width + GAP;
     }
     const int minutes = static_cast<int>(std::lround(m_hour * 60)) % (24 * 60);
     all.push_back({TIME, {INSET, 112, INNER, 44}, langText("world.time", {{"time", std::format("{}:{:02}", minutes / 60, minutes % 60)}}), Kind::SLIDER, false, m_hour / 24});
@@ -272,6 +282,10 @@ void WorldEditor::press(int id, int direction) {
     const auto open = [this](Tab tab) {
         finish(true);
         stopInHand();
+        if (m_tab != tab) {
+            m_search.clear();
+            m_kind.reset();
+        }
         m_tab = tab;
         m_scroll = 0;
     };
