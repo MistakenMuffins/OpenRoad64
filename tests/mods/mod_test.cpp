@@ -8,6 +8,7 @@
 #include "../check_test.hpp"
 #include "core/lang.hpp"
 #include "mods/mod.hpp"
+#include "mods/mod_archive.hpp"
 #include "mods/mod_files.hpp"
 #include "mods/mod_lang.hpp"
 #include "mods/sha256.hpp"
@@ -61,7 +62,7 @@ Mod makeMod(const std::string& id, std::vector<std::string> needs = {}, ModKind 
     return mod;
 }
 
-std::string idsOf(const std::vector<Mod>& mods) {
+std::string idTexts(const std::vector<Mod>& mods) {
     std::string ids;
     for (const Mod& mod : mods) {
         ids += (ids.empty() ? "" : " ") + mod.info.id;
@@ -119,7 +120,7 @@ void testPack() {
     // Written down, as a change would make PCs with different builds disagree.
     std::printf("      hash of the packed mod: %s\n", toHex(sha256(packed)).c_str());
 
-    expect(!unpackMod("") && !unpackMod("OR64MOD1") && !unpackMod("something else"), "not a mod");
+    expect(!unpackMod("") && !unpackMod("OR64MOD2") && !unpackMod("something else"), "not a mod");
     expect(!unpackMod(packed + "x"), "something after the end");
     int accepted = 0;
     for (std::size_t size = 0; size < packed.size(); size++) {
@@ -154,7 +155,7 @@ void testPack() {
     expect(refuses([](Mod& m) { m.files["evil.lua"] = "\x1BLua"; }), "refuses bytecode");
     expect(refuses([](Mod& m) { m.info.id = "../x"; }), "refuses an unsafe ID");
     expect(refuses([](Mod& m) { m.info.version = 0; }), "refuses version 0");
-    expect(refuses([](Mod& m) { m.info.kind = static_cast<ModKind>(7); }), "refuses an unknown kind");
+    expect(refuses([](Mod& m) { m.options = {{.id = "a", .label_key = "a", .kind = OptionKind::NUMBER, .usual = 5.0}}; }), "refuses an option whose default is out of its range");
     expect(refuses([](Mod& m) { m.needs = {"a", "a"}; }), "refuses the same need twice");
     expect(refuses([](Mod& m) { m.name = "a\x01"; }), "refuses control characters in the name");
     expect(refuses([](Mod& m) { m.files["big.txt"] = std::string(MAX_SENT_MOD_BYTES, 'a'); }), "refuses a mod that is too large");
@@ -165,9 +166,9 @@ void testPack() {
            }), "refuses too many files");
 
     // Four billion of everything, in a few bytes.
-    const std::string start = packed.substr(0, packed.find("Mod my_mod") + 10);
+    const std::string start = packed.substr(0, packed.find("kind"));
     expect(!unpackMod(start + "\xFF\xFF\xFF\xFF") && !unpackMod(start + std::string(4, '\0') + "\xFF\xFF\xFF\xFF") &&
-               !unpackMod("OR64MOD1\xFF\xFF\xFF\xFF"), "absurd counts and sizes");
+               !unpackMod("OR64MOD2\xFF\xFF\xFF\xFF"), "absurd counts and sizes");
 }
 
 void testFolder() {
@@ -189,7 +190,7 @@ void testFolder() {
     writeFile(mods / "bad_kind/mod.json", description("bad_kind", ", \"kind\": \"both\""));
     writeFile(mods / "bad_version/mod.json", "{ \"id\": \"bad_version\", \"version\": 1.5, \"name\": \"x\" }");
     writeFile(mods / "bad_needs/mod.json", description("bad_needs", ", \"needs\": [5]"));
-    writeFile(mods / "huge/mod.json", std::string(100'000, ' '));
+    writeFile(mods / "huge/mod.json", std::string(2'000'000, ' '));
     writeFile(FOLDER / "secret/secret.txt", "secret");
     // A junction needs no special rights, unlike other links.
     const std::string target = fs::absolute(FOLDER / "secret").string();
@@ -199,7 +200,7 @@ void testFolder() {
 
     std::vector<std::string> problems;
     const std::vector<Mod> found = readMods(mods, problems);
-    expect(idsOf(found) == "twice good", "the good mods are read");
+    expect(idTexts(found) == "twice good", "the good mods are read");
     for (const Mod& mod : found) {
         if (mod.info.id == "good") {
             expect(mod.files.size() == 2 && mod.files.contains("main.lua") && mod.files.contains("lang/en.json"), "with their files");
@@ -209,7 +210,7 @@ void testFolder() {
         }
     }
     for (const char* problem : {"good/tool.exe", "good/.git", "good/latin.txt", "good/linked is left out: it is a link", "a link in the mods folder",
-                                "b_copy: has the same ID as a_copy: twice", "no_json: has no mod.json", "broken: mod.json line 2",
+                                "b_copy: has the same ID as a_copy: twice. a_copy is used", "no_json: has no mod.json", "broken: mod.json line 2",
                                 "typo: mod.json has an unknown entry \"need\"", "bad_id: mod.json: \"id\"", "bad_kind: mod.json \"kind\"",
                                 "bad_version: mod.json: \"version\"", "bad_needs: mod.json: \"needs\"", "huge: mod.json is too large"}) {
         expect(hasProblem(problems, problem), problem);
@@ -224,7 +225,7 @@ void testOrder() {
     std::vector<std::string> problems;
     const auto order = [&problems](std::vector<Mod> mods) {
         problems.clear();
-        return idsOf(orderMods(std::move(mods), problems));
+        return idTexts(orderMods(std::move(mods), problems));
     };
     expect(order({makeMod("zebra"), makeMod("base"), makeMod("apple", {"zebra"}), makeMod("mango")}) == "base mango zebra apple" &&
                problems.empty(), "base first, then what is needed, else by ID");
@@ -239,11 +240,118 @@ void testOrder() {
     expect(order({makeMod("base", {"a"}), makeMod("a")}) == "a" && problems.size() == 1, "base can't need others");
     expect(order({makeMod("a", {"look"}), makeMod("look", {}, ModKind::VISUAL)}) == "look" && hasProblem(problems, "only visual"),
            "a gameplay mod can't need a visual one");
+    const auto orderAs = [&problems](std::vector<Mod> mods, std::vector<std::string> wanted) {
+        problems.clear();
+        return idTexts(orderMods(std::move(mods), problems, wanted));
+    };
+    const std::vector<Mod> four = {makeMod("a"), makeMod("base"), makeMod("b", {"c"}), makeMod("c"), makeMod("new")};
+    expect(orderAs(four, {"b", "gone", "c", "a", "base"}) == "base c b a new", "the player's order, but needs before that, and new ones at the end");
+    Mod friendly = makeMod("a");
+    friendly.works_with = {"z", "nobody"};
+    expect(orderAs({friendly, makeMod("z")}, {"a", "z"}) == "z a" && problems.empty(), "works_with loads after the other, if that is there");
+    Mod other = makeMod("z");
+    other.works_with = {"a"};
+    expect(orderAs({friendly, other}, {}) == "a z", "two that want to load after each other");
     std::vector<Mod> chain;
     for (int i = 0; i < 300; i++) {
         chain.push_back(makeMod("m" + std::to_string(i), i > 0 ? std::vector<std::string>{"m" + std::to_string(i - 1)} : std::vector<std::string>()));
     }
     expect(orderMods(chain, problems).size() == 300, "a chain of 300");
+}
+
+// A mod in one file, good and hostile.
+void testArchive() {
+    std::error_code error;
+    const fs::path mods = FOLDER / "packed";
+    fs::remove_all(mods, error);
+    Mod mod = makeMod("my_mod");
+    mod.works_with = {"other"};
+    mod.options = {{.id = "laps", .label_key = "my_mod.laps", .kind = OptionKind::NUMBER, .usual = 3.0, .min = 1, .max = 9, .step = 0.5},
+                   {.id = "look", .label_key = "my_mod.look", .kind = OptionKind::CHOICE, .usual = std::string("b"), .choices = {{"a", "k.a"}, {"b", "k.b"}}, .is_personal = true}};
+    mod.inputs = {{"horn", "my_mod.horn", "H", "left_stick"}};
+    expect(writePackedMod(mods / "my_mod.or64mod", mod) && fs::file_size(mods / "my_mod.or64mod") > 100, "a mod is packed");
+    std::vector<std::string> problems;
+    std::vector<Mod> found = readMods(mods, problems);
+    expect(problems.empty() && found.size() == 1 && found[0].is_packed && found[0].files == mod.files && found[0].options == mod.options && found[0].inputs == mod.inputs &&
+               found[0].works_with == mod.works_with, "and read again");
+    expect(!found.empty() && found[0].info.hash == unpackMod(packMod(mod))->info.hash, "with the hash that its folder has");
+    writeFile(mods / "my_folder/mod.json", description("my_mod"));
+    found = readMods(mods, problems);
+    expect(found.size() == 1 && !found[0].is_packed && hasProblem(problems, "my_folder is used"), "the folder wins, and that is said");
+    fs::remove_all(mods / "my_folder", error);
+
+    const auto problemOf = [&](const std::string& data) {
+        writeFile(mods / "my_mod.or64mod", data);
+        problems.clear();
+        found = readMods(mods, problems);
+        return problems.empty() ? "" : problems[0];
+    };
+    std::map<std::string, std::string> files = {{"mod.json", description("my_mod")}, {"main.lua", "log('hi')"}};
+    const std::string good = writeArchive(files);
+    expect(problemOf(good).empty() && found.size() == 1, "a plain ZIP file");
+    std::map<std::string, std::string> in_folder;
+    for (const auto& [name, contents] : files) {
+        in_folder["My Mod/" + name] = contents;
+    }
+    expect(problemOf(writeArchive(in_folder)).empty() && found.size() == 1 && found[0].files.contains("main.lua"), "also with one folder around it");
+    for (const char* name : {"../evil.lua", "a/../../evil.lua", "/evil.lua", "c:/evil.lua", "a\\evil.lua"}) {
+        std::map<std::string, std::string> evil = files;
+        evil[name] = "";
+        expect(problemOf(writeArchive(evil)).find("leads out") != std::string::npos && found.empty(), name);
+    }
+    std::map<std::string, std::string> more = files;
+    more["tool.exe"] = "MZ";
+    expect(problemOf(writeArchive(more)).find("my_mod.or64mod/tool.exe is left out") == 0 && found.size() == 1, "programs are left out, as in a folder");
+    more = files;
+    more["mbin.lua"] = "log('twice')";
+    std::string twice = writeArchive(more);
+    for (std::size_t at = twice.find("mbin.lua"); at != std::string::npos; at = twice.find("mbin.lua")) {
+        twice.replace(at, 8, "main.lua");
+    }
+    expect(problemOf(twice).find("two files main.lua") != std::string::npos && found.empty(), "the same name twice");
+    std::string squeezed = good;
+    squeezed[squeezed.rfind("PK\x01\x02") + 10] = 8;
+    expect(problemOf(squeezed).find("is compressed") != std::string::npos, "a compressed one says what to do");
+
+    std::mt19937 random(65);
+    int bad = 0;
+    std::string problem;
+    for (std::size_t size = 0; size < good.size(); size++) {
+        bad += readArchive(std::string_view(good).substr(0, size), problem) ? 1 : 0;
+    }
+    expect(bad == 0, "cut off anywhere");
+    for (int i = 0; i < 100'000; i++) {
+        std::string damaged = good;
+        for (std::uint32_t changes = 1 + random() % 4; changes > 0; changes--) {
+            damaged[random() % damaged.size()] = static_cast<char>(random() % 4 == 0 ? 0xFF : random());
+        }
+        const auto read = readArchive(damaged, problem);
+        for (const ArchiveFile& file : read ? *read : std::vector<ArchiveFile>()) {
+            bad += file.contents.data() < damaged.data() || file.contents.data() + file.contents.size() > damaged.data() + damaged.size() ? 1 : 0;
+        }
+    }
+    expect(bad == 0, "random damage never reads outside of the file");
+    fs::remove_all(mods, error);
+}
+
+void testOptions() {
+    const ModOption number = {.id = "n", .label_key = "n", .kind = OptionKind::NUMBER, .usual = 2.0, .min = 1, .max = 9.2, .step = 0.5};
+    expect(optionFromText(number, "3.4") == OptionValue(3.5) && optionFromText(number, "9.2") == OptionValue(9.2) && !optionFromText(number, "10") && !optionFromText(number, "nan") &&
+               !optionFromText(number, "3x") && optionToText(3.5) == "3.5", "numbers");
+    const ModOption choice = {.id = "c", .label_key = "c", .kind = OptionKind::CHOICE, .usual = std::string("a"), .choices = {{"a", "a"}}};
+    expect(optionFromText(choice, "a") && !optionFromText(choice, "b"), "choices");
+    expect(optionFromText({.id = "s"}, "on") == OptionValue(true) && !optionFromText({.id = "s"}, "yes"), "switches");
+    expect(!optionFromText({.id = "t", .kind = OptionKind::TEXT, .usual = std::string()}, std::string(500, 'a')), "a text that is too long");
+    const auto problemOf = [](const std::string& entries) {
+        Mod mod;
+        const std::string problem = readDescription(description("my_mod", entries), mod);
+        return problem.empty() ? findDescriptionProblem(mod) : problem;
+    };
+    expect(problemOf(R"(, "options": [{ "id": "a", "kind": "number", "label_key": "a", "default": 1, "min": 0, "max": 5, "stepp": 1 }])").find("unknown entry \"stepp\"") != std::string::npos, "a wrong word");
+    expect(problemOf(R"(, "options": [{ "id": "a", "kind": "switch", "label_key": "a", "default": 1 }])").find("can't have its \"default\"") != std::string::npos, "a wrong default");
+    expect(problemOf(R"(, "options": [{ "id": "a", "kind": "slider", "label_key": "a", "default": 1 }])").find("needs a \"kind\"") != std::string::npos, "an unknown kind");
+    expect(!problemOf(R"(, "inputs": [{ "id": "a", "label_key": "a" }, { "id": "a", "label_key": "a" }])").empty(), "the same input twice");
+    expect(!problemOf(R"(, "kind": "visual", "inputs": [{ "id": "a", "label_key": "a" }])").empty(), "inputs in a visual mod");
 }
 
 void testSaved() {
@@ -273,7 +381,7 @@ void testSaved() {
 void testOwnMods() {
     std::vector<std::string> problems;
     const std::vector<Mod> mods = orderMods(readMods(OR64_MODS_DIR, problems), problems);
-    expect(problems.empty() && idsOf(mods).starts_with("base"), "the mods in mods/ have no problems");
+    expect(problems.empty() && idTexts(mods).starts_with("base"), "the mods in mods/ have no problems");
     addModLanguages(mods, problems);
     expect(problems.empty() && langText("example_fast_fists.bike.brawler") == "Brawler", "and their words are there");
     addModLanguages({makeMod("a")}, problems);
@@ -294,6 +402,8 @@ int main() {
     testPack();
     testFolder();
     testOrder();
+    testArchive();
+    testOptions();
     testSaved();
     testOwnMods();
     return finishTest("mod_test");

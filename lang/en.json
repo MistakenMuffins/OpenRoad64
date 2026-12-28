@@ -437,6 +437,7 @@
     "world.choose_road": "Select a road first, or make a new one.",
     "world.too_short": "This road is too short for a race, which needs {metres} m.",
     "world.saved": "Saved: {file}",
+    "world.locked": "{mod} is one packed file, so it can only be looked at. To change it, unpack it into a folder in mods.",
     "world.not_saved": "This couldn't be saved. The log says why.",
     "world.leave_unsaved": "Not saved yet. Press Back again to lose the changes.",
     "world.save_first": "Save this one first.",

@@ -63,7 +63,8 @@ std::unique_ptr<Host> Host::start(std::unique_ptr<Transport> transport, HostSett
     std::vector<Mod> mods = std::move(host->m_settings.mods);
     std::erase_if(mods, [](const Mod& mod) { return mod.info.kind != ModKind::GAMEPLAY; });
     std::vector<std::string> problems;
-    mods = orderMods(std::move(mods), problems);
+    const std::vector<std::string> order = idsOf(mods);  // the host's own
+    mods = orderMods(std::move(mods), problems, order);
     if (!problems.empty() || mods.size() > MAX_SENT_MODS) {
         return fail(END_MODS_DONT_FIT, problems.empty() ? std::to_string(mods.size()) : problems[0]);
     }

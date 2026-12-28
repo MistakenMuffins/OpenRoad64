@@ -279,6 +279,15 @@ void testEdit() {
         expect(writeWorld(document.world()) == writeWorld(world), "and opened again");
         const std::vector<Mod> mods = readMods(folder, problems);
         expect(problems.empty() && mods.size() == 1 && worldsOf(mods).size() == 1, "it is a mod that the game reads");
+        Mod packed = mods[0];
+        packed.info.id = "packed_world";
+        writePackedMod(folder / "packed_world.or64mod", packed);
+        WorldDocument both(folder);
+        both.openNext(1);
+        expect(both.mod() == "packed_world" && both.isLocked() && writeWorld(both.world()) == writeWorld(world), "a packed one is shown");
+        both.change({});
+        expect(!both.world().isEmpty() && !both.save(), "but not changed");
+        std::filesystem::remove(folder / "packed_world.or64mod");
         document.openNext(1);
         expect(document.mod() != WorldDocument::FIRST_MOD && document.world().isEmpty(), "and there can be another one");
     }

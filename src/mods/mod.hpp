@@ -1,4 +1,4 @@
-// A mod: a folder with mod.json and its files. The base game's own bikes, tracks and rules are a
+// A mod: a folder with mod.json and its files, or the same in one file, my_mod.or64mod. The base game's own bikes, tracks and rules are a
 // mod too, "base", so other mods can do everything it can.
 #pragma once
 
@@ -8,10 +8,14 @@
 #include <filesystem>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "mods/mod_description.hpp"
+
+constexpr const char* PACKED_MOD_ENDING = ".or64mod";
 constexpr std::size_t MAX_SENT_MOD_BYTES = 32 * 1024 * 1024;  // only for what we take from another PC
 
 enum class ModKind : std::uint8_t {
@@ -34,15 +38,26 @@ struct Mod {
     ModInfo info;
     std::string name;
     std::vector<std::string> needs;            // IDs of mods that must be loaded before it
+    std::vector<std::string> works_with;       // the same, but only if they are there
+    std::vector<ModOption> options;
+    std::vector<ModInput> inputs;
     std::map<std::string, std::string> files;  // "main.lua", "lang/en.json" -> what is in them
+    // Only for mods read from this PC's mods folder:
+    std::string place;       // the folder's or the file's name there
+    bool is_packed = false;  // it is one file
 };
 
-// Every mod in the folder's own folders. Broken ones are left out, with an entry in `problems`.
+// Every mod in the folder: its own folders, and the files that end in .or64mod. Broken ones are left out, with an entry in
+// `problems`. If a folder and a file are the same mod, it is the folder.
 std::vector<Mod> readMods(const std::filesystem::path& folder, std::vector<std::string>& problems);
 
-// Puts them in the order to load: what a mod needs first, "base" before all, else by ID, so that
-// it is the same on every PC. A mod that lacks something it needs is left out, with a problem.
-std::vector<Mod> orderMods(std::vector<Mod> mods, std::vector<std::string>& problems);
+// The whole mod in one file, to give to others. False if it can't be written; the log says why.
+bool writePackedMod(const std::filesystem::path& file, const Mod& mod);
+
+// Puts them in the order to load: "base" before all, then always what a mod needs or works with before it, else as in `wanted`,
+// a list of IDs, and those that aren't in it at the end by ID. A mod that lacks something it needs is left out, with a problem.
+std::vector<Mod> orderMods(std::vector<Mod> mods, std::vector<std::string>& problems, std::span<const std::string> wanted = {});
+std::vector<std::string> idsOf(std::span<const Mod> mods);
 
 // The whole mod as one text, to hash and to send. The same mod gives the same text on every PC.
 std::string packMod(const Mod& mod);

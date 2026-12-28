@@ -149,6 +149,7 @@ void WorldEditor::openMods() {
     updateWorld();
     loadLists();
     m_message = m_document.problem().empty() ? "" : langText("world.broken", {{"reason", m_document.problem()}});
+    isLocked();
 }
 
 // Everything that has a model and can stand beside the roads.
@@ -368,7 +369,18 @@ WorldEditor::Pointed WorldEditor::pointedAt(SDL_FPoint mouse) const {
 
 // --- What one does ---
 
+// A packed mod can't be changed; says so.
+bool WorldEditor::isLocked() {
+    if (m_document.isLocked()) {
+        m_message = langText("world.locked", {{"mod", m_document.mod()}});
+    }
+    return m_document.isLocked();
+}
+
 void WorldEditor::changeSelected(WorldFile world) {
+    if (isLocked()) {
+        return;
+    }
     m_document.change(std::move(world));
     tidy(m_selection, m_document.world());
     m_message.clear();
@@ -565,6 +577,9 @@ void WorldEditor::finish(bool keeps) {
     WorldFile changed = m_document.world();
     m_document.show(std::move(m_operation->before));
     m_operation.reset();
+    if (keeps && isLocked()) {
+        return;
+    }
     if (keeps && writeWorld(changed) != writeWorld(m_document.world())) {
         changeSelected(std::move(changed));
     }
@@ -573,6 +588,9 @@ void WorldEditor::finish(bool keeps) {
 // Also of one of the original's own things.
 void WorldEditor::copy() {
     finish(true);
+    if (isLocked()) {
+        return;
+    }
     WorldFile world = m_document.world();
     EditSelection copies = m_selection;
     if (m_selection.isEmpty() && m_original) {
@@ -782,6 +800,9 @@ void WorldEditor::changeRoad(const std::function<void(WorldRoad&)>& change) {
 void WorldEditor::save() {
     nameZone(false);
     finish(true);
+    if (isLocked()) {
+        return;
+    }
     const bool is_saved = m_document.save();
     m_message = is_saved ? langText("world.saved", {{"file", "mods/" + m_document.mod() + "/" + WORLD_FILE}}) : langText("world.not_saved");
     m_may_leave = false;

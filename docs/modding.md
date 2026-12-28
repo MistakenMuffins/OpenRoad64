@@ -27,13 +27,26 @@ and `mods/example_signals` makes traffic lights and railroad crossings work.
 | `name` | What players see |
 | `kind` | `gameplay` (the default) changes the race, so every player in it needs the mod. `visual` is only for this player: it can look at the race but not change it |
 | `needs` | Mods that must load before yours, such as one whose bikes you change. Optional |
+| `works_with` | Mods that load before yours if they are there, for one that adds something to them but also goes without. Optional |
 
-`base` always loads first, then what a mod needs, otherwise by ID.
+`base` always loads first, then what a mod needs or works with, otherwise in the order of the player's list. If two mods replace
+the same thing, the last one wins.
 
 Files can be `.lua`, `.json`, `.txt`, `.md`, `.png`, `.jpg`, `.ogg`, `.wav` and `.glb`. Names of files
 and folders have only small letters, digits, `_` and `-`. Text is saved as UTF-8. Other files and
 links are left out, and the game says which. A mod can be sent to another player if it is at most
 32 MB in all.
+
+## One file for others
+
+While you make a mod it is a folder. To give it to others, choose your mod in the launcher (Settings, Mods) and then "Pack into
+one file": you get `packed_mods/my_mod.or64mod`. Others put that file into their `mods` folder as it is, and that's all.
+
+It is a ZIP file whose contents aren't compressed: `mod.json` and everything else as in the folder. So most programs for ZIP
+files can open it, and make one too with their compression set to "store". The same rules hold for names and kinds of files. A
+file that is damaged, compressed, has a name twice, or one that leads out of it, such as `../x`, isn't loaded at all, and the log
+says why. If a folder and a file are the same mod, the folder is used. The World Editor shows the world of a packed mod but
+changes none: for that you need its folder.
 
 ## A first script
 

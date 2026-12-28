@@ -211,7 +211,7 @@ bool copySelected(WorldFile& world, EditSelection& selection) {
 
 WorldDocument::WorldDocument(fs::path mods) : m_folder(std::move(mods)) {
     findMods();
-    const auto first = std::ranges::find(m_mods, true, &Place::has_world);
+    const auto first = std::ranges::find_if(m_mods, [](const Place& place) { return place.has_world && !place.packed_world; });
     m_mod = first != m_mods.end() ? static_cast<std::size_t>(first - m_mods.begin()) : m_mods.size() - 1;
     open();
 }
@@ -240,6 +240,15 @@ void WorldDocument::findMods() {
             m_mods.push_back({*id->as<std::string>(), folder, false, fs::exists(folder / WORLD_FILE, error)});
         }
     }
+    if (std::ranges::any_of(fs::directory_iterator(m_folder, error), [](const fs::directory_entry& entry) { return entry.path().extension() == PACKED_MOD_ENDING; })) {
+        std::vector<std::string> problems;
+        for (Mod& mod : readMods(m_folder, problems)) {
+            taken.insert(mod.info.id);
+            if (const auto world = mod.files.find(WORLD_FILE); mod.is_packed && mod.info.kind == ModKind::GAMEPLAY && world != mod.files.end()) {
+                m_mods.push_back({mod.info.id, m_folder / mod.place, false, true, std::move(world->second)});
+            }
+        }
+    }
     // The next free name.
     std::string name = FIRST_MOD;
     for (int number = 2; taken.contains(name) || fs::exists(m_folder / name, error); number++) {
@@ -257,7 +266,7 @@ void WorldDocument::open() {
     m_revision++;
     if (m_mods[m_mod].has_world) {
         std::vector<std::string> problems;
-        std::optional<WorldFile> world = readWorld(readText(m_mods[m_mod].folder / WORLD_FILE), problems);
+        std::optional<WorldFile> world = readWorld(isLocked() ? *m_mods[m_mod].packed_world : readText(m_mods[m_mod].folder / WORLD_FILE), problems);
         m_is_unreadable = !world;
         m_world = std::move(world).value_or(WorldFile());
         for (const std::string& problem : problems) {
@@ -274,7 +283,7 @@ void WorldDocument::openNext(int direction) {
 }
 
 bool WorldDocument::save() {
-    if (m_is_unreadable) {
+    if (m_is_unreadable || isLocked()) {
         return false;
     }
     Place& place = m_mods[m_mod];
@@ -309,6 +318,9 @@ bool WorldDocument::save() {
 }
 
 void WorldDocument::change(WorldFile world) {
+    if (isLocked()) {
+        return;
+    }
     constexpr std::size_t MOST_STEPS = 200;
     m_undo.push_back(std::move(m_world));
     if (m_undo.size() > MOST_STEPS) {
@@ -319,6 +331,9 @@ void WorldDocument::change(WorldFile world) {
 }
 
 void WorldDocument::show(WorldFile world) {
+    if (isLocked()) {
+        return;
+    }
     m_world = std::move(world);
     m_revision++;
 }

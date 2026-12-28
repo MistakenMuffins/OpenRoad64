@@ -2,16 +2,16 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <format>
 #include <fstream>
+#include <iterator>
 #include <set>
 #include <stdexcept>
 #include <system_error>
 
-#include "core/json.hpp"
 #include "core/text_id.hpp"
 #include "debug/log.hpp"
+#include "mods/mod_archive.hpp"
 #include "mods/mod_files.hpp"
 #include "mods/sha256.hpp"
 
@@ -21,12 +21,10 @@ namespace {
 
 constexpr std::string_view DESCRIPTION_FILE = "mod.json";
 constexpr std::string_view BASE_MOD = "base";
-constexpr std::string_view PACK_START = "OR64MOD1";  // change the number when the packed form changes
+constexpr std::string_view PACK_START = "OR64MOD2";  // change the number when the packed form changes
 constexpr std::size_t MAX_PATH_LENGTH = 200;
 constexpr std::size_t MAX_FILES = 10'000;  // each costs memory, even an empty one
-constexpr std::size_t MAX_NEEDS = 256;
-constexpr std::size_t MAX_MOD_NAME_BYTES = 100;
-constexpr std::uintmax_t MAX_DESCRIPTION_BYTES = 64 * 1024;
+constexpr std::uintmax_t MAX_MOD_BYTES = UINT32_MAX / 2;
 
 struct FileKind {
     std::string_view ending;
@@ -63,23 +61,8 @@ const FileKind* fileKind(std::string_view path) {
 
 // What must be true of every mod, wherever it comes from. Empty if all is well.
 std::string findModProblem(const Mod& mod) {
-    if (!isSafeName(mod.info.id)) {
-        return "\"id\" must be 1 to 32 small letters, digits and '_'";
-    }
-    if (mod.info.version == 0) {
-        return "\"version\" must be a whole number from 1";
-    }
-    if (mod.name.empty() || mod.name.size() > MAX_MOD_NAME_BYTES || !isPlainText(mod.name)) {
-        return "\"name\" must be a text of 1 to 100 bytes";
-    }
-    if (mod.needs.size() > MAX_NEEDS) {
-        return "\"needs\" has too many mods";
-    }
-    std::set<std::string_view> needs;
-    for (const std::string& need : mod.needs) {
-        if (!isSafeName(need) || !needs.insert(need).second) {
-            return "\"needs\" must be a list of mod IDs, each once";
-        }
+    if (const std::string problem = findDescriptionProblem(mod); !problem.empty()) {
+        return problem;
     }
     if (mod.files.size() > MAX_FILES) {
         return "more than 10000 files";
@@ -87,45 +70,6 @@ std::string findModProblem(const Mod& mod) {
     for (const auto& [path, contents] : mod.files) {
         if (const std::string problem = findFileProblem(path, contents); !problem.empty()) {
             return path + " " + problem;
-        }
-    }
-    return "";
-}
-
-// --- mod.json ---
-
-std::string readDescription(std::string_view text, Mod& mod) {
-    std::string error;
-    const std::optional<Json> json = parseJson(text, error);
-    if (!json) {
-        return error;
-    }
-    const auto* members = json->as<Json::Object>();
-    if (members == nullptr) {
-        return "must be an object: { \"id\": \"my_mod\", ... }";
-    }
-    for (const auto& [key, value] : *members) {
-        const auto* string = value.as<std::string>();
-        if (key == "id" && string != nullptr) {
-            mod.info.id = *string;
-        } else if (key == "name" && string != nullptr) {
-            mod.name = *string;
-        } else if (key == "version" && value.as<double>() != nullptr) {
-            const double version = *value.as<double>();
-            if (version >= 1 && version <= UINT32_MAX && version == std::floor(version)) {
-                mod.info.version = static_cast<std::uint32_t>(version);
-            }
-        } else if (key == "kind" && string != nullptr && (*string == "gameplay" || *string == "visual")) {
-            mod.info.kind = *string == "visual" ? ModKind::VISUAL : ModKind::GAMEPLAY;
-        } else if (key == "kind") {
-            return "\"kind\" must be \"gameplay\" or \"visual\"";
-        } else if (key == "needs" && value.as<Json::List>() != nullptr) {
-            for (const Json& need : *value.as<Json::List>()) {
-                const auto* id = need.as<std::string>();
-                mod.needs.push_back(id != nullptr ? *id : "");  // an empty one is refused below
-            }
-        } else if (key != "id" && key != "name" && key != "version" && key != "needs") {
-            return "has an unknown entry \"" + key + "\"";
         }
     }
     return "";
@@ -147,49 +91,29 @@ std::string toUtf8(const fs::path& path) {
     return {text.begin(), text.end()};
 }
 
-class FolderReader {
+// Takes the files of a mod in, one by one, from wherever they are. One that a mod can't have is left out.
+class FileTaker {
 public:
-    FolderReader(const fs::path& root, Mod& mod, std::vector<std::string>& problems)
-        : m_root(root), m_mod(mod), m_problems(problems) {}
+    FileTaker(std::string mod_place, Mod& mod, std::vector<std::string>& problems) : m_place(std::move(mod_place)), m_mod(mod), m_problems(problems) {}
 
-    // Goes into real folders only: a link could lead anywhere on this PC, and the mod is sent to others.
-    void read(const fs::path& folder) {
-        for (const fs::directory_entry& entry : fs::directory_iterator(folder)) {
-            const std::string path = toUtf8(entry.path().lexically_relative(m_root));
-            const fs::file_type type = entry.symlink_status().type();
-            if (type != fs::file_type::directory && type != fs::file_type::regular) {
-                leaveOut(path, "is a link");
-            } else if (type == fs::file_type::directory) {
-                if (isSafeModPath(path + "/x")) {
-                    read(entry.path());
-                } else {
-                    leaveOut(path, "needs a name of small letters, digits, '_' and '-'");
-                }
-            } else {
-                addFile(entry.path(), path);
-            }
-        }
-    }
+    void leaveOut(const std::string& path, const std::string& why) { m_problems.push_back(m_place + "/" + path + " is left out: it " + why); }
 
-private:
-    void leaveOut(const std::string& path, const std::string& why) {
-        m_problems.push_back(toUtf8(m_root.filename()) + "/" + path + " is left out: it " + why);
-    }
-
-    void addFile(const fs::path& file, const std::string& path) {
+    // Whether it is worth reading. Throws if the mod gets too large.
+    bool wants(const std::string& path, std::uintmax_t size) {
         if (path == DESCRIPTION_FILE) {
-            return;  // read already
+            return false;  // read already
         }
         if (!isSafeModPath(path) || fileKind(path) == nullptr) {
-            leaveOut(path, findFileProblem(path, ""));  // before reading it
-            return;
+            leaveOut(path, findFileProblem(path, ""));
+            return false;
         }
-        const std::uintmax_t size = fs::file_size(file);
         m_bytes += size;
-        if (m_bytes > UINT32_MAX / 2 || m_mod.files.size() == MAX_FILES) {
+        if (m_bytes > MAX_MOD_BYTES || m_mod.files.size() == MAX_FILES) {
             throw std::runtime_error("the mod is too large");
         }
-        std::string contents = readFile(file, size);
+        return true;
+    }
+    void take(const std::string& path, std::string contents) {
         if (const std::string problem = findFileProblem(path, contents); !problem.empty()) {
             leaveOut(path, problem);
             return;
@@ -197,14 +121,51 @@ private:
         m_mod.files.emplace(path, std::move(contents));
     }
 
-    fs::path m_root;
+private:
+    std::string m_place;
     Mod& m_mod;
     std::vector<std::string>& m_problems;
     std::uintmax_t m_bytes = 0;
 };
 
+class FolderReader {
+public:
+    FolderReader(const fs::path& root, FileTaker& files) : m_root(root), m_files(files) {}
+
+    // Goes into real folders only: a link could lead anywhere on this PC, and the mod is sent to others.
+    void read(const fs::path& folder) {
+        for (const fs::directory_entry& entry : fs::directory_iterator(folder)) {
+            const std::string path = toUtf8(entry.path().lexically_relative(m_root));
+            const fs::file_type type = entry.symlink_status().type();
+            if (type != fs::file_type::directory && type != fs::file_type::regular) {
+                m_files.leaveOut(path, "is a link");
+            } else if (type == fs::file_type::directory) {
+                if (isSafeModPath(path + "/x")) {
+                    read(entry.path());
+                } else {
+                    m_files.leaveOut(path, "needs a name of small letters, digits, '_' and '-'");
+                }
+            } else if (const std::uintmax_t size = entry.file_size(); m_files.wants(path, size)) {
+                m_files.take(path, readFile(entry.path(), size));
+            }
+        }
+    }
+
+private:
+    fs::path m_root;
+    FileTaker& m_files;
+};
+
+std::string takeDescription(std::string_view text, Mod& mod) {
+    if (const std::string problem = readDescription(text, mod); !problem.empty()) {
+        return "mod.json " + problem;
+    }
+    const std::string problem = findModProblem(mod);
+    return problem.empty() ? "" : "mod.json: " + problem;
+}
+
 // Throws if it can't be read.
-std::string readMod(const fs::path& folder, Mod& mod, std::vector<std::string>& problems) {
+std::string readFolder(const fs::path& folder, Mod& mod, std::vector<std::string>& problems) {
     const fs::path description = folder / DESCRIPTION_FILE;
     if (fs::symlink_status(description).type() != fs::file_type::regular) {
         return "has no mod.json";
@@ -213,14 +174,70 @@ std::string readMod(const fs::path& folder, Mod& mod, std::vector<std::string>& 
     if (size > MAX_DESCRIPTION_BYTES) {
         return "mod.json is too large";
     }
-    if (const std::string problem = readDescription(readFile(description, size), mod); !problem.empty()) {
-        return "mod.json " + problem;
+    if (std::string problem = takeDescription(readFile(description, size), mod); !problem.empty()) {
+        return problem;
     }
-    if (const std::string problem = findModProblem(mod); !problem.empty()) {
-        return "mod.json: " + problem;
-    }
-    FolderReader(folder, mod, problems).read(folder);
+    FileTaker files(toUtf8(folder.filename()), mod, problems);
+    FolderReader(folder, files).read(folder);
     return "";
+}
+
+// "my_mod/" if everything in the archive is in that one folder, as when somebody has packed the folder itself.
+std::string outerFolder(const std::vector<ArchiveFile>& files) {
+    const std::string first = files.empty() ? "" : files[0].name.substr(0, files[0].name.find('/') + 1);
+    return std::ranges::all_of(files, [&first](const ArchiveFile& file) { return file.name.starts_with(first); }) ? first : "";
+}
+
+// The same for a mod in one file.
+std::string readPacked(const fs::path& file, Mod& mod, std::vector<std::string>& problems) {
+    const std::uintmax_t size = fs::file_size(file);
+    if (size > MAX_MOD_BYTES) {
+        return "is too large";
+    }
+    const std::string data = readFile(file, size);
+    std::string problem;
+    const std::optional<std::vector<ArchiveFile>> files = readArchive(data, problem);
+    if (!files) {
+        return problem;
+    }
+    const std::string outer = outerFolder(*files);
+    const auto description = std::ranges::find(*files, outer + std::string(DESCRIPTION_FILE), &ArchiveFile::name);
+    if (description == files->end()) {
+        return "has no mod.json";
+    }
+    if (description->contents.size() > MAX_DESCRIPTION_BYTES) {
+        return "mod.json is too large";
+    }
+    if (problem = takeDescription(description->contents, mod); !problem.empty()) {
+        return problem;
+    }
+    FileTaker taker(toUtf8(file.filename()), mod, problems);
+    for (const ArchiveFile& packed : *files) {
+        const std::string path = packed.name.substr(outer.size());
+        if (taker.wants(path, packed.contents.size())) {
+            taker.take(path, std::string(packed.contents));
+        }
+    }
+    return "";
+}
+
+// Under another name first, so that it is never there only in part.
+bool writeWhole(const fs::path& path, std::string_view data) {
+    fs::path unfinished = path;
+    unfinished += ".part";
+    std::error_code error;
+    fs::create_directories(path.parent_path(), error);
+    std::ofstream file(unfinished, std::ios::binary);
+    file.write(data.data(), static_cast<std::streamsize>(data.size()));
+    file.close();
+    if (file) {
+        fs::rename(unfinished, path, error);
+    }
+    if (!file || error) {
+        fs::remove(unfinished, error);
+        return false;
+    }
+    return true;
 }
 
 // --- The packed form: lengths and numbers are 4 bytes, lowest first ---
@@ -360,7 +377,7 @@ std::string findFileProblem(std::string_view path, std::string_view contents) {
 }
 
 std::vector<Mod> readMods(const fs::path& folder, std::vector<std::string>& problems) {
-    std::vector<fs::path> folders;
+    std::vector<fs::path> folders, files;
     std::error_code error;
     for (fs::directory_iterator entry(folder, error); !error && entry != fs::directory_iterator(); entry.increment(error)) {
         const fs::file_type type = entry->symlink_status(error).type();
@@ -368,40 +385,59 @@ std::vector<Mod> readMods(const fs::path& folder, std::vector<std::string>& prob
             folders.push_back(entry->path());
         } else if (type != fs::file_type::regular) {
             problems.push_back("a link in the mods folder is left out; copy the mod there instead");
+        } else if (entry->path().extension() == PACKED_MOD_ENDING) {
+            files.push_back(entry->path());
         }
     }
     if (error) {
         problems.push_back("the mods folder can't be read: " + error.message());
     }
-    std::sort(folders.begin(), folders.end());  // so the same one of two with the same ID is taken every time
+    // So the same one of two with the same ID is taken every time, and a folder rather than a file.
+    std::ranges::sort(folders);
+    std::ranges::sort(files);
+    const std::size_t folder_count = folders.size();
+    folders.insert(folders.end(), files.begin(), files.end());
 
     std::vector<Mod> mods;
-    std::map<std::string, std::string> folder_of;
-    for (const fs::path& mod_folder : folders) {
-        std::string name = "a folder";
+    std::map<std::string, std::string> place_of;
+    for (std::size_t i = 0; i < folders.size(); i++) {
+        std::string name = i < folder_count ? "a folder" : "a file";
         std::string problem;
         Mod mod;
+        mod.is_packed = i >= folder_count;
         try {
-            name = toUtf8(mod_folder.filename());
-            problem = readMod(mod_folder, mod, problems);
+            name = toUtf8(folders[i].filename());
+            problem = mod.is_packed ? readPacked(folders[i], mod, problems) : readFolder(folders[i], mod, problems);
         } catch (const std::exception& reason) {
             problem = reason.what();
         }
-        if (problem.empty() && folder_of.contains(mod.info.id)) {
-            problem = "has the same ID as " + folder_of.at(mod.info.id) + ": " + mod.info.id;
+        if (problem.empty() && place_of.contains(mod.info.id)) {
+            problem = "has the same ID as " + place_of.at(mod.info.id) + ": " + mod.info.id + ". " + place_of.at(mod.info.id) + " is used";
         }
         if (!problem.empty()) {
             problems.push_back(name + ": " + problem);
             continue;
         }
-        folder_of.emplace(mod.info.id, name);
+        place_of.emplace(mod.info.id, name);
+        mod.place = name;
         setSizeAndHash(mod, packMod(mod));
         mods.push_back(std::move(mod));
     }
     return mods;
 }
 
-std::vector<Mod> orderMods(std::vector<Mod> mods, std::vector<std::string>& problems) {
+bool writePackedMod(const fs::path& file, const Mod& mod) {
+    std::map<std::string, std::string> files = mod.files;
+    files.emplace(DESCRIPTION_FILE, writeDescription(mod));
+    const std::string packed = writeArchive(files);
+    if (packed.size() > MAX_MOD_BYTES || !writeWhole(file, packed)) {
+        LOG_ERROR("mods", "the mod {} can't be packed into {}", mod.info.id, toUtf8(file));
+        return false;
+    }
+    return true;
+}
+
+std::vector<Mod> orderMods(std::vector<Mod> mods, std::vector<std::string>& problems, std::span<const std::string> wanted) {
     std::map<std::string, Mod> waiting;
     for (Mod& mod : mods) {
         const std::string id = mod.info.id;
@@ -418,7 +454,7 @@ std::vector<Mod> orderMods(std::vector<Mod> mods, std::vector<std::string>& prob
             for (const std::string& need : mod.needs) {
                 const auto needed = waiting.find(need);
                 if (needed == waiting.end()) {
-                    problem = "needs " + need + ", which isn't there or can't be used";
+                    problem = "needs " + need + ", which isn't there, is switched off or can't be used";
                 } else if (mod.info.kind == ModKind::GAMEPLAY && needed->second.info.kind == ModKind::VISUAL) {
                     // Other players may not have it, and everyone in a race must load the same.
                     problem = "changes the race, so it can't need " + need + ", which is only visual";
@@ -443,13 +479,30 @@ std::vector<Mod> orderMods(std::vector<Mod> mods, std::vector<std::string>& prob
 
     std::vector<Mod> ordered;
     std::set<std::string> done;
+    const auto isReady = [&](const Mod& mod, bool also_works_with) {
+        const auto isThere = [&](const std::string& id) { return done.contains(id); };
+        const auto isThereOrMissing = [&](const std::string& id) { return done.contains(id) || !waiting.contains(id); };
+        return std::ranges::all_of(mod.needs, isThere) && (!also_works_with || std::ranges::all_of(mod.works_with, isThereOrMissing));
+    };
+    // The first that can be loaded now, in the player's order and then by ID.
+    const auto findNext = [&](bool also_works_with) {
+        for (const std::string& id : wanted) {
+            const auto found = waiting.find(id);
+            if (found != waiting.end() && isReady(found->second, also_works_with)) {
+                return found;
+            }
+        }
+        return std::ranges::find_if(waiting, [&](const auto& entry) {
+            return std::ranges::find(wanted, entry.first) == wanted.end() && isReady(entry.second, also_works_with);
+        });
+    };
     while (!waiting.empty()) {
         auto next = waiting.find(std::string(BASE_MOD));
         if (next == waiting.end()) {
-            next = std::find_if(waiting.begin(), waiting.end(), [&done](const auto& entry) {
-                const std::vector<std::string>& needs = entry.second.needs;
-                return std::all_of(needs.begin(), needs.end(), [&done](const std::string& need) { return done.contains(need); });
-            });
+            next = findNext(true);
+        }
+        if (next == waiting.end()) {  // those that are left want to load after each other
+            next = findNext(false);
         }
         done.insert(next->first);
         ordered.push_back(std::move(next->second));
@@ -458,16 +511,15 @@ std::vector<Mod> orderMods(std::vector<Mod> mods, std::vector<std::string>& prob
     return ordered;
 }
 
+std::vector<std::string> idsOf(std::span<const Mod> mods) {
+    std::vector<std::string> ids;
+    std::ranges::transform(mods, std::back_inserter(ids), [](const Mod& mod) { return mod.info.id; });
+    return ids;
+}
+
 std::string packMod(const Mod& mod) {
     std::string out(PACK_START);
-    addText(out, mod.info.id);
-    addNumber(out, mod.info.version);
-    addNumber(out, static_cast<std::size_t>(mod.info.kind));
-    addText(out, mod.name);
-    addNumber(out, mod.needs.size());
-    for (const std::string& need : mod.needs) {
-        addText(out, need);
-    }
+    addText(out, writeDescription(mod));
     addNumber(out, mod.files.size());
     for (const auto& [path, contents] : mod.files) {
         addText(out, path);
@@ -485,20 +537,9 @@ std::optional<Mod> unpackMod(std::string_view packed) {
         return std::nullopt;
     }
     Mod mod;
-    mod.info.id = data.text();
-    mod.info.version = data.number();
-    const std::uint32_t kind = data.number();
-    if (kind > static_cast<std::uint32_t>(ModKind::VISUAL)) {
+    const std::string_view description = data.text();
+    if (description.size() > MAX_DESCRIPTION_BYTES || !readDescription(description, mod).empty()) {
         return std::nullopt;
-    }
-    mod.info.kind = static_cast<ModKind>(kind);
-    mod.name = data.text();
-    const std::uint32_t need_count = data.number();
-    if (need_count > MAX_NEEDS) {
-        return std::nullopt;
-    }
-    for (std::uint32_t i = 0; i < need_count && data.isGood(); i++) {
-        mod.needs.emplace_back(data.text());
     }
     const std::uint32_t file_count = data.number();
     if (file_count > MAX_FILES) {
@@ -512,7 +553,8 @@ std::optional<Mod> unpackMod(std::string_view packed) {
         }
         mod.files.emplace_hint(mod.files.end(), std::move(path), data.text());
     }
-    if (!data.isAtEnd() || !findModProblem(mod).empty()) {
+    // Only as we would write it ourselves: again so that there is one way.
+    if (!data.isAtEnd() || !findModProblem(mod).empty() || writeDescription(mod) != description) {
         return std::nullopt;
     }
     setSizeAndHash(mod, packed);
@@ -529,21 +571,8 @@ bool saveSentMod(const fs::path& folder, const Mod& mod) {
     if (findSentMod(folder, checked->info.hash)) {
         return true;
     }
-    // Under another name first, so that a mod is never there only in part.
-    const fs::path path = sentModFile(folder, checked->info.hash);
-    fs::path unfinished = path;
-    unfinished += ".part";
-    std::error_code error;
-    fs::create_directories(folder, error);
-    std::ofstream file(unfinished, std::ios::binary);
-    file.write(packed.data(), static_cast<std::streamsize>(packed.size()));
-    file.close();
-    if (file) {
-        fs::rename(unfinished, path, error);
-    }
-    if (!file || error) {
+    if (!writeWhole(sentModFile(folder, checked->info.hash), packed)) {
         LOG_ERROR("mods", "the mod {} can't be saved", checked->info.id);
-        fs::remove(unfinished, error);
         return false;
     }
     return true;

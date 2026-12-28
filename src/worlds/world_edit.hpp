@@ -61,6 +61,8 @@ public:
     bool isSaved() const { return writeWorld(m_world) == m_saved; }
     bool save();  // false if it can't be done; the log says why
     void openNext(int direction);  // of the gameplay mods, and a new one behind them. What isn't saved is lost
+    // It is in a mod that is one file: it can be looked at, but not changed.
+    bool isLocked() const { return m_mods[m_mod].packed_world.has_value(); }
     const std::string& problem() const { return m_problem; }  // what is wrong in the file
 
 private:
@@ -68,6 +70,7 @@ private:
         std::string id;
         std::filesystem::path folder;
         bool is_new = false, has_world = false;
+        std::optional<std::string> packed_world = {};  // the file's text
     };
     void findMods();
     void open();

@@ -120,6 +120,7 @@ private:
     std::optional<float> groundHeight(float x, float y, float z) const;
     std::optional<Vec3f> groundUnder(SDL_FPoint mouse) const;
     Pointed pointedAt(SDL_FPoint mouse) const;
+    bool isLocked();
     void changeSelected(WorldFile world);
     void select(const Pointed& pointed, bool adds);
     void selectAll(bool all);
