@@ -42,6 +42,7 @@
 #include "game/rider_id.hpp"
 #include "game/riders/cpu_state.hpp"
 #include "game/riders/figure.hpp"
+#include "game/riders/orders.hpp"
 #include "game/riders/styles.hpp"
 #include "game/traffic/vehicle.hpp"
 
@@ -144,6 +145,7 @@ struct Rider {
     Random random;   // his own row, see RaceRules::has_own_randoms
     RiderCharacter character;
     CpuState cpu;    // while the computer rides for him
+    RiderOrders orders;  // what mods want him to do then
 };
 
 // A player's, also while the computer rides for them.

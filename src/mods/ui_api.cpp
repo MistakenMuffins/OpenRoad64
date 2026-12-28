@@ -786,7 +786,7 @@ UiArgs UiArgs::field(const std::string& name) const {
 
 void addUiFunctions(UiState& state, ScriptMod& mod) {
     sol::state_view lua = state.sandbox.lua();
-    addModules(state, mod, UI_FUNCTIONS);
+    addModules(state, mod, {UI_FUNCTIONS});
     addProgramFunctions(state, mod);
     addEnum<RowType>(lua, mod.globals);
     addEnum<MenuLook>(lua, mod.globals);

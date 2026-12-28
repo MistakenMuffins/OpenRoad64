@@ -9,6 +9,7 @@
 #include "game/riders/cpu_attack.hpp"
 #include "game/riders/lane.hpp"
 #include "game/riders/pace.hpp"
+#include "game/riders/tasks.hpp"
 
 float RR_racerForwardSpeed(const Rider& rider) { return RR_vec3Dot(rider.machine.forward_axis, rider.machine.body.vel); }
 
@@ -179,7 +180,9 @@ void carryOut(CpuRider& self, RideControls controls) {
 }
 
 void RR_cpuDrive(CpuRider& self) {
-    if (std::optional<RideControls> controls = planRide(self)) {
+    std::optional<RideControls> controls = self.rider.orders.task != RideTask::NONE ? planTask(self) : std::nullopt;
+    controls = controls ? controls : planRide(self);
+    if (controls) {
         RR_cpuAttack(self, controls->held);
         carryOut(self, *controls);
     }

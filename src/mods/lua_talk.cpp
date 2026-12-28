@@ -39,13 +39,14 @@ void pushCopy(ScriptState& state, lua_State* lua, int index, const std::string& 
     luaL_checkstack(lua, 4, "too many values");
     state.sandbox.useSteps(STEPS_PER_COPY);
     const int type = lua_type(lua, index);
-    const bool is_rider = type == LUA_TTABLE && state.rider_tables.contains(lua_topointer(lua, index));
+    const void* const table = type == LUA_TTABLE ? lua_topointer(lua, index) : nullptr;
+    const bool is_rider = state.rider_tables.contains(table) || state.people.keys.contains(table) || state.vehicles.keys.contains(table);
     if (type == LUA_TNIL || type == LUA_TBOOLEAN || type == LUA_TNUMBER || type == LUA_TSTRING || is_rider) {
         lua_pushvalue(lua, index);
         return;
     }
     if (type != LUA_TTABLE || lua_getmetatable(lua, index) != 0) {
-        fail("{}: only numbers, texts, true, false, riders and plain tables of them go to another mod, not a {}", call, type == LUA_TTABLE ? "table with a metatable" : lua_typename(lua, type));
+        fail("{}: only numbers, texts, true, false, riders, people, vehicles and plain tables of them go to another mod, not a {}", call, type == LUA_TTABLE ? "table with a metatable" : lua_typename(lua, type));
     }
     if (depth >= DEEPEST_TABLE) {
         fail("{}: a table can't go to another mod if it is in itself, or {} deep", call, DEEPEST_TABLE);

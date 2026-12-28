@@ -1,3 +1,8 @@
+#include "mods/lua_orders.hpp"
+#include "mods/lua_people.hpp"
+#include "mods/lua_police.hpp"
+#include "mods/lua_tasks.hpp"
+#include "mods/lua_things.hpp"
 #include "mods/lua_api.hpp"
 
 #include <algorithm>
@@ -40,6 +45,8 @@ constexpr std::size_t MAX_LANG_ARGS = 8;
 
 // --- When which function works ---
 
+}  // namespace
+
 const World& raceFor(const ScriptState& state, const CallName& call) {
     if (state.is_ui && (state.world == nullptr || state.moment == Moment::LOADING)) {
         fail("{} only works during a race; race.isRunning() tells whether there is one", call.text());
@@ -49,6 +56,8 @@ const World& raceFor(const ScriptState& state, const CallName& call) {
     }
     return *state.world;
 }
+
+namespace {
 
 void expectMayChange(const ScriptState& state, const CallName& call) {
     if (state.is_ui) {
@@ -1550,13 +1559,6 @@ int riderAttachments(ScriptState& state, const Rider& rider, const Args& args) {
 }
 
 // Only one of them is there, and in isInRace none.
-struct RiderFunction {
-    const char* name;
-    int (*read)(const World&, const Rider&, const Args&);
-    int (*change)(World&, Rider&, const Args&) = nullptr;
-    int (*read_others)(ScriptState&, const Rider&, const Args&) = nullptr;  // that gives other riders, or a list, or needs to know the mod
-    bool has_value = false;  // it reads something that it is given a name of
-};
 constexpr RiderFunction RIDER_FUNCTIONS[] = {
     {"addDamage", nullptr, riderAddDamage},
     {"setHealth", nullptr, riderSetHealth},
@@ -1754,17 +1756,21 @@ int callRiderFunction(lua_State* lua) {
         const auto& function = entryOf<RiderFunction>(lua);
         const Args args(lua, "rider", function.name);
         const RiderId id = fromKey(static_cast<std::uint64_t>(lua_tointeger(lua, lua_upvalueindex(3))));
-        World* const changeable = function.change != nullptr ? &raceToChange(state, args.call()) : nullptr;
+        const bool is_change = function.change != nullptr || function.change_others != nullptr;
+        World* const changeable = is_change ? &raceToChange(state, args.call()) : nullptr;
         const World& world = raceFor(state, args.call());
         const Rider* const rider = world.riders.find(id);
-        if (function.change == nullptr && !function.has_value) {
+        if (!is_change && !function.has_value) {
             args.expectCount(0);
         }
-        if (function.read == nullptr && function.change == nullptr && function.read_others == nullptr) {
+        if (function.read == nullptr && !is_change && function.read_others == nullptr) {
             return giveBack(args, rider != nullptr);  // isInRace
         }
         if (rider == nullptr) {
             fail("{}: this rider is no longer in the race", args.call().text());
+        }
+        if (function.change_others != nullptr) {
+            return function.change_others(state, *changeable, *changeable->riders.find(id), args);
         }
         return function.change != nullptr        ? function.change(*changeable, *changeable->riders.find(id), args)
                : function.read_others != nullptr ? function.read_others(state, *rider, args)
@@ -1900,24 +1906,26 @@ void takeOptions(ScriptState& state, std::span<const Mod> mods) {
     }
 }
 
-void addModules(ScriptState& state, ScriptMod& mod, std::span<const GameFunction> functions) {
+void addModules(ScriptState& state, ScriptMod& mod, std::initializer_list<std::span<const GameFunction>> lists) {
     sol::state_view lua = state.sandbox.lua();
     lua_State* const raw = lua.lua_state();
     std::map<std::string, sol::table> modules;
-    for (const GameFunction& function : functions) {
-        pushUpvalues(raw, state, function);
-        lua_pushcclosure(raw, callGameFunction, 2);
-        const sol::object made(raw, -1);
-        lua_pop(raw, 1);
-        if (*function.module == '\0') {
-            mod.globals.raw_set(function.name, made);
-            continue;
+    for (const std::span<const GameFunction> functions : lists) {
+        for (const GameFunction& function : functions) {
+            pushUpvalues(raw, state, function);
+            lua_pushcclosure(raw, callGameFunction, 2);
+            const sol::object made(raw, -1);
+            lua_pop(raw, 1);
+            if (*function.module == '\0') {
+                mod.globals.raw_set(function.name, made);
+                continue;
+            }
+            const auto [module, is_new] = modules.try_emplace(function.module);
+            if (is_new) {
+                module->second = lua.create_table();
+            }
+            module->second.raw_set(function.name, made);
         }
-        const auto [module, is_new] = modules.try_emplace(function.module);
-        if (is_new) {
-            module->second = lua.create_table();
-        }
-        module->second.raw_set(function.name, made);
     }
     for (const auto& [name, content] : modules) {
         mod.globals.raw_set(name, strictTable(lua, name, content));
@@ -1930,8 +1938,7 @@ ScriptMod& addScriptMod(ScriptState& state, const std::string& id, ModKind kind)
     mod.kind = kind;
     mod.memory = &state.sandbox.addMemory(MAX_SCRIPT_MEMORY);
     mod.globals = state.sandbox.makeGlobals();
-    addModules(state, mod, GAME_FUNCTIONS);
-    addModules(state, mod, playFunctions());
+    addModules(state, mod, {GAME_FUNCTIONS, playFunctions(), orderFunctions(), taskFunctions(), policeFunctions(), peopleFunctions()});
     mod.globals.raw_set("shared", makeShared(state));
     mod.globals.raw_set("options", makeOptions(state));
     sol::state_view lua = state.sandbox.lua();
@@ -2000,8 +2007,11 @@ sol::object riderForLua(ScriptState& state, RiderId id) {
     // a script first asks for them, as most are never used.
     const sol::object missing = sol::make_object(lua, sol::as_function([&state, key](sol::table functions, const sol::object& name) -> sol::object {
         const std::string wanted = name.get_type() == sol::type::string ? name.as<std::string>() : "";
-        for (const RiderFunction& function : RIDER_FUNCTIONS) {
-            if (wanted == function.name) {
+        for (const std::span<const RiderFunction> functions_of : {std::span<const RiderFunction>(RIDER_FUNCTIONS), orderRiderFunctions(), taskRiderFunctions(), policeRiderFunctions(), peopleRiderFunctions()}) {
+            for (const RiderFunction& function : functions_of) {
+                if (wanted != function.name) {
+                    continue;
+                }
                 lua_State* const raw = functions.lua_state();
                 pushUpvalues(raw, state, function);
                 lua_pushinteger(raw, static_cast<lua_Integer>(key));
@@ -2062,6 +2072,8 @@ sol::table ridersForLua(ScriptState& state, std::span<const RiderId> ids) {
 }
 
 void forgetOldRiders(ScriptState& state) {
+    forgetOldThings(state.people, [&state](std::uint64_t key) { return state.world->people.find(idOf<Person>(key)) != nullptr; });
+    forgetOldThings(state.vehicles, [&state](std::uint64_t key) { return state.world->vehicles.find(idOf<Vehicle>(key)) != nullptr; });
     std::erase_if(state.riders, [&state](const auto& entry) {
         const bool has_left = state.world->riders.find(fromKey(entry.first)) == nullptr;
         if (has_left) {

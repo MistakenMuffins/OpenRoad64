@@ -13,6 +13,7 @@ namespace {
 // How many values each enum has.
 template <typename T>
 constexpr int COUNT_OF = 0;
+template <> constexpr int COUNT_OF<AimKind> = AIM_KIND_COUNT;
 template <> constexpr int COUNT_OF<AttackMove> = ATTACK_MOVE_COUNT;
 template <> constexpr int COUNT_OF<BikeState> = 14;
 template <> constexpr int COUNT_OF<ControlsFilter> = 5;
@@ -29,6 +30,7 @@ template <> constexpr int COUNT_OF<PickupKind> = PICKUP_KIND_COUNT + 1;
 template <> constexpr int COUNT_OF<PowerUp> = POWER_UP_COUNT;
 template <> constexpr int COUNT_OF<RaceLevel> = static_cast<int>(RACE_LEVEL_COUNT);
 template <> constexpr int COUNT_OF<RacePhase> = 3;
+template <> constexpr int COUNT_OF<RideTask> = RIDE_TASK_COUNT;
 template <> constexpr int COUNT_OF<RiderControl> = RIDER_CONTROL_COUNT;
 template <> constexpr int COUNT_OF<RiderState> = 2;
 template <> constexpr int COUNT_OF<SeatKind> = 2;
@@ -250,6 +252,22 @@ void listMembers(Data& data, T& cpu) {
          lead_player, main_target, near_target, target_time, decisions, next_attack, attack_time, taunt_time, win_taunt_time,
          held_buttons, flip_buttons);
 }
+template <typename Data, Is<PersonId> T>
+void listMembers(Data& data, T& id) {
+    data(id.index, id.generation);
+}
+template <typename Data, Is<Aim> T>
+void listMembers(Data& data, T& aim) {
+    auto& [kind, rider, person, vehicle, place] = aim;
+    data(kind, rider, person, vehicle, place);
+}
+template <typename Data, Is<RiderOrders> T>
+void listMembers(Data& data, T& orders) {
+    auto& [has_offset, offset, dodges, speed, most_speed, has_target, target, held, pressed, kept_off, task, aim, distance, is_backward, task_step,
+           task_stage, has_controls, steer, pitch, throttle, buttons] = orders;
+    data(has_offset, offset, dodges, speed, most_speed, has_target, target, held, pressed, kept_off, task, aim, distance, is_backward, task_step,
+         task_stage, has_controls, steer, pitch, throttle, buttons);
+}
 template <typename Data, Is<RiderFigure> T>
 void listMembers(Data& data, T& figure) {
     auto& [is_woman, skin] = figure;
@@ -278,9 +296,9 @@ void listMembers(Data& data, T& gesture) {
 template <typename Data, Is<Rider> T>
 void listMembers(Data& data, T& rider) {
     auto& [name, bike, figure, attachments, gesture, has_lights, control, player, finish_step, place, finish_pose, is_out, score, score_place, people_hit, rivals_downed, police_knocked_out, order, is_active, machine, body, buttons_before, mod_buttons, mod_buttons_before,
-           controls_filter, info, police, path, gang, first_weapon, first_weapons, deeds, random, character, cpu] = rider;
+           controls_filter, info, police, path, gang, first_weapon, first_weapons, deeds, random, character, cpu, orders] = rider;
     data(name, bike, figure, attachments, gesture, has_lights, control, player, finish_step, place, finish_pose, is_out, score, score_place, people_hit, rivals_downed, police_knocked_out, order, is_active, machine, body, buttons_before, mod_buttons, mod_buttons_before,
-         controls_filter, info, police, path, gang, first_weapon, first_weapons, deeds, random, character, cpu);
+         controls_filter, info, police, path, gang, first_weapon, first_weapons, deeds, random, character, cpu, orders);
 }
 
 template <typename Data, Is<TrackPos> T>
@@ -503,7 +521,7 @@ private:
     void write(const T& value) {
         if constexpr (std::is_same_v<T, float>) {
             m_out.writeF32(value);
-        } else if constexpr (std::is_same_v<T, bool> || std::is_enum_v<T> || std::is_same_v<T, std::uint8_t>) {
+        } else if constexpr (std::is_same_v<T, bool> || std::is_enum_v<T> || std::is_same_v<T, std::uint8_t> || std::is_same_v<T, std::int8_t>) {
             static_assert(sizeof(T) == 1);
             m_out.writeU8(static_cast<std::uint8_t>(value));
         } else if constexpr (std::is_same_v<T, std::uint16_t>) {
@@ -568,6 +586,8 @@ private:
             value = static_cast<T>(readBelow(COUNT_OF<T>));
         } else if constexpr (std::is_same_v<T, std::uint8_t>) {
             value = m_in.readU8();
+        } else if constexpr (std::is_same_v<T, std::int8_t>) {
+            value = static_cast<std::int8_t>(m_in.readU8());
         } else if constexpr (std::is_same_v<T, std::uint16_t>) {
             value = m_in.readU16();
         } else if constexpr (std::is_integral_v<T>) {
@@ -754,7 +774,7 @@ bool isWhole(const Rider& rider, const World& world, const TrackPath& path, cons
            is_node(rider.info.node) && is_node(rider.path.node) && isWithin(rider.path.seg, 0, std::max(path.segCount() - 1, 0)) &&
            isWithin(rider.info.lap, -1, MOST_LAPS) && isWithin(rider.finish_pose, -1, 5) && isWithin(rider.figure.skin, 0, MOST_SKINS) &&
            isWithin(rider.order, 0, std::max(static_cast<int>(world.race.order.size()) - 1, 0)) &&
-           rider.cpu.next_obstacle <= world.race.obstacles.size() && rider.cpu.number >= 0;
+           rider.cpu.next_obstacle <= world.race.obstacles.size() && rider.cpu.number >= 0 && isWhole(rider.orders);
 }
 
 bool isWhole(const Vehicle& vehicle, const TrackPath& path, const WorldMap& map) {

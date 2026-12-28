@@ -96,7 +96,15 @@ public:
         }
         send(world, RaceEvent::RACE_START, {});
     }
-    void onStep(World& world) override { send(world, RaceEvent::STEP, {}); }
+    void onStep(World& world) override {
+        // People and vehicles come and go all the time.
+        constexpr std::size_t FEW = 200;
+        if (m_state != nullptr && m_state->people.tables.size() + m_state->vehicles.tables.size() > (world.people.size() + world.vehicles.size()) * 2 + FEW) {
+            m_state->world = &world;
+            forgetOldRiders(*m_state);
+        }
+        send(world, RaceEvent::STEP, {});
+    }
     void onHit(World& world, RiderId attacker, RiderId victim) override { send(world, RaceEvent::HIT, {attacker, victim}); }
     void onBlow(World& world, const RideEvent& blow) override { sendRideEvent(world, RaceEvent::BLOW, blow); }
     void onPickup(World& world, const RideEvent& pickup) override { sendRideEvent(world, RaceEvent::PICKUP, pickup); }

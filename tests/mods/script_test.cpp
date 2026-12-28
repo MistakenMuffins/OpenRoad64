@@ -572,23 +572,25 @@ void testGuide() {
         }
     }
     std::printf("      %d names in the guide's table\n", static_cast<int>(listed.size()));
-    std::ifstream source(OR64_MODS_DIR "/../src/mods/lua_api.cpp");
-    const std::string lua_api(std::istreambuf_iterator<char>(source), {});
-    std::ifstream play_source(OR64_MODS_DIR "/../src/mods/lua_play.cpp");
-    const std::string code = lua_api + std::string(std::istreambuf_iterator<char>(play_source), {});
-    for (const char* list : {"GAME_FUNCTIONS[] = {", "RIDER_FUNCTIONS[] = {", "PLAY_FUNCTIONS[] = {"}) {
-        const bool is_rider = list[0] == 'R';
-        const std::size_t end = code.find("\n};", code.find(list));
-        for (std::size_t at = code.find("{\"", code.find(list)); at < end; at = code.find("{\"", at + 1)) {
-            std::string name = code.substr(at + 2, code.find('"', at + 2) - at - 2);
-            if (!is_rider) {
-                const std::size_t second = code.find('"', at + name.size() + 3) + 1;
-                name += (name.empty() ? "" : ".") + code.substr(second, code.find('"', second) - second);
-            } else {
-                name = "rider." + name;
-            }
-            if (!listed.contains(name)) {
-                expect(false, ("missing in the guide: " + name).c_str());
+    // Every list of functions in the code: ORDER_RIDER_FUNCTIONS has a rider's, PERSON_FUNCTIONS a person's, all others modules'.
+    for (const char* file : {"api", "orders", "people", "play", "police", "tasks"}) {
+        std::ifstream source(std::format("{}/../src/mods/lua_{}.cpp", OR64_MODS_DIR, file));
+        const std::string code(std::istreambuf_iterator<char>(source), {});
+        expect(!code.empty(), "the code of the functions is there");
+        constexpr std::string_view LIST = "_FUNCTIONS[] = {";
+        for (std::size_t list = code.find(LIST); list != std::string::npos; list = code.find(LIST, list + 1)) {
+            const std::string_view kind = std::string_view(code).substr(0, list);
+            const std::string owner = kind.ends_with("RIDER") ? "rider." : kind.ends_with("PERSON") ? "person." : kind.ends_with("VEHICLE") ? "vehicle." : "";
+            const std::size_t end = code.find("\n};", list);
+            for (std::size_t at = code.find("{\"", list); at < end; at = code.find("{\"", at + 1)) {
+                std::string name = code.substr(at + 2, code.find('"', at + 2) - at - 2);
+                if (owner.empty()) {
+                    const std::size_t second = code.find('"', at + name.size() + 3) + 1;
+                    name += (name.empty() ? "" : ".") + code.substr(second, code.find('"', second) - second);
+                }
+                if (!listed.contains(owner + name)) {
+                    expect(false, ("missing in the guide: " + owner + name).c_str());
+                }
             }
         }
     }

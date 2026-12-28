@@ -48,8 +48,10 @@ add_library(game STATIC
     riders/cpu_drive.cpp
     riders/cpu_rider.cpp
     riders/lane.cpp
+    riders/orders.cpp
     riders/pace.cpp
     riders/pick.cpp
+    riders/tasks.cpp
     traffic/spawn.cpp
     traffic/traffic.cpp
     world.cpp

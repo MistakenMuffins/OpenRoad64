@@ -78,6 +78,14 @@ void testRidesOn(const Content& content, const WorldMap& map, const TextId& trac
     stopCue(world.cues, addCue(world.cues, {.what = *TextId::parse("mod:sound_a"), .place = {1, 2, 3}, .lasts = true}, 5), 6);
     addCue(world.cues, {.kind = CueKind::EFFECT, .what = *TextId::parse("mod:effect_b"), .has_place = true, .volume = 0.5f}, 7);
     world.cues.song = *TextId::parse("mod:song_c");
+    // Orders that change nothing in how they ride yet, but all have to arrive.
+    for (auto [id, rider] : world.riders) {
+        rider.orders.target = {.kind = AimKind::PLACE, .place = {1, 2, 3}};
+        rider.orders.distance = 12.5f;
+        rider.orders.steer = -90;
+        rider.orders.throttle = 200;
+        rider.orders.buttons = {RideButton::KICK};
+    }
     Random random;
     WorldParts told = partsOf(world);
     std::vector<RideEvent> events;

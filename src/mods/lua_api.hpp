@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <initializer_list>
 #include <map>
 #include <optional>
 #include <set>
@@ -70,6 +71,12 @@ struct KnownOption {
     bool is_personal = false;
 };
 
+// The tables of all people or vehicles that a script has asked for: see lua_things.hpp.
+struct LuaThings {
+    std::unordered_map<std::uint64_t, sol::table> tables;
+    std::unordered_map<const void*, std::uint64_t> keys;
+};
+
 // Everything the functions work on.
 struct ScriptState {
     LuaSandbox sandbox;
@@ -86,6 +93,7 @@ struct ScriptState {
     std::set<const void*> rider_tables;                    // those in `riders`
     std::vector<ScriptMod*> callers;                       // while a mod runs that others have called: those, the first one first
     ScriptMod* stopped_in = nullptr;                       // the time was up in that one, which was called by the one that ran
+    LuaThings people, vehicles;
     bool is_ui = false;                                    // these are the mods' ui.lua
     std::vector<RiderId> own_riders;                       // of this PC's players; only ui.lua knows them
     // Set for the time of each call:
@@ -101,8 +109,23 @@ struct GameFunction {
     const char* name;
     int (*run)(ScriptState&, const Args&);
 };
-// Adds these to a mod's globals; every module becomes a table that scripts can't change. The list has to stay.
-void addModules(ScriptState& state, ScriptMod& mod, std::span<const GameFunction> functions);
+// One of a rider's.
+struct RiderFunction {
+    const char* name;
+    int (*read)(const World&, const Rider&, const Args&);
+    int (*change)(World&, Rider&, const Args&) = nullptr;
+    int (*read_others)(ScriptState&, const Rider&, const Args&) = nullptr;  // that gives other riders, or a list, or needs to know the mod
+    bool has_value = false;  // it reads something that it is given a name of
+    int (*change_others)(ScriptState&, World&, Rider&, const Args&) = nullptr;  // that is given others
+};
+// The same for a person or a vehicle; `key` is their ID, see lua_things.hpp. Each checks by itself that they are still there.
+struct ThingFunction {
+    const char* name;
+    int (*run)(ScriptState&, std::uint64_t key, const Args&);
+};
+// Adds these to a mod's globals; every module becomes a table that scripts can't change. The lists have to stay, and a module
+// has to be in one call with all its functions.
+void addModules(ScriptState& state, ScriptMod& mod, std::initializer_list<std::span<const GameFunction>> lists);
 
 // --- The mods in a state ---
 
@@ -128,6 +151,8 @@ sol::table ridersForLua(ScriptState& state, std::span<const RiderId> ids);
 // Nobody if it isn't one.
 RiderId riderFromLua(const ScriptState& state, const sol::object& given);
 
+// The race for a function that only looks at it: an error if there is none now.
+const World& raceFor(const ScriptState& state, const CallName& call);
 // The race for a function that changes it: an error if that isn't possible now, or not for this mod.
 World& raceToChange(const ScriptState& state, const CallName& call);
 
