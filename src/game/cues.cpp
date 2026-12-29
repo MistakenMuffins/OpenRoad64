@@ -33,6 +33,6 @@ void stepCues(World& world) {
     std::erase_if(world.cues.stopped, [&](const StoppedCue& stopped) { return world.step - stopped.step > steps; });
     std::erase_if(world.cues.all, [&](const Cue& cue) {
         return (!cue.lasts && world.step - cue.start_step > steps) || (cue.rider && world.riders.find(cue.rider) == nullptr) ||
-               (cue.vehicle && world.vehicles.find(cue.vehicle) == nullptr);
+               (cue.vehicle && world.vehicles.find(cue.vehicle) == nullptr) || (cue.object && world.objects.find(cue.object) == nullptr);
     });
 }

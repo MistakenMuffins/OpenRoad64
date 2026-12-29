@@ -71,7 +71,7 @@ struct KnownOption {
     bool is_personal = false;
 };
 
-// The tables of all people or vehicles that a script has asked for: see lua_things.hpp.
+// The tables of all people, vehicles or objects that a script has asked for: see lua_things.hpp.
 struct LuaThings {
     std::unordered_map<std::uint64_t, sol::table> tables;
     std::unordered_map<const void*, std::uint64_t> keys;
@@ -93,7 +93,7 @@ struct ScriptState {
     std::unordered_map<const void*, RiderId> rider_tables;  // whose each of those in `riders` is
     std::vector<ScriptMod*> callers;                       // while a mod runs that others have called: those, the first one first
     ScriptMod* stopped_in = nullptr;                       // the time was up in that one, which was called by the one that ran
-    LuaThings people, vehicles;
+    LuaThings people, vehicles, objects;
     bool is_ui = false;                                    // these are the mods' ui.lua
     std::vector<RiderId> own_riders;                       // of this PC's players; only ui.lua knows them
     // Set for the time of each call:

@@ -29,6 +29,10 @@ bool CueSounds::findPlace(const Cue& cue, const Hearing& hearing, std::optional<
         place = hearing.places.vehicle ? hearing.places.vehicle(cue.vehicle) : std::nullopt;
         return place.has_value();
     }
+    if (cue.object) {
+        place = hearing.places.object ? hearing.places.object(cue.object) : std::nullopt;
+        return place.has_value();
+    }
     if (cue.has_place) {
         place = cue.place;
     }
@@ -50,7 +54,7 @@ void CueSounds::start(const Cue& cue, const Hearing& hearing) {
     options.repeats = cue.lasts;
     const SoundId id = m_player.playNamed(cue.what, options, cue.number, m_are_for_all);
     if (id != NO_SOUND) {
-        m_playing[cue.number] = {id, cue.rider, cue.vehicle, cue.volume, cue.pitch, cue.lasts};
+        m_playing[cue.number] = {id, cue.rider, cue.vehicle, cue.object, cue.volume, cue.pitch, cue.lasts};
     }
 }
 
@@ -88,7 +92,7 @@ void CueSounds::tell(const Cues& cues, const Hearing& hearing) {
             continue;
         }
         const bool is_new = cue.number > m_last_number && hearing.step - cue.start_step <= static_cast<std::uint32_t>(LATE_SECONDS * hearing.steps_per_second);
-        const bool waits = hearing.is_paused && (cue.rider || cue.vehicle || cue.has_place);
+        const bool waits = hearing.is_paused && (cue.rider || cue.vehicle || cue.object || cue.has_place);
         if ((cue.lasts || is_new) && !waits) {
             start(cue, hearing);
         } else if (!cue.lasts && is_new && m_waiting.size() < MOST_WAITING) {
@@ -107,6 +111,12 @@ void CueSounds::follow(std::span<const RiderId> listeners, const Places& places)
     for (const auto& [number, playing] : m_playing) {
         if (playing.vehicle) {
             if (const std::optional<Vec3f> place = places.vehicle(playing.vehicle)) {
+                m_player.setPlace(playing.id, place);
+            }
+            continue;
+        }
+        if (playing.object) {
+            if (const std::optional<Vec3f> place = places.object ? places.object(playing.object) : std::nullopt) {
                 m_player.setPlace(playing.id, place);
             }
             continue;

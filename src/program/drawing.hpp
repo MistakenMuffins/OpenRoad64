@@ -67,4 +67,5 @@ using ShownArea = std::optional<int>;
 inline bool isShown(const WorldCell& cell, ShownArea area) { return cell.exists && (!area || cell.area == *area); }
 
 // The ground and everything that stands on it, for a scene. `parts` gets what moves there; it needs drawing.assets as it is now.
-std::vector<Instance> worldInstances(const Drawing& drawing, ShownArea area, StandingParts* parts = nullptr);
+// `standing` gets the number of the instance for each of RoadThings::standing, or SIZE_MAX if that isn't drawn.
+std::vector<Instance> worldInstances(const Drawing& drawing, ShownArea area, StandingParts* parts = nullptr, std::vector<std::size_t>* standing = nullptr);

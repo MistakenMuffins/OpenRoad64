@@ -67,6 +67,7 @@ private:
     struct PlacedScene {
         std::uint32_t first_instance = 0, instance_count = 0;
         std::uint32_t first_sprite = 0, sprite_count = 0;
+        std::uint32_t first_corner = 0, triangle_count = 0;  // the corners are among the sprites
     };
     struct Seen {
         std::uint32_t instance;
@@ -74,7 +75,7 @@ private:
     };
     // Something that must be drawn after what lies behind it.
     struct Sorted {
-        std::uint32_t item;            // instance or sprite
+        std::uint32_t item;            // instance, sprite or first corner of a triangle
         const ModelLevel* level;       // null: a sprite
         std::uint32_t first_index = 0;  // from the level's
         std::uint32_t index_count = 0;  // of a sprite: its corners
@@ -82,6 +83,7 @@ private:
 
     void placeInstance(const Instance& instance, const Scene& scene, Placed& placed, GpuInstance& out);
     void placeSprite(const Sprite& sprite, GpuSprite& out) const;
+    void placeTriangle(const Triangle& triangle, GpuSprite* out) const;  // three of them
     std::uint32_t placePoses(const Instance& instance, const RenderModel& model, const Scene& scene, Sphere& sphere);
     // Where the shaders find everything.
     GpuView startView();
@@ -98,6 +100,7 @@ private:
     ViewDraws arrange(GpuView& out, PipelineKind solid, PipelineKind cut_out, FrameMemory& memory);
     void collectInstances(const PlacedScene& scene, const GpuView& view, const Vec3d& eye, float detail_distance);
     void collectSprites(const PlacedScene& scene, const Scene& source, const GpuView& view, const Vec3d& eye);
+    void collectTriangles(const PlacedScene& scene, const Scene& source, const GpuView& view, const Vec3d& eye);
     // Adds the commands for things in the order of their keys, the lowest first.
     void addSorted(std::vector<std::uint64_t>& keys, PipelineKind model_kind, std::vector<Run>& runs, ViewDraws& draws);
 

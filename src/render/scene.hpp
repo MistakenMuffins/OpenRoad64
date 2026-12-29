@@ -2,6 +2,7 @@
 // chooses the cameras; everything else is the renderer's job. x is across, y ahead, z up; metres.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -99,6 +100,19 @@ struct Sprite {
     bool in_fog = false;           // the original's sprites aren't
     bool ignores_light = false;    // the night doesn't make it darker
     bool catches_light = false;    // for stands_along: fog, in which one sees the light of the lamps
+};
+
+// A flat triangle with colours at its corners, seen from both sides. It is mixed with what is behind it, the farthest first, so it is
+// for beams, ribbons and the like: a solid thing is better a model.
+struct Triangle {
+    struct Corner {
+        Vec3d position;
+        float u = 0, v = 0;  // in the picture
+        Rgba color;          // times the picture's
+    };
+    TextureId texture;  // none: only the colours
+    std::array<Corner, 3> corners;
+    bool in_fog = true;
 };
 
 // The original's fog: it depends on the depth value, so it comes slowly at first and is complete at
@@ -201,6 +215,7 @@ struct Scene {
     std::vector<BonePose> poses;
     std::vector<Decal> decals;
     std::vector<Sprite> sprites;
+    std::vector<Triangle> triangles;
     std::vector<Light> lights;
     std::shared_ptr<const WindowTable> windows;  // that are lit. Null: none
     float window_light = 0;                      // how bright they are, from 0 to 1

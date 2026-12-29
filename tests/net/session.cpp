@@ -27,6 +27,7 @@ HostSettings raceSettings(int computer_riders, const TextId& track) {
     HostSettings settings;
     settings.map = &madeUpMap();
     settings.content = madeUpContent();
+    settings.content.map = settings.map;
     settings.mods = {baseMod()};
     settings.make_scripts = makeTestScripts();
     settings.race.track = track;

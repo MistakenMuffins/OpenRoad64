@@ -71,6 +71,7 @@ void fitToSkeleton(GlbModel& model, const DetailLevel& original, std::span<const
     level.bones = original.bones;
     model.bone_names.assign(level.bones.size(), "");
     model.model.motions.clear();
+    model.model.animations.clear();
     model.model.turns.clear();
     measureModel(model.model);
 }

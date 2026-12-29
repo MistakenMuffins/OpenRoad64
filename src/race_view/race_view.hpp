@@ -17,7 +17,9 @@
 #pragma once
 
 #include <array>
+#include <functional>
 #include <map>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -27,6 +29,7 @@
 #include "fog_clouds.hpp"
 #include "free_look.hpp"
 #include "game/core/random.hpp"
+#include "mods/world_draw_list.hpp"
 #include "object_lights.hpp"
 #include "effects.hpp"
 #include "particles.hpp"
@@ -59,6 +62,7 @@ struct RaceLook {
     float mark_distance = 65;   // how far away skid marks are seen, in metres
     FogCloudLook fog_clouds;
     float darkness = 0;            // from 0 to 1: how bright lamps are
+    Rgba daylight;                 // on flat ground, for the sprites and triangles of mods
     PartClock parts;               // for what moves by itself
     float rain_slant = 1;          // how much of the speed one rides at leans the rain over: 0 while the race stands still
 };
@@ -90,6 +94,7 @@ public:
     CameraMode normal_mode = CameraMode::FOLLOW;  // AUTO for somebody who only watches
     bool is_race_over = false;
     RaceCamera camera;  // for the player's buttons
+    std::optional<CameraPlace> own_place;  // where a script wants the camera, in the next picture
 
     // Where the camera is, `part_of_step` of the way from the last step to this one. Without looking round.
     CameraPlace place(float part_of_step) const;
@@ -156,12 +161,17 @@ public:
     // `seconds`: since the last picture; 0 while the race is paused.
     void draw(float part_of_step, float seconds, const RaceLook& look, std::span<RaceView> views);
 
+    // After draw(): what scripts want in one view. `texture`: of a picture that they may name.
+    void addDrawing(RaceView& view, const WorldDrawList& list, const RaceLook& look, const std::function<TextureId(const TextId&)>& texture) const;
+    void addParticle(const NewParticle& particle, TextureId texture, float shape);  // `shape`: the picture's height for a width of 1
+
     // Marks those whose models ignore the light: for what the race doesn't draw itself, such as the things beside the road.
     void ignoreLight(std::span<Instance> instances, const Content& content);
 
     std::vector<ShownRider> riders;
     std::vector<ShownVehicle> vehicles;
     std::vector<ShownPerson> people;
+    std::vector<ShownObject> objects;  // of mods
     const SkidMarks& marks() const { return m_marks; }
     const Particles& particles() const { return m_particles; }
     std::size_t effectPieces() const { return m_effects.count() + m_own_effects.count(); }
@@ -195,8 +205,11 @@ private:
     const Quat& frontAhead(int object_kind);
     void addVehicles(RaceView& view, float part_of_step, const RaceLook& look);
     void addPeople(RaceView& view, float part_of_step, const RaceLook& look) const;
+    void addObjects(RaceView& view, float part_of_step, const RaceLook& look) const;
     void addMarks(RaceView& view, float part_of_step, const RaceLook& look) const;
-    void addSprites(RaceView& view, std::span<const Particle> from_weapons) const;
+    // Where the one is that an effect goes with, in the picture.
+    std::optional<Effects::Source> sourceOf(const Cue& cue, float part_of_step) const;
+    void addSprites(RaceView& view, std::span<const Particle> from_weapons, const RaceLook& look) const;
     void addFogClouds(RaceView& view, float seconds, const FogCloudLook& look);
     // A picture that is SCREEN pixels large.
     Sprite spriteAt(SpriteNumber number, const Vec3f& place, float scale) const;
@@ -240,6 +253,7 @@ private:
     std::vector<ShownRider> m_riders_before;    // the last step
     std::vector<ShownVehicle> m_vehicles_before;
     std::vector<ShownPerson> m_people_before;
+    std::vector<ShownObject> m_objects_before;
     std::map<std::uint32_t, Figure> m_figures;  // by RiderId::index
     std::vector<RiderSight> m_states;           // of `riders`, for this picture
     FogClouds m_fog_clouds;

@@ -3,10 +3,14 @@
 #pragma once
 
 #include <functional>
+#include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "assets/assets.hpp"
 #include "assets/glb.hpp"
@@ -48,15 +52,29 @@ public:
     // Their effects, and what they put in the place of the game's.
     void addEffects(std::span<const Mod> mods);
 
+    // For what scripts draw: a picture or model of these mods, uploaded when it is first asked for. Null if there is none; the log
+    // says why.
+    struct Picture {
+        TextureId texture;
+        float width = 0, height = 0;  // pixels
+    };
+    void drawsFrom(std::vector<Mod> mods) { m_drawn_mods = std::move(mods); }
+    const Picture* picture(const TextId& id);
+    bool hasModel(const TextId& id);
+
     const ExtraModels& models() const { return m_models; }
     const EffectKinds& effects() const { return m_effects; }
 
 private:
     void add(const File& file);
+    std::optional<Picture> addPicture(std::span<const Mod> mods, const TextId& id, std::string& problem);
 
     Renderer& m_renderer;
     ExtraModels m_models;
     EffectKinds m_effects;
     std::vector<TextureId> m_textures;
     std::size_t m_bytes = 0;
+    std::vector<Mod> m_drawn_mods;
+    std::map<TextId, std::optional<Picture>> m_drawn_pictures;
+    std::set<TextId> m_looked_for;  // models
 };

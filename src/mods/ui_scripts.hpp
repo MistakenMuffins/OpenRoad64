@@ -18,6 +18,7 @@
 #include "mods/draw_list.hpp"
 #include "mods/mod.hpp"
 #include "mods/ui_values.hpp"
+#include "mods/world_draw_list.hpp"
 
 // The part of a window that something is drawn for.
 struct UiView {
@@ -132,6 +133,13 @@ public:
     // Everything for one view, or for the window as a whole. A piece that fails isn't in it.
     virtual DrawList drawHud(const UiView& view, bool is_whole_window) = 0;
     virtual std::vector<std::string> hudNames() const = 0;
+
+    // --- In the world ---
+    virtual bool hasWorldDrawings() const = 0;
+    // What all functions of world.addDrawing draw for one view. `eye` is its camera, which they may put elsewhere for this picture.
+    virtual WorldDrawList drawWorld(const UiView& view, WorldEye& eye, const PicturePlaces& places) = 0;
+    // Those of particles.add since the last time.
+    virtual std::vector<NewParticle> takeParticles() = 0;
 
     // --- Menus ---
     struct OpenMenu {

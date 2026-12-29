@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -73,9 +74,12 @@ public:
         Quat rotation;
         Vec3f velocity;
     };
-    using SourceOf = std::function<std::optional<Source>(const Cue&)>;  // of its rider or its vehicle; nothing: not in the picture
+    using SourceOf = std::function<std::optional<Source>(const Cue&)>;  // of its rider, vehicle or object; nothing: not in the picture
     void move(const Ground& ground, float seconds, std::span<const Vec3f> eyes, const SourceOf& source_of);
-    void addTo(std::vector<Sprite>& sprites, const Assets& assets, const UploadedAssets& uploaded) const;
+    // A single picture, with a kind of its own.
+    void add(EffectKind kind, const Vec3f& place, const Vec3f& velocity, float turn, float spin);
+    // `daylight`: how bright those of mods are that don't ignore the light.
+    void addTo(std::vector<Sprite>& sprites, const Assets& assets, const UploadedAssets& uploaded, const Rgba& daylight = {}) const;
     std::size_t count() const { return m_all.size() + m_of_game.all().size(); }
 
 private:
@@ -92,6 +96,7 @@ private:
         float age = 0, life = 1;
         float size = 1;  // times its kind's
         float turn = 0, spin = 0;  // radians
+        std::shared_ptr<const EffectKind> own_kind;  // only add() needs it, to keep `kind`
     };
     const EffectKind* find(const TextId& id) const;
     void launch(const Emitter& emitter, const Source& source, int count);

@@ -49,6 +49,8 @@ const uint SPRITE_CUT_OUT = 32u;
 const uint SPRITE_STANDS = 64u;  // see Sprite::stands_along
 const uint SPRITE_IGNORES_LIGHT = 128u;
 const uint SPRITE_CATCHES_LIGHT = 256u;  // see Sprite::catches_light
+// Three in a row are the corners of a triangle: their place, their colour, and u and v as width and height.
+const uint SPRITE_TRIANGLE = 512u;
 
 // A cloud that catches light is drawn as a grid, while there are lamps: see fog_lamps.glsl
 const uint FOG_SQUARES_ACROSS = 10u;

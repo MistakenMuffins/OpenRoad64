@@ -81,4 +81,5 @@ public:
         float width = 0, height = 0;
     };
     virtual std::optional<Size> pictureSize(const TextId& picture) const = 0;  // in the original's pixels
+    virtual bool hasModel(const TextId&) const { return false; }  // to be drawn in the world: only during a race
 };

@@ -50,10 +50,10 @@ Vec3f readPlace(const Options& options, const char* name) {
     return {numbers.number("x", -FARTHEST, FARTHEST, 0), numbers.number("y", -FARTHEST, FARTHEST, 0), numbers.number("z", -FARTHEST, FARTHEST, 0)};
 }
 
-// `at`, `rider`, `vehicle` and `loop`, which sounds and effects have alike.
+// `at`, `rider`, `vehicle`, `object` and `loop`, which sounds and effects have alike.
 void readCommon(const ScriptState& state, const Args& args, const Options& options, Cue& cue) {
-    if (options.has("at") + options.has("rider") + options.has("vehicle") > 1) {
-        fail("{}: only one of `at`, `rider` and `vehicle`", args.call().text());
+    if (options.has("at") + options.has("rider") + options.has("vehicle") + options.has("object") > 1) {
+        fail("{}: only one of `at`, `rider`, `vehicle` and `object`", args.call().text());
     }
     if (options.has("at")) {
         cue.has_place = true;
@@ -75,6 +75,15 @@ void readCommon(const ScriptState& state, const Args& args, const Options& optio
         }
         if (state.world == nullptr || state.world->vehicles.find(cue.vehicle) == nullptr) {
             fail("{}: this vehicle is no longer in the race", options.placeOf("vehicle").text());
+        }
+    }
+    if (options.has("object")) {
+        cue.object = idOf<MovingObject>(thingFromLua(state.objects, options.get("object")));
+        if (!cue.object) {
+            fail("{} needs an object, got {}", options.placeOf("object").text(), describe(options.get("object")));
+        }
+        if (state.world == nullptr || state.world->objects.find(cue.object) == nullptr) {
+            fail("{}: this object is no longer in the race", options.placeOf("object").text());
         }
     }
     cue.lasts = options.isOn("loop");
@@ -121,7 +130,7 @@ int soundPlay(ScriptState& state, const Args& args) {
     cue.kind = CueKind::SOUND;
     cue.what = readWhat(state, args, "sound_");
     if (args.count() == 2) {
-        const Options options(args, 1, {"at", "rider", "vehicle", "loop", "volume", "pitch", "range"});
+        const Options options(args, 1, {"at", "rider", "vehicle", "object", "loop", "volume", "pitch", "range"});
         readCommon(state, args, options, cue);
         cue.volume = options.number("volume", 0, 1, 1);
         cue.pitch = options.number("pitch", -48, 48, 0);
@@ -187,14 +196,15 @@ int effectsPlay(ScriptState& state, const Args& args) {
     std::uint32_t now = 0;
     cuesToChange(state, args.call(), now);
     cue.what = readWhat(state, args, "effect_");
-    const Options options(args, 1, {"at", "rider", "vehicle", "loop", "position", "size"});
+    const Options options(args, 1, {"at", "rider", "vehicle", "object", "loop", "position", "size"});
     readCommon(state, args, options, cue);
-    if (!cue.rider && !cue.vehicle && !cue.has_place) {
-        fail("{} needs a place: at = {{ x = ..., y = ..., z = ... }}, rider = rider or vehicle = vehicle", args.call().text());
+    const bool goes_with_one = cue.rider || cue.vehicle || cue.object;
+    if (!goes_with_one && !cue.has_place) {
+        fail("{} needs a place: at = {{ x = ..., y = ..., z = ... }}, rider = rider, vehicle = vehicle or object = object", args.call().text());
     }
     if (options.has("position")) {
-        if (!cue.rider && !cue.vehicle) {
-            fail("{} goes with `rider` or `vehicle`: metres ahead of, to the left of and above the bike's middle, or the vehicle's on the ground", options.placeOf("position").text());
+        if (!goes_with_one) {
+            fail("{} goes with `rider`, `vehicle` or `object`: metres ahead of, to the left of and above the bike's middle, the vehicle's on the ground or the object's foot", options.placeOf("position").text());
         }
         cue.place = readPlace(options, "position");
     }

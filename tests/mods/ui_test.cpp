@@ -108,6 +108,51 @@ void expectInHud(const std::string& code, const std::string& wanted) {
     expectText(logged(), wanted, code.substr(0, 110).c_str());
 }
 
+// The same for the world. Gives what was drawn.
+WorldDrawList drawInWorld(const std::string& code, const std::string& wanted, WorldEye* eye = nullptr) {
+    TestUi test("world.addDrawing('test_mod:world', function(view) " + code + "\nend)");
+    expectText(test.problems.empty() ? "" : test.problems[0], "", "loads");
+    test.view.rider = test.race.axle;
+    WorldEye own = {{0, 0, 5}, {10, 0, 5}};
+    const PicturePlaces places = {[](RiderId) { return Vec3f{1, 2, 3}; }, [](PersonId) { return std::nullopt; }, [](VehicleId) { return std::nullopt; }, [](ObjectId) { return std::nullopt; }};
+    WorldDrawList drawn = test.ui->drawWorld(test.view, eye != nullptr ? *eye : own, places);
+    expectText(logged(), wanted, code.substr(0, 110).c_str());
+    return drawn;
+}
+
+void testWorldDrawing() {
+    const WorldDrawList drawn = drawInWorld(R"(
+        draw.sprite('base:sprite_test', 1, 2, 3, { width = 4, turn = 90, color = Color.RED })
+        draw.line(0, 0, 0, 0, 0, 9, { width = 0.5, ignore_lighting = true })
+        draw.triangles({ { 1, 2, 3 }, { 4, 5, 6, u = 1 }, { 7, 8, 9, color = Color.BLACK } }, { fog = false })
+        local x, y, z = draw.placeOf(race.riders()[1])
+        draw.line(x, y, z, 0, 0, 0))", "");
+    expect(drawn.sprites.size() == 1 && drawn.sprites[0].place.z == 3 && drawn.sprites[0].width == 4, "a sprite at its place");
+    expect(drawn.lines.size() == 2 && drawn.lines[0].width == 0.5f && drawn.lines[0].look.ignores_light && drawn.lines[1].from.y == 2, "lines, one from a rider's place in the picture");
+    expect(drawn.triangles.size() == 1 && drawn.triangles[0].corners.size() == 3 && drawn.triangles[0].corners[1].u == 1 && !drawn.triangles[0].in_fog, "a triangle");
+
+    WorldEye eye = {{0, 0, 5}, {10, 0, 5}};
+    drawInWorld("local x, y, z = draw.camera() draw.setCamera(x, y, z + 20, 0, 0, 0)", "", &eye);
+    expect(eye.eye.z == 25 && eye.target.x == 0, "a script puts the camera elsewhere");
+    drawInWorld("draw.setCamera(1, 1, 1, 2, 2, 2) nothing.here()", "nothing", &eye);
+    expect(eye.eye.z == 25, "but not if it fails");
+
+    drawInWorld("draw.setCamera(1, 1, 1, 1, 1, 1)", "another than its own");
+    expect(drawInWorld("draw.line(0, 0, 0, 1, 1, 1) draw.sprite('base:sprite_test', 0 / 0, 0, 0)", "needs a number for x").lines.empty(), "nothing of a script that fails");
+    drawInWorld("draw.sprite('base:sprite_test', 1e30, 0, 0)", "needs a number for x from -");
+    drawInWorld("draw.model('test_mod:model_gone', 0, 0, 0)", "there is no model");
+    drawInWorld("draw.triangles({ { 1, 2, 3 } })", "three corners");
+    drawInWorld("for i = 1, 20001 do draw.line(0, 0, 0, 1, 1, 1) end", "more than 20000");
+    expectInHud("draw.line(0, 0, 0, 1, 1, 1)", "world.addDrawing");
+
+    TestUi test("hud.add('test_mod:piece', function(view) particles.add({ x = 1, y = 2, z = 3, velocity = { z = 4 }, size = 2 }) end)");
+    test.draw();
+    const std::vector<NewParticle> particles = test.ui->takeParticles();
+    expect(particles.size() == 1 && particles[0].place.y == 2 && particles[0].velocity.z == 4 && particles[0].end_size == 2, "a particle");
+    expect(test.ui->takeParticles().empty(), "only once");
+    expectInHud("particles.add({ x = 0, y = 0, z = 0, life = -1 })", "life");
+}
+
 void expectWhenLoaded(const std::string& code, const std::string& wanted) {
     const TestUi test(code);
     expectText(test.problems.empty() ? "" : test.problems[0], wanted, code.substr(0, 110).c_str());
@@ -380,16 +425,18 @@ void testGuide() {
         return std::string(std::istreambuf_iterator<char>(file), {});
     };
     const std::string guide = read(OR64_MODDING_GUIDE);
-    const std::string code = read(OR64_MODS_DIR "/../src/mods/ui_api.cpp");
     int count = 0;
-    const std::size_t end = code.find("\n};", code.find("UI_FUNCTIONS[] = {"));
-    for (std::size_t at = code.find("{\"", code.find("UI_FUNCTIONS[] = {")); at < end; at = code.find("{\"", at + 1)) {
-        const std::string module = code.substr(at + 2, code.find('"', at + 2) - at - 2);
-        const std::size_t second = code.find('"', at + module.size() + 3) + 1;
-        const std::string name = (module.empty() ? "" : module + ".") + code.substr(second, code.find('"', second) - second);
-        count++;
-        if (!contains(guide, "\n| `" + name + "(")) {
-            expect(false, ("missing in the guide: " + name).c_str());
+    for (const auto& [file, list] : {std::pair(OR64_MODS_DIR "/../src/mods/ui_api.cpp", "UI_FUNCTIONS[] = {"), {OR64_MODS_DIR "/../src/mods/ui_drawing.cpp", "WORLD_FUNCTIONS[] = {"}}) {
+        const std::string code = read(file);
+        const std::size_t end = code.find("\n};", code.find(list));
+        for (std::size_t at = code.find("{\"", code.find(list)); at < end; at = code.find("{\"", at + 1)) {
+            const std::string module = code.substr(at + 2, code.find('"', at + 2) - at - 2);
+            const std::size_t second = code.find('"', at + module.size() + 3) + 1;
+            const std::string name = (module.empty() ? "" : module + ".") + code.substr(second, code.find('"', second) - second);
+            count++;
+            if (!contains(guide, "\n| `" + name + "(")) {
+                expect(false, ("missing in the guide: " + name).c_str());
+            }
         }
     }
     expect(count > 20, "docs/modding.md lists every function of ui.lua");
@@ -668,6 +715,7 @@ int main() {
     testBaseFights();
     testBaseStates();
     measure();
+    testWorldDrawing();
     testUiSounds();
     return finishTest("ui_test");
 }

@@ -478,8 +478,8 @@ void listMembers(Data& data, T& signals) {
 }
 template <typename Data, Is<Cue> T>
 void listMembers(Data& data, T& cue) {
-    auto& [number, kind, what, rider, vehicle, has_place, place, volume, pitch, range, size, heading, on_rear, on_front, lasts, start_step] = cue;
-    data(number, kind, what, rider, vehicle, has_place, place, volume, pitch, range, size, heading, on_rear, on_front, lasts, start_step);
+    auto& [number, kind, what, rider, vehicle, object, has_place, place, volume, pitch, range, size, heading, on_rear, on_front, lasts, start_step] = cue;
+    data(number, kind, what, rider, vehicle, object, has_place, place, volume, pitch, range, size, heading, on_rear, on_front, lasts, start_step);
 }
 template <typename Data, Is<StoppedCue> T>
 void listMembers(Data& data, T& stopped) {
