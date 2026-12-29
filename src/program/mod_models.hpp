@@ -38,6 +38,8 @@ public:
     // Those that attachments need. What can't be used is left out, and the log says why. The renderer has to stay.
     ModModels(Renderer& renderer, std::span<const Mod> mods, const Attachments& attachments);
     ~ModModels();
+    // One more, such as that of a vehicle. Nothing happens for one of the game's, or if it is there already.
+    void addModel(std::span<const Mod> mods, const TextId& model);
     // The movements that they add for riders.
     void addGestures(std::span<const Mod> mods, const Gestures& gestures, const Assets& assets);
     ModModels(const ModModels&) = delete;

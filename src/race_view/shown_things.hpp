@@ -31,6 +31,7 @@ struct ShownThing {
 struct ShownVehicle : ShownThing {  // its place is on the ground, in the middle
     VehicleId id;
     int object_kind = 0;  // in WorldMap::object_kinds: its model
+    int added = -1;       // as Vehicle::added: then it has the model of that
     float speed = 0;
     Vec3f velocity;
     bool brakes = false;  // or it stands

@@ -341,6 +341,11 @@ void listMembers(Data& data, T& model) {
     auto& [object_kind, kind, height, width, length, speed_scale] = model;
     data(object_kind, kind, height, width, length, speed_scale);
 }
+template <typename Data, Is<AddedVehicle> T>
+void listMembers(Data& data, T& vehicle) {
+    auto& [model, like, mass, front, foot] = vehicle;
+    data(model, like, mass, front, foot);
+}
 template <typename Data, Is<CarControls> T>
 void listMembers(Data& data, T& controls) {
     auto& [steer, throttle, brake, reverses, has_handbrake] = controls;
@@ -385,11 +390,11 @@ void listMembers(Data& data, T& signals) {
 }
 template <typename Data, Is<Vehicle> T>
 void listMembers(Data& data, T& vehicle) {
-    auto& [object_kind, kind, number, is_driving, off_world, is_kept, dir, offset, lane_side, node, t, node_length, node_dist, dist, order,
-           wheelbase, height, width, length, mode, new_mode, speed_scale, target_speed, accel, chase_time, chase, chased, last_end, body, obj, ground_normal, level_side,
+    auto& [object_kind, kind, added, number, is_driving, off_world, is_kept, dir, offset, lane_side, node, t, node_length, node_dist, dist, order,
+           wheelbase, height, width, length, mass, mode, new_mode, speed_scale, target_speed, accel, chase_time, chase, chased, last_end, body, obj, ground_normal, level_side,
            pass_dist_sq, orders, is_free, state, signals] = vehicle;
-    data(object_kind, kind, number, is_driving, off_world, is_kept, dir, offset, lane_side, node, t, node_length, node_dist, dist, order,
-         wheelbase, height, width, length, mode, new_mode, speed_scale, target_speed, accel, chase_time, chase, chased, last_end, body, obj, ground_normal, level_side,
+    data(object_kind, kind, added, number, is_driving, off_world, is_kept, dir, offset, lane_side, node, t, node_length, node_dist, dist, order,
+         wheelbase, height, width, length, mass, mode, new_mode, speed_scale, target_speed, accel, chase_time, chase, chased, last_end, body, obj, ground_normal, level_side,
          pass_dist_sq, orders, is_free, state, signals);
 }
 template <typename Data, Is<Person> T>
@@ -860,10 +865,11 @@ bool isWhole(const Rider& rider, const World& world, const TrackPath& path, cons
 }
 
 bool isWhole(const Vehicle& vehicle, const World& world, const TrackPath& path, const WorldMap& map) {
-    constexpr float LARGEST = 100;  // metres: a car as high as a mountain would be thrown out of the world
+    constexpr float LARGEST = MOST_VEHICLE_SIZE;  // a car as high as a mountain would be thrown out of the world
     const auto is_size = [](float metres) { return metres >= 0 && metres <= LARGEST; };
     const auto has_ground = [&](const GroundPoint& point) { return isFound(point.now.triangle, map) && isFound(point.before.triangle, map); };
     return is_size(vehicle.wheelbase) && is_size(vehicle.height) && is_size(vehicle.width) && is_size(vehicle.length) && isWithin(vehicle.object_kind, 0, static_cast<int>(map.object_kinds.size()) - 1) && vehicle.kind >= VehicleKind::CAR &&
+           isWithin(vehicle.added, -1, static_cast<int>(world.content.added_vehicles.size()) - 1) && vehicle.mass >= 0 && vehicle.mass <= MOST_VEHICLE_MASS &&
            isWithin(vehicle.node, 0, std::max(path.lastCurve(), 0)) && vehicle.node % 2 == 0 && vehicle.number >= 0 && vehicle.wheelbase > 0.1f &&
            vehicle.body.params.sphere_count == 0 && std::ranges::all_of(vehicle.obj, has_ground) && isWhole(vehicle.orders) && isWhole(vehicle.state) &&
            isWhole(vehicle.state.way, world) && (!vehicle.is_free || isWholeBody(vehicle));
@@ -1126,6 +1132,10 @@ std::uint32_t checksumOf(const Content& content) {
     }
     checksum.add(bytesOf(content.ride_tuning));
     checksum.add(bytesOf(content.vehicles));
+    for (const auto& [id, vehicle] : content.added_vehicles) {
+        checksum.add(asBytes(id.text()));
+        checksum.add(bytesOf(vehicle));
+    }
     for (const auto& [id, bike] : content.bikes) {
         checksum.add(asBytes(id.text()));
         checksum.add(bytesOf(bike.tuning));

@@ -3,6 +3,7 @@
 #include <optional>
 
 #include "game/core/numbers.hpp"
+#include "game/physics/static_things.hpp"
 
 namespace {
 
@@ -250,4 +251,32 @@ bool RR_objUpdateGroundReset(const Ground& ground, GroundPoint& point, bool rese
         point.before.triangle = {};
     }
     return RR_objUpdateGround(ground, point);
+}
+
+std::vector<GroundLevel> groundLevels(const Ground& ground, float x, float y) {
+    std::vector<GroundLevel> levels;
+    if (staticSquareAt(ground.map, x) == NO_STATIC_SQUARE || staticSquareAt(ground.map, y) == NO_STATIC_SQUARE) {
+        return levels;  // RR_objFindCell goes round the world there
+    }
+    GroundPoint point;
+    point.x = x * GROUND_UNITS_PER_METRE;
+    point.y = y * GROUND_UNITS_PER_METRE;
+    const int cell_number = RR_objFindCell(ground.map, point);
+    if (cell_number == GroundTriangle::NO_CELL) {
+        return levels;
+    }
+    const WorldCell& cell = ground.map.cells[cell_number];
+    const ListPart list = RR_objFindItem(ground.map, cell, point);
+    for (std::uint32_t i = 0; i < list.count; i++) {
+        const GroundGroup& group = cell.ground_groups[list.first + i];
+        for (std::uint32_t j = 0; j < group.triangle_count; j++) {
+            const std::array<std::uint32_t, 3>& corners = cell.ground_triangles[group.first_triangle + j];
+            const std::optional<Sample> sample = sampleTriangle(ground.map, {cell_number, corners}, point);
+            const auto normalUp = [&] { return triangleNormal(cell.ground_corners[corners[0]], cell.ground_corners[corners[1]], cell.ground_corners[corners[2]]).z; };
+            if (sample && normalUp() >= SEEN_FROM_BELOW) {
+                levels.push_back({sample->height / GROUND_UNITS_PER_METRE + ground.surfaces[group.surface].height, group.surface});
+            }
+        }
+    }
+    return levels;
 }

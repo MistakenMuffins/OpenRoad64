@@ -202,6 +202,7 @@ void takeWorld(Content& content, const WorldMap& world, const ContentList<Track>
     const ConsoleFloats float_mode;
     content.things = std::make_shared<const RoadThings>(roadThings(world));
     content.added_world = world.added;
+    content.map = &world;
     content.tracks = {};
     content.road_map = roadMap(world, tracks);
     const Ground ground = {world, content.ride_tuning.surfaces};
@@ -220,6 +221,7 @@ Content raceContent(const Assets& assets) {
     content.ride_tuning = assets.ride_tuning;
     content.riders = assets.riders;
     content.vehicles = vehicleModels(assets.world);
+    content.model_boxes = std::make_shared<const std::map<TextId, ModelBox>>(assets.model_boxes);
     for (const auto& [id, tuning] : assets.bike_tunings) {
         BikeKind kind;
         kind.name_key = nameKey(id);

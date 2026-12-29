@@ -48,6 +48,7 @@ add_library(game STATIC
     physics/lying.cpp
     physics/rider_step.cpp
     physics/static_things.cpp
+    physics/straight_line.cpp
     physics/weapons.cpp
     physics/wheel_forces.cpp
     race/bezier2.cpp

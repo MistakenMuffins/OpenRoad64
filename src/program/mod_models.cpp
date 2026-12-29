@@ -43,14 +43,19 @@ std::optional<GlbPixels> readModPng(std::span<const std::uint8_t> png) {
 
 ModModels::ModModels(Renderer& renderer, std::span<const Mod> mods, const Attachments& attachments) : m_renderer(renderer) {
     for (const auto& [id, kind] : attachments.kinds) {
-        if (kind.model.mod() != "base" && !m_models.models.contains(kind.model)) {
-            if (const ModAsset asset = findModAsset(mods, kind.model); asset.mod != nullptr) {
-                const std::optional<WorldModel> object = objectOf(*asset.mod, kind.model);
-                add({kind.model, asset.mod->info.id + "/" + asset.path, asset.mod->files.at(asset.path), object ? object->turns : std::vector<ModelTurn>()});
-            } else {
-                LOG_ERROR("mods", "no mod has the model {}", kind.model.text());
-            }
-        }
+        addModel(mods, kind.model);
+    }
+}
+
+void ModModels::addModel(std::span<const Mod> mods, const TextId& model) {
+    if (model.mod() == "base" || m_models.models.contains(model)) {
+        return;
+    }
+    if (const ModAsset asset = findModAsset(mods, model); asset.mod != nullptr) {
+        const std::optional<WorldModel> object = objectOf(*asset.mod, model);
+        add({model, asset.mod->info.id + "/" + asset.path, asset.mod->files.at(asset.path), object ? object->turns : std::vector<ModelTurn>()});
+    } else {
+        LOG_ERROR("mods", "no mod has the model {}", model.text());
     }
 }
 

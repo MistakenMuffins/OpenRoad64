@@ -43,6 +43,23 @@ void setModel(Vehicle& car, const VehicleModel& model) {
     car.speed_scale = model.speed_scale;
 }
 
+// First come the original's, then those of mods. False if there is no such number.
+bool setModel(Vehicle& car, const Content& content, int number) {
+    const int own = static_cast<int>(content.vehicles.size());
+    if (number < 0 || number >= vehicleKindCount(content)) {
+        return false;
+    }
+    if (number < own) {
+        setModel(car, content.vehicles[static_cast<std::size_t>(number)]);
+        return true;
+    }
+    const AddedVehicle& kind = content.added_vehicles[static_cast<std::uint32_t>(number - own)].value;
+    setModel(car, kind.like);
+    car.added = number - own;
+    car.mass = kind.mass;
+    return true;
+}
+
 // RR_instAddTraffic.
 int pickModel(Ride& ride) {
     Random& random = ride.world.random;
@@ -211,16 +228,16 @@ void spawnTraffic(Ride& ride, float leader_dist) {
     RR_eventRepeat(ride.world.race.vehicle_plan, leader_dist, [&] { RR_trafficSpawn(ride, AHEAD + leader_dist, police_cars); });
 }
 
+int vehicleKindCount(const Content& content) { return static_cast<int>(content.vehicles.size() + content.added_vehicles.size()); }
+
 VehicleId addVehicle(World& world, const TrackPath& path, int model, float dist, float dir) {
-    const std::vector<VehicleModel>& models = world.content.vehicles;
-    if (path.nodes.empty() || model < 0 || model >= static_cast<int>(models.size())) {
+    Vehicle car;
+    if (path.nodes.empty() || !setModel(car, world.content, model)) {
         return {};
     }
-    Vehicle car;
     car.number = world.race.vehicles_spawned++;
     car.is_kept = true;
     car.body.params = vehicleBody();
-    setModel(car, models[static_cast<std::size_t>(model)]);
     car.dir = dir < 0 ? -1.0f : 1.0f;
     RacerInfo start;
     RR_racerInfoReset(path, start);
@@ -231,14 +248,12 @@ VehicleId addVehicle(World& world, const TrackPath& path, int model, float dist,
 }
 
 VehicleId addVehicleAt(World& world, int model, const Vec3f& pos, float heading) {
-    const std::vector<VehicleModel>& models = world.content.vehicles;
-    if (model < 0 || model >= static_cast<int>(models.size())) {
+    Vehicle car;
+    if (!setModel(car, world.content, model)) {
         return {};
     }
-    Vehicle car;
     car.number = world.race.vehicles_spawned++;
     car.body.params = vehicleBody();
-    setModel(car, models[static_cast<std::size_t>(model)]);
     RR_trafficPlaceAt(car, RR_vec3ToVec2(pos), {consoleCos(heading), consoleSin(heading)}, world.content.ride_tuning.gravity);
     Body& body = car.body;
     body.pos.z = body.pos_next.z = pos.z;

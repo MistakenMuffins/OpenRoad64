@@ -23,8 +23,9 @@ void leaveFarTraffic(Ride& ride);
 // The end of a vehicle. Nothing happens if it is gone already.
 void removeVehicle(World& world, VehicleId id);
 
-// One more, that far along the track, which stays there (Vehicle::is_kept): for tests. `dir` is 1 with the race and -1
-// against it. None, if the track has no path or there is no such model.
+// How many kinds addVehicle() knows by their numbers: first those of Content::vehicles, then those of Content::added_vehicles.
+int vehicleKindCount(const Content& content);
+// One more, that far along the track, which stays there (Vehicle::is_kept). `dir` is 1 with the race and -1 against it. None, if the track has no path or there is no such model.
 VehicleId addVehicle(World& world, const TrackPath& path, int model, float dist, float dir);
 // The same for one that stands anywhere in the world (game/cars/free_cars.hpp). `heading` in radians.
 VehicleId addVehicleAt(World& world, int model, const Vec3f& pos, float heading);

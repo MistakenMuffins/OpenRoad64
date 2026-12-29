@@ -159,5 +159,13 @@ const World& raceFor(const ScriptState& state, const CallName& call);
 // The race for a function that changes it: an error if that isn't possible now, or not for this mod.
 World& raceToChange(const ScriptState& state, const CallName& call);
 
+// What the mods add, for a function that adds something: an error if it is too late for that.
+Content& contentToChange(const ScriptState& state, const CallName& call);
+// The first value: an ID for something that the mod adds.
+TextId readNewId(const ScriptState& state, const Args& args);
+// One of the game's models, or a .glb file of this mod or of one that it needs. Such a file is looked at now, so that its mistakes are
+// told here and not in the race. Gives how large it is; nothing for one of the game's if the content doesn't know.
+std::optional<ModelBox> expectModel(ScriptState& state, const CallName& call, const TextId& model);
+
 // Drops the tables of riders that have left.
 void forgetOldRiders(ScriptState& state);

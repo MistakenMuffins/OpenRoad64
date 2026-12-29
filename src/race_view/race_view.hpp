@@ -227,6 +227,7 @@ private:
     std::map<TextId, std::vector<ModelPlace>> m_places;  // by the bike's or rider's model
     std::map<std::pair<TextId, TextId>, std::optional<Fitted>> m_fitted;  // by kind and wearer
     ObjectLights m_lamps;        // the race's
+    std::vector<AddedVehicle> m_added_vehicles;  // the same
     std::map<int, Quat> m_fronts_ahead;  // of vehicles, by their object kind
     ObjectLights m_usual_lights;  // of the bikes that needed them so far
     RoadLights m_road_lights;

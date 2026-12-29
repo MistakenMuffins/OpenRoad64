@@ -845,7 +845,7 @@ void testGuide() {
     }
     std::printf("      %d names in the guide's table\n", static_cast<int>(listed.size()));
     // Every list of functions in the code: ORDER_RIDER_FUNCTIONS has a rider's, PERSON_FUNCTIONS a person's, all others modules'.
-    for (const char* file : {"api", "orders", "people", "play", "police", "tasks", "vehicles"}) {
+    for (const char* file : {"api", "orders", "people", "play", "police", "tasks", "vehicles", "world"}) {
         std::ifstream source(std::format("{}/../src/mods/lua_{}.cpp", OR64_MODS_DIR, file));
         const std::string code(std::istreambuf_iterator<char>(source), {});
         expect(!code.empty(), "the code of the functions is there");

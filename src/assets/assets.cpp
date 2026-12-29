@@ -146,6 +146,9 @@ public:
         convertAnimations(RIDER_ANIMS_FILE, 0, RIDER_BONE_COUNT);
         convertAnimations(WEAPON_ANIMS_FILE, WEAPON_ANIMS, WEAPON_BONE_COUNT);
         convertTunings();
+        for (const auto& [id, model] : m_assets.models) {
+            m_assets.model_boxes.emplace(id, ModelBox{model.lowest, model.highest});
+        }
         return std::move(m_assets);
     }
 

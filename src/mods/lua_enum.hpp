@@ -86,6 +86,16 @@ struct EnumNames<TurnKind> {
 };
 
 template <>
+struct EnumNames<Surface> {
+    static constexpr const char* NAME = "Surface";
+    static constexpr int COUNT = SURFACE_COUNT;
+    static constexpr std::pair<const char*, Surface> VALUES[] = {
+        {"NONE", Surface::NONE}, {"BUILDING", Surface::BUILDING}, {"FENCE_BRICK", Surface::FENCE_BRICK}, {"FENCE_METAL", Surface::FENCE_METAL}, {"FENCE_WOOD", Surface::FENCE_WOOD},
+        {"ROAD", Surface::ROAD}, {"SHOULDER_DIRT", Surface::SHOULDER_DIRT}, {"SHOULDER_GRASS", Surface::SHOULDER_GRASS}, {"SHOULDER_ROCK", Surface::SHOULDER_ROCK},
+        {"DIRT", Surface::DIRT}, {"GRASS", Surface::GRASS}, {"ROCK", Surface::ROCK}, {"TREES", Surface::TREES}, {"WATER", Surface::WATER}, {"DIRT_ROAD", Surface::DIRT_ROAD}};
+};
+
+template <>
 struct EnumNames<RideEventKind> {
     static constexpr const char* NAME = "RideEvent";
     static constexpr int COUNT = RIDE_EVENT_KIND_COUNT;

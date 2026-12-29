@@ -77,6 +77,10 @@ struct Content {
     RideTuning ride_tuning;
     RiderTables riders;
     std::vector<VehicleModel> vehicles;  // in the original's order, from which it picks by chance
+    ContentList<AddedVehicle> added_vehicles;  // of mods, for addVehicle()
+    // How large the game's own models are, the same on every PC. Null: nobody knows.
+    std::shared_ptr<const std::map<TextId, ModelBox>> model_boxes;
+    const WorldMap* map = nullptr;       // the world itself, for scripts that ask about it. It has to stay. Null: they can't
     Attachments attachments;             // only looks
     Gestures gestures;                   // the same
     ObjectLights object_lights;          // the same

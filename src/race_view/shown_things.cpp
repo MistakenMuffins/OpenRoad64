@@ -103,6 +103,7 @@ void updateShownVehicles(std::vector<ShownVehicle>& vehicles, const World& world
         shown.speed = vehicle.body.speed;
         shown.brakes = vehicle.is_free ? brakesNow(vehicle) : shown.speed < STANDS || (known != nullptr && known->speed - shown.speed > BRAKES * world.rules.stepSeconds());
         shown.object_kind = vehicle.object_kind;
+        shown.added = vehicle.added;
         shown.color = vehicle.obj[0].color;
         shown.velocity = vehicle.body.vel;
         updateTracks(shown, vehicle, known);

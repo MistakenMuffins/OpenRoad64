@@ -89,7 +89,7 @@ public:
     void leaveRace();
 
 private:
-    OnlineGame(GameData data) : m_data(std::move(data)) {}
+    OnlineGame(GameData data) : m_data(std::move(data)) { m_data.content.map = &m_data.map; }
     void useWorldsOf(std::span<const Mod> mods);  // puts what they add into the data
     void connect(std::unique_ptr<Transport> transport, Address host, const RaceChoices& choices);
     std::vector<RiderWish> wishesOf(const RaceChoices& choices) const;

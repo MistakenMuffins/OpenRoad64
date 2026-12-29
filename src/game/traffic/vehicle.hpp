@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdint>
 
+#include "core/text_id.hpp"
 #include "game/cars/car_signals.hpp"
 #include "game/cars/car_state.hpp"
 #include "game/physics/body.hpp"
@@ -50,9 +51,22 @@ struct VehicleModel {
     float speed_scale = 1;  // of the usual speed on the road
 };
 
+// One that a mod adds, of any model. The original's traffic never picks it.
+struct AddedVehicle {
+    TextId model;
+    VehicleModel like;   // with its own size, and else as another one
+    float mass = 0;      // kilograms; 0: as usual for its kind
+    float front = 0;     // degrees: where the front of the model is, 0 is along its x and 90 along its y
+    // The point of the model that is on the ground in the middle of the vehicle. The game's caboose is far from its own origin.
+    Vec3f foot = {};
+};
+constexpr float LEAST_VEHICLE_MASS = 50, MOST_VEHICLE_MASS = 200'000;  // kilograms
+constexpr float LEAST_VEHICLE_SIZE = 0.3f, MOST_VEHICLE_SIZE = 100;    // metres
+
 struct Vehicle {
     int object_kind = 0;
     VehicleKind kind = VehicleKind::CAR;
+    int added = -1;           // in Content::added_vehicles; -1: one of the original's
     int number = 0;           // counts up with each one of the race
     bool is_driving = true;   // false: it has left the world, and is taken out of the race at once
     bool off_world = false;   // no ground under it
@@ -75,6 +89,7 @@ struct Vehicle {
     float height = 1;
     float width = 3;
     float length = 6;
+    float mass = 0;        // as in AddedVehicle
 
     // --- How it drives ---
     DriveMode mode = DriveMode::LANE;

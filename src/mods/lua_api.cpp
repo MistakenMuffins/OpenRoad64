@@ -33,6 +33,7 @@
 #include "mods/lua_tasks.hpp"
 #include "mods/lua_things.hpp"
 #include "mods/lua_vehicles.hpp"
+#include "mods/lua_world.hpp"
 #include "mods/mod_files.hpp"
 #include "mods/mod_lang.hpp"
 
@@ -79,8 +80,6 @@ World& raceToChange(const ScriptState& state, const CallName& call) {
     return *state.changeable;
 }
 
-namespace {
-
 Content& contentToChange(const ScriptState& state, const CallName& call) {
     if (!state.is_ui && state.moment != Moment::LOADING) {
         fail("{} only works while the mod loads, so that all players have the same", call.text());
@@ -88,6 +87,8 @@ Content& contentToChange(const ScriptState& state, const CallName& call) {
     expectMayChange(state, call);
     return state.changeable->content;
 }
+
+namespace {
 
 // --- Who somebody is ---
 
@@ -732,7 +733,8 @@ void readProfile(const Options& options, const Content& content, RiderProfile& p
 }
 constexpr std::initializer_list<const char*> PROFILE_OPTIONS = {"like", "name", "second_name", "level", "gang", "bike", "weapon", "drive_style", "fight_style", "pace_style"};
 
-// The first value: an ID for something that the mod adds.
+}  // namespace
+
 TextId readNewId(const ScriptState& state, const Args& args) {
     TextId id = toId(args.call(), "an ID", args[0]);
     if (id.mod() != state.mod->id) {
@@ -740,6 +742,8 @@ TextId readNewId(const ScriptState& state, const Args& args) {
     }
     return id;
 }
+
+namespace {
 
 template <typename Kind>
 int addKind(ScriptState& state, const Args& args, ContentList<Kind>& list, std::initializer_list<const char*> known,
@@ -951,14 +955,16 @@ void expectPlace(const CallName& call, const Content& content, AttachTo on, cons
     fail("{}: there is no place '{}' on a {}: {}", call.text(), place, on == AttachTo::RIDER ? "rider" : "bike", known);
 }
 
-// One of the game's models, or a .glb file of this mod or of one that it needs. Such a file is looked at now, so that its
-// mistakes are told here and not in the race.
-void expectModel(ScriptState& state, const CallName& call, const TextId& model) {
+}  // namespace
+
+std::optional<ModelBox> expectModel(ScriptState& state, const CallName& call, const TextId& model) {
     if (model.mod() == "base") {
         if (!isGameModel(model)) {
             fail("{}: the game has no model '{}'", call.text(), model.text());
         }
-        return;
+        const auto& boxes = state.world->content.model_boxes;
+        const auto box = boxes ? boxes->find(model) : std::map<TextId, ModelBox>::const_iterator();
+        return boxes && box != boxes->end() ? std::optional(box->second) : std::nullopt;
     }
     const ModAsset asset = findModAsset(state.loading, model);
     if (asset.mod == nullptr || !asset.path.ends_with(".glb")) {
@@ -966,10 +972,14 @@ void expectModel(ScriptState& state, const CallName& call, const TextId& model) 
     }
     state.sandbox.useSteps(STEPS_PER_ADDED + static_cast<std::int64_t>(asset.mod->files.at(asset.path).size()) / BYTES_PER_READ_STEP);
     std::string problem;
-    if (!checkGlb(asset.mod->files.at(asset.path), problem)) {
+    const std::optional<GlbModel> read = checkGlb(asset.mod->files.at(asset.path), problem);
+    if (!read) {
         fail("{}: {}/{}: {}", call.text(), asset.mod->info.id, asset.path, problem);
     }
+    return ModelBox{read->model.lowest, read->model.highest};
 }
+
+namespace {
 
 int contentAddAttachment(ScriptState& state, const Args& args) {
     Content& content = contentToChange(state, args.call());
@@ -2027,7 +2037,7 @@ ScriptMod& addScriptMod(ScriptState& state, const std::string& id, ModKind kind)
     mod.kind = kind;
     mod.memory = &state.sandbox.addMemory(MAX_SCRIPT_MEMORY);
     mod.globals = state.sandbox.makeGlobals();
-    addModules(state, mod, {GAME_FUNCTIONS, playFunctions(), orderFunctions(), taskFunctions(), policeFunctions(), peopleFunctions(), vehicleFunctions()});
+    addModules(state, mod, {GAME_FUNCTIONS, playFunctions(), orderFunctions(), taskFunctions(), policeFunctions(), peopleFunctions(), vehicleFunctions(), worldFunctions()});
     mod.globals.raw_set("shared", makeShared(state));
     mod.globals.raw_set("options", makeOptions(state));
     sol::state_view lua = state.sandbox.lua();
@@ -2038,6 +2048,7 @@ ScriptMod& addScriptMod(ScriptState& state, const std::string& id, ModKind kind)
     addEnum<RacePhase>(lua, mod.globals);
     addEnum<Handling>(lua, mod.globals);
     addEnum<TurnKind>(lua, mod.globals);
+    addEnum<Surface>(lua, mod.globals);
     addEnum<Weapon>(lua, mod.globals);
     addEnum<AttackMove>(lua, mod.globals);
     addEnum<PowerUp>(lua, mod.globals);
