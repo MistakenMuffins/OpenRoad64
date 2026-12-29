@@ -59,6 +59,9 @@ int objectIsLoose(ScriptState& state, std::uint64_t key, const Args& args) {
 int objectScale(ScriptState& state, std::uint64_t key, const Args& args) {
     return readObject(state, key, args, [](const MovingObject& object) { return object.scale; });
 }
+int objectGravity(ScriptState& state, std::uint64_t key, const Args& args) {
+    return readObject(state, key, args, [](const MovingObject& object) { return object.gravity; });
+}
 
 int objectSetSolid(ScriptState& state, std::uint64_t key, const Args& args) {
     MovingObject& object = objectToChange(state, key, args);
@@ -68,6 +71,16 @@ int objectSetSolid(ScriptState& state, std::uint64_t key, const Args& args) {
 int objectSetLoose(ScriptState& state, std::uint64_t key, const Args& args) {
     MovingObject& object = objectToChange(state, key, args);
     object.is_loose = toBool(args.call(), "true or false", args.only());
+    object.still_seconds = 0;
+    return 0;
+}
+int objectSetGravity(ScriptState& state, std::uint64_t key, const Args& args) {
+    MovingObject& object = objectToChange(state, key, args);
+    const float gravity = args.number("a number");
+    if (!(gravity >= -MOST_GRAVITY && gravity <= MOST_GRAVITY)) {
+        fail("{} must be from {} to {}, got {}", args.call().text(), -MOST_GRAVITY, MOST_GRAVITY, gravity);
+    }
+    object.gravity = gravity;
     object.still_seconds = 0;
     return 0;
 }
@@ -103,6 +116,8 @@ constexpr ThingFunction OBJECT_FUNCTIONS[] = {
     {"setVelocity", changeMotion<objectToChange, changeVelocity<MovingObject>>},
     {"heading", readMotion<objectOf, giveHeading<MovingObject>>},
     {"setHeading", changeMotion<objectToChange, changeHeading<MovingObject>>},
+    {"rotation", readMotion<objectOf, giveRotation<MovingObject>>},
+    {"setRotation", changeMotion<objectToChange, changeRotation<MovingObject>>},
     {"spin", readMotion<objectOf, giveSpin<MovingObject>>},
     {"setSpin", changeMotion<objectToChange, changeSpin<MovingObject>>},
     {"model", objectModel},
@@ -111,6 +126,8 @@ constexpr ThingFunction OBJECT_FUNCTIONS[] = {
     {"setSolid", objectSetSolid},
     {"isLoose", objectIsLoose},
     {"setLoose", objectSetLoose},
+    {"gravity", objectGravity},
+    {"setGravity", objectSetGravity},
     {"scale", objectScale},
     {"setScale", objectSetScale},
     {"setAnimation", objectSetAnimation},

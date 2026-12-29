@@ -4,7 +4,11 @@
 
 #include <span>
 
+#include "game/ride_buttons.hpp"
 #include "mods/lua_api.hpp"
 
 std::span<const RiderFunction> orderRiderFunctions();
 std::span<const GameFunction> orderFunctions();
+
+// Of a RiderInput: { steer = 0.5, pitch = 0, throttle = 1, buttons = { RideButton.BRAKE } }.
+sol::table controlsForLua(sol::state_view lua, std::int8_t steer, std::int8_t pitch, std::uint8_t throttle, RideButtons buttons);

@@ -1,11 +1,11 @@
 #include "mods/lua_riders.hpp"
 
 #include "game/riders/cpu_rider.hpp"
+#include "game/things/seats.hpp"
 #include "mods/lua_things.hpp"
 
 namespace {
 
-constexpr float FASTEST_JOIN = 100;  // metres a second
 
 // --- Values ---
 

@@ -60,6 +60,22 @@ int changeHeading(World& world, Thing& thing, const Args& args) {
     return 0;
 }
 
+// Heading, pitch and roll in degrees.
+template <typename Thing>
+int giveRotation(const World&, const Thing& thing, const Args& args) {
+    args.expectCount(0);
+    const Rotation rotation = rotationOf(thing);
+    const float heading = rotation.heading * 180 / PI;
+    return giveVector(args, {heading < 0 ? heading + 360 : heading, rotation.pitch * 180 / PI, rotation.roll * 180 / PI});
+}
+template <typename Thing>
+int changeRotation(World& world, Thing& thing, const Args& args) {
+    constexpr float MOST_DEGREES = 3600;
+    const Vec3f degrees = readVector(args, MOST_DEGREES, MOST_DEGREES);
+    setRotation(world, thing, {RR_angleWrap(degrees.x * PI / 180), RR_angleWrap(degrees.y * PI / 180), RR_angleWrap(degrees.z * PI / 180)});
+    return 0;
+}
+
 // Two that call the above for a thing with a table of its own. `find` gives it, or fails if it is gone.
 template <auto find, auto read>
 int readMotion(ScriptState& state, std::uint64_t key, const Args& args) {

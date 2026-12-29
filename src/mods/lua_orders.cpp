@@ -17,7 +17,10 @@ constexpr float STICK_WAY = 50;
 constexpr float FULL_THROTTLE = 255;
 
 std::int8_t toStick(float part) { return static_cast<std::int8_t>(part == 0 ? 0 : std::lround(std::copysign(STICK_DEAD, part) + part * STICK_WAY)); }
-float fromStick(std::int8_t stick) { return stick == 0 ? 0 : (static_cast<float>(stick) - std::copysign(STICK_DEAD, static_cast<float>(stick))) / STICK_WAY; }
+float fromStick(std::int8_t stick) {
+    const auto place = static_cast<float>(stick);
+    return std::copysign(std::clamp((std::fabs(place) - STICK_DEAD) / STICK_WAY, 0.0f, 1.0f), place);
+}
 
 bool isFalse(const Options& options, const char* name) {
     const sol::object given = options.get(name);
@@ -79,11 +82,6 @@ int riderClearOrders(World& world, Rider& rider, const Args& args) {
     return 0;
 }
 
-sol::table controlsForLua(sol::state_view lua, const RiderOrders& orders) {
-    const float throttle = static_cast<float>(orders.throttle) / FULL_THROTTLE;
-    return lua.create_table_with("steer", fromStick(orders.steer), "pitch", fromStick(orders.pitch), "throttle", throttle, "buttons", buttonsForLua(lua, orders.buttons));
-}
-
 int riderOrders(const World& world, const Rider& rider, const Args& args) {
     sol::state_view lua(args.lua());
     const RiderOrders& orders = rider.orders;
@@ -105,7 +103,7 @@ int riderOrders(const World& world, const Rider& rider, const Args& args) {
         given.raw_set("most_speed", orders.most_speed);
     }
     if (orders.has_controls) {
-        given.raw_set("controls", controlsForLua(lua, orders));
+        given.raw_set("controls", controlsForLua(lua, orders.steer, orders.pitch, orders.throttle, orders.buttons));
     }
     return giveBack(args, given);
 }
@@ -180,3 +178,7 @@ constexpr RiderFunction ORDER_RIDER_FUNCTIONS[] = {
 
 std::span<const RiderFunction> orderRiderFunctions() { return ORDER_RIDER_FUNCTIONS; }
 std::span<const GameFunction> orderFunctions() { return {}; }
+
+sol::table controlsForLua(sol::state_view lua, std::int8_t steer, std::int8_t pitch, std::uint8_t throttle, RideButtons buttons) {
+    return lua.create_table_with("steer", fromStick(steer), "pitch", fromStick(pitch), "throttle", static_cast<float>(throttle) / FULL_THROTTLE, "buttons", buttonsForLua(lua, buttons));
+}

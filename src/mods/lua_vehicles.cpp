@@ -14,6 +14,7 @@
 #include "game/cars/free_cars.hpp"
 #include "game/core/angles.hpp"
 #include "game/core/numbers.hpp"
+#include "game/things/seats.hpp"
 #include "game/traffic/spawn.hpp"
 #include "game/traffic/traffic.hpp"
 #include "mods/lua_motion.hpp"
@@ -134,7 +135,11 @@ int vehicleTakeOver(ScriptState& state, std::uint64_t key, const Args& args) {
 }
 int vehicleGiveBack(ScriptState& state, std::uint64_t key, const Args& args) {
     args.expectCount(0);
-    giveBack(*state.world, vehicleToChange(state, key, args));
+    Vehicle& car = vehicleToChange(state, key, args);
+    if (Rider* const driver = state.changeable->riders.find(driverOf(*state.world, idOf<Vehicle>(key)))) {
+        driver->seat.drives = false;  // and only sits in it from now on
+    }
+    giveBack(*state.world, car);
     return 0;
 }
 int vehicleIsFree(ScriptState& state, std::uint64_t key, const Args& args) {
@@ -287,7 +292,7 @@ int vehicleSetControls(ScriptState& state, std::uint64_t key, const Args& args) 
     return 0;
 }
 
-// --- Horn and siren ---
+// --- Horn, siren and engine ---
 
 int vehicleHonk(ScriptState& state, std::uint64_t key, const Args& args) {
     constexpr float USUAL = 0.5f;  // seconds
@@ -315,12 +320,21 @@ int vehicleSetSiren(ScriptState& state, std::uint64_t key, const Args& args) {
 }
 int vehicleHasSiren(ScriptState& state, std::uint64_t key, const Args& args) { return readVehicle(state, key, args, wantsSiren); }
 
+int vehicleSetEngineSound(ScriptState& state, std::uint64_t key, const Args& args) {
+    Vehicle& car = vehicleToChange(state, key, args);
+    args.expectCount(1);
+    car.signals.is_engine_silent = !toBool(args.call(), "true or false", args[0]);
+    return 0;
+}
+
 constexpr ThingFunction VEHICLE_FUNCTIONS[] = {
     {"position", readMotion<vehicleToRead, givePosition<Vehicle>>},
     {"setPosition", vehicleSetPosition},
     {"velocity", readMotion<vehicleToRead, giveVelocity<Vehicle>>},
     {"setVelocity", changeMotion<vehicleToChange, changeVelocity<Vehicle>>},
     {"heading", readMotion<vehicleToRead, giveHeading<Vehicle>>},
+    {"rotation", readMotion<vehicleToRead, giveRotation<Vehicle>>},
+    {"setRotation", changeMotion<vehicleToChange, changeRotation<Vehicle>>},
     {"setHeading", changeMotion<vehicleToChange, changeHeading<Vehicle>>},
     {"spin", readMotion<vehicleToRead, giveSpin<Vehicle>>},
     {"setSpin", changeMotion<vehicleToChange, changeSpin<Vehicle>>},
@@ -355,6 +369,7 @@ constexpr ThingFunction VEHICLE_FUNCTIONS[] = {
     {"isHonking", vehicleIsHonking},
     {"setSiren", vehicleSetSiren},
     {"hasSiren", vehicleHasSiren},
+    {"setEngineSound", vehicleSetEngineSound},
 };
 
 // --- race ---

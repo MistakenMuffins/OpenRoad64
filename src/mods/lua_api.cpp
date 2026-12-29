@@ -24,6 +24,8 @@
 #include "game/race/track_path.hpp"
 #include "game/riders/cpu_rider.hpp"
 #include "game/riders/pick.hpp"
+#include "game/things/seats.hpp"
+#include "mods/lua_seats.hpp"
 #include "mods/lua_enum.hpp"
 #include "mods/lua_orders.hpp"
 #include "mods/lua_objects.hpp"
@@ -1516,7 +1518,7 @@ int riderIsWrecked(const World&, const Rider& rider, const Args& args) { return 
 int riderIsBusted(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.info.busted); }
 int riderIsWoman(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.figure.is_woman); }
 int riderIsPolice(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.info.is_cop); }
-int riderIsOnBike(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.machine.rider_on); }
+int riderIsOnBike(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.machine.rider_on && !isSeated(rider)); }
 
 float shownSpeed(const Rider& rider) { return std::max(rider.machine.speedometer, 0.0f); }
 int riderSpeed(const World&, const Rider& rider, const Args& args) { return giveBack(args, shownSpeed(rider)); }
@@ -2083,7 +2085,7 @@ sol::object riderForLua(ScriptState& state, RiderId id) {
     // a script first asks for them, as most are never used.
     const sol::object missing = sol::make_object(lua, sol::as_function([&state, key](sol::table functions, const sol::object& name) -> sol::object {
         const std::string wanted = name.get_type() == sol::type::string ? name.as<std::string>() : "";
-        for (const std::span<const RiderFunction> functions_of : {std::span<const RiderFunction>(RIDER_FUNCTIONS), orderRiderFunctions(), taskRiderFunctions(), policeRiderFunctions(), peopleRiderFunctions(), vehicleRiderFunctions(), valueRiderFunctions(), motionRiderFunctions()}) {
+        for (const std::span<const RiderFunction> functions_of : {std::span<const RiderFunction>(RIDER_FUNCTIONS), orderRiderFunctions(), seatRiderFunctions(), taskRiderFunctions(), policeRiderFunctions(), peopleRiderFunctions(), vehicleRiderFunctions(), valueRiderFunctions(), motionRiderFunctions()}) {
             for (const RiderFunction& function : functions_of) {
                 if (wanted != function.name) {
                     continue;
