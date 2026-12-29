@@ -6,6 +6,24 @@
 
 #include "game/cars/car_orders.hpp"
 
+// What mods have changed about how it drives while it is free: each number of its CarTuning is multiplied by these. 1 changes nothing.
+struct CarValues {
+    float grip = 1;       // of the tires to the side: how hard it can turn
+    float steering = 1;   // how far the front wheels turn when it is slow
+    float power = 1;      // of the engine
+    float braking = 1;
+    float top_speed = 1;  // also backwards
+    bool operator==(const CarValues&) const = default;
+};
+// By their names for scripts, and from where to where they go: the physics still works with any of them.
+struct CarValueRange {
+    const char* name;
+    float CarValues::*member;
+    float least, most;
+};
+inline constexpr CarValueRange CAR_VALUES[] = {{"grip", &CarValues::grip, 0.1f, 5}, {"steering", &CarValues::steering, 0.1f, 2}, {"power", &CarValues::power, 0, 10},
+                                               {"braking", &CarValues::braking, 0.1f, 5}, {"top_speed", &CarValues::top_speed, 0.1f, 2}};
+
 // Of its physics: only car_physics.cpp changes it. Where and how fast the car is, is in Vehicle::body.
 struct CarMotion {
     CarControls controls;  // that it was moved with in the last step: its brake lights and its engine's sound go by them

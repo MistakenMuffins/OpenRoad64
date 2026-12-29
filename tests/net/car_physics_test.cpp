@@ -865,6 +865,44 @@ void testHostile(const Content& content, const WorldMap& map) {
     check(std::isfinite(RR_vec3Length(world.vehicles.find(id)->body.pos_next)), "an odd one stays a car");
 }
 
+// As mods change them: everything on wheels, as fast and turning as hard as its driver can, and on its wheels all the time.
+void testValues(const Content& content, const WorldMap& level) {
+    TestGround ground(content, level, 25);
+    const auto drive = [&](int model, const CarValues& values, float speed) {
+        Vehicle& car = ground.add(model, {-500, 0, LEVEL}, 0, {speed, 0, 0});
+        car.values = values;
+        float way = 0, turn = 0, lowest = 1;
+        for (int i = 0; i < 12 * 25; i++) {
+            // To one side and suddenly to the other.
+            car.orders.controls = {.steer = i < 100 ? -1.0f : 1.0f, .throttle = speedOf(car) < speed ? 1.0f : 0.0f};
+            ground.step();
+            lowest = std::min(lowest, car.body.axes_next.z.z);
+            if (i > 200) {
+                way += speedOf(car);
+                turn += std::fabs(car.body.ang_vel_next.z);
+            }
+        }
+        ground.world.vehicles = {};
+        ground.world.race.traffic.clear();
+        return std::pair{way / turn, lowest};
+    };
+    float worst = 0, lowest = 1;
+    for (const int model : {TAXI, POLICE, AMBULANCE, TRUCK}) {
+        const auto [usual, usual_up] = drive(model, {}, 27);
+        const auto [half, half_up] = drive(model, {.grip = 2}, 27);
+        const auto [wide, wide_up] = drive(model, {.grip = 0.5f}, 20);
+        const auto [most, most_up] = drive(model, {.grip = 5, .steering = 2, .power = 10, .braking = 5, .top_speed = 2}, 27);
+        worst = std::max(worst, std::fabs(half / usual - 0.5f));
+        lowest = std::min({lowest, usual_up, half_up, wide_up, most_up});
+        expect(most < half && wide > usual * 0.9f, "the more grip, the smaller the circle");
+    }
+    check(worst < 0.02f, "with twice the grip a car turns in half the circle, " + dec(worst * 100) + "% off at most");
+    check(lowest > 0.95f, "and stands on its wheels, also with the most of everything");
+    Vehicle fast;
+    fast.values = {.power = 2, .top_speed = 1.5f};
+    check(tuningOf(fast).fastest == 90 && tuningOf(fast).acceleration == 10 && tuningOf(fast).grip == tuningOf(Vehicle()).grip, "each value changes its own number");
+}
+
 }  // namespace
 
 int main(int argument_count, char** arguments) {
@@ -878,6 +916,7 @@ int main(int argument_count, char** arguments) {
     if (assets) {
         const Content content = raceContent(*assets);
         const WorldMap level = groundLike(assets->world, [](float) { return LEVEL; });
+        testValues(content, level);
         testLevelRoad(content, level);
         testEveryModel(content, level);
         testSurfaces(content, assets->world);

@@ -378,6 +378,11 @@ void listMembers(Data& data, T& orders) {
     auto& [has_offset, offset, speed, most_speed, minds_others, minds_riders, task, aim, distance, task_step, has_controls, controls, has_driver] = orders;
     data(has_offset, offset, speed, most_speed, minds_others, minds_riders, task, aim, distance, task_step, has_controls, controls, has_driver);
 }
+template <typename Data, Is<CarValues> T>
+void listMembers(Data& data, T& values) {
+    auto& [grip, steering, power, braking, top_speed] = values;
+    data(grip, steering, power, braking, top_speed);
+}
 template <typename Data, Is<CarMotion> T>
 void listMembers(Data& data, T& motion) {
     auto& [controls, steer_angle, needs_ground, wheels_down, slide, air_seconds, still_seconds, helpless_seconds, righting, was_righted] = motion;
@@ -414,10 +419,10 @@ template <typename Data, Is<Vehicle> T>
 void listMembers(Data& data, T& vehicle) {
     auto& [object_kind, kind, added, number, is_driving, off_world, is_kept, dir, offset, lane_side, node, t, node_length, node_dist, dist, order,
            wheelbase, height, width, length, mass, mode, new_mode, speed_scale, target_speed, accel, chase_time, chase, chased, last_end, body, obj, ground_normal, level_side,
-           pass_dist_sq, orders, is_free, state, signals] = vehicle;
+           pass_dist_sq, orders, values, is_free, state, signals] = vehicle;
     data(object_kind, kind, added, number, is_driving, off_world, is_kept, dir, offset, lane_side, node, t, node_length, node_dist, dist, order,
          wheelbase, height, width, length, mass, mode, new_mode, speed_scale, target_speed, accel, chase_time, chase, chased, last_end, body, obj, ground_normal, level_side,
-         pass_dist_sq, orders, is_free, state, signals);
+         pass_dist_sq, orders, values, is_free, state, signals);
 }
 template <typename Data, Is<Person> T>
 void listMembers(Data& data, T& person) {
@@ -902,7 +907,7 @@ bool isWhole(const Vehicle& vehicle, const World& world, const TrackPath& path, 
     return is_size(vehicle.wheelbase) && is_size(vehicle.height) && is_size(vehicle.width) && is_size(vehicle.length) && isWithin(vehicle.object_kind, 0, static_cast<int>(map.object_kinds.size()) - 1) && vehicle.kind >= VehicleKind::CAR &&
            isWithin(vehicle.added, -1, static_cast<int>(world.content.added_vehicles.size()) - 1) && vehicle.mass >= 0 && vehicle.mass <= MOST_VEHICLE_MASS &&
            isWithin(vehicle.node, 0, std::max(path.lastCurve(), 0)) && vehicle.node % 2 == 0 && vehicle.number >= 0 && vehicle.wheelbase > 0.1f &&
-           vehicle.body.params.sphere_count == 0 && std::ranges::all_of(vehicle.obj, has_ground) && isWhole(vehicle.orders) && isWhole(vehicle.state) &&
+           vehicle.body.params.sphere_count == 0 && std::ranges::all_of(vehicle.obj, has_ground) && isWhole(vehicle.orders) && isWhole(vehicle.values) && isWhole(vehicle.state) &&
            isWhole(vehicle.state.way, world) && (!vehicle.is_free || isWholeBody(vehicle));
 }
 

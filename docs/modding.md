@@ -355,6 +355,8 @@ and not `onRaceEnd` and `onRide`.
 | `vehicle.endTask()` | Race | It brakes and stands where it is. For one of the traffic nothing happens |
 | `vehicle.task()` | Race | Three values: a `CarTask`, such as `CarTask.CHASE`; to whom or where, or `nil`; and whether it has done it. `CarTask.NONE` for the traffic |
 | `vehicle.setControls({ steer =, throttle =, brake =, reverse =, handbrake = })` | Race | You drive it. `nil` instead of the table: it goes on with its task. See "Free cars" |
+| `vehicle.setValues({ grip =, steering =, power =, braking =, top_speed = })` | Race | Changes how it drives while it is free or somebody drives it, see "Values of a car". Only what you name |
+| `vehicle.values()` | Race | All five in a table |
 | `vehicle.honk(seconds)` | Race | It honks, without `seconds` for half a second. 0 ends it |
 | `vehicle.isHonking()` | Race | |
 | `vehicle.setSiren(on)` | Race | Only for police cars and ambulances: `true` or `false`, and with `nil` it is as usual again |
@@ -846,6 +848,22 @@ only `vehicle.clearOrders()` makes `minds_riders` as usual again. None of them c
 What you don't name is 0 or `false`. They stay so until you change them, and go before every task: one that you give meanwhile begins
 after `vehicle.setControls(nil)`. `vehicle.giveBack` and `vehicle.clearOrders` end them too. Nobody looks at the road then, and a hill can be too
 steep for a little throttle.
+
+### Values of a car
+
+    rider.enter(car)
+    car.setValues({ grip = 2, steering = 1.2 })
+
+The car's own numbers are multiplied by these. 1 is as usual. They stay until you change them or the car leaves the race, whoever drives it:
+the computer knows them too. In the traffic they change nothing.
+
+| Value | From, to | What |
+|---|---|---|
+| `grip` | 0.1, 5 | How well the tires hold to the side. With twice the grip it turns in half the circle at the same speed |
+| `steering` | 0.1, 2 | How far the front wheels turn when it is slow, so how small its smallest circle is |
+| `power` | 0, 10 | How hard the engine pulls |
+| `braking` | 0.1, 5 | How hard it brakes. The tires don't pull harder than that either, however much `power` there is |
+| `top_speed` | 0.1, 2 | How fast it gets, also backwards |
 
 ### Cars of your own
 

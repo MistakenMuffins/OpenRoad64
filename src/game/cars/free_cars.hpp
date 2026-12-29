@@ -27,4 +27,5 @@ void tidyCarOrders(World& world);
 
 // Whether another PC may send this.
 bool isWhole(const CarOrders& orders);
+bool isWhole(const CarValues& values);
 bool isWhole(const CarState& state);

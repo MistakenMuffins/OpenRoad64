@@ -286,6 +286,10 @@ bool isWhole(const CarOrders& orders) {
            isWhole(orders.aim) && isWhole(orders.controls);
 }
 
+bool isWhole(const CarValues& values) {
+    return std::ranges::all_of(CAR_VALUES, [&](const CarValueRange& range) { return values.*range.member >= range.least && values.*range.member <= range.most; });
+}
+
 bool isWhole(const CarState& state) {
     return isWhole(state.motion.controls) && isWhole(state.motion) && isWhole(state.beside) && isUpTo(state.duty.waited, 1e6f);
 }

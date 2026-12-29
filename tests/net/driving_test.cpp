@@ -173,6 +173,10 @@ void testDrive(const Content& content, const WorldMap& map) {
                 assert(drives and is_vehicle and not rider.isOnBike() and rider.enter(car, { camera_distance = 9, camera_height = 2 }) and rider.enter(car))
                 assert(not pcall(rider.enter, car, { camera_distance = -1 }) and not pcall(rider.enter, rider))
                 car.setEngineSound(false)
+                car.setValues({ grip = 2 })
+                car.setValues({ steering = 1.5 })
+                assert(car.values().grip == 2 and car.values().steering == 1.5 and car.values().power == 1)
+                assert(not pcall(car.setValues, { grip = 0 }) and not pcall(car.setValues, { gravity = 1 }) and car.values().grip == 2)
                 shared.throttle = math.max(shared.throttle or 0, rider.controls().throttle)
                 last = car
             elseif last then
@@ -198,6 +202,7 @@ void testDrive(const Content& content, const WorldMap& map) {
     expect(RR_vec3Distance(driven.body.pos, race.rider().machine.body.pos) < driven.height + 0.1f, "the race knows where she is");
     race.step(pressing({}, HORN));
     expect(isHonking(race.world, *race.world.vehicles.find(car)), "the horn");
+    expect(driven.values == CarValues{.grip = 2, .steering = 1.5f}, "the car has the values that the script gave it");
     expect(isWhole(race.world, map), "another PC would take this race");
 
     RiderInput brakes;

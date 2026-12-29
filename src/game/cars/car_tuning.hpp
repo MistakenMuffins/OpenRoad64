@@ -20,7 +20,7 @@ struct CarTuning {
     float spring_rate = 2.2f;   // how many times a second it swings up and down on its springs
 };
 
-// By its kind and size.
+// By its kind and size, and what mods have changed about it.
 CarTuning tuningOf(const Vehicle& car);
 
 // What a car loses in each second by itself, in metres a second: as it rolls ...

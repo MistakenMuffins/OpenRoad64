@@ -34,6 +34,12 @@ CarTuning tuningOf(const Vehicle& car) {
     }
     tuning.mass = car.mass > 0 ? car.mass : tuning.mass;
     tuning.weight_height = car.height * (car.height > 2.5f ? 0.3f : 0.36f);
+    tuning.grip *= car.values.grip;
+    tuning.most_steer *= car.values.steering;
+    tuning.acceleration *= car.values.power;
+    tuning.braking *= car.values.braking;
+    tuning.fastest *= car.values.top_speed;
+    tuning.fastest_back *= car.values.top_speed;
     return tuning;
 }
 

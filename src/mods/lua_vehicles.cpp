@@ -146,6 +146,27 @@ int vehicleIsFree(ScriptState& state, std::uint64_t key, const Args& args) {
     return readVehicle(state, key, args, [](const Vehicle& vehicle) { return vehicle.is_free; });
 }
 
+int vehicleSetValues(ScriptState& state, std::uint64_t key, const Args& args) {
+    args.expectCount(1);
+    const Options options(args, 0, {"grip", "steering", "power", "braking", "top_speed"});
+    Vehicle& car = vehicleToChange(state, key, args);
+    CarValues values = car.values;  // a mistake in one of them changes none
+    for (const CarValueRange& range : CAR_VALUES) {
+        values.*range.member = options.number(range.name, range.least, range.most, values.*range.member);
+    }
+    car.values = values;
+    return 0;
+}
+int vehicleValues(ScriptState& state, std::uint64_t key, const Args& args) {
+    return readVehicle(state, key, args, [&](const Vehicle& vehicle) {
+        sol::table values = state.sandbox.lua().create_table();
+        for (const CarValueRange& range : CAR_VALUES) {
+            values.raw_set(range.name, vehicle.values.*range.member);
+        }
+        return values;
+    });
+}
+
 // --- Orders: also for those of the traffic ---
 
 // `false` takes one back.
@@ -352,6 +373,8 @@ constexpr ThingFunction VEHICLE_FUNCTIONS[] = {
     {"takeOver", vehicleTakeOver},
     {"giveBack", vehicleGiveBack},
     {"isFree", vehicleIsFree},
+    {"setValues", vehicleSetValues},
+    {"values", vehicleValues},
     {"setOrders", vehicleSetOrders},
     {"orders", vehicleOrders},
     {"clearOrders", vehicleClearOrders},
