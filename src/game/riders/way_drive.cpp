@@ -11,6 +11,7 @@
 #include "game/physics/bike_parts.hpp"
 #include "game/riders/cpu_drive.hpp"
 #include "game/riders/pace.hpp"
+#include "game/things/seats.hpp"
 
 namespace {
 
@@ -147,7 +148,7 @@ std::vector<Thing> thingsAhead(const CpuRider& self, const RoadAhead& road, cons
         things.push_back(thing);
     };
     for (const auto [id, rider] : world.riders) {
-        if (!rider.is_active || &rider == &self.rider || (goes_for.kind == AimKind::RIDER && goes_for.rider == id)) {
+        if (!isOutside(rider) || &rider == &self.rider || (goes_for.kind == AimKind::RIDER && goes_for.rider == id)) {
             continue;
         }
         add(rider.machine.body.pos, rider.machine.body.vel, BIKE_HALF, BIKE_HALF_LENGTH);

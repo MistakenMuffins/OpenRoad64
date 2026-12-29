@@ -1,9 +1,12 @@
 #include "game/things/motion.hpp"
 
+#include <cmath>
+
 #include "game/cars/free_cars.hpp"
 #include "game/core/angles.hpp"
 #include "game/core/numbers.hpp"
 #include "game/physics/ground.hpp"
+#include "game/things/seats.hpp"
 
 namespace {
 
@@ -110,6 +113,25 @@ Body& carToMove(const World& world, Vehicle& car) {
     return car.body;
 }
 
+// Whoever sits in something is moved with it. False if they don't.
+template <typename Move>
+bool withSeat(World& world, Rider& rider, const Move& move) {
+    Vehicle* const car = world.vehicles.find(rider.seat.vehicle);
+    MovingObject* const object = world.objects.find(rider.seat.object);
+    if (car != nullptr) {
+        move(*car);
+    } else if (object != nullptr) {
+        move(*object);
+    } else {
+        return false;
+    }
+    goAlong(world, rider);
+    return true;
+}
+
+Quat quatOf(const Rotation& rotation) { return RR_eulerToQuat({rotation.roll, -rotation.pitch, rotation.heading}); }
+Rotation rotationOf(const Axes& axes) { return {headingOf(axes), std::asin(RR_clampF(axes.x.z, -1, 1)), std::atan2(axes.y.z, axes.z.z)}; }
+
 }  // namespace
 
 const Vec3f& positionOf(const Rider& rider) { return rider.body.body.pos; }
@@ -132,11 +154,17 @@ float headingOf(const Vehicle& vehicle) { return headingOf(vehicle.body.axes); }
 float headingOf(const Person& person) { return headingOf(person.body.axes); }
 float headingOf(const MovingObject& object) { return headingOf(RR_quatToAxes(object.turn)); }
 
+Rotation rotationOf(const Vehicle& vehicle) { return rotationOf(vehicle.body.axes); }
+Rotation rotationOf(const MovingObject& object) { return rotationOf(RR_quatToAxes(object.turn)); }
+
 // --- Riders ---
 
-void setPosition(World&, Rider& rider, const Vec3f& pos) {
+void setPosition(World& world, Rider& rider, const Vec3f& pos) {
     RiderBody& self = rider.body;
     const Vec3f way = RR_vec3Sub(pos, self.body.pos);
+    if (withSeat(world, rider, [&](auto& thing) { setPosition(world, thing, RR_vec3Add(positionOf(thing), way)); })) {
+        return;
+    }
     shift(self.body, way);
     moveOffGround(self.obj, self.depth, way);
     self.off_world = false;
@@ -156,6 +184,9 @@ void setPosition(World&, Rider& rider, const Vec3f& pos) {
 }
 
 void setVelocity(World& world, Rider& rider, const Vec3f& vel) {
+    if (withSeat(world, rider, [&](auto& thing) { setVelocity(world, thing, vel); })) {
+        return;
+    }
     Body& body = rider.body.body;
     if (!rider.body.on_bike) {
         giveVelocity(world, body, vel);
@@ -174,7 +205,10 @@ void setVelocity(World& world, Rider& rider, const Vec3f& vel) {
     RR_bodyStepDelta(body);
 }
 
-void setHeading(World&, Rider& rider, float heading) {
+void setHeading(World& world, Rider& rider, float heading) {
+    if (withSeat(world, rider, [&](auto& thing) { setHeading(world, thing, heading); })) {
+        return;
+    }
     const float angle = RR_angleDiff(heading, headingOf(rider));
     Body& body = rider.body.body;
     turnBody(body, angle);
@@ -189,6 +223,9 @@ void setHeading(World&, Rider& rider, float heading) {
 }
 
 void setSpin(World& world, Rider& rider, const Vec3f& spin) {
+    if (withSeat(world, rider, [&](auto& thing) { setSpin(world, thing, spin); })) {
+        return;
+    }
     if (rider.body.on_bike) {
         giveSpin(world, rider.machine.body, spin);
         RR_bikeUpdateAxes(rider.machine);
@@ -229,6 +266,14 @@ void setHeading(World& world, Vehicle& car, float heading) {
 void setSpin(World& world, Vehicle& car, const Vec3f& spin) {
     Body& body = carToMove(world, car);
     body.ang_vel = body.ang_vel_next = spin;
+}
+
+void setRotation(World& world, Vehicle& car, const Rotation& rotation) {
+    Body& body = carToMove(world, car);
+    body.quat = body.quat_next = quatOf(rotation);
+    body.axes = body.axes_next = RR_quatToAxes(body.quat);
+    body.euler = body.euler_next = RR_axesToEuler(body.axes);
+    body.spheres_ready = false;
 }
 
 // --- People ---
@@ -274,5 +319,10 @@ void setHeading(World&, MovingObject& object, float heading) {
 
 void setSpin(World&, MovingObject& object, const Vec3f& spin) {
     object.spin = spin;
+    object.still_seconds = 0;
+}
+
+void setRotation(World&, MovingObject& object, const Rotation& rotation) {
+    object.turn = object.turn_next = quatOf(rotation);
     object.still_seconds = 0;
 }

@@ -140,6 +140,7 @@ bool place(Ride& ride, Rider& rider, float dist, const Riding* riding) {
     Vec2f pos = RR_bezier2Point(curve, t);
     pos.x -= offset * normal.x;
     pos.y -= offset * normal.y;
+    rider.seat = {};  // whoever sat in a vehicle
     RR_bikeReset(ride, bike, *kind);
     const float along = RR_angleWrap(RR_atan2Fast(tangent.y, tangent.x));
     if (riding != nullptr) {

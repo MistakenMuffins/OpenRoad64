@@ -5,7 +5,7 @@
 //   - decisions: it stays one of the traffic, but its place on the road or its speed is another;
 //   - free: it is taken over from the traffic (free_cars.hpp). From then on it has a real car's physics (car_physics.hpp), is bound to
 //     no lane, road or race, and does a task (car_driver.hpp), or
-//   - what its controls say, as if somebody sat in it.
+//   - what its controls say: a mod's, or those of a rider who sits in it (seats.hpp).
 #pragma once
 
 #include <cstdint>
@@ -60,4 +60,6 @@ struct CarOrders {
     // --- Everything, only for free ones ---
     bool has_controls = false;
     CarControls controls;
+    // In the step that runs now `controls` are those of the rider at its wheel (seats.hpp). A mod's own, above, go before them.
+    bool has_driver = false;
 };

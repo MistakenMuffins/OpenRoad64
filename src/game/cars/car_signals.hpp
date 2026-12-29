@@ -1,4 +1,4 @@
-// The horn and the siren of a vehicle, one of the traffic or a free one. They are only heard, but everybody hears the same: a mod's
+// The horn, the siren and the engine of a vehicle, one of the traffic or a free one. They are only heard, but everybody hears the same: a mod's
 // word is plain data in Vehicle and goes to every PC like the rest of the World.
 #pragma once
 
@@ -12,6 +12,7 @@ struct World;
 struct CarSignals {
     SirenChoice siren = SirenChoice::USUAL;
     std::uint32_t honk_until = 0;  // it honks up to this World::step, without it
+    bool is_engine_silent = false;  // a mod plays another sound for it, or none
 };
 constexpr float LONGEST_HONK = 100000;  // seconds
 

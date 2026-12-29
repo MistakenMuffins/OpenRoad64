@@ -78,6 +78,7 @@ void resetStanding(const Ride& ride, Rider& rider) {
     rider.is_active = !is_cop || isSomebodys(rider);  // the computer's police comes later
     rider.police = {};
     rider.wish = StateOrder::NONE;
+    rider.seat = {};
     RR_racerInfoReset(ride.path, rider.info);
 }
 

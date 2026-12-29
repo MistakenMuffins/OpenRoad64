@@ -14,6 +14,7 @@ struct World;
 struct WorldMap;
 
 constexpr std::uint32_t NO_THING = 0xffffffff;
+constexpr float MOST_GRAVITY = 10;
 
 struct MovingObject {
     int kind = 0;    // in WorldMap::object_kinds
@@ -23,6 +24,7 @@ struct MovingObject {
     // It falls, bounces and rolls, and whoever hits it pushes it away. Else it moves exactly as `vel` and `spin` say, whatever is in
     // its way: that is up to the mod.
     bool is_loose = false;
+    float gravity = 1;  // times the usual, for a loose one
 
     bool needs_ground = false;  // its first step puts it on the ground, wherever that is
     std::uint32_t taken_thing = NO_THING;  // what it was before a mod took it, in RoadThings::standing: see taken_things.hpp

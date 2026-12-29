@@ -9,6 +9,7 @@
 #include "game/cars/car_steering.hpp"
 #include "game/core/numbers.hpp"
 #include "game/physics/static_things.hpp"
+#include "game/things/seats.hpp"
 
 namespace {
 
@@ -75,15 +76,16 @@ void forOthers(const CarSelf& self, const Vec2f& middle, float height, float far
         look(Other{RR_vec3ToVec2(pos), RR_vec3ToVec2(body.vel), along, half_width, half_length, braking});
     };
     forPlacedObjects(self, is_near, look);
+    const Rider* const aimed_rider = aim.kind == AimKind::RIDER ? world.riders.find(aim.rider) : nullptr;
     for (const auto [id, vehicle] : world.vehicles) {
-        const bool is_aim = leaves_out_aim && aim.kind == AimKind::VEHICLE && aim.vehicle == id;
+        const bool is_aim = leaves_out_aim && (aim.kind == AimKind::VEHICLE ? aim.vehicle == id : aimed_rider != nullptr && aimed_rider->seat.vehicle == id);
         if (&vehicle != &self.car && vehicle.is_driving && !is_aim && is_near(vehicle.body.pos_next)) {
             const float braking = vehicle.is_free ? tuningOf(vehicle).braking : TRAFFIC_BRAKING;
             add(vehicle.body, vehicle.body.pos_next, vehicle.body.axes_next.x, vehicle.width * 0.5f, vehicle.length * 0.5f, braking);
         }
     }
     for (const auto [id, rider] : world.riders) {
-        if (!rider.is_active || (leaves_out_aim && aim.kind == AimKind::RIDER && aim.rider == id)) {
+        if (!isOutside(rider) || (leaves_out_aim && aim.kind == AimKind::RIDER && aim.rider == id)) {
             continue;
         }
         const Body& bike = rider.machine.body;

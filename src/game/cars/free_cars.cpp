@@ -3,12 +3,14 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <utility>
 
 #include "game/cars/beside_road.hpp"
 #include "game/cars/car_driver.hpp"
 #include "game/cars/car_physics.hpp"
 #include "game/cars/room_ahead.hpp"
 #include "game/riders/way.hpp"
+#include "game/things/seats.hpp"
 #include "game/traffic/spawn.hpp"
 #include "game/traffic/traffic.hpp"
 
@@ -134,7 +136,7 @@ bool isRoadFree(const World& world, const TrackPath& path, const Vehicle& car, f
         }
     }
     for (const auto [id, rider] : world.riders) {
-        if (rider.is_active && RR_vec2DistanceSq(RR_vec3ToVec2(rider.machine.body.pos), place) < RIDER_ROOM * RIDER_ROOM) {
+        if (isOutside(rider) && RR_vec2DistanceSq(RR_vec3ToVec2(rider.machine.body.pos), place) < RIDER_ROOM * RIDER_ROOM) {
             return false;
         }
     }
@@ -242,8 +244,10 @@ void findPlaceOnPath(const World& world, Vehicle& car) {
 }
 
 void stepFreeCar(Ride& ride, Vehicle& car) {
-    CarControls controls = car.orders.has_controls ? car.orders.controls : driveCar(ride, car);
-    if (!car.orders.has_controls && mindsRiders(ride.world, car)) {
+    const bool has_driver = std::exchange(car.orders.has_driver, false);
+    const bool is_steered = car.orders.has_controls || has_driver;
+    CarControls controls = is_steered ? car.orders.controls : driveCar(ride, car);
+    if (!is_steered && mindsRiders(ride.world, car)) {
         brakeForRiders(ride.world, car, controls);
     }
     moveCar(ride, car, controls);

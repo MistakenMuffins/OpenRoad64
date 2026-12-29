@@ -16,6 +16,7 @@
 #include "game/race/racer_info.hpp"
 #include "game/race/rules.hpp"
 #include "game/riders/cpu_drive.hpp"
+#include "game/things/seats.hpp"
 #include "game/traffic/spawn.hpp"
 #include "game/traffic/traffic.hpp"
 
@@ -60,11 +61,13 @@ void stepRace(World& world, const WorldMap& map, std::span<const RiderInput> inp
     world.step++;
     moveSun(world.sky, world.rules.stepSeconds());
     beginRaceStep(ride);
+    leaveSeats(ride);
     collideAndPush(ride);
     const RiderInput nothing;
     for (auto [id, rider] : world.riders) {
         const RiderInput& input = id.index < inputs.size() ? inputs[id.index] : nothing;
         rider.mod_buttons_before = std::exchange(rider.mod_buttons, rider.control == RiderControl::PLAYER ? input.mod_buttons : nothing.mod_buttons);
+        rider.held = rider.control == RiderControl::PLAYER ? HeldSticks{input.steer, input.pitch, input.throttle} : HeldSticks();
         if (rider.is_active) {
             driveRider(ride, rider, input);
         }
@@ -75,6 +78,7 @@ void stepRace(World& world, const WorldMap& map, std::span<const RiderInput> inp
     moveTraffic(ride);
     leaveFarTraffic(ride);
     moveObjects(ride);
+    goAlongAll(ride);
     stepPolice(ride);
     endRaceStep(ride);
     stepGestures(world);
@@ -93,12 +97,19 @@ void collideAndPush(Ride& ride) {
         if (has_several_players && rider.control == RiderControl::PLAYER) {
             RR_racerCatchUp(ride, rider);
         }
+        if (isSeated(rider)) {
+            continue;
+        }
         RR_bikeForces(ride, rider.machine);
         RR_riderGravityDrag(ride, rider.body, rider.machine.values.gravity);
     }
 }
 
 void driveRider(Ride& ride, Rider& rider, const RiderInput& input) {
+    if (isSeated(rider)) {
+        driveFromSeat(ride, rider, input);
+        return;
+    }
     const bool is_in_race = !rider.info.finished && !rider.info.cop_finished;
     if (rider.control == RiderControl::COMPUTER) {
         if (!is_in_race) {
@@ -129,7 +140,7 @@ void driveRider(Ride& ride, Rider& rider, const RiderInput& input) {
 void moveRiders(Ride& ride) {
     ride.world.race.can_put_back = true;  // one rider a step
     for (auto [id, rider] : ride.world.riders) {
-        if (rider.is_active) {
+        if (isOutside(rider)) {
             RR_bikeUpdate(ride, rider.machine);
             RR_racerCheckRespawn(ride, rider);
             RR_riderUpdate(ride, rider);

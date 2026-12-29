@@ -23,6 +23,7 @@
 #include "core/slot_list.hpp"
 #include "core/text_id.hpp"
 #include "game/attachments.hpp"
+#include "game/seat.hpp"
 #include "game/cues.hpp"
 #include "game/gestures.hpp"
 #include "game/core/random.hpp"
@@ -111,6 +112,11 @@ struct RiderInput {
     bool operator==(const RiderInput&) const = default;
 };
 
+struct HeldSticks {
+    std::int8_t steer = 0, pitch = 0;
+    std::uint8_t throttle = 0;
+};
+
 // What may still be controlled when a rider doesn't just race: see bike_controls.hpp.
 enum class ControlsFilter : std::uint8_t { NONE, NO_CONTROLS, AT_START, ROLL_OUT, WAIT_FOR_LEADER };
 
@@ -142,6 +148,7 @@ struct Rider {
     RiderBody body;
     RideButtons buttons_before;  // what the player held in the last step
     ModButtons mod_buttons, mod_buttons_before;  // what he holds in this step, and in the one before. Only mods look at them
+    HeldSticks held;  // and how far his stick and his throttle are, as in RiderInput. A player's, and only for mods too
     ControlsFilter controls_filter = ControlsFilter::NONE;
     RacerInfo info;  // how he stands in the race
     PoliceState police;
@@ -159,6 +166,7 @@ struct Rider {
     bool is_beside_race = false;  // rides along without a place, a finish or points
     JoinPlace join_place;         // for the step in which they join
     StateOrder wish = StateOrder::NONE;
+    Seat seat;                    // what they sit in instead of on the bike (things/seats.hpp)
 };
 
 // A player's, also while the computer rides for them.

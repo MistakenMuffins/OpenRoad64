@@ -5,6 +5,7 @@
 #include "game/core/quat.hpp"
 #include "game/world.hpp"
 
+// Of somebody in a vehicle the bike is the vehicle, and that is corrected with them.
 struct RiderCorrection {
     RiderId id;
     Vec3f bike_place = {};  // to add to the World's

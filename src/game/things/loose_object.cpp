@@ -98,11 +98,14 @@ void moveLoose(Ride& ride, ObjectId id, MovingObject& object) {
     CarHit car_hit, thing_hit;
     int touching = 0;
     for (int i = 1; i <= parts; i++) {
-        body.vel.z -= ride.tuning().gravity * seconds;
+        body.vel.z -= ride.tuning().gravity * object.gravity * seconds;
         body.move(seconds);
         cars.collide(body, static_cast<float>(i) * seconds, car_hit);
         solids.collide(body, thing_hit);
         const std::optional<Floor> floor = floorBelow(ride, body.middle, ground);
+        if (!floor && object.gravity == 0) {
+            continue;
+        }
         if (!floor) {
             object.vel = object.spin = {};  // nothing is there to fall on: it stays where it is
             return;

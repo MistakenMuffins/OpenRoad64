@@ -21,6 +21,7 @@
 #include "game/race/spawn_plan.hpp"
 #include "game/things/loose_object.hpp"
 #include "game/things/object_shape.hpp"
+#include "game/things/seats.hpp"
 #include "game/things/taken_things.hpp"
 #include "game/traffic/traffic.hpp"
 
@@ -706,7 +707,7 @@ void RR_collideStaticAll(Ride& ride) {
     constexpr int LAST_HOP_STEP = 3;  // then it may hop again
     StaticSquares grid(ride.ground.map);
     for (auto [id, rider] : ride.world.riders) {
-        if (!rider.is_active) {
+        if (!isOutside(rider)) {
             continue;
         }
         Bike& bike = rider.machine;
@@ -754,7 +755,7 @@ void collideFarEnds(Ride& ride) {
             }
         };
         for (auto [rider_id, rider] : ride.world.riders) {
-            if (rider.is_active) {
+            if (isOutside(rider)) {
                 collideIfFar({Member::Kind::BIKE, &rider}, rider.machine.body.pos_next);
                 collideIfFar({Member::Kind::BODY, &rider}, rider.body.body.pos_next);
             }
@@ -773,7 +774,7 @@ void RR_collideMovingAll(Ride& ride) {
     RR_nearestRacersReset(ride.world);
     SquareGrid grid;
     for (auto [id, rider] : ride.world.riders) {
-        if (rider.is_active) {
+        if (isOutside(rider)) {
             const Vec3f& bike = rider.machine.body.pos_next;
             const Vec3f& body = rider.body.body.pos_next;
             grid.add(squareAt(bike.x), squareAt(bike.y), {Member::Kind::BIKE, &rider});
@@ -798,7 +799,7 @@ void RR_collideAll(Ride& ride) {
     RR_collideStaticAll(ride);
     RR_collideMovingAll(ride);
     for (auto [id, rider] : ride.world.riders) {
-        if (rider.is_active && rider.body.on_bike) {
+        if (isOutside(rider) && rider.body.on_bike) {
             RR_riderImpulsesToBike(rider.body, rider.machine);
         }
     }

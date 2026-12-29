@@ -12,6 +12,7 @@
 #include "game/race/racer_info.hpp"
 #include "game/race/rules.hpp"
 #include "game/riders/cpu_rider.hpp"
+#include "game/things/seats.hpp"
 
 // --- Whether he has to be put back ---
 
@@ -248,7 +249,7 @@ bool RR_racerPutBack(Ride& ride, Rider& rider, float dist, float range, bool kee
     RacerInfo& info = rider.info;
     Bike& bike = rider.machine;
     const BikeKind* const kind = world.content.bikes.find(rider.bike);
-    if (info.busted || info.wrecked || !world.race.can_put_back || kind == nullptr) {
+    if (info.busted || info.wrecked || !world.race.can_put_back || kind == nullptr || isSeated(rider)) {
         return false;
     }
     const float put_back_speed = RR_racerPutBackSpeed(world, rider);

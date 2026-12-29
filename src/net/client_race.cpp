@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "game/race/race_step.hpp"
+#include "game/things/seats.hpp"
 
 namespace {
 
@@ -260,15 +261,13 @@ bool ClientRace::confirmStep(News& news) {
 bool ClientRace::wasReported(const RideEvent& event, std::uint32_t step) const {
     const auto window = static_cast<std::uint32_t>(SAME_EVENT_SECONDS / stepSeconds());
     return std::ranges::any_of(m_reported, [&](const Reported& reported) {
-        return reported.kind == event.kind && reported.rider == event.rider && step <= reported.step + window && reported.step <= step + window;
+        return reported.kind == event.kind && reported.rider == event.rider && reported.vehicle == event.vehicle && step <= reported.step + window && reported.step <= step + window;
     });
 }
 
 void ClientRace::reportConfirmed(std::span<const RideEvent> events) {
     for (const RideEvent& event : events) {
-        const Rider* const rider = m_confirmed.riders.find(event.rider);
-        const bool is_own = rider != nullptr && isOwn(*rider);
-        if (!is_own || !canBeTakenBack(event.kind) || !wasReported(event, m_confirmed_step)) {
+        if (!isOwn(event, m_confirmed) || !canBeTakenBack(event.kind) || !wasReported(event, m_confirmed_step)) {
             m_waiting_events.push_back(event);
         }
     }
@@ -278,6 +277,11 @@ void ClientRace::reportConfirmed(std::span<const RideEvent> events) {
 
 bool ClientRace::isOwn(const Rider& rider) const {
     return rider.player != 0 && std::ranges::find(m_players, rider.player) != m_players.end();
+}
+
+bool ClientRace::isOwn(const RideEvent& event, const World& world) const {
+    const Rider* const rider = world.riders.find(event.rider ? event.rider : driverOf(world, event.vehicle));
+    return rider != nullptr && isOwn(*rider);
 }
 
 std::vector<RiderId> ClientRace::localRiders() const {
@@ -358,9 +362,10 @@ void ClientRace::glide(const World& before) {
             correction.bike_place = away(old->machine.draw_rear_pos, shown.bike_place, rider.machine.draw_rear_pos);
             correction.rider_place = away(old->body.draw_pos, shown.rider_place, rider.body.draw_pos);
             // One who was put back on the road, or wasn't after all, is there at once.
+            const bool has_changed_seat = !(old->seat.vehicle == rider.seat.vehicle && old->seat.object == rider.seat.object);
             const bool is_cut = old->machine.tumbling != rider.machine.tumbling &&
                                 RR_vec3Length(correction.bike_place) > FASTEST_GLIDE * stepSeconds() / 4;
-            if (is_cut || RR_vec3Length(correction.bike_place) > FASTEST_GLIDE * stepSeconds()) {
+            if (is_cut || has_changed_seat || RR_vec3Length(correction.bike_place) > FASTEST_GLIDE * stepSeconds()) {
                 m_stats.cuts++;
                 continue;
             }
@@ -471,12 +476,11 @@ bool ClientRace::step(double now, std::span<const RiderInput> inputs, std::vecto
         std::vector<RideEvent> happened;
         stepRace(m_shown, m_map, own.assumed, happened);
         for (const RideEvent& event : happened) {
-            const Rider* const rider = m_shown.riders.find(event.rider);
-            if (rider != nullptr && isOwn(*rider) && canBeTakenBack(event.kind)) {
+            if (isOwn(event, m_shown) && canBeTakenBack(event.kind)) {
                 if (!wasReported(event, m_step)) {
                     events.push_back(event);
                 }
-                m_reported.push_back({event.kind, event.rider, m_step});
+                m_reported.push_back({event.kind, event.rider, event.vehicle, m_step});
             }
         }
         std::erase_if(m_reported, [&](const Reported& reported) { return reported.step + INPUT_HISTORY < m_step; });

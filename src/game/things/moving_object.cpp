@@ -78,7 +78,7 @@ bool isWhole(const MovingObject& object, const WorldMap& map) {
         const float length = turn.x * turn.x + turn.y * turn.y + turn.z * turn.z + turn.w * turn.w;
         return length > 0.9f && length < 1.1f;
     };
-    return object.kind >= 0 && object.kind < static_cast<int>(map.object_kinds.size()) && object.number >= 0 && object.scale >= SMALLEST && object.scale <= LARGEST &&
+    return object.kind >= 0 && object.kind < static_cast<int>(map.object_kinds.size()) && object.number >= 0 && object.scale >= SMALLEST && object.scale <= LARGEST && std::fabs(object.gravity) <= MOST_GRAVITY &&
            isUpTo(object.pos, FARTHEST) && isUpTo(object.pos_next, FARTHEST) && isUpTo(object.vel, FASTEST) && isUpTo(object.spin, FASTEST) &&
            isTurn(object.turn) && isTurn(object.turn_next) && object.still_seconds >= 0 && object.still_seconds <= FARTHEST;
 }

@@ -127,10 +127,13 @@ private:
     struct Reported {
         RideEventKind kind;
         RiderId rider;
+        VehicleId vehicle;
         std::uint32_t step;
     };
 
     bool isOwn(const Rider& rider) const;
+    // Whether it happened to one of ours, or to the vehicle that they drive.
+    bool isOwn(const RideEvent& event, const World& world) const;
     double stepSeconds() const { return m_shown.realStepSeconds(); }
     OwnStep& ownStep(std::uint32_t step) { return m_own_steps[step % INPUT_HISTORY]; }
     void startOver(const char* why);

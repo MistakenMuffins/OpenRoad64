@@ -4,6 +4,7 @@
 
 #include "game/cars/car_tuning.hpp"
 #include "game/riders/way.hpp"
+#include "game/things/seats.hpp"
 #include "game/traffic/traffic.hpp"
 
 namespace {
@@ -20,7 +21,7 @@ constexpr float COMES_FAST = -8;       // metres a second: whoever comes towards
 template <typename See>
 void seeRiders(const World& world, const Aim& except, const See& see) {
     for (const auto [id, rider] : world.riders) {
-        if (!rider.is_active || rider.is_out || (except.kind == AimKind::RIDER && except.rider == id)) {
+        if (!isOutside(rider) || rider.is_out || (except.kind == AimKind::RIDER && except.rider == id)) {
             continue;
         }
         see(rider.machine.body.pos, rider.machine.body.vel);

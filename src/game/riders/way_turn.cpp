@@ -5,6 +5,7 @@
 #include "game/core/angles.hpp"
 #include "game/core/numbers.hpp"
 #include "game/riders/clear_line.hpp"
+#include "game/things/seats.hpp"
 
 namespace {
 
@@ -44,7 +45,7 @@ bool isGap(const CpuRider& self, const RoadAhead& road, float side) {
         return true;
     }
     for (const auto [id, rider] : world.riders) {
-        if (rider.is_active && &rider != &self.rider && is_in_way(rider.machine.body.pos, rider.machine.body.vel, 1.2f)) {
+        if (isOutside(rider) && &rider != &self.rider && is_in_way(rider.machine.body.pos, rider.machine.body.vel, 1.2f)) {
             return false;
         }
     }

@@ -21,6 +21,7 @@ struct StandingThing {
 struct RoadThings {
     std::vector<StandingThing> standing;
     std::vector<TextId> placed_models;  // by PlacedObject::kind
+    std::vector<Vec3f> placed_sizes = {};  // the same: how long (ahead), wide and high it is, in metres
 };
 
 // Of the race: the start and finish signs, the markers of side roads.

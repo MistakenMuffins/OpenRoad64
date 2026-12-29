@@ -12,6 +12,7 @@
 #include "game/race/track_path.hpp"
 #include "game/race/live_changes.hpp"
 #include "game/race/spawn_plan.hpp"
+#include "game/things/seats.hpp"
 
 namespace {
 
@@ -334,12 +335,22 @@ void listMembers(Data& data, T& place) {
     auto& [is_set, pos, heading, speed] = place;
     data(is_set, pos, heading, speed);
 }
+template <typename Data, Is<HeldSticks> T>
+void listMembers(Data& data, T& held) {
+    auto& [steer, pitch, throttle] = held;
+    data(steer, pitch, throttle);
+}
+template <typename Data, Is<Seat> T>
+void listMembers(Data& data, T& seat) {
+    auto& [vehicle, object, drives, is_players, camera_distance, camera_height, leaves, way_out] = seat;
+    data(vehicle, object, drives, is_players, camera_distance, camera_height, leaves, way_out);
+}
 template <typename Data, Is<Rider> T>
 void listMembers(Data& data, T& rider) {
-    auto& [name, bike, figure, attachments, gesture, has_lights, control, player, finish_step, place, finish_pose, is_out, score, score_place, people_hit, rivals_downed, police_knocked_out, order, is_active, machine, body, buttons_before, mod_buttons, mod_buttons_before,
-           controls_filter, info, police, path, gang, first_weapon, first_weapons, deeds, random, character, cpu, orders, is_beside_race, join_place, wish] = rider;
-    data(name, bike, figure, attachments, gesture, has_lights, control, player, finish_step, place, finish_pose, is_out, score, score_place, people_hit, rivals_downed, police_knocked_out, order, is_active, machine, body, buttons_before, mod_buttons, mod_buttons_before,
-         controls_filter, info, police, path, gang, first_weapon, first_weapons, deeds, random, character, cpu, orders, is_beside_race, join_place, wish);
+    auto& [name, bike, figure, attachments, gesture, has_lights, control, player, finish_step, place, finish_pose, is_out, score, score_place, people_hit, rivals_downed, police_knocked_out, order, is_active, machine, body, buttons_before, mod_buttons, mod_buttons_before, held,
+           controls_filter, info, police, path, gang, first_weapon, first_weapons, deeds, random, character, cpu, orders, is_beside_race, join_place, wish, seat] = rider;
+    data(name, bike, figure, attachments, gesture, has_lights, control, player, finish_step, place, finish_pose, is_out, score, score_place, people_hit, rivals_downed, police_knocked_out, order, is_active, machine, body, buttons_before, mod_buttons, mod_buttons_before, held,
+         controls_filter, info, police, path, gang, first_weapon, first_weapons, deeds, random, character, cpu, orders, is_beside_race, join_place, wish, seat);
 }
 
 template <typename Data, Is<TrackPos> T>
@@ -364,8 +375,8 @@ void listMembers(Data& data, T& controls) {
 }
 template <typename Data, Is<CarOrders> T>
 void listMembers(Data& data, T& orders) {
-    auto& [has_offset, offset, speed, most_speed, minds_others, minds_riders, task, aim, distance, task_step, has_controls, controls] = orders;
-    data(has_offset, offset, speed, most_speed, minds_others, minds_riders, task, aim, distance, task_step, has_controls, controls);
+    auto& [has_offset, offset, speed, most_speed, minds_others, minds_riders, task, aim, distance, task_step, has_controls, controls, has_driver] = orders;
+    data(has_offset, offset, speed, most_speed, minds_others, minds_riders, task, aim, distance, task_step, has_controls, controls, has_driver);
 }
 template <typename Data, Is<CarMotion> T>
 void listMembers(Data& data, T& motion) {
@@ -396,8 +407,8 @@ void listMembers(Data& data, T& state) {
 }
 template <typename Data, Is<CarSignals> T>
 void listMembers(Data& data, T& signals) {
-    auto& [siren, honk_until] = signals;
-    data(siren, honk_until);
+    auto& [siren, honk_until, is_engine_silent] = signals;
+    data(siren, honk_until, is_engine_silent);
 }
 template <typename Data, Is<Vehicle> T>
 void listMembers(Data& data, T& vehicle) {
@@ -493,8 +504,8 @@ void listMembers(Data& data, T& cues) {
 }
 template <typename Data, Is<MovingObject> T>
 void listMembers(Data& data, T& object) {
-    auto& [kind, number, scale, is_solid, is_loose, needs_ground, taken_thing, pos, pos_next, turn, turn_next, vel, spin, still_seconds, animation, animation_step] = object;
-    data(kind, number, scale, is_solid, is_loose, needs_ground, taken_thing, pos, pos_next, turn, turn_next, vel, spin, still_seconds, animation, animation_step);
+    auto& [kind, number, scale, is_solid, is_loose, gravity, needs_ground, taken_thing, pos, pos_next, turn, turn_next, vel, spin, still_seconds, animation, animation_step] = object;
+    data(kind, number, scale, is_solid, is_loose, gravity, needs_ground, taken_thing, pos, pos_next, turn, turn_next, vel, spin, still_seconds, animation, animation_step);
 }
 // The part RACE. Riders, vehicles, people, objects, signals, cues and shared values are parts of their own; the content is the same on every PC, and a
 // request and the scripts' zones are only for the host.
@@ -880,7 +891,7 @@ bool isWhole(const Rider& rider, const World& world, const TrackPath& path, cons
            is_node(rider.info.node) && is_node(rider.path.node) && isWithin(rider.path.seg, 0, std::max(path.segCount() - 1, 0)) &&
            isWithin(rider.info.lap, -1, MOST_LAPS) && isWithin(rider.finish_pose, -1, 5) && isWithin(rider.figure.skin, 0, MOST_SKINS) &&
            isWithin(rider.order, 0, std::max(static_cast<int>(world.race.order.size()) - 1, 0)) &&
-           rider.cpu.next_obstacle <= world.race.obstacles.size() && rider.cpu.number >= 0 && isWhole(rider.orders) && isWhole(rider.police) && isWhole(bike.values) && isWhole(rider.join_place) &&
+           rider.cpu.next_obstacle <= world.race.obstacles.size() && rider.cpu.number >= 0 && isWhole(rider.orders) && isWhole(rider.police) && isWhole(bike.values) && isWhole(rider.join_place) && isWhole(rider.seat) && isWhole(rider.seat.way_out) &&
            (rider.orders.task_state.aim_node == -1 || is_node(rider.orders.task_state.aim_node));
 }
 

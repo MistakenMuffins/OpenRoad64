@@ -90,6 +90,7 @@ add_library(game STATIC
     things/motion.cpp
     things/object_hits.cpp
     things/object_shape.cpp
+    things/seats.cpp
     things/taken_things.cpp
     traffic/police_cars.cpp
     traffic/spawn.cpp
