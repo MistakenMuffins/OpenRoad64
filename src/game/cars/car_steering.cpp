@@ -10,6 +10,7 @@ namespace {
 // Of what the tires can hold in a bend, and of what the brakes can do: as usual, and of somebody in a hurry.
 constexpr float GRIP_SHARE = 0.65f, HURRY_GRIP = 0.8f;
 constexpr float BRAKING_SHARE = 0.55f, HURRY_BRAKING = 0.75f;
+constexpr float BRAKE_SECONDS = 0.35f;  // in which it wants to be down to a speed
 
 // For each metre a second that it is too slow some more. Where that isn't enough, on soft ground or uphill, ever more until it is.
 float throttleFor(const CarSelf& self, float missing, float wanted, bool is_back) {
@@ -72,7 +73,7 @@ float slowness(const CarSelf& self) {
 }
 
 void setSpeed(const CarSelf& self, float wanted, CarControls& controls) {
-    constexpr float BRAKE_SECONDS = 0.35f;  // in which it wants to be down to that speed
+
     wanted = limited(self, wanted);
     const float too_fast = RR_minF(0.4f, wanted * 0.2f);  // before it brakes
     const float speed = self.speed();
@@ -96,8 +97,10 @@ void setSpeedBack(const CarSelf& self, float wanted, CarControls& controls) {
         return;
     }
     controls.reverses = true;
-    if (speed > wanted + RR_minF(0.5f, wanted * 0.5f)) {
-        controls.brake = 0.4f;
+    const float too_fast = speed - wanted - RR_minF(0.5f, wanted * 0.5f);
+    if (too_fast > 0) {
+        const float hill = self.ride.tuning().gravity * self.car.body.axes_next.x.z;
+        controls.brake = RR_clampF(0.4f + (RR_maxF(hill, 0) + too_fast / BRAKE_SECONDS) / self.tuning.braking, 0, 1);
     } else {
         controls.throttle = throttleFor(self, wanted - speed, wanted, true);
     }

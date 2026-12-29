@@ -72,7 +72,8 @@ CarControls turnRound(CarSelf& self) {
         return controls;
     }
 
-    // To and fro: each time until that end of the car comes to the edge of the road, or it can't go on.
+    // To and fro: each time until that end of the car comes to the edge of the road, or it can't go on. Where it can't go the other way
+    // it goes on over the edge, or it would never get anywhere.
     constexpr float BLOCKED_SECONDS = 1;
     constexpr float LONGEST_GO = 8;
     const bool is_backward = way.move == CarMove::TURNS_BACKWARD;
@@ -83,7 +84,7 @@ CarControls turnRound(CarSelf& self) {
     const bool is_at_edge = (end > now && end > roomBeside(self, here.right, here.right_side)) || (end < now && end < -roomBeside(self, here.left, here.left_side));
     const bool has_room = hasRoom(self, is_backward, 1 + std::fabs(speed) * 0.5f);
     const bool is_blocked = way.stuck_time > BLOCKED_SECONDS || (!has_room && way.move_time > BLOCKED_SECONDS);
-    if ((is_at_edge && way.move_time > 0.3f) || is_blocked || way.move_time > LONGEST_GO * slowness(self)) {
+    if ((is_at_edge && way.move_time > 0.3f && hasRoom(self, !is_backward, 2)) || is_blocked || way.move_time > LONGEST_GO * slowness(self)) {
         beginMove(way, is_backward ? CarMove::TURNS_FORWARD : CarMove::TURNS_BACKWARD);
         way.stuck_time = 0;
         controls.brake = 1;

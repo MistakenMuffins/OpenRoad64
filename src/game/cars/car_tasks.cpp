@@ -182,6 +182,9 @@ private:
         } else if (m_way.move == CarMove::NONE && isInsideCircle(m_self, to)) {
             constexpr float RUN_UP = 15;  // metres
             const bool has_way = isClearLine(m_ride, m_self.car.body.pos_next, {own.x + front.x * RUN_UP, own.y + front.y * RUN_UP}, halfWidth());
+            if (!has_way && !hasRoom(m_self, true, 2)) {
+                return stand();
+            }
             beginMove(m_way, has_way ? CarMove::RUNS_UP : CarMove::BACKS_OFF);
             m_way.move_side = front.x * (to.y - own.y) - front.y * (to.x - own.x) < 0 ? 1 : -1;
         }
@@ -203,6 +206,9 @@ private:
     }
 
     float halfWidth() const { return m_self.car.width * 0.5f; }
+
+    // Both are on this road, and it leads there.
+    bool leadsThere() const { return m_aim.is_on_road && m_aim.gap && *m_aim.gap > 0 && isOnRoad(); }
 
     // On the same piece of road there is nothing between them.
     bool isNearOnRoad() const {
@@ -227,6 +233,8 @@ private:
             m_way.goes_straight = false;
         } else if (isNearOnRoad()) {
             m_way.goes_straight = true;
+        } else if (leadsThere()) {
+            m_way.goes_straight = false;  // cutting its bends would only take it off the road
         } else if (m_self.looksNow(LOOK_SECONDS) && (dist < from_dist || m_way.goes_straight)) {
             m_way.goes_straight = isClearLine(m_ride, m_self.car.body.pos_next, to, halfWidth());
         }
