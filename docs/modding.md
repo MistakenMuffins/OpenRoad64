@@ -240,7 +240,7 @@ are only good in the race that you got them in, so don't keep them for the next 
 | `race.vehicles()` | Race | A list of all cars and trucks, those of the traffic and free ones |
 | `race.vehiclesNear(place, metres)` | Race | A list of those that are so near to a place, a rider, a person or another vehicle, the nearest first |
 | `race.vehicleModels()` | Race | A list of the models that `race.addVehicle` knows, such as `base:model_car_taxi` |
-| `race.addVehicle({ model =, x =, y =, z =, heading =, distance =, oncoming = })` | Race | One more car or truck. Returns it. See "Free cars" |
+| `race.addVehicle({ model =, x =, y =, z =, heading =, distance =, oncoming = })` | Race | One more car or truck. Returns it, or `nil` if `distance` is behind the end of the track. See "Free cars" |
 | `race.removeVehicle(vehicle)` | Race | It is gone at once |
 | `rider.startChase(other)` | Race | Only for the computer's police: from now on they are after that one and nobody else. Gives whether they do: not if they have crashed or aren't out, or if the other one is out of the race |
 | `rider.endChase()` | Race | Only for the computer's police: they are after nobody any more. Whoever patrols goes back to it, the others stop at the roadside |
@@ -690,7 +690,7 @@ There are four steps from the original's traffic to a car of your own. All of it
 - everything: `vehicle.setControls`.
 
 A free car stays in the race however far from the players it is, until `vehicle.giveBack()` or `race.removeVehicle`. Of the traffic,
-those that are far behind leave. There is no limit for how many are free, but each of them takes as much work as a rider.
+those that are far behind leave. There is no limit for how many are free, but each of them is more work for the computer than one of the traffic.
 
 | `vehicle.setOrders` | |
 |---|---|
@@ -720,7 +720,7 @@ those that are far behind leave. There is no limit for how many are free, but ea
 | `reverse = true` | The throttle drives it backwards |
 | `handbrake = true` | On the rear wheels only: they slide |
 
-What you don't name is 0 or `false`. They stay so until you change them, and go before every task.
+What you don't name is 0 or `false`. They stay so until you change them, and go before every task. Only `vehicle.giveBack` ends them too.
 
 ### Cars of your own
 
@@ -733,9 +733,9 @@ What you don't name is 0 or `false`. They stay so until you change them, and go 
 | `race.addVehicle` | |
 |---|---|
 | `model` | One of `race.vehicleModels()`: the cars and trucks of the game. A new kind of car isn't possible yet |
-| `x`, `y`, `z` | Where, in metres. It is free and stands there until you tell it something |
+| `x`, `y`, `z` | Where, in metres. It is free and stands there until you tell it something. It comes to the ground by itself; `z` only decides which one, where a road crosses another |
 | `heading` | Where it looks, in degrees: 0 is along x, 90 along y |
-| `distance` | Instead of a place: so many metres along the track, in its lane and as one of the traffic. It stays in the race, however far away the players are |
+| `distance` | Instead of a place: so many metres along the track, in its lane and as one of the traffic. It stays in the race, however far away the players are. On a circuit it goes on into the next lap |
 | `oncoming = true` | With `distance`: it comes towards the race |
 
 ### Hits
@@ -754,9 +754,9 @@ another one. Of two vehicles that crash there are two events, one for each of th
 
 ### Horn, siren and other sounds
 
-Every vehicle can honk, those of the traffic too. It is the horn that they have in the original as they pass a player, over and over as long as you
-say. Sirens are only there for police cars and ambulances. Usually a police car has it on in a chase, in the traffic or as a task, and
-one in eight ambulances always. A police car under `setControls` has it off. A sound or an effect of your own moves with a car too:
+Every vehicle can honk, those of the traffic too. It is the horn that they have in the original as they pass a player, over and over as
+long as you say. Sirens are only there for police cars and ambulances. Usually a police car has it on in a chase, in the traffic or as
+a task, and one in eight ambulances always. A police car under `setControls` has it off. A sound or an effect of your own moves with a car too:
 `sound.play("my_mod:sound_music", { vehicle = taxi, loop = true })`.
 
 ## Hats, plates and other attachments

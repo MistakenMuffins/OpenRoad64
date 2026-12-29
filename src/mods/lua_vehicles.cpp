@@ -125,14 +125,27 @@ Vehicle& vehicleToChange(ScriptState& state, std::uint64_t key, const Args& args
     vehicleOf(world, key, args);
     return *world.vehicles.find(idOf<Vehicle>(key));
 }
+// Also one that is on its way back to the traffic: it stays free then.
+void takeOverForGood(const World& world, Vehicle& car) {
+    takeOver(world, car);
+    if (car.orders.task == CarTask::REJOIN) {
+        giveTask(world, car, CarTask::DRIVE);
+    }
+}
+void letGoOfControls(Vehicle& car) {
+    car.orders.has_controls = false;
+    car.orders.controls = {};
+}
 int vehicleTakeOver(ScriptState& state, std::uint64_t key, const Args& args) {
     args.expectCount(0);
-    takeOver(*state.world, vehicleToChange(state, key, args));
+    takeOverForGood(*state.world, vehicleToChange(state, key, args));
     return 0;
 }
 int vehicleGiveBack(ScriptState& state, std::uint64_t key, const Args& args) {
     args.expectCount(0);
-    giveBack(*state.world, vehicleToChange(state, key, args));
+    Vehicle& car = vehicleToChange(state, key, args);
+    letGoOfControls(car);  // with them it would never get to its lane
+    giveBack(*state.world, car);
     return 0;
 }
 int vehicleIsFree(ScriptState& state, std::uint64_t key, const Args& args) {
@@ -263,13 +276,12 @@ int vehicleSetControls(ScriptState& state, std::uint64_t key, const Args& args) 
     Vehicle& car = vehicleToChange(state, key, args);
     args.expectCount(1);
     if (args[0].get_type() == sol::type::lua_nil) {
-        car.orders.has_controls = false;
-        car.orders.controls = {};
+        letGoOfControls(car);
         return 0;
     }
     const Options options(args, 0, {"steer", "throttle", "brake", "reverse", "handbrake"});
     const CarControls controls = {options.number("steer", -1, 1, 0), options.number("throttle", 0, 1, 0), options.number("brake", 0, 1, 0), options.isOn("reverse"), options.isOn("handbrake")};
-    takeOver(*state.world, car);
+    takeOverForGood(*state.world, car);
     car.orders.has_controls = true;
     car.orders.controls = controls;
     return 0;
@@ -389,8 +401,12 @@ int raceAddVehicle(ScriptState& state, const Args& args) {
         if (path == nullptr) {
             fail("{}: this track has no road to drive along", options.placeOf("distance").text());
         }
-        const float distance = options.number("distance", 0, FARTHEST_ORDER);
-        id = addVehicle(world, *path, model, distance, options.isOn("oncoming") ? -1.0f : 1.0f);
+        const float distance = distInLap(*path, options.number("distance", 0, FARTHEST_ORDER));
+        const float way = options.isOn("oncoming") ? -1.0f : 1.0f;
+        if (distance > path->path_length) {  // no road is there
+            return giveBack(args, sol::lua_nil);
+        }
+        id = addVehicle(world, *path, model, distance, way);
     } else {
         if (options.has("oncoming")) {
             fail("{} goes with `distance`", options.placeOf("oncoming").text());

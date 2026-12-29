@@ -108,24 +108,30 @@ struct Told {
     int chases = 0, honks = 0, given_back = 0, most_free = 0;
 };
 
+std::unique_ptr<RaceScripts> loadScript(World& world, const std::string& code) {
+    Mod mod;
+    mod.info.id = "rager";
+    mod.info.version = 1;
+    mod.files["main.lua"] = code;
+    Mod base;
+    base.info.id = "base";
+    std::unique_ptr<RaceScripts> scripts = makeLuaScripts();
+    std::string problem;
+    check(scripts->load({base, mod}, world, problem), "it loads " + problem);
+    return scripts;
+}
+
 Told rideWithRager(const Content& content, const WorldMap& map, int steps_per_second) {
     World world;
     world.content = content;
     world.rules.steps_per_second = steps_per_second;
     world.rules.vehicles_per_km = 30;
     world.rules.computer_riders.count = 12;
-    std::string problem;
-    Mod mod;
-    mod.info.id = "rager";
-    mod.info.version = 1;
-    mod.files["main.lua"] = roadRager();
-    Mod base;
-    base.info.id = "base";
-    const std::unique_ptr<RaceScripts> scripts = makeLuaScripts();
-    check(scripts->load({base, mod}, world, problem), "it loads " + problem);
+    const std::unique_ptr<RaceScripts> scripts = loadScript(world, roadRager());
     expect(startRace(world, baseId(TRACK_BAYSIDE)), "a race");
     const RiderId ann = addRider(world, "Ann", content.bikes[0].id, RiderControl::PLAYER);
     ScriptSteps steps;
+    steps.raceBegins();
     Told told;
     std::vector<RideEvent> events;
     std::set<std::uint32_t> free_ones;
@@ -137,6 +143,7 @@ Told rideWithRager(const Content& content, const WorldMap& map, int steps_per_se
             rider.orders.offset = -2.75f;
             rider.orders.dodges = false;
         }
+        events.clear();
         stepRace(world, map, inputs, events);
         steps.run(*scripts, world, {}, events);
         tidyWorld(world);
@@ -175,6 +182,43 @@ void testRoadRager(const Content& content, const WorldMap& map) {
     }
 }
 
+// In the traffic and beside it, without saying how high: on hills, on a circuit behind its first lap, and behind the end of a track.
+void testNewCars(const Content& content, const WorldMap& map) {
+    for (const TrackNumber track : {TRACK_MILK_RUN, TRACK_BRIDGE_TOLL, TRACK_DOUBLE_EIGHT}) {
+        World world;
+        world.content = content;
+        world.rules.vehicles_per_km = 0;
+        world.rules.computer_riders.count = 0;
+        const TrackPath& path = *content.tracks.find(baseId(track))->path;
+        const bool is_circuit = path.start != 0;
+        const std::unique_ptr<RaceScripts> scripts = loadScript(world, std::format(R"(
+            events.onRaceStart(function()
+                local along = race.addVehicle({{ model = "base:model_car_taxi", distance = {} }})
+                local x, y = along.position()
+                race.addVehicle({{ model = "base:model_car_taxi", x = x, y = y }})
+                assert((race.addVehicle({{ model = "base:model_car_taxi", distance = 1e5 }}) ~= nil) == {})
+            end))", path.path_length / 2, is_circuit));
+        expect(startRace(world, baseId(track)), "a race");
+        addRider(world, "Ann", content.bikes[0].id, RiderControl::PLAYER);
+        ScriptSteps steps;
+        steps.raceBegins();
+        std::vector<RideEvent> events;
+        for (int i = 0; i < 2 * world.rules.steps_per_second; i++) {
+            events.clear();
+            stepRace(world, map, std::vector<RiderInput>(world.riders.slotCount()), events);
+            steps.run(*scripts, world, {}, events);
+            tidyWorld(world);
+        }
+        int on_ground = 0;
+        for (const auto [id, car] : world.vehicles) {
+            const float ground = std::max(car.obj[0].z, car.obj[1].z) / GROUND_UNITS_PER_METRE;
+            on_ground += !car.off_world && std::fabs(car.body.pos.z - ground) < 0.5f && std::fabs(car.offset) < 15 ? 1 : 0;
+        }
+        check(on_ground == (is_circuit ? 3 : 2) && static_cast<int>(world.vehicles.size()) == on_ground, std::format("{}: {} of {} new cars are on the ground at the road", baseId(track).text(), on_ground, world.vehicles.size()));
+        expect(isWhole(world, map), "another PC would take this race");
+    }
+}
+
 }  // namespace
 
 int main(int argument_count, char** arguments) {
@@ -188,7 +232,9 @@ int main(int argument_count, char** arguments) {
     const std::optional<Assets> assets = loadAssets(readWholeFile(TEST_ROM));
     expect(assets.has_value(), "the ROM gives its assets");
     if (assets) {
-        testRoadRager(raceContent(*assets), assets->world);
+        const Content content = raceContent(*assets);
+        testNewCars(content, assets->world);
+        testRoadRager(content, assets->world);
     }
     return finishTest("car_mods_test");
 }

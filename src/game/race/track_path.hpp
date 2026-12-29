@@ -121,6 +121,9 @@ int RR_pathNodeNext(const TrackPath& path, int node);
 int RR_pathNodePrev(const TrackPath& path, int node);
 // The place that is `dist` away from node `from`, no further than the ends of the path.
 void RR_pathPlaceAt(const TrackPath& path, float dist, int from, int& node, float& t);
+// On a circuit the way goes on after the end of the first round: in which lap that is, 0 for the first, and how far along the track.
+int lapAt(const TrackPath& path, float dist);
+float distInLap(const TrackPath& path, float dist);
 // How high the road is there, also where there is other ground above or below it.
 float roadHeight(const TrackPath& path, const Ground& ground, int node, float t);
 // From how high to look down for the ground to put somebody on the road, also on a bridge: see RR_bikePlace.

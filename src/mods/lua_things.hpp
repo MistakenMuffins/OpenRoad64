@@ -21,13 +21,19 @@ Id<T> idOf(std::uint64_t key) { return {static_cast<std::uint32_t>(key >> 32), s
 sol::object thingForLua(ScriptState& state, LuaThings& things, const char* what, std::uint64_t key, std::span<const ThingFunction> functions);
 // 0 if it is none of these.
 std::uint64_t thingFromLua(const LuaThings& things, const sol::object& given);
+
+// Null if the race's track has none.
+const TrackPath* pathOf(const World& world);
+// The same, but also null if it is too short for a road.
+const TrackPath* roadPathOf(const World& world);
+
 constexpr float FARTHEST_FROM_ROAD = 100;  // metres: further away nobody is beside it
 
 // Looks for what is nearest ahead of a rider on the road or its shoulders, where they can get to: give it one place after the other.
 class SearchAhead {
 public:
     SearchAhead(const World& world, const Rider& rider, float metres);
-    // Whether this one is nearer than all before.
+    // Whether this one is nearer than all before. Then the next ones are compared with it.
     bool isNearer(const Vec2f& pos);
     float ahead() const { return m_ahead; }        // metres along the road to the nearest one
     float toRight() const { return m_to_right; }   // of the rider's place on the road
@@ -41,12 +47,8 @@ private:
     float m_ahead, m_to_right = 0;
     int m_looked_up = 0;
 };
-// Null if the race's track has none.
-const TrackPath* pathOf(const World& world);
-// The same, but also null if it is too short for a road.
-const TrackPath* roadPathOf(const World& world);
 
-// The rest of a function's options that say where to put something: `x`, `y` and `heading` in degrees, as in race.things.
+// The rest of a function's options that say where to put something: `x` and `y`, and `heading` in degrees as in race.things. And how far.
 constexpr float MOST_DEGREES = 3600;
 float readCoordinate(const Options& options, const char* name);  // which has to be there
 float toRadians(float degrees);

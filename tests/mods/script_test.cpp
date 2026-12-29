@@ -203,6 +203,8 @@ void testVehicles() {
     const auto expectOf = [&](const std::string& code, const std::string& wanted) { expectText(runInRace(code), wanted, code.substr(0, 110).c_str()); };
     expectOf("assert(car.model() == 'base:model_car_taxi' and car.heading() == 0 and not car.isFree() and car.task() == CarTask.NONE)", "");
     expectOf("car.takeOver() assert(car.isFree() and car.task() == CarTask.DRIVE) car:giveBack() assert(car.isFree() and car.task() == CarTask.REJOIN)", "");
+    expectOf("car.setControls({ throttle = 1 }) car.giveBack() assert(car.orders().controls == nil and car.task() == CarTask.REJOIN) car.takeOver() assert(car.task() == CarTask.DRIVE)", "");
+    expectOf("car.takeOver() car.giveBack() car.setControls({ throttle = 1 }) car.setControls(nil) assert(car.task() == CarTask.DRIVE) car.chase(other) car.takeOver() assert(car.task() == CarTask.CHASE)", "");
     World world;
     expectText(runInRace("car.setOrders({ offset = -3, speed = 20, most_speed = 30, minds_others = false }) assert(not car.isFree()) local o = car.orders()"
                          "assert(o.offset == -3 and o.speed == 20 and o.most_speed == 30 and o.minds_others == false and o.controls == nil) car.setOrders({ speed = false })"
@@ -254,6 +256,7 @@ void testVehicles() {
     expectOf("local new = race.addVehicle({ model = 'base:model_car_police', x = 5, y = 6, z = 7, heading = -90 }) local x, y, z = new.position() assert(#race.vehicles() == 4 and x == 5 and y == 6 and z == 7)"
              "assert(new.isFree() and new.isPolice() and new.task() == CarTask.NONE and math.abs(new.heading() - 270) < 0.1)", "");
     expectOf("local new = race.addVehicle({ model = 'base:model_car_taxi', distance = 50, oncoming = true }) assert(not new.isFree() and new.isOncoming())", "");
+    expectOf("assert(race.addVehicle({ model = 'base:model_car_taxi', distance = 1e6 }) == nil and #race.vehicles() == 3)", "");
     expectOf("race.addVehicle({ x = 5, y = 6 })", "race.addVehicle: model needs a model's ID, got nil");
     expectOf("race.addVehicle({ model = 'base:model_cow', x = 5, y = 6 })", "race.addVehicle: model: there is no vehicle 'base:model_cow'");
     expectOf("race.addVehicle({ model = 'base:model_car_taxi', x = 5 })", "race.addVehicle: y needs a number, got nil");
