@@ -246,6 +246,8 @@ void testVehicles() {
     expectOf("car.honk(-1)", "vehicle.honk needs from 0 to 1e+05 seconds, got -1");
     expectOf("car.honk('loud')", "vehicle.honk needs a number of seconds, got 'loud'");
     expectOf("assert(cop.isPolice() and not cop.hasSiren()) cop.setSiren(true) assert(cop.hasSiren()) cop.setSiren(false) cop.chase(riders[1]) assert(not cop.hasSiren()) cop.setSiren(nil) assert(cop.hasSiren())", "");
+    expectOf("car.setLights(true) assert(car.hasLights() and not cop.hasLights()) race.setVehicleLights(true) car.setLights(false) assert(cop.hasLights() and not car.hasLights())\n"
+             "car.setLights(true, LightKind.TAIL) assert(car.hasLights(LightKind.TAIL) and not car.hasLights(LightKind.HEAD)) car.setLights(nil) assert(car.hasLights(LightKind.HEAD))", "");
     expectOf("car.setSiren(true)", "vehicle.setSiren only works for police cars and ambulances");
     expectOf("cop.setSiren('on')", "vehicle.setSiren needs true, false or nil, got 'on'");
     expectOf("cop.setSiren()", "vehicle.setSiren takes 1 value, got 0");
