@@ -5,6 +5,7 @@
 #include <optional>
 #include <span>
 
+#include "game/cars/car_body.hpp"
 #include "game/core/quadratic.hpp"
 #include "game/physics/wheel_forces.hpp"
 
@@ -324,6 +325,9 @@ private:
 
 // a to b is the lower edge of its right side.
 Wall boxOf(const Vehicle& vehicle) {
+    if (vehicle.is_free) {
+        return freeCarBox(vehicle, vehicle.body.pos, vehicle.body.axes);
+    }
     const Body& body = vehicle.body;
     const float half_width = vehicle.width * 0.5f;
     const float half_length = vehicle.length * 0.5f;

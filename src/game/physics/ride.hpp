@@ -80,8 +80,14 @@ enum class RideEventKind : std::uint8_t {
     SIREN_OFF,
     BUSTED,        // by `other`: he is out of the race
     TAGGED,        // he is it now
+    // Cars that a mod has taken over (game/cars): `vehicle`, and nobody in `rider`. `strength` is in metres a second here: how much
+    // speed it took. Each comes once a step at most, for the hardest one; what only scrapes along sends nothing.
+    VEHICLE_HIT_THING,  // a wall, or something that stands around: `object_kind`
+    VEHICLES_CRASH,     // `other_vehicle`: another free one, or one of the traffic
+    VEHICLE_LANDS,      // hard, after a jump or as it rolls over
+    TIRES_SLIDE,        // in every step in which they do: how fast, and on what `surface`
 };
-constexpr int RIDE_EVENT_KIND_COUNT = 58;
+constexpr int RIDE_EVENT_KIND_COUNT = 62;
 
 struct RideEvent {
     RideEventKind kind;
@@ -95,6 +101,7 @@ struct RideEvent {
     float strength = 0;
     int object_kind = -1;  // in WorldMap::object_kinds
     VehicleId vehicle = {};
+    VehicleId other_vehicle = {};
     Weapon weapon = Weapon::NONE;
     AttackMove move = AttackMove::NONE;
     bool knocks_out = false;

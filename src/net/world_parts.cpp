@@ -5,6 +5,7 @@
 #include <cmath>
 #include <type_traits>
 
+#include "game/cars/car_physics.hpp"
 #include "game/cars/free_cars.hpp"
 #include "game/race/track_path.hpp"
 #include "game/race/live_changes.hpp"
@@ -343,8 +344,8 @@ void listMembers(Data& data, T& orders) {
 }
 template <typename Data, Is<CarMotion> T>
 void listMembers(Data& data, T& motion) {
-    auto& [controls, steer_angle] = motion;
-    data(controls, steer_angle);
+    auto& [controls, steer_angle, needs_ground, wheels_down, slide, air_seconds, still_seconds, helpless_seconds, righting, was_righted] = motion;
+    data(controls, steer_angle, needs_ground, wheels_down, slide, air_seconds, still_seconds, helpless_seconds, righting, was_righted);
 }
 template <typename Data, Is<CarWay> T>
 void listMembers(Data& data, T& way) {
@@ -831,7 +832,8 @@ bool isWhole(const Vehicle& vehicle, const TrackPath& path, const WorldMap& map)
     const auto has_ground = [&](const GroundPoint& point) { return isFound(point.now.triangle, map) && isFound(point.before.triangle, map); };
     return isWithin(vehicle.object_kind, 0, static_cast<int>(map.object_kinds.size()) - 1) && vehicle.kind >= VehicleKind::CAR &&
            isWithin(vehicle.node, 0, std::max(path.lastCurve(), 0)) && vehicle.node % 2 == 0 && vehicle.number >= 0 &&
-           vehicle.body.params.sphere_count == 0 && std::ranges::all_of(vehicle.obj, has_ground) && isWhole(vehicle.orders) && isWhole(vehicle.state);
+           vehicle.body.params.sphere_count == 0 && std::ranges::all_of(vehicle.obj, has_ground) && isWhole(vehicle.orders) && isWhole(vehicle.state) &&
+           (!vehicle.is_free || isWholeBody(vehicle));
 }
 
 bool isWhole(const Person& person, const WorldMap& map) {
