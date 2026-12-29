@@ -25,6 +25,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <numeric>
 #include <set>
 
 #include "game/cars/free_cars.hpp"
@@ -3692,6 +3693,27 @@ void testSingleLights(Drawing& drawing, const std::string& folder) {
     world.signals.setAt(lamp, ALL_LAMPS, false);
     ride.go(0.05);
     look("lamp_off");
+
+    // In a thunderstorm: just before a lightning and right in it.
+    world.sky.weather.lightning = 1;
+    world.road_lights.street_lamps = world.road_lights.vehicles = world.road_lights.windows = true;
+    world.riders.find(ride.race.ownRiders()[0])->has_lights = true;
+    const auto strike = [&] { return strikeAt(world.step * static_cast<double>(world.rules.stepSeconds()), 1); };
+    ride.go(4);
+    const auto brightness = [](const Picture& picture) { return std::accumulate(picture.pixels.begin(), picture.pixels.end(), 0.0) / static_cast<double>(picture.pixels.size()); };
+    Picture dark = ride.look(1280, 720);
+    for (int i = 0; i < 3000 && !(strike() && strike()->age < 0.06f && strike()->metres < 900); i++) {
+        if (!strike() && i % 25 == 0) {
+            dark = ride.look(1280, 720);
+        }
+        ride.go(0.04);
+    }
+    ride.go(0.04);  // what is seen is up to a step behind
+    const Picture flash = ride.look(1280, 720);
+    savePicture(dark, folder + "/single_storm_dark.ppm");
+    savePicture(flash, folder + "/single_storm_flash.ppm");
+    std::printf("      brightness %.0f, in the lightning %.0f\n", brightness(dark), brightness(flash));
+    expect(brightness(flash) > brightness(dark) * 1.1, "a lightning lights the road up");
 
     pad.reset();  // else the second player rides with it, and the first one has all keys
     choices.player_count = 2;

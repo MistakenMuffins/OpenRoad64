@@ -156,6 +156,7 @@ struct Sunlight {
     Vec3f to_light = {-0.5f, -0.5f, 0.70710678f};  // length 1
     Rgba direct = {0.32f, 0.32f, 0.32f, 1};  // on flat ground. This is what a shadow takes away
     Rgba around = {0.68f, 0.68f, 0.68f, 1};  // from the sky, so also in the shadow
+    Rgba flash = {0, 0, 0, 1};              // the part of `around` that is only a lightning's: no lamp goes out for that
     Rgba sky;                               // the background and the fog are multiplied with it
     Rgba disc = {1, 1, 0.85f, 1};
     float stars = 0;                        // how bright

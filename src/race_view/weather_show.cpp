@@ -141,7 +141,8 @@ void WeatherShow::addTo(Scene& scene) const {
         constexpr Rgba FLASH = {0.85f, 0.9f, 1, 1};
         const float flash = flashAt(m_strike->age);
         const float nearness = 1 - 0.5f * (m_strike->metres - NEAREST_STRIKE) / (FARTHEST_STRIKE - NEAREST_STRIKE);
-        light.around = plus(light.around, FLASH, flash * nearness * 0.7f);
+        light.flash = times(FLASH, flash * nearness * 0.7f);
+        light.around = plus(light.around, light.flash, 1);
         light.sky = plus(light.sky, FLASH, flash * nearness * 0.6f);
         weather.bolt = flash;
         weather.bolt_heading = m_strike->heading;

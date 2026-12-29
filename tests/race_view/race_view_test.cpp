@@ -10,6 +10,9 @@
 #include "../game/made_up_world.hpp"
 #include "assets/asset_names.hpp"
 #include "game/core/angles.hpp"
+#include "race_view/daylight.hpp"
+#include "race_view/object_lights.hpp"
+#include "race_view/weather_show.hpp"
 
 namespace {
 
@@ -910,9 +913,34 @@ void testParticles() {
     expect(weaponParticles({}, {}, 0, 1).empty(), "and there are none without a blow");
 }
 
+// A lightning makes the ground as bright as by day for a moment. No lamp goes out for that.
+void testLightning() {
+    Sky night;
+    night.sun_height = -24;
+    night.weather.lightning = 1;
+    WeatherShow show;
+    show.begin(night);
+    int flashes = 0, bright_ones = 0, changes = 0;
+    for (double seconds = 0; seconds < 600; seconds += 0.02) {
+        show.update(night, seconds, 0.02f);
+        Scene scene;
+        scene.sunlight = sunlightAt(night.sun_height);
+        const float needed = darknessOf(scene.sunlight);
+        show.addTo(scene);
+        flashes += scene.weather.bolt > 0 ? 1 : 0;
+        changes += std::abs(darknessOf(scene.sunlight) - needed) > 1e-3f ? 1 : 0;
+        scene.sunlight.flash = {0, 0, 0, 1};
+        bright_ones += darknessOf(scene.sunlight) == 0 ? 1 : 0;
+    }
+    std::printf("      %d pictures with a flash, %d of them bright\n", flashes, bright_ones);
+    expect(flashes > 0 && bright_ones > 0, "some flashes are as bright as the day");
+    expect(changes == 0, "but the lamps stay as bright as they were");
+}
+
 }  // namespace
 
 int main() {
+    testLightning();
     testLookRound();
     testOldPose();
     testFastWheels();

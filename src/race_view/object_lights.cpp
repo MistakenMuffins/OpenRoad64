@@ -373,6 +373,7 @@ void addBlinkers(std::vector<Light>& to, std::span<const ObjectLight> lights, co
 
 float darknessOf(const Sunlight& sunlight) {
     constexpr float NIGHT = 0.4f, DAY = 0.8f;  // how bright the ground is
-    const float light = (sunlight.around.red + sunlight.around.green + sunlight.around.blue + sunlight.direct.red + sunlight.direct.green + sunlight.direct.blue) / 3;
+    const auto sum = [](const Rgba& color) { return color.red + color.green + color.blue; };
+    const float light = (sum(sunlight.around) - sum(sunlight.flash) + sum(sunlight.direct)) / 3;
     return std::clamp((DAY - light) / (DAY - NIGHT), 0.0f, 1.0f);
 }

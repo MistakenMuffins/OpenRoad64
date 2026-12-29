@@ -37,5 +37,5 @@ void addBlinkers(std::vector<Light>& to, std::span<const ObjectLight> lights, co
 // Which way the thing's own front is, in degrees to the left of the model's x axis: most have it there, but not all.
 float frontOf(const TextId& model_id, const Model& model);
 
-// How much lamps are needed in this light: 0 by day, 1 at night.
+// How much lamps are needed in this light: 0 by day, 1 at night. A lightning changes nothing of it.
 float darknessOf(const Sunlight& sunlight);
