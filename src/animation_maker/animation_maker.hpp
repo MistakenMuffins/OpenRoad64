@@ -139,6 +139,8 @@ private:
     void handleMouse(const SDL_Event& event);
     void pressAt(SDL_FPoint mouse);
     void dragTimeline(SDL_FPoint mouse);
+    void dropKey();  // where it has been dragged to
+    void typeWithGamepad(int button);
     void handleGamepad(const SDL_Event& event);
 
     void buildScene();

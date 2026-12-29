@@ -1,5 +1,6 @@
 #include "pose.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 #include "assets/joints.hpp"
@@ -30,11 +31,11 @@ Place placeIn(float place, AnimEnd end) {
 // place but for rounding.
 template <typename Key>
 std::size_t keyBefore(const std::vector<Key>& keys, float time) {
-    std::size_t key = 0;
-    while (key + 2 < keys.size() && time > keys[key + 1].time) {
-        key++;
+    if (keys.size() < 3) {
+        return 0;
     }
-    return key;
+    const auto after = std::ranges::lower_bound(keys.begin() + 1, keys.end() - 1, time, {}, &Key::time);  // a mod's animation may have thousands
+    return static_cast<std::size_t>(after - keys.begin()) - 1;
 }
 
 Quat rotationAt(const std::vector<RotationKey>& keys, float part) {

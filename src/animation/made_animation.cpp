@@ -45,7 +45,8 @@ MadeAnimation::MadeAnimation(const AnimationFile& file, const Assets& assets, Fi
       m_joints(assets.joints[static_cast<std::size_t>(figure)]),
       m_moves(RIDER_BONE_COUNT) {
     if (const std::optional<FigureKind> kind = figureOf(file.from)) {
-        m_from = assets.animations.find(file.from);
+        const auto replaced = assets.replaced_animations.find(file.from);
+        m_from = replaced != assets.replaced_animations.end() ? &replaced->second : assets.animations.find(file.from);
         m_joints_of_from = assets.joints[static_cast<std::size_t>(*kind)];
     }
     for (std::size_t bone = 0; bone < m_turns.size(); bone++) {
@@ -90,8 +91,7 @@ MadeAnimation::MadeAnimation(const AnimationFile& file, const Assets& assets, Fi
 
 // Fritsch and Butland's slopes: level at every turning point, so that it neither stops at each key nor swings beyond one.
 MadeAnimation::Curve MadeAnimation::curveOf(std::vector<float> times, std::vector<Values> values) const {
-    if (m_repeats && !times.empty()) {  // once more around on both sides, so that the end meets the beginning
-        const std::size_t count = times.size();
+    if (m_repeats && !times.empty()) {  // two more keys on both sides, so that the end meets the beginning
         const auto turned = [](Values value, const Values& to_meet) {
             const float same = value[0] * to_meet[0] + value[1] * to_meet[1] + value[2] * to_meet[2] + value[3] * to_meet[3];
             const bool is_rotation = value[3] != 0 || to_meet[3] != 0;
@@ -102,11 +102,19 @@ MadeAnimation::Curve MadeAnimation::curveOf(std::vector<float> times, std::vecto
         };
         const std::vector<float> once = times;
         const std::vector<Values> all = values;
-        times.insert(times.begin(), once[count - 1] - m_seconds);
-        values.insert(values.begin(), turned(all[count - 1], all[0]));
-        for (std::size_t i = 0; i < std::min<std::size_t>(count, 2); i++) {
-            times.push_back(once[i] + m_seconds);
-            values.push_back(turned(all[i], values.back()));
+        constexpr float A_BIT = 0.001f;
+        const int count = static_cast<int>(once.size());
+        const bool is_whole = count > 1 && once.back() - once.front() > m_seconds - A_BIT;  // the last key is where the first one is again
+        const int around = is_whole ? count - 1 : count;
+        const auto keyOf = [&](int number) { return static_cast<std::size_t>((number % around + around) % around); };
+        const auto timeOf = [&](int number) { return once[keyOf(number)] + m_seconds * static_cast<float>((number - static_cast<int>(keyOf(number))) / around); };
+        for (const int number : {-1, -2}) {
+            times.insert(times.begin(), timeOf(number));
+            values.insert(values.begin(), turned(all[keyOf(number)], values.front()));
+        }
+        for (const int number : {count, count + 1}) {
+            times.push_back(timeOf(number));
+            values.push_back(turned(all[keyOf(number)], values.back()));
         }
     }
     Curve curve = {std::move(times), std::move(values), {}};

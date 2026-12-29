@@ -142,7 +142,7 @@ void AnimationMaker::addTimeline(std::vector<Control>& to) const {
     add(COPY_KEY, 112, langText("maker.copy_key"));
     add(PASTE_KEY, 96, langText("maker.paste_key"));
     add(DELETE_KEY, 112, langText("maker.delete_key"));
-    add(SPEED, 130, std::format("<  {}  >", SPEED_NAMES[m_speed]), false, Control::Kind::CHOICE);
+    add(SPEED, 110, std::format("<  {}  >", SPEED_NAMES[m_speed]), false, Control::Kind::CHOICE);
 }
 
 std::vector<AnimationMaker::Control> AnimationMaker::controls() const {
@@ -225,6 +225,7 @@ void AnimationMaker::press(int id, int direction) {
     if (id != AXIS) {
         finish(true);
     }
+    dropKey();
     AnimationFile animation = m_document.animation();
     const auto open = [this](Tab tab) {
         m_tab = tab;
@@ -309,7 +310,8 @@ void AnimationMaker::press(int id, int direction) {
         case NEXT_KEY: goTo(keyBeside(animation, m_time, 1).value_or(animation.seconds)); break;
         case ADD_KEY: {
             play(false);
-            const bool has_worked = addKey(animation, m_drawing.assets, m_time, m_bone);
+            made();
+            const bool has_worked = addKey(animation, m_drawing.assets, m_time, m_bone, turnNow(m_bone));
             change(std::move(animation), has_worked);
             break;
         }
@@ -427,7 +429,7 @@ void AnimationMaker::drawTimeline(OverlayPainter& painter) const {
     }
     marks.paint(painter);
     const std::string time = langText("maker.time", {{"now", std::format("{:.2f}", m_time)}, {"seconds", std::format("{:.2f}", animation.seconds)}});
-    painter.textRight(time, area.x + area.w - 20, 948, SMALL);
+    painter.textRight(time, area.x + area.w - 12, 948, SMALL);
 }
 
 // --- Drawing the rest ---
@@ -466,7 +468,11 @@ void AnimationMaker::drawHelp(OverlayPainter& painter) const {
     const SDL_FRect& area = m_camera.area();
     const auto key = [](std::string name, const char* what) { return Hint{{std::move(name)}, langText(what)}; };
     std::vector<Hint> all;
-    if (m_uses_gamepad && m_operation) {
+    if (m_uses_gamepad && m_typed_name) {
+        all = {key("D-PAD", "maker.key.letters"), key("A", "maker.key.confirm"), key("B", "maker.key.cancel")};
+    } else if (m_typed_name) {
+        all = {key("ENTER", "maker.key.confirm"), key("ESC", "maker.key.cancel")};
+    } else if (m_uses_gamepad && m_operation) {
         all = {key("LEFT STICK", m_operation->moves ? "maker.key.move" : "maker.key.turn"), key("Y", "maker.key.axis"), key("A", "maker.key.confirm"), key("B", "maker.key.cancel")};
     } else if (m_uses_gamepad) {
         all = {key("D-PAD", "maker.key.panel"), key("A", "maker.key.press"), key("X", "maker.key.turn"), key("Y", "maker.key.add_key"), key("LEFT STICK", "maker.key.time"), key("L3", "maker.key.play"),

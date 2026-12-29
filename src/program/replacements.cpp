@@ -142,7 +142,7 @@ void Replacements::restore(Assets& assets, UploadedAssets& uploaded) {
         *assets.models.find(id) = std::move(original.model);
         uploaded.models[id] = original.uploaded;
     }
-    for (auto& [id, original] : m_animations) {
+    for (auto& [id, original] : assets.replaced_animations) {
         *assets.animations.find(id) = std::move(original);
     }
     for (auto& [id, lights] : m_lights) {
@@ -153,7 +153,7 @@ void Replacements::restore(Assets& assets, UploadedAssets& uploaded) {
     }
     m_ignoring.clear();
     m_models.clear();
-    m_animations.clear();
+    assets.replaced_animations.clear();
     m_lights.clear();
     m_own.reset();
 }
@@ -167,14 +167,10 @@ void Replacements::use(std::span<const Mod> mods, Assets& assets, UploadedAssets
     m_all = std::move(wanted);
     replaceModels(assets, uploaded, renderer);
     // Models first: an animation goes by the bones of the game's own people, which others have to have as well.
-    // And all are read before the first is in its place, as they may change what others replace.
     for (const Replacement& replacement : m_all) {
         if (std::optional<Animation> animation = isModel(replacement) ? std::nullopt : readAnimation(assets, replacement)) {
-            m_animations[replacement.original] = std::move(*animation);
+            assets.replaced_animations[replacement.original] = std::exchange(*assets.animations.find(replacement.original), std::move(*animation));
         }
-    }
-    for (auto& [id, animation] : m_animations) {  // from here on it has the originals
-        std::swap(*assets.animations.find(id), animation);
     }
 }
 

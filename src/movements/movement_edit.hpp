@@ -20,8 +20,8 @@ std::optional<float> keyBeside(const AnimationFile& animation, float seconds, in
 // Each makes a key at that time if there is none. False if there is no room for one more.
 bool setTurn(AnimationFile& animation, std::size_t bone, float seconds, const Vec3f& degrees);
 bool setMove(AnimationFile& animation, float seconds, const Vec3f& metres);
-// A key with all that moves, as it is at that time. Nothing is seen of it until it is changed.
-bool addKey(AnimationFile& animation, const Assets& assets, float seconds, std::size_t bone);
+// A key with all that moves, as it is at that time, and with the bone: if that has no key yet, it gets this turn.
+bool addKey(AnimationFile& animation, const Assets& assets, float seconds, std::size_t bone, const Vec3f& turn);
 void deleteKey(AnimationFile& animation, std::size_t key);
 // Another key at that time goes away.
 void moveKey(AnimationFile& animation, std::size_t key, float seconds);
@@ -74,6 +74,8 @@ public:
     bool isSaved() const;
     // Whether save() would write over another animation than the one that was opened.
     bool isNameTaken() const;
+    // Whether the mod has a .glb of that name, which would be used instead of ours.
+    bool isHidden() const;
     enum class Saved { NOT, YES, WITHOUT_LINES };  // WITHOUT_LINES: the mod's maker has to add them himself
     Saved save();
     // What has to be in the mod for the animation to be used: lines of main.lua, or for people on foot an entry of mod.json.
@@ -84,7 +86,8 @@ private:
     std::string stateText() const;  // all that save() writes
     std::string replacedId() const;
     bool addLines() const;
-    bool addReplacing() const;
+    void takeLinesOut() const;
+    bool writeReplacing() const;
     MovementUse readUse(const std::string& id) const;
 
     std::filesystem::path m_folder;
@@ -95,7 +98,8 @@ private:
     MovementUse m_use = MovementUse::SCRIPTS;
     AnimationFile m_animation;
     std::string m_saved, m_problem;
-    std::string m_opened;  // the ID that is in the file now; empty: none
+    std::string m_opened;           // the ID that is in the file now; empty: none
+    std::string m_opened_replaces;  // which of the game's that one replaces
     std::vector<AnimationFile> m_undo, m_redo;
     std::uint32_t m_revision = 1;
 };

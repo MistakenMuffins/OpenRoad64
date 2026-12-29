@@ -138,7 +138,6 @@ void ObjectEditor::addBuildings() {
     }
 }
 
-// Asphalt with a line across it now and then, on which one sees how far the light goes.
 // --- The bike and its lamps ---
 
 std::span<const ObjectLight> ObjectEditor::lamps() const {

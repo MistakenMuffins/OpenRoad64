@@ -80,7 +80,7 @@ inline void testAnimationMaker(Drawing& drawing, const Settings& settings, const
         hands.key(SDLK_C, SDL_SCANCODE_UNKNOWN, SDL_KMOD_LCTRL);
         hands.click(maker.placeOnTimeline(0.8f));
         hands.press(Maker::PASTE_KEY);
-        expect(movement().keys.size() == 3 && degrees(*movement().keys[2].turns[RIGHT_ARM]) < 0.1f, "and one is copied");
+        expect(movement().keys.size() == 3 && RR_vec3Distance(*movement().keys[2].turns[RIGHT_ARM], *movement().keys[0].turns[RIGHT_ARM]) < 0.1f, "and one is copied");
         hands.key(SDLK_SPACE);
         const Vec3f before = maker.jointOf(RIGHT_FOREARM);
         hands.go(0.3);
@@ -135,6 +135,19 @@ inline void testAnimationMaker(Drawing& drawing, const Settings& settings, const
         hands.key(SDLK_ESCAPE);
         expect(!maker.isDone(), "Esc loses nothing");
         hands.press(Maker::USE, 0.8f);
+        // A name with the gamepad: movement, movemenu, movemenua, movemenu_, movemenu9.
+        hands.press(Maker::NAME);
+        for (const SDL_GamepadButton button : {SDL_GAMEPAD_BUTTON_DPAD_DOWN, SDL_GAMEPAD_BUTTON_DPAD_RIGHT, SDL_GAMEPAD_BUTTON_DPAD_UP, SDL_GAMEPAD_BUTTON_DPAD_UP}) {
+            hands.padButton(button);
+        }
+        hands.go(0.1);
+        hands.picture("letters");
+        hands.padButton(SDL_GAMEPAD_BUTTON_SOUTH);
+        expect(maker.document().name() == "movemenu9", "the gamepad writes a name");
+        hands.press(Maker::NAME);
+        hands.padButton(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
+        hands.padButton(SDL_GAMEPAD_BUTTON_EAST);
+        expect(maker.document().name() == "movemenu9" && !maker.isDone(), "and B takes it back");
         hands.press(Maker::NAME);
         for (int i = 0; i < 12; i++) {
             hands.key(SDLK_BACKSPACE);

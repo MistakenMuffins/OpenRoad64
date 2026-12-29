@@ -137,6 +137,20 @@ void testPlaying(const Assets& assets) {
     const MadeAnimation again(file, assets);
     expect(isNear(again.turnAt(HEAD, 1.999f), again.turnAt(HEAD, 0), 0.1f) && again.turnAt(HEAD, 1.5f).z > 25, "one that repeats goes back to its beginning");
 
+    AnimationFile loop;
+    loop.seconds = 1;
+    loop.end = GestureEnd::REPEATS;
+    for (const auto& [at, degrees] : {std::pair{0.1f, 0.0f}, {0.4f, 50.0f}, {0.6f, 60.0f}, {0.9f, 20.0f}}) {
+        setTurn(loop, HEAD, at, {0, 0, degrees});
+    }
+    const MadeAnimation around(loop, assets);
+    expect(isNear(around.turnAt(HEAD, 0), around.turnAt(HEAD, 1), 0.02f), "without a jump, also between keys");
+    setTurn(loop, HEAD, 0, {});
+    setTurn(loop, HEAD, 1, {0, 0, 30});
+    expect(isNear(MadeAnimation(loop, assets).turnAt(HEAD, 1), {0, 0, 30}, 0.05f), "a key at the very end is seen there");
+    addKey(loop, assets, 0.5f, LEFT_ARM, {0, 40, 0});
+    expect(loop.keys[3].turns[HEAD] && isNear(*loop.keys[3].turns[LEFT_ARM], {0, 40, 0}, 0.001f), "a new key has all that moves, and the chosen bone");
+
     const Animation baked = made.bake();
     std::array<BonePose, RIDER_BONE_COUNT> pose;
     RR_animPose(baked, 0.5f, pose);
@@ -149,6 +163,12 @@ void testPlaying(const Assets& assets) {
 
 void testWithRom(const Assets& assets) {
     std::puts("with the game's own:");
+    const bool are_sorted = std::ranges::all_of(assets.animations, [](const auto& animation) {
+        return std::ranges::all_of(animation.value.tracks, [](const BoneTrack& track) {
+            return std::ranges::is_sorted(track.rotations, {}, &RotationKey::time) && std::ranges::is_sorted(track.positions, {}, &PositionKey::time);
+        });
+    });
+    expect(are_sorted, "all keys are in order, as they are searched for by time");
     for (const FigureKind kind : {FigureKind::SPORT, FigureKind::CRUISER, FigureKind::FOOT}) {
         const Joints& joints = assets.joints[static_cast<std::size_t>(kind)];
         const bool is_right = joints[RIGHT_ARM].y == -joints[LEFT_ARM].y && joints[LEFT_ARM].y > 0.15f && joints[LEFT_ARM].y < 0.25f && joints[HEAD].z > joints[0].z + 0.3f;
@@ -180,6 +200,9 @@ void testWithRom(const Assets& assets) {
     file.is_mirrored = true;
     expect(farthest(original, -1, MadeAnimation(file, assets).bake()) < 1, "and mirrored");
     expect(writeAnimationFile(file).size() < 200, "only its name is in the file");
+    Assets changed = assets;  // a mod has another one in its place
+    changed.replaced_animations[file.from] = std::exchange(*changed.animations.find(file.from), {});
+    expect(farthest(original, -1, MadeAnimation(file, changed).bake()) < 1, "it is the ROM's, whatever a mod replaces it with");
 
     // The forearm stays on the arm, whoever makes the movement.
     AnimationFile bent;
@@ -256,6 +279,17 @@ void testFolder() {
     expect(document.save() == MovementDocument::Saved::YES && readModFile(mods / "handmade" / "mod.json").find("\"base:anim_pedestrian_walk\": \"handmade:anim_wave\"") != std::string::npos, "for people on foot it replaces how they walk");
     problems.clear();
     expect(readMods(mods, problems).size() == 2 && problems.empty(), "and the mod is still right");
+    walk.from = *TextId::parse("base:anim_pedestrian_run");
+    document.change(walk);
+    document.save();
+    const std::string description = readModFile(mods / "handmade" / "mod.json");
+    expect(description.find("pedestrian_run") != std::string::npos && description.find("pedestrian_walk") == std::string::npos, "from another one it replaces only that");
+    document.change(wave());
+    document.save();
+    expect(readModFile(mods / "handmade" / "mod.json").find("anim_wave") == std::string::npos, "and made a rider's, none");
+    writeModFile(mods / "handmade" / "anims" / "anim_other.glb", "");
+    document.rename("other");
+    expect(document.isHidden(), "a .glb of that name would be taken instead");
 
     writeModFile(mods / "handmade" / "anims" / "anim_wave.json", "{");
     const auto broken = std::ranges::find(document.entries(), "handmade: wave", [&](const MovementDocument::Entry& entry) { return document.entryName(entry); });

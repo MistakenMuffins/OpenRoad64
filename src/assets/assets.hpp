@@ -39,6 +39,7 @@ struct Assets {
     WorldMap world;  // the original has only this one; all its tracks are in it
     ContentList<Track> tracks;
     ContentList<Animation> animations;  // of riders, pedestrians and weapons
+    std::map<TextId, Animation> replaced_animations;  // the ROM's own, while a mod's are in their place
     std::array<Joints, FIGURE_KIND_COUNT> joints{};  // by FigureKind, as the ROM has them
     ContentList<BikeTuning> bike_tunings;  // by bike: "base:bike_dumoto_500"
     ContentList<BikeStats> bike_stats;     // the same

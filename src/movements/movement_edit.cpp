@@ -54,6 +54,19 @@ bool isOurs(const std::vector<std::string>& lines) {
     });
 }
 
+std::string textOf(const std::vector<std::string>& lines) {
+    std::string text;
+    for (const std::string& line : lines) {
+        text += line + "\n";
+    }
+    return text;
+}
+
+// Those about this movement.
+bool eraseLines(std::vector<std::string>& lines, const std::string& id) {
+    return std::erase_if(lines, [&](const std::string& line) { return line.find(std::format("\"{}\"", id)) != std::string::npos; }) > 0;
+}
+
 }  // namespace
 
 // --- The keys ---
@@ -92,7 +105,7 @@ bool setMove(AnimationFile& animation, float seconds, const Vec3f& metres) {
     return key != nullptr;
 }
 
-bool addKey(AnimationFile& animation, const Assets& assets, float seconds, std::size_t bone) {
+bool addKey(AnimationFile& animation, const Assets& assets, float seconds, std::size_t bone, const Vec3f& turn) {
     const MadeAnimation made(animation, assets);
     AnimationFile::Key now;
     for (const AnimationFile::Key& key : animation.keys) {
@@ -101,9 +114,7 @@ bool addKey(AnimationFile& animation, const Assets& assets, float seconds, std::
         }
         now.move = key.move ? std::optional(made.moveAt(seconds)) : now.move;
     }
-    if (now.isEmpty()) {
-        now.turns[bone] = Vec3f{};
-    }
+    now.turns[bone] = now.turns[bone].value_or(turn);
     return putKey(animation, now, seconds);
 }
 
@@ -198,6 +209,7 @@ bool MovementDocument::open(std::size_t entry) {
     m_name = chosen.name;
     m_use = readUse(id());
     m_opened = id();
+    m_opened_replaces = replacedId();
     m_saved = stateText();
     return true;
 }
@@ -225,14 +237,20 @@ void MovementDocument::rename(const std::string& name) {
 }
 
 bool MovementDocument::isNameTaken() const {
-    // A .glb of that name would be taken instead of ours.
     std::error_code error;
-    const fs::path file = m_mods[m_mod].folder / filePath();
-    return id() != m_opened && (fs::exists(file, error) || fs::exists(fs::path(file).replace_extension(".glb"), error));
+    return id() != m_opened && (fs::exists(m_mods[m_mod].folder / filePath(), error) || isHidden());
 }
 
-// Which of the game's animations one for people on foot replaces.
+bool MovementDocument::isHidden() const {
+    std::error_code error;
+    return fs::exists((m_mods[m_mod].folder / filePath()).replace_extension(".glb"), error);
+}
+
+// Which of the game's animations one for people on foot replaces. Empty for a rider's.
 std::string MovementDocument::replacedId() const {
+    if (m_animation.figure != FigureKind::FOOT) {
+        return {};
+    }
     return (figureOf(m_animation.from) == FigureKind::FOOT ? m_animation.from : baseId(ANIM_PEDESTRIAN_WALK)).text();
 }
 
@@ -267,18 +285,24 @@ bool MovementDocument::addLines() const {
     if (all.empty()) {
         all.emplace_back(FIRST_LINE);
     }
-    std::erase_if(all, [&](const std::string& line) { return line.find(std::format("\"{}\"", id())) != std::string::npos; });
+    eraseLines(all, id());
     const std::vector<std::string> own = linesOf(lines());
     all.insert(all.end(), own.begin(), own.end());
-    std::string text;
-    for (const std::string& line : all) {
-        text += line + "\n";
-    }
-    return writeModFile(path, text);
+    return writeModFile(path, textOf(all));
 }
 
-// The same for people on foot: "replaces" in mod.json, unless that has another animation for them.
-bool MovementDocument::addReplacing() const {
+// For one that was a rider's before.
+void MovementDocument::takeLinesOut() const {
+    const fs::path path = m_mods[m_mod].folder / "main.lua";
+    std::vector<std::string> all = linesOf(readModFile(path));
+    if (isOurs(all) && eraseLines(all, id())) {
+        writeModFile(path, textOf(all));
+    }
+}
+
+// The same for people on foot: "replaces" in mod.json, unless that has another animation for them. What this one replaced
+// before is free again.
+bool MovementDocument::writeReplacing() const {
     const fs::path path = m_mods[m_mod].folder / "mod.json";
     std::string problem;
     std::optional<Json> description = parseJson(readModFile(path), problem);
@@ -295,10 +319,17 @@ bool MovementDocument::addReplacing() const {
         return false;
     }
     const std::string original = replacedId(), own = std::format("{}:{}{}", mod(), FILE_START, m_name);
-    if (const auto there = std::ranges::find(*entries, original, &std::pair<std::string, Json>::first); there != entries->end()) {
-        return there->second.as<std::string>() != nullptr && *there->second.as<std::string>() == own;
+    const auto isOwn = [&](const Json& json) { return json.as<std::string>() != nullptr && *json.as<std::string>() == own; };
+    if (id() == m_opened && original != m_opened_replaces) {
+        std::erase_if(*entries, [&](const std::pair<std::string, Json>& entry) { return entry.first == m_opened_replaces && isOwn(entry.second); });
     }
-    entries->emplace_back(original, Json{own});
+    if (const auto there = std::ranges::find(*entries, original, &std::pair<std::string, Json>::first); there != entries->end()) {
+        if (!isOwn(there->second)) {
+            return false;
+        }
+    } else if (!original.empty()) {
+        entries->emplace_back(original, Json{own});
+    }
     return writeModFile(path, writeJson(*description));
 }
 
@@ -319,11 +350,18 @@ MovementDocument::Saved MovementDocument::save() {
         LOG_ERROR("mods", "can't write {}/{}", place.id, filePath());
         return Saved::NOT;
     }
-    const bool has_lines = m_animation.figure == FigureKind::FOOT ? addReplacing() : addLines();
+    const bool is_on_foot = m_animation.figure == FigureKind::FOOT;
+    if (is_on_foot) {
+        takeLinesOut();
+    }
+    const bool has_replaced = id() == m_opened && !m_opened_replaces.empty();
+    const bool is_replacing_right = !(is_on_foot || has_replaced) || writeReplacing();
+    const bool has_lines = is_replacing_right && (is_on_foot || addLines());
     const std::string mod_id = place.id;
     findMods();
     m_mod = static_cast<std::size_t>(std::ranges::find(m_mods, mod_id, &ModFolder::id) - m_mods.begin()) % m_mods.size();
     m_opened = id();
+    m_opened_replaces = replacedId();
     m_saved = stateText();
     return has_lines ? Saved::YES : Saved::WITHOUT_LINES;
 }

@@ -21,6 +21,7 @@ constexpr float PANEL_WIDTH = 440, TIMELINE_HEIGHT = 150;
 constexpr float RADIANS = PI / 180;
 constexpr float RING = 95, ARROW_FROM = 105, ARROW_TO = 145;  // layout units from the joint
 constexpr float FACES_US = 0.3f;  // a ring that is turned away further is nearly a line
+constexpr std::size_t LONGEST_NAME = 40;
 constexpr float SPEEDS[] = {1, 0.5f, 0.25f, 0.1f, 2};
 constexpr DrawColor RED_AXIS = {1, 0.3f, 0.25f, 1}, GREEN_AXIS = {0.4f, 0.95f, 0.3f, 1}, BLUE_AXIS = {0.35f, 0.6f, 1, 1};
 constexpr DrawColor CHOSEN_BONE = {1, 0.62f, 0.1f, 0.35f}, POINTED_BONE = {1, 0.95f, 0.75f, 0.25f};
@@ -210,6 +211,12 @@ void AnimationMaker::moveOn(float seconds) {
 Vec3f AnimationMaker::jointOf(std::size_t bone) const { return m_body.placeOf(bone, joints()[bone]); }
 
 Vec3f AnimationMaker::turnNow(std::size_t bone) const {
+    // As it was set: 95 degrees around y are also 180, 85 and 180, from where one couldn't go on.
+    const std::vector<AnimationFile::Key>& keys = m_document.animation().keys;
+    const std::optional<std::size_t> key = m_is_playing ? std::nullopt : keyAt(m_document.animation(), m_time);
+    if (key && keys[*key].turns[bone]) {
+        return *keys[*key].turns[bone];
+    }
     // One without a key goes on from how he sits, so that nothing jumps.
     return m_made->moves()[bone] ? m_made->turnAt(bone, m_time) : turnOfQuat(m_pose.bones[bone].rotation);
 }
@@ -335,6 +342,7 @@ void AnimationMaker::finish(bool keeps) {
     m_document.show(std::move(m_operation->before));
     m_operation.reset();
     if (keeps && has_changed) {
+        m_asked.reset();
         m_document.change(std::move(after));
     }
 }
@@ -345,6 +353,7 @@ void AnimationMaker::change(AnimationFile animation, bool has_worked) {
         return;
     }
     m_message.clear();
+    m_asked.reset();  // what is to be lost is something else now
     m_document.change(std::move(animation));
     m_time = std::min(m_time, m_document.animation().seconds);
 }
@@ -384,7 +393,7 @@ bool AnimationMaker::mayLose(int id) {
         return true;
     }
     m_asked = id;
-    m_message = langText("maker.not_saved_yet");
+    m_message = langText(id == BACK ? "world.leave_unsaved" : "maker.not_saved_yet");
     return false;
 }
 
@@ -393,6 +402,10 @@ void AnimationMaker::save() {
     rename(false);
     if (m_document.animation().keys.empty() && m_document.animation().from.empty()) {
         m_message = langText("maker.nothing_to_save");
+        return;
+    }
+    if (m_document.isHidden()) {
+        m_message = langText("maker.name_of_glb", {{"name", m_document.name()}});
         return;
     }
     if (m_document.isNameTaken() && std::exchange(m_asked, std::nullopt) != SAVE) {
@@ -444,15 +457,14 @@ void AnimationMaker::handleEvent(const SDL_Event& event) {
     switch (event.type) {
         case SDL_EVENT_WINDOW_FOCUS_LOST:
             m_drag = Drag::NONE;
-            m_scrubs = false;
+            dropKey();
             m_left_stick = m_right_stick = {};
             m_left_trigger = m_right_trigger = 0;
             break;
         case SDL_EVENT_TEXT_INPUT:
             for (const char* letter = event.text.text; m_typed_name && *letter != 0; letter++) {
                 const char safe = *letter == ' ' || *letter == '-' ? '_' : *letter >= 'A' && *letter <= 'Z' ? static_cast<char>(*letter - 'A' + 'a') : *letter;
-                constexpr std::size_t LONGEST = 40;
-                if (isSafeName("anim_" + *m_typed_name + safe) && m_typed_name->size() < LONGEST) {
+                if (isSafeName("anim_" + *m_typed_name + safe) && m_typed_name->size() < LONGEST_NAME) {
                     *m_typed_name += safe;
                 }
             }
@@ -472,17 +484,17 @@ void AnimationMaker::handleEvent(const SDL_Event& event) {
 bool AnimationMaker::handleOperationKey(const SDL_KeyboardEvent& key) {
     Operation& now = *m_operation;
     const SDL_Keycode code = key.key;
+    constexpr std::size_t LONGEST = 7;  // as "-123.45"
+    const bool has_room = now.typed.size() < LONGEST;
     const auto lock = [&](Axis axis) {
         now.axis = now.axis == axis ? Axis::FREE : axis;
         now.amount = 0;
         now.way = {};
     };
     if ((code >= SDLK_0 && code <= SDLK_9) || code == SDLK_PERIOD || code == SDLK_KP_PERIOD) {
-        now.typed += code == SDLK_KP_PERIOD ? '.' : static_cast<char>(code);
-    } else if (code >= SDLK_KP_1 && code <= SDLK_KP_9) {
-        now.typed += static_cast<char>('1' + (code - SDLK_KP_1));
-    } else if (code == SDLK_KP_0) {
-        now.typed += '0';
+        now.typed += !has_room ? "" : code == SDLK_KP_PERIOD ? "." : std::string(1, static_cast<char>(code));
+    } else if ((code >= SDLK_KP_1 && code <= SDLK_KP_9) || code == SDLK_KP_0) {
+        now.typed += !has_room ? "" : std::to_string(code == SDLK_KP_0 ? 0 : code - SDLK_KP_1 + 1);
     } else if (code == SDLK_MINUS || code == SDLK_KP_MINUS) {
         now.typed = now.typed.starts_with('-') ? now.typed.substr(1) : "-" + now.typed;
     } else if (code == SDLK_BACKSPACE) {
@@ -591,6 +603,18 @@ void AnimationMaker::dragTimeline(SDL_FPoint mouse) {
     goTo(to);
 }
 
+void AnimationMaker::dropKey() {
+    m_scrubs = false;
+    if (m_dragged_key) {
+        AnimationFile after = m_document.animation();
+        const bool has_moved = m_time != std::exchange(m_dragged_key, std::nullopt);
+        m_document.show(std::move(m_before_drag));
+        if (has_moved) {
+            change(std::move(after));
+        }
+    }
+}
+
 // Anything but the panel: a ring, a part of the body, or the timeline.
 void AnimationMaker::pressAt(SDL_FPoint mouse) {
     if (m_operation) {
@@ -640,6 +664,9 @@ void AnimationMaker::handleMouse(const SDL_Event& event) {
     if (is_motion) {
         m_handle.reset();
         m_pointed_bone.reset();
+        if (m_operation && m_drag != Drag::NONE) {
+            m_operation->last = mouse;  // it goes on from there
+        }
         if (m_drag == Drag::ORBIT) {
             m_camera.orbit(mouse.x - before.x, mouse.y - before.y);
         } else if (m_drag == Drag::PAN) {
@@ -674,15 +701,7 @@ void AnimationMaker::handleMouse(const SDL_Event& event) {
         }
     } else if (event.button.button == SDL_BUTTON_LEFT) {
         m_drag = Drag::NONE;
-        m_scrubs = false;
-        if (m_dragged_key) {
-            AnimationFile after = m_document.animation();
-            const bool has_moved = m_time != std::exchange(m_dragged_key, std::nullopt);
-            m_document.show(std::move(m_before_drag));
-            if (has_moved) {
-                change(std::move(after));
-            }
-        }
+        dropKey();
         if (m_operation && m_operation->is_dragged) {
             finish(true);
         }
@@ -692,6 +711,30 @@ void AnimationMaker::handleMouse(const SDL_Event& event) {
         } else if (!is_in_view) {
             leave(false);
         }
+    }
+}
+
+// Up and down change the last letter, right adds one, left takes it away.
+void AnimationMaker::typeWithGamepad(int button) {
+    constexpr std::string_view LETTERS = "abcdefghijklmnopqrstuvwxyz0123456789_";
+    std::string& name = *m_typed_name;
+    const auto turn = [&](std::size_t by) {
+        const std::size_t now = name.empty() ? LETTERS.size() - by : LETTERS.find(name.back());
+        name.resize(name.empty() ? 1 : name.size());
+        name.back() = LETTERS[(std::min(now, LETTERS.size()) + by) % LETTERS.size()];
+    };
+    switch (button) {
+        case SDL_GAMEPAD_BUTTON_DPAD_UP: turn(LETTERS.size() - 1); break;
+        case SDL_GAMEPAD_BUTTON_DPAD_DOWN: turn(1); break;
+        case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: name += name.size() < LONGEST_NAME ? "a" : ""; break;
+        case SDL_GAMEPAD_BUTTON_DPAD_LEFT: removeLastLetter(name); break;
+        case SDL_GAMEPAD_BUTTON_SOUTH: rename(false); break;
+        case SDL_GAMEPAD_BUTTON_EAST:
+            m_typed_name = m_document.name();
+            rename(false);
+            break;
+        case SDL_GAMEPAD_BUTTON_START: press(SAVE, 1); break;
+        default: break;
     }
 }
 
@@ -717,6 +760,10 @@ void AnimationMaker::handleGamepad(const SDL_Event& event) {
         return;
     }
     m_uses_gamepad = true;
+    if (m_typed_name) {
+        typeWithGamepad(event.gbutton.button);
+        return;
+    }
     switch (event.gbutton.button) {
         case SDL_GAMEPAD_BUTTON_DPAD_UP: moveFocus(0, -1); break;
         case SDL_GAMEPAD_BUTTON_DPAD_DOWN: moveFocus(0, 1); break;
@@ -737,8 +784,6 @@ void AnimationMaker::handleGamepad(const SDL_Event& event) {
         case SDL_GAMEPAD_BUTTON_EAST:
             if (m_operation) {
                 finish(false);
-            } else if (m_typed_name) {
-                rename(false);
             } else {
                 leave(false);
             }

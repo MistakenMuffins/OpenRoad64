@@ -1353,7 +1353,8 @@ with the rings (`R`, then `X`, `Y` or `Z` and a number, as in Blender), go on al
 and between the keys it goes on smoothly. The torso takes the whole body with it and can be moved too (`G`). "Start from" begins with one of the
 game's own animations, on top of which your turns come. "Ride along" shows it as a race does. "Save" writes `anims/anim_<name>.json` into the
 mod that you choose, or into a new one, `my_animations`, and the lines for `content.addAnimation` and `content.addToGroup` into its `main.lua`. If that has lines of
-yours, it stays as it is, and "Copy the mod's lines" gives them to you to paste. Everything works with the mouse, the keys and a gamepad.
+yours, it stays as it is, and "Copy the mod's lines" gives them to you to paste. If it has an `anims/anim_<name>.glb`, that one would be
+used instead, so the name has to be another one. Everything works with the mouse, the keys and a gamepad.
 
 People on foot only have the movements of the game. So one that is made for them takes the place of one of those: of the one that it starts from, or else
 of how they walk. "Save" then adds it to `replaces` in the `mod.json`.
