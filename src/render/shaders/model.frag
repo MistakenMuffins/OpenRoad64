@@ -33,6 +33,7 @@ layout(location = 0) out vec4 out_color;
 
 const float PATCH = 0.5;         // of snow, and of water on a wet road, in metres
 const float PATCHES_SEEN = 45.0;  // further away their mean is enough, or they would flicker
+const float GLOW_BEGINS = 15.0, GLOW_IS_FULL = 70.0;  // metres to a window whose light goes beyond its wall
 const vec3 SNOW = vec3(0.86, 0.9, 1.0);
 
 // How much of a place is covered if so much of all is: blocks nearby, and far away the mean.
@@ -93,10 +94,12 @@ void main() {
         }
     }
     color.rgb = color.rgb * light + pools;
+    float window_light = 0.0;
     if (view.window_count > 0u) {
         const vec4 window = windowsAt(view, in_texture, in_uv, in_seed);
         // The frames and curtains stay a little darker than the rest.
         color.rgb = color.rgb * (1.0 - window.a) + window.rgb * mix(1.0, 0.75 + 0.5 * dot(texel.rgb, vec3(0.333)), window.a);
+        window_light = window.a * smoothstep(GLOW_BEGINS, GLOW_IS_FULL, 1.0 / gl_FragCoord.w);
     }
     if (view.wet > 0.0 && in_ground.w > 0.7) {
         color.rgb = addWater(view, color.rgb);
@@ -126,5 +129,8 @@ void main() {
 
     const float fog = clamp(in_fog.x - in_fog.y * gl_FragCoord.w, 0.0, 1.0);
     color.rgb = mix(min(color.rgb, 1.0) * (has_light ? unpackUnorm4x8(view.tint).rgb : vec3(1.0)), unpackUnorm4x8(view.fog_color).rgb, fog);
+    if (ALPHA_USE == SOLID) {
+        color.a = window_light * (1.0 - fog);  // for the glow around it, see window_light.frag
+    }
     out_color = color;
 }

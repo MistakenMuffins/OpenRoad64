@@ -1116,7 +1116,7 @@ int contentAddLight(ScriptState& state, const Args& args) {
             fail("{}: should be from 0 to {}", options.placeOf("glow").text(), LARGEST_GLOW);
         }
     }
-    light.halo = usualHalo(light.glow);
+    light.halo = usualHalo(light.kind, light.glow, content.bikes.find(thing) != nullptr);
     if (options.has("halo")) {
         light.halo = toFloat(options.placeOf("halo"), "a number from 0 to 6", options.get("halo"));
         if (!(light.halo >= 0 && light.halo <= LARGEST_HALO)) {

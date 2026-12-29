@@ -64,6 +64,7 @@ struct RaceLook {
     float mark_distance = 65;   // how far away skid marks are seen, in metres
     FogCloudLook fog_clouds;
     float darkness = 0;            // from 0 to 1: how bright lamps are
+    bool has_blinkers = true;      // RenderSettings::has_halos: without them the police only blinks in its pictures
     Rgba daylight;                 // on flat ground, for the sprites and triangles of mods
     PartClock parts;               // for what moves by itself
     float rain_slant = 1;          // how much of the speed one rides at leans the rain over: 0 while the race stands still
@@ -207,7 +208,7 @@ private:
     const RunningLights& lightsOn(const TextId& id, const TextId& model_id, const Model& model);
     // What shines now on something that moves. `lamps`: they are switched on.
     void addLightsOf(RaceView& view, const RunningLights& lights, const LitThing& thing, bool lamps, bool brakes, const RaceLook& look) const;
-    void addLamps(RaceView& view, const ShownRider& rider, const RiderSight& state, const Model& model, const RaceLook& look);
+    void addLamps(RaceView& view, const ShownRider& rider, const RiderSight& state, const TextId& model_id, const Model& model, const RaceLook& look);
     const Quat& frontAhead(int object_kind);
     void addVehicles(RaceView& view, float part_of_step, const RaceLook& look);
     void addPeople(RaceView& view, float part_of_step, const RaceLook& look) const;

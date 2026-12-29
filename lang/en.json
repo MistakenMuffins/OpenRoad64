@@ -924,7 +924,7 @@
     "settings.graphics.shadows": "Blocky shadows",
     "settings.graphics.shadows.help": "Everything throws a shadow, made of square blocks. Off shows the N64's flat ones, only under bikes and riders.",
     "settings.graphics.halos": "Light halos",
-    "settings.graphics.halos.help": "Lamps far away and the flashing lights of the police have a halo, so that you see them sooner.",
+    "settings.graphics.halos.help": "Lamps and lit windows far away glow, and so do the flashing lights of the police, near and far.",
     "settings.graphics.texture_filter": "Texture filtering",
     "settings.graphics.texture_filter.help": "Original looks like the N64. Sharp shows the pixels.",
     "settings.graphics.texture_filter.original": "Original",

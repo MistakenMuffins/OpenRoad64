@@ -676,6 +676,7 @@ void RaceScreen::moveOn(Uint64 now_ns) {
     showSky(std::max(seconds, sky_seconds));
     look.fog_clouds = m_weather.fogClouds(m_around);
     look.darkness = darknessOf(m_around.sunlight);
+    look.has_blinkers = m_drawing.renderer->settings().has_halos;
     look.seconds = m_around.seconds;
     const Rgba &direct = m_around.sunlight.direct, &around = m_around.sunlight.around;
     look.daylight = {std::min(direct.red + around.red, 1.0f), std::min(direct.green + around.green, 1.0f), std::min(direct.blue + around.blue, 1.0f), 1};
@@ -700,7 +701,7 @@ void RaceScreen::showStandingLights(float darkness) {
     m_around.lights.clear();
     m_around.windows = world.road_lights.windows ? m_drawing.windows : nullptr;
     m_around.window_light = darkness;
-    const bool has_street_lamps = world.road_lights.street_lamps && darkness > 0;
+    const bool has_street_lamps = world.road_lights.street_lamps && darkness > 0, has_blinkers = m_drawing.renderer->settings().has_halos;
     for (const StandingLights& thing : m_standing_lights) {
         if (m_taken.has(thing.number)) {
             continue;
@@ -711,7 +712,7 @@ void RaceScreen::showStandingLights(float darkness) {
         if (thing.lights.hasSignals()) {
             addSignals(m_around.lights, thing.lights.at(m_around.seconds), thing.thing, darkness, world.signals.onAt(thing.number));
         }
-        if (thing.lights.hasBlinkers()) {
+        if (has_blinkers && thing.lights.hasBlinkers()) {
             addBlinkers(m_around.lights, thing.lights.at(m_around.seconds), thing.thing, darkness);
         }
     }

@@ -448,7 +448,8 @@ void RaceShow::addRider(RaceView& view, const ShownRider& rider, const RiderSigh
         instance.first_pose = firstPoseOf(model, first_pose, instance.level);
     };
 
-    if (const Models bike = find(bikeModel(rider.bike)); bike.model != nullptr && !state.is_seated) {
+    const TextId bike_model = bikeModel(rider.bike);
+    if (const Models bike = find(bike_model); bike.model != nullptr && !state.is_seated) {
         const std::uint32_t first_pose = addWheelPoses(scene, *bike.model, figure.wheels, look.bugs);
         moveParts(std::span(scene.poses).subspan(first_pose), *bike.model, look.parts);
         Instance& instance = add(bike, state.bike_place, state.bike_rotation, lightOf(state.bike_color));
@@ -456,9 +457,9 @@ void RaceShow::addRider(RaceView& view, const ShownRider& rider, const RiderSigh
         instance.has_near_fog = levels.bike < 2;
         instance.textures_stand_still = look.bugs.has(OriginalBug::POLICE_LIGHTS_FROZEN);
         if (!rider.attachments.empty()) {
-            addAttachments(view, rider, AttachTo::BIKE, bikeModel(rider.bike), *bike.model, Instance(instance), first_pose, look);
+            addAttachments(view, rider, AttachTo::BIKE, bike_model, *bike.model, Instance(instance), first_pose, look);
         }
-        addLamps(view, rider, state, *bike.model, look);
+        addLamps(view, rider, state, bike_model, *bike.model, look);
     }
     const TextId body_id = riderModel(state.rider.seat, rider.figure);
     if (const Models body = find(body_id); body.model != nullptr) {
@@ -561,8 +562,8 @@ const RunningLights& RaceShow::lightsOn(const TextId& id, const TextId& model_id
 }
 
 void RaceShow::addLightsOf(RaceView& view, const RunningLights& lights, const LitThing& thing, bool lamps, bool brakes, const RaceLook& look) const {
-    const bool shines = lamps && look.darkness > 0;
-    if (!shines && !lights.hasBlinkers() && m_signals_on == 0) {
+    const bool shines = lamps && look.darkness > 0, blinks = look.has_blinkers && lights.hasBlinkers();
+    if (!shines && !blinks && m_signals_on == 0) {
         return;
     }
     const std::span<const ObjectLight> now = lights.at(look.bugs.has(OriginalBug::POLICE_LIGHTS_FROZEN) ? 0 : look.seconds);
@@ -571,16 +572,24 @@ void RaceShow::addLightsOf(RaceView& view, const RunningLights& lights, const Li
         addLights(to, now, thing, look.darkness, brakes);
     }
     addSignals(to, now, thing, look.darkness, m_signals_on);
-    addBlinkers(to, now, thing, look.darkness);
+    if (blinks) {
+        addBlinkers(to, now, thing, look.darkness);
+    }
 }
 
-void RaceShow::addLamps(RaceView& view, const ShownRider& rider, const RiderSight& state, const Model& model, const RaceLook& look) {
+void RaceShow::addLamps(RaceView& view, const ShownRider& rider, const RiderSight& state, const TextId& model_id, const Model& model, const RaceLook& look) {
     constexpr float SEEN = 700;  // metres: as far as the original sees
-    if (RR_vec3DistanceSq(state.bike_place, view.m_shown.eye) > SEEN * SEEN) {
+    const float distance_sq = RR_vec3DistanceSq(state.bike_place, view.m_shown.eye);
+    if (distance_sq > HALOS_END * HALOS_END) {
         return;
     }
-    const RunningLights& lights = lightsOn(m_lamps.contains(rider.kind) ? rider.kind : rider.bike, bikeModel(rider.bike), model);
+    const RunningLights& lights = lightsOn(m_lamps.contains(rider.kind) ? rider.kind : rider.bike, model_id, model);
+    std::vector<Light>& all = view.m_scene.lights;
+    const auto before = static_cast<std::ptrdiff_t>(all.size());
     addLightsOf(view, lights, {preciseOf(state.bike_place), state.bike_rotation, model.lowest.z}, rider.has_lights, state.rider.brake_time > 0, look);
+    if (distance_sq > SEEN * SEEN) {
+        all.erase(std::remove_if(all.begin() + before, all.end(), [](const Light& light) { return light.halo <= 0; }), all.end());
+    }
 }
 
 // Where the model of a mod's vehicle is, whose place is on the ground in its middle.

@@ -111,9 +111,9 @@ ObjectEditor::ObjectEditor(Drawing& drawing, const Settings& settings, std::stri
     }
     addBuildings();
     buildFloor();
-    // Night is only seen with the sunlight on, whatever the player has.
+    // Night is only seen with the sunlight on, and the size of a halo with halos, whatever the player has.
     RenderSettings shown = renderSettings(settings);
-    shown.has_sunlight = true;
+    shown.has_sunlight = shown.has_halos = true;
     drawing.renderer->setSettings(shown);
     SDL_ShowCursor();
 }
@@ -894,6 +894,7 @@ void ObjectEditor::buildScene() {
     const LitThing lit = {place, {}, shown().model->lowest.z};
     addLights(m_scene.lights, lamps(), lit, strength, false);
     addSignals(m_scene.lights, lamps(), lit, strength, 0xFFFF);  // all at once
+    addBlinkers(m_scene.lights, lamps(), lit, strength);
     for (const ObjectLight& lamp : lampsAtPointer()) {
         m_scene.lights.push_back(lightOf(lamp, lit, 1, true));  // also by day, or one wouldn't see it
     }
@@ -903,11 +904,6 @@ void ObjectEditor::buildScene() {
             light.halo_always = true;
             light.glow = 0;
         }
-    }
-    const std::size_t others = m_scene.lights.size();
-    addBlinkers(m_scene.lights, lamps(), lit, strength);
-    for (Light& light : std::span(m_scene.lights).subspan(others)) {
-        light.halo_always = true;  // those of the game have no glow, so one wouldn't find them
     }
     m_scene.windows = m_drawing.windows;
     m_scene.window_light = m_marks ? 1 : strength;

@@ -693,18 +693,18 @@ void SceneDrawer::setLamps(GpuView& out, const View& view, const PixelRect& rect
     out.tiles_y = static_cast<float>(LAMP_TILES_DOWN) / static_cast<float>(rect.height());
 }
 
-std::uint32_t SceneDrawer::setHalos(GpuView& out, const View& view, const PixelRect& rect, std::uint32_t depth_picture, FrameMemory& memory) {
-    constexpr float BEGINS = 20, IS_FULL = 70;       // metres from the camera
-    constexpr float ENDS = 2500, GOES_FROM = 0.6f;   // where there is no fog, and the part of that from which on it gets weaker
-    constexpr float RADIUS = 6.5f, LEAST_RADIUS = 4;  // in the N64's pixels, where it is full and very far away
+std::uint32_t SceneDrawer::setHalos(GpuView& out, const View& view, std::uint32_t depth_picture, FrameMemory& memory) {
+    constexpr float BEGINS = 20, IS_FULL = 50;       // metres from the camera
+    constexpr float GOES_FROM = 0.6f;                // the part of the farthest distance from which on it gets weaker
+    constexpr float RADIUS = 7.5f, LEAST_RADIUS = 4;  // in the N64's pixels, where it is full and very far away
     constexpr float SHRINKS = 0.35f;                 // much less than the lamp does, which is 1
-    constexpr float LEAST_NEARER = 0.4f, NEARER = 0.006f;  // metres, and of the distance: far away models are simpler
+    constexpr float LEAST_NEARER = 0.4f, NEARER = 0.003f;  // metres, and of the distance: far away models are simpler
     const auto smooth = [](float from, float to, float at) {
         const float part = std::clamp((at - from) / (to - from), 0.0f, 1.0f);
         return part * part * (3 - 2 * part);
     };
     const auto [right, up, ahead] = axesOf(out);
-    const float farthest = std::min(out.far_limit, ENDS);
+    const float farthest = std::min(out.far_limit, HALOS_END);
     m_halos.clear();
     for (const Scene* const shown : {view.scene, view.only_here}) {
         if (shown == nullptr) {
@@ -758,8 +758,6 @@ std::uint32_t SceneDrawer::setHalos(GpuView& out, const View& view, const PixelR
     std::ranges::transform(m_halos, halos.data, &std::pair<float, GpuHalo>::second);
     out.halos = halos.address;
     out.depth_picture = depth_picture;
-    out.picture_left = static_cast<float>(rect.left), out.picture_top = static_cast<float>(rect.top);
-    out.picture_width = static_cast<float>(rect.width()), out.picture_height = static_cast<float>(rect.height());
     return static_cast<std::uint32_t>(m_halos.size());
 }
 
@@ -826,7 +824,9 @@ SceneDrawer::ViewDraws SceneDrawer::prepareView(const View& view, const PixelRec
     setLight(out, scene, settings);
     setWeather(out, view);
     setLamps(out, view, rect, memory);
-    const std::uint32_t halos = settings.has_halos ? setHalos(out, view, rect, depth_picture, memory) : 0;
+    out.picture_left = static_cast<float>(rect.left), out.picture_top = static_cast<float>(rect.top);
+    out.picture_width = static_cast<float>(rect.width()), out.picture_height = static_cast<float>(rect.height());
+    const std::uint32_t halos = settings.has_halos ? setHalos(out, view, depth_picture, memory) : 0;
     if (scene.windows != nullptr && !scene.windows->empty() && scene.window_light > 0) {
         const auto windows = memory.allocate<std::uint32_t>(scene.windows->size());
         std::ranges::copy(*scene.windows, windows.data);
@@ -855,6 +855,7 @@ SceneDrawer::ViewDraws SceneDrawer::prepareView(const View& view, const PixelRec
     draws.falling = out.rain_count + out.snow_count;
     draws.lights = out.light_count;
     draws.halos = halos;
+    draws.windows_glow = settings.has_halos && out.window_count > 0;
     return draws;
 }
 

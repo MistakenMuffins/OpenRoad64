@@ -277,4 +277,6 @@ struct GpuDraw {
     uint smooth_picture;
     uint texture_filter;
     uint time_ms;
+    uint whole_picture;  // see window_spread.frag
+    uint spare_0;
 };

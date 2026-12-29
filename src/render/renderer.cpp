@@ -123,7 +123,8 @@ struct Renderer::Parts {
     void prepare(Target& target, Slot& slot);
     void drawShadows(const Target& target, Slot& slot, VkCommandBuffer commands);
     void drawViews(const Target& target, Slot& slot, VkCommandBuffer commands);
-    void drawHalos(const Target& target, VkCommandBuffer commands);
+    void gatherWindowLight(const Target& target, VkCommandBuffer commands);
+    void drawHalos(const Target& target, bool has_halos, bool has_windows, VkCommandBuffer commands);
     void drawRuns(const std::vector<SceneDrawer::Run>& runs, const SceneDrawer::ViewDraws& draws, VkSampleCountFlagBits samples_drawn,
                   VkCommandBuffer commands);
     void drawFinish(const Target& target, Slot& slot, VkCommandBuffer commands);
@@ -196,6 +197,9 @@ void Renderer::Parts::warmUp() {
     }
     if (settings.has_halos) {
         pipelines.get(PipelineKind::HALO, VIEW_FORMAT, VK_SAMPLE_COUNT_1_BIT);
+        pipelines.get(PipelineKind::WINDOW_LIGHT, GLOW_FORMAT, VK_SAMPLE_COUNT_1_BIT);
+        pipelines.get(PipelineKind::WINDOW_SPREAD, GLOW_FORMAT, VK_SAMPLE_COUNT_1_BIT);
+        pipelines.get(PipelineKind::WINDOW_GLOW, VIEW_FORMAT, VK_SAMPLE_COUNT_1_BIT);
     }
     if (settings.has_shadows) {
         pipelines.get(PipelineKind::SHADOW_SOLID, VIEW_FORMAT, VK_SAMPLE_COUNT_1_BIT);
@@ -367,6 +371,7 @@ void Renderer::Parts::drawViews(const Target& target, Slot& slot, VkCommandBuffe
     const ViewImages& into = *target.views;
     const bool has_samples = into.samples != VK_SAMPLE_COUNT_1_BIT;
     const bool has_halos = std::ranges::any_of(target.draws, [](const SceneDrawer::ViewDraws& draws) { return draws.halos > 0; });
+    const bool has_windows = std::ranges::any_of(target.draws, &SceneDrawer::ViewDraws::windows_glow);
     // What was in them isn't needed. The last window that used them has read them in its fragment shader.
     changeLayout(gpu, commands, into.color, VK_IMAGE_ASPECT_COLOR_BIT, COLOR_STAGE | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, COLOR_USE,
                  COLOR_STAGE, COLOR_USE, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
@@ -444,9 +449,12 @@ void Renderer::Parts::drawViews(const Target& target, Slot& slot, VkCommandBuffe
     }
     gpu.vk.CmdEndRendering(commands);
     slot.timer.end(commands);
-    if (has_halos) {
+    if (has_halos || has_windows) {
         slot.timer.begin(commands, "halos");
-        drawHalos(target, commands);
+        if (has_windows) {
+            gatherWindowLight(target, commands);
+        }
+        drawHalos(target, has_halos, has_windows, commands);
         slot.timer.end(commands);
     }
     changeLayout(gpu, commands, into.color, VK_IMAGE_ASPECT_COLOR_BIT, COLOR_STAGE, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
@@ -454,11 +462,64 @@ void Renderer::Parts::drawViews(const Target& target, Slot& slot, VkCommandBuffe
                  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 }
 
-// On the finished views: the shaders look into their depth to see which lamps are hidden, which they can't while it is drawn to.
-void Renderer::Parts::drawHalos(const Target& target, VkCommandBuffer commands) {
+// The light of windows far away, small and spread around them. The views wrote into their alpha where it is.
+void Renderer::Parts::gatherWindowLight(const Target& target, VkCommandBuffer commands) {
     const ViewImages& into = *target.views;
-    changeLayout(gpu, commands, into.depth, VK_IMAGE_ASPECT_DEPTH_BIT, DEPTH_STAGE | COLOR_STAGE, DEPTH_USE | COLOR_USE, VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT,
-                 VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    const PixelRect all = {0, 0, static_cast<int>(into.window_light.info.width), static_cast<int>(into.window_light.info.height)};
+    const auto drawTo = [&](const Image& image, PipelineKind kind, const auto& draw) {
+        changeLayout(gpu, commands, image, VK_IMAGE_ASPECT_COLOR_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | COLOR_STAGE, COLOR_USE, COLOR_STAGE, COLOR_USE,
+                     VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        const VkRenderingAttachmentInfo color = {
+            .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+            .imageView = image.view,
+            .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+            .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
+            .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+        };
+        const VkRenderingInfo rendering = {
+            .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
+            .renderArea = {{0, 0}, {image.info.width, image.info.height}},
+            .layerCount = 1,
+            .colorAttachmentCount = 1,
+            .pColorAttachments = &color,
+        };
+        gpu.vk.CmdBeginRendering(commands, &rendering);
+        usePipeline(commands, kind, GLOW_FORMAT, VK_SAMPLE_COUNT_1_BIT);
+        setViewport(gpu, commands, all);
+        setScissor(gpu, commands, all);
+        draw();
+        gpu.vk.CmdEndRendering(commands);
+        changeLayout(gpu, commands, image, VK_IMAGE_ASPECT_COLOR_BIT, COLOR_STAGE, COLOR_USE, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                     VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    };
+    changeLayout(gpu, commands, into.color, VK_IMAGE_ASPECT_COLOR_BIT, COLOR_STAGE, COLOR_USE, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                 VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    drawTo(into.window_light, PipelineKind::WINDOW_LIGHT, [&] {
+        push(commands, {.texture = into.texture});
+        gpu.vk.CmdDraw(commands, 3, 1, 0, 0);
+    });
+    drawTo(into.window_glow, PipelineKind::WINDOW_SPREAD, [&] {
+        const auto toSmall = [&](int pixel, bool rounds_up) { return (pixel * all.bottom + (rounds_up ? static_cast<int>(into.height) - 1 : 0)) / static_cast<int>(into.height); };
+        for (std::size_t i = 0; i < target.draws.size(); i++) {
+            if (target.draws[i].windows_glow) {
+                const PixelRect& rect = target.rects[i];
+                setScissor(gpu, commands, {toSmall(rect.left, false), toSmall(rect.top, false), std::min(toSmall(rect.right, true), all.right), std::min(toSmall(rect.bottom, true), all.bottom)});
+                push(commands, {.view = target.draws[i].view, .texture = into.window_light_texture, .whole_picture = into.texture});
+                gpu.vk.CmdDraw(commands, 3, 1, 0, 0);
+            }
+        }
+    });
+    changeLayout(gpu, commands, into.color, VK_IMAGE_ASPECT_COLOR_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, 0, COLOR_STAGE, COLOR_USE,
+                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+}
+
+// On the finished views: the shaders look into their depth to see which lamps are hidden, which they can't while it is drawn to.
+void Renderer::Parts::drawHalos(const Target& target, bool has_halos, bool has_windows, VkCommandBuffer commands) {
+    const ViewImages& into = *target.views;
+    if (has_halos) {
+        changeLayout(gpu, commands, into.depth, VK_IMAGE_ASPECT_DEPTH_BIT, DEPTH_STAGE | COLOR_STAGE, DEPTH_USE | COLOR_USE, VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT,
+                     VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    }
     changeLayout(gpu, commands, into.color, VK_IMAGE_ASPECT_COLOR_BIT, COLOR_STAGE, COLOR_USE, COLOR_STAGE, COLOR_USE,
                  VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
     const VkRenderingAttachmentInfo color = {
@@ -476,7 +537,21 @@ void Renderer::Parts::drawHalos(const Target& target, VkCommandBuffer commands) 
         .pColorAttachments = &color,
     };
     gpu.vk.CmdBeginRendering(commands, &rendering);
-    usePipeline(commands, PipelineKind::HALO, VIEW_FORMAT, VK_SAMPLE_COUNT_1_BIT);
+    if (has_windows) {
+        usePipeline(commands, PipelineKind::WINDOW_GLOW, VIEW_FORMAT, VK_SAMPLE_COUNT_1_BIT);
+        const PixelRect all = {0, 0, static_cast<int>(into.width), static_cast<int>(into.height)};
+        setViewport(gpu, commands, all);
+        push(commands, {.texture = into.window_glow_texture});
+        for (std::size_t i = 0; i < target.draws.size(); i++) {
+            if (target.draws[i].windows_glow) {
+                setScissor(gpu, commands, target.rects[i]);
+                gpu.vk.CmdDraw(commands, 3, 1, 0, 0);
+            }
+        }
+    }
+    if (has_halos) {
+        usePipeline(commands, PipelineKind::HALO, VIEW_FORMAT, VK_SAMPLE_COUNT_1_BIT);
+    }
     for (std::size_t i = 0; i < target.draws.size(); i++) {
         if (target.draws[i].halos > 0) {
             setViewport(gpu, commands, target.rects[i]);

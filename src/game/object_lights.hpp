@@ -46,10 +46,10 @@ struct ObjectLight {
     float halo = 1;  // how large its halo is, which is seen from far away: 1 is usual, 0 none
 };
 constexpr float LARGEST_HALO = 6;  // times the usual one
-// For files and scripts that don't say it: what shall not glow has no halo either.
-constexpr float usualHalo(float glow) { return glow > 0 ? 1.0f : 0.0f; }
+// For files and scripts that don't say it: what shall not glow has no halo either, and on bikes only what flashes or signals has one.
+constexpr float usualHalo(LightKind kind, float glow, bool is_on_bike) { return glow > 0 && !(is_on_bike && (kind == LightKind::HEAD || kind == LightKind::TAIL)) ? 1.0f : 0.0f; }
 constexpr float LARGEST_GLOW = 20;  // times the usual one
-constexpr std::size_t MOST_OBJECT_LIGHTS = 16;  // on one thing
+constexpr std::size_t MOST_OBJECT_LIGHTS = 32;  // on one thing: the ambulance has 16 by itself
 
 // By the bike's kind, "base:bike_dumoto_500", or for everything else by its model, "base:model_car_taxi". A thing that isn't in
 // here has its usual lights, one with an empty list has none.

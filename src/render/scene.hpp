@@ -212,6 +212,7 @@ struct Light {
 };
 constexpr std::size_t MOST_LIGHTS = 64;
 constexpr std::size_t MOST_HALOS = 512;
+constexpr float HALOS_END = 2500;  // metres from the camera
 
 // All windows of a drawing that can shine, by their textures, as the shaders read them. Renderer::windowTable makes one.
 using WindowTable = std::vector<std::uint32_t>;

@@ -46,6 +46,7 @@ public:
         std::uint32_t falling = 0;     // drops and flakes
         std::uint32_t lights = 0;      // of which the beams and glows are seen
         std::uint32_t halos = 0;
+        bool windows_glow = false;     // those far away
         std::uint64_t instances = 0;
         std::uint64_t triangles = 0;
     };
@@ -97,7 +98,7 @@ private:
     // The lamps nearest to the camera, for all that they light and for their beams. `rect`: see prepareView().
     void setLamps(GpuView& out, const View& view, const PixelRect& rect, FrameMemory& memory);
     // Returns how many there are.
-    std::uint32_t setHalos(GpuView& out, const View& view, const PixelRect& rect, std::uint32_t depth_picture, FrameMemory& memory);
+    std::uint32_t setHalos(GpuView& out, const View& view, std::uint32_t depth_picture, FrameMemory& memory);
     // For the shadow map, whose middle is `middle`. `eye` is the player's camera: his levels of detail throw the shadows.
     void collectCasters(const PlacedScene& scene, const GpuView& sun, const Vec3d& middle, const Vec3d& eye, float detail_distance);
     void addSeen(std::uint32_t instance, const ModelLevel& level);

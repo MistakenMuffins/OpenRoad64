@@ -81,9 +81,12 @@ std::vector<Spot> spotsOf(const Texture& texture) {
         }
         // As strong as it gets: the picture's own is mixed with its glass and its frame.
         const std::int64_t strongest = std::max({colors[0], colors[1], colors[2], std::int64_t(1)});
-        const auto full = [strongest](std::int64_t sum) { return static_cast<std::uint8_t>(sum * 255 / strongest); };
+        const auto part_of = [&](std::size_t c) { return static_cast<float>(colors[c]) / static_cast<float>(strongest); };
+        // And a little white, the more the darker it is: one hardly sees a deep blue at night.
+        const float white = std::max(0.4f - (0.3f * part_of(0) + 0.59f * part_of(1) + 0.11f * part_of(2)), 0.0f);
+        const auto full = [&](std::size_t c) { return static_cast<std::uint8_t>(std::lround(std::lerp(part_of(c), 1.0f, white) * 255)); };
         spots.push_back({(static_cast<float>(x_sum) / static_cast<float>(count) + 0.5f) / static_cast<float>(width), (static_cast<float>(y_sum) / static_cast<float>(count) + 0.5f) / static_cast<float>(height),
-                         part, {full(colors[0]), full(colors[1]), full(colors[2])}, on});
+                         part, {full(0), full(1), full(2)}, on});
     }
     return spots;
 }
@@ -113,7 +116,7 @@ std::optional<Found> onTriangle(const Spot& spot, const std::array<const Vertex*
             const float along_a = (to_u * bv - bu * to_v) / turned, along_b = (au * to_v - to_u * av) / turned;
             if (along_a >= 0 && along_b >= 0 && along_a + along_b <= 1) {
                 Found found;
-                found.blinker.light = {.kind = LightKind::BLINKER, .position = RR_vec3Add(places[0], RR_vec3Add(RR_vec3Scale(a, along_a), RR_vec3Scale(b, along_b))), .glow = 0, .color = spot.color};
+                found.blinker.light = {.kind = LightKind::BLINKER, .position = RR_vec3Add(places[0], RR_vec3Add(RR_vec3Scale(a, along_a), RR_vec3Scale(b, along_b))), .color = spot.color};
                 found.blinker.on_frames = spot.on_frames;
                 found.area = spot.part * RR_vec3Length(RR_vec3Cross(a, b)) / std::abs(turned);
                 return found;
@@ -133,6 +136,7 @@ bool Blinker::isOn(double seconds) const {
 std::vector<Blinker> findBlinkers(const Model& model, const ContentList<Texture>& textures) {
     constexpr float CLOSE = 0.7f;        // metres
     constexpr float LEAST_AREA = 0.04f;  // of the largest: smaller ones aren't seen from far away
+    constexpr float GLOW_BY_WIDTH = 3, SMALLEST_GLOW = 0.75f, LARGEST_GLOW_OF_ONE = 1.25f;  // times the usual one; the lamp's width in metres
     std::vector<Found> all;
     if (model.levels.empty()) {
         return {};
@@ -175,7 +179,9 @@ std::vector<Blinker> findBlinkers(const Model& model, const ContentList<Texture>
     std::vector<Blinker> blinkers;
     for (const Found& found : all) {
         if (found.area >= largest * LEAST_AREA) {
-            blinkers.push_back(found.blinker);
+            Blinker& blinker = blinkers.emplace_back(found.blinker);
+            // The larger the lamp, the larger its glow, in steps of a quarter.
+            blinker.light.glow = std::clamp(std::round(std::sqrt(found.area) * GLOW_BY_WIDTH * 4) / 4, SMALLEST_GLOW, LARGEST_GLOW_OF_ONE);
         }
     }
     return blinkers;

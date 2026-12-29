@@ -14,6 +14,7 @@
 #include "core/json.hpp"
 #include "debug/log.hpp"
 #include "game/race/race_content.hpp"
+#include "assets/model_places.hpp"
 #include "race_view/object_lights.hpp"
 #include "race_view/figures.hpp"
 
@@ -74,7 +75,7 @@ std::optional<LightColor> readColor(const std::string& text) {
     return LightColor{static_cast<std::uint8_t>(bits >> 16), static_cast<std::uint8_t>(bits >> 8), static_cast<std::uint8_t>(bits)};
 }
 
-Json lampsToJson(std::span<const ObjectLight> lamps) {
+Json lampsToJson(std::span<const ObjectLight> lamps, bool is_on_bike) {
     const auto rounded = [](float value) { return std::round(value * 1000) / 1000; };  // to millimetres
     Json::Object lights;
     for (const auto& [name, kind] : LIGHT_NAMES) {
@@ -82,7 +83,7 @@ Json lampsToJson(std::span<const ObjectLight> lamps) {
         for (const ObjectLight& lamp : lamps) {
             if (lamp.kind == kind) {
                 Json::List numbers = {toJson(rounded(lamp.position.x)), toJson(rounded(lamp.position.y)), toJson(rounded(lamp.position.z))};
-                const bool has_own_halo = lamp.halo != usualHalo(lamp.glow);
+                const bool has_own_halo = lamp.halo != usualHalo(kind, lamp.glow, is_on_bike);
                 if (lamp.glow != 1 || lamp.turn != 0 || has_own_halo) {
                     numbers.push_back(toJson(lamp.glow));
                 }
@@ -166,7 +167,7 @@ Json bikeToJson(const BikeTuning& tuning, const Model* model, std::span<const Ob
                                                 {"max_radius", toJson(tuning.body.max_radius)},
                                                 {"spheres", Json{std::move(spheres)}}}});
     bike.emplace_back("ignore_lighting", Json{false});
-    bike.emplace_back("lights", lampsToJson(lamps));
+    bike.emplace_back("lights", lampsToJson(lamps, true));
     bike.emplace_back("bones", bonesToJson(model));
     return Json{std::move(bike)};
 }
@@ -182,7 +183,7 @@ Json objectToJson(const ObjectKind* vehicle, const Model& model, std::span<const
                                                       {"height", toJson(static_cast<float>(vehicle->height_cm) * CM)}}});
     }
     object.emplace_back("ignore_lighting", Json{false});
-    object.emplace_back("lights", lampsToJson(lights));
+    object.emplace_back("lights", lampsToJson(lights, false));
     object.emplace_back("bones", bonesToJson(&model));
     return Json{std::move(object)};
 }
@@ -315,7 +316,7 @@ void readBody(const Fields& body, BikeTuning& tuning) {
 }
 
 // `usual`: of these the ones stay whose kind the file doesn't have at all, as it is from an older version.
-std::vector<ObjectLight> readLamps(const Fields& lights, std::span<const ObjectLight> usual) {
+std::vector<ObjectLight> readLamps(const Fields& lights, std::span<const ObjectLight> usual, bool is_on_bike) {
     constexpr float FARTHEST = 500, MOST_TURN = 360;  // metres, as a blimp is 115 long; degrees
     std::vector<ObjectLight> lamps;
     for (const auto& [name, kind] : LIGHT_NAMES) {
@@ -334,7 +335,7 @@ std::vector<ObjectLight> readLamps(const Fields& lights, std::span<const ObjectL
                     place.push_back(*number);
                 }
             }
-            const float glow = place.size() > 3 ? place[3] : 1, turn = place.size() > 4 ? place[4] : 0, halo = place.size() > 5 ? place[5] : usualHalo(glow);
+            const float glow = place.size() > 3 ? place[3] : 1, turn = place.size() > 4 ? place[4] : 0, halo = place.size() > 5 ? place[5] : usualHalo(kind, glow, is_on_bike);
             const bool is_right = place.size() >= 3 && place.size() <= 6 && glow >= 0 && glow <= LARGEST_GLOW && halo >= 0 && halo <= LARGEST_HALO;
             if (is_right && count == place.size() && color) {
                 lamps.push_back({kind, {place[0], place[1], place[2]}, glow, turn, *color, halo});
@@ -430,7 +431,7 @@ void readBike(const Json& json, const std::string& name, BikeTuning& tuning, Mod
     readSpeed(bike.part("speed"), tuning.bike);
     readBody(bike.part("body"), tuning);
     if (json.find("lights") != nullptr) {
-        lamps = readLamps(bike.part("lights"), lamps);
+        lamps = readLamps(bike.part("lights"), lamps, true);
     }
     if (model != nullptr) {
         readBones(bike, *model);
@@ -492,7 +493,7 @@ std::string objectFolder() {
     return std::string(program != nullptr ? program : "") + "objects";
 }
 
-std::vector<ObjectLight> lightsIn(const Json& entry, const std::string& where) { return readLamps(Fields(&entry, where).part("lights"), {}); }
+std::vector<ObjectLight> lightsIn(const Json& entry, const std::string& where, bool is_on_bike) { return readLamps(Fields(&entry, where).part("lights"), {}, is_on_bike); }
 
 bool ignoresLight(const Json& entry) {
     const Json* const found = entry.find("ignore_lighting");
@@ -570,7 +571,7 @@ void useWorldObjectFiles(Assets& assets, const std::string& folder) {
                 readVehicle(file, *kind);
             }
             if (json->find("lights") != nullptr) {
-                lights = readLamps(file.part("lights"), lights);
+                lights = readLamps(file.part("lights"), lights, false);
             }
             readBones(file, model);
             readIgnoresLight(*json, id, assets.ignore_light);
@@ -632,7 +633,7 @@ bool saveObjectLook(const std::string& folder, const TextId& id, std::span<const
         }
     };
     set("ignore_lighting", Json{ignores_light});
-    set("lights", lampsToJson(lights));
+    set("lights", lampsToJson(lights, isBikeModel(bikeModel(id))));
     if (!writeFile(path, *json)) {
         LOG_WARNING("objects", "the lights can't be saved: {}", SDL_GetError());
         return false;

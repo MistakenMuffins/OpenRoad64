@@ -14,6 +14,6 @@ layout(location = 0) out vec4 out_color;
 void main() {
     const float from_middle = length(floor(in_at) + 0.5) / in_radius;
     const float left = max(1.0 - from_middle, 0.0);
-    const float glow = ceil(left * left * STEPS - 0.25) / STEPS;
+    const float glow = ceil(left * sqrt(left) * STEPS - 0.25) / STEPS;
     out_color = vec4(mix(in_color.rgb, vec3(1.0), from_middle < CORE ? WHITE : 0.0), in_color.a * glow);
 }
