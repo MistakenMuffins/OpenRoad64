@@ -1,10 +1,13 @@
 #include "game/race/race_content.hpp"
 
+#include <algorithm>
+#include <map>
 #include <string>
 #include <string_view>
 
 #include "game/core/float_mode.hpp"
 #include "game/physics/ground.hpp"
+#include "game/race/road_map.hpp"
 #include "game/race/track_path.hpp"
 
 namespace {
@@ -175,6 +178,24 @@ RoadThings roadThings(const WorldMap& map) {
     return things;
 }
 
+// A race's own road belongs to the world for all of them. Some races may share one. By their names, as the roads' numbers go to other
+// PCs and mustn't depend on the order in which the mods were loaded.
+std::shared_ptr<const RoadMap> roadMap(const WorldMap& world, const ContentList<Track>& tracks) {
+    std::map<std::string_view, const RoadNetwork*> own_roads;
+    for (const auto& [id, track] : tracks) {
+        if (track.own_roads) {
+            own_roads.emplace(id.text(), track.own_roads.get());
+        }
+    }
+    std::vector<const RoadNetwork*> networks = {&world.roads};
+    for (const auto& [name, roads] : own_roads) {
+        if (std::ranges::find(networks, roads) == networks.end()) {
+            networks.push_back(roads);
+        }
+    }
+    return std::make_shared<const RoadMap>(networks);
+}
+
 }  // namespace
 
 void takeWorld(Content& content, const WorldMap& world, const ContentList<Track>& tracks) {
@@ -182,6 +203,7 @@ void takeWorld(Content& content, const WorldMap& world, const ContentList<Track>
     content.things = std::make_shared<const RoadThings>(roadThings(world));
     content.added_world = world.added;
     content.tracks = {};
+    content.road_map = roadMap(world, tracks);
     const Ground ground = {world, content.ride_tuning.surfaces};
     for (const auto& [id, track] : tracks) {
         TrackKind kind;

@@ -8,6 +8,7 @@
 
 #include "game/core/float_mode.hpp"
 #include "game/physics/ground.hpp"
+#include "game/race/road_map.hpp"
 #include "game/race/track_path.hpp"
 #include "game/world.hpp"
 
@@ -216,6 +217,8 @@ inline const Content& madeUpContent() {
         content.riders = made_up::makeRiders();
         content.bikes.add(SPORT_BIKE, {"bike.sport", made_up::makeBike(false), {}});
         content.bikes.add(CRUISER, {"bike.cruiser", made_up::makeBike(true), {}});
+        const RoadNetwork* const roads[] = {&madeUpMap().roads};
+        content.road_map = std::make_shared<const RoadMap>(roads);
         content.tracks.add(LONG_TRACK, {"track.long", made_up::makePath(madeUpMap(), content.ride_tuning, -1850, 1750)});
         content.tracks.add(SHORT_TRACK, {"track.short", made_up::makePath(madeUpMap(), content.ride_tuning, -1850, -1050)});
         return content;

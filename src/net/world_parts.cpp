@@ -5,6 +5,7 @@
 #include <cmath>
 #include <type_traits>
 
+#include "game/cars/car_driver.hpp"
 #include "game/cars/car_physics.hpp"
 #include "game/cars/free_cars.hpp"
 #include "game/race/track_path.hpp"
@@ -20,6 +21,7 @@ template <> constexpr int COUNT_OF<AimKind> = AIM_KIND_COUNT;
 template <> constexpr int COUNT_OF<AttackMove> = ATTACK_MOVE_COUNT;
 template <> constexpr int COUNT_OF<BikeState> = 14;
 template <> constexpr int COUNT_OF<CarChase> = CAR_CHASE_COUNT;
+template <> constexpr int COUNT_OF<CarMove> = CAR_MOVE_COUNT;
 template <> constexpr int COUNT_OF<CarTask> = CAR_TASK_COUNT;
 template <> constexpr int COUNT_OF<ChaseEnd> = CHASE_END_COUNT;
 template <> constexpr int COUNT_OF<ControlsFilter> = 5;
@@ -350,8 +352,10 @@ void listMembers(Data& data, T& motion) {
 }
 template <typename Data, Is<CarWay> T>
 void listMembers(Data& data, T& way) {
-    auto& [is_done] = way;
-    data(is_done);
+    auto& [is_done, curve, t, is_against, next_ends, aim_curve, aim_t, aim_road, has_no_way, goes_straight, move, move_time, move_side, turn_time, stuck_time, wait_time,
+           free_time, tries, road_curve, road_t, road_height, next_task, next_aim, next_distance] = way;
+    data(is_done, curve, t, is_against, next_ends, aim_curve, aim_t, aim_road, has_no_way, goes_straight, move, move_time, move_side, turn_time, stuck_time, wait_time,
+         free_time, tries, road_curve, road_t, road_height, next_task, next_aim, next_distance);
 }
 template <typename Data, Is<CarBeside> T>
 void listMembers(Data& data, T& beside) {
@@ -839,12 +843,12 @@ bool isWhole(const Rider& rider, const World& world, const TrackPath& path, cons
            (rider.orders.task_state.aim_node == -1 || is_node(rider.orders.task_state.aim_node));
 }
 
-bool isWhole(const Vehicle& vehicle, const TrackPath& path, const WorldMap& map) {
+bool isWhole(const Vehicle& vehicle, const World& world, const TrackPath& path, const WorldMap& map) {
     const auto has_ground = [&](const GroundPoint& point) { return isFound(point.now.triangle, map) && isFound(point.before.triangle, map); };
     return isWithin(vehicle.object_kind, 0, static_cast<int>(map.object_kinds.size()) - 1) && vehicle.kind >= VehicleKind::CAR &&
-           isWithin(vehicle.node, 0, std::max(path.lastCurve(), 0)) && vehicle.node % 2 == 0 && vehicle.number >= 0 &&
+           isWithin(vehicle.node, 0, std::max(path.lastCurve(), 0)) && vehicle.node % 2 == 0 && vehicle.number >= 0 && vehicle.wheelbase > 0.1f &&
            vehicle.body.params.sphere_count == 0 && std::ranges::all_of(vehicle.obj, has_ground) && isWhole(vehicle.orders) && isWhole(vehicle.state) &&
-           (!vehicle.is_free || isWholeBody(vehicle));
+           isWhole(vehicle.state.way, world) && (!vehicle.is_free || isWholeBody(vehicle));
 }
 
 bool isWhole(const Person& person, const WorldMap& map) {
@@ -878,7 +882,7 @@ bool isTrafficWhole(const World& world, const TrackPath& path, const WorldMap& m
     }
     for (std::size_t i = 0; i < order.size(); i++) {
         const Vehicle* const vehicle = world.vehicles.find(order[i]);
-        if (vehicle == nullptr || vehicle->order != static_cast<int>(i) || !isWhole(*vehicle, path, map)) {
+        if (vehicle == nullptr || vehicle->order != static_cast<int>(i) || !isWhole(*vehicle, world, path, map)) {
             return false;
         }
     }
