@@ -458,9 +458,11 @@ void listMembers(Data& data, T& police) {
 template <typename Data, Is<RaceRules> T>
 void listMembers(Data& data, T& rules) {
     auto& [mode, level, catches_up, steps_per_second, handling, has_n64_jumps, wheelie_steps, everybodys_power, has_own_randoms,
-           computer_riders, vehicles_per_km, people_per_km, police, traffic_minds_riders, has_bananas, sun_height, day_minutes, weather] = rules;
+           computer_riders, vehicles_per_km, people_per_km, police, traffic_minds_riders, has_bananas, is_big_game,
+           goes_on_without_players, sun_height, day_minutes, weather] = rules;
     data(mode, level, catches_up, steps_per_second, handling, has_n64_jumps, wheelie_steps, everybodys_power, has_own_randoms,
-         computer_riders.count, computer_riders.skill, vehicles_per_km, people_per_km, police, traffic_minds_riders, has_bananas, sun_height, day_minutes, weather);
+         computer_riders.count, computer_riders.skill, vehicles_per_km, people_per_km, police, traffic_minds_riders, has_bananas, is_big_game,
+         goes_on_without_players, sun_height, day_minutes, weather);
 }
 template <typename Data, Is<PlacedObject> T>
 void listMembers(Data& data, T& object) {

@@ -150,8 +150,11 @@ void expectComputersPolice(const Rider& rider, const Args& args) {
 
 // Whether they do.
 int riderStartChase(ScriptState& state, World& world, Rider& rider, const Args& args) {
-    const RiderId wanted = toRider(state, args.call(), args.only());
     expectComputersPolice(rider, args);
+    if (args.count() == 0) {
+        return giveBack(args, startChase(world, rider));
+    }
+    const RiderId wanted = toRider(state, args.call(), args.only());
     if (wanted == rider.machine.racer) {
         fail("{}: they can't chase themselves", args.call().text());
     }

@@ -27,6 +27,9 @@ RiderId callPolice(World& world, const PoliceCall& call);
 // From now on they are after that one and nobody else, for PoliceRules::chase_seconds. False if it can't be: they aren't out or
 // have crashed, or that one is out of the race.
 bool startChase(World& world, Rider& cop, RiderId rider);
+// From now on they are as the usual ones: in the race, after everybody. Whoever rides the other way turns round first. False if they
+// aren't out or have crashed.
+bool startChase(World& world, Rider& cop);
 // Whatever they do, they are after nobody any more. Whoever patrols goes back to it, the others stop at the roadside and wait.
 void endChase(World& world, Rider& cop);
 

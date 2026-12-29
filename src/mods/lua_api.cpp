@@ -314,6 +314,11 @@ int raceClock(ScriptState& state, const Args& args) {
     return giveBack(args, raceFor(state, args.call()).race.clock);
 }
 
+int raceIsBigGame(ScriptState& state, const Args& args) {
+    args.expectCount(0);
+    return giveBack(args, raceFor(state, args.call()).rules.is_big_game);
+}
+
 int raceMode(ScriptState& state, const Args& args) {
     args.expectCount(0);
     return giveBack(args, enumToText(raceFor(state, args.call()).rules.mode));
@@ -1705,6 +1710,7 @@ constexpr GameFunction GAME_FUNCTIONS[] = {
     {"race", "time", raceTime},
     {"race", "clock", raceClock},
     {"race", "mode", raceMode},
+    {"race", "isBigGame", raceIsBigGame},
     {"race", "level", raceLevelOf},
     {"race", "laps", raceLaps},
     {"race", "isCircuit", raceIsCircuit},

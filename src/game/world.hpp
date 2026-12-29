@@ -279,6 +279,9 @@ struct RaceRules {
     PoliceRules police;
     bool traffic_minds_riders = false;  // see MindsRiders. For mods: the original's drives into whoever stands there
     bool has_bananas = true;  // among the things to pick up
+    bool is_big_game = false;  // it is one of the Big Game's races; for mods
+    // Once every player is wrecked or busted the others ride on, and the players watch them. The original's race ends then.
+    bool goes_on_without_players = false;
     // World::sky begins with these: by day as in the original, and below 0 it is night.
     float sun_height = 45;
     float day_minutes = 0;

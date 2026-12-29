@@ -94,6 +94,7 @@ private:
     void step();
     RiderId riderFor(std::size_t player);  // whom his view shows
     bool isWatching(std::size_t player) const;
+    bool canWatchOthers() const;
     void watchNext(std::size_t player, int direction);
     void redoIfChanged();  // the last step, if a player does something else by now
     bool isInMenu(std::size_t player) const;  // what he presses is for a menu or the debug panel, not for his bike
@@ -177,7 +178,7 @@ private:
     std::vector<Mod> m_drawn_mods;          // those with a ui.lua, until m_mod_models has them
     std::optional<RaceShow> m_show;
     std::vector<RaceView> m_views;  // by player
-    // Whoever is wrecked or busted online, or has come too late, watches the others.
+    // Whoever is wrecked or busted, or has come too late online, watches the others. Not in the Big Game: there it is over then.
     struct Watch {
         std::optional<RiderId> rider;  // nothing: his own
         float seconds_out = 0;         // since the shown one can't ride any more

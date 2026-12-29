@@ -2974,6 +2974,72 @@ void testBigGameRace(Drawing& drawing) {
     expect(isRight(), "beginning anew gives the same back");
 }
 
+// Whoever is wrecked in the Big Game goes straight on to the page that says so. In other races the others ride on, and he watches them.
+void testWrecked(Drawing& drawing, const std::string& folder) {
+    RaceChoices choices = choose("base:track_milk_run");
+    choices.computer_riders.count = 6;
+    choices.vehicles_per_km = 9;
+    const auto wreck = [](Hands& ride) {
+        ride.waitForStart();
+        ride.key(SDL_SCANCODE_UP, true);
+        ride.go(6);
+        ride.race.edit([](World& world, const WorldMap&) {
+            for (auto [id, rider] : world.riders) {
+                if (rider.control == RiderControl::PLAYER) {
+                    rider.machine.health = -1;
+                    rider.wish = StateOrder::PUT_BACK;
+                }
+            }
+        });
+        ride.go(0.2);
+        expect(ride.rider().info.wrecked, "a bike beyond repair is out");
+    };
+    {
+        RaceChoices big_game = choices;
+        big_game.big_game.emplace();
+        big_game.big_game->name = "Axle";
+        big_game.big_game->riders = {3, 3, 0, 0};
+        Hands ride(drawing, big_game, folder);
+        expect(ride.world().rules.is_big_game, "scripts can know that it is the Big Game");
+        wreck(ride);
+        expect(ride.screen.isDone() && ride.screen.hasEnded() && ride.screen.menu() == nullptr, "in the Big Game his race is over at once, without the list");
+    }
+    Hands ride(drawing, choices, folder);
+    wreck(ride);
+    const auto shownName = [&ride] {
+        s_drawn.clear();
+        watchDrawnText(onDrawnText);
+        ride.screen.frame(0, 1280, 720);
+        watchDrawnText(nullptr);
+        for (const auto [id, rider] : ride.world().riders) {
+            const std::string text = langText("race.watching", {{"name", rider.name}});
+            if (std::ranges::any_of(s_drawn, [&](const auto& drawn) { return drawn.text == text; })) {
+                return rider.name;
+            }
+        }
+        return std::string();
+    };
+    expect(!ride.screen.isDone() && ride.world().race.phase == RacePhase::RACING, "in other races it goes on");
+    ride.go(2);
+    const std::string first = shownName();
+    ride.picture("wrecked_watching");
+    ride.key(SDL_SCANCODE_RIGHT, true);
+    ride.go(0.2);
+    ride.key(SDL_SCANCODE_RIGHT, false);
+    ride.go(0.2);
+    const std::string second = shownName();
+    ride.key(SDL_SCANCODE_LEFT, true);
+    ride.go(0.2);
+    ride.key(SDL_SCANCODE_LEFT, false);
+    ride.go(0.2);
+    expect(!first.empty() && !second.empty() && first != second && shownName() == first, std::format("he watches {}, then {}, and back", first, second).c_str());
+    for (int i = 0; i < 100 && ride.screen.menu() == nullptr; i++) {
+        ride.go(5);
+    }
+    const auto finished = std::ranges::count_if(ride.world().race.order, [&](const TrackPos& place) { return ride.world().riders.find(place.rider)->info.finished; });
+    expect(ride.screen.menu() != nullptr && ride.screen.hasEnded() && finished >= 1, std::format("until the others are in: {} finished, after {:.0f} s", finished, ride.world().race.time).c_str());
+}
+
 // The largest and the usual change of a movement from one picture to the next. Even movement changes little.
 struct Smoothness {
     void add(const Vec3f& place) {
@@ -5983,6 +6049,12 @@ int main(int argc, char** argv) {
             stopWatchdog();
             removeLogListener(listener);
             expect(drawing->renderer->stats().validation_messages == 0 && problems == 0, "nothing in the log but the model that is gone");
+            return finishTest("ride_test");
+        }
+        if (part == "wrecked") {
+            testWrecked(*drawing, folder);
+            stopWatchdog();
+            expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
             return finishTest("ride_test");
         }
         if (part == "replay") {

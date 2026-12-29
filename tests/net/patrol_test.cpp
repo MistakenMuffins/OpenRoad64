@@ -271,6 +271,41 @@ void testPatrolChases(const Content& content, const WorldMap& map) {
     }
 }
 
+// Without a rider they turn round and are one of the usual police from then on.
+void testPatrolJoinsRace(const Content& content, const WorldMap& map) {
+    ModRace race(content, map, {.computer_riders = 6}, R"(
+        local cop
+        events.onStep(function()
+            if race.time() > 3 and not cop then cop = race.addPolice({ near = race.riders()[1], ahead = 700, patrol = true, speed = 20, backward = true }) end
+            if cop and cop.policeDuty() == PoliceDuty.PATROL and cop.distance() - race.riders()[1].distance() < 450 then
+                shared.does = cop.startChase() and 1 or 0
+                shared.is_big_game = race.isBigGame() and 1 or 0
+            end
+        end)
+        )");
+    int joined = 0, sirens = 0, near_steps = 0;
+    std::set<std::uint32_t> targets;
+    race.run(70, [&] {
+        const Rider* const cop = race.cop();
+        if (race.shared("does") != 1 || cop == nullptr || !isOnRoad(*cop)) {
+            return;
+        }
+        joined += cop->police.duty == PoliceDuty::NONE && !cop->orders.has_target ? 1 : 0;
+        sirens += cop->police.is_siren_on ? 1 : 0;
+        targets.insert(cop->cpu.main_target.index);
+        const bool is_near = std::ranges::any_of(race.world.race.order, [&](const TrackPos& place) {
+            const Rider* const other = race.world.riders.find(place.rider);
+            return other != nullptr && other->info.racing && std::fabs(place.dist - race.distOf(*cop)) < 30;
+        });
+        near_steps += is_near ? 1 : 0;
+    });
+    std::printf("      in the race for %.0f s, %.0f s of it near a racer, after %zu of them\n", static_cast<double>(joined) / RATE, static_cast<double>(near_steps) / RATE, targets.size());
+    check(joined > 10 * RATE && sirens >= joined - 2, "a patrol can join the race as the usual police, with the siren on");
+    check(headingOf(race.world, *race.cop()) > 0 && near_steps > 5 * RATE, "they turn round and ride among the others");
+    check(targets.size() > 1, "after more than one of them");
+    check(race.shared("is_big_game") == 0, "and it isn't the Big Game");
+}
+
 // --- Waiting ---
 
 // What other mods tell a patrol doesn't change what they are out for, but for the one step until they notice.
@@ -982,6 +1017,7 @@ int main(int argument_count, char** arguments) {
         const WorldMap& map = assets->world;
         testComingOnPatrol(content, map);
         testPatrolChases(content, map);
+        testPatrolJoinsRace(content, map);
         testOrdersOnPatrol(content, map);
         testWaiting(content, map);
         testFromStart(content, map);

@@ -305,6 +305,21 @@ bool startChase(World& world, Rider& cop, RiderId rider) {
     return true;
 }
 
+bool startChase(World& world, Rider& cop) {
+    if (!canChase(cop)) {
+        return false;
+    }
+    if (cop.police.duty == PoliceDuty::NONE && cop.controls_filter == ControlsFilter::NONE) {
+        return true;  // a script may say it again in each step
+    }
+    const SirenChoice siren = cop.police.siren;
+    forgetDuty(world, cop);
+    cop.police.siren = siren;
+    cop.police.chase_time = 0;
+    setOff(cop);
+    return true;
+}
+
 void endChase(World& world, Rider& cop) {
     PoliceState& police = cop.police;
     if (!isComputersPolice(cop) || !isOnRoad(cop) || isCalm(cop)) {

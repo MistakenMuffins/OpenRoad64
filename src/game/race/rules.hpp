@@ -97,6 +97,23 @@ inline int playersLeft(const World& world) {
     }
     return count;
 }
+// The players are all wrecked or busted, and the race is for the others now: RaceRules::goes_on_without_players.
+inline bool goesOnWithoutPlayers(const World& world) {
+    if (!world.rules.goes_on_without_players) {
+        return false;
+    }
+    bool has_players = false;
+    for (const auto [id, rider] : world.riders) {
+        if (rider.control != RiderControl::PLAYER) {
+            continue;
+        }
+        has_players = true;
+        if (!rider.info.wrecked && !rider.info.busted) {
+            return false;
+        }
+    }
+    return has_players;
+}
 inline int finishedCount(const World& world) {
     int count = 0;
     for (const auto [id, rider] : world.riders) {

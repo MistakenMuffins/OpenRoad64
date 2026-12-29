@@ -32,7 +32,11 @@ std::vector<Mod> ownMods(const std::filesystem::path& folder, const ModSettings*
     return mods;
 }
 
-RaceSetup setupOf(const RaceChoices& choices, const OriginalBugs& bugs) { return {choices.track, rulesOf(choices), bugs.only(BugScope::IN_RACE)}; }
+RaceSetup setupOf(const RaceChoices& choices, const OriginalBugs& bugs) {
+    RaceSetup setup = {choices.track, rulesOf(choices), bugs.only(BugScope::IN_RACE)};
+    setup.rules.goes_on_without_players = false;  // nobody but the host could end it then, and all would wait for the next race
+    return setup;
+}
 
 bool isSame(const RaceSetup& a, const RaceSetup& b) {
     return a.track == b.track && a.bugs == b.bugs && a.rules.mode == b.rules.mode && a.rules.level == b.rules.level && a.rules.steps_per_second == b.rules.steps_per_second &&

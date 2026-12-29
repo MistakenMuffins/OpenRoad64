@@ -736,6 +736,10 @@ bool RR_raceIsOver(const Ride& ride) {
     if (mode.player_is_cop) {
         return racersLeft(world) == 0 || finishedCount(world) > 0 || areAllCopsOut(world);
     }
+    const bool is_without_players = goesOnWithoutPlayers(world);
+    if (is_without_players && racersLeft(world) == 0) {
+        return true;
+    }
     if (mode.is_tag && racersLeft(world) < 2 && bustedCount(world) > 0) {
         return true;  // the police, which the original doesn't have there, have left nobody to play with
     }
@@ -752,5 +756,5 @@ bool RR_raceIsOver(const Ride& ride) {
     if (playersLeft(world) > 0) {
         return false;
     }
-    return playerCount(world) >= 2 || (race.last_finish_time > 0 && race.last_finish_time + LEFT_FOR_OTHERS < race.clock);
+    return (playerCount(world) >= 2 && !is_without_players) || (race.last_finish_time > 0 && race.last_finish_time + LEFT_FOR_OTHERS < race.clock);
 }

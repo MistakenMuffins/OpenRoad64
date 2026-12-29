@@ -140,6 +140,7 @@ and not `onRaceEnd` and `onRide`.
 | `race.clock()` | Race | Seconds, but it runs from the countdown on |
 | `race.countdown()` | Race | 3, 2, 1, then 0 for a moment after the start, else `nil` |
 | `race.mode()` | Race | `GameMode.THRASH`, `ONE_LAP`, `THREE_LAPS`, `SEVEN_LAPS`, `PED_HUNT`, `DEATHMATCH`, `TAG` or `COP` |
+| `race.isBigGame()` | Race | Whether this race belongs to the Big Game |
 | `race.level()` | Race | `RaceLevel.LEVEL_1` to `LEVEL_5`, `SCOOTER`, `INSANITY` or `COP` |
 | `race.laps()` | Race | How many the race has; 1 where the track isn't a circuit, and in `GameMode.DEATHMATCH` and `TAG`, which go round and round without a finish |
 | `race.isCircuit()` | Race | |
@@ -316,6 +317,7 @@ and not `onRaceEnd` and `onRide`.
 | `race.isWayFree(from, to)` | Race | Whether nothing stands on the straight line between two places. If something does it gives `false, x, y, z`, the nearest place where it is. See "Asking about the world" |
 | `race.setTrafficMindsRiders(on)` | Race | Whether all cars brake for riders and people in their way. The original's don't |
 | `rider.startChase(other)` | Race | Only for the computer's police: from now on they are after that one and nobody else. Gives whether they do: not if they have crashed or aren't out, or if the other one is out of the race |
+| `rider.startChase()` | Race | Without a rider: they join the race as the usual police do, after everybody. Who patrols against the race turns round first. Gives whether they do |
 | `rider.endChase()` | Race | Only for the computer's police: they are after nobody any more. Whoever patrols goes back to it, the others stop at the roadside |
 | `rider.isChasing()` | Race | Whether one of the computer's police is after somebody. Not about `rider.chase`: ask `rider.task()` for that |
 | `rider.chaseTarget()` | Race | Whom one of the computer's police chases, or `nil`. The usual police are after everybody: then it is the first one in the race |
@@ -760,6 +762,10 @@ chase. What you set after that counts, and after `rider.clearOrders()` or `rider
 A task of yours goes before both until `rider.endTask()`, but it is gone as well when a chase begins with `rider.startChase`, or when the chase in which you gave it ends, also by a crash. Only `rider.turnRound()` does nothing for them: they know their
 direction themselves. With `rider.chase` a patrol only follows, without a siren and without a blow, as its target is still nobody.
 To send them after somebody take `rider.startChase`.
+
+With `rider.startChase()`, without a rider, a patrol becomes one of the usual police: they strike at anybody who is near, stay in the race
+until they crash, and never go back to their patrol. To turn round takes them some seconds, and the riders are fast. So say it while the first
+ones are still some hundred metres away, or they are far behind before they can set off.
 
 | `race.setPoliceRules` | |
 |---|---|
@@ -2023,7 +2029,7 @@ the player gets a small one of the program's own.
 | `game.openWorldEditor()` | Menu | The World Editor, which writes a mod's [world.json](#worldjson). Only without a race |
 | `game.openDebug()` | Menu, in a race | The debug panel of a race, which F3 opens too. The race stands still until the player lets it go on |
 | `game.watchCrashes()` | Menu, in a race | In `base:race_end`: the best crashes of the race that is over, and then back to its end |
-| `game.isBigGame()` | Race | Whether this race belongs to the Big Game |
+| `game.isBigGame()` | Race | Whether this race belongs to the Big Game. Only in menus and the HUD, as all of `game`: in `main.lua` it is `race.isBigGame()` |
 | `game.player()` | Race | Which player at this PC opened the menu, from 1 |
 | `game.canStop()`, `game.canRestart()` | Race | Online the race goes on behind the menu, and only the host can restart it |
 | `camera.tilt(direction)`, `camera.zoom(direction)` | Menu, in a race | The camera of the player who opened the menu. 1 is up and farther away, -1 down and closer |

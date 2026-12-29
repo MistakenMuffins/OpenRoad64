@@ -60,7 +60,7 @@ void leaveRaceWrecked(Ride& ride, Rider& rider) {
     rider.is_out = true;
     info.race_time += wholePart(ride.world.race.time * 100.0f);
     ride.send({.kind = RideEventKind::WRECKED, .rider = rider.machine.racer, .place = rider.machine.body.pos});
-    if (rider.control == RiderControl::PLAYER && !info.is_cop && playersLeft(ride.world) == 0) {
+    if (rider.control == RiderControl::PLAYER && !info.is_cop && playersLeft(ride.world) == 0 && !goesOnWithoutPlayers(ride.world)) {
         ride.world.race.ends_phase = true;
     }
 }
@@ -70,6 +70,9 @@ void leaveRaceWrecked(Ride& ride, Rider& rider) {
 // finished, the race ends as it always does.
 void endRaceBusted(Ride& ride, const Rider& rider) {
     World& world = ride.world;
+    if (goesOnWithoutPlayers(world)) {
+        return;
+    }
     for (const auto [id, other] : world.riders) {
         if (other.control == RiderControl::PLAYER && (other.info.racing || other.info.finished)) {
             return;

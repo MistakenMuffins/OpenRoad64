@@ -279,6 +279,10 @@ std::vector<RiderId> ridersToWatch(const World& world) {
 
 }  // namespace
 
+bool RaceScreen::canWatchOthers() const {
+    return m_driver.hasOthers() || (m_replay == nullptr && !m_choices.demo && m_driver.world().rules.goes_on_without_players);
+}
+
 bool RaceScreen::isWatching(std::size_t player) const { return player < m_watches.size() && m_watches[player].rider.has_value(); }
 
 void RaceScreen::watchNext(std::size_t player, int direction) {
@@ -295,13 +299,13 @@ void RaceScreen::watchNext(std::size_t player, int direction) {
 
 // A wreck is seen to its end before the view goes on to somebody else. Left and right choose another one.
 RiderId RaceScreen::riderFor(std::size_t player) {
-    constexpr float SHOWN_OUT = 4;  // seconds
+    constexpr float SHOWN_BUSTED = 4, SHOWN_WRECKED = 1;  // seconds; a wreck has already lain there for some before it counts
     constexpr int STEERED = 64;     // of 127
     const World& world = m_driver.world();
     const std::span<const RiderId> own = m_driver.ownRiders();
     const RiderId rider = player < own.size() ? own[player] : RiderId();
     Watch& watch = m_watches[player];
-    if (!m_driver.hasOthers() || canRide(world.riders.find(rider))) {
+    if (!canWatchOthers() || canRide(world.riders.find(rider))) {
         watch = {};
         return rider;
     }
@@ -310,7 +314,8 @@ RiderId RaceScreen::riderFor(std::size_t player) {
     watch.steer = steer;
     const Rider* const shown = world.riders.find(watch.rider.value_or(rider));
     watch.seconds_out = canRide(shown) ? 0 : watch.seconds_out + world.rules.stepSeconds();
-    if (wants_other || shown == nullptr || (watch.seconds_out > SHOWN_OUT && !isRaceOver())) {
+    const float shown_out = shown != nullptr && shown->info.wrecked ? SHOWN_WRECKED : SHOWN_BUSTED;
+    if (wants_other || shown == nullptr || (watch.seconds_out > shown_out && !isRaceOver())) {
         watchNext(player, wants_other ? steer : 1);
     }
     return watch.rider.value_or(rider);
@@ -927,7 +932,13 @@ void RaceScreen::showEnd() {
             m_finale.keep(std::move(*replay));
         }
     }
-    m_has_ended = m_shows_end = true;
+    m_has_ended = true;
+    const Rider* const own = m_driver.ownRiders().empty() ? nullptr : m_driver.world().riders.find(m_driver.ownRiders().front());
+    if (m_choices.big_game && own != nullptr && !canRide(own)) {
+        m_is_done = true;  // who is out goes straight to the page that says so
+        return;
+    }
+    m_shows_end = true;
     openMenu(0, END_MENU);
 }
 

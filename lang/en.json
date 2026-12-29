@@ -834,7 +834,7 @@
     "race.pause.leave": "Leave the race",
     "race.pause.end_race": "End the race",
     "race.watching": "Watching {name}",
-    "race.watching.help": "Left or right: somebody else",
+    "race.watching.help": "Left or right: somebody else. Pause menu: leave",
     "race.camera.height": "Height",
     "race.camera.distance": "Distance",
     "race.camera.reset": "Back to normal",
