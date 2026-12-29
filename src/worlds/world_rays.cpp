@@ -89,9 +89,14 @@ WorldHit hitOf(const WorldCell& cell, const Ray& ray, const GroundPart& part, st
     const float picture_area = std::fabs((b.u - a.u) * (c.v - a.v) - (c.u - a.u) * (b.v - a.v));
     hit.tile = picture_area > 1e-6f ? std::clamp(std::sqrt(area / picture_area), 1.0f, 64.0f) : hit.tile;
     hit.part = &part;
+    hit.corners = {a, b, c};
+    hit.cell_middle = cell.middle;
     if (mesh.colors.size() == mesh.vertices.size() * 4) {
         for (std::size_t i = 0; i < hit.color.size(); i++) {
             const auto of = [&](std::uint32_t corner) { return static_cast<float>(mesh.colors[static_cast<std::size_t>(corner) * 4 + i]); };
+            for (std::size_t j = 0; j < 3; j++) {
+                hit.corner_colors[j][i] = of(corners[j]);
+            }
             hit.color[i] = static_cast<std::uint8_t>(of(corners[0]) * (1 - met.second - met.third) + of(corners[1]) * met.second + of(corners[2]) * met.third);
         }
     }
@@ -99,6 +104,44 @@ WorldHit hitOf(const WorldCell& cell, const Ray& ray, const GroundPart& part, st
 }
 
 }  // namespace
+
+std::array<float, 2> GroundPicture::placeAt(const Vec2f& place) const {
+    const Vec2f way = RR_vec2Sub(place, from);
+    return {u + RR_vec2Dot(u_way, way), v + RR_vec2Dot(v_way, way)};
+}
+
+std::array<std::uint8_t, 3> GroundPicture::colorAt(const Vec2f& place) const {
+    std::array<std::uint8_t, 3> result;
+    for (std::size_t i = 0; i < result.size(); i++) {
+        result[i] = static_cast<std::uint8_t>(std::clamp(color[i] + RR_vec2Dot(color_way[i], RR_vec2Sub(place, from)), darkest[i], brightest[i]));
+    }
+    return result;
+}
+
+std::optional<GroundPicture> WorldHit::picture() const {
+    constexpr float FLATTEST = 0.3f;  // of the normal's z
+    const Vec3f ab = RR_vec3Sub(corners[1].position, corners[0].position), ac = RR_vec3Sub(corners[2].position, corners[0].position);
+    const float area = ab.x * ac.y - ab.y * ac.x;
+    if (part == nullptr || normal.z < FLATTEST || area <= 0) {
+        return std::nullopt;
+    }
+    const auto wayOf = [&](float a, float b, float c) { return Vec2f{((b - a) * ac.y - (c - a) * ab.y) / area, ((c - a) * ab.x - (b - a) * ac.x) / area}; };
+    GroundPicture picture;
+    picture.texture = part->texture;
+    picture.from = {cell_middle.x + corners[0].position.x, cell_middle.y + corners[0].position.y};
+    picture.u = corners[0].u;
+    picture.v = corners[0].v;
+    picture.u_way = wayOf(corners[0].u, corners[1].u, corners[2].u);
+    picture.v_way = wayOf(corners[0].v, corners[1].v, corners[2].v);
+    for (std::size_t i = 0; i < 3; i++) {
+        const float a = corner_colors[0][i], b = corner_colors[1][i], c = corner_colors[2][i];
+        picture.color[i] = a;
+        picture.color_way[i] = wayOf(a, b, c);
+        picture.darkest[i] = std::min({a, b, c});
+        picture.brightest[i] = std::max({a, b, c});
+    }
+    return picture;
+}
 
 std::optional<WorldHit> meetWorld(const WorldMap& map, const Vec3f& from, const Vec3f& direction, float farthest) {
     const Ray ray = {from, direction};
@@ -122,17 +165,22 @@ std::optional<WorldHit> standsOn(const WorldMap& map, float x, float y, float z)
     if (column(x) < 0 || column(y) < 0 || column(x) >= map.width || column(y) >= map.width) {
         return std::nullopt;
     }
-    const WorldCell& cell = map.cell(column(x), column(y));
-    float farthest = std::numeric_limits<float>::max();
-    meetCell(cell, ray, farthest, [&](const GroundPart& part, std::uint32_t first, const Meeting& met) {
-        const float height = FROM - met.distance;
-        if (height <= z + STEP) {
-            if (!below || height > below->position.z) {
-                below = hitOf(cell, ray, part, first, met);
-            }
-        } else if (!above || height < above->position.z) {
-            above = hitOf(cell, ray, part, first, met);
+    constexpr float OVERHANG = 20;  // metres: so far a cell's triangles may reach into the next one
+    for (int i = std::max(column(x - OVERHANG), 0); i <= std::min(column(x + OVERHANG), map.width - 1); i++) {
+        for (int j = std::max(column(y - OVERHANG), 0); j <= std::min(column(y + OVERHANG), map.width - 1); j++) {
+            const WorldCell& cell = map.cell(i, j);
+            float farthest = std::numeric_limits<float>::max();
+            meetCell(cell, ray, farthest, [&](const GroundPart& part, std::uint32_t first, const Meeting& met) {
+                const float height = FROM - met.distance;
+                if (height <= z + STEP) {
+                    if (!below || height > below->position.z) {
+                        below = hitOf(cell, ray, part, first, met);
+                    }
+                } else if (!above || height < above->position.z) {
+                    above = hitOf(cell, ray, part, first, met);
+                }
+            });
         }
-    });
+    }
     return below ? below : above;
 }

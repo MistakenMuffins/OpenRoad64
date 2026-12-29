@@ -19,16 +19,17 @@ struct RollResult {
 // Every few centimetres from a to b, beginning on the ground that is nearest to `height`.
 inline RollResult roll(const Ground& ground, const Vec2f& a, const Vec2f& b, float height, float most_bump) {
     constexpr float STEP = 0.05f;
+    constexpr float ABOVE = 0.5f;  // a bike looks for the ground from its middle, not from its wheels
     const ConsoleFloats float_mode;
     RollResult result;
     GroundPoint wheel;
-    wheel.z = (height + 0.5f) * GROUND_UNITS_PER_METRE;
     const int steps = static_cast<int>(RR_vec2Distance(a, b) / STEP);
-    float last = 0;
+    float last = height;
     for (int i = 0; i <= steps; i++) {
         const float part = static_cast<float>(i) / static_cast<float>(steps);
         wheel.x = (a.x + (b.x - a.x) * part) * GROUND_UNITS_PER_METRE;
         wheel.y = (a.y + (b.y - a.y) * part) * GROUND_UNITS_PER_METRE;
+        wheel.z = (last + ABOVE) * GROUND_UNITS_PER_METRE;
         if (!RR_objUpdateGround(ground, wheel)) {
             result.gaps++;
             continue;

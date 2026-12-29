@@ -90,9 +90,10 @@ struct SceneryItem {
 
 // --- What the physics needs ---
 
-// A corner of the ground: x and y in ground units from the cell's middle, z in half ground units.
+// A corner of the ground: x and y in ground units from the cell's middle, z in half ground units. The original's are whole
+// numbers, but the roads of mods need finer ones.
 struct GroundCorner {
-    std::int16_t x = 0, y = 0, z = 0;
+    float x = 0, y = 0, z = 0;
     std::array<std::uint8_t, 3> color{};  // what stands there is lit by it
 };
 

@@ -25,7 +25,7 @@ struct HudPicture {
 // A road that a mod has added, on the graphics card.
 struct DrawnRoad {
     ModelId model;
-    TextureId picture;
+    std::vector<TextureId> pictures;  // those that aren't the game's
     Vec3f origin;
 };
 

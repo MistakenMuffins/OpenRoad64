@@ -15,10 +15,14 @@
 namespace {
 
 constexpr float RADIANS = PI / 180;
-constexpr std::size_t LONGEST_NAME = 40;  // bytes
+constexpr std::size_t LONGEST_NAME = WorldRoad::LONGEST_NAME;
 constexpr const char* CYLINDER = "cylinder";
 constexpr std::array<const char*, MODEL_SHAPE_COUNT> SHAPE_NAMES = {"box", "post", "none"};
 constexpr std::array<const char*, MIDDLE_LINE_COUNT> MIDDLE_NAMES = {"none", "dashed", "solid", "double"};
+
+// In the order of RoadLook. The first one isn't written.
+constexpr std::array<const char*, ROAD_LOOK_COUNT> LOOK_NAMES = {"automatic", "painted", "two_lanes", "two_lanes_dashed", "three_lanes", "turn_lane", "four_lanes", "street", "street_dashed",
+                                                                 "four_lane_street", "five_lane_street", "six_lane_street", "dirt", "plain", "plain_edge_lines"};
 
 struct WrongWorld : std::runtime_error {
     using std::runtime_error::runtime_error;
@@ -36,6 +40,8 @@ public:
             fail("has to be an object");
         }
     }
+
+    const Json& json() const { return m_json; }
 
     [[noreturn]] void fail(const std::string& what) const { throw WrongWorld(m_where + ": " + what); }
 
@@ -201,9 +207,23 @@ WorldZone readZone(const Json& json, std::size_t number) {
     return zone;
 }
 
+std::optional<RoadHook> readHook(const Members& road, const char* name, std::size_t number) {
+    if (road.get<Json::Object>(name) == nullptr) {
+        return std::nullopt;
+    }
+    const Members members(*road.json().find(name), std::format("road {}, {}", number, name));
+    members.onlyThese({"road", "straight"});
+    RoadHook hook;
+    if (const std::string* const onto = members.get<std::string>("road")) {
+        hook.road = *onto;
+    }
+    hook.straight = members.number("straight", hook.straight, RoadHook::SHORTEST, RoadHook::LONGEST);
+    return hook;
+}
+
 WorldRoad readRoad(const Json& json, std::size_t number) {
     const Members members(json, std::format("road {}", number));
-    members.onlyThese({"name", "points", "loop", "race", "width", "color", "line_color", "middle", "edge_lines"});
+    members.onlyThese({"name", "points", "loop", "race", "width", "look", "start_hook", "end_hook", "color", "line_color", "middle", "edge_lines"});
     WorldRoad road;
     if (const std::string* const name = members.get<std::string>("name")) {
         road.name = *name;
@@ -229,6 +249,15 @@ WorldRoad readRoad(const Json& json, std::size_t number) {
     road.is_loop = members.flag("loop", usual.is_loop);
     road.is_race = members.flag("race", usual.is_race);
     road.width = members.number("width", usual.width, WorldRoad::NARROWEST, WorldRoad::WIDEST);
+    if (const std::string* const look = members.get<std::string>("look")) {
+        const auto found = std::ranges::find(LOOK_NAMES, *look);
+        if (found == LOOK_NAMES.end()) {
+            members.fail("there is no 'look' with the name '" + look->substr(0, LONGEST_NAME) + "'");
+        }
+        road.look = static_cast<RoadLook>(found - LOOK_NAMES.begin());
+    }
+    road.start_hook = readHook(members, "start_hook", number);
+    road.end_hook = readHook(members, "end_hook", number);
     road.color = members.color("color", usual.color);
     road.line_color = members.color("line_color", usual.line_color);
     road.has_edge_lines = members.flag("edge_lines", usual.has_edge_lines);
@@ -272,15 +301,28 @@ Json toJson(const WorldRoad& road) {
         }
         points.push_back(std::move(json));
     }
-    return Json{Json::Object{{"name", Json{road.name}},
-                             {"points", Json{std::move(points)}},
-                             {"loop", Json{road.is_loop}},
-                             {"race", Json{road.is_race}},
-                             {"width", Json{rounded(road.width)}},
-                             {"color", Json{colorText(road.color)}},
-                             {"line_color", Json{colorText(road.line_color)}},
-                             {"middle", Json{std::string(MIDDLE_NAMES[static_cast<std::size_t>(road.middle)])}},
-                             {"edge_lines", Json{road.has_edge_lines}}}};
+    Json::Object object = {{"name", Json{road.name}}, {"points", Json{std::move(points)}}};
+    for (const auto& [name, hook] : {std::pair("start_hook", &road.start_hook), std::pair("end_hook", &road.end_hook)}) {
+        if (*hook) {
+            Json::Object json;
+            if (!(*hook)->road.empty()) {
+                json.emplace_back("road", Json{(*hook)->road});
+            }
+            json.emplace_back("straight", Json{rounded((*hook)->straight)});
+            object.emplace_back(name, Json{std::move(json)});
+        }
+    }
+    object.emplace_back("loop", Json{road.is_loop});
+    object.emplace_back("race", Json{road.is_race});
+    object.emplace_back("width", Json{rounded(road.width)});
+    if (road.look != RoadLook::AUTOMATIC) {
+        object.emplace_back("look", Json{std::string(LOOK_NAMES[static_cast<std::size_t>(road.look)])});
+    }
+    object.emplace_back("color", Json{colorText(road.color)});
+    object.emplace_back("line_color", Json{colorText(road.line_color)});
+    object.emplace_back("middle", Json{std::string(MIDDLE_NAMES[static_cast<std::size_t>(road.middle)])});
+    object.emplace_back("edge_lines", Json{road.has_edge_lines});
+    return Json{std::move(object)};
 }
 
 }  // namespace

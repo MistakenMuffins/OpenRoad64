@@ -187,7 +187,9 @@ void useWorlds(Drawing& drawing, std::span<const ModWorld> worlds) {
     }
     for (const DrawnRoad& road : drawing.roads) {
         drawing.renderer->remove(road.model);
-        drawing.renderer->remove(road.picture);
+        for (const TextureId picture : road.pictures) {
+            drawing.renderer->remove(picture);
+        }
     }
     drawing.roads.clear();
     removeWorlds(drawing.assets.world, drawing.assets.tracks, drawing.worlds);
@@ -198,11 +200,15 @@ void useWorlds(Drawing& drawing, std::span<const ModWorld> worlds) {
     drawing.worlds = addWorlds(drawing.assets.world, drawing.assets.tracks, worlds);
     for (const RoadMesh& road : drawing.worlds.roads) {
         DrawnRoad& drawn = drawing.roads.emplace_back();
-        drawn.picture = drawing.renderer->addTexture(road.picture, "road of a mod");
         drawn.origin = road.origin;
-        const auto side_indices = static_cast<std::uint32_t>(road.indices.size()) - road.road_indices;
         Mesh mesh = {road.vertices, road.colors, road.indices, {}};
-        mesh.parts = {{road.road_indices, side_indices, {drawing.uploaded.texture(road.side_picture), PartPicture::OWN}}, {0, road.road_indices, {drawn.picture, PartPicture::OWN}, true}};
+        for (const RoadMesh::Part& part : road.parts) {
+            const bool is_painted = !part.painted.pixels.empty();
+            if (is_painted) {
+                drawn.pictures.push_back(drawing.renderer->addTexture(part.painted, "road of a mod"));
+            }
+            mesh.parts.push_back({part.first_index, part.index_count, {is_painted ? drawn.pictures.back() : drawing.uploaded.texture(part.picture), PartPicture::OWN}, part.is_road});
+        }
         drawn.model = drawing.renderer->addMesh(mesh, "road of a mod");
     }
 }

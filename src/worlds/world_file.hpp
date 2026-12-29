@@ -33,14 +33,34 @@ struct RoadPoint {
 enum class MiddleLine : std::uint8_t { NONE, DASHED, SOLID, DOUBLE };
 constexpr int MIDDLE_LINE_COUNT = 4;
 
+// The game's own kinds of road, see road_looks.hpp. AUTOMATIC: the one that comes nearest to the road's width and lines, but a
+// road whose colors aren't the usual ones is painted with them.
+enum class RoadLook : std::uint8_t {
+    AUTOMATIC, PAINTED, TWO_LANES, TWO_LANES_DASHED, THREE_LANES, TURN_LANE, FOUR_LANES, STREET, STREET_DASHED, FOUR_LANE_STREET, FIVE_LANE_STREET, SIX_LANE_STREET,
+    DIRT, PLAIN, PLAIN_WITH_EDGES
+};
+constexpr int ROAD_LOOK_COUNT = 15;
+
+// An end of a road that leaves another one: there its point is on that road's edge.
+struct RoadHook {
+    static constexpr float SHORTEST = 0, LONGEST = 200, USUAL = 20;
+
+    std::string road;        // the name of one in the same file; empty: one of the game's own
+    float straight = USUAL;  // metres that it goes straight on before it may bend
+};
+
 struct WorldRoad {
     static constexpr float NARROWEST = 3, WIDEST = 40;
+    static constexpr std::size_t LONGEST_NAME = 40;  // bytes
 
     std::string name;
     std::vector<RoadPoint> points;  // the road goes through all of them
     bool is_loop = false;           // and from the last one to the first
     bool is_race = false;           // it is a track too
     float width = 12;
+    RoadLook look = RoadLook::AUTOMATIC;
+    std::optional<RoadHook> start_hook, end_hook;  // not of a loop
+    // Only of painted roads, but they also choose the automatic look.
     LightColor color = {74, 74, 80};
     LightColor line_color = {230, 200, 70};
     MiddleLine middle = MiddleLine::DASHED;

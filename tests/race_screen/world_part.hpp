@@ -281,19 +281,86 @@ inline void testWorldEditor(Drawing& drawing, const Settings& settings, const st
 
         hands.press(WorldEditor::TAB_ROADS);
         hands.press(WorldEditor::NEW_ROAD);
-        for (const SDL_FPoint& point : {SDL_FPoint{700, 750}, {900, 620}, {1150, 640}, {1350, 480}, {1600, 460}}) {
+        // Its first point on the race's road, which it is hooked onto. The others anywhere, also over roads.
+        const auto& roads = editor.document().world().roads;
+        const float far_heading = editor.camera().heading();
+        const Vec3f on_road = editor.camera().focus();
+        editor.camera().lookFrom(on_road, 80, far_heading, -0.8f);
+        hands.moveTo(hands.seenAt(on_road));
+        hands.go(0.1);
+        expect(editor.showsHook(), "it shows where the road would be hooked on");
+        hands.picture("hook");
+        SDL_SetModState(SDL_KMOD_ALT);
+        hands.go(0.1);
+        expect(!editor.showsHook(), "but not with Alt");
+        SDL_SetModState(SDL_KMOD_NONE);
+        hands.click(hands.seenAt(on_road));
+        expect(roads.size() == 1 && roads[0].points.size() == 1 && roads[0].start_hook && roads[0].look != RoadLook::AUTOMATIC && roads[0].look != RoadLook::PAINTED, "a road that begins at another one, and is of its kind");
+        editor.camera().lookFrom(on_road, 900, far_heading, -0.8f);
+        SDL_SetModState(SDL_KMOD_ALT);
+        for (const SDL_FPoint& point : {SDL_FPoint{1000, 480}, {850, 380}, {650, 420}, {520, 330}}) {
             hands.click(point);
         }
+        SDL_SetModState(SDL_KMOD_NONE);
         hands.go(0.2);
         hands.picture("drawing_road");
         hands.click({1200, 300}, SDL_BUTTON_RIGHT);
-        const auto& roads = editor.document().world().roads;
-        expect(roads.size() == 1 && roads[0].points.size() == 5, "a road with five points");
+        expect(roads.size() == 1 && roads[0].points.size() == 5 && !roads[0].end_hook, "a road with five points");
+        editor.camera().lookFrom(roads[0].points[0].position, 80, far_heading, -0.8f);
+        hands.go(0.2);
+        hands.picture("hooked");
+        const auto edge = edgeOfGame(drawing.assets.world, roads[0].points[0].position, 5);
+        const std::optional<MouthPlan> plan = edge ? possibleMouth(drawing.assets.world, *edge, roads[0].width / 2) : std::nullopt;
+        const Vec3f to_second = RR_vec3Sub(roads[0].points[1].position, roads[0].points[0].position);
+        expect(plan && RR_vec2Dot(plan->out(), {to_second.x, to_second.y}) > 0, "it leaves the old road on the side where its second point is");
+        const Vec3f hooked_at = roads[0].points[0].position;
+        hands.click(hands.seenAt(hooked_at));
+        expect(editor.selection().points.contains(0), "its first point is selected");
+        const auto moveBy = [&](const Vec3f& way) {
+            hands.key(SDLK_G);
+            hands.moveTo(hands.seenAt(RR_vec3Add(roads[0].points[0].position, way)));
+            hands.click(hands.seenAt(RR_vec3Add(hooked_at, way)));
+        };
+        hands.press(WorldEditor::HOOK_ENDS);
+        expect(!roads[0].start_hook, "a button frees the end");
+        hands.press(WorldEditor::HOOK_ENDS);
+        expect(roads[0].start_hook && RR_vec3Distance(roads[0].points[0].position, hooked_at) < 1, "and hooks it on again");
+        hands.moveTo(hands.seenAt(hooked_at));
+        moveBy({3, 3, 0});
+        expect(roads[0].start_hook.has_value(), "moved a little it stays at the road's edge");
+        SDL_SetModState(SDL_KMOD_ALT);
+        hands.moveTo(hands.seenAt(roads[0].points[0].position));
+        moveBy({3, 3, 0});
+        SDL_SetModState(SDL_KMOD_NONE);
+        expect(!roads[0].start_hook, "and with Alt it lets go");
+        hands.press(WorldEditor::UNDO);
+        expect(roads[0].start_hook.has_value(), "undo");
+        if (plan) {
+            const float apart = plan->reach() * 1.3f;
+            hands.press(WorldEditor::NEW_ROAD);
+            hands.click(hands.seenAt({hooked_at.x + plan->out().y * apart, hooked_at.y - plan->out().x * apart, hooked_at.z}));
+            expect(roads.size() == 2 && roads[1].start_hook && RR_vec3Distance(roads[1].points[0].position, hooked_at) > plan->reach() * 1.9f, "another road beside it doesn't cut its lines");
+            hands.click({1200, 300}, SDL_BUTTON_RIGHT);
+            hands.press(WorldEditor::UNDO);
+            hands.press(WorldEditor::UNDO);
+            hands.press(WorldEditor::LIST_ROW);
+            expect(roads.size() == 1 && editor.selection().road == std::size_t(0), "and it is gone again");
+        }
         hands.press(WorldEditor::ROAD_RACE);
         expect(roads[0].is_race && editor.message().empty(), "for races");
+        const RoadLook look = roads[0].look;
+        const auto choose = [&](RoadLook wanted) {
+            for (int i = 0; i < ROAD_LOOK_COUNT && roads[0].look != wanted; i++) {
+                hands.press(WorldEditor::ROAD_LOOK, 0.9f);
+            }
+        };
+        choose(RoadLook::PAINTED);
+        hands.go(0.2);
+        hands.picture("painted");
         hands.press(WorldEditor::ROAD_MIDDLE, 0.8f);
         hands.press(WorldEditor::ROAD_MIDDLE, 0.8f);
-        expect(roads[0].middle == MiddleLine::DOUBLE, "with a double line");
+        expect(roads[0].middle == MiddleLine::DOUBLE, "in its own colors, with a double line");
+        choose(look);
         const Vec3f third = roads[0].points[2].position;
         editor.camera().lookFrom(third, 70, 0.4f, -0.4f);
         hands.go(0.2);
@@ -345,7 +412,7 @@ inline void testWorldEditor(Drawing& drawing, const Settings& settings, const st
         hands.press(WorldEditor::SAVE);
         expect(!editor.isDone(), "Esc loses nothing");
         hands.press(WorldEditor::TAB_ROADS);
-        hands.press(WorldEditor::ROAD_COLOR, 0.8f);
+        hands.press(WorldEditor::ROAD_WIDTH, 0.8f);
         hands.press(WorldEditor::BACK);
         expect(!editor.isDone(), "it asks before anything is lost");
         hands.press(WorldEditor::SAVE);

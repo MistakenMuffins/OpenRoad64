@@ -6,7 +6,11 @@
 #include "added_props.hpp"
 #include "road_maker.hpp"
 
-constexpr float HEIGHT_STEP = 0.125f;  // metres: the ground's corners have no finer heights
+constexpr float HEIGHT_STEP = 0.125f;  // metres: the corners of the original's ground have no finer heights
+
+// So far a drawn road reaches over the ground beside it, and the ground below the road. A wheel changes from one to the other
+// there, and there never is a gap between them through which one would fall out of the world.
+constexpr float ROAD_OVERLAP = 0.12f;
 
 struct GroundSample {
     float height = 0;  // in metres

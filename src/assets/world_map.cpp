@@ -194,7 +194,7 @@ private:
         RomReader reader(bytes, RomMesh::VERTICES);
         for (int i = 0; i < rom_mesh.vertex_count; i++) {
             const RomVertex vertex(reader);
-            m_cell.ground_corners.push_back({vertex.x, vertex.y, vertex.z, {vertex.extra[0], vertex.extra[1], vertex.extra[2]}});
+            m_cell.ground_corners.push_back({static_cast<float>(vertex.x), static_cast<float>(vertex.y), static_cast<float>(vertex.z), {vertex.extra[0], vertex.extra[1], vertex.extra[2]}});
         }
     }
 

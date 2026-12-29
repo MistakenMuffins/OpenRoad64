@@ -1,6 +1,7 @@
 #include "added_world.hpp"
 
 #include <algorithm>
+#include <numeric>
 #include <set>
 #include <string_view>
 
@@ -44,6 +45,20 @@ std::vector<ModWorld> readWorlds(std::span<const Mod> mods, bool all_models) {
         }
     }
     return worlds;
+}
+
+// As in the file, but a road that is hooked onto another one comes behind it.
+std::vector<std::size_t> layingOrder(const std::vector<WorldRoad>& roads) {
+    std::vector<std::size_t> order, waiting(roads.size());
+    std::iota(waiting.begin(), waiting.end(), std::size_t(0));
+    while (!waiting.empty()) {
+        const auto isWaiting = [&](const std::optional<RoadHook>& hook) { return hook && !hook->road.empty() && std::ranges::find(waiting, hook->road, [&](std::size_t i) { return roads[i].name; }) != waiting.end(); };
+        auto next = std::ranges::find_if(waiting, [&](std::size_t i) { return !isWaiting(roads[i].start_hook) && !isWaiting(roads[i].end_hook); });
+        next = next != waiting.end() ? next : waiting.begin();  // they go round in a ring
+        order.push_back(*next);
+        waiting.erase(next);
+    }
+    return order;
 }
 
 const Mod* findMod(std::span<const Mod> mods, std::string_view id) {
@@ -154,16 +169,21 @@ AddedWorlds addWorlds(WorldMap& map, ContentList<Track>& tracks, std::span<const
         }
     }
     for (const ModWorld& from : worlds) {
-        for (std::size_t i = 0; i < from.world.roads.size(); i++) {
+        const std::size_t first_laid = added.laid.size();
+        for (const std::size_t i : layingOrder(from.world.roads)) {
             const WorldRoad& road = from.world.roads[i];
-            const RoadShape shape = shapeRoad(map, road);
+            const RoadShape shape = shapeRoad(map, road, std::span(added.laid).subspan(first_laid));
             if (shape.sections.empty()) {
                 continue;
+            }
+            if ((road.start_hook && !shape.start_mouth) || (road.end_hook && !shape.end_mouth)) {
+                LOG_WARNING("worlds", "{}: where the road {} is hooked there is no road any more, or no room for it", from.mod, road.name);
             }
             added.roads.push_back(meshOfRoad(map, road, shape));
             added.roads.back().mod = from.mod;
             added.roads.back().number = i;
             layRoad(map, shape, static_cast<int>(added.roads.size()), change);
+            added.laid.push_back({from.mod, i, road.name, lookOf(road), road.color, std::make_shared<const RoadShape>(shape)});
             if (const std::optional<Track> track = road.is_race ? trackOf(road, shape) : std::nullopt) {
                 if (!added.tracks_before) {
                     added.tracks_before = tracks;

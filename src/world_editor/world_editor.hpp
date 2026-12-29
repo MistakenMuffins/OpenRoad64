@@ -22,6 +22,7 @@
 #include "race_screen/race_window.hpp"
 #include "race_view/object_lights.hpp"
 #include "race_view/running_lights.hpp"
+#include "worlds/road_mouth.hpp"
 #include "worlds/world_edit.hpp"
 
 class WorldEditor {
@@ -34,7 +35,8 @@ public:
     enum ControlId : int {
         TAB_PROPS, TAB_LIGHTS, TAB_ROADS, TAB_ZONES, TAB_RACES, TIME,
         SEARCH, GROUP, OTHER_PAGE, NEW_ROAD, ADD_POINTS,
-        ROAD_WIDTH, ROAD_COLOR, ROAD_LINE_COLOR, ROAD_MIDDLE, ROAD_EDGES, ROAD_LOOP, ROAD_RACE, INSERT_POINT,
+        ROAD_WIDTH, ROAD_LOOK, ROAD_COLOR, ROAD_LINE_COLOR, ROAD_MIDDLE, ROAD_EDGES, ROAD_LOOP, ROAD_RACE, INSERT_POINT,
+        HOOK_ENDS, SNAP, ROAD_STRAIGHT,
         NEW_ZONE, ZONE_NAME, ZONE_RADIUS, ZONE_HEIGHT,
         SHOW_TRAFFIC, SHOW_PEOPLE, SHOW_POLICE, SHOW_PICKUPS, GO_TO_START,
         MOVE, TURN, SCALE, AXIS, COPY, DELETE_IT, UNDO, REDO, FRAME, ALL, NONE,
@@ -69,6 +71,7 @@ public:
     float hour() const { return m_hour; }
     const RaceLines* lines() const { return m_lines ? &*m_lines : nullptr; }
     const std::string& message() const { return m_message; }
+    bool showsHook() const { return m_hook.has_value(); }  // an end would be hooked where the mouse is
 
 private:
     // A kind of thing that can be placed.
@@ -119,6 +122,14 @@ private:
     struct StandingLights {
         RunningLights lights;
         LitThing thing;
+    };
+
+    // A place on a road's edge where an end of the chosen road can be hooked.
+    struct HookSpot {
+        MouthPlan plan;
+        std::string road;  // as in RoadHook
+
+        void hook(WorldRoad& of, bool is_start, float straight) const;
     };
 
     // world_editor.cpp
@@ -182,6 +193,18 @@ private:
     void addZones(OverlayPainter& painter) const;
     void addPickups();
     float sunHeight() const;
+
+    // road_hooks.cpp
+    std::vector<LaidRoad> ownLaidRoads() const;
+    std::optional<HookSpot> hookNear(const Vec3f& place, std::optional<float> reach = std::nullopt) const;
+    bool snapsToRoads() const;
+    void updateHookMark();
+    std::optional<std::size_t> movedEnd() const;
+    void snapMovedEnd(WorldFile& world) const;
+    bool addHookedPoint();
+    void turnHook(WorldRoad& road) const;
+    void hookEnds();
+    void addHookMark(LineDrawer& lines) const;
 
     // editor_panel.cpp
     void press(int id, int direction);
@@ -254,6 +277,8 @@ private:
     bool m_is_dragged = false;  // the thing in the hand, with the button down
     std::optional<Press> m_press;
     bool m_draws_road = false;
+    bool m_snaps = true;             // the ends of roads to other roads
+    std::optional<HookSpot> m_hook;  // where that would be now
     std::optional<WorldZone> m_new_zone;   // follows the mouse until it is placed
     std::optional<std::string> m_typed_name;  // of the selected zone, without the mod
     Axis m_axis = Axis::FREE;

@@ -1573,8 +1573,8 @@ exactly the original's.
             {
                 "name": "Shortcut",
                 "points": [[180, -900, 12], [200, -600, 10, 8], [150, -300, 11]],
-                "race": true, "loop": false, "width": 12, "color": "#4a4a50",
-                "middle": "dashed", "line_color": "#e6c846", "edge_lines": true
+                "race": true, "loop": false, "width": 12.5, "look": "two_lanes",
+                "start_hook": { "straight": 30 }
             }
         ]
     }
@@ -1640,15 +1640,44 @@ in each file.
 | `loop` | `true`: it goes on from the last point to the first |
 | `race` | `true`: it is a race too, from the first point to the last, or in laps if it is a loop. It needs 300 m. Its track is `my_mod:road_1` if it is the first in `roads`, `my_mod:road_2` if it is the second, and so on, counting those that are no race too |
 | `width` | From 3 to 40 metres |
-| `color`, `line_color` | Such as `"#4a4a50"` |
-| `middle` | `none`, `dashed`, `solid` or `double` |
-| `edge_lines` | `true` or `false` |
+| `look` | Which of the game's own roads it looks like, see below |
+| `start_hook`, `end_hook` | The first or the last point is on the edge of another road, and there is a junction, see below |
+| `color`, `line_color` | Such as `"#4a4a50"`. Only for `painted` |
+| `middle` | `none`, `dashed`, `solid` or `double`. Only for `painted` |
+| `edge_lines` | `true` or `false`. Only for `painted` |
 
-Only `name` and `points` are needed. Without the others the road is 12 metres wide, with a dashed middle line and edge lines in the
-colours of the example, and neither a loop nor a race.
+Only `name` and `points` are needed. Without the others the road is 12 metres wide and looks like the game's two lanes with a
+dashed middle line and edge lines. It is neither a loop nor a race.
 
-The original's ground stays as it is: the road lies over it, its sides go down into it, and riders are on the road wherever
-there is one. Walls and things that stand in its way stay there. Online everybody needs the same worlds and models, which they
+`look` names pictures that the player's own game has; no picture is in the file:
+
+| `look` | What | As wide in the game |
+|---|---|---|
+| `two_lanes`, `two_lanes_dashed` | Country roads with white edge lines, the middle line double or dashed | 12.5, 12 |
+| `three_lanes`, `turn_lane` | One lane more, on one side or in the middle | 21 |
+| `four_lanes` | A highway with edge lines | 23.5 |
+| `street`, `street_dashed`, `four_lane_street`, `five_lane_street`, `six_lane_street` | In the city, most without edge lines | 10.5, 12, 24, 24, 35.5 |
+| `dirt` | A dirt road. One rides on it as on the game's | 10.5 |
+| `plain`, `plain_edge_lines` | Asphalt without lanes | 12 |
+| `painted` | Drawn with `color`, `line_color`, `middle` and `edge_lines` | any |
+
+The picture is stretched to the road's `width`. Without `look` the game chooses: a road with a `color` or `line_color` of its own is
+`painted`, and any other one gets the look that comes nearest to its `width`, `middle` and `edge_lines`.
+
+A hook is `{}` for one of the game's roads, or `{ "road": "Shortcut" }` for another road of the same file, by its `name`. The point
+is moved onto that road's edge when the game starts, if the edge is at most 10 metres away, or 100 metres for a road with a name.
+The road leaves at a right angle and goes straight on for `straight` metres, from 0 to 200, 20 if it isn't there; then it bends
+to the next point. At the end of a road that stops it goes on in the same direction. The corners are rounded, the old edge line
+ends there, and one rides across without a step. If there is no road near, if the hillside beside it is too steep, or in a tunnel,
+the log says so and the end stays as it would be without the hook. A loop has no hooks, and two roads can't both be hooked onto
+each other.
+
+In the editor an end snaps to a road that is near the mouse, and a green mark shows where; hold Alt to place it freely, or switch
+"Snap" off. "Hook the ends" does it for a road that is there already. Beside another junction it keeps far enough away from
+that one, and when a whole road is moved, the ends that are hooked onto it go with it.
+
+The original's ground stays as it is: the road lies over it, its sides have the picture of the ground beside them and go down
+into it, and riders are on the road wherever there is one. Walls and things that stand in its way stay there. Online everybody needs the same worlds and models, which they
 get from the host with the mods.
 
 ## Lights and the folder objects
