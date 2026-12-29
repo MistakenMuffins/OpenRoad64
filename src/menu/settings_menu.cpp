@@ -462,6 +462,7 @@ std::vector<MenuRow> SettingsMenu::playerRows() {
                                      {RIGHT_STICK_CAMERA, langText("settings.controls.right_stick.camera")},
                                      {RIGHT_STICK_CAMERA_FLIPPED, langText("settings.controls.right_stick.flipped")}},
                                     "settings.controls.right_stick.help");
+    MenuRow mouse_look = onOffRow("settings.controls.mouse_look", shownControls().has_mouse_look, "settings.controls.mouse_look.help");
     std::vector<MenuRow> rows = {
         deviceRow(),
         {RowKind::ACTION, langText("settings.controls.find_device"),
@@ -469,6 +470,7 @@ std::vector<MenuRow> SettingsMenu::playerRows() {
          [this](int) { m_listening = Listening::DEVICE; }},
         std::move(rumble),
         std::move(right_stick),
+        std::move(mouse_look),
     };
     const PlayerDevices devices = devicesOf(m_player);
     for (const InputGroup& group : INPUT_GROUPS) {

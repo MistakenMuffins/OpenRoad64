@@ -139,6 +139,8 @@ private:
     void showSky(float seconds);  // the time of day and the weather
     void showStandingLights(float darkness);  // of the lamps, signals and windows beside the roads
     void lookAround(float seconds);
+    bool hasMouseInRide() const;  // it turns a camera now, and there is no pointer
+    void catchMouse(bool may_have_it);
     void moveCamera(void (*move)(RaceCamera& camera, int direction), int direction);
     RaceWindow* windowOf(const SDL_Event& event);
     bool isStopped() const { return (((m_menu && !m_shows_end) || isDebugWithKeys()) && m_driver.canStop()) || (m_replay != nullptr && m_replay->isPaused()); }

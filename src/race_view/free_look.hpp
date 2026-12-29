@@ -1,4 +1,4 @@
-// Looking round with a gamepad's right stick. The original has nothing like it: it stands on top of its camera, which knows
+// Looking round with a gamepad's right stick or the mouse. The original has nothing like it: it stands on top of its camera, which knows
 // nothing of it, and turns the finished picture's camera around whatever that one shows. Only this player's picture
 // changes, never the race.
 #pragma once
@@ -6,18 +6,20 @@
 #include "game/core/numbers.hpp"
 #include "race_camera.hpp"
 
-// What the player does with the stick now.
+// What the player does with the stick now, and has done with the mouse since the last picture.
 struct StickPush {
-    bool is_on = false;      // false: the stick isn't for the camera, which goes back at once
+    bool is_on = false;      // false: neither is for the camera, which goes back at once
     float turn = 0;          // -1 to 1: the way that he wants to look, 1 to the right
     float raise = 0;         // -1 to 1: 1 is up, to look down from there
+    float turned = 0;        // by the mouse, in radians: 1 is to the right
+    float raised = 0;        // and up, to look down from there
     bool goes_back = false;  // behind the bike again; a moment is enough
 };
 
 class FreeLook {
 public:
     // Once for each picture, `seconds` after the last one. `usual` is where the camera would be without it. While he rides it
-    // goes back by itself some time after he let go of the stick.
+    // goes back by itself some time after he let go of the stick or mouse.
     void turn(const StickPush& push, const CameraPlace& usual, const Ground& ground, float seconds, bool is_riding);
     void reset() { *this = {}; }
     // The same change for the same picture.

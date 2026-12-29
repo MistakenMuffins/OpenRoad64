@@ -50,6 +50,11 @@ public:
     RiderInput inputOf(int player, bool with_keys = true) const;
     // Of the gamepad that he rides with now, for a picture.
     StickPush stickPushOf(int player) const;
+    // The one whose camera the mouse turns, and who fights with it, or -1. There is only one mouse: it is that of whoever
+    // chose it to ride with, else of the first one with keys who wants it so.
+    int whoLooksWithMouse() const;
+    // How far he moved it since the last call, to the right and down.
+    SDL_FPoint takeMouseWay(int player);
     // This press of a gamepad's button was for a menu, so it doesn't count for the ride, however long the button is held.
     void ignorePress(const SDL_Event& event);
     // As if everything had been let go: the window lost the keyboard.
@@ -102,6 +107,8 @@ private:
     void useKey(SDL_Scancode key);
     void useMouse();
     void useGamepad(SDL_JoystickID gamepad);
+    bool looksWithMouse(int player) const { return player == whoLooksWithMouse() && deviceInUse(player) == KEYS_AND_MOUSE; }
+    void turnWheel(float notches);
     float strengthOf(int player, int input, bool with_keys) const;  // of an N64Input: 0 to 1
 
     const Controls& m_controls;
@@ -116,5 +123,10 @@ private:
     std::map<SDL_JoystickID, Gamepad> m_gamepads;
     std::array<Button, 8> m_mouse_buttons;
     float m_mouse_steer = 0;  // -1 to 1
+    SDL_FPoint m_mouse_way = {};  // see takeMouseWay()
+    // The wheel presses a button once for each notch. It has to be let go for a step between two of them.
+    bool m_is_wheel_down = false;
+    int m_waiting_notches = 0;
+    float m_part_of_notch = 0;  // some wheels turn more finely
     bool m_has_looked = false;  // the step has begun with lookAt()
 };

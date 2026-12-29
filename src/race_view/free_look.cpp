@@ -203,7 +203,8 @@ void FreeLook::turn(const StickPush& push, const CameraPlace& usual, const Groun
         reset();
         return;
     }
-    const bool is_pushed = push.turn != 0 || push.raise != 0;
+    const bool is_moved = push.turned != 0 || push.raised != 0;
+    const bool is_pushed = is_moved || push.turn != 0 || push.raise != 0;
     m_idle = is_pushed ? 0 : m_idle + seconds;
     if (is_pushed) {
         m_is_used = true;
@@ -211,6 +212,11 @@ void FreeLook::turn(const StickPush& push, const CameraPlace& usual, const Groun
         // On its way back it may be much faster, but now it is the stick's again.
         m_yaw.limitSpeed(-TURN_SPEED, TURN_SPEED);
         m_pitch.limitSpeed(-RAISE_SPEED, RAISE_SPEED);
+    }
+    if (is_moved) {
+        // The hand on the mouse already moves softly, and wants to see it at once.
+        m_yaw = {m_yaw.angle - push.turned, 0};
+        m_pitch = {m_pitch.angle + push.raised, 0};
     }
     m_goes_back = m_goes_back || push.goes_back;  // a short press is enough
     const Vec3f arm = RR_vec3Sub(usual.eye, usual.middle);

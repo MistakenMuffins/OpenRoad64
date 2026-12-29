@@ -82,6 +82,7 @@ RaceScreen::RaceScreen(Drawing& drawing, RaceDriver& driver, GameUi& ui, Setting
 }
 
 RaceScreen::~RaceScreen() {
+    catchMouse(false);
     stopRumble(true);
     closeMenu();
     m_sound.stopEffects();
@@ -685,6 +686,7 @@ void RaceScreen::moveOn(Uint64 now_ns) {
     if (!m_menu && !m_debug && !shows_cursor && SDL_CursorVisible()) {
         SDL_HideCursor();
     }
+    catchMouse(true);
 }
 
 void RaceScreen::showStandingLights(float darkness) {
@@ -714,10 +716,31 @@ void RaceScreen::showSky(float seconds) {
     m_weather.addTo(m_around);
 }
 
-// With the right sticks of those who have the camera there.
+// The menus, the debug panel, the end of the race and replays need the pointer.
+bool RaceScreen::hasMouseInRide() const { return m_input.whoLooksWithMouse() >= 0 && !m_menu && !m_debug && !m_shows_end && !isShow(); }
+
+// Keeps it inside the window of the one who looks with it, where it can be moved without end. SDL lets it go by itself while
+// another program has the keyboard.
+void RaceScreen::catchMouse(bool may_have_it) {
+    const int player = may_have_it && hasMouseInRide() ? m_input.whoLooksWithMouse() : -1;
+    const int owner = player >= 0 ? m_views[static_cast<std::size_t>(player)].part.window : -1;
+    for (std::size_t i = 0; i < m_windows.size(); i++) {
+        SDL_Window* const window = m_windows[i]->window();
+        const bool has_it = static_cast<int>(i) == owner;
+        if (window != nullptr && SDL_GetWindowRelativeMouseMode(window) != has_it) {
+            SDL_SetWindowRelativeMouseMode(window, has_it);
+        }
+    }
+}
+
+// With the right sticks of those who have the camera there, and the mouse.
 void RaceScreen::lookAround(float seconds) {
     for (std::size_t i = 0; i < m_views.size(); i++) {
+        constexpr float RADIANS_EACH_COUNT = 0.0015f;  // of the mouse
         StickPush push = m_input.stickPushOf(static_cast<int>(i));
+        const SDL_FPoint way = m_input.takeMouseWay(static_cast<int>(i));
+        push.turned = way.x * RADIANS_EACH_COUNT;
+        push.raised = way.y * RADIANS_EACH_COUNT;
         if (isInMenu(i)) {
             push = {.is_on = push.is_on};  // the stick may be for the menu
         }
@@ -791,7 +814,7 @@ void RaceScreen::openDebug(int player, bool has_keys) {
     RaceWindow& window = *m_windows[static_cast<std::size_t>(m_views[static_cast<std::size_t>(owner)].part.window)];
     m_debug = std::make_unique<DebugPanel>(window, m_driver, m_settings, m_settings_path, m_next_choices, m_choices, owner);
     m_debug->giveKeys(has_keys);
-    if (std::ranges::any_of(m_input.devices(), &PlayerDevices::mouse)) {
+    if (std::ranges::any_of(m_input.devices(), &PlayerDevices::mouse) || m_input.whoLooksWithMouse() >= 0) {
         m_input.releaseAll();  // it would steer on as it was
     }
     if (has_keys) {
@@ -1104,8 +1127,10 @@ void RaceScreen::applyControls() {
 }
 
 void RaceScreen::handleEvent(const SDL_Event& event) {
-    // Beside the debug panel the mouse doesn't ride.
-    if (!showsDebug() || !isMouse(event)) {
+    // Beside the debug panel the mouse doesn't ride. Nor does the click that closes a menu hit anybody; but what was pressed before
+    // may be let go there.
+    const bool is_for_pointer = m_input.whoLooksWithMouse() >= 0 && !hasMouseInRide() && event.type != SDL_EVENT_MOUSE_BUTTON_UP;
+    if (!isMouse(event) || (!showsDebug() && !is_for_pointer)) {
         m_input.handleEvent(event, isTyping());
     }
     if (handleSystemEvent(event)) {
@@ -1216,6 +1241,13 @@ bool RaceScreen::showsPauseButton() const { return m_click_ns != 0 && m_last_ns 
 
 // The first click shows the cursor and the pause button. Only moving the mouse doesn't, as it is easily bumped.
 void RaceScreen::clickRide(const SDL_MouseButtonEvent& click, RaceWindow& window) {
+    if (hasMouseInRide()) {
+        const auto player = static_cast<std::size_t>(m_input.whoLooksWithMouse());
+        if (click.button == SDL_BUTTON_LEFT && isWatching(player)) {
+            watchNext(player, 1);
+        }
+        return;
+    }
     const SDL_FPoint mouse = window.toLayout(click.x, click.y);
     const SDL_FRect button = pauseButtonRect(window.width());
     const bool is_button = showsPauseButton() && click.button == SDL_BUTTON_LEFT && SDL_PointInRectFloat(&mouse, &button);

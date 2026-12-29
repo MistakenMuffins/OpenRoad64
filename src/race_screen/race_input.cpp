@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace {
 
@@ -37,11 +38,17 @@ void RaceInput::setDevices(std::vector<PlayerDevices> devices) {
 }
 
 void RaceInput::handleEvent(const SDL_Event& event, bool is_typing) {
+    // The camera belongs to the pictures, not to the steps, so it doesn't wait for one.
+    if (const int player = whoLooksWithMouse(); event.type == SDL_EVENT_MOUSE_MOTION && player >= 0 && looksWithMouse(player)) {
+        m_mouse_way.x += event.motion.xrel;
+        m_mouse_way.y += event.motion.yrel;
+    }
     switch (event.type) {
         case SDL_EVENT_KEY_DOWN:
         case SDL_EVENT_KEY_UP:
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
         case SDL_EVENT_MOUSE_BUTTON_UP:
+        case SDL_EVENT_MOUSE_WHEEL:
         case SDL_EVENT_MOUSE_MOTION:
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
         case SDL_EVENT_GAMEPAD_BUTTON_UP:
@@ -121,6 +128,8 @@ void RaceInput::beginStep() {
     for (Button& button : m_mouse_buttons) {
         button.was_pressed = false;
     }
+    m_is_wheel_down = !m_is_wheel_down && m_waiting_notches > 0;
+    m_waiting_notches -= m_is_wheel_down ? 1 : 0;
     for (auto& [id, gamepad] : m_gamepads) {
         for (Button& button : gamepad.buttons) {
             button.was_pressed = false;
@@ -149,8 +158,9 @@ void RaceInput::useKey(SDL_Scancode key) {
 }
 
 void RaceInput::useMouse() {
+    const int looking = whoLooksWithMouse();
     for (std::size_t player = 0; player < m_devices.size(); player++) {
-        if (m_devices[player].mouse) {
+        if (m_devices[player].mouse || static_cast<int>(player) == looking) {
             m_in_use[player] = KEYS_AND_MOUSE;
         }
     }
@@ -183,6 +193,12 @@ void RaceInput::apply(const SDL_Event& event, bool is_typing) {
                 }
             }
             break;
+        case SDL_EVENT_MOUSE_WHEEL:
+            if (whoLooksWithMouse() >= 0) {
+                useMouse();
+                turnWheel(event.wheel.y);
+            }
+            break;
         case SDL_EVENT_MOUSE_MOTION: m_mouse_steer = mouseSteer(event.motion); break;
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
         case SDL_EVENT_GAMEPAD_BUTTON_UP:
@@ -213,6 +229,18 @@ void RaceInput::apply(const SDL_Event& event, bool is_typing) {
     }
 }
 
+// Either way is the next weapon: the game has no way back.
+void RaceInput::turnWheel(float notches) {
+    constexpr int MOST_WAITING = 3;  // more would still go on when the hand has long stopped
+    if (notches * m_part_of_notch < 0) {
+        m_part_of_notch = 0;
+    }
+    m_part_of_notch += notches;
+    const float whole = std::trunc(m_part_of_notch);
+    m_part_of_notch -= whole;
+    m_waiting_notches = static_cast<int>(std::min(static_cast<float>(m_waiting_notches) + std::abs(whole), static_cast<float>(MOST_WAITING)));
+}
+
 void RaceInput::ignorePress(const SDL_Event& event) {
     if (event.type != SDL_EVENT_GAMEPAD_BUTTON_DOWN || event.gbutton.button >= SDL_GAMEPAD_BUTTON_COUNT) {
         return;
@@ -228,6 +256,10 @@ void RaceInput::releaseAll() {
     m_events.clear();
     m_keys = {};
     m_mouse_buttons = {};
+    m_mouse_way = {};
+    m_is_wheel_down = false;
+    m_waiting_notches = 0;
+    m_part_of_notch = 0;
     m_gamepads.clear();
 }
 
@@ -257,10 +289,12 @@ float RaceInput::strengthOf(int player, int input, bool with_keys) const {
 }
 
 RiderInput RaceInput::inputOf(int player, bool with_keys) const {
-    const bool has_mouse = m_devices[static_cast<std::size_t>(player)].mouse && deviceInUse(player) == KEYS_AND_MOUSE;
+    const bool fights_with_mouse = looksWithMouse(player);
+    const bool has_mouse = !fights_with_mouse && m_devices[static_cast<std::size_t>(player)].mouse && deviceInUse(player) == KEYS_AND_MOUSE;
     const auto strength = [&](int input) { return strengthOf(player, input, with_keys); };
     const auto is_held = [&](int input) { return strength(input) >= PRESSED; };
     const auto mouse_holds = [&](int button) { return has_mouse && m_mouse_buttons[button].counts(); };
+    const auto mouse_hits = [&](int button) { return fights_with_mouse && m_mouse_buttons[button].counts(); };
 
     float steer = strength(N64_STICK_RIGHT) - strength(N64_STICK_LEFT);
     if (has_mouse && steer == 0) {
@@ -275,9 +309,9 @@ RiderInput RaceInput::inputOf(int player, bool with_keys) const {
     input.buttons.set(RideButton::BRAKE, is_held(N64_R) || is_held(N64_B) || mouse_holds(SDL_BUTTON_RIGHT));
     input.buttons.set(RideButton::WHEELIE, is_held(N64_A) || mouse_holds(SDL_BUTTON_MIDDLE));
     input.buttons.set(RideButton::TAUNT, is_held(N64_L));
-    input.buttons.set(RideButton::NEXT_WEAPON, is_held(N64_C_UP));
-    input.buttons.set(RideButton::PUNCH, is_held(N64_C_RIGHT));
-    input.buttons.set(RideButton::BACKHAND, is_held(N64_C_DOWN));
+    input.buttons.set(RideButton::NEXT_WEAPON, is_held(N64_C_UP) || (fights_with_mouse && m_is_wheel_down));
+    input.buttons.set(RideButton::PUNCH, is_held(N64_C_RIGHT) || mouse_hits(SDL_BUTTON_LEFT));
+    input.buttons.set(RideButton::BACKHAND, is_held(N64_C_DOWN) || mouse_hits(SDL_BUTTON_RIGHT));
     input.buttons.set(RideButton::KICK, is_held(N64_C_LEFT));
     input.mod_buttons = modButtonsOf(player, with_keys);
     return input;
@@ -286,9 +320,11 @@ RiderInput RaceInput::inputOf(int player, bool with_keys) const {
 StickPush RaceInput::stickPushOf(int player) const {
     const PlayerControls& controls = m_controls.players[static_cast<std::size_t>(player)];
     StickPush push;
-    push.is_on = controls.right_stick != RIGHT_STICK_FIGHTS;
+    const bool has_stick = controls.right_stick != RIGHT_STICK_FIGHTS;
+    push.is_on = has_stick || player == whoLooksWithMouse();
+    push.goes_back = looksWithMouse(player) && m_mouse_buttons[SDL_BUTTON_MIDDLE].counts();
     const auto gamepad = m_gamepads.find(deviceInUse(player));
-    if (!push.is_on || gamepad == m_gamepads.end()) {
+    if (!has_stick || gamepad == m_gamepads.end()) {
         return push;
     }
     const float x = gamepad->second.axes[SDL_GAMEPAD_AXIS_RIGHTX].now;
@@ -305,6 +341,19 @@ StickPush RaceInput::stickPushOf(int player) const {
     push.goes_back = is_press_free && gamepad->second.buttons[SDL_GAMEPAD_BUTTON_RIGHT_STICK].counts();
     return push;
 }
+
+int RaceInput::whoLooksWithMouse() const {
+    const auto rides_with_it = std::ranges::find_if(m_devices, &PlayerDevices::mouse);
+    for (std::size_t player = 0; player < m_devices.size(); player++) {
+        const bool may_have_it = rides_with_it != m_devices.end() ? &m_devices[player] == &*rides_with_it : m_devices[player].hasKeys();
+        if (may_have_it && m_controls.players[player].has_mouse_look) {
+            return static_cast<int>(player);
+        }
+    }
+    return -1;
+}
+
+SDL_FPoint RaceInput::takeMouseWay(int player) { return player == whoLooksWithMouse() ? std::exchange(m_mouse_way, {}) : SDL_FPoint{}; }
 
 int RaceInput::whoHas(SDL_JoystickID gamepad) const {
     const auto has_it = [&](const PlayerDevices& devices) { return std::ranges::find(devices.gamepads, gamepad) != devices.gamepads.end(); };

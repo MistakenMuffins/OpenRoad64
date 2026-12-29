@@ -84,6 +84,9 @@ struct PlayerControls {
     PadSet camera_pad;
     int rumble = RUMBLE_FULL;
     int right_stick = RIGHT_STICK_FIGHTS;
+    // The mouse belongs to the ride: it turns the camera and fights, instead of steering or only being for menus. It is one
+    // for all, so it counts for one player: see RaceInput::whoLooksWithMouse().
+    bool has_mouse_look = false;
 
     bool operator==(const PlayerControls&) const = default;
 };
@@ -122,7 +125,7 @@ PadTrade bindPad(PlayerControls& controls, int input, PadInput pad);
 // those back for which the other one gets his own back.
 bool resetControls(Controls& controls, int player, bool takes_back);
 
-// For the settings file: "key1_a=X" and "pad1_a=a" of the first player, "camera_pad1_a=a", "rumble1=3", "right_stick1=0". They ignore what they don't know.
+// For the settings file: "key1_a=X" and "pad1_a=a" of the first player, "camera_pad1_a=a", "rumble1=3", "right_stick1=0", "mouse_look1=0". They ignore what they don't know.
 std::string writeControls(const Controls& controls);
 void readControl(Controls& controls, const std::string& name, const std::string& value);
 // From before each player had his own: "pad_a=a" and "rumble=1" were for all.

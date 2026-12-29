@@ -211,6 +211,7 @@ std::string writeControls(const Controls& controls) {
         }
         text += "rumble" + number + "=" + std::to_string(own.rumble) + "\n";
         text += "right_stick" + number + "=" + std::to_string(own.right_stick) + "\n";
+        text += "mouse_look" + number + "=" + (own.has_mouse_look ? "1" : "0") + "\n";
     }
     return text;
 }
@@ -240,6 +241,8 @@ void readControl(Controls& controls, const std::string& name, const std::string&
             own.rumble = SDL_clamp(SDL_atoi(value.c_str()), int(RUMBLE_OFF), int(RUMBLE_FULL));
         } else if (name == "right_stick" + number) {
             own.right_stick = SDL_clamp(SDL_atoi(value.c_str()), int(RIGHT_STICK_FIGHTS), int(RIGHT_STICK_CAMERA_FLIPPED));
+        } else if (name == "mouse_look" + number) {
+            own.has_mouse_look = value == "1";
         }
     }
 }

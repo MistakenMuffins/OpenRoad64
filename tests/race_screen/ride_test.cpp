@@ -701,9 +701,19 @@ public:
         }
         m_shown = LocalRace::world();
         m_shown.race.phase = RacePhase::OVER;
+        // One has finished and one is out. All the others still ride.
+        if (has_some_done) {
+            int number = 0;
+            for (auto [id, rider] : m_shown.riders) {
+                rider.info.finished = number == 0;
+                rider.info.wrecked = number == 1;
+                number++;
+            }
+        }
         return m_shown;
     }
     bool is_over = false;
+    bool has_some_done = false;
 
 private:
     mutable World m_shown;
@@ -785,6 +795,137 @@ void testEndScreen(Drawing& drawing, const std::string& folder) {
         ride.clickRow(players == 1 ? "race.end.highlights" : "big_game.go_on");
         expect(ride.screen.isDone() && ride.screen.hasEnded() && ride.screen.wantsCrashes() == (players == 1), "a click watches the crashes, or goes on");
     }
+}
+
+// Only those who are done are in the list, as in the original. To look at.
+void testEndList(Drawing& drawing, const std::string& folder) {
+    const fs::path mods = modsWith(folder, "nothing", "");
+    RaceChoices choices = choose("base:track_milk_run");
+    choices.computer_riders.count = 9;
+    EndedRace race(drawing.assets, choices, Settings().bugs);
+    race.has_some_done = true;
+    Hands ride(drawing, choices, folder, 60, mods, {}, &race);
+    ride.go(8);
+    race.is_over = true;
+    ride.go(3);
+    ride.picture("race_end_list");
+}
+
+// The mouse turns the camera and fights, but only if the player wants that, and never while something else needs the pointer.
+void testMouseLook(Drawing& drawing, const std::string& folder) {
+    for (const bool has_mouse_look : {false, true}) {
+        Controls controls;
+        controls.players[0].has_mouse_look = has_mouse_look;
+        Hands ride(drawing, choose("base:track_bridge_toll"), folder, 60, {}, controls);
+        ride.waitForStart();
+        ride.go(1);
+        SDL_Window* const window = ride.screen.windows()[0]->window();
+        const auto isCaught = [&] { return SDL_GetWindowRelativeMouseMode(window); };
+        const auto move = [&](float x, float y) {
+            SDL_Event event = {};
+            event.type = SDL_EVENT_MOUSE_MOTION;
+            event.motion.windowID = SDL_GetWindowID(window);
+            event.motion.xrel = x;
+            event.motion.yrel = y;
+            ride.send(event);
+            ride.go(0);
+        };
+        const auto letGo = [&](Uint8 button) {
+            SDL_Event event = {};
+            event.type = SDL_EVENT_MOUSE_BUTTON_UP;
+            event.button.windowID = SDL_GetWindowID(window);
+            event.button.button = button;
+            ride.send(event);
+            ride.go(0.1);
+        };
+        const auto hits = [&](Uint8 button, RideButton expected) {
+            ride.mouse({200, 700}, button);
+            ride.go(0.1);
+            const bool is_hit = ride.rider().buttons_before.has(expected);
+            letGo(button);
+            return is_hit && !ride.rider().buttons_before.has(expected);
+        };
+        const auto turnWheel = [&](float notches) {
+            const Weapon before = ride.rider().body.attack.selected;
+            SDL_Event event = {};
+            event.type = SDL_EVENT_MOUSE_WHEEL;
+            event.wheel.windowID = SDL_GetWindowID(window);
+            event.wheel.y = notches;
+            ride.send(event);
+            ride.go(0.3);
+            return ride.rider().body.attack.selected != before;
+        };
+        expect(isCaught() == has_mouse_look, "the ride has the mouse only with the switch");
+        if (!has_mouse_look) {
+            const Vec3d eye = ride.eye();
+            move(500, 0);
+            const Vec3d later = ride.eye();
+            expect(std::hypot(eye.x - later.x, eye.y - later.y) < 1.5, "without it the mouse turns nothing");
+            expect(!hits(SDL_BUTTON_LEFT, RideButton::PUNCH) && !turnWheel(1), "nor does it fight");
+            ride.mouse({200, 700}, SDL_BUTTON_RIGHT);
+            expect(ride.screen.menu() != nullptr, "and a right click pauses");
+            continue;
+        }
+        ride.picture("mouse_before");
+        const Vec3d eye = ride.eye();
+        move(700, 0);
+        const Vec3d later = ride.eye();
+        ride.picture("mouse_turned");
+        expect(std::hypot(eye.x - later.x, eye.y - later.y) > 3, "moving it turns the camera at once");
+        move(0, 300);
+        expect(ride.eye().z > later.z + 0.5, "and raises it, to look down");
+        ride.mouse({200, 700}, SDL_BUTTON_MIDDLE);
+        letGo(SDL_BUTTON_MIDDLE);
+        ride.go(1);
+        ride.picture("mouse_back");
+        expect(hits(SDL_BUTTON_LEFT, RideButton::PUNCH), "a left click hits");
+        expect(hits(SDL_BUTTON_RIGHT, RideButton::BACKHAND) && ride.screen.menu() == nullptr, "a right click hits backhand, and doesn't pause");
+
+        auto& weapon_count = const_cast<Rider&>(ride.rider()).machine.weapon_count;
+        weapon_count[Weapon::CHAIN] = weapon_count[Weapon::TAZER] = 1;
+        ride.go(1.5);  // the blow is over
+        expect(turnWheel(1) && turnWheel(-1), "the wheel changes the weapon, either way");
+        const auto selected = [&] { return ride.rider().body.attack.selected; };
+        const Weapon first = selected();
+        turnWheel(1);
+        turnWheel(1);
+        const Weapon third = selected();
+        for (int i = 0; i < 20 && selected() != first; i++) {
+            turnWheel(1);
+        }
+        turnWheel(2);
+        expect(third != first && selected() == third, "two notches at once count as two");
+
+        ride.tap(SDL_SCANCODE_ESCAPE);
+        ride.go(0.1);
+        expect(ride.screen.menu() != nullptr && !isCaught(), "the pause menu gets the pointer");
+        RaceMenu* const menu = ride.screen.menu();
+        const int row = menu != nullptr ? findRow(menu->rows(), langText("race.pause.go_on")) : -1;
+        expect(row >= 0, "there is a row to go on");
+        ride.click(menu->rowRect(std::max(row, 0)));
+        bool is_hit = false;
+        for (int i = 0; i < 12; i++) {
+            ride.go(0);
+            is_hit = is_hit || ride.rider().buttons_before.has(RideButton::PUNCH);
+        }
+        expect(ride.screen.menu() == nullptr && !is_hit && isCaught(), "the click that goes on hits nobody, and the ride has the mouse again");
+        letGo(SDL_BUTTON_LEFT);
+        ride.tap(SDL_SCANCODE_F3);
+        ride.go(0.1);
+        expect(!isCaught() && !hits(SDL_BUTTON_LEFT, RideButton::PUNCH), "and so does the debug panel");
+        ride.tap(SDL_SCANCODE_F3);
+        ride.go(0.1);
+        expect(isCaught(), "until it closes");
+        ride.tap(SDL_SCANCODE_F1);
+        ride.settings.controls.players[0].has_mouse_look = false;
+        ride.tap(SDL_SCANCODE_F1);
+        ride.go(0.1);
+        expect(ride.screen.menu() == nullptr && !isCaught(), "it can be switched off during the race");
+    }
+    Controls controls, read;
+    controls.players[1].has_mouse_look = true;
+    readControl(read, "mouse_look2", "1");
+    expect(read == controls && writeControls(controls).find("mouse_look2=1\n") != std::string::npos, "the switch is saved");
 }
 
 // All that a script can draw, in one part of the window and in several. To look at.
@@ -5884,6 +6025,13 @@ int main(int argc, char** argv) {
             testFightPictures(*drawing, folder);
             testRedoneSteps(*drawing, folder);
             testRumble(*drawing, folder);
+            stopWatchdog();
+            expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
+            return finishTest("ride_test");
+        }
+        if (part == "mouse") {
+            testMouseLook(*drawing, folder);
+            testEndList(*drawing, folder);
             stopWatchdog();
             expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
             return finishTest("ride_test");
