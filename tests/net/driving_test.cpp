@@ -168,9 +168,9 @@ void testDrive(const Content& content, const WorldMap& map) {
         local last
         events.onStep(function()
             local rider = race.riders()[1]
-            local car, drives = rider.seat()
+            local car, drives, is_vehicle = rider.seat()
             if car then
-                assert(drives and not rider.isOnBike() and rider.enter(car, { camera_distance = 9, camera_height = 2 }) and rider.enter(car))
+                assert(drives and is_vehicle and not rider.isOnBike() and rider.enter(car, { camera_distance = 9, camera_height = 2 }) and rider.enter(car))
                 assert(not pcall(rider.enter, car, { camera_distance = -1 }) and not pcall(rider.enter, rider))
                 car.setEngineSound(false)
                 shared.throttle = math.max(shared.throttle or 0, rider.controls().throttle)
@@ -278,7 +278,7 @@ void testToTheEnd(const Content& content, const WorldMap& map) {
 void testHelicopter(const Content& content, const WorldMap& map) {
     std::puts("In a helicopter of Lua:");
     const ScriptErrors errors;
-    Race race(content, map, modsWith(""));
+    Race race(content, map, modsWith("events.onStep(function() local thing, _, is_vehicle = race.riders()[1].seat() assert(is_vehicle == nil or not is_vehicle) assert((thing == nil) == (is_vehicle == nil)) end)"));
     race.rest(6);
     const ObjectId id = (*race.world.objects.begin()).id;
     const auto craft = [&]() -> const MovingObject& { return *race.world.objects.find(id); };

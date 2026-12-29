@@ -52,7 +52,7 @@ int riderLeave(World& world, Rider& rider, const Args& args) {
     return giveBack(args, true);
 }
 
-// And whether they drive it. Nothing from the moment on in which they were told to leave.
+// And whether they drive it, and whether it is a vehicle. Nothing from the moment on in which they were told to leave.
 int riderSeat(ScriptState& state, const Rider& rider, const Args& args) {
     const World& world = *state.world;
     const bool is_vehicle = world.vehicles.find(rider.seat.vehicle) != nullptr;
@@ -61,7 +61,8 @@ int riderSeat(ScriptState& state, const Rider& rider, const Args& args) {
     }
     giveBack(args, is_vehicle ? vehicleForLua(state, rider.seat.vehicle) : objectForLua(state, rider.seat.object));
     giveBack(args, rider.seat.drives);
-    return 2;
+    giveBack(args, is_vehicle);
+    return 3;
 }
 
 int riderControls(const World&, const Rider& rider, const Args& args) {
