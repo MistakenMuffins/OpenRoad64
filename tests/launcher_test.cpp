@@ -302,6 +302,8 @@ void testRacePage(Launcher& launcher, SDL_Window* window, SDL_Renderer* renderer
     check(choices.mode == GameMode::COP, "which stays on the next road too");
     click("race.track", 0.01f);
     click("race.mode", 0.5f);
+    check(choices.mode == GameMode::FREE_ROAM && choices.players[0].bike == usual_bike, "a free roam, on their own bikes");
+    click("race.mode", 0.5f);
     check(choices.mode == GameMode::THRASH && choices.players[0].bike == usual_bike, "but no laps, and everybody has their own bike again");
     std::set<int> police;
     for (int i = 0; i < 9; i++) {
