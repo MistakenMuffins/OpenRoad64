@@ -109,9 +109,83 @@ void comeBack(const World& world, const TrackPath& path, Vehicle& car) {
     if (const std::optional<DriveMode> mode = path.nodes.empty() ? std::nullopt : modeInTraffic(world, path, car, is_brought)) {
         becomeTraffic(world, car, *mode);
     } else if (is_brought) {
-        // Its driver has done its part, but it isn't in its lane: once more.
+        // Its driver has done its part, but it isn't in its lane: once more. It is still on its way since then.
+        const std::uint32_t since = car.orders.task_step;
         car.orders.task = CarTask::NONE;
         giveTask(world, car, CarTask::REJOIN);
+        car.orders.task_step = since;
+    }
+}
+
+// --- For one that doesn't find back ---
+
+bool isSeen(const World& world, const Vec2f& place) {
+    constexpr float NEAR = 300;  // metres: the original's traffic comes a little further ahead than that
+    for (const auto [id, rider] : world.riders) {
+        if (isSomebodys(rider) && RR_vec2DistanceSq(RR_vec3ToVec2(rider.body.body.pos), place) < NEAR * NEAR) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool isRoadFree(const World& world, const TrackPath& path, const Vehicle& car, float dist, const Vec2f& place) {
+    constexpr float VEHICLE_ROOM = 40;
+    constexpr float RIDER_ROOM = 60;
+    for (const auto [id, other] : world.vehicles) {
+        const bool is_elsewhere = other.is_free && !other.state.beside.is_on_road;
+        if (&other != &car && !is_elsewhere && std::fabs(gapAlong(path, dist, other.dist)) < VEHICLE_ROOM + other.length) {
+            return false;
+        }
+    }
+    for (const auto [id, rider] : world.riders) {
+        if (rider.is_active && RR_vec2DistanceSq(RR_vec3ToVec2(rider.machine.body.pos), place) < RIDER_ROOM * RIDER_ROOM) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// The nearest place on the race's road where it can become one of the traffic unseen.
+std::optional<TrackSpot> unseenPlace(const World& world, const TrackPath& path, const Vehicle& car) {
+    constexpr float STEP = 25;     // metres
+    constexpr int FIRST_NODE = 4;  // before and after these the traffic stands: see mindRoadEnds in traffic.cpp
+    const int end_node = path.nodeCount() - 5;
+    const float own_dist = RR_minF(car.dist, path.path_length);
+    for (float away = 0; away < path.path_length; away += STEP) {
+        for (const float dist : {own_dist + away, own_dist - away}) {
+            if (!(dist > 0) || dist > path.path_length) {
+                continue;
+            }
+            const std::optional<TrackSpot> spot = RR_roadSpotFind(path, dist);
+            if (!spot || spot->node < FIRST_NODE || spot->node >= end_node) {
+                continue;
+            }
+            const Vec2f place = middleAt(path, {spot->node, spot->t});
+            if (!isSeen(world, place) && isRoadFree(world, path, car, dist, place)) {
+                return spot;
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+// Not all roads lead to the race's, and a car may be caught between rocks. If it isn't back after a while it is put there, as soon as no
+// player can see it vanish or come.
+void comeBackUnseen(const World& world, const TrackPath& path, Vehicle& car) {
+    constexpr float PATIENCE = 30;  // seconds
+    const auto rate = static_cast<std::uint32_t>(world.rules.steps_per_second);
+    const bool looks_now = (world.step + static_cast<std::uint32_t>(car.number)) % rate == 0;
+    const float waited = static_cast<float>(world.step - car.orders.task_step) * world.rules.stepSeconds();
+    if (!looks_now || waited < PATIENCE || isSeen(world, RR_vec3ToVec2(car.body.pos_next))) {
+        return;
+    }
+    if (const std::optional<TrackSpot> spot = unseenPlace(world, path, car)) {
+        placeOnPath(car, path, *spot, world.content.ride_tuning.gravity);
+        car.off_world = false;
+        RR_objInit(car.obj[0]);
+        RR_objInit(car.obj[1]);
+        becomeTraffic(world, car, DriveMode::LANE);
     }
 }
 
@@ -179,6 +253,9 @@ void stepFreeCar(Ride& ride, Vehicle& car) {
     updateBeside(ride, car);
     if (comesBack(car)) {
         comeBack(ride.world, ride.path, car);
+        if (car.is_free && !ride.path.nodes.empty()) {
+            comeBackUnseen(ride.world, ride.path, car);
+        }
     }
 }
 

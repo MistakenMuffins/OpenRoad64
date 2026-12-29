@@ -82,6 +82,8 @@ void RR_trafficPlaceAt(Vehicle& car, const Vec2f& pos, const Vec2f& dir, float g
     car.accel = gravity;
 }
 
+}  // namespace
+
 void placeOnPath(Vehicle& car, const TrackPath& path, const TrackSpot& spot, float gravity) {
     RacerInfo place;
     RR_racerInfoReset(path, place);
@@ -102,6 +104,8 @@ void placeOnPath(Vehicle& car, const TrackPath& path, const TrackSpot& spot, flo
     pos.y -= normal.y * LANE_OFFSET * car.dir;
     RR_trafficPlaceAt(car, pos, tangent, gravity);
 }
+
+namespace {
 
 // Files it behind all others, until the next step sorts them.
 VehicleId enter(World& world, Vehicle& car) {
