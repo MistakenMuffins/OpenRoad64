@@ -113,6 +113,14 @@ void steerAlong(const World& world, Vehicle& car, bool is_backward, float offset
     car.orders.has_controls = true;
     car.orders.controls = {.steer = RR_clampF(-turn * 2, -1, 1), .throttle = body.speed < speed ? 1.0f : 0.0f, .brake = body.speed > speed + 1 ? 0.5f : 0.0f};
 }
+float laneOf(const World& world, const Vehicle& car);
+// In place of CarTask::REJOIN. A car whose controls somebody has doesn't come back by itself, so it is given back again in each step.
+void bringBack(const World& world, Vehicle& car, float speed) {
+    giveBack(world, car);
+    if (car.is_free) {
+        steerAlong(world, car, car.dir < 0, laneOf(world, car), speed);
+    }
+}
 float laneOf(const World& world, const Vehicle& car) {
     return usualOffset(pathOf(world).nodes[static_cast<std::size_t>(car.node)], car, DriveMode::LANE) * car.dir;
 }
@@ -235,11 +243,10 @@ void testThereAndBack(const Content& content, const WorldMap& map) {
                     takeOver(world, car);
                 }
                 // Half of them drive a little beside their lane meanwhile, so that they have to come back to it.
-                const float beside = i < 7 * rate && car.number % 2 == 0 ? -2.5f : 0;
-                if (i == 7 * rate) {
-                    giveBack(world, car);
-                }
-                if (car.is_free) {
+                const float beside = car.number % 2 == 0 ? -2.5f : 0;
+                if (i >= 7 * rate) {
+                    bringBack(world, car, 22);
+                } else if (car.is_free) {
                     steerAlong(world, car, car.dir < 0, laneOf(world, car) + beside, 22);
                 }
             }
@@ -307,7 +314,9 @@ void testTrafficBrakes(const Content& content, const WorldMap& map) {
     forEach(tracks.size() * 24, [&](std::size_t number) {
         const auto kind = static_cast<InWay>(number % 4);
         const float dir = number / 4 % 2 == 0 ? 1.0f : -1.0f;
-        World world = emptyRace(content, tracks[number / 24]);
+        constexpr int RATES[] = {17, 25, 60};
+        const int rate = RATES[number / 24 % 3];
+        World world = emptyRace(content, tracks[number / 24], rate);
         const TrackPath& path = pathOf(world);
         const float place = path.path_length * (0.3f + 0.2f * static_cast<float>(number / 8 % 3));
         const float from = place - dir * 260;
@@ -333,7 +342,7 @@ void testTrafficBrakes(const Content& content, const WorldMap& map) {
         float least_height = 1000;  // between them, as they come near
         float slowest = 1000;  // on the way to one on another level
         float height_near = 0;  // the most between them once it is too late to brake
-        for (int i = 0; i < 25 * 25; i++) {
+        for (int i = 0; i < 25 * rate; i++) {
             Vehicle& now = *world.vehicles.find(free_id);
             const Vehicle& car = *world.vehicles.find(id);
             if (kind == InWay::COMES || kind == InWay::LEADS_SLOWLY) {
@@ -385,6 +394,85 @@ void testTrafficBrakes(const Content& content, const WorldMap& map) {
     }
     check(other_levels > 0 && slowed == 0, std::format("but {} on another level don't stop it", other_levels));
     std::printf("      not judged: %d where it drove more than %.1f m above or below the free car until just before it\n", came_up, static_cast<double>(OTHER_LEVEL));
+}
+
+// A police car that chases takes no notice of junctions. But a free car can stand across one.
+void testPoliceAtJunctions(const Content& content, const WorldMap& map) {
+    constexpr float FAST = 2;  // metres a second
+    const std::vector<TextId> tracks = tracksOf(content);
+    std::atomic<int> tries = 0, hits = 0;
+    forEach(tracks.size(), [&](std::size_t number) {
+        World start = emptyRace(content, tracks[number]);
+        run(start, map, 1);
+        const TrackPath& path = pathOf(start);
+        float dist = 0;
+        for (int node = 0; node < path.nodeCount() - 8; node += 2) {
+            const float length = RR_bezier2LengthRough(path.nodeCurve(node));
+            const float middle = dist + length * 0.5f;
+            dist += length;
+            if (path.nodes[static_cast<std::size_t>(node)].type == RoadNodeType::POINT || middle < 400) {
+                continue;
+            }
+            World world = start;
+            const VehicleId free_id = addVehicle(world, path, TAXI, middle, 1);
+            standStill(world, *world.vehicles.find(free_id));
+            turnCar(*world.vehicles.find(free_id), 1.5f);
+            const VehicleId police_id = addVehicle(world, path, POLICE_CAR, middle - 200, 1);
+            world.vehicles.find(police_id)->mode = world.vehicles.find(police_id)->new_mode = DriveMode::OVERTAKE;
+            bool was_on_other_level = false, has_hit = false;
+            for (int i = 0; i < 16 * 25 && !has_hit; i++) {
+                step(world, map);
+                const Vehicle& police = *world.vehicles.find(police_id);
+                const Vehicle& free = *world.vehicles.find(free_id);
+                const float gap = std::fabs(police.dist - free.dist);
+                const float height = std::fabs(police.body.pos.z - free.body.pos.z);
+                was_on_other_level = was_on_other_level || (gap < 40 && height > OTHER_LEVEL);
+                has_hit = police.body.speed > FAST && height < 3 && gap < police.length * 0.5f + free.state.beside.half_length &&
+                          std::fabs(police.offset - free.offset) < police.width * 0.5f + free.state.beside.half_width;
+            }
+            if (!was_on_other_level) {
+                tries++;
+                hits += has_hit ? 1 : 0;
+            }
+        }
+    });
+    check(tries > 150 && hits < tries / 30, std::format("a police car in a chase brakes for a free car across a junction: {} of {} hit it", hits.load(), tries.load()));
+}
+
+// Whoever has a car's controls keeps it, whatever others have told it before. And nobody is given back where the traffic stands for good.
+void testWhoseItIs(const Content& content, const WorldMap& map) {
+    World world = emptyRace(content, baseId(TRACK_BAYSIDE));
+    world.rules.police.car_chase_seconds = 2;
+    run(world, map, 5);
+    Vehicle& car = *world.vehicles.find(addVehicle(world, pathOf(world), TAXI, 600, 1));
+    Vehicle& police = *world.vehicles.find(addVehicle(world, pathOf(world), POLICE_CAR, 900, -1));
+    run(world, map, 0.2f);
+    takeOver(world, car);
+    turnCar(car, 0.5f);
+    giveBack(world, car);
+    turnCar(car, -0.5f);
+    startChase(world, police, firstPlayer(world)->machine.racer);
+    for (Vehicle* const one : {&car, &police}) {
+        one->orders.has_controls = true;
+        one->orders.controls = {.brake = 1};
+        one->body.vel = {};
+    }
+    run(world, map, 3);
+    check(car.is_free && car.orders.has_controls && police.is_free && police.orders.has_controls && !hasSiren(police), "a car whose controls somebody has isn't taken from them, on its way back or after a chase");
+    car.orders.has_controls = false;
+    run(world, map, 0.2f);
+    check(!car.is_free, "without them it comes back");
+
+    Vehicle& first = *world.vehicles.find(addVehicle(world, pathOf(world), TAXI, 8, 1));
+    run(world, map, 0.04f);
+    takeOver(world, first);
+    bool was_stopped = false;
+    for (int i = 0; i < 20 * 25; i++) {
+        bringBack(world, first, 15);
+        was_stopped = was_stopped || (!first.is_free && first.body.speed == 0);
+        step(world, map);
+    }
+    check(!first.is_free && !was_stopped && first.dist > 200, std::format("one that is given back right at the start drives on, {:.0f} m by now", first.dist));
 }
 
 // The traffic never changes a free car, not even a police car that sends all others to the edge of the road.
@@ -452,7 +540,6 @@ void testNoPath(const Content& content, const WorldMap& map) {
     run(world, map, 1);
     giveBack(world, *world.vehicles.find(id));
     run(world, map, 2);
-for (auto [i,c]: world.vehicles) std::printf("car %d %f %f %f node %d t %f dist %f\n", c.is_free, c.body.pos.x, c.body.pos.z, c.body.speed, c.node, c.t, c.dist);
     const Vehicle* const car = world.vehicles.find(id);
     check(car != nullptr && isWhole(car->state) && std::isfinite(car->body.pos.x) && std::isfinite(car->body.pos.z), "without a path a free car stays where it is, whatever it is told");
 }
@@ -613,11 +700,11 @@ struct PoliceCarRace {
         watch.startRace();
     }
     Vehicle& car() { return *world.vehicles.find(id); }
-    // The test drives it if it is free: to its lane.
+    // The test drives it to its lane if it is on its way back.
     void run(float seconds) {
         for (int i = 0; i < static_cast<int>(seconds * 25); i++) {
-            if (world.vehicles.find(id) != nullptr && car().is_free && (car().orders.task == CarTask::CHASE || car().orders.task == CarTask::REJOIN)) {
-                steerAlong(world, car(), car().dir < 0, laneOf(world, car()), 15);
+            if (world.vehicles.find(id) != nullptr && car().is_free && car().orders.task == CarTask::REJOIN) {
+                bringBack(world, car(), 15);
             }
             step(world, map);
             const std::vector<PoliceEvent> all = watch.step(world);
@@ -684,7 +771,6 @@ void testPoliceCars(const Content& content, const WorldMap& map) {
     {
         PoliceCarRace race = begin(900, -1);
         race.run(1);
-        race.car().orders.has_controls = false;
         giveTask(race.world, race.car(), CarTask::PULL_OVER);
         race.run(3);
         check(race.car().is_free && race.car().orders.task == CarTask::PULL_OVER && race.wasOneChase(ChaseEnd::CALLED_OFF), "another task ends the chase as well");
@@ -693,11 +779,13 @@ void testPoliceCars(const Content& content, const WorldMap& map) {
         // One that no mod has told anything.
         PoliceCarRace race(content, map, 5, 1);
         race.car().chase_time = 60;
+        race.car().body.speed = 0;  // it can't drive on so near to the start
         race.run(0.4f);
         const bool has_chased = hasSiren(race.car()) && race.events.size() == 1;
         takeOver(race.world, race.car());
         race.run(0.2f);
         check(has_chased && race.wasOneChase(ChaseEnd::CALLED_OFF) && !hasSiren(race.car()), "taking over a usual one ends its chase");
+        race.car().body.vel = {};
         giveBack(race.world, race.car());
         const bool was_at_once = !race.car().is_free;
         race.run(0.2f);
@@ -1002,6 +1090,8 @@ int main(int argument_count, char** arguments) {
         testNothingHappens(content, map);
         testThereAndBack(content, map);
         testTrafficBrakes(content, map);
+        testPoliceAtJunctions(content, map);
+        testWhoseItIs(content, map);
         testLeftAlone(content, map);
         testPutBack(content, map);
         testNoPath(content, map);

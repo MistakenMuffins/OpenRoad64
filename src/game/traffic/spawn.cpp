@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "game/cars/beside_road.hpp"
+#include "game/cars/free_cars.hpp"
 #include "game/core/angles.hpp"
 #include "game/core/numbers.hpp"
 #include "game/race/near_cells.hpp"
@@ -197,7 +198,7 @@ void planTraffic(Ride& ride) {
 void spawnTraffic(Ride& ride, float leader_dist) {
     constexpr float AHEAD = 350;
     const World& world = ride.world;
-    // A free one only counts as one that chases if it does.
+    // Of the free ones only those that chase take the place of another one.
     int police_cars = static_cast<int>(std::ranges::count_if(world.race.traffic, [&](VehicleId id) {
         const Vehicle& car = *world.vehicles.find(id);
         return car.kind == VehicleKind::POLICE_CAR && (!car.is_free || car.chase == CarChase::CHOSEN);
@@ -255,7 +256,7 @@ void leaveFarTraffic(Ride& ride) {
     const std::vector<VehicleId> traffic = ride.world.race.traffic;
     for (const VehicleId id : traffic) {
         const Vehicle& vehicle = *ride.world.vehicles.find(id);
-        const bool stays = vehicle.is_kept || (vehicle.is_free && vehicle.orders.task != CarTask::REJOIN);
+        const bool stays = vehicle.is_kept || (vehicle.is_free && !comesBack(vehicle));
         if (!stays && !near.has(vehicle.body.pos_next)) {
             removeVehicle(ride.world, id);
         }

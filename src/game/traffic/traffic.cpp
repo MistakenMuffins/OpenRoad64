@@ -57,13 +57,14 @@ public:
         } else if (minds_others) {
             mindThoseBefore();
         }
+        mindRoadEnds();
+        // Only now: at junctions a police car that chases takes another speed, whatever is in its way.
         if (minds_others) {
             mindFreeCars();
         }
         if (mindsRiders(m_ride.world, m_car)) {
             m_car.target_speed = RR_minF(m_car.target_speed, speedForRiders(m_ride.world, m_path, m_car, m_car.accel));
         }
-        mindRoadEnds();
         m_car.target_speed = withinOrder(m_car.target_speed);
         changeSpeed();
         if (m_body.speed > 0) {

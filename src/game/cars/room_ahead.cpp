@@ -4,6 +4,7 @@
 
 #include "game/cars/car_tuning.hpp"
 #include "game/riders/way.hpp"
+#include "game/traffic/traffic.hpp"
 
 namespace {
 
@@ -69,7 +70,7 @@ float speedForRiders(const World& world, const TrackPath& path, const Vehicle& c
     const float farthest = lookAhead(body.speed, braking);
     const RoadAhead road(path, {car.node, RR_clampF(car.t, 0, 1)}, car.dir < 0, farthest);
     const float own_side = road.here().offsetOf(own);
-    const Aim chased = {.kind = car.chase == CarChase::CHOSEN ? AimKind::RIDER : AimKind::NOTHING, .rider = car.chased};
+    const Aim chased = {.kind = AimKind::RIDER, .rider = chasedBy(world, car)};
     float most = NO_LIMIT;
     seeRiders(world, chased, [&](const Vec3f& pos, const Vec3f& vel) {
         const Vec2f place = RR_vec3ToVec2(pos);

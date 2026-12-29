@@ -73,9 +73,11 @@ bool wouldTouch(const World& world, const TrackPath& path, const Vehicle& car) {
 
 // How it would drive as one of the traffic from now on. Nothing if it can't be one yet.
 std::optional<DriveMode> modeInTraffic(const World& world, const TrackPath& path, const Vehicle& car, bool is_brought) {
-    // On the last curve they stand at once: whoever still drives there would stop dead.
-    const bool stops_dead = car.node >= path.lastCurve() && std::fabs(ownSpeed(car)) > 1;
-    if (car.off_world || stops_dead || !looksAlong(path, car, is_brought) || wouldTouch(world, path, car)) {
+    // On the last curve they stand at once: whoever still drives there would stop dead. On the first ones they brake and stand for good,
+    // and one that drives along with the race would never get away from there.
+    const bool would_stop = car.node >= path.lastCurve() || (car.node < 3 && car.dir > 0);
+    const bool stops_there = would_stop && std::fabs(ownSpeed(car)) > 1;
+    if (car.off_world || stops_there || !looksAlong(path, car, is_brought) || wouldTouch(world, path, car)) {
         return std::nullopt;
     }
     const PathNode& node = path.nodes[static_cast<std::size_t>(car.node)];
@@ -149,6 +151,8 @@ void giveBack(const World& world, Vehicle& car) {
     }
 }
 
+bool comesBack(const Vehicle& car) { return car.is_free && car.orders.task == CarTask::REJOIN && !car.orders.has_controls; }
+
 VehicleId addFreeCar(World& world, int model, const Vec3f& pos, float heading) {
     const VehicleId id = addVehicleAt(world, model, pos, heading);
     if (Vehicle* const car = world.vehicles.find(id)) {
@@ -171,7 +175,7 @@ void stepFreeCar(Ride& ride, Vehicle& car) {
     }
     moveCar(ride, car, controls);
     updateBeside(ride, car);
-    if (car.orders.task == CarTask::REJOIN) {
+    if (comesBack(car)) {
         comeBack(ride.world, ride.path, car);
     }
 }

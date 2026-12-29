@@ -273,9 +273,11 @@ bool RR_racerPutBack(Ride& ride, Rider& rider, float dist, float range, bool kee
     }
 
     float race_dist = node_start + dist;
-    const bool is_free_of_cars = isClearOfFreeCars(world, path, race_dist);
-    if (race_dist != node_start + dist && race_dist < last_dist) {
-        dist = race_dist - node_start;
+    bool is_free_of_cars = isClearOfFreeCars(world, path, race_dist);
+    if (race_dist != node_start + dist) {
+        // Not past the finish: there they wait.
+        is_free_of_cars = is_free_of_cars && race_dist < last_dist;
+        dist = race_dist < last_dist ? race_dist - node_start : dist;
     }
     if (is_checked && !is_forced && !(is_free_of_cars && isRoomBehind(ride, rider, node_start + dist) && isClearOfTraffic(world, node_start + dist, put_back_speed))) {
         return false;

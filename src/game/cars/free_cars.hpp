@@ -11,6 +11,8 @@ void takeOver(const World& world, Vehicle& car);
 // along the road. Else it is on its way there (CarTask::REJOIN) and stays free until then. If no player is near it leaves the race
 // meanwhile, as the others do. Its controls are over with it; the single decisions in CarOrders stay.
 void giveBack(const World& world, Vehicle& car);
+// Whether it is on its way back. Not while somebody else has its controls: then it is theirs until they let go of them.
+bool comesBack(const Vehicle& car);
 // A new free one that stands anywhere in the world. `model` is a number in Content::vehicles, `heading` in radians. None if there is no
 // such model.
 VehicleId addFreeCar(World& world, int model, const Vec3f& pos, float heading);

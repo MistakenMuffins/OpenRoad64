@@ -155,7 +155,7 @@ void stepFreeChase(const World& world, Vehicle& car, float seconds) {
     if (car.chase == CarChase::CHOSEN) {
         return;
     }
-    const bool goes_back = duty.goes_back;
+    const bool goes_back = duty.goes_back && !orders.has_controls;  // else somebody drives it
     duty = {};
     if (goes_back) {
         giveBack(world, car);
