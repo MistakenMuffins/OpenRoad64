@@ -119,6 +119,15 @@ int slotOf(SkinPicture picture) {
     return PartPicture::OWN;
 }
 
+std::vector<ModelId> uploadGround(Renderer& renderer, const WorldMap& world, const UploadedAssets& uploaded) {
+    std::vector<ModelId> cells;
+    for (const WorldCell& cell : world.cells) {
+        const bool has_ground = cell.exists && !cell.mesh.indices.empty();
+        cells.push_back(has_ground ? renderer.addMesh(meshOf(cell.mesh, uploaded), "ground") : ModelId{});
+    }
+    return cells;
+}
+
 UploadedAssets uploadAssets(Renderer& renderer, const Assets& assets, const ContentList<Texture>& instead) {
     UploadedAssets uploaded;
     const auto chosen = [&instead](const TextId& id, const Texture& texture) -> const Texture& {
@@ -155,10 +164,7 @@ UploadedAssets uploadAssets(Renderer& renderer, const Assets& assets, const Cont
         uploaded.skins.push_back(renderer.addTextureSet(pictures));
     }
 
-    for (const WorldCell& cell : assets.world.cells) {
-        const bool has_ground = cell.exists && !cell.mesh.indices.empty();
-        uploaded.cells.push_back(has_ground ? renderer.addMesh(meshOf(cell.mesh, uploaded), "ground") : ModelId{});
-    }
+    uploaded.cells = uploadGround(renderer, assets.world, uploaded);
     std::vector<TextureId> sky;
     for (int number = SPRITE_SKY_01; number <= SPRITE_SKY_16; number++) {
         sky.push_back(uploaded.sprite(baseId(AssetKind::SPRITE, number)));

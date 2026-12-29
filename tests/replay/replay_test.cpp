@@ -83,6 +83,28 @@ void testRace() {
     check(unpacked && wrongSteps(*unpacked, checksums, 0) == 0, std::format("as a file it has {} KB, and is the same race", packed.size() / 1024));
     check(unpacked && unpacked->own_riders == replay.own_riders && unpacked->crashes == replay.crashes && unpacked->content == 77 && unpacked->mods.size() == 1, "with all that belongs to it");
 
+    // A mod that stays on its PC is in the file only by its name.
+    Replay with_own = replay;
+    Mod& own = with_own.mods.emplace_back();
+    own.info.id = "my_own";
+    own.name = "My own";
+    own.is_shared = false;
+    own.info.hash.fill(7);
+    own.options.push_back({.id = "size", .kind = OptionKind::TEXT, .usual = std::string("1")});
+    own.chosen["size"] = "3";
+    std::optional<Replay> without = unpackReplay(packReplay(with_own));
+    check(without && without->mods.size() == 2 && without->mods[1].info.id == "my_own" && !without->mods[1].is_shared && without->mods[1].files.empty(), "a mod that isn't shared is there without its files");
+    if (without) {
+        check(without->takeOwnMods({}) == "my_own", "whoever doesn't have it gets to know that");
+        Mod other = own;
+        other.files["world.json"] = "{}";
+        other.chosen.clear();
+        other.info.hash.fill(8);
+        check(without->takeOwnMods(std::span(&other, 1)) == "my_own", "nor is another version of it enough");
+        other.info.hash = own.info.hash;
+        check(without->takeOwnMods(std::span(&other, 1)).empty() && without->mods[1].files.contains("world.json") && without->mods[1].chosen["size"] == "3", "else it is taken, as it was set in the race");
+    }
+
     int read = 0;
     Random random;
     random.seed = 5;

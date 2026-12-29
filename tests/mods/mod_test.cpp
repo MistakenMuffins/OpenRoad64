@@ -117,6 +117,10 @@ void testPack() {
                back->files == mod.files, "the same mod comes back");
     expect(back && back->info.size == packed.size() && back->info.hash == sha256(packed), "with its size and hash");
     expect(back && packMod(*back) == packed, "and packs the same");
+    Mod own = mod;
+    own.is_shared = false;
+    const std::optional<Mod> own_back = unpackMod(packMod(own));
+    expect(back && back->is_shared && own_back && !own_back->is_shared, "it is known whether it may be shared");
     // Written down, as a change would make PCs with different builds disagree.
     std::printf("      hash of the packed mod: %s\n", toHex(sha256(packed)).c_str());
 

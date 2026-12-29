@@ -50,6 +50,7 @@ race, or switching the mod off and on, isn't enough.
 | `version` | A whole number from 1. Raise it with every release |
 | `name` | What players see |
 | `kind` | `gameplay` (the default) changes the race, so every player in it needs the mod. `visual` is only for this player: it can look at the race but not change it. Of a visual mod only `ui.lua` runs, never `main.lua` |
+| `shared` | `false`: the mod stays on this PC. It isn't used in online games, can't be packed into one file, and a replay only remembers its name, so it needs the mod to be there. For mods with things that aren't yours to give away, such as those that an importer makes. Optional |
 | `needs` | Mods that must load before yours, such as one whose bikes you change. A gameplay mod can only need gameplay mods. Optional |
 | `works_with` | Mods that load before yours if they are there, for one that adds something to them but also goes without. Optional |
 | `replaces` | Your models, animations, sounds, songs and effects in the place of the game's: `{ "base:model_car_taxi": "my_mod:model_taxi" }`, see [Replacing the game's own](#replacing-the-games-own). Optional |
@@ -204,6 +205,10 @@ and not `onRaceEnd` and `onRide`.
 | `rider.attach(id)` | Race | Puts an attachment on him or his bike, see "Hats, plates and other attachments". `true` if he has it now, `false` if he has 16 already |
 | `rider.detach(id)` | Race | Takes it off. `false` if he didn't have it |
 | `rider.attachments()` | Race | A list of the IDs that he has, his bike's included |
+| `rider.setModel(id)` | Race | He looks like this from now on: a model of `content.addRiderModel`, see [A model for one rider](#a-model-for-one-rider). `nil` gives him his own again |
+| `rider.model()` | Race | Its ID, or `nil` if he looks as usual |
+| `rider.setVoice(id)` | Race | He cries with this voice of `content.addVoice` from now on, see [A voice for one rider](#a-voice-for-one-rider). `nil` gives him his own again |
+| `rider.voice()` | Race | Its ID, or `nil` if he sounds as usual |
 | `rider.playAnimation(id)` | Race | He makes a movement of a mod, see [New animations](#new-animations). `false` if he can't now, as he lies on the ground |
 | `rider.playFrom(group)` | Race | He makes one of a group, by chance. `false` if none of them fits his bike and speed |
 | `rider.stopAnimation()` | Race | He goes on as usual |
@@ -449,6 +454,10 @@ and not `onRaceEnd` and `onRide`.
 | `content.addAttachment(id, { model =, on =, place =, position =, turn =, scale =, for_everybody = })` | Loading | Something to wear, or for a bike; see "Hats, plates and other attachments". `model`, `on` and `place` are needed |
 | `content.attachment(id)` | Always* | A copy of `model`, `on`, `place`, `scale` and `for_everybody` |
 | `content.attachments()` | Always* | A list of all IDs |
+| `content.addRiderModel(id, { sport =, cruiser = })` | Loading | A model that `rider.setModel` can give to a rider, see [A model for one rider](#a-model-for-one-rider). `cruiser`: another one for cruisers. At most 64 |
+| `content.riderModels()` | Always* | A list of all IDs |
+| `content.addVoice(id, { light =, hard =, knocked_out = })` | Loading | A voice that `rider.setVoice` can give to a rider: a group of sounds for each, see [A voice for one rider](#a-voice-for-one-rider). At most 256 |
+| `content.voices()` | Always* | A list of all IDs |
 | `content.addAnimation(id, { animation =, cruiser = })` | Loading | A new movement for riders, from a `.glb` or a `.json` in `anims`, see [New animations](#new-animations). `cruiser`: another file for riders on cruisers |
 | `content.animations()` | Always* | A list of the IDs of all that mods have added |
 | `content.addToGroup(group, id, { weight =, seat =, min_speed =, max_speed = })` | Loading | Puts an animation into a group, of which one is picked by chance. The options can be left out |
@@ -1333,6 +1342,21 @@ replace that one as well if you have a finer one yourself.
 The file for `my_mod:anim_wheelie` is `anims/anim_wheelie.glb` or `anims/anim_wheelie.json`, made as in [New animations](#new-animations). All of its bones
 count, and the game decides how fast it plays. The animations of weapons can't be replaced.
 
+### A model for one rider
+
+`replaces` changes all riders that have the same model. To change only some, let a gameplay mod add the model, and give it to whom you like:
+
+    content.addRiderModel("my_mod:clown", { sport = "my_mod:model_clown", cruiser = "my_mod:model_clown_cruiser" })
+
+    events.onRaceStart(function()
+        race.riders()[1].setModel("my_mod:clown")
+    end)
+
+The files are made like those that replace a rider: the same names for the parts of the body, `sport` in the pose of
+`base:model_rider_sport_man` and `cruiser` in that of `base:model_rider_cruiser_man`. Without `cruiser` the first one is on both. It
+can change in the middle of a race too, and all players online see it. Only the look changes: he rides, fights and falls as before, his
+animations are the same, and what he wears stays at the places of the usual rider. The menus show him as he was.
+
 ### New animations
 
 A new movement for riders, such as a raised fist, is a file in the folder `anims` whose name begins with `anim_`. In it are
@@ -1485,6 +1509,20 @@ group as well, and everybody hears the same one of it. The game's groups are `ba
 `base:busted_sounds`, `base:busted_by_man_sounds`, `base:busted_by_woman_sounds`, `base:policeman_shouts` and `base:policewoman_shouts`, and
 of the riders' voices `base:sport_man_light_cries`: with `sport` or `cruiser`, `man` or `woman`, and `light`, `hard` or `knocked_out`.
 
+### A voice for one rider
+
+What a rider cries when he is struck comes from the groups above, by his clothes. A gameplay mod can give a voice of its own to whom it likes:
+
+    content.addVoice("my_mod:clown", { light = "my_mod:clown_giggles", hard = "my_mod:clown_cries", knocked_out = "my_mod:clown_cries" })
+
+    events.onRaceStart(function()
+        race.riders()[1].setVoice("my_mod:clown")
+    end)
+
+Each is a group of sounds, one from your `mod.json` or one of the game's. `light` is for a tapped punch, `hard` for all other blows and `knocked_out` for the
+last one, and for a jammed wheel. What you leave out sounds as usual. The sounds can be long, whole sentences too: when the next one comes, it cuts off the one before.
+All else that he should say, such as when he overtakes somebody, you play yourself, with `sound.play` and `rider`.
+
 ### Effects
 
 An effect is many small pictures that fly around: smoke, fire, sparks. `effects.play` needs a `rider`, a `vehicle`, an `object` or a place `at`. With a rider
@@ -1552,6 +1590,37 @@ put them that close for an unbroken line.
 
 Marks stay until the race ends, the newest 50,000 of each sort. They are only to be looked at: nobody rides differently on them. Whoever
 joins a race later doesn't see those from before.
+
+## Maps of your own
+
+A gameplay mod can bring whole maps. Each is a world of its own: a race on it doesn't have the original's island, and the original's
+stays as it is. Once a mod has one, "Map type" appears on the Thrash page. Online there are none yet.
+
+The file for `my_mod:map_valley` is `maps/map_valley.json`:
+
+    {
+        "name": "Green Valley",
+        "picture": "images/valley.png",
+        "ground": ["models/valley_ground.glb"],
+        "surfaces": { "Asphalt": "road", "Cliff": "wall", "Leaves": "none" },
+        "races": [
+            { "name": "Valley run", "points": [[0, 0, 5], [300, 40, 6], [600, 0, 4]], "width": 12, "loop": false }
+        ],
+        "props": [{ "model": "base:model_cow_spotted", "place": [40, 25, 5.2] }]
+    }
+
+| Entry | What |
+|---|---|
+| `name` | What the menu calls it, at most 40 letters |
+| `picture` | A `.png` with the overview for the menu, at most 1024 x 1024. It can be left out |
+| `ground` | 1 to 64 `.glb` files, which together are the ground. In metres, with the middle of the map at the origin |
+| `solid` | The same for a second ground that nobody sees. If there is one, `ground` is only seen, and `solid` is what one rides on and crashes into: simpler and smoother, such as walls without windows. It can be left out |
+| `surfaces` | What the materials are, by their names in Blender: `road`, `dirt_road`, `shoulder_dirt`, `shoulder_grass`, `shoulder_rock`, `dirt`, `grass`, `rock`, `water`, `building`, `trees`, `wall`, or `none` for what one goes through. A material that isn't here is what its name sounds like, else `grass` |
+| `races` | Ways over roads that the ground already has, with the entries of `roads` in [world.json](#worldjson). A race has to be at least 300 m long. With `loop` it is for laps, tag and deathmatch, else for races to the finish |
+| `roads`, `props`, `zones`, `objects` | As in [world.json](#worldjson). A road here is laid on the ground, and with `race` it is a race too |
+
+Whatever is steeper than about 70 degrees is a wall, whatever its material. Colors on the corners of the ground are shown, unlike those of
+other models. Riders and vehicles are lit by the color of the ground under them. Ground without colors is fully bright. Each ground file can have 2 million triangles and 1000 materials, and the map can reach 30 km from its middle.
 
 ## world.json
 
@@ -2187,7 +2256,8 @@ somebody plays the Big Game: ask `big_game.player()` first.
 | `replay.watch(name)`, `replay.watchCrashes(name)` | Menu | The whole race, or its best crashes; without a name those of the last one. Give back what is wrong, or `nil` |
 | `replay.save()`, `replay.remove(name)` | Menu | Keeps the last race as a file in the folder `replays`, or deletes one there. They give back what is wrong, or `nil` |
 | `setup.startDemo()` | Menu | A race that only computer riders ride, as behind the title. `base:title` opens when it is over, the main menu if the player ends it |
-| `setup.tracks()` | Always | A list of `{ id, name_key, is_circuit, metres }`. `langText(name_key)` is its name |
+| `setup.tracks()` | Always | A list of `{ id, name_key, is_circuit, metres, map }`. `langText(name_key)` is its name |
+| `setup.maps()` | Always | The maps of mods, a list of `{ id, name, has_picture }`. A track's `map` in `setup.tracks()` is the `id` of its map, or empty on the original's |
 | `setup.tracksOf(level)` | Always | The IDs of the tracks of that `RaceLevel`'s races, in their order. Tracks of mods come last on every level from 1 to 5. The arenas aren't in it |
 | `setup.bikes()` | Always | A list of `{ id, name_key, is_cruiser, level, acceleration, handling, durability }`: in `GameMode.COP` only the police's, else all others. `level` is the one whose shop has it; the last three are the shop's ratings, 0 to 100 |
 | `setup.physicsChoices()` | Always | A list of `{ steps_per_second, has_n64_jumps }` |

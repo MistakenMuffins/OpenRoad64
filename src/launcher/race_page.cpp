@@ -1,8 +1,10 @@
 #include "race_page.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <filesystem>
 #include <format>
+#include <future>
 #include <iterator>
 #include <optional>
 #include <set>
@@ -19,6 +21,7 @@
 #include "online/online_ui.hpp"
 #include "program/object_files.hpp"
 #include "program/replacements.hpp"
+#include "worlds/map_set.hpp"
 
 namespace {
 
@@ -122,6 +125,7 @@ bool RacePage::readLists(const std::string& rom_path) {
     }
     m_ui.load();
     replaceForMenus(m_ui.ownMods(), *assets);
+    readMaps(*assets);
     addWorlds(assets->world, assets->tracks, worldsOf(m_ui.ownMods()));
     Content content = raceContent(*assets);
     m_ui.noteProblem(addModContent(m_ui.ownMods(), content));
@@ -166,7 +170,79 @@ void RacePage::takeTracks(const Content& content) {
     m_tracks.clear();
     for (const auto& [id, kind] : content.tracks) {
         const bool is_circuit = kind.path->start != 0;
-        m_tracks.push_back({id, kind.name_key, is_circuit, is_circuit ? kind.path->lap_length : kind.path->path_length});
+        m_tracks.push_back({id, kind.name_key, is_circuit, is_circuit ? kind.path->lap_length : kind.path->path_length, {}});
+    }
+    m_tracks.insert(m_tracks.end(), m_map_tracks.begin(), m_map_tracks.end());
+}
+
+void RacePage::readMaps(Assets& assets) {
+    m_maps.clear();
+    m_map_tracks.clear();
+    const std::vector<Mod>& mods = m_ui.ownMods();
+    // A large map takes half a second, so several are made at the same time. Not all: each needs some 100 MB meanwhile.
+    struct Made {
+        std::optional<MapGround> ground;
+        ContentList<Track> tracks;
+    };
+    const std::vector<ModMap> maps = mapsOf(mods);
+    std::vector<Made> made(maps.size());
+    std::atomic<std::size_t> next = 0;
+    const auto make = [&] {
+        for (std::size_t i = next++; i < maps.size(); i = next++) {
+            Made& here = made[i];
+            here.ground = groundOf(maps[i], nullptr, assets.world.object_kinds);
+            if (here.ground) {
+                addWorlds(here.ground->world, here.tracks, std::span(&maps[i].things, 1));
+                addRaces(here.ground->world, here.tracks, maps[i]);
+            }
+        }
+    };
+    {
+        constexpr std::size_t MOST_WORKERS = 4;
+        std::vector<std::future<void>> workers;
+        while (workers.size() + 1 < std::min(maps.size(), MOST_WORKERS)) {
+            workers.push_back(std::async(std::launch::async, make));
+        }
+        make();
+        for (std::future<void>& worker : workers) {
+            worker.get();
+        }
+    }
+    for (std::size_t i = 0; i < maps.size(); i++) {
+        const ModMap& map = maps[i];
+        std::optional<MapGround>& ground = made[i].ground;
+        const ContentList<Track>& tracks = made[i].tracks;
+        if (!ground) {
+            continue;
+        }
+        Content content;
+        content.ride_tuning = assets.ride_tuning;
+        takeWorld(content, ground->world, tracks);
+        for (const auto& [id, kind] : content.tracks) {
+            const bool is_circuit = kind.path->start != 0;
+            m_map_tracks.push_back({id, kind.name_key, is_circuit, is_circuit ? kind.path->lap_length : kind.path->path_length, map.id});
+        }
+        if (content.tracks.size() == 0) {
+            LOG_ERROR("race", "{}: there is no race that one can ride", map.id.text());
+            continue;
+        }
+        MapChoice& choice = m_maps.emplace_back(MapChoice{map.id, map.file.name, false});
+        if (!map.file.picture.empty()) {
+            const std::string& file = std::ranges::find(mods, map.things.mod, [](const Mod& mod) { return mod.info.id; })->files.at(map.file.picture);
+            const std::span png(reinterpret_cast<const std::uint8_t*>(file.data()), file.size());
+            std::string problem;
+            std::optional<GlbPixels> pixels = isSafePng(png, map.file.picture, problem) ? readModPng(png) : std::nullopt;
+            if (pixels) {
+                Texture picture;
+                picture.width = pixels->width;
+                picture.height = pixels->height;
+                picture.pixels = std::move(pixels->rgba);
+                assets.sprites.add(map.id, std::move(picture));
+                choice.has_picture = true;
+            } else {
+                LOG_ERROR("race", "{}: its picture can't be used. {}", map.id.text(), problem);
+            }
+        }
     }
 }
 
@@ -275,14 +351,26 @@ void RacePage::addSetupFunctions() {
     ask("tracks", [this](const UiArgs&) {
         UiValue::List list;
         for (const TrackChoice& track : m_tracks) {
-            list.push_back(UiValue::Fields{{"id", track.id.text()}, {"name_key", track.name_key}, {"is_circuit", track.is_circuit}, {"metres", track.length}});
+            if (track.map.empty() || m_online == nullptr) {
+                list.push_back(UiValue::Fields{{"id", track.id.text()}, {"name_key", track.name_key}, {"is_circuit", track.is_circuit}, {"metres", track.length}, {"map", track.map.text()}});
+            }
+        }
+        return UiValue(std::move(list));
+    });
+    // Those of mods. Online there are none yet.
+    ask("maps", [this](const UiArgs&) {
+        UiValue::List list;
+        for (const MapChoice& map : m_maps) {
+            if (m_online == nullptr) {
+                list.push_back(UiValue::Fields{{"id", map.id.text()}, {"name", map.name}, {"has_picture", map.has_picture}});
+            }
         }
         return UiValue(std::move(list));
     });
     ask("tracksOf", [this](const UiArgs& args) {
         std::vector<TextId> roads;
         for (const TrackChoice& track : m_tracks) {
-            if (!track.is_circuit) {
+            if (!track.is_circuit && track.map.empty()) {
                 roads.push_back(track.id);
             }
         }
@@ -521,6 +609,9 @@ void RacePage::addOnlineFunctions() {
 // --- Online ---
 
 std::string RacePage::goOnline(bool as_host, const std::string& address) {
+    if (!track().map.empty()) {
+        chooseTrack(0);
+    }
     std::string problem;
     if (!saveSettings(m_settings_path, m_settings)) {
         problem = langText("settings.not_saved");
@@ -740,7 +831,7 @@ void RacePage::startDemo() {
     constexpr RaceLevel LEVELS[] = {RaceLevel::LEVEL_1, RaceLevel::LEVEL_2, RaceLevel::LEVEL_3, RaceLevel::LEVEL_4};
     std::vector<TextId> roads;
     for (const TrackChoice& track : m_tracks) {
-        if (!track.is_circuit) {
+        if (!track.is_circuit && track.map.empty()) {
             roads.push_back(track.id);
         }
     }

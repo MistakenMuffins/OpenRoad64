@@ -1425,8 +1425,11 @@ void testSettings(SDL_Window* window, SDL_Renderer* renderer, const std::string&
         mouseTo(launcher, window, menu.rowRect(0), 0.5f, SDL_BUTTON_LEFT);
         check(menu.tab() == TAB_ABOUT && menu.selectedRow() == -1, "About has nothing to select");
         pressGamepad(launcher, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
-        check(menu.tab() == TAB_MODS && menu.selectedRow() == 1, "Mods is before it, with the first mod below the heading");
+        check(menu.tab() == TAB_IMPORTERS && menu.selectedRow() == 1, "the importers are before it, with the first one below the heading");
+        pressGamepad(launcher, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
+        check(menu.tab() == TAB_MODS && menu.selectedRow() == 1, "and before them the mods");
         savePage("tab_mods");
+        pressGamepad(launcher, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
         pressGamepad(launcher, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
         pressKey(launcher, SDLK_DOWN);
         check(menu.tab() == TAB_GAMEPLAY && menu.selectedRow() == -1, "up and down among the sections change them, round the end");
@@ -1854,9 +1857,10 @@ void testLanguages(SDL_Window* window, SDL_Renderer* renderer, const std::string
         openPlayer(launcher, window, 1);
         savePicture(launcher, window, renderer, 1024, 768, folder + "/language_player.png");
         watchDrawnText(nullptr);
-        // Mods have the names that their makers gave them.
+        // Mods have the names that their makers gave them, and so have other games.
         std::erase_if(untranslated, [&launcher](const std::string& text) {
-            return std::ranges::any_of(launcher.ui().allMods(), [&text](const Mod& mod) { return mod.name.find(text) != std::string::npos; });
+            return std::ranges::any_of(allImporters(), [&text](const Importer& importer) { return std::string(importer.name).find(text) != std::string::npos; }) ||
+                   std::ranges::any_of(launcher.ui().allMods(), [&text](const Mod& mod) { return mod.name.find(text) != std::string::npos; });
         });
         for (const std::string& text : untranslated) {
             std::printf("      still English: %s\n", text.c_str());

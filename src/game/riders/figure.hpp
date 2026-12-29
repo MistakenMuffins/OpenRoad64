@@ -3,11 +3,23 @@
 
 #include <algorithm>
 
+#include "core/text_id.hpp"
+
 // The bike decides whether somebody sits as on a sports bike or a cruiser.
 struct RiderFigure {
     bool is_woman = false;
     int skin = 0;  // the clothes, 0 to 67: see UploadedAssets::skins
     bool operator==(const RiderFigure&) const = default;
+};
+
+// Another model for a rider, from a mod. Only looks: he rides, falls and is hit as before. Which one he has is Rider::model.
+struct RiderModel {
+    TextId sport, cruiser;  // by how he sits; the same if one does for both
+};
+
+// Other cries for a rider, from a mod: groups of sounds, by how bad it was. An empty one: his usual ones. Which voice he has is Rider::voice.
+struct RiderVoice {
+    TextId light, hard, knocked_out;
 };
 
 // The original's 45 characters: 10 men and 10 women for sports bikes, the same for cruisers, 5 of the

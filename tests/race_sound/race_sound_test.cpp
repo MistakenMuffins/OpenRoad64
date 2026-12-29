@@ -51,8 +51,11 @@ public:
     }
     int playing() const { return static_cast<int>(std::ranges::count(heard, true, &Heard::is_playing)); }
 
+    const AddedSounds* added() const override { return added_sounds; }
+
     std::vector<Heard> heard;
     std::vector<std::string> named;  // by mods
+    const AddedSounds* added_sounds = nullptr;
     int stops = 0;
 
 private:
@@ -323,6 +326,36 @@ void testPeopleAndPolice() {
     expect(!race.player.isHeard(SOUND_POLICE_BIKE_SIREN), "for whom the computer rides meanwhile, the siren is off, too");
 }
 
+void testOwnVoice() {
+    Race race;
+    AddedSounds added;
+    added.add(*TextId::parse("test:cries"), *TextId::parse("test:sound_ouch"), 1);
+    race.player.added_sounds = &added;
+    RaceSounds sounds(race.player, 5);
+    race.world.content.rider_voices.add(*TextId::parse("test:clown"), {.light = *TextId::parse("test:cries"), .hard = *TextId::parse("base:sport_woman_hard_cries"), .knocked_out = {}});
+    const RiderId own = race.addRider(0, RiderControl::PLAYER), other = race.addRider(2);
+    race.listeners = {own};
+    race.rider(own).voice = *TextId::parse("test:clown");
+    sounds.begin();
+    const auto strike = [&](RiderId rider, RiderId by, AttackMove move, bool knocks_out) {
+        race.player.heard.clear();
+        race.world.step++;
+        sounds.tell(race.world, std::vector<RideEvent>{{.kind = RideEventKind::BLOW, .rider = rider, .other = by, .move = move, .knocks_out = knocks_out}}, {race.listeners, race.bugs, false});
+    };
+    const auto isFrom = [&](SoundList list) {
+        return std::ranges::any_of(race.player.heard, [&](const Heard& one) { return std::ranges::find(soundsOf(list), one.sound) != soundsOf(list).end(); });
+    };
+    const auto ouch = static_cast<SoundNumber>(FIRST_ADDED_SOUND);
+    strike(own, other, AttackMove::PUNCH_TAP, false);
+    expect(race.player.count(ouch) == 1 && !isFrom(SoundList::CRY_LIGHT), "a rider with a voice of his own cries with it, and only with it");
+    strike(own, other, AttackMove::PUNCH, false);
+    expect(isFrom(cryList(Voice::SPORT_FEMALE, Cry::HARD)) && !isFrom(cryList(Voice::SPORT_MALE, Cry::HARD)), "it can have a group of the game's");
+    strike(own, other, AttackMove::PUNCH, true);
+    expect(isFrom(cryList(Voice::SPORT_MALE, Cry::KO)), "what it leaves out is as usual");
+    strike(other, own, AttackMove::PUNCH_TAP, false);
+    expect(race.player.count(ouch) == 0 && isFrom(cryList(Voice::SPORT_MALE, Cry::LIGHT)), "and nobody else has it");
+}
+
 void testNewRace() {
     Race race;
     const RiderId own = race.addRider(0, RiderControl::PLAYER);
@@ -487,6 +520,7 @@ int main() {
     testCuesOfVehicles();
     testEnd();
     testPeopleAndPolice();
+    testOwnVoice();
     testNewRace();
     testCuesInPause();
     return finishTest("race_sound_test");

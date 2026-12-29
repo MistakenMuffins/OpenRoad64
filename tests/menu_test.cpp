@@ -77,6 +77,32 @@ public:
         }
     }
 
+    // With one mod or more that bring maps, beside the program.
+    void runMaps() {
+        mouse(Launcher::rowRect(0), 0.25f, SDL_BUTTON_LEFT);
+        testIntro();
+        click("multiplayer");
+        click("go_on");
+        const auto track = [&] { return m_launcher.raceChoices().track.text(); };
+        check(isAt("base:thrash") && row("map").value == langText("thrash.map.original") && track().starts_with("base:"), "a mod's map adds a row, and the original's is chosen");
+        const SDL_FRect last = m_page.rowRect(rowOf("quit"));
+        check(last.y + last.h <= 173 * 1080.0f / 240 + 1, "all rows fit without scrolling");
+        settle();
+        picture("map_original");
+        clickValue("map");
+        std::printf("      %s, mode %d\n", track().c_str(), static_cast<int>(m_launcher.raceChoices().mode));
+        check(track().find(":map_") != std::string::npos && row("map").value != langText("thrash.map.original"), "a click chooses the mod's map");
+        settle();
+        picture("map_of_mod");
+        int maps = 0;
+        for (; track().find(":map_") != std::string::npos && maps < 50; maps++) {
+            clickValue("map");
+        }
+        std::printf("      %d maps\n", maps);
+        check(track().starts_with("base:") && row("map").value == langText("thrash.map.original"), "and after the last one there is the original's again");
+        check(s_warnings.empty(), "nothing went wrong on the way");
+    }
+
     // Somebody else's game with a mod that isn't here: the question, or what one has to have.
     void testMissingMods() {
         m_launcher.settings().host_for_network = false;
@@ -1036,8 +1062,8 @@ private:
 
 int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);  // so that a crash hides nothing
-    const bool only_mods = argc == 5 && std::string(argv[4]) == "mods";
-    if (argc != 4 && !only_mods) {
+    const bool only_mods = argc == 5 && std::string(argv[4]) == "mods", only_maps = argc == 5 && std::string(argv[4]) == "maps";
+    if (argc != 4 && !only_mods && !only_maps) {
         std::printf("usage: menu_test <your ROM> <empty folder> <art folder> [mods]\n");
         return 2;
     }
@@ -1064,7 +1090,7 @@ int main(int argc, char** argv) {
         settings.rom_path = argv[1];
         saveSettings(settings_path, settings);
         MenuTest test(window, renderer, settings_path, argv[2], argv[3]);
-        only_mods ? test.runMods() : test.run();
+        only_maps ? test.runMaps() : only_mods ? test.runMods() : test.run();
         SDL_RemovePath(settings_path.c_str());
     }
     SDL_DestroyRenderer(renderer);

@@ -78,8 +78,8 @@ std::optional<OwnModel> loadModel(const TextId& id, std::span<const Mod> mods, s
     return model;
 }
 
-std::vector<ModWorld> worldsOf(std::span<const Mod> mods, bool all_models) {
-    std::vector<ModWorld> worlds = readWorlds(mods, all_models);
+// Finds the models of all these worlds.
+std::vector<ModWorld> completed(std::vector<ModWorld> worlds, std::span<const Mod> mods, bool all_models) {
     std::set<TextId> seen;
     for (ModWorld& from : worlds) {
         const auto add = [&](const TextId& id) {
@@ -101,8 +101,16 @@ std::vector<ModWorld> worldsOf(std::span<const Mod> mods, bool all_models) {
 
 }  // namespace
 
-std::vector<ModWorld> worldsOf(std::span<const Mod> mods) { return worldsOf(mods, false); }
-std::vector<ModWorld> worldsWithAllModels(std::span<const Mod> mods) { return worldsOf(mods, true); }
+std::vector<ModWorld> worldsOf(std::span<const Mod> mods) { return completed(readWorlds(mods, false), mods, false); }
+std::vector<ModWorld> worldsWithAllModels(std::span<const Mod> mods) { return completed(readWorlds(mods, true), mods, true); }
+
+ModWorld withModels(ModWorld world, std::span<const Mod> mods) {
+    std::vector<ModWorld> worlds;
+    worlds.push_back(std::move(world));
+    return std::move(completed(std::move(worlds), mods, false).front());
+}
+
+std::uint32_t checksumOf(std::string_view bytes) { return mixed(2166136261u, bytes); }
 
 std::vector<Mod> onlyWorlds(std::span<const Mod> mods) {
     std::map<std::string, std::set<std::string>> files;  // by mod

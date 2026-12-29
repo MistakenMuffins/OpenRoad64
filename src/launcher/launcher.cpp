@@ -92,6 +92,7 @@ Launcher::Launcher(SDL_Window* window, SDL_Renderer* renderer, std::string setti
       m_ui(m_settings),
       m_race_page(m_place, m_ui, m_menu_art, m_settings, m_settings_path, m_race_choices) {
     m_settings_menu.setMods(m_ui);
+    m_settings_menu.setImporters(m_ui);
     m_ui.setModsHaveChanged([this] { m_race_page.modsHaveChanged(); });
     m_menu_art.useRenderer(renderer);
     m_ui.setLauncherKnowledge(m_menu_art);
@@ -484,6 +485,7 @@ void Launcher::draw(float seconds) {
         return;
     }
     countFrame();
+    m_settings_menu.update();
     m_race_page.update(SDL_GetTicksNS(), !m_settings_menu.isOpen());
     startIfWanted();  // online the host starts it
     const int detail = height <= SMOOTHING_MAX_HEIGHT ? 2 : 1;

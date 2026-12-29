@@ -36,12 +36,16 @@ World newRace(const Content& content, const TextId& track, int riders, int steps
     for (const char* kind : {"test:hat", "test:plate", "test:bat"}) {
         world.content.attachments.kinds.add(*TextId::parse(kind), {.model = baseId(MODEL_WEAPON_BASEBALL_BAT), .place = "head"});
     }
+    world.content.rider_voices.add(*TextId::parse("test:clown"), {.light = *TextId::parse("test:cries"), .hard = {}, .knocked_out = {}});
+    world.content.rider_models.add(*TextId::parse("test:clown"), {.sport = *TextId::parse("test:model_clown"), .cruiser = {}});
     expect(startRace(world, track), "a race");
     for (int i = 0; i < riders; i++) {
         const std::uint32_t bike = static_cast<std::uint32_t>(i) % static_cast<std::uint32_t>(content.bikes.size());
         addRider(world, "Rider " + std::to_string(i), content.bikes[bike].id, i % 4 == 0 ? RiderControl::PLAYER : RiderControl::COMPUTER);
     }
     for (auto [id, rider] : world.riders) {
+        rider.voice = id.index % 3 == 1 ? world.content.rider_voices[0].id : TextId();
+        rider.model = id.index % 3 == 0 ? world.content.rider_models[0].id : TextId();
         for (std::uint32_t i = 0; i < id.index % 4; i++) {
             attach(rider, world.content.attachments.kinds[i].id);
         }

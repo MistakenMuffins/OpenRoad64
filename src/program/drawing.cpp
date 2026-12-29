@@ -181,9 +181,52 @@ void useOwnModels(Drawing& drawing, std::span<const ModWorld> worlds) {
 
 }  // namespace
 
-void useWorlds(Drawing& drawing, std::span<const ModWorld> worlds) {
-    if (drawing.worlds.checksum == checksumOf(worlds)) {
+namespace {
+
+void leaveMap(Drawing& drawing) {
+    if (!drawing.original) {
         return;
+    }
+    for (const ModelId cell : drawing.uploaded.cells) {
+        if (cell) {
+            drawing.renderer->remove(cell);
+        }
+    }
+    for (const TextId& id : drawing.original->textures) {
+        if (const auto texture = drawing.uploaded.textures.find(id); texture != drawing.uploaded.textures.end()) {
+            drawing.renderer->remove(texture->second);
+            drawing.uploaded.textures.erase(texture);
+        }
+    }
+    drawing.assets.world = std::move(drawing.original->world);
+    drawing.assets.tracks = std::move(drawing.original->tracks);
+    drawing.uploaded.cells = std::move(drawing.original->cells);
+    drawing.original.reset();
+}
+
+bool enterMap(Drawing& drawing, const ModMap& map) {
+    const PngReader read_png = readModPng;
+    std::optional<MapGround> ground = groundOf(map, &read_png, drawing.assets.world.object_kinds);
+    if (!ground) {
+        return false;
+    }
+    WaitingWorld& original = drawing.original.emplace();
+    for (const auto& [id, texture] : ground->textures) {
+        drawing.uploaded.textures[id] = drawing.renderer->addTexture(texture, id.text());
+        original.textures.push_back(id);
+    }
+    original.cells = std::exchange(drawing.uploaded.cells, uploadGround(*drawing.renderer, ground->world, drawing.uploaded));
+    original.world = std::exchange(drawing.assets.world, std::move(ground->world));
+    original.tracks = std::exchange(drawing.assets.tracks, {});
+    return true;
+}
+
+}  // namespace
+
+bool useWorlds(Drawing& drawing, std::span<const ModWorld> all_worlds, const ModMap* map) {
+    const std::span<const ModWorld> worlds = map != nullptr ? std::span(&map->things, 1) : all_worlds;
+    if (drawing.worlds.checksum == checksumOf(worlds) && drawing.original.has_value() == (map != nullptr)) {
+        return true;
     }
     for (const DrawnRoad& road : drawing.roads) {
         drawing.renderer->remove(road.model);
@@ -191,9 +234,14 @@ void useWorlds(Drawing& drawing, std::span<const ModWorld> worlds) {
     }
     drawing.roads.clear();
     removeWorlds(drawing.assets.world, drawing.assets.tracks, drawing.worlds);
+    leaveMap(drawing);
+    if (map != nullptr && !enterMap(drawing, *map)) {
+        useWorlds(drawing, all_worlds);
+        return false;
+    }
     useOwnModels(drawing, worlds);
     if (worlds.empty()) {
-        return;
+        return true;
     }
     drawing.worlds = addWorlds(drawing.assets.world, drawing.assets.tracks, worlds);
     for (const RoadMesh& road : drawing.worlds.roads) {
@@ -205,6 +253,10 @@ void useWorlds(Drawing& drawing, std::span<const ModWorld> worlds) {
         mesh.parts = {{road.road_indices, side_indices, {drawing.uploaded.texture(road.side_picture), PartPicture::OWN}}, {0, road.road_indices, {drawn.picture, PartPicture::OWN}, true}};
         drawn.model = drawing.renderer->addMesh(mesh, "road of a mod");
     }
+    if (map != nullptr) {
+        addRaces(drawing.assets.world, drawing.assets.tracks, *map);
+    }
+    return true;
 }
 
 void useReplacements(Drawing& drawing, std::span<const Mod> mods) { drawing.replacements.use(mods, drawing.assets, drawing.uploaded, *drawing.renderer); }

@@ -26,7 +26,9 @@ void testMods() {
     const Mod longer = testMod("longer", 1, "track longer:track\n" + filler(200000));
     const Mod visual = testMod("pretty", 1, "track pretty:track", ModKind::VISUAL);
     HostSettings settings = raceSettings(2, textId("longer:track"));
-    settings.mods = {baseMod(), longer, visual, fists};
+    Mod own = testMod("own_map", 1, "track own_map:track");
+    own.is_shared = false;  // it stays on the host's PC, so nobody is asked about it either
+    settings.mods = {baseMod(), longer, visual, own, fists};
     Session session(settings, FAR_NETWORK);
     const auto joinWith = [&](const std::string& name, std::vector<Mod> mods) -> Client& {
         JoinSettings join;

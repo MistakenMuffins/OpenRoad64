@@ -162,6 +162,13 @@ void GameUi::readModsAgain() {
     load();
 }
 
+void GameUi::takeNewMods() {
+    readModsAgain();
+    if (m_mods_have_changed) {
+        m_mods_have_changed();
+    }
+}
+
 void GameUi::useHostMods(std::vector<Mod> mods) {
     load();
     m_host_mods = std::move(mods);

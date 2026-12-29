@@ -5,6 +5,7 @@
 #include <map>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "assets/assets.hpp"
@@ -26,6 +27,10 @@ std::vector<ModWorld> worldsOf(std::span<const Mod> mods);
 std::vector<ModWorld> worldsWithAllModels(std::span<const Mod> mods);
 // The mods with only what worldsOf() needs of them: for a replay.
 std::vector<Mod> onlyWorlds(std::span<const Mod> mods);
+
+// For a world that doesn't come from a world.json: finds the models that it uses, and adds them to its checksum.
+ModWorld withModels(ModWorld world, std::span<const Mod> mods);
+std::uint32_t checksumOf(std::string_view bytes);
 
 // 0: there is nothing in them.
 std::uint32_t checksumOf(std::span<const ModWorld> worlds);

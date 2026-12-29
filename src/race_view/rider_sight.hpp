@@ -107,6 +107,7 @@ struct ShownRider {
     RiderId id;
     TextId bike;  // the kind whose model it has
     RiderFigure figure;
+    TextId model;  // of Content::rider_models; empty: the figure's
     std::vector<TextId> attachments;
     RiderSight now;
     RiderSight before;   // a step ago

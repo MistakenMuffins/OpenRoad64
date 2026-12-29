@@ -302,9 +302,9 @@ float toShown(float light) {
 
 class GlbReader {
 public:
-    GlbReader(ByteSpan file, const PngReader* read_png, std::span<const std::string> parts = {}) : m_read_png(read_png), m_wanted_parts(parts) {
+    GlbReader(ByteSpan file, const PngReader* read_png, std::span<const std::string> parts = {}, const GlbLimits& limits = {})
+        : m_read_png(read_png), m_limits(limits), m_wanted_parts(parts) {
         constexpr std::uint32_t GLB = 0x46546C67, JSON = 0x4E4F534A, BIN = 0x004E4942;
-        constexpr std::size_t MAX_JSON = 1024 * 1024;
         constexpr std::size_t HEADER = 12, CHUNK_HEADER = 8;
         if (file.size() < HEADER + CHUNK_HEADER || u32At(file, 0) != GLB) {
             refuse("it is no .glb file: export it as 'glTF Binary (.glb)'");
@@ -317,8 +317,8 @@ public:
         if (u32At(file, 8) != file.size() || u32At(file, HEADER + 4) != JSON || json_size > file.size() - json_at) {
             refuse("the file is damaged or cut off");
         }
-        if (json_size > MAX_JSON) {
-            refuse("its description is longer than {} bytes", MAX_JSON);
+        if (json_size > m_limits.description) {
+            refuse("its description is longer than {} bytes", m_limits.description);
         }
         const std::size_t bin_at = json_at + json_size;
         if (file.size() - bin_at >= CHUNK_HEADER) {
@@ -348,6 +348,9 @@ public:
         }
         if (m_triangle_count == 0) {
             refuse("there is no triangle in it");
+        }
+        if (!m_out.colors.empty()) {
+            m_out.colors.resize(m_level.vertices.size() * 4, 255);
         }
         setNormals();
         // One part for each material on each bone, whatever meshes it is on.
@@ -453,8 +456,8 @@ private:
 
     void placeNodes() {
         const Json::List& nodes = listOf(m_json, "nodes");
-        if (nodes.size() > MAX_GLB_NODES) {
-            refuse("it has {} nodes, but at most {} are allowed", nodes.size(), MAX_GLB_NODES);
+        if (nodes.size() > m_limits.nodes) {
+            refuse("it has {} nodes, but at most {} are allowed", nodes.size(), m_limits.nodes);
         }
         struct Waiting {
             std::size_t node;
@@ -570,8 +573,8 @@ private:
     Skin readSkin(std::size_t number) const {
         const Json& json = entry("skins", number);
         const Json::List& joints = listOf(json, "joints");
-        if (joints.size() > MAX_GLB_NODES) {
-            refuse("its armature has {} bones, but at most {} are allowed", joints.size(), MAX_GLB_NODES);
+        if (joints.size() > m_limits.nodes) {
+            refuse("its armature has {} bones, but at most {} are allowed", joints.size(), m_limits.nodes);
         }
         std::optional<Column> from_mesh;
         if (isThere(member(json, "inverseBindMatrices"))) {
@@ -693,23 +696,39 @@ private:
             refuse("the {} has a picture, but no UV map that says where on it", mesh);
         }
 
+        std::optional<Column> colors;
+        if (m_limits.has_colors && isThere(member(attributes, "COLOR_0"))) {
+            const std::size_t number = countOf(attributes, "COLOR_0");
+            colors = column(number, textOf(entry("accessors", number), "type", "") == "VEC4" ? "VEC4" : "VEC3", "colours");
+            if (colors->count != places.count || colors->component == U32) {
+                refuse("the colours of the {} don't fit its corners", mesh);
+            }
+        }
+
         const std::vector<SkinCorner> skin_corners = skin != nullptr ? placeSkin(attributes, *skin, places, mesh) : std::vector<SkinCorner>();
         const Transform& transform = node.place;
         const auto addCorner = [&](std::size_t i, int bone) {
-            if (m_level.vertices.size() >= MAX_GLB_CORNERS) {
-                refuse("it has more than {} corners", MAX_GLB_CORNERS);
+            if (m_level.vertices.size() >= m_limits.corners) {
+                refuse("it has more than {} corners", m_limits.corners);
             }
             const std::size_t at = places.at(i);
             const Vec3f place = skin != nullptr ? skin_corners[i].place : transform({f32At(places.bytes, at), f32At(places.bytes, at + 4), f32At(places.bytes, at + 8)});
             Vertex& vertex = m_level.vertices.emplace_back();
             vertex.position = ours(place);
             for (const float distance : {place.x, place.y, place.z}) {
-                if (!(std::abs(distance) <= MAX_GLB_SIZE)) {
-                    refuse("the {} goes further than {} metres from the middle", mesh, MAX_GLB_SIZE);
+                if (!(std::abs(distance) <= m_limits.size)) {
+                    refuse("the {} goes further than {} metres from the middle", mesh, m_limits.size);
                 }
             }
             if (bone != 0) {
                 vertex.position = seenFrom(m_bones_at_rest[static_cast<std::size_t>(bone)], {vertex.position, {}}).position;
+            }
+            if (colors) {
+                m_out.colors.resize((m_level.vertices.size() - 1) * 4, 255);  // those of meshes without any
+                for (std::size_t part = 0; part < 3; part++) {
+                    m_out.colors.push_back(colorPart(*colors, i, part));
+                }
+                m_out.colors.push_back(255);
             }
             if (on_picture) {
                 const std::size_t uv = on_picture->at(i);
@@ -736,13 +755,13 @@ private:
         const std::size_t count = order ? order->count : places.count;
         const bool has_back = member(materials, "doubleSided").as<bool>() != nullptr && *member(materials, "doubleSided").as<bool>();
         const std::size_t triangles = count / 3 * (has_back ? 2 : 1);
-        if (count % 3 != 0 || triangles > MAX_GLB_TRIANGLES || m_triangle_count > MAX_GLB_TRIANGLES - triangles) {
-            refuse("{}", count % 3 != 0 ? std::format("the triangles of the {} are damaged", mesh) : std::format("it has more than {} triangles", MAX_GLB_TRIANGLES));
+        if (count % 3 != 0 || triangles > m_limits.triangles || m_triangle_count > m_limits.triangles - triangles) {
+            refuse("{}", count % 3 != 0 ? std::format("the triangles of the {} are damaged", mesh) : std::format("it has more than {} triangles", m_limits.triangles));
         }
         m_triangle_count += triangles;
         m_materials.insert(material);
-        if (m_materials.size() > MAX_GLB_MATERIALS) {
-            refuse("it has more than {} materials", MAX_GLB_MATERIALS);
+        if (m_materials.size() > m_limits.materials) {
+            refuse("it has more than {} materials", m_limits.materials);
         }
         const bool is_mirrored = skin == nullptr && transform.isMirrored();
         for (std::size_t i = 0; i < count; i += 3) {
@@ -776,6 +795,15 @@ private:
                 corners.insert(corners.end(), {triangle[0], triangle[2], triangle[1]});
             }
         }
+    }
+
+    // glTF's colours are as light is; ours are as they are shown.
+    static std::uint8_t colorPart(const Column& colors, std::size_t corner, std::size_t part) {
+        const std::size_t at = colors.at(corner);
+        const float light = colors.component == U8    ? static_cast<float>(colors.bytes[at + part]) / 255
+                            : colors.component == U16 ? static_cast<float>(colors.bytes[at + 2 * part] | colors.bytes[at + 2 * part + 1] << 8) / 65535
+                                                      : f32At(colors.bytes, at + 4 * part);
+        return toByte(toShown(light));
     }
 
     static std::size_t indexAt(const Column& column, std::size_t i) {
@@ -888,7 +916,7 @@ private:
                 continue;
             }
             m_channel_count += 1;
-            if (m_channel_count > MAX_GLB_NODES * 8) {
+            if (m_channel_count > m_limits.nodes * 8) {
                 refuse("it has too many animations");
             }
             movement.channels.push_back(channelOf(animation, channel, static_cast<std::size_t>(node - m_nodes.begin()), path == "rotation"));
@@ -1121,8 +1149,8 @@ private:
             }
         }
         m_pixel_count += pixels.rgba.size() / 4;
-        if (m_pixel_count > MAX_GLB_PIXELS) {
-            refuse("the pictures of its materials have more than {} pixels together", MAX_GLB_PIXELS);
+        if (m_pixel_count > m_limits.pixels) {
+            refuse("the pictures of its materials have more than {} pixels together", m_limits.pixels);
         }
         texture.width = pixels.width;
         texture.height = pixels.height;
@@ -1159,6 +1187,7 @@ private:
     }
 
     const PngReader* m_read_png;  // null: only checks
+    GlbLimits m_limits;
     ByteSpan m_bin;
     Json m_json;
     DetailLevel m_level;
@@ -1175,13 +1204,13 @@ private:
     GlbModel m_out;
 };
 
-GlbReader readerOf(std::string_view file, const PngReader* read_png, std::span<const std::string> parts = {}) {
-    return GlbReader({reinterpret_cast<const std::uint8_t*>(file.data()), file.size()}, read_png, parts);
+GlbReader readerOf(std::string_view file, const PngReader* read_png, std::span<const std::string> parts = {}, const GlbLimits& limits = {}) {
+    return GlbReader({reinterpret_cast<const std::uint8_t*>(file.data()), file.size()}, read_png, parts, limits);
 }
 
-std::optional<GlbModel> read(std::string_view file, const PngReader* read_png, std::span<const std::string> parts, std::string& problem) {
+std::optional<GlbModel> read(std::string_view file, const PngReader* read_png, std::span<const std::string> parts, std::string& problem, const GlbLimits& limits) {
     try {
-        return readerOf(file, read_png, parts).read();
+        return readerOf(file, read_png, parts, limits).read();
     } catch (const BadGlb& bad) {
         problem = bad.what();
         return std::nullopt;
@@ -1192,7 +1221,7 @@ std::optional<GlbModel> read(std::string_view file, const PngReader* read_png, s
 
 TextId glbTexture(std::size_t number) { return TextId::parse(std::format("glb:{}", number)).value_or(TextId()); }
 
-std::optional<GlbModel> checkGlb(std::string_view file, std::string& problem, std::span<const std::string> parts) { return read(file, nullptr, parts, problem); }
+std::optional<GlbModel> checkGlb(std::string_view file, std::string& problem, std::span<const std::string> parts, const GlbLimits& limits) { return read(file, nullptr, parts, problem, limits); }
 bool isSafePng(ByteSpan png, const std::string& name, std::string& problem) {
     try {
         checkPng(png, name);
@@ -1203,8 +1232,8 @@ bool isSafePng(ByteSpan png, const std::string& name, std::string& problem) {
     }
 }
 
-std::optional<GlbModel> readGlb(std::string_view file, const PngReader& read_png, std::string& problem, std::span<const std::string> parts) {
-    return read(file, &read_png, parts, problem);
+std::optional<GlbModel> readGlb(std::string_view file, const PngReader& read_png, std::string& problem, std::span<const std::string> parts, const GlbLimits& limits) {
+    return read(file, &read_png, parts, problem, limits);
 }
 
 std::optional<Animation> readGlbAnimation(std::string_view file, const Skeleton& skeleton, std::string_view name, std::string& problem) {

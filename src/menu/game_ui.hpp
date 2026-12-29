@@ -36,6 +36,7 @@ public:
     // Loads the mods unless they are.
     void load();
     void readModsAgain();  // after one of them has changed on the disk
+    void takeNewMods();    // the same, and tells whoever uses them
     // Those that this player sees now, in their order: online the host's, with his own that are only for him.
     std::vector<Mod> modsInUse() const;
     const std::vector<Mod>& ownMods() const { return m_own_mods; }  // after load(): those that are on

@@ -16,7 +16,7 @@ enum Column : int { COLUMN_KEY, COLUMN_GAMEPAD, COLUMN_COUNT };
 
 constexpr const char* TAB_KEYS[TAB_COUNT] = {"settings.tabs.gameplay", "settings.tabs.graphics", "settings.tabs.controls",
                                              "settings.tabs.bugs",     "settings.tabs.audio",    "settings.tabs.online",
-                                             "settings.tabs.mods",     "settings.tabs.about"};
+                                             "settings.tabs.mods",     "settings.tabs.importers", "settings.tabs.about"};
 constexpr const char* COLUMN_KEYS[COLUMN_COUNT] = {"settings.controls.keys", "settings.controls.gamepad"};
 constexpr const char* BUG_GROUP_KEYS[BUG_GROUP_COUNT] = {"settings.bugs.tires", "settings.bugs.crashes", "settings.bugs.walls",
                                                          "settings.bugs.race",  "settings.bugs.camera",  "settings.bugs.looks", "settings.bugs.sound"};
@@ -129,6 +129,12 @@ SettingsMenu::SettingsMenu(MenuPlace& place, Settings& settings, std::string set
       m_choices(choices),
       m_boxes(choices, settings.controls) {}
 
+void SettingsMenu::update() {
+    if (m_import_pages) {
+        m_import_pages->update();
+    }
+}
+
 void SettingsMenu::applyAll() {
     applyBackgroundInput();
     applyWindowSize();
@@ -189,6 +195,10 @@ std::vector<MenuRow> SettingsMenu::rowsOf(SettingsTab tab) {
     }
 }
 
+std::vector<MenuRow> SettingsMenu::importerRows() {
+    return m_import_pages ? m_import_pages->rows() : std::vector<MenuRow>{headingRow("import.heading"), {RowKind::UNUSABLE, langText("import.not_here"), "", langText("import.not_here.help"), {}}};
+}
+
 std::vector<MenuRow> SettingsMenu::rows() {
     switch (m_tab) {
     case TAB_CONTROLS:
@@ -197,6 +207,8 @@ std::vector<MenuRow> SettingsMenu::rows() {
         return onlineRows();
     case TAB_MODS:
         return m_mod_pages ? m_mod_pages->rows() : std::vector<MenuRow>();
+    case TAB_IMPORTERS:
+        return importerRows();
     default:
         return rowsOf(static_cast<SettingsTab>(m_tab));
     }

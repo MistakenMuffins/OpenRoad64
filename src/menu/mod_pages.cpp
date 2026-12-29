@@ -139,7 +139,7 @@ std::string ModPages::replacedText(const Mod& mod) const {
     return text;
 }
 
-std::string ModPages::kindText(const Mod& mod) const { return langText(mod.info.kind == ModKind::VISUAL ? "settings.mods.visual" : "settings.mods.gameplay"); }
+std::string ModPages::kindText(const Mod& mod) const { return langText(mod.info.kind == ModKind::VISUAL ? "settings.mods.visual" : mod.is_shared ? "settings.mods.gameplay" : "settings.mods.only_here"); }
 
 std::vector<MenuRow> ModPages::listRows() {
     std::vector<MenuRow> rows = {heading(langText("settings.mods.heading"))};
@@ -245,7 +245,7 @@ std::vector<MenuRow> ModPages::modRows(const Mod& mod) {
     if (!mod.inputs.empty()) {
         rows.push_back(door("buttons", langText("settings.mods.buttons"), langText("settings.mods.buttons.help"), [this] { show(Page::BUTTONS, "back"); }));
     }
-    if (!mod.is_packed && !isOfHost(mod)) {
+    if (!mod.is_packed && mod.is_shared && !isOfHost(mod)) {
         rows.push_back(door("pack", langText("settings.mods.pack"), langText("settings.mods.pack.help"), [this, &mod] { pack(mod); }));
     }
     return rows;

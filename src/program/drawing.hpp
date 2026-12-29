@@ -15,6 +15,7 @@
 #include "replacements.hpp"
 #include "settings/settings.hpp"
 #include "worlds/added_world.hpp"
+#include "worlds/map_set.hpp"
 
 // One of art/hud. They are always there beside the original's, so that the player can switch during a race.
 struct HudPicture {
@@ -29,6 +30,14 @@ struct DrawnRoad {
     Vec3f origin;
 };
 
+// While a race is on the map of a mod, that is in the place of the original's, which waits here.
+struct WaitingWorld {
+    WorldMap world;
+    ContentList<Track> tracks;
+    std::vector<ModelId> cells;
+    std::vector<TextId> textures;  // that the mod's map has added
+};
+
 struct Drawing {
     Assets assets;
     std::unique_ptr<Renderer> renderer;
@@ -41,6 +50,7 @@ struct Drawing {
     // The mods' own models, which are in `assets` and `uploaded` too, with their lights.
     std::unique_ptr<ModModels> own_models = {};
     std::vector<OwnModel> own_model_files = {};
+    std::optional<WaitingWorld> original = {};  // nothing: assets.world is the original's
     Replacements replacements = {};  // of the game's own things
 };
 
@@ -54,7 +64,8 @@ std::unique_ptr<Drawing> startDrawing(const Settings& settings, std::string& pro
 void updateWindows(Drawing& drawing);
 
 // From now on the world has what these mods add to it, and nothing of others. It takes a moment if that isn't so already.
-void useWorlds(Drawing& drawing, std::span<const ModWorld> worlds);
+// With `map` it is the world of that map instead, and `worlds` don't count. False if that can't be used: then it is the original's.
+bool useWorlds(Drawing& drawing, std::span<const ModWorld> worlds, const ModMap* map = nullptr);
 
 // The same for the game's own models and animations that they replace.
 void useReplacements(Drawing& drawing, std::span<const Mod> mods);

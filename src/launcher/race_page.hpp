@@ -83,6 +83,12 @@ private:
         std::string name_key;
         bool is_circuit = false;
         float length = 0;  // in metres; of a circuit one lap
+        TextId map;        // of a mod; nothing: the original's
+    };
+    struct MapChoice {
+        TextId id;  // its picture has the same
+        std::string name;
+        bool has_picture = false;
     };
     struct BikeChoice {
         TextId id;
@@ -112,6 +118,8 @@ private:
     const TrackChoice& track() const { return m_tracks[m_track]; }
     bool readLists(const std::string& rom_path);  // tracks, bikes and pictures
     void takeTracks(const Content& content);
+    // The maps of mods, whose pictures go into `assets`. Before the worlds of mods are in there.
+    void readMaps(Assets& assets);
     void chooseTrack(std::size_t track);
     // Also the bikes: where players are the police they ride theirs, and afterwards those from before.
     void chooseMode(GameMode mode);
@@ -128,6 +136,8 @@ private:
     bool m_has_hosts_mods = false;  // in m_ui
     std::string m_rom_path;         // of the lists
     std::vector<TrackChoice> m_tracks;
+    std::vector<MapChoice> m_maps;
+    std::vector<TrackChoice> m_map_tracks;  // of all maps; they are at the end of m_tracks too
     std::vector<BikeChoice> m_bikes;  // of these isOffered() says which fit the mode
     std::array<TextId, MAX_SCREEN_PLAYERS> m_usual_bikes;  // while they are the police
     RaceChoices& m_choices;

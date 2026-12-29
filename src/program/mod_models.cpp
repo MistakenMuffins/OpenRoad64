@@ -13,8 +13,10 @@
 #include "assets/asset_names.hpp"
 #include "assets/heard_names.hpp"
 #include "assets/mod_assets.hpp"
+#include "assets/fit_model.hpp"
 #include "assets/model_places.hpp"
 #include "debug/log.hpp"
+#include "race_view/figures.hpp"
 #include "worlds/own_models.hpp"
 
 namespace {
@@ -70,8 +72,38 @@ ModModels::~ModModels() {
     for (const auto& [id, model] : m_models.uploaded) {
         m_renderer.remove(model);
     }
+    for (const auto& [id, body] : m_models.rider_bodies) {
+        m_renderer.remove(body.uploaded);
+    }
     for (const TextureId texture : m_textures) {
         m_renderer.remove(texture);
+    }
+}
+
+void ModModels::addRiderModels(std::span<const Mod> mods, const ContentList<RiderModel>& models, const Assets& assets) {
+    for (const auto& [id, kind] : models) {
+        for (const SeatKind seat : {SeatKind::SPORT, SeatKind::CRUISER}) {
+            const TextId& own = seat == SeatKind::CRUISER ? kind.cruiser : kind.sport;
+            for (const bool is_woman : {false, true}) {
+                const TextId usual = riderModel(seat, {.is_woman = is_woman});
+                const Model* const original = assets.models.find(usual);
+                if (original == nullptr || original->levels.empty()) {
+                    continue;
+                }
+                const ModAsset asset = findModAsset(mods, own);
+                if (asset.mod == nullptr) {
+                    if (own.mod() != "base") {
+                        LOG_ERROR("mods", "no mod has the model {}", own.text());
+                    }
+                    continue;
+                }
+                const File file = {.id = own, .name = asset.mod->info.id + "/" + asset.path, .glb = asset.mod->files.at(asset.path),
+                                   .parts = {RIDER_BONE_NAMES.begin(), RIDER_BONE_NAMES.end()}, .change = [&](GlbModel& model) { fitPerson(model, original->levels.front()); }};
+                if (std::optional<std::pair<Model, ModelId>> added = upload(file)) {
+                    m_models.rider_bodies[{id, usual}] = {std::move(added->first), added->second};
+                }
+            }
+        }
     }
 }
 
@@ -211,6 +243,13 @@ void ModModels::addEffects(std::span<const Mod> mods) {
 }
 
 void ModModels::add(const File& file) {
+    if (std::optional<std::pair<Model, ModelId>> added = upload(file)) {
+        m_models.uploaded.emplace(file.id, added->second);
+        m_models.models.emplace(file.id, std::move(added->first));
+    }
+}
+
+std::optional<std::pair<Model, ModelId>> ModModels::upload(const File& file) {
     const TextId& id = file.id;
     std::string problem;
     std::vector<std::string> parts = partsOf(file.turns);
@@ -218,7 +257,7 @@ void ModModels::add(const File& file) {
     std::optional<GlbModel> read = readGlb(file.glb, readModPng, problem, parts);
     if (!read) {
         LOG_ERROR("mods", "{}: {}", file.name, problem);
-        return;
+        return std::nullopt;
     }
     for (const std::string& part : setTurns(*read, file.turns)) {
         LOG_ERROR("mods", "{}: there is no object '{}' in it, which {} wants to turn", file.name, part, WORLD_FILE);
@@ -234,7 +273,7 @@ void ModModels::add(const File& file) {
     }
     if (bytes > MAX_BYTES - m_bytes) {
         LOG_ERROR("mods", "{}: the mods' models and pictures are too large together", file.name);
-        return;
+        return std::nullopt;
     }
     m_bytes += bytes;
 
@@ -246,7 +285,7 @@ void ModModels::add(const File& file) {
     }
     const ModelOptions options = {[&](const ModelPart& part) { return part.skin == SkinPicture::NONE ? PartPicture{textures[part.texture]} : PartPicture{{}, slotOf(part.skin)}; }, {}};
     if (const ModelId model = m_renderer.addModel(read->model, options, id.text())) {
-        m_models.uploaded.emplace(id, model);
-        m_models.models.emplace(id, std::move(read->model));
+        return std::pair{std::move(read->model), model};
     }
+    return std::nullopt;
 }

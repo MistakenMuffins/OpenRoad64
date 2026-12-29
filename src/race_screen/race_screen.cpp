@@ -191,13 +191,15 @@ void RaceScreen::begin() {
     m_weather.begin(m_driver.world().sky);
     const Attachments& attachments = m_driver.world().content.attachments;
     const Gestures& gestures = m_driver.world().content.gestures;
+    const ContentList<RiderModel>& rider_models = m_driver.world().content.rider_models;
     const ContentList<AddedVehicle>& vehicles = m_driver.world().content.added_vehicles;
-    if (!m_mod_models && (attachments.kinds.size() > 0 || vehicles.size() > 0 || gestures.kinds.size() > 0 || m_has_effects || !m_drawn_mods.empty())) {
+    if (!m_mod_models && (attachments.kinds.size() > 0 || vehicles.size() > 0 || gestures.kinds.size() > 0 || rider_models.size() > 0 || m_has_effects || !m_drawn_mods.empty())) {
         const std::vector<Mod> mods = withOwnVisuals(m_driver.mods(), m_ui.ownMods());
         m_mod_models.emplace(*m_drawing.renderer, mods, attachments);
         for (const auto& [id, vehicle] : vehicles) {
             m_mod_models->addModel(mods, vehicle.model);
         }
+        m_mod_models->addRiderModels(mods, rider_models, m_drawing.assets);
         m_mod_models->addGestures(mods, gestures, m_drawing.assets);
         m_mod_models->addEffects(mods);
         m_mod_models->drawsFrom(std::exchange(m_drawn_mods, {}));

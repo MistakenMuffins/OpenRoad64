@@ -585,6 +585,64 @@ void testAttachments() {
     expect(full.error.empty() && g_log.empty(), "nobody has more than 16");
 }
 
+void testRiderModels() {
+    std::puts("a model for one rider:");
+    const std::string hat = attachments_mod::hat();
+    const auto race = [&](const std::string& script) { return TestRace(std::vector<Mod>{makeMod("test_mod", script, {{"models/model_hat.glb", hat}})}); };
+    const std::string add = "content.addRiderModel('test_mod:clown', { sport = 'test_mod:model_hat' })\n";
+    TestRace good = race(add + "content.addRiderModel('test_mod:both', { sport = 'test_mod:model_hat', cruiser = 'base:model_rider_cruiser_man' })\n"
+                               "assert(#content.riderModels() == 2 and content.riderModels()[1] == 'test_mod:clown')\n"
+                               "events.onRaceStart(function()\n"
+                               "  local axle, crank = race.riders()[1], race.riders()[2]\n"
+                               "  assert(axle.model() == nil)\n"
+                               "  axle.setModel('test_mod:clown') crank.setModel('test_mod:both') crank.setModel(nil)\n"
+                               "  assert(axle.model() == 'test_mod:clown' and crank.model() == nil)\n"
+                               "end)");
+    expectText(good.error, "", "loads");
+    expect(g_log.empty() && good.world.riders.find(good.axle)->model.text() == "test_mod:clown" && good.world.riders.find(good.crank)->model.empty(), "setModel and model");
+
+    const auto expectWrong = [&](const std::string& script, const std::string& wanted) { expectText(race(script).error, wanted, script.substr(0, 110).c_str()); };
+    expectWrong("content.addRiderModel('other:x', { sport = 'test_mod:model_hat' })", "must begin with this mod's own, 'test_mod:'");
+    expectWrong(add + add, "'test_mod:clown' is there already");
+    expectWrong("content.addRiderModel('test_mod:x', { cruiser = 'test_mod:model_hat' })", "sport");
+    expectWrong("content.addRiderModel('test_mod:x', { sport = 'test_mod:model_hut' })", "there is no file models/model_hut.glb in test_mod");
+    expectWrong("content.addRiderModel('test_mod:x', { sport = 'test_mod:model_hat', side = 'test_mod:model_hat' })", "has no option 'side'");
+    const auto expectWrongInRace = [&](const std::string& script, const std::string& wanted) {
+        const TestRace tried = race(add + "events.onRaceStart(function() local r = race.riders()[1] " + script + " end)");
+        expectText(tried.error + (g_log.empty() ? "" : g_log[0]), wanted, script.c_str());
+    };
+    expectWrongInRace("r.setModel('test_mod:nobody')", "'test_mod:nobody'");
+    expectWrongInRace("content.addRiderModel('test_mod:late', {})", "only works while the mod loads");
+}
+
+void testVoices() {
+    std::puts("a voice for one rider:");
+    const auto race = [&](const std::string& script) {
+        Mod mod = makeMod("test_mod", script, {});
+        mod.sound_groups = {{"test_mod:cries", {{"base:sound_cow_1", 1}}}};
+        return TestRace(std::vector<Mod>{mod});
+    };
+    const std::string add = "content.addVoice('test_mod:cow', { light = 'test_mod:cries', hard = 'base:sport_woman_hard_cries' })\n";
+    TestRace good = race(add + "assert(#content.voices() == 1)\n"
+                               "events.onRaceStart(function()\n"
+                               "  local axle, crank = race.riders()[1], race.riders()[2]\n"
+                               "  assert(axle.voice() == nil)\n"
+                               "  axle.setVoice('test_mod:cow') crank.setVoice('test_mod:cow') crank.setVoice(nil)\n"
+                               "  assert(axle.voice() == 'test_mod:cow' and crank.voice() == nil)\n"
+                               "end)");
+    expectText(good.error, "", "loads");
+    const RiderVoice* const voice = good.world.content.rider_voices.find(*TextId::parse("test_mod:cow"));
+    expect(g_log.empty() && good.world.riders.find(good.axle)->voice.text() == "test_mod:cow" && voice != nullptr && voice->light.text() == "test_mod:cries" && voice->knocked_out.empty(),
+           "addVoice and setVoice");
+    const auto expectWrong = [&](const std::string& script, const std::string& wanted) { expectText(race(script).error, wanted, script.substr(0, 110).c_str()); };
+    expectWrong(add + add, "'test_mod:cow' is there already");
+    expectWrong("content.addVoice('test_mod:x', { light = 'test_mod:nothing' })", "there is no group of sounds 'test_mod:nothing'");
+    expectWrong("content.addVoice('test_mod:x', { light = 'base:sound_cow_1' })", "there is no group of sounds 'base:sound_cow_1'");
+    expectWrong("content.addVoice('test_mod:x', { loud = 'test_mod:cries' })", "has no option 'loud'");
+    const TestRace tried = race(add + "events.onRaceStart(function() race.riders()[1].setVoice('test_mod:nobody') end)");
+    expectText(tried.error + (g_log.empty() ? "" : g_log[0]), "no mod has added a voice 'test_mod:nobody'", "an unknown voice");
+}
+
 void testRiderCharacters() {
     std::puts("Who somebody is:");
     TestRace race("content.addPaceStyle('test_mod:slow', { like = 'base:pace_0', throttle = 0.25 })\n"
@@ -1120,6 +1178,8 @@ int main() {
     testContent();
     testAnimations();
     testAttachments();
+    testRiderModels();
+    testVoices();
     testRiderCharacters();
     testOrders();
     testFightStyles();

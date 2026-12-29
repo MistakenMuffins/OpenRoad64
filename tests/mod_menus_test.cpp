@@ -1,6 +1,6 @@
-// The section "Mods" of the settings, by keys, mouse and gamepad, with pictures of its pages. It needs no ROM and shows no window.
+// The sections "Mods" and "Importers" of the settings, by keys, mouse and gamepad, with pictures of its pages. It needs no ROM and shows no window.
 //
-//   mod_menus_test <folder for pictures and test files>
+//   mod_menus_test <folder for pictures and test files> [the game of the first importer, for its test]
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 
@@ -52,6 +52,7 @@ public:
           menu(m_place, settings, (m_folder / "settings.txt").string(), choices) {
         choices.player_count = 2;
         menu.setMods(ui);
+        menu.setImporters(ui);
         menu.open(KEYS_AND_MOUSE);
         click(menu.tabRect(TAB_MODS));
         key(SDLK_RIGHT);
@@ -212,10 +213,60 @@ void testButtons(Hands& hands) {
 
 }  // namespace
 
+// `game`: a copy of the first importer's game, or empty. Its row is never chosen before, as that opens the system's own window.
+void testImporters(Hands& hands, const fs::path& folder, const std::string& game) {
+    std::puts("The importers:");
+    const Importer& importer = allImporters().front();
+    const std::string name = importer.name;
+    hands.key(SDLK_ESCAPE);
+    hands.click(hands.menu.tabRect(TAB_IMPORTERS));
+    hands.key(SDLK_RIGHT);
+    const auto row = [&] { return hands.menu.row(hands.menu.findRow(name)); };
+    const auto wait = [&] {
+        std::string seen;
+        for (int i = 0; i < 3000 && (row().value.empty() || row().value.ends_with("%")); i++) {
+            if (row().value != seen && !row().value.empty()) {
+                seen = row().value;
+            }
+            if (row().help.starts_with(langText("import.not_the_game")) || row().help.starts_with(langText("import.cancelled"))) {
+                break;
+            }
+            SDL_Delay(10);
+            hands.menu.update();
+        }
+        return seen;
+    };
+    check(hands.menu.tab() == TAB_IMPORTERS && hands.menu.selectedRow() == hands.menu.findRow(name) && row().kind == RowKind::ACTION && row().value.empty(), "there is one for " + name);
+    hands.picture("importers");
+    writeFile(folder / "wrong.iso", std::string(5000, 'x'));
+    hands.menu.importPages().start(importer, (folder / "wrong.iso").string());
+    check(row().value.ends_with("%"), "it shows how far it is");
+    wait();
+    check(row().help.starts_with(langText("import.not_the_game")) && !fs::exists(folder / "mods" / importer.mods[0]), "another file isn't taken");
+    hands.picture("importers_wrong");
+    if (!game.empty()) {
+        hands.menu.importPages().start(importer, game);
+        hands.key(SDLK_RETURN);
+        wait();
+        check(row().help.starts_with(langText("import.cancelled")) && !fs::exists(folder / "mods" / importer.mods[0]), "choosing it again stops it");
+        const std::size_t before = hands.ui.allMods().size();
+        hands.menu.importPages().start(importer, game);
+        const std::string seen = wait();
+        check(row().value == langText("import.is_there") && row().help.starts_with(langText("import.done")), "then it is there, last seen at " + seen);
+        check(hands.ui.allMods().size() == before + importer.mods.size() && idsOfOwn(hands.ui).find(importer.mods[0]) != std::string::npos, "its mods are used at once: " + idsOfOwn(hands.ui));
+        hands.picture("importers_done");
+        hands.click(hands.menu.tabRect(TAB_MODS));
+        hands.key(SDLK_RIGHT);
+        hands.choose(name);
+        check(hands.menu.findRow(langText("settings.mods.pack")) < 0, "what stays on this PC can't be packed for others");
+        hands.picture("importers_mod");
+    }
+}
+
 int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
-    if (argc != 2) {
-        std::printf("usage: mod_menus_test <folder>\n");
+    if (argc < 2) {
+        std::printf("usage: mod_menus_test <folder> [GAME TO IMPORT]\n");
         return 2;
     }
     SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
@@ -251,6 +302,10 @@ int main(int argc, char** argv) {
         again.key(SDLK_RIGHT);
         again.choose("Loud Horns");
         check(again.menu.row(again.menu.findRow(langText("settings.mods.use"))).kind == RowKind::UNUSABLE, "during a race no mod is switched off");
+    }
+    {
+        Hands hands(window, renderer, folder);
+        testImporters(hands, folder, argc > 2 ? argv[2] : "");
     }
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);

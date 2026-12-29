@@ -85,6 +85,8 @@ struct Content {
     const WorldMap* map = nullptr;       // the world itself, for scripts that ask about it. It has to stay. Null: they can't
     Attachments attachments;             // only looks
     Gestures gestures;                   // the same
+    ContentList<RiderModel> rider_models;  // the same
+    ContentList<RiderVoice> rider_voices;  // only sounds
     ObjectLights object_lights;          // the same
     std::set<TextId> ignore_light;       // bikes and models that are always as bright as by day; the same
     std::shared_ptr<const RoadThings> things;  // null: a world without any
@@ -124,6 +126,8 @@ struct Rider {
     std::string name;
     TextId bike;
     RiderFigure figure;
+    TextId model;                     // of Content::rider_models, in the place of his figure's; empty: that one. Only looks
+    TextId voice;                     // of Content::rider_voices; empty: his figure's. Only sounds
     std::vector<TextId> attachments;  // kinds of Content::attachments, each once. Only looks
     RiderGesture gesture;             // the movement of a mod that he makes. Only looks
     bool has_lights = false;          // his bike's lamps are on. They are seen when it is dark
