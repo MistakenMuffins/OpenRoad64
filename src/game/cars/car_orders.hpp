@@ -34,13 +34,22 @@ enum class CarTask : std::uint8_t {
 };
 constexpr int CAR_TASK_COUNT = 9;
 
+// Whether it brakes for riders and people who stand or are slow in its way, and waits. The original's traffic never does.
+enum class MindsRiders : std::uint8_t {
+    USUAL,  // as RaceRules::traffic_minds_riders says; but those who chase or flee don't
+    YES,
+    NO,
+};
+constexpr int MINDS_RIDERS_COUNT = 3;
+
 struct CarOrders {
     // --- Single decisions, for the traffic and for free ones that do a task ---
     bool has_offset = false;
     float offset = 0;      // metres to the right of the middle of the road, as it sees it itself
     float speed = 0;       // so fast, in metres a second, where the road allows it. 0: its own decision
     float most_speed = 0;  // never faster. 0: no such limit
-    bool minds_others = true;  // false: it brakes for nobody and drives round nobody
+    bool minds_others = true;  // false: it brakes for no other vehicle and drives round none
+    MindsRiders minds_riders = MindsRiders::USUAL;
 
     // --- A task, only for free ones ---
     CarTask task = CarTask::NONE;

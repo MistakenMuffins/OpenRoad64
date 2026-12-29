@@ -1,7 +1,9 @@
 #include "game/race/put_back.hpp"
 
+#include <algorithm>
 #include <cmath>
 
+#include "game/cars/beside_road.hpp"
 #include "game/core/angles.hpp"
 #include "game/core/numbers.hpp"
 #include "game/physics/bike_contacts.hpp"
@@ -184,6 +186,9 @@ bool isClearOfTraffic(const World& world, float race_dist, float speed) {
     const std::vector<VehicleId>& traffic = world.race.traffic;
     for (std::size_t i = traffic.size(); i-- > 0;) {
         const Vehicle& vehicle = *world.vehicles.find(traffic[i]);
+        if (vehicle.is_free) {
+            continue;  // isClearOfFreeCars()
+        }
         if (vehicle.dist > race_dist + speed * 0.75f) {
             break;
         }
@@ -193,6 +198,29 @@ bool isClearOfTraffic(const World& world, float race_dist, float speed) {
         }
     }
     return true;
+}
+
+// Not from the original: whether a free car is in the way there. One that stands doesn't go away, and the place moves on past it.
+bool isClearOfFreeCars(const World& world, const TrackPath& path, float& race_dist) {
+    constexpr float GAP = 18;
+    constexpr float SOON = 1;    // seconds
+    constexpr float STANDS = 3;  // metres a second
+    constexpr float BESIDE = 5;  // metres from the middle of the road, where they are put
+    const auto is_there = [&](float seconds) { return isFreeCarOn(world, path, {.dist = race_dist, .half_length = GAP, .half_width = BESIDE}, seconds); };
+    for (std::size_t tries = 0; tries <= world.race.traffic.size() && is_there(0); tries++) {
+        const auto stands_there = [&](VehicleId id) {
+            const Vehicle& car = *world.vehicles.find(id);
+            return car.is_free && car.state.beside.is_on_road && car.body.speed < STANDS && std::fabs(car.offset) < BESIDE + car.state.beside.half_width &&
+                   std::fabs(gapAlong(path, race_dist, car.dist)) < GAP + car.state.beside.half_length;
+        };
+        const auto standing = std::ranges::find_if(world.race.traffic, stands_there);
+        if (standing == world.race.traffic.end()) {
+            return false;
+        }
+        const Vehicle& car = *world.vehicles.find(*standing);
+        race_dist += gapAlong(path, race_dist, car.dist) + car.state.beside.half_length + GAP + 1;
+    }
+    return !is_there(SOON);
 }
 
 // How fast a bike holds the road in the curve's bend.
@@ -244,7 +272,14 @@ bool RR_racerPutBack(Ride& ride, Rider& rider, float dist, float range, bool kee
         dist = min_dist;
     }
 
-    if (is_checked && !is_forced && !(isRoomBehind(ride, rider, node_start + dist) && isClearOfTraffic(world, node_start + dist, put_back_speed))) {
+    float race_dist = node_start + dist;
+    bool is_free_of_cars = isClearOfFreeCars(world, path, race_dist);
+    if (race_dist != node_start + dist) {
+        // Not past the finish: there they wait.
+        is_free_of_cars = is_free_of_cars && race_dist < last_dist;
+        dist = race_dist < last_dist ? race_dist - node_start : dist;
+    }
+    if (is_checked && !is_forced && !(is_free_of_cars && isRoomBehind(ride, rider, node_start + dist) && isClearOfTraffic(world, node_start + dist, put_back_speed))) {
         return false;
     }
     int node = 0;

@@ -3,6 +3,7 @@ add_library(game STATIC
     attachments.cpp
     cues.cpp
     gestures.cpp
+    cars/beside_road.cpp
     cars/car_driver.cpp
     cars/car_body.cpp
     cars/car_physics.cpp
@@ -11,6 +12,7 @@ add_library(game STATIC
     cars/car_upright.cpp
     cars/car_wheels.cpp
     cars/free_cars.cpp
+    cars/room_ahead.cpp
     core/angles.cpp
     core/quat.cpp
     core/vec.cpp
@@ -69,6 +71,7 @@ add_library(game STATIC
     riders/way_drive.cpp
     riders/way_turn.cpp
     riders/clear_line.cpp
+    traffic/police_cars.cpp
     traffic/spawn.cpp
     traffic/traffic.cpp
     world.cpp

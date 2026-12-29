@@ -4,10 +4,15 @@
 #include "game/physics/ride.hpp"
 
 // From now on it is free and drives on along the road; nothing else changes in this moment. It stays in the race however far from the
-// players it is, until it is given back or removed. Nothing happens to one that is free already.
+// players it is, until it is given back or removed. A chase ends with it. Nothing happens to one that is free already, but for one on its
+// way back to the traffic, and one that is only free because it chases (startChase): that is the mod's from now on.
 void takeOver(const World& world, Vehicle& car);
-// It is one of the traffic again, at once if it is in a lane of the race's road, else as soon as it got there (CarTask::REJOIN).
+// It is one of the traffic again, with all that the traffic knows of it: at once if it is where one of the traffic would be, and looks
+// along the road. Else it is on its way there (CarTask::REJOIN) and stays free until then. If no player is near it leaves the race
+// meanwhile, as the others do. Its controls are over with it; the single decisions in CarOrders stay.
 void giveBack(const World& world, Vehicle& car);
+// Whether it is on its way back. Not while somebody else has its controls: then it is theirs until they let go of them.
+bool comesBack(const Vehicle& car);
 // A new free one that stands anywhere in the world. `model` is a number in Content::vehicles, `heading` in radians. None if there is no
 // such model.
 VehicleId addFreeCar(World& world, int model, const Vec3f& pos, float heading);

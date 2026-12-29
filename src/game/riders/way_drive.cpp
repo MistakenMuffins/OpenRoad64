@@ -5,6 +5,7 @@
 #include <limits>
 #include <vector>
 
+#include "game/cars/beside_road.hpp"
 #include "game/core/angles.hpp"
 #include "game/core/numbers.hpp"
 #include "game/physics/bike_parts.hpp"
@@ -119,7 +120,8 @@ std::vector<Thing> thingsAhead(const CpuRider& self, const RoadAhead& road, cons
     const Vec3f own = self.rider.machine.body.pos;
     const float farthest = road.spots().back().dist;
     std::vector<Thing> things;
-    const auto add = [&](const Vec3f& pos, const Vec3f& vel, float half_width, float half_length) {
+    // `car`: a free one may lie across the road.
+    const auto add = [&](const Vec3f& pos, const Vec3f& vel, float half_width, float half_length, const Vehicle* car = nullptr) {
         const Vec2f place = RR_vec3ToVec2(pos);
         const float away = RR_vec2Distance(place, RR_vec3ToVec2(own));
         if (away > farthest || std::fabs(pos.z - own.z) > OTHER_LEVEL + away * 0.15f) {
@@ -137,6 +139,11 @@ std::vector<Thing> thingsAhead(const CpuRider& self, const RoadAhead& road, cons
         thing.side_speed = RR_vec2Dot(speed, spot.toRight());
         thing.half_width = half_width;
         thing.half_length = half_length;
+        if (car != nullptr && car->is_free) {
+            const Extents extents = extentsOf(*car, car->body.axes.x, spot.along);
+            thing.half_width = extents.across;
+            thing.half_length = extents.along;
+        }
         things.push_back(thing);
     };
     for (const auto [id, rider] : world.riders) {
@@ -150,7 +157,7 @@ std::vector<Thing> thingsAhead(const CpuRider& self, const RoadAhead& road, cons
     }
     for (const auto [id, vehicle] : world.vehicles) {
         if (vehicle.is_driving && !(goes_for.kind == AimKind::VEHICLE && goes_for.vehicle == id)) {
-            add(vehicle.body.pos, vehicle.body.vel, vehicle.width * 0.5f, vehicle.length * 0.5f);
+            add(vehicle.body.pos, vehicle.body.vel, vehicle.width * 0.5f, vehicle.length * 0.5f, &vehicle);
         }
     }
     for (const auto [id, person] : world.people) {

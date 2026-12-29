@@ -256,6 +256,7 @@ struct RaceRules {
     float vehicles_per_km = 0;
     float people_per_km = 0;
     PoliceRules police;
+    bool traffic_minds_riders = false;  // see MindsRiders. For mods: the original's drives into whoever stands there
     bool has_bananas = true;  // among the things to pick up
     // World::sky begins with these: by day as in the original, and below 0 it is night.
     float sun_height = 45;

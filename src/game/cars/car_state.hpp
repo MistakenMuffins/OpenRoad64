@@ -23,7 +23,28 @@ struct CarWay {
     bool is_done = false;  // the task's aim is reached
 };
 
+// How it lies there beside the race's road, for the riders and the traffic who meet it. Vehicle::dist and offset say where. Only
+// beside_road.cpp changes it.
+struct CarBeside {
+    bool is_at_road = false;  // where the race's road or its shoulders are on a map, but maybe on a bridge above it, or below it
+    bool is_on_road = false;  // on it, not above or below
+    float height = 0;         // metres above it, if it is there
+    float along_speed = 0;    // metres a second, as the race goes; below 0: against it
+    float side_speed = 0;     // to the right of that
+    float half_length = 0;    // metres that it takes up along the road, whichever way it looks, and across it
+    float half_width = 0;
+};
+
+// Of a police car that startChase() has sent after somebody (traffic/traffic.hpp).
+struct CarDuty {
+    bool is_chasing = false;  // by CarTask::CHASE, as it couldn't do it as one of the traffic
+    bool goes_back = false;   // it was only taken over for that, and is one of the traffic again when it is over
+    float waited = 0;         // seconds that whom it is after has been behind it and hasn't come nearer
+};
+
 struct CarState {
     CarMotion motion;
     CarWay way;
+    CarBeside beside;
+    CarDuty duty;
 };

@@ -20,6 +20,9 @@ ChaseEnd howEnded(const World& world, RiderId chased, const Rider* cop, const Ve
     if (car != nullptr && car->chase != CarChase::USUAL) {
         return car->last_end;
     }
+    if (car != nullptr && car->is_free) {
+        return ChaseEnd::CALLED_OFF;  // a mod has taken it over
+    }
     // The usual ones: nobody writes it down for them.
     if (cop == nullptr && car == nullptr) {
         return is_car ? ChaseEnd::LOST : ChaseEnd::CALLED_OFF;  // the police cars that are far from every player leave

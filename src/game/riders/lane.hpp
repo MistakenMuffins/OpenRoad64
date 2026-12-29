@@ -27,8 +27,9 @@ float RR_bendSide(float radius);
 
 // The free parts of the road, each from x on the left to y on the right.
 struct GapList {
-    // Two shoulders and ten things on the road: each makes two parts of one at most. The original had room for 11.
-    static constexpr std::size_t MOST = 13;
+    // Two shoulders and ten things on the road: each makes two parts of one at most. The original had room for 11. The rest is for the
+    // free cars, of which there can be any number.
+    static constexpr std::size_t MOST = 40;
     std::array<Vec2f, MOST> gaps;
     std::size_t count = 0;
 

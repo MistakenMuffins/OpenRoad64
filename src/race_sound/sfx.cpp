@@ -6,6 +6,7 @@
 
 #include "game/core/numbers.hpp"
 #include "game/race/police.hpp"
+#include "game/traffic/traffic.hpp"
 #include "race_sound/engine_sfx.hpp"
 
 namespace {
@@ -570,7 +571,7 @@ bool RR_sfxTraffic(RaceSfx& sfx, VehicleId id, const Vehicle& vehicle) {
             volume = volume * by_speed;
             break;
         case VehicleKind::POLICE_CAR:
-            if (vehicle.mode == DriveMode::OVERTAKE) {
+            if (hasSiren(vehicle)) {
                 sound = SOUND_POLICE_CAR_SIREN;
                 volume = (volume - 24.64f) * 1.3f;
             } else {

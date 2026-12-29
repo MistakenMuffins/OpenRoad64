@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "game/cars/beside_road.hpp"
 #include "game/core/numbers.hpp"
 #include "game/race/police.hpp"
 #include "game/race/racer_info.hpp"
@@ -82,13 +83,6 @@ Vec2f roadAhead(const TrackPath& path, const Rider& rider) {
     return way;
 }
 
-// How far the second place is ahead of the first one along the track, below 0 behind; on a circuit the shorter way round, in
-// whichever lap they are.
-float gapBetween(const TrackPath& path, float from, float to) {
-    const float gap = to - from;
-    return path.start != 0 && path.lap_length > 0 ? std::remainder(gap, path.lap_length) : gap;
-}
-
 // Up to there patrols ride. None where the track goes round and round without a finish.
 std::optional<float> endOfPatrols(const World& world, const TrackPath& path) {
     if (path.start == 0) {
@@ -158,7 +152,7 @@ void chaseOn(Ride& ride, Rider& cop) {
     }
     // Where that one will be in a moment: whoever comes towards them is soon behind.
     const float speed = RR_vec2Dot(RR_vec3ToVec2(chased->machine.body.vel), roadAhead(ride.path, *chased));
-    const float gap = gapBetween(ride.path, trackPosOf(world, cop).dist, trackPosOf(world, *chased).dist) + LOOK_AHEAD * speed;
+    const float gap = gapAlong(ride.path, trackPosOf(world, cop).dist, trackPosOf(world, *chased).dist) + LOOK_AHEAD * speed;
     const bool goes_backward = std::fabs(gap) > BESIDE ? gap < 0 : cop.orders.is_backward;
     rideOn(ride, cop, RideTask::CHASE, {.kind = AimKind::RIDER, .rider = cop.police.chased}, goes_backward);
 }
@@ -173,7 +167,7 @@ bool isSeen(const World& world, const TrackPath& path, float dist) {
         if (!isSomebodys(rider) || !rider.is_active) {
             continue;
         }
-        const float gap = gapBetween(path, trackPosOf(world, rider).dist, dist);
+        const float gap = gapAlong(path, trackPosOf(world, rider).dist, dist);
         if (gap > -BEHIND && gap < AHEAD) {
             return true;
         }
@@ -186,11 +180,12 @@ bool isRoadFree(const World& world, const TrackPath& path, const Rider& cop, flo
     constexpr float VEHICLE_ROOM = 40;
     const bool is_rider_near = std::ranges::any_of(world.race.order, [&](const TrackPos& place) {
         const Rider* const other = world.riders.find(place.rider);
-        return other != nullptr && other != &cop && other->is_active && std::fabs(gapBetween(path, dist, place.dist)) < RIDER_ROOM;
+        return other != nullptr && other != &cop && other->is_active && std::fabs(gapAlong(path, dist, place.dist)) < RIDER_ROOM;
     });
     const bool is_vehicle_near = std::ranges::any_of(world.race.traffic, [&](VehicleId id) {
         const Vehicle* const vehicle = world.vehicles.find(id);
-        return vehicle != nullptr && std::fabs(gapBetween(path, dist, vehicle->dist)) < VEHICLE_ROOM + vehicle->length;
+        const bool is_elsewhere = vehicle != nullptr && vehicle->is_free && !vehicle->state.beside.is_on_road;
+        return vehicle != nullptr && !is_elsewhere && std::fabs(gapAlong(path, dist, vehicle->dist)) < VEHICLE_ROOM + vehicle->length;
     });
     return !is_rider_near && !is_vehicle_near;
 }

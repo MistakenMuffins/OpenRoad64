@@ -4,6 +4,7 @@
 #include <cmath>
 #include <optional>
 
+#include "game/cars/beside_road.hpp"
 #include "game/core/angles.hpp"
 #include "game/core/numbers.hpp"
 #include "game/physics/bike_contacts.hpp"
@@ -134,7 +135,8 @@ bool place(Ride& ride, Rider& rider, float dist, const Riding* riding) {
     trackPosOf(ride.world, rider).dist = RR_racerInfoDist(ride, rider);
     const auto node_at = [&](int number) -> const PathNode& { return path.nodes[static_cast<std::size_t>(number)]; };
     const bool is_at_junction = node_at(node + 2).type != RoadNodeType::POINT && node_at(node).type != RoadNodeType::POINT;
-    if (is_at_junction || (node_at(node + 1).flags & RoadNode::NO_PLACING) != 0) {
+    constexpr float ROOM = 5;  // metres before and behind them to a free car
+    if (is_at_junction || (node_at(node + 1).flags & RoadNode::NO_PLACING) != 0 || isFreeCarOn(ride.world, path, {.dist = info.node_dist + t * info.node_length, .half_length = ROOM})) {
         return false;
     }
     const Bezier2 curve = path.nodeCurve(node);
