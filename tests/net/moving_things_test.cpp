@@ -30,7 +30,7 @@
 namespace {
 
 constexpr int RATE = 25;
-constexpr int COW = 0x7D;  // in WorldMap::object_kinds
+constexpr int COW = 0x7D;  // in WorldMap::object_kinds: base:model_cow_spotted, the one in the guide's example
 
 struct Race {
     World world;
@@ -522,6 +522,7 @@ int main(int argument_count, char** arguments) {
     expect(assets.has_value(), "the ROM gives its assets");
     if (assets) {
         const Content content = raceContent(*assets);
+        expect(assets->world.object_kinds[COW].model == baseId(MODEL_COW_SPOTTED), "the cow has the name that the guide says");
         testThrown(content, assets->world);
         testPutElsewhere(content, assets->world);
         testHits(content, assets->world);

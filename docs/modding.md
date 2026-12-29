@@ -890,7 +890,7 @@ into a zone, and is gone 10 seconds later:
     events.onZoneEnter(function(event)
         if event.zone == "my_mod:cow_crossing" then
             local x, y = event.rider.position()
-            local cow = race.addObject({ model = "base:model_cow", x = x + 20, y = y + 30, heading = 180 })
+            local cow = race.addObject({ model = "base:model_cow_spotted", x = x + 20, y = y + 30, heading = 180 })
             cow.setVelocity(-2, 0, 0)
             cows[#cows + 1] = { object = cow, ends = race.time() + 10 }
         end
@@ -916,8 +916,8 @@ on a way of your own, set the velocity in each step.
 
 | `race.addObject` | |
 |---|---|
-| `model` | Any model of the game that stands in the world, such as `base:model_cow`, or one of a mod. How large it is for whoever runs into it, `world.json` says, see [objects](#worldjson) |
-| `x`, `y`, `z` | Where its foot is, in metres. Without `z` it comes to the ground by itself, the lowest there is |
+| `model` | Any model of the game that stands in the world, such as `base:model_cow_spotted`, or one of a mod. How large it is for whoever runs into it, `world.json` says, see [objects](#worldjson) |
+| `x`, `y`, `z` | Where its foot is, in metres. Without `z` it comes to the ground by itself, the lowest there is. `race.groundAt` tells how high the ground is |
 | `heading` | Where it looks, in degrees |
 | `scale` | 1 is as large as the model |
 | `solid = false` | Everybody goes through it. Else bikes, riders and cars run into it as into anything beside the road, but people on their feet and cars of the traffic that aren't free don't |
