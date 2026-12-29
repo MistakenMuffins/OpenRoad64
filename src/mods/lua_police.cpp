@@ -1,14 +1,12 @@
 #include "mods/lua_police.hpp"
 
 #include <algorithm>
-#include <cmath>
 #include <string>
 #include <vector>
 
 #include "game/race/live_changes.hpp"
 #include "game/race/patrol.hpp"
 #include "game/race/police.hpp"
-#include "game/traffic/traffic.hpp"
 #include "mods/lua_things.hpp"
 #include "mods/lua_vehicles.hpp"
 

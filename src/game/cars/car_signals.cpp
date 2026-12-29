@@ -17,8 +17,8 @@ bool wantsSiren(const Vehicle& car) {
     if (car.kind == VehicleKind::AMBULANCE) {
         return car.number % 8 == 0;
     }
-    // How it drives in the traffic says nothing about a free one.
-    return car.is_free ? car.orders.task == CarTask::CHASE && !car.orders.has_controls : car.mode == DriveMode::OVERTAKE;
+    // How it drives in the traffic says nothing about a free one. One that a mod sends after somebody behind it stays in its lane at first.
+    return car.is_free ? car.orders.task == CarTask::CHASE && !car.orders.has_controls : car.mode == DriveMode::OVERTAKE || car.chase == CarChase::CHOSEN;
 }
 
 bool isHonking(const World& world, const Vehicle& car) { return world.step < car.signals.honk_until; }
