@@ -33,7 +33,7 @@ public:
     // What the panel has. The rows of the list follow behind LIST_ROW.
     enum ControlId : int {
         TAB_PROPS, TAB_LIGHTS, TAB_ROADS, TAB_ZONES, TAB_RACES, TIME,
-        SEARCH, GROUP, NEW_ROAD, ADD_POINTS,
+        SEARCH, GROUP, OTHER_PAGE, NEW_ROAD, ADD_POINTS,
         ROAD_WIDTH, ROAD_COLOR, ROAD_LINE_COLOR, ROAD_MIDDLE, ROAD_EDGES, ROAD_LOOP, ROAD_RACE, INSERT_POINT,
         NEW_ZONE, ZONE_NAME, ZONE_RADIUS, ZONE_HEIGHT,
         SHOW_TRAFFIC, SHOW_PEOPLE, SHOW_POLICE, SHOW_PICKUPS, GO_TO_START,
@@ -76,7 +76,7 @@ private:
         TextId model;
         std::string name;
         int group = 0;  // an ObjectGroup, or GROUP_OF_MODS
-        bool shines = false;  // a lamp or anything else with lights, but no vehicle
+        bool is_lamp = false;  // then it is on the lamps' page, and only there
     };
     static constexpr int GROUP_OF_MODS = 6;  // behind those of ObjectGroup
     struct RaceEntry {
@@ -92,6 +92,11 @@ private:
         std::string owner = {};                              // that mod; also if it is a road of its
         std::optional<Vec3f> place = std::nullopt;  // on the ground, on a road or on the thing
     };
+    // How something is dragged over the ground.
+    struct Grip {
+        SDL_FPoint to_foot;  // on the screen, from the mouse to where the thing stands
+        Vec3f from;          // the ground that is seen there at first
+    };
     // Something that follows the mouse until it is confirmed.
     struct Operation {
         Tool tool = Tool::MOVE;
@@ -100,6 +105,16 @@ private:
         std::optional<SDL_FPoint> from;  // where the mouse was at first
         Axis axis = Axis::FREE;
         std::string typed;
+        std::optional<Grip> grip = std::nullopt;  // it is dragged
+    };
+    // The left button, or the gamepad's A, is down in the world.
+    struct Press {
+        SDL_FPoint at;
+        Pointed on;
+        bool adds = false;
+        bool is_done = false;   // there is nothing left to do for a click
+        bool is_frame = false;  // it draws a frame around what is to be selected
+        float seconds = 0;
     };
     struct StandingLights {
         RunningLights lights;
@@ -114,12 +129,14 @@ private:
     void updateArea();
     void updateLines();
     std::optional<float> groundHeight(float x, float y, float z) const;
-    std::optional<Vec3f> groundUnder(SDL_FPoint mouse) const;
+    std::optional<Vec3f> groundUnder(SDL_FPoint mouse, std::optional<std::size_t> without_road = std::nullopt) const;
     Pointed pointedAt(SDL_FPoint mouse) const;
     bool isLocked();
     void changeSelected(WorldFile world);
     void select(const Pointed& pointed, bool adds);
     void selectAll(bool all);
+    void selectInFrame();
+    bool isSelected(const Pointed& pointed) const;
     void frameSelected();
     void begin(Tool tool);
     void applyOperation();
@@ -129,6 +146,9 @@ private:
     void undo(bool again);
     void takeProp(const TextId& model);
     void placeProp();
+    bool addAtPointer(WorldProp prop);
+    std::optional<WorldProp> likeOriginal() const;  // one's own that is like the selected one of the original
+    std::optional<WorldProp> oneMore() const;       // what Shift and a click on the ground place: another one like the selected
     void newRoad();
     void addPoint();
     void insertPoint();
@@ -141,12 +161,16 @@ private:
     void leave(bool may_lose);  // unsaved changes: only after a warning, and only with the button. Esc is pressed too easily
     void setFlying(bool flies);
     void stopInHand();
-    bool isBusy() const { return m_operation || m_in_hand || m_draws_road || m_new_zone; }
+    bool isBusy() const { return m_operation || m_in_hand || m_draws_road || m_new_zone || (m_press && m_press->is_frame); }
+    bool isAdding() const { return m_holds_shift || m_holds_shoulder; }
 
     void handleKey(const SDL_KeyboardEvent& key);
     bool handleOperationKey(const SDL_KeyboardEvent& key);
     void handleMouse(const SDL_Event& event);
-    void clickWorld(bool adds);
+    void pressWorld();
+    void dragOn();  // the pointer has moved with the button down
+    void beginDrag();
+    void releaseWorld();
     void handleGamepad(const SDL_Event& event);
     void movePointer(SDL_FPoint to);
 
@@ -170,7 +194,8 @@ private:
     std::size_t rowsShown() const;
     float listTop() const;
     bool listsProps() const { return m_tab == Tab::PROPS || m_tab == Tab::LIGHTS; }
-    std::vector<std::size_t> shownKinds() const;  // those that the search finds
+    std::vector<std::size_t> shownKinds() const { return kindsOn(m_tab); }
+    std::vector<std::size_t> kindsOn(Tab tab) const;  // those that the search finds
     void addEditButtons(std::vector<Control>& to) const;
     void search(bool on);
     const PropKind* previewed() const;  // the prop in the list that the mouse is on, or the chosen one
@@ -226,6 +251,7 @@ private:
     std::optional<Operation> m_operation;
     std::optional<WorldProp> m_in_hand;
     bool m_is_dragged = false;  // the thing in the hand, with the button down
+    std::optional<Press> m_press;
     bool m_draws_road = false;
     std::optional<WorldZone> m_new_zone;   // follows the mouse until it is placed
     std::optional<std::string> m_typed_name;  // of the selected zone, without the mod
@@ -242,6 +268,9 @@ private:
     SDL_FPoint m_left_stick = {}, m_right_stick = {};
     float m_right_trigger = 0, m_left_trigger = 0;
     bool m_uses_gamepad = false;
+    bool m_holds_shift = false;  // from its events: a fast click is over before the frame that asks for the key
+    bool m_holds_shoulder = false;  // the left one: it is the gamepad's Shift
+    bool m_shoulder_added = false;  // so letting go of it doesn't turn the page
 
     std::string m_message;
     bool m_may_leave = false;  // he was told that it isn't saved

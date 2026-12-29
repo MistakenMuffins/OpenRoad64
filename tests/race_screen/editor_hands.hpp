@@ -94,10 +94,14 @@ public:
         editor.handleEvent(event);
     }
     void padButton(SDL_GamepadButton button) {
+        padButton(button, true);
+        padButton(button, false);
+    }
+    void padButton(SDL_GamepadButton button, bool is_down) {
         SDL_Event event = {};
-        event.type = SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+        event.type = is_down ? SDL_EVENT_GAMEPAD_BUTTON_DOWN : SDL_EVENT_GAMEPAD_BUTTON_UP;
         event.gbutton.button = static_cast<Uint8>(button);
-        event.gbutton.down = true;
+        event.gbutton.down = is_down;
         editor.handleEvent(event);
     }
     void stick(SDL_GamepadAxis axis, Sint16 value) {

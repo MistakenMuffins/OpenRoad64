@@ -63,11 +63,11 @@ const char* onOff(bool is_on) { return is_on ? "world.on" : "world.off"; }
 
 // --- The list ---
 
-std::vector<std::size_t> WorldEditor::shownKinds() const {
+std::vector<std::size_t> WorldEditor::kindsOn(Tab tab) const {
     std::vector<std::size_t> shown;
     const std::string wanted = lower(m_search);
     for (std::size_t i = 0; i < m_kinds.size(); i++) {
-        const bool is_of_page = m_tab == Tab::LIGHTS ? m_kinds[i].shines : m_group < 0 || m_kinds[i].group == m_group;
+        const bool is_of_page = tab == Tab::LIGHTS ? m_kinds[i].is_lamp : !m_kinds[i].is_lamp && (m_group < 0 || m_kinds[i].group == m_group);
         if (is_of_page && m_kinds[i].name.find(wanted) != std::string::npos) {
             shown.push_back(i);
         }
@@ -199,6 +199,12 @@ std::vector<WorldEditor::Control> WorldEditor::controls() const {
         all.push_back({NEW_ZONE, {INSET, 166, INNER, 38}, langText("world.new_zone"), Kind::BUTTON, m_new_zone.has_value()});
     }
     const std::vector<std::string> names = listNames();
+    if (listsProps() && names.empty()) {
+        const bool is_props = m_tab == Tab::PROPS;
+        if (const std::size_t count = kindsOn(is_props ? Tab::LIGHTS : Tab::PROPS).size(); count > 0 && !m_search.empty()) {
+            all.push_back({OTHER_PAGE, {INSET, listTop(), INNER, 36}, langText(is_props ? "world.found_lamps" : "world.found_props", {{"count", std::to_string(count)}})});
+        }
+    }
     const std::optional<std::size_t> chosen = listChoice();
     for (std::size_t i = m_scroll; i < std::min(names.size(), m_scroll + rowsShown()); i++) {
         all.push_back({LIST_ROW + static_cast<int>(i), {INSET, listTop() + static_cast<float>(i - m_scroll) * ROW, INNER - 10, ROW}, names[i], Kind::ROW, chosen == i});
@@ -252,7 +258,7 @@ void WorldEditor::search(bool on) {
         return;
     }
     if (on) {
-        m_tab = Tab::PROPS;
+        m_tab = listsProps() ? m_tab : Tab::PROPS;
         m_focus = SEARCH;
         SDL_StartTextInput(m_window.window());
     } else {
@@ -291,6 +297,10 @@ void WorldEditor::press(int id, int direction) {
         case TAB_ZONES: open(Tab::ZONES); break;
         case TAB_RACES: open(Tab::RACES); break;
         case SEARCH: search(true); break;
+        case OTHER_PAGE:
+            m_tab = m_tab == Tab::PROPS ? Tab::LIGHTS : Tab::PROPS;
+            m_scroll = 0;
+            break;
         case GROUP:
             m_group = (m_group + 1 + (direction < 0 ? GROUP_COUNT : 1)) % (GROUP_COUNT + 1) - 1;
             m_scroll = 0;
@@ -521,21 +531,26 @@ void WorldEditor::drawHelp(OverlayPainter& painter) const {
     const auto key = [](std::string name, const char* what) { return Hint{{std::move(name)}, langText(what)}; };
     std::vector<Hint> all;
     if (m_uses_gamepad) {
-        all = {key("A", m_operation ? "world.key.confirm" : isBusy() ? "world.key.place" : "world.key.select"), key("X", "world.key.press"), key("Y", m_operation ? "world.key.axis" : "world.key.move"),
+        all = {key("A", m_operation ? "world.key.confirm" : m_press ? "world.key.select" : isBusy() ? "world.key.place" : "world.key.select"), key("HOLD A", "world.key.drag"),
+                 key("LB + A", m_in_hand || oneMore() ? "world.key.more" : "world.key.add"), key("X", "world.key.press"), key("Y", m_operation ? "world.key.axis" : "world.key.move"),
                  key("B", isBusy() ? "world.key.cancel" : "world.key.leave"), key("LB / RB", "world.key.pages"), key("LT / RT", "world.key.up_down"), key("D-PAD", "world.key.panel")};
     } else if (m_is_flying) {
         all = {key("W A S D", "world.key.fly"), key("E / Q", "world.key.up_down"), key("SHIFT", "world.key.faster"), key("WHEEL", "world.key.speed"), key("F", "world.key.stop_flying")};
+    } else if (m_press && m_press->is_frame) {
+        all = {key("LET GO", "world.key.select"), key("RIGHT CLICK", "world.key.cancel")};
+    } else if (m_operation && m_press) {
+        all = {key("LET GO", "world.key.place"), key("X Y Z", "world.key.axis"), key("CTRL", "world.key.snap"), key("RIGHT CLICK", "world.key.cancel")};
     } else if (m_operation) {
         all = {key("X Y Z", "world.key.axis"), key("0 - 9", "world.key.number"), key("CTRL", "world.key.snap"), key("LEFT CLICK", "world.key.confirm"), key("RIGHT CLICK", "world.key.cancel")};
     } else if (m_in_hand) {
-        all = {key("LEFT CLICK", "world.key.place"), key("SHIFT", "world.key.more"), key("ALT + WHEEL", "world.key.turn"), key("RIGHT CLICK", "world.key.stop")};
+        all = {key("LEFT CLICK", "world.key.place"), key("SHIFT + CLICK", "world.key.more"), key("ALT + WHEEL", "world.key.turn"), key("RIGHT CLICK", "world.key.stop")};
     } else if (m_new_zone) {
         all = {key("LEFT CLICK", "world.key.place"), key("RIGHT CLICK", "world.key.stop")};
     } else if (m_draws_road) {
         all = {key("LEFT CLICK", "world.key.add_point"), key("CTRL + Z", "world.key.undo"), key("RIGHT CLICK", "world.key.stop")};
     } else {
-        all = {key("F", "world.key.fly"), key("MIDDLE", "world.key.orbit"), key("SHIFT + MIDDLE", "world.key.pan"), key("WHEEL", "world.key.zoom"), key("LEFT CLICK", "world.key.select"), key("SHIFT", "world.key.add"),
-               key("G", "world.key.move"), key("R", "world.key.turn"), key("S", "world.key.scale"), key("SHIFT + D", "world.key.copy"), key("X", "world.key.delete"), key("CTRL + Z", "world.key.undo"),
+        all = {key("F", "world.key.fly"), key("MIDDLE", "world.key.orbit"), key("SHIFT + MIDDLE", "world.key.pan"), key("WHEEL", "world.key.zoom"), key("LEFT CLICK", "world.key.select"),
+               key("SHIFT + CLICK", oneMore() ? "world.key.more" : "world.key.add"), key("DRAG", "world.key.drag"), key("G", "world.key.move"), key("R", "world.key.turn"), key("S", "world.key.scale"), key("SHIFT + D", "world.key.copy"), key("X", "world.key.delete"), key("CTRL + Z", "world.key.undo"),
                  key("A / ALT + A", "world.key.all"), key("NUM . 1 3 7", "world.key.views")};
     }
     drawKeyHints(painter, all, area);

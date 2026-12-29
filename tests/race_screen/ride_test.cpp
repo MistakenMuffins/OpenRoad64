@@ -1452,6 +1452,7 @@ void testLight(Drawing& drawing, const std::string& folder) {
 void testWorld(Drawing& drawing, const std::string& folder) {
     const fs::path mods = fs::path(folder) / "world_mods";
     testWorldEditor(drawing, Hands::startSettings(), mods, folder);
+    testEditorMouse(drawing, Hands::startSettings(), fs::path(folder) / "world_mouse_mods", folder);
 
     std::vector<std::string> problems;
     const std::vector<Mod> own = orderMods(readMods(mods, problems), problems);

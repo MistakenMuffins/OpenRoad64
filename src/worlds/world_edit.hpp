@@ -29,7 +29,8 @@ using GroundHeight = std::function<std::optional<float>(float x, float y, float 
 // Between all that is selected. Nothing if that is nothing.
 std::optional<Vec3f> middleOf(const WorldFile& world, const EditSelection& selection);
 // Across the ground everything stays as high above it as it was. `way.z` lifts it: of a road's points it changes the lift.
-void moveSelected(WorldFile& world, const EditSelection& selection, const Vec3f& way, const GroundHeight& ground);
+// `rise`: how much higher the ground is there, if that is known. It tells a bridge from what is below.
+void moveSelected(WorldFile& world, const EditSelection& selection, const Vec3f& way, const GroundHeight& ground, float rise = 0);
 // Around `middle`; `axis`: length 1. The points of roads only turn about z.
 void turnSelected(WorldFile& world, const EditSelection& selection, const Vec3f& middle, const Vec3f& axis, float degrees, const GroundHeight& ground);
 // `factors`: along the axes of each prop. A zone's radius takes the larger change of x and y, and its height z.

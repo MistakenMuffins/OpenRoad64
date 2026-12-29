@@ -32,26 +32,26 @@ std::set<std::size_t> pointsOf(const WorldFile& world, const EditSelection& sele
 
 // `to` is only used across the ground. A prop or a zone.
 template <typename Thing>
-void putAt(Thing& prop, const Vec3f& to, const GroundHeight& ground) {
+void putAt(Thing& prop, const Vec3f& to, const GroundHeight& ground, float rise) {
     const std::optional<float> before = ground(prop.position.x, prop.position.y, prop.position.z);
-    const std::optional<float> now = ground(to.x, to.y, prop.position.z);
+    const std::optional<float> now = ground(to.x, to.y, prop.position.z + rise);
     prop.position = {to.x, to.y, prop.position.z + (before && now ? *now - *before : 0)};
 }
-void putPoint(RoadPoint& point, const Vec3f& to, const GroundHeight& ground) {
-    point.position = {to.x, to.y, ground(to.x, to.y, point.position.z).value_or(point.position.z)};
+void putPoint(RoadPoint& point, const Vec3f& to, const GroundHeight& ground, float rise) {
+    point.position = {to.x, to.y, ground(to.x, to.y, point.position.z + rise).value_or(point.position.z)};
 }
 
 template <typename Change>
-void changePlaces(WorldFile& world, const EditSelection& selection, const GroundHeight& ground, const Change& change) {
+void changePlaces(WorldFile& world, const EditSelection& selection, const GroundHeight& ground, const Change& change, float rise = 0) {
     for (const std::size_t number : selection.props) {
-        putAt(world.props[number], within(change(world.props[number].position)), ground);
+        putAt(world.props[number], within(change(world.props[number].position)), ground, rise);
     }
     for (const std::size_t number : selection.zones) {
-        putAt(world.zones[number], within(change(world.zones[number].position)), ground);
+        putAt(world.zones[number], within(change(world.zones[number].position)), ground, rise);
     }
     for (const std::size_t number : pointsOf(world, selection)) {
         RoadPoint& point = world.roads[*selection.road].points[number];
-        putPoint(point, within(change(point.position)), ground);
+        putPoint(point, within(change(point.position)), ground, rise);
     }
 }
 
@@ -84,9 +84,9 @@ std::optional<Vec3f> middleOf(const WorldFile& world, const EditSelection& selec
     return count > 0 ? std::optional(RR_vec3Scale(sum, 1 / static_cast<float>(count))) : std::nullopt;
 }
 
-void moveSelected(WorldFile& world, const EditSelection& selection, const Vec3f& way, const GroundHeight& ground) {
+void moveSelected(WorldFile& world, const EditSelection& selection, const Vec3f& way, const GroundHeight& ground, float rise) {
     if (way.x != 0 || way.y != 0) {
-        changePlaces(world, selection, ground, [&](const Vec3f& place) { return RR_vec3Add(place, way); });
+        changePlaces(world, selection, ground, [&](const Vec3f& place) { return RR_vec3Add(place, way); }, rise);
     }
     for (const std::size_t number : selection.props) {
         Vec3f& place = world.props[number].position;
