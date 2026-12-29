@@ -1,9 +1,5 @@
 #include "mods/lua_riders.hpp"
 
-#include <cmath>
-
-#include "game/core/angles.hpp"
-#include "game/race/racer_info.hpp"
 #include "game/riders/cpu_rider.hpp"
 #include "mods/lua_things.hpp"
 
