@@ -31,6 +31,10 @@ void testRules() {
     LightRules rules;
     check(rules.lit(ALL_LAMPS) == ALL_LAMPS && rules.lit(0) == 0, "without one the switches for all count");
     rules.set(ALL_LAMPS, false);
+    check((rules.lit(switchedOn(true, 0)) & lightBit(LightKind::BLINKER)) != 0, "the police's blinkers go on by themselves without lamps");
+    LightRules dark;
+    dark.set(lightBit(LightKind::BLINKER), false);
+    check(dark.lit(switchedOn(true, 0)) == ALL_LAMPS, "until they are switched off");
     rules.set(HEAD | RED, true);
     check(rules.lit(ALL_LAMPS) == (HEAD | RED) && rules.lit(0) == (HEAD | RED), "its own beats them, for each kind");
     rules.set(RED, std::nullopt);

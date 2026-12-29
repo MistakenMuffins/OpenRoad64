@@ -356,6 +356,7 @@ std::vector<MenuRow> SettingsMenu::graphicsRows() {
         headingRow("settings.graphics.light_heading"),
         onOffRow("settings.graphics.sunlight", m_settings.has_sunlight, "settings.graphics.sunlight.help"),
         onOffRow("settings.graphics.shadows", m_settings.has_shadows, "settings.graphics.shadows.help"),
+        onOffRow("settings.graphics.halos", m_settings.has_halos, "settings.graphics.halos.help"),
         headingRow("settings.graphics.game_heading"),
         choiceRow("settings.graphics.draw_distance", m_settings.draw_distance,
                   {{0, langText("settings.graphics.draw_distance.original")},

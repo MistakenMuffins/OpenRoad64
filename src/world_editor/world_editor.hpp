@@ -151,6 +151,7 @@ private:
     void movePointer(SDL_FPoint to);
 
     void buildScene();
+    void addLightsNow(const RunningLights& lights, const LitThing& thing);
     void addOwnProps();
     void addLines(OverlayPainter& painter) const;
     void addHandles(OverlayPainter& painter) const;

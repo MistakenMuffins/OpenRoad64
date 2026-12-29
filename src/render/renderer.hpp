@@ -54,6 +54,7 @@ struct RenderSettings {
     // Ours. Without them the light is the original's.
     bool has_sunlight = false;    // Scene::sunlight on everything that faces it, and the colours of the sky
     bool has_shadows = false;     // made of blocks
+    bool has_halos = true;        // Light::halo
     bool operator==(const RenderSettings&) const = default;
 };
 

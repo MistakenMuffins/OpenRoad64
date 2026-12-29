@@ -200,7 +200,7 @@ void Replacements::replaceModels(Assets& assets, UploadedAssets& uploaded, Rende
         }
         const TextId name = lightsName(assets, id);
         if (replacement.object->look.find("lights") != nullptr) {
-            m_lights[name] = std::exchange(assets.object_lights[name], movedWith(model->second, lightsIn(replacement.object->look, replacement.name)));
+            m_lights[name] = std::exchange(assets.object_lights[name], movedWith(model->second, lightsIn(replacement.object->look, replacement.name, isBikeModel(id))));
         }
         if (ignoresLight(replacement.object->look) && assets.ignore_light.insert(name).second) {
             m_ignoring.push_back(name);

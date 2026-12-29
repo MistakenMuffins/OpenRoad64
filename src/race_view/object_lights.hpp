@@ -10,8 +10,8 @@
 #include "render/scene.hpp"
 
 // For a thing whose lights nobody has placed: one at the front of a bike and one at its back, all of the original's cars, and
-// one on each street lamp. None for everything else.
-std::vector<ObjectLight> usualLights(const TextId& model_id, const Model& model);
+// one on each street lamp. Also what blinks on its pictures, see blinkers.hpp. None for everything else.
+std::vector<ObjectLight> usualLights(const TextId& model_id, const Model& model, const ContentList<Texture>& textures);
 
 // Those of a mod count before those of the files. Null: neither knows the thing.
 const std::vector<ObjectLight>* findLights(const TextId& id, const ObjectLights& from_mods, const ObjectLights& from_files);
@@ -25,11 +25,14 @@ struct LitThing {
 };
 // `strength`: from 0 to 1.
 Light lightOf(const ObjectLight& light, const LitThing& thing, float strength, bool brakes);
-// The lights of a thing that are on, but for its signals.
+// The lights of a thing that are on, but for its signals and blinkers.
 void addLights(std::vector<Light>& to, std::span<const ObjectLight> lights, const LitThing& thing, float strength, bool brakes, LightKinds on = ALL_LAMPS);
 
 // Its signals that are on, one bit for each LightKind. They are seen by day too. `darkness`: see below.
 void addSignals(std::vector<Light>& to, std::span<const ObjectLight> lights, const LitThing& thing, float darkness, LightKinds on);
+
+// Its blinkers if they are on, by day too. `lights`: from RunningLights::at(), which leaves out those that are dark now.
+void addBlinkers(std::vector<Light>& to, std::span<const ObjectLight> lights, const LitThing& thing, float darkness, LightKinds on = ALL_LIGHTS);
 
 // Which way the thing's own front is, in degrees to the left of the model's x axis: most have it there, but not all.
 float frontOf(const TextId& model_id, const Model& model);

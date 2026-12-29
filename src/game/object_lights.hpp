@@ -27,9 +27,10 @@ enum class LightKind : std::uint8_t {
     CROSSING_RIGHT,
     WARNING,         // on barricades, amber
     ARROW,           // the arrows on trailers at side roads, amber
+    BLINKER,  // as on the police: a glow that blinks by itself, day and night. No signal: it is on until a mod switches it off
 };
-constexpr int LIGHT_KIND_COUNT = 12;
-constexpr bool isSignal(LightKind kind) { return kind >= LightKind::RED; }
+constexpr int LIGHT_KIND_COUNT = 13;
+constexpr bool isSignal(LightKind kind) { return kind >= LightKind::RED && kind <= LightKind::ARROW; }
 
 struct LightColor {
     std::uint8_t red = 0, green = 0, blue = 0;
@@ -44,9 +45,13 @@ struct ObjectLight {
     float glow = 1;  // how large its glow is: 1 is usual for its kind, 0 none
     float turn = 0;  // degrees to the left: a head lamp then shines that way instead of ahead
     LightColor color = {};  // instead of that of its kind
+    float halo = 1;  // how large its halo is, which is seen from far away: 1 is usual, 0 none
 };
+constexpr float LARGEST_HALO = 6;  // times the usual one
+// For files and scripts that don't say it: what shall not glow has no halo either, and on bikes only what flashes or signals has one.
+constexpr float usualHalo(LightKind kind, float glow, bool is_on_bike) { return glow > 0 && !(is_on_bike && (kind == LightKind::HEAD || kind == LightKind::TAIL)) ? 1.0f : 0.0f; }
 constexpr float LARGEST_GLOW = 20;  // times the usual one
-constexpr std::size_t MOST_OBJECT_LIGHTS = 16;  // on one thing
+constexpr std::size_t MOST_OBJECT_LIGHTS = 32;  // on one thing: the ambulance has 16 by itself
 
 // By the bike's kind, "base:bike_dumoto_500", or for everything else by its model, "base:model_car_taxi". A thing that isn't in
 // here has its usual lights, one with an empty list has none.
@@ -55,7 +60,8 @@ using ObjectLights = std::map<TextId, std::vector<ObjectLight>>;
 // Several kinds at once, a bit for each.
 using LightKinds = std::uint16_t;
 constexpr LightKinds lightBit(LightKind kind) { return static_cast<LightKinds>(1u << static_cast<unsigned>(kind)); }
-constexpr LightKinds ALL_LAMPS = lightBit(LightKind::RED) - 1;  // all kinds that are no signals
+constexpr LightKinds ALL_LAMPS = lightBit(LightKind::RED) - 1;  // but for signals and blinkers
+constexpr LightKinds ALL_SIGNALS = (lightBit(LightKind::ARROW) << 1) - lightBit(LightKind::RED);
 constexpr LightKinds ALL_LIGHTS = (1u << LIGHT_KIND_COUNT) - 1;
 
 // What a single bike, vehicle or other thing has been told for itself. It counts before the switches for all, which decide about all
@@ -86,5 +92,5 @@ struct Signals {
     void setRules(std::uint32_t thing, const LightRules& rules);
     bool operator==(const Signals&) const = default;
 };
-// What the switches for all say: `has_lamps` is that for the lamps of such things.
-constexpr LightKinds switchedOn(bool has_lamps, LightKinds signals) { return static_cast<LightKinds>((has_lamps ? ALL_LAMPS : 0) | signals); }
+// What the switches for all say: `has_lamps` is that for the lamps of such things. Blinkers have none: they are on.
+constexpr LightKinds switchedOn(bool has_lamps, LightKinds signals) { return static_cast<LightKinds>((has_lamps ? ALL_LAMPS : 0) | signals | lightBit(LightKind::BLINKER)); }

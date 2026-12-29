@@ -142,6 +142,17 @@ struct GpuLight {
     float glow_around;               // see Light
 };
 
+// Of a lamp far away, see halo.vert.
+struct GpuHalo {
+    int cell_x, cell_y, cell_z;
+    uint color;
+    float x, y, z;
+    float strength;
+    float radius;  // in the N64's pixels
+    float nearer;  // what is less than so many metres before the lamp doesn't hide it, such as its own glass
+    uint spare_0, spare_1;
+};
+
 // A corner of a flat picture.
 struct GpuCorner {
     float x, y;  // -1 to 1 across the picture, y down
@@ -160,6 +171,7 @@ layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer In
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Sprites { GpuSprite at[]; };
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Textures { GpuTexture at[]; };
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Lights { GpuLight at[]; };
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Halos { GpuHalo at[]; };
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Corners { GpuCorner at[]; };
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer Numbers { uint at[]; };
 #endif
@@ -249,6 +261,11 @@ struct GpuView {
     // From a pixel of the picture to its lamp tile.
     float tiles_left, tiles_top;  // the view's first pixel
     float tiles_x, tiles_y;       // so many tiles for each pixel
+
+    // The halos, which are drawn when all else is there.
+    ADDRESS_OF(Halos) halos;
+    uint depth_picture;  // of the whole picture, in the list of textures
+    float picture_left, picture_top, picture_width, picture_height;  // the view's part of it, in pixels
 };
 
 // What changes between draws.
@@ -260,4 +277,6 @@ struct GpuDraw {
     uint smooth_picture;
     uint texture_filter;
     uint time_ms;
+    uint whole_picture;  // see window_spread.frag
+    uint spare_0;
 };

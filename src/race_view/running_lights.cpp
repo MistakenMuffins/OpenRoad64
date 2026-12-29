@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <optional>
 #include <utility>
 
 namespace {
@@ -134,10 +135,40 @@ RunningLights::RunningLights(std::vector<ObjectLight> lights, const Model& model
             m_paths.push_back(path);
         }
     }
+    addRhythms(model, textures);
 }
 
+// Each has that of the nearest blinker of the thing's pictures. One that is on none has its own: half a second on and half a
+// second off, and those that have another colour than the first one shine in between.
+void RunningLights::addRhythms(const Model& model, const ContentList<Texture>& textures) {
+    constexpr float FARTHEST = 0.7f;  // metres
+    if (std::ranges::find(m_lights, LightKind::BLINKER, &ObjectLight::kind) == m_lights.end()) {
+        return;
+    }
+    const std::vector<Blinker> on_pictures = findBlinkers(model, textures);
+    std::optional<LightColor> first;
+    for (std::size_t i = 0; i < m_lights.size(); i++) {
+        const ObjectLight& light = m_lights[i];
+        if (light.kind != LightKind::BLINKER) {
+            continue;
+        }
+        const auto distanceTo = [&light](const Blinker& blinker) { return RR_vec3Distance(blinker.light.position, light.position); };
+        const auto nearest = std::ranges::min_element(on_pictures, {}, distanceTo);
+        if (nearest != on_pictures.end() && distanceTo(*nearest) < FARTHEST) {
+            m_blinkers.emplace_back(i, *nearest);
+            continue;
+        }
+        if (!first) {
+            first = light.color;
+        }
+        m_blinkers.emplace_back(i, Blinker{light, light.color == *first ? 1u : 2u, 2, 500});
+    }
+}
+
+bool RunningLights::hasSignals() const { return std::ranges::any_of(m_lights, isSignal, &ObjectLight::kind); }
+
 std::span<const ObjectLight> RunningLights::at(double seconds) const {
-    if (m_paths.empty()) {
+    if (m_paths.empty() && m_blinkers.empty()) {
         return m_lights;
     }
     m_now = m_lights;
@@ -155,6 +186,12 @@ std::span<const ObjectLight> RunningLights::at(double seconds) const {
         ObjectLight& light = m_now[path.light];
         light.position = RR_vec3Add(light.position, RR_vec3Scale(path.round, path.begin + ran - path.on));
     }
+    for (const auto& [number, blinker] : m_blinkers) {
+        if (!blinker.isOn(seconds)) {
+            gone.push_back(number);
+        }
+    }
+    std::ranges::sort(gone);
     for (auto light = gone.rbegin(); light != gone.rend(); ++light) {
         m_now.erase(m_now.begin() + static_cast<std::ptrdiff_t>(*light));
     }

@@ -618,8 +618,8 @@ void listMembers(Data& data, T& color) {
 }
 template <typename Data, Is<ObjectLight> T>
 void listMembers(Data& data, T& lamp) {
-    auto& [kind, position, glow, turn, color] = lamp;
-    data(kind, position, glow, turn, color);
+    auto& [kind, position, glow, turn, color, halo] = lamp;
+    data(kind, position, glow, turn, color, halo);
 }
 
 // --- Writing and reading ---
@@ -936,7 +936,7 @@ bool isWhole(const PoliceRules& police) {
 // Each thing once and in the order of their numbers, which whoever looks for one counts on.
 bool isWhole(const Signals& signals) {
     const auto has_rules = [](const Signals::OfThing& each) { return isWhole(each.rules) && !(each.rules == LightRules()); };
-    return (signals.on & ~(ALL_LIGHTS & ~ALL_LAMPS)) == 0 && std::ranges::all_of(signals.of_things, has_rules) &&
+    return (signals.on & ~ALL_SIGNALS) == 0 && std::ranges::all_of(signals.of_things, has_rules) &&
            std::ranges::adjacent_find(signals.of_things, std::ranges::greater_equal(), &Signals::OfThing::thing) == signals.of_things.end();
 }
 

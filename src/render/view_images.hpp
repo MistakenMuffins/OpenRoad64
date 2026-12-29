@@ -12,8 +12,12 @@ struct ViewImages {
     VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
     Image color;          // finished: one sample for each pixel
     Image color_samples;  // only with anti-aliasing
-    Image depth;
-    std::uint32_t texture = 0;  // number of `color`, for the shaders
+    Image depth;          // the same two. With anti-aliasing `depth` is only filled if somebody wants to read it
+    Image depth_samples;
+    Image window_light;  // with the N64's pixels: the light of windows far away, and what it becomes around them
+    Image window_glow;
+    std::uint32_t texture = 0, depth_texture = 0;  // the numbers of `color` and `depth`, for the shaders
+    std::uint32_t window_light_texture = 0, window_glow_texture = 0;
 };
 
 // Windows are drawn one after the other, so those of the same size share their images.

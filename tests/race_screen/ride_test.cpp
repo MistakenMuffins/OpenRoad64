@@ -1520,8 +1520,8 @@ void testMadeAnimation(Drawing& drawing, const std::string& folder) {
     useReplacements(drawing, {});
 }
 
-// Which track has the most street lamps beside the first part of its road.
-std::string trackWithLamps(const Drawing& drawing) {
+// Where most street lamps stand beside the first part of the road.
+std::string litTrack(const Drawing& drawing) {
     std::string track_id;
     std::ptrdiff_t most = 0;
     for (const auto& [id, track] : raceContent(drawing.assets).tracks) {
@@ -1617,6 +1617,15 @@ void testLights(Drawing& drawing, const std::string& folder) {
         expect(editor.lamps().size() == 2, "a bike has a head lamp and a tail light at first");
         picture("first");
         const ObjectLight old_head = editor.lamps()[0], old_tail = editor.lamps()[1];
+        const SDL_FRect halo_button = ObjectEditor::buttonRect(ObjectEditor::BUTTON_HALO);
+        press(ObjectEditor::BUTTON_HALO);
+        picture("halo");
+        turnTo(2.6f);
+        press(ObjectEditor::BUTTON_PLACE);
+        go(0.5);
+        click(editor.onScreen(old_tail.position).value_or(SDL_FPoint{}));
+        expect(editor.lamps().size() == 3 && editor.lamps().back().halo == 1.5f, "a light gets the halo that is chosen");
+        click({halo_button.x + halo_button.w / 2, halo_button.y + halo_button.h / 2}, SDL_BUTTON_RIGHT);
         press(ObjectEditor::BUTTON_CLEAR);
         expect(editor.lamps().empty(), "all lights come off");
         for (const auto& [old, name] : {std::pair(old_head, "head"), std::pair(old_tail, "tail")}) {
@@ -1821,7 +1830,7 @@ void testLights(Drawing& drawing, const std::string& folder) {
     expect(checksumOf(raceContent(drawing.assets)) == before, "and nothing else has changed");
     expect(drawing.assets.ignore_light.size() == 1, "what ignores the light is saved");
 
-    const std::string track_id = trackWithLamps(drawing);
+    const std::string track_id = litTrack(drawing);
     RaceChoices choices = choose(track_id.c_str(), 1);
     choices.computer_riders.count = 8;
     Hands ride(drawing, choices, folder);
@@ -1886,9 +1895,9 @@ void testArrows(Drawing& drawing, const std::string& folder) {
         }
     }
     expect(running == 1, "of all pictures only the arrow runs, the others blink");
-    const RunningLights lights(usualLights(id, model), model, drawing.assets.textures);
+    const RunningLights lights(usualLights(id, model, drawing.assets.textures), model, drawing.assets.textures);
     const std::vector<ObjectLight> first(lights.at(0).begin(), lights.at(0).end());
-    expect(first.size() == 10 && std::ranges::equal(first, usualLights(id, model), {}, [](const ObjectLight& light) { return light.position.y; }, [](const ObjectLight& light) { return light.position.y; }), "at first they are where they were put");
+    expect(first.size() == 10 && std::ranges::equal(first, usualLights(id, model, drawing.assets.textures), {}, [](const ObjectLight& light) { return light.position.y; }, [](const ObjectLight& light) { return light.position.y; }), "at first they are where they were put");
     const RunningLights beside({{LightKind::RED, {0.2f, 0.9f, 1}}, {LightKind::RED, {3, 0.9f, 5.3f}}}, model, drawing.assets.textures);
     expect(std::ranges::equal(beside.at(0), beside.at(0.2), {}, [](const ObjectLight& light) { return light.position.y; }, [](const ObjectLight& light) { return light.position.y; }) && beside.at(0.2).size() == 2, "and what isn't on the board stays");
     const ImageId image = drawing.renderer->addImage(1280, 720);
@@ -3611,7 +3620,7 @@ public:
 // At night: a car with its lights among dark ones, a lamp that is off among the others, and the own bike's
 // before and after its button, by keyboard and gamepad.
 void testSingleLights(Drawing& drawing, const std::string& folder) {
-    const std::string track_id = trackWithLamps(drawing);
+    const std::string track_id = litTrack(drawing);
     RaceChoices choices = choose(track_id.c_str(), 1);
     choices.computer_riders.count = 0;
     choices.sun_height = -24;
@@ -4395,19 +4404,22 @@ void testSpeed(Drawing& drawing, const std::string& folder) {
         bool bikes, lamps, windows;
         float sun_height;
         Weather weather;
+        bool is_city = false, has_halos = true;
     };
     Weather clouds, rain;
     clouds.fog_clouds = 1;
     rain.rain = rain.clouds = rain.wind = rain.wet_road = rain.fog_clouds = 1;
     const Scene scenes[] = {{"plain", false, false, false, 45, {}},  {"day", false, false, false, 45, {}},   {"night", false, false, false, -36, {}}, {"bikes", true, false, false, -36, {}},
                             {"lamps", false, true, false, -36, {}},  {"windows", false, false, true, -36, {}}, {"lights", true, true, true, -36, {}},     {"fog", true, true, true, -36, clouds},
-                            {"mist", false, false, false, -36, clouds},   {"rain", true, true, true, -36, rain}};
+                            {"mist", false, false, false, -36, clouds},   {"rain", true, true, true, -36, rain},
+                            {"city", true, true, true, -36, {}, true, false}, {"halos", true, true, true, -36, {}, true}};
     for (const Scene& scene : scenes) {
-        RaceChoices choices = choose("base:track_milk_run", 1);
+        RaceChoices choices = choose(scene.is_city ? litTrack(drawing).c_str() : "base:track_milk_run", 1);
         choices.computer_riders.count = 11;
         Hands ride(drawing, choices, folder);
         ride.settings.aspect_ratio = 1;
-        ride.settings.draw_distance = 1;
+        ride.settings.draw_distance = scene.is_city ? 2 : 1;
+        ride.settings.has_halos = scene.has_halos;
         ride.settings.detail_distance = 2;
         ride.settings.has_sunlight = ride.settings.has_shadows = std::strcmp(scene.name, "plain") != 0;
         ride.race.hands = [&](const Rider& rider, std::size_t) { return roadInput(ride.world(), rider, 0); };
@@ -5382,6 +5394,336 @@ void testStickCamera(Drawing& drawing, const std::string& folder) {
     SDL_FlushEvents(SDL_EVENT_JOYSTICK_AXIS_MOTION, SDL_EVENT_GAMEPAD_STEAM_HANDLE_UPDATED);
 }
 
+// One lamp in the dark, from near and far: what its halo adds to the picture, in the N64's pixels.
+void testHalo(Drawing& drawing) {
+    constexpr int WIDTH = 320, HEIGHT = 240;
+    const ImageId image = drawing.renderer->addImage(WIDTH, HEIGHT);
+    struct Seen {
+        int width = 0, height = 0;
+        int brightest = 0;
+    };
+    const auto haloOf = [&](float distance, float size, const std::function<void(Scene&, Light&)>& change = {}, int samples = 4) {
+        Picture pictures[2];
+        for (const bool is_on : {false, true}) {
+            RenderSettings settings = renderSettings(Hands::startSettings());
+            settings.has_halos = is_on;
+            settings.anti_aliasing = samples;
+            settings.draw_distance = DrawDistance::NO_LIMIT;
+            drawing.renderer->setSettings(settings);
+            Scene scene;
+            scene.sunlight = sunlightAt(-24);
+            Light lamp = lightOf({.kind = LightKind::GLOW, .position = {}, .halo = size}, {}, 1, false);
+            lamp.position = {0, distance, 0};
+            if (change) {
+                change(scene, lamp);
+            }
+            scene.lights.push_back(lamp);
+            Frame frame;
+            frame.image = image;
+            View view;
+            view.scene = &scene;
+            frame.views.push_back(view);
+            expect(drawing.renderer->draw({&frame, 1}) == DrawResult::DRAWN, "a picture is drawn");
+            pictures[is_on ? 1 : 0] = drawing.renderer->readImage(image);
+        }
+        Seen seen;
+        int left = WIDTH, right = -1, top = HEIGHT, bottom = -1;
+        for (int i = 0; i < WIDTH * HEIGHT; i++) {
+            const int more = pictures[1].pixels[static_cast<std::size_t>(i) * 4] - pictures[0].pixels[static_cast<std::size_t>(i) * 4];
+            seen.brightest = std::max(seen.brightest, more);
+            if (more > 4) {
+                left = std::min(left, i % WIDTH), right = std::max(right, i % WIDTH);
+                top = std::min(top, i / WIDTH), bottom = std::max(bottom, i / WIDTH);
+            }
+        }
+        seen.width = std::max(right - left + 1, 0), seen.height = std::max(bottom - top + 1, 0);
+        return seen;
+    };
+    // A model between the lamp and the camera, and another one right behind the lamp.
+    const auto wallAt = [&](float distance) {
+        return [&drawing, distance](Scene& scene, Light&) {
+            Instance wall;
+            wall.model = drawing.uploaded.model(baseId(MODEL_AMBULANCE));
+            wall.position = {0, distance, -1.5};
+            scene.instances.push_back(wall);
+        };
+    };
+    const Seen from_near = haloOf(10, 1), middle = haloOf(100, 1), from_far = haloOf(500, 1), large = haloOf(100, 3);
+    std::printf("      halo at 10 m %dx%d, 100 m %dx%d by %d, 500 m %dx%d by %d, three times as large %dx%d\n", from_near.width, from_near.height, middle.width, middle.height, middle.brightest, from_far.width, from_far.height,
+                from_far.brightest, large.width, large.height);
+    expect(from_near.brightest == 0, "a lamp near the camera looks as without halos");
+    expect(middle.brightest > 60 && middle.width >= 8 && std::abs(middle.width - middle.height) <= 1, "100 m away it has a round halo");
+    expect(from_far.brightest > 60 && from_far.width >= 5 && from_far.width <= middle.width, "which is still there at 500 m, where the lamp is smaller than a pixel");
+    expect(large.width > 2 * middle.width, "a light can have a larger one");
+    expect(haloOf(100, 0).brightest == 0, "or none");
+    expect(haloOf(5000, 1).brightest == 0, "very far away it is gone");
+    for (const int samples : {0, 4}) {
+        expect(haloOf(100, 1, wallAt(60), samples).brightest == 0, "what stands before the lamp hides its halo");
+        expect(haloOf(100, 1, wallAt(120), samples).brightest > 60, "what stands behind it doesn't");
+    }
+    const int in_fog = haloOf(100, 1, [](Scene& scene, Light&) { scene.fog.thickness = 0.9f; }).brightest;
+    expect(in_fog < middle.brightest / 2, "fog hides it");
+    const auto shiningTo = [&](float y) {
+        return haloOf(100, 1, [y](Scene&, Light& lamp) {
+            lamp.halo_around = false;
+            lamp.direction = {0, y, 0};
+        });
+    };
+    expect(shiningTo(-1).brightest > 60 && shiningTo(1).brightest == 0, "a head lamp has none for whoever is behind it");
+    drawing.renderer->remove(image);
+}
+
+// The blinkers of the police and of the ambulance are found in their pictures, and halos in the files of the objects.
+void testBlinkers(Drawing& drawing, const std::string& folder) {
+    for (const ModelNumber number : {MODEL_CAR_POLICE, MODEL_AMBULANCE, MODEL_BIKE_POLICE, MODEL_BIKE_POLICE_SPORT, MODEL_BIKE_POLICE_SCOOTER, MODEL_BIKE_POLICE_CITY, MODEL_BIKE_POLICE_CRUISER}) {
+        const Model& model = *drawing.assets.models.find(baseId(number));
+        std::vector<ObjectLight> lights = usualLights(baseId(number), model, drawing.assets.textures);
+        expect(lights.size() + 10 <= MOST_OBJECT_LIGHTS, "there is room for lights of one's own");
+        const RunningLights running(lights, model, drawing.assets.textures);
+        std::erase_if(lights, [](const ObjectLight& light) { return light.kind != LightKind::BLINKER; });
+        for (const ObjectLight& light : lights) {
+            std::printf("      %s blinks at %.2f %.2f %.2f, color %d %d %d\n", baseId(number).text().c_str(), light.position.x, light.position.y, light.position.z, light.color.red, light.color.green, light.color.blue);
+        }
+        bool is_red_seen = false, is_blue_seen = false, are_both_seen = false;
+        for (int i = 0; i < 60; i++) {
+            bool red = false, blue = false;
+            for (const ObjectLight& light : running.at(0.001 + i * 0.05)) {
+                red |= light.kind == LightKind::BLINKER && light.color.red > 200 && light.color.blue < 100;
+                blue |= light.kind == LightKind::BLINKER && light.color.blue > 200 && light.color.red < 100;
+            }
+            is_red_seen |= red, is_blue_seen |= blue, are_both_seen |= red && blue;
+        }
+        expect(is_red_seen && !are_both_seen && is_blue_seen == (number != MODEL_AMBULANCE), "red and blue in turns, as in the picture");
+    }
+    expect(usualLights(baseId(MODEL_CAR_TAXI), *drawing.assets.models.find(baseId(MODEL_CAR_TAXI)), drawing.assets.textures).size() == 4, "a taxi has none");
+
+    const std::string objects = folder + "/halo_objects";
+    fs::remove_all(objects);
+    const TextId taxi = baseId(MODEL_CAR_TAXI);
+    useObjectFiles(drawing.assets, objects);
+    const std::vector<ObjectLight> own = drawing.assets.object_lights.at(taxi);
+    expect(std::ranges::all_of(own, [](const ObjectLight& light) { return light.halo == 1; }), "a lamp has the usual halo");
+    std::vector<ObjectLight> changed = own;
+    changed[0].halo = 3;
+    changed[1].halo = 0;
+    changed[2].glow = 0;  // with the usual halo, though a file without one means none
+    changed.push_back({LightKind::BLINKER, {0, 0, 1.5f}, 1, 0, {0, 0, 255}, 2});
+    expect(saveObjectLook(objects, taxi, changed, false), "they are saved");
+    useObjectFiles(drawing.assets, objects);
+    const std::vector<ObjectLight>& read = drawing.assets.object_lights.at(taxi);
+    expect(read.size() == 5 && read[0].halo == 3 && read[1].halo == 0 && read[2].halo == 1 && read[2].glow == 0 && read[3].halo == 1 && read[4].halo == 2 && read[4].kind == LightKind::BLINKER, "with their halos");
+    std::string error;
+    const Json old = parseJson(R"({ "lights": { "glow": [[0, 0, 1], [0, 0, 2, 3, 90, "#ff0000"], [0, 0, 3, 0]] } })", error).value_or(Json());
+    const std::vector<ObjectLight> from_old = lightsIn(old, "old");
+    expect(from_old.size() == 3 && from_old[0].halo == 1 && from_old[1].halo == 1 && from_old[1].glow == 3 && from_old[2].halo == 0, "a file from before has the usual ones, and none where nothing glows");
+    // The police car's file from before knows no blinkers.
+    fs::create_directories(objects);
+    std::ofstream(objects + "/car_police.json") << R"({ "lights": { "tail": [[-2, 0, 0.8]] } })";
+    useObjectFiles(drawing.assets, objects);
+    const std::vector<ObjectLight>& police = drawing.assets.object_lights.at(baseId(MODEL_CAR_POLICE));
+    expect(std::ranges::count(police, LightKind::BLINKER, &ObjectLight::kind) == 2 && std::ranges::count(police, LightKind::TAIL, &ObjectLight::kind) == 1, "an old file of the police car gets its blinkers");
+    fs::remove_all(objects);
+    useObjectFiles(drawing.assets, objects);
+}
+
+// What a race shows, from anywhere and without the letters on it.
+Picture lookFrom(Drawing& drawing, Hands& ride, const Vec3f& eye, const Vec3f& target) {
+    const ImageId image = drawing.renderer->addImage(1280, 720);
+    Frame frame = ride.screen.frame(0, 1280, 720);
+    frame.window = {};
+    frame.image = image;
+    frame.overlay = nullptr;
+    frame.views.resize(1);
+    View& view = frame.views[0];
+    view.left = view.top = 0, view.right = view.bottom = 1;
+    view.camera.eye = {eye.x, eye.y, eye.z};
+    view.camera.forward = RR_vec3Sub(target, eye);
+    view.camera.up = {0, 0, 1};
+    expect(drawing.renderer->draw({&frame, 1}) == DrawResult::DRAWN, "a picture is drawn");
+    Picture picture = drawing.renderer->readImage(image);
+    drawing.renderer->remove(image);
+    return picture;
+}
+
+// The same view with halos and without, in pictures to look at.
+std::array<Picture, 2> lookAtHalos(Drawing& drawing, Hands& ride, const std::string& path, const Vec3f& eye, const Vec3f& target) {
+    std::array<Picture, 2> pictures;
+    for (const bool is_on : {false, true}) {
+        ride.settings.has_halos = is_on;
+        drawing.renderer->setSettings(renderSettings(ride.settings));
+        ride.go(0);
+        pictures[is_on ? 1 : 0] = lookFrom(drawing, ride, eye, target);
+        savePicture(pictures[is_on ? 1 : 0], std::format("{}_{}.ppm", path, is_on ? "on" : "off"));
+    }
+    return pictures;
+}
+
+// As an older version has written the files: without blinkers and halos.
+void useOldObjectFiles(Drawing& drawing, const std::string& objects) {
+    fs::remove_all(objects);
+    useObjectFiles(drawing.assets, objects);
+    for (const auto& entry : fs::directory_iterator(objects)) {
+        std::stringstream text;
+        text << std::ifstream(entry.path()).rdbuf();
+        std::string error;
+        Json json = parseJson(text.str(), error).value_or(Json());
+        for (auto& [name, value] : std::get<Json::Object>(json.value)) {
+            if (name == "lights") {
+                std::erase_if(std::get<Json::Object>(value.value), [](const auto& list) { return list.first == "blinker"; });
+            }
+        }
+        std::ofstream(entry.path()) << writeJson(json);
+    }
+    useObjectFiles(drawing.assets, objects);
+}
+
+// The police from near and far, by day and at night, on a road where nobody has switched a light on, and an ordinary bike with its lights on.
+void testPoliceHalos(Drawing& drawing, const std::string& folder) {
+    useOldObjectFiles(drawing, folder + "/old_objects");
+    RaceChoices choices = choose("base:track_milk_run", 3);
+    choices.computer_riders.count = 0;
+    choices.vehicles_per_km = 0;
+    choices.players[0].bike = idOf("base:bike_police");
+    choices.players[1].bike = idOf("base:bike_police_sport");
+    choices.players[2].bike = idOf("base:bike_dumoto_500");
+    Hands ride(drawing, choices, folder);
+    ride.settings.aspect_ratio = 1;
+    ride.settings.draw_distance = 1;
+    ride.waitForStart();
+    World& world = const_cast<World&>(ride.world());
+    int police_car = 0;
+    while (vehicleModels(drawing.assets.world)[static_cast<std::size_t>(police_car)].kind != VehicleKind::POLICE_CAR) {
+        police_car++;
+    }
+    const VehicleId car = addVehicle(world, *world.content.tracks.find(choices.track)->path, police_car, trackPosOf(world, ride.rider()).dist + 60, 1);
+    ride.go(0.1);
+    const auto lookAt = [&](const std::string& name, const Vec3f& place, const Vec3f& ahead, float distance) {
+        const Vec3f back = {place.x - ahead.x * distance, place.y - ahead.y * distance, place.z + 1.5f + distance * 0.04f};
+        return lookAtHalos(drawing, ride, folder + "/halo_" + name, back, {place.x, place.y, place.z + 1});
+    };
+    for (const float sun : {-24.0f, 45.0f}) {
+        const char* const time = sun > 0 ? "day" : "night";
+        world.sky.sun_height = sun;
+        ride.go(0.1);
+        for (const float distance : {6.0f, 14.0f, 25.0f, 40.0f, 60.0f, 120.0f, 250.0f}) {
+            // Until its red ones or its blue ones shine; the pictures of both are as bright.
+            const Vehicle& cop = *world.vehicles.find(car);
+            const auto [off, on] = lookAt(std::format("car_{}_{:03.0f}", time, distance), cop.body.pos, cop.body.axes.x, distance);
+            expect(off.pixels != on.pixels, "a police car glows at every distance, though nobody has switched a light on");
+            for (std::size_t i = 0; i < 2; i++) {
+                const Body& bike = world.riders.find(ride.race.ownRiders()[i])->machine.body;
+                const auto [bike_off, bike_on] = lookAt(std::format("{}_{}_{:03.0f}", i == 0 ? "bike" : "sport", time, distance), bike.pos, bike.axes.x, distance);
+                expect(bike_off.pixels != bike_on.pixels, "and so do police bikes");
+            }
+            ride.go(0.13);
+        }
+    }
+    // Among other cars with their lights on.
+    world.sky.sun_height = -24;
+    world.road_lights.vehicles = true;
+    for (const float ahead : {40.0f, 52.0f, 74.0f, 90.0f}) {
+        addVehicle(world, *world.content.tracks.find(choices.track)->path, 0, trackPosOf(world, ride.rider()).dist + ahead, 1);
+    }
+    for (const float distance : {60.0f, 150.0f, 300.0f}) {
+        ride.go(0.2);
+        const Vehicle& cop = *world.vehicles.find(car);
+        lookAt(std::format("traffic_{:03.0f}", distance), cop.body.pos, cop.body.axes.x, distance);
+    }
+    Rider& rider = *world.riders.find(ride.race.ownRiders()[2]);
+    for (std::size_t i = 0; i < 2; i++) {
+        world.riders.find(ride.race.ownRiders()[i])->bike = rider.bike;
+    }
+    removeVehicle(world, car);
+    world.road_lights.vehicles = false;
+    rider.has_lights = true;
+    ride.go(0.1);
+    for (const float distance : {6.0f, 40.0f, 120.0f}) {
+        lookAt(std::format("ordinary_{:03.0f}", distance), rider.machine.body.pos, rider.machine.body.axes.x, distance);
+        const Vec3f &place = rider.machine.body.pos, &ahead = rider.machine.body.axes.x;
+        Picture pictures[2];
+        for (const bool is_on : {false, true}) {
+            ride.settings.has_halos = is_on;
+            drawing.renderer->setSettings(renderSettings(ride.settings));
+            pictures[is_on ? 1 : 0] = lookFrom(drawing, ride, RR_vec3Sub(place, RR_vec3Scale(ahead, distance)), place);
+        }
+        expect(pictures[0].pixels == pictures[1].pixels, "an ordinary bike looks as without halos");
+    }
+    // Far from the camera its lamps are gone, but not a police bike's blinkers.
+    Rider& police = *world.riders.find(ride.race.ownRiders()[1]);
+    police.bike = idOf("base:bike_police_sport");
+    police.has_lights = true;
+    for (const float distance : {150.0f, 400.0f}) {
+        for (Rider* const moved : {&rider, &police}) {
+            moved->machine.body.pos = RR_vec3Add(ride.rider().machine.body.pos, {distance, 0, 0});
+        }
+        ride.go(0.1);
+        const std::vector<Light>& lights = ride.screen.frame(0, 1280, 720).views[0].only_here->lights;
+        const auto far_away = [&](const Light& light) { return std::abs(static_cast<float>(light.position.x) - ride.rider().machine.body.pos.x - distance) < 20; };
+        const auto lamps = std::ranges::count_if(lights, [&](const Light& light) { return far_away(light) && light.halo <= 0; });
+        const auto blinkers = std::ranges::count_if(lights, [&](const Light& light) { return far_away(light) && light.halo > 0; });
+        std::printf("      %.0f m away: %d lamps, %d blinkers\n", distance, static_cast<int>(lamps), static_cast<int>(blinkers));
+        expect((lamps > 0) == (distance < 250) && blinkers > 0, "bikes' lamps are seen as far as before, blinkers further");
+    }
+}
+
+// A street with its lamps and its windows, its traffic lights, and the skyline.
+void testStreetHalos(Drawing& drawing, const std::string& folder) {
+    RaceChoices choices = choose(litTrack(drawing).c_str(), 1);
+    choices.computer_riders.count = 0;
+    choices.vehicles_per_km = 20;
+    Hands ride(drawing, choices, folder);
+    ride.settings.aspect_ratio = 1;
+    ride.settings.draw_distance = 2;
+    ride.race.hands = [&](const Rider& rider, std::size_t) { return roadInput(ride.world(), rider, 0); };
+    ride.waitForStart();
+    ride.go(6);
+    World& world = const_cast<World&>(ride.world());
+    world.road_lights = {true, true, true};
+    world.signals.setAll(LightKind::RED, true);
+    const Body& bike = ride.rider().machine.body;
+    for (const float sun : {-24.0f, 45.0f}) {
+        const char* const time = sun > 0 ? "day" : "night";
+        world.sky.sun_height = sun;
+        ride.go(0.1);
+        const Vec3f at = bike.pos, way = bike.axes.x;
+        for (int i = 0; i < 4; i++) {
+            const float angle = static_cast<float>(i) * PI / 2;
+            const Vec3f to = {way.x * std::cos(angle) - way.y * std::sin(angle), way.x * std::sin(angle) + way.y * std::cos(angle), 0};
+            lookAtHalos(drawing, ride, std::format("{}/halo_street_{}{}", folder, time, i), {at.x, at.y, at.z + 3}, {at.x + to.x * 10, at.y + to.y * 10, at.z + 3.5f});
+            lookAtHalos(drawing, ride, std::format("{}/halo_skyline_{}{}", folder, time, i), {at.x, at.y, at.z + 45}, {at.x + to.x * 10, at.y + to.y * 10, at.z + 43.5f});
+        }
+        if (sun < 0) {
+            // Slowly past the skyline: the glow of the windows neither flickers nor swims.
+            std::vector<double> sums;
+            for (int i = 0; i < 12; i++) {
+                const float aside = static_cast<float>(i) * 0.15f;
+                std::array<double, 2> light = {};
+                for (const bool is_on : {false, true}) {
+                    ride.settings.has_halos = is_on;
+                    drawing.renderer->setSettings(renderSettings(ride.settings));
+                    const Vec3f eye = {at.x - way.y * aside, at.y + way.x * aside, at.z + 45};
+                    for (const std::uint8_t value : lookFrom(drawing, ride, eye, {eye.x + way.x * 10, eye.y + way.y * 10, eye.z - 1.5f}).pixels) {
+                        light[is_on ? 1 : 0] += value;
+                    }
+                }
+                sums.push_back(light[1] - light[0]);
+            }
+            const auto [least, most] = std::ranges::minmax(sums);
+            std::printf("      the light of all halos changes by %.1f %% while one moves by 1.8 m\n", (most / least - 1) * 100);
+            expect(least > 0 && most < least * 1.1, "halos and the glow of windows are steady");
+        }
+        // A traffic light on an arm shines along its y axis.
+        const auto is_light = [&](const StandingThing& thing) { return thing.model == baseId(MODEL_TRAFFIC_LIGHT_ARM) && std::hypot(thing.position.x - at.x, thing.position.y - at.y) < 600; };
+        const std::vector<StandingThing>& things = world.content.things->standing;
+        const auto light = std::ranges::find_if(things, is_light);
+        expect(light != things.end(), "there is a traffic light");
+        for (const float distance : {15.0f, 45.0f, 120.0f}) {
+            const Vec3f lamp = RR_vec3Add(light->position, RR_quatRotate(light->rotation, {6, 0, 7})), aside = RR_quatRotate(light->rotation, {0, distance, -4});
+            lookAtHalos(drawing, ride, std::format("{}/halo_traffic_{}_{:03.0f}", folder, time, distance), RR_vec3Add(lamp, aside), lamp);
+        }
+    }
+}
+
 // The same race with blinking lights, once more with them, and with frozen ones.
 void testPoliceLights(Drawing& drawing, const std::string& folder) {
     int differences = 0;
@@ -6277,6 +6619,15 @@ int main(int argc, char** argv) {
         if (part == "world_drawing") {
             testWorldDrawing(*drawing, folder);
             testDrawingCost(*drawing, folder);
+            stopWatchdog();
+            expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
+            return finishTest("ride_test");
+        }
+        if (part == "halos") {
+            testHalo(*drawing);
+            testBlinkers(*drawing, folder);
+            testPoliceHalos(*drawing, folder);
+            testStreetHalos(*drawing, folder);
             stopWatchdog();
             expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
             return finishTest("ride_test");

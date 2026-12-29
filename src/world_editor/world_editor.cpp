@@ -1245,10 +1245,19 @@ void WorldEditor::handleGamepad(const SDL_Event& event) {
 
 float WorldEditor::sunHeight() const { return 45 - std::fabs(m_hour - 12) * 7.5f; }
 
+void WorldEditor::addLightsNow(const RunningLights& lights, const LitThing& thing) {
+    const float darkness = darknessOf(m_scene.sunlight);
+    if (darkness > 0) {
+        addLights(m_scene.lights, lights.at(m_seconds), thing, darkness, false);
+    }
+    if (m_drawing.renderer->settings().has_halos && lights.hasBlinkers()) {
+        addBlinkers(m_scene.lights, lights.at(m_seconds), thing, darkness);
+    }
+}
+
 void WorldEditor::addOwnProps() {
     const float pulse = 0.75f + 0.25f * (std::fmod(m_seconds, 1.0) < 0.5 ? 1.0f : 0.0f);  // in two steps, as the original would do it
     const Vec3f eye = m_camera.eye();
-    const float darkness = darknessOf(m_scene.sunlight);
     const auto show = [&](const WorldProp& prop, const std::optional<Rgba>& rim, bool is_there) {
         const std::optional<int> kind = solidKindOf(m_drawing.assets.world, prop.model);
         if (!kind) {
@@ -1265,12 +1274,12 @@ void WorldEditor::addOwnProps() {
         }
         const auto lights = m_drawing.assets.object_lights.find(prop.model);
         const Model* const model = m_drawing.assets.models.find(prop.model);
-        if (is_there && darkness > 0 && lights != m_drawing.assets.object_lights.end() && model != nullptr) {
+        if (is_there && lights != m_drawing.assets.object_lights.end() && model != nullptr) {
             const auto [running, is_new] = m_lights_of_props.try_emplace(prop.model);
             if (is_new) {
                 running->second = RunningLights(lights->second, *model, m_drawing.assets.textures);
             }
-            addLights(m_scene.lights, running->second.at(m_seconds), {thing.position, item.rotation, model->lowest.z, item.scale}, darkness, false);
+            addLightsNow(running->second, {thing.position, item.rotation, model->lowest.z, item.scale});
         }
     };
     const std::vector<WorldProp>& props = m_document.world().props;
@@ -1320,14 +1329,11 @@ void WorldEditor::buildScene() {
     m_scene.seconds = m_seconds;
     m_scene.sunlight = sunlightAt(sunHeight(), m_hour < 12);
     m_scene.background.panorama.strips = m_drawing.uploaded.sky;
-    const float darkness = darknessOf(m_scene.sunlight);
-    if (darkness > 0) {
-        for (const StandingLights& thing : m_lights) {
-            addLights(m_scene.lights, thing.lights.at(m_seconds), thing.thing, darkness, false);
-        }
+    for (const StandingLights& thing : m_lights) {
+        addLightsNow(thing.lights, thing.thing);
     }
     m_scene.windows = m_drawing.windows;
-    m_scene.window_light = darkness;
+    m_scene.window_light = darknessOf(m_scene.sunlight);
     addOwnProps();
     addPickups();
 }

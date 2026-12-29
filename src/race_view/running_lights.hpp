@@ -1,5 +1,6 @@
 // Lights on a picture that runs, as the arrow does over the boards at side roads: they run with it, so that they stay on what
-// shines there. It is only looks, and by the same clock as the picture.
+// shines there. And blinkers, which go on and off with the picture that they are on. It is only looks, and by the same clock as
+// the picture.
 //
 //     const RunningLights running(lights, model, textures);     // once for each thing
 //     addSignals(scene.lights, running.at(scene.seconds), ...);  // for each picture
@@ -7,10 +8,12 @@
 
 #include <map>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "core/text_id.hpp"
 #include "assets/model.hpp"
+#include "blinkers.hpp"
 #include "game/object_lights.hpp"
 
 // How far a picture has run after each of its frames, in parts of its width and height: 1 / 12 to the left is {-1 / 12, 0}. In all
@@ -27,8 +30,11 @@ public:
     // The lights are where they are in the picture's first frame, which is how the Object Editor shows it.
     RunningLights(std::vector<ObjectLight> lights, const Model& model, const ContentList<Texture>& textures);
 
-    // Now. Without those on an arrow that has just run off the board.
+    // Now. Without those on an arrow that has just run off the board, and without the blinkers that are dark.
     std::span<const ObjectLight> at(double seconds) const;
+
+    bool hasSignals() const;
+    bool hasBlinkers() const { return !m_blinkers.empty(); }
 
 private:
     // Of a light on a board with such a picture.
@@ -40,7 +46,10 @@ private:
     };
     static bool findPath(const ObjectLight& light, const DetailLevel& level, const std::map<TextId, PictureRun>& runs, const ContentList<Texture>& textures, Path& path);
 
+    void addRhythms(const Model& model, const ContentList<Texture>& textures);
+
     std::vector<ObjectLight> m_lights;
     std::vector<Path> m_paths;
+    std::vector<std::pair<std::size_t, Blinker>> m_blinkers;  // by the number of the light
     mutable std::vector<ObjectLight> m_now;  // so that it isn't made anew for each picture
 };

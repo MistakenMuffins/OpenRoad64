@@ -114,5 +114,5 @@ void main() {
         }
         color = mix(color, unpackUnorm4x8(view.fog_color).rgb, clamp(2.0 * view.haze * (1.5 - height * (1.0 - view.haze) * 2.0), 0.0, 1.0));
     }
-    out_color = vec4(color, 1.0);
+    out_color = vec4(color, 0.0);  // no light of windows, see model.frag
 }

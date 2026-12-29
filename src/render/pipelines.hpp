@@ -14,6 +14,10 @@ enum class PipelineKind {
     BACKGROUND,
     FALLING,      // rain and snow
     BEAM,         // lamps, in the air
+    HALO,         // of lamps far away, on the finished picture
+    WINDOW_LIGHT,   // of windows far away, in a small picture
+    WINDOW_SPREAD,  // that light around them
+    WINDOW_GLOW,    // and on the finished picture
     SHADOW_SOLID,    // models in the shadow map, which has only depth
     SHADOW_CUT_OUT,
     FINISH,       // brings the views to the window's size
@@ -22,6 +26,7 @@ enum class PipelineKind {
 
 // How the views are drawn. Reversed depth: 1 is near, 0 infinitely far.
 constexpr VkFormat VIEW_FORMAT = VK_FORMAT_R8G8B8A8_UNORM;
+constexpr VkFormat GLOW_FORMAT = VK_FORMAT_R16G16B16A16_SFLOAT;  // the light of windows is faint before it is spread
 constexpr VkFormat DEPTH_FORMAT = VK_FORMAT_D32_SFLOAT;
 
 class Pipelines {

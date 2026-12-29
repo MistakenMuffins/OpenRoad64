@@ -18,7 +18,7 @@ endif()
 set(SHADER_DIR ${CMAKE_CURRENT_BINARY_DIR}/shaders)
 file(MAKE_DIRECTORY ${SHADER_DIR})
 foreach(shader model.vert model.frag shadow.frag sprite.vert sprite.frag background.vert background.frag falling.vert falling.frag
-        beam.vert beam.frag finish.vert finish.frag overlay.vert overlay.frag)
+        beam.vert beam.frag halo.vert halo.frag window_light.frag window_spread.frag window_glow.frag finish.vert finish.frag overlay.vert overlay.frag)
     set(source ${CMAKE_CURRENT_SOURCE_DIR}/shaders/${shader})
     set(compiled ${SHADER_DIR}/${shader}.inc)
     # The .d file names the .glsl files that it includes.

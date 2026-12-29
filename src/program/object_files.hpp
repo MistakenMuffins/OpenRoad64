@@ -29,7 +29,7 @@ std::string objectFileName(const TextId& id);  // "car_taxi.json"
 void useObjectFiles(Assets& assets, const std::string& folder);
 
 // The same two entries of another file: of a mod's world.json, for its own models. `where` names it in the log.
-std::vector<ObjectLight> lightsIn(const Json& entry, const std::string& where);
+std::vector<ObjectLight> lightsIn(const Json& entry, const std::string& where, bool is_on_bike = false);
 bool ignoresLight(const Json& entry);
 
 // The windows of a wall, or of another texture. They have a file of their own, "texture_b_apartment.json".

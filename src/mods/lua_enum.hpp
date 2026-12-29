@@ -243,7 +243,7 @@ struct EnumNames<LightKind> {
     static constexpr std::pair<const char*, LightKind> VALUES[] = {
         {"HEAD", LightKind::HEAD}, {"TAIL", LightKind::TAIL}, {"STREET", LightKind::STREET}, {"LANTERN", LightKind::LANTERN}, {"GLOW", LightKind::GLOW},
         {"RED", LightKind::RED}, {"AMBER", LightKind::AMBER}, {"GREEN", LightKind::GREEN}, {"CROSSING_LEFT", LightKind::CROSSING_LEFT}, {"CROSSING_RIGHT", LightKind::CROSSING_RIGHT},
-        {"WARNING", LightKind::WARNING}, {"ARROW", LightKind::ARROW}};
+        {"WARNING", LightKind::WARNING}, {"ARROW", LightKind::ARROW}, {"BLINKER", LightKind::BLINKER}};
 };
 
 template <>
