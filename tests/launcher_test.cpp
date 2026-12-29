@@ -1253,6 +1253,34 @@ void testPlayersAgree(Launcher& launcher, SDL_Window* window, const std::string&
     saveSettings(settings, launcher.settings());
 }
 
+// A ROM that lies beside the settings is chosen by itself, if there is no other one that can be used.
+void testRomBesideGame(SDL_Window* window, SDL_Renderer* renderer, const std::string& rom, const std::string& folder) {
+    const std::string place = folder + "/beside", file = place + "/settings.txt", own = place + "/My Game.N64";
+    SDL_CreateDirectory((place + "/inside").c_str());
+    SDL_SaveFile((place + "/another game.z64").c_str(), "not it", 6);
+    SDL_CopyFile(rom.c_str(), (place + "/inside/rom.z64").c_str());
+    {
+        Launcher launcher(window, renderer, file, folder + "/no_art");
+        check(launcher.romStatus() == RomStatus::MISSING && launcher.settings().rom_path.empty(), "another game is not taken, nor what lies in a folder there");
+    }
+    SDL_CopyFile(rom.c_str(), own.c_str());
+    for (const std::string& before : {std::string(), folder + "/gone.z64", place + "/another game.z64"}) {
+        Settings settings;
+        settings.rom_path = before;
+        saveSettings(file, settings);
+        Launcher launcher(window, renderer, file, folder + "/no_art");
+        check(launcher.romStatus() == RomStatus::READY && launcher.settings().rom_path == own && loadSettings(file).rom_path == own, "the ROM beside the game is chosen and saved");
+        check(launcher.selectedRow() == 0, "and one can start at once");
+    }
+    Settings settings;
+    settings.rom_path = rom;
+    saveSettings(file, settings);
+    check(Launcher(window, renderer, file, folder + "/no_art").settings().rom_path == rom, "one that was chosen stays");
+    for (const std::string& path : {own, place + "/another game.z64", place + "/inside/rom.z64", place + "/inside", file, place + "/mod_settings.json", place}) {
+        SDL_RemovePath(path.c_str());
+    }
+}
+
 // How many there are and what each rides with are still known when the program is opened again.
 void testPlayersRemembered(SDL_Window* window, SDL_Renderer* renderer, const std::string& rom, const std::string& folder) {
     constexpr int MAIN_SETTINGS = 2;
@@ -2014,6 +2042,7 @@ void run(SDL_Window* window, SDL_Renderer* renderer, const std::string& rom, con
         testTwoPrograms(folder);
     } else if (part == 3) {
         testPlayersRemembered(window, renderer, rom, folder);
+        testRomBesideGame(window, renderer, rom, folder);
         testSettings(window, renderer, settings, folder, art != nullptr ? art : folder + "/no_art");
         testOwnArt(window, renderer, settings, folder);
         testScriptMenu(window, renderer, folder);

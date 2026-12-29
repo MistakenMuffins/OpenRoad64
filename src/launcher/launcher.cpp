@@ -103,6 +103,9 @@ Launcher::Launcher(SDL_Window* window, SDL_Renderer* renderer, std::string setti
     }
     takePlayersFrom(m_settings, m_race_choices);
     m_rom_status = checkAndLogRom(m_settings.rom_path);
+    if (m_rom_status != RomStatus::READY) {
+        takeRomBesideGame();
+    }
     m_selected = m_rom_status == RomStatus::READY ? ROW_START : ROW_ROM;
     loadPictures();
     m_settings_menu.applyAll();
@@ -173,6 +176,20 @@ void Launcher::select(int row) {
     if (row != m_selected) {
         m_selected = row;
         m_message.clear();
+    }
+}
+
+// Whoever puts the ROM into the game's folder, where the settings are too, doesn't have to choose it.
+void Launcher::takeRomBesideGame() {
+    const std::string path = findRomIn(m_settings_path.substr(0, m_settings_path.find_last_of("/\\") + 1));
+    if (path.empty()) {
+        return;
+    }
+    LOG_INFO("rom", "found the ROM in the game's folder");
+    m_rom_status = RomStatus::READY;
+    m_settings.rom_path = path;
+    if (!saveSettings(m_settings_path, m_settings)) {
+        m_message = langText("settings.not_saved");
     }
 }
 

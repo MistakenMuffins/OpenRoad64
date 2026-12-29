@@ -70,6 +70,7 @@ public:
     static SDL_FRect rowRect(int row);  // in layout units
 
 private:
+    void takeRomBesideGame();
     void select(int row);
     void activate(int row);
     void openRacePage();
