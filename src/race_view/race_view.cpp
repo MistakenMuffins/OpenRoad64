@@ -296,6 +296,7 @@ void RaceShow::step(const World& world, std::span<const RiderCorrection> correct
     updateShownRiders(riders, world, corrections);
     m_vehicles_before = vehicles;
     updateShownVehicles(vehicles, world, corrections);
+    stepStanding(world);
     m_people_before = people;
     updateShownPeople(people, world);
     m_objects_before = objects;
@@ -308,10 +309,20 @@ void RaceShow::redo(const World& world, float part_of_step, std::span<const Ride
     m_marks.takeBack();
     redoShownRiders(riders, m_riders_before, world, part_of_step, corrections);
     redoShownVehicles(vehicles, m_vehicles_before, world, part_of_step, corrections);
+    m_standing.takeBack();
+    stepStanding(world);
     redoShownPeople(people, m_people_before, world, part_of_step);
     redoShownObjects(objects, m_objects_before, world, part_of_step, corrections);
     stepMarks(world.cues);
     noteWorld(world);
+}
+
+void RaceShow::stepStanding(const World& world) {
+    if (shows_all_vehicles) {
+        m_standing.step(world, m_assets.world, m_vehicles_before);
+    } else {
+        m_standing.clear();
+    }
 }
 
 void RaceShow::noteWorld(const World& world) {
@@ -592,34 +603,47 @@ const Quat& RaceShow::frontAhead(int object_kind) {
 // As in the original: one model each, whose wheels don't turn and which has no shadow.
 void RaceShow::addVehicles(RaceView& view, float part_of_step, const RaceLook& look) {
     for (const ShownVehicle& vehicle : vehicles) {
-        ThingPlace shown = vehicle.placeAt(part_of_step);
-        Instance& instance = view.m_scene.instances.emplace_back();
         const bool is_added = vehicle.added >= 0 && vehicle.added < static_cast<int>(m_added_vehicles.size());
-        if (is_added) {
-            standOnFoot(shown, m_added_vehicles[static_cast<std::size_t>(vehicle.added)]);
-        } else {
-            shown.rotation = RR_quatMul(shown.rotation, frontAhead(vehicle.object_kind));
-        }
-        const TextId& model = is_added ? m_added_vehicles[static_cast<std::size_t>(vehicle.added)].model : m_assets.world.object_kinds[static_cast<std::size_t>(vehicle.object_kind)].model;
-        const Models models = find(model);
-        instance.model = models.uploaded;
-        if (models.model != nullptr) {
-            instance.first_pose = addMovingPoses(view.m_scene, *models.model, look.parts, static_cast<int>(vehicle.id.index % StandingParts::PHASES));
-        }
-        instance.position = preciseOf(shown.place);
-        instance.rotation = shown.rotation;
-        instance.light = lightOf(vehicle.color);
-        instance.has_one_shade = true;
-        instance.textures_stand_still = look.bugs.has(OriginalBug::POLICE_LIGHTS_FROZEN);
-        const bool shines = m_road_lights.vehicles && look.darkness > 0;
-        const std::vector<ObjectLight>* const lights = shines || m_signals_on != 0 ? findLights(model, m_lamps, m_assets.object_lights) : nullptr;
-        if (lights != nullptr && models.model != nullptr) {
-            const LitThing thing = {instance.position, shown.rotation, models.model->lowest.z};
-            if (shines) {
-                addLights(view.m_scene.lights, *lights, thing, look.darkness, vehicle.brakes);
+        const AddedVehicle* const added = is_added ? &m_added_vehicles[static_cast<std::size_t>(vehicle.added)] : nullptr;
+        addVehicle(view, vehicle.placeAt(part_of_step), vehicle.object_kind, added, vehicle.color, vehicle.brakes, static_cast<int>(vehicle.id.index % StandingParts::PHASES), look);
+    }
+    // With their lamps on, as if they drove. Whoever finds a way to one off the track sees that there is nothing to hit.
+    constexpr float NEAREST = 15;
+    for (const std::span<const StandingVehicle> cars : {m_standing.coming(), m_standing.left()}) {
+        for (const StandingVehicle& car : cars) {
+            if (RR_vec3DistanceSq(car.place.place, view.m_shown.eye) > NEAREST * NEAREST) {
+                addVehicle(view, car.place, car.object_kind, nullptr, car.color, false, 0, look);
             }
-            addSignals(view.m_scene.lights, *lights, thing, look.darkness, m_signals_on);
         }
+    }
+}
+
+void RaceShow::addVehicle(RaceView& view, ThingPlace shown, int object_kind, const AddedVehicle* added, const std::array<std::uint8_t, 3>& color, bool brakes, int phase, const RaceLook& look) {
+    if (added != nullptr) {
+        standOnFoot(shown, *added);
+    } else {
+        shown.rotation = RR_quatMul(shown.rotation, frontAhead(object_kind));
+    }
+    const TextId& model = added != nullptr ? added->model : m_assets.world.object_kinds[static_cast<std::size_t>(object_kind)].model;
+    const Models models = find(model);
+    Instance& instance = view.m_scene.instances.emplace_back();
+    instance.model = models.uploaded;
+    if (models.model != nullptr) {
+        instance.first_pose = addMovingPoses(view.m_scene, *models.model, look.parts, phase);
+    }
+    instance.position = preciseOf(shown.place);
+    instance.rotation = shown.rotation;
+    instance.light = lightOf(color);
+    instance.has_one_shade = true;
+    instance.textures_stand_still = look.bugs.has(OriginalBug::POLICE_LIGHTS_FROZEN);
+    const bool shines = m_road_lights.vehicles && look.darkness > 0;
+    const std::vector<ObjectLight>* const lights = shines || m_signals_on != 0 ? findLights(model, m_lamps, m_assets.object_lights) : nullptr;
+    if (lights != nullptr && models.model != nullptr) {
+        const LitThing thing = {instance.position, shown.rotation, models.model->lowest.z};
+        if (shines) {
+            addLights(view.m_scene.lights, *lights, thing, look.darkness, brakes);
+        }
+        addSignals(view.m_scene.lights, *lights, thing, look.darkness, m_signals_on);
     }
 }
 
@@ -863,6 +887,7 @@ void RaceShow::draw(float part_of_step, float seconds, const RaceLook& look, std
     m_particles.move({m_assets.world, m_surfaces}, seconds);
     std::vector<Vec3f> eyes;
     std::ranges::transform(views, std::back_inserter(eyes), [](const RaceView& view) { return view.m_shown.eye; });
+    m_standing.look(eyes);
     const auto source_of = [this, part_of_step](const Cue& cue) { return sourceOf(cue, part_of_step); };
     m_effects.move({m_assets.world, m_surfaces}, seconds, eyes, source_of);
     m_own_effects.move({m_assets.world, m_surfaces}, seconds, eyes, source_of);

@@ -945,6 +945,8 @@
     "settings.graphics.draw_distance.original": "Original",
     "settings.graphics.draw_distance.further": "Further",
     "settings.graphics.draw_distance.no_limit": "No limit",
+    "settings.graphics.always_show_cars": "Always show cars",
+    "settings.graphics.always_show_cars.help": "All cars of the race stand on the road from the start, and drive off when you come near. Off is as on the N64: they appear 350 metres ahead.",
     "settings.graphics.detail": "Detail distance",
     "settings.graphics.detail.help": "How far away things keep their full detail (LOD).",
     "settings.graphics.detail.original": "Original",

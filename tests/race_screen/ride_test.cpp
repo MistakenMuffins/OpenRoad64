@@ -41,6 +41,7 @@
 #include "assets/asset_names.hpp"
 #include "assets/ride_tuning.hpp"
 #include "game/riders/pick.hpp"
+#include "game/cars/free_cars.hpp"
 #include "game/core/angles.hpp"
 #include "game/people/spawn.hpp"
 #include "game/physics/bike_contacts.hpp"
@@ -2975,6 +2976,66 @@ void testBigGameRace(Drawing& drawing) {
     expect(isRight(), "beginning anew gives the same back");
 }
 
+// The setting "Always show cars" only changes the picture. Pictures to look at, and what they cost.
+void testAllCars(Drawing& drawing, const std::string& folder) {
+    RaceChoices choices = choose("base:track_milk_run");
+    choices.computer_riders.count = 6;
+    choices.vehicles_per_km = 9;
+    // The camera stays high over the road where the first ones stand.
+    std::vector<Vec3f> planned;
+    {
+        const Hands ride(drawing, choices, folder);
+        const World& world = ride.world();
+        for (const PlannedVehicle& next : plannedVehicles(world, *world.content.tracks.find(world.track)->path, drawing.assets.world)) {
+            if (next.car) {
+                planned.push_back(next.car->body.pos);
+            }
+        }
+    }
+    expect(planned.size() > 5, "the race knows its vehicles before it starts");
+    const Vec3f eye = planned[0], to = planned[1];
+    const fs::path mods = modsWith(folder, "watcher", std::format(R"(
+        world.addDrawing("watcher:camera", function(view) draw.setCamera({}, {}, {}, {}, {}, {}) end)
+    )", eye.x + (eye.x - to.x) * 0.3f, eye.y + (eye.y - to.y) * 0.3f, eye.z + 14, to.x, to.y, to.z));
+    std::array<World, 2> worlds;
+    std::array<Picture, 2> at_start;
+    for (const bool is_on : {false, true}) {
+        Hands ride(drawing, choices, folder, 60, mods);
+        ride.settings.always_show_cars = is_on;
+        ride.settings.draw_distance = 2;
+        ride.settings.detail_distance = 2;
+        ride.settings.aspect_ratio = 1;
+        drawing.renderer->setSettings(renderSettings(ride.settings));
+        ride.race.hands = [&](const Rider& rider, std::size_t) { return roadInput(ride.world(), rider, 0); };
+        ride.waitForStart();
+        at_start[is_on ? 1 : 0] = ride.look(1280, 720);
+        for (int i = 0; i < 8; i++) {
+            savePicture(ride.look(1280, 720), std::format("{}/cars_{}_{}_1280x720.ppm", folder, is_on ? "on" : "off", i));
+            ride.go(4);
+        }
+        worlds[is_on ? 1 : 0] = ride.world();
+        ride.race.edit([](World& world, const WorldMap&) {
+            world.sky.sun_height = -36;
+            world.road_lights = {true, true, true};
+        });
+        ride.go(0.5);
+        savePicture(ride.look(1280, 720), std::format("{}/cars_{}_night_1280x720.ppm", folder, is_on ? "on" : "off"));
+        double draw_ms = 0;
+        constexpr int PICTURES = 1000;
+        for (int i = 0; i < PICTURES; i++) {
+            const Uint64 start = SDL_GetTicksNS();
+            ride.drawAt(ride.now() + 1'000'000);
+            draw_ms += static_cast<double>(SDL_GetTicksNS() - start) / 1e6;
+        }
+        std::printf("      always show cars %s: %.2f ms for each picture\n", is_on ? "on" : "off", draw_ms / PICTURES);
+    }
+    expect(at_start[0].pixels != at_start[1].pixels, "the cars stand there from the start");
+    const auto place = [](const World& world) { return world.riders.find({0, 1})->machine.body.pos; };
+    const Vec3f a = place(worlds[0]), b = place(worlds[1]);
+    expect(worlds[0].step == worlds[1].step && worlds[0].random.seed == worlds[1].random.seed && worlds[0].vehicles.size() == worlds[1].vehicles.size() && a.x == b.x && a.y == b.y,
+           "a race goes the same way whether one sees all cars or not");
+}
+
 // Whoever is wrecked in the Big Game goes straight on to the page that says so. In other races the others ride on, and he watches them.
 void testWrecked(Drawing& drawing, const std::string& folder) {
     RaceChoices choices = choose("base:track_milk_run");
@@ -4041,7 +4102,15 @@ void testReplay(Drawing& drawing, const std::string& folder) {
             if (i == 10) {
                 ride.race.edit([](World& world, const WorldMap&) { world.sky.weather.rain = 1; });
             }
-            ride.key(SDL_SCANCODE_RIGHT, i >= 14 && i % 4 < 2);  // off the road, until something is in the way
+            if (i == 12) {
+                ride.race.edit([&](World& world, const WorldMap&) {  // the longest truck across his way, for a crash
+                    const std::vector<VehicleModel>& models = world.content.vehicles;
+                    const auto longest = std::ranges::max_element(models, {}, &VehicleModel::length) - models.begin();
+                    const Body& bike = world.riders.find(ride.race.ownRiders()[0])->machine.body;
+                    addFreeCar(world, static_cast<int>(longest), RR_vec3Add(bike.pos, RR_vec3Scale(bike.axes.x, 30)), bike.euler.z + PI / 2);
+                });
+            }
+            ride.key(SDL_SCANCODE_RIGHT, i >= 14 && i % 4 < 2);  // off the road
         }
         ride.key(SDL_SCANCODE_RIGHT, false);
         ride.key(SDL_SCANCODE_UP, false);
@@ -6094,6 +6163,12 @@ int main(int argc, char** argv) {
             stopWatchdog();
             removeLogListener(listener);
             expect(drawing->renderer->stats().validation_messages == 0 && problems == 0, "nothing in the log but the model that is gone");
+            return finishTest("ride_test");
+        }
+        if (part == "cars") {
+            testAllCars(*drawing, folder);
+            stopWatchdog();
+            expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
             return finishTest("ride_test");
         }
         if (part == "wrecked") {

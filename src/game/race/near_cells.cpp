@@ -6,11 +6,11 @@
 #include "game/core/numbers.hpp"
 #include "game/race/rules.hpp"
 
-NearCells::NearCells(const Ride& ride) : m_map(ride.ground.map) {
-    const bool has_players = playerCount(ride.world) > 0;
-    for (const auto [id, rider] : ride.world.riders) {
+NearCells::NearCells(const World& world, const TrackPath& path, const WorldMap& map) : m_map(map) {
+    const bool has_players = playerCount(world) > 0;
+    for (const auto [id, rider] : world.riders) {
         if (rider.control == RiderControl::PLAYER || !has_players) {
-            m_areas.push_back(around(ride, rider));
+            m_areas.push_back(around(path, rider));
         }
     }
 }
@@ -21,12 +21,12 @@ bool NearCells::has(const Vec3f& place) const {
     return std::ranges::any_of(m_areas, [&](const Area& area) { return area.min_x <= x && x <= area.max_x && area.min_y <= y && y <= area.max_y; });
 }
 
-NearCells::Area NearCells::around(const Ride& ride, const Rider& rider) const {
+NearCells::Area NearCells::around(const TrackPath& path, const Rider& rider) const {
     constexpr int AHEAD = 3;
     constexpr int BEHIND = 1;
     constexpr int BESIDE = 2;
     constexpr float SLANTED = 0.38268343f;  // the sine of 22.5 degrees
-    const Vec2f way = RR_bezier2Tangent(ride.path.nodeCurve(rider.info.node), RR_clampF(rider.info.t, 0, 1));
+    const Vec2f way = RR_bezier2Tangent(path.nodeCurve(rider.info.node), RR_clampF(rider.info.t, 0, 1));
     const bool is_slanted = std::fabs(way.x) > SLANTED && std::fabs(way.y) > SLANTED;
     const auto range = [&](int cell, float part, bool is_along, int& low, int& high) {
         const int ahead = is_slanted ? AHEAD - 1 : is_along ? AHEAD : BESIDE;

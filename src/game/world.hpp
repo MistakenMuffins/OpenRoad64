@@ -282,6 +282,9 @@ struct RaceRules {
     bool is_big_game = false;  // it is one of the Big Game's races; for mods
     // Once every player is wrecked or busted the others ride on, and the players watch them. The original's race ends then.
     bool goes_on_without_players = false;
+    // Which vehicles will come, and where, is certain from the beginning, so that a player can see them stand there: plannedVehicles().
+    // The original only decides it as each one comes, with numbers from World::random.
+    bool has_planned_vehicles = false;
     // World::sky begins with these: by day as in the original, and below 0 it is night.
     float sun_height = 45;
     float day_minutes = 0;

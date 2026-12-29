@@ -136,6 +136,7 @@ RaceRules rulesOf(const RaceChoices& choices) {
     rules.weather = choices.weather;
     rules.is_big_game = choices.big_game.has_value();
     rules.goes_on_without_players = !rules.is_big_game;
+    rules.has_planned_vehicles = true;
     rules.has_bananas = !choices.big_game || choices.big_game->has_bananas;
     if (choices.mode == GameMode::COP) {
         rules.computer_riders.count = std::max(rules.computer_riders.count, 1);  // without anybody to chase it would be over at once

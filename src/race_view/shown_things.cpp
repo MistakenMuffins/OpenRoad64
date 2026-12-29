@@ -125,6 +125,7 @@ void updateShownVehicles(std::vector<ShownVehicle>& vehicles, const World& world
         constexpr float STANDS = 0.5f, BRAKES = 1.5f;  // metres a second, and that each second
         shown.speed = vehicle.body.speed;
         shown.brakes = vehicle.is_free ? brakesNow(vehicle) : shown.speed < STANDS || (known != nullptr && known->speed - shown.speed > BRAKES * world.rules.stepSeconds());
+        shown.leaves_when_far = !vehicle.is_kept && !vehicle.is_free;
         shown.object_kind = vehicle.object_kind;
         shown.added = vehicle.added;
         shown.color = vehicle.obj[0].color;

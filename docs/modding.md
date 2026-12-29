@@ -305,7 +305,7 @@ and not `onRaceEnd` and `onRide`.
 | `race.removePolice(rider)` | Race | They are gone at once. The computer can bring them again somewhere else |
 | `race.policeRules()` | Race | `{ most_riders, per_km, ahead, back_after, chase_seconds, most_cars, car_share, car_chase_seconds, car_speed }` of this race |
 | `race.setPoliceRules({ ... })` | Race | Changes them in the middle of the race; what you leave out stays. See "Police" |
-| `race.vehicles()` | Race | A list of all cars and trucks, those of the traffic and free ones |
+| `race.vehicles()` | Race | A list of all cars and trucks, those of the traffic and free ones. Not those that a player only sees standing far away, with the setting "Always show cars" |
 | `race.vehiclesNear(place, metres)` | Race | A list of those that are so near to a place, the nearest first |
 | `race.vehicleModels()` | Race | A list of the models that `race.addVehicle` knows, such as `base:model_car_taxi`, and of what mods have added with `content.addVehicle` |
 | `race.addVehicle({ model =, x =, y =, z =, heading =, distance =, oncoming = })` | Race | One more car or truck. Returns it, or `nil` if `distance` is behind the end of the track. See "Free cars" |

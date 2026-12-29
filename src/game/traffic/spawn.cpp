@@ -7,6 +7,7 @@
 #include "game/cars/car_driver.hpp"
 #include "game/cars/free_cars.hpp"
 #include "game/core/angles.hpp"
+#include "game/core/float_mode.hpp"
 #include "game/core/numbers.hpp"
 #include "game/race/near_cells.hpp"
 #include "game/race/racer_info.hpp"
@@ -62,15 +63,14 @@ bool setModel(Vehicle& car, const Content& content, int number) {
 }
 
 // RR_instAddTraffic.
-int pickModel(Ride& ride) {
-    Random& random = ride.world.random;
-    int model = RR_randI(random, static_cast<int>(ride.world.content.vehicles.size()));
+int pickModel(const World& world, Random& random) {
+    int model = RR_randI(random, static_cast<int>(world.content.vehicles.size()));
     // ORIGINAL BUG: this is meant to leave out the police car, but asks before the number is one of an object.
-    if (model == POLICE_CAR && !ride.has(OriginalBug::POLICE_CARS_JUST_DRIVE)) {
+    if (model == POLICE_CAR && !world.bugs.has(OriginalBug::POLICE_CARS_JUST_DRIVE)) {
         model = POLICE_CAR - 1 - RR_randI(random, 6);
     }
     // ORIGINAL BUG: what it takes for ambulances are two numbers, and the second one is the hot dog truck's.
-    if (model == HOT_DOG_TRUCK && ride.has(OriginalBug::NO_HOT_DOG_TRUCK)) {
+    if (model == HOT_DOG_TRUCK && world.bugs.has(OriginalBug::NO_HOT_DOG_TRUCK)) {
         model = AMBULANCE;
     }
     return model;
@@ -160,34 +160,43 @@ std::optional<TrackSpot> RR_roadSpotFind(const TrackPath& path, float dist) {
     return spot;
 }
 
-Vehicle RR_trafficInit(Ride& ride, int number, bool is_police) {
-    Random& random = ride.world.random;
+namespace {
+
+Vehicle newVehicle(const World& world, Random& random, int number, bool is_police) {
     Vehicle car;
     car.number = number;
-    car.chase_time = is_police ? ride.world.rules.police.car_chase_seconds : 0;
+    car.chase_time = is_police ? world.rules.police.car_chase_seconds : 0;
     car.body.params = vehicleBody();
     if (RR_randI(random, 100) < 30) {
         const float dist = RR_randF(random, 100);
         car.pass_dist_sq = dist * dist;
     }
-    setModel(car, ride.world.content.vehicles[static_cast<std::size_t>(is_police ? POLICE_CAR : pickModel(ride))]);
+    setModel(car, world.content.vehicles[static_cast<std::size_t>(is_police ? POLICE_CAR : pickModel(world, random))]);
     return car;
 }
 
-void RR_trafficPlace(Ride& ride, Vehicle& car, const TrackSpot& spot) {
-    car.dir = car.kind != VehicleKind::POLICE_CAR && RR_randI(ride.world.random, 100) < 50 ? -1.0f : 1.0f;
-    placeOnPath(car, ride.path, spot, ride.tuning().gravity);
+void place(const World& world, const TrackPath& path, Random& random, Vehicle& car, const TrackSpot& spot) {
+    car.dir = car.kind != VehicleKind::POLICE_CAR && RR_randI(random, 100) < 50 ? -1.0f : 1.0f;
+    placeOnPath(car, path, spot, world.content.ride_tuning.gravity);
 }
 
+constexpr float FINISH_GAP = 100;       // metres before the end of the path: none comes there
+constexpr float FREE_CAR_ROOM = 12;     // metres to a free car, which may stand anywhere
+constexpr float AHEAD = 350;            // so far before the leading player they come
+
+}  // namespace
+
+Vehicle RR_trafficInit(Ride& ride, int number, bool is_police) { return newVehicle(ride.world, ride.world.random, number, is_police); }
+
+void RR_trafficPlace(Ride& ride, Vehicle& car, const TrackSpot& spot) { place(ride.world, ride.path, ride.world.random, car, spot); }
+
 void RR_trafficSpawn(Ride& ride, float dist, int& police_cars) {
-    constexpr float FINISH_GAP = 100;
     World& world = ride.world;
     if (dist > ride.path.path_length - FINISH_GAP || spawnedVehicles(world) >= mostVehicles(world) || world.content.vehicles.size() <= POLICE_CAR) {
         return;
     }
-    constexpr float ROOM = 12;  // metres to a free car, which may stand anywhere
     const std::optional<TrackSpot> spot = RR_roadSpotFind(ride.path, dist);
-    if (!spot || isFreeCarOn(world, ride.path, {.dist = dist, .half_length = ROOM})) {
+    if (!spot || isFreeCarOn(world, ride.path, {.dist = dist, .half_length = FREE_CAR_ROOM})) {
         return;
     }
     const bool is_police = RR_rand01(world.random) < world.race.police_car_share;
@@ -223,25 +232,130 @@ float policeCarShare(const RaceRules& rules) {
     return police > 0 ? police / (rules.vehicles_per_km + police) : 0;
 }
 
+namespace {
+
+SpawnPlan spreadVehicles(const RaceRules& rules, float path_length, Random& random) {
+    return spreadOver(path_length, static_cast<unsigned>(wholePart(path_length * 0.001f * (rules.vehicles_per_km + rules.police.per_km))), 400, 200, random);
+}
+
+}  // namespace
+
 void planTraffic(Ride& ride) {
-    const RaceRules& rules = ride.world.rules;
     RaceState& race = ride.world.race;
-    const float length = ride.path.path_length;
-    const auto count = static_cast<unsigned>(wholePart(length * 0.001f * (rules.vehicles_per_km + rules.police.per_km)));
-    if (count != 0) {
-        race.police_car_share = policeCarShare(rules);
+    race.vehicle_plan = spreadVehicles(ride.world.rules, ride.path.path_length, vehicleRandom(ride.world));
+    if (race.vehicle_plan.step > 0) {
+        race.police_car_share = policeCarShare(ride.world.rules);
     }
-    race.vehicle_plan = spreadOver(length, count, 400, 200, ride.world.random);
+}
+
+Random& vehicleRandom(World& world) { return world.rules.has_planned_vehicles ? world.race.vehicle_random : world.random; }
+
+// --- Planned from the beginning ---
+
+namespace {
+
+// Each vehicle has numbers of its own, so that it stays the same whatever becomes of the others.
+Random numbersOfNext(Random& random) {
+    std::uint32_t mixed = RR_randNext(random);
+    for (int i = 0; i < 2; i++) {
+        mixed = (mixed ^ (mixed >> 16)) * 0x45D9F3Bu;
+    }
+    return {mixed ^ (mixed >> 16)};
+}
+
+// It comes as it has stood there: down on the ground and tilted like it, for which it else takes its first steps.
+void settle(const Ground& ground, Vehicle& car) {
+    constexpr int STEPS = 30;
+    Body& body = car.body;
+    for (int i = 0; i < STEPS && (i == 0 || !car.off_world); i++) {
+        RR_trafficFollowGround(ground, car);
+        body.pos = body.pos_next;
+        body.euler = body.euler_next;
+        body.quat = body.quat_next;
+        body.axes = body.axes_next;
+        car.level_side = {body.axes.y.x, body.axes.y.y, 0};
+        RR_vec3Normalize(car.level_side);
+    }
+}
+
+// None where nothing may stand.
+std::optional<Vehicle> vehicleAt(const World& world, const TrackPath& path, const Ground& ground, float dist, float police_share, Random random) {
+    const std::optional<TrackSpot> spot = dist > path.path_length - FINISH_GAP ? std::nullopt : RR_roadSpotFind(path, dist);
+    if (!spot || world.content.vehicles.size() <= POLICE_CAR) {
+        return std::nullopt;
+    }
+    const bool is_police = RR_rand01(random) < police_share;
+    Vehicle car = newVehicle(world, random, 0, is_police);
+    place(world, path, random, car, *spot);
+    settle(ground, car);
+    return car.off_world ? std::nullopt : std::optional(car);
+}
+
+// As RR_trafficSpawn for each that is due, but exactly at its place. If the leader is suddenly much further on, none comes behind him.
+void spawnPlanned(Ride& ride, float leader_dist, int police_cars) {
+    constexpr int MOST_AT_ONCE = 1000;  // the next step goes on
+    World& world = ride.world;
+    RaceState& race = world.race;
+    for (int i = 0; i < MOST_AT_ONCE && race.vehicle_plan.next < leader_dist; i++) {
+        const float dist = race.vehicle_plan.next + AHEAD;
+        race.vehicle_plan.next += race.vehicle_plan.step;
+        const Random random = numbersOfNext(race.vehicle_random);
+        if (dist < leader_dist || spawnedVehicles(world) >= mostVehicles(world) || isFreeCarOn(world, ride.path, {.dist = dist, .half_length = FREE_CAR_ROOM})) {
+            continue;
+        }
+        std::optional<Vehicle> car = vehicleAt(world, ride.path, ride.ground, dist, race.police_car_share, random);
+        const bool is_police = car && car->chase_time > 0;
+        if (!car || (is_police && police_cars >= world.rules.police.most_cars)) {
+            continue;
+        }
+        car->number = race.vehicles_spawned++;
+        enter(world, *car);
+        police_cars += is_police ? 1 : 0;
+    }
+}
+
+}  // namespace
+
+VehiclePlan vehiclePlan(const World& world, const TrackPath& path) {
+    const RaceState& race = world.race;
+    if (!world.rules.has_planned_vehicles || !race.is_set_up) {
+        return {};
+    }
+    if (race.phase != RacePhase::COUNTDOWN) {
+        return {race.vehicle_plan, race.vehicle_random.seed, race.police_car_share};
+    }
+    const ConsoleFloats float_mode;
+    Random random = race.vehicle_random;
+    const SpawnPlan places = spreadVehicles(world.rules, path.path_length, random);  // as planTraffic() at the end of the countdown
+    return {places, random.seed, policeCarShare(world.rules)};
+}
+
+std::vector<PlannedVehicle> plannedVehicles(const World& world, const TrackPath& path, const WorldMap& map) {
+    const ConsoleFloats float_mode;
+    const Ground ground = {map, world.content.ride_tuning.surfaces};
+    std::vector<PlannedVehicle> planned;
+    VehiclePlan plan = vehiclePlan(world, path);
+    while (planned.size() < MAX_ON_ROAD && plan.places.next + AHEAD <= path.path_length - FINISH_GAP) {
+        PlannedVehicle& next = planned.emplace_back(plan);
+        Random random = {plan.seed};
+        next.car = vehicleAt(world, path, ground, plan.places.next + AHEAD, plan.police_share, numbersOfNext(random));
+        plan.seed = random.seed;
+        plan.places.next += plan.places.step;
+    }
+    return planned;
 }
 
 void spawnTraffic(Ride& ride, float leader_dist) {
-    constexpr float AHEAD = 350;
     const World& world = ride.world;
     // Of the free ones only those that chase take the place of another one.
     int police_cars = static_cast<int>(std::ranges::count_if(world.race.traffic, [&](VehicleId id) {
         const Vehicle& car = *world.vehicles.find(id);
         return car.kind == VehicleKind::POLICE_CAR && (!car.is_free || car.chase == CarChase::CHOSEN);
     }));
+    if (world.rules.has_planned_vehicles) {
+        spawnPlanned(ride, leader_dist, police_cars);
+        return;
+    }
     RR_eventRepeat(ride.world.race.vehicle_plan, leader_dist, [&] { RR_trafficSpawn(ride, AHEAD + leader_dist, police_cars); });
 }
 
@@ -289,7 +403,7 @@ void leaveFarTraffic(Ride& ride) {
     if (ride.path.nodes.empty() || ride.world.vehicles.empty() || modeRules(ride.world).roams) {
         return;  // leaveFarRoaming()
     }
-    const NearCells near(ride);
+    const NearCells near(ride.world, ride.path, ride.ground.map);
     const std::vector<VehicleId> traffic = ride.world.race.traffic;
     for (const VehicleId id : traffic) {
         const Vehicle& vehicle = *ride.world.vehicles.find(id);
