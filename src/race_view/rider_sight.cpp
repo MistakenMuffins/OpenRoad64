@@ -12,11 +12,11 @@ WheelTrack wheelTrackOf(const World& world, const Rider& rider, WheelPlace place
     const Bike& bike = rider.machine;
     const BikeWheel& wheel = bike.wheel[place];
     const bool is_on_top = bike.on_top[point] || world.vehicles.find(bike.vehicle_under[point]) != nullptr;
-    const bool can_mark = bike.body.speed >= SKID_SPEED && bike.hop_step == 0 && !(bike.airborne_timer > 0) &&
+    const bool is_down = bike.hop_step == 0 && !(bike.airborne_timer > 0) &&
                           bike.obj[point].now.surface != Surface::WATER && !is_on_top;
     const bool skids = wheel.state == WheelState::SLIDING ||
                        (rider.control == RiderControl::PLAYER && wheel.state == WheelState::ROLLING && wheel.sliding_fract > 0);
-    return {wheel.pos, wheel.normal_axis, can_mark && skids, bike.obj[point].color};
+    return {wheel.pos, wheel.normal_axis, is_down && skids && bike.body.speed >= SKID_SPEED, is_down, bike.obj[point].color};
 }
 
 // Time that goes on is mixed; what has just begun or ended is not.

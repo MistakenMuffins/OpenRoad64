@@ -22,6 +22,7 @@ struct WheelTrack {
     Vec3f place;  // where it touches the ground
     Vec3f normal = {0, 0, 1};
     bool leaves_mark = false;
+    bool is_down = false;  // on ground that takes marks, so a mod can have some there
     std::array<std::uint8_t, 3> ground_color{};
 };
 

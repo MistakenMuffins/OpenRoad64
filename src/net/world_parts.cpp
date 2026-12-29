@@ -462,8 +462,8 @@ void listMembers(Data& data, T& signals) {
 }
 template <typename Data, Is<Cue> T>
 void listMembers(Data& data, T& cue) {
-    auto& [number, kind, what, rider, vehicle, has_place, place, volume, pitch, range, size, lasts, start_step] = cue;
-    data(number, kind, what, rider, vehicle, has_place, place, volume, pitch, range, size, lasts, start_step);
+    auto& [number, kind, what, rider, vehicle, has_place, place, volume, pitch, range, size, heading, on_rear, on_front, lasts, start_step] = cue;
+    data(number, kind, what, rider, vehicle, has_place, place, volume, pitch, range, size, heading, on_rear, on_front, lasts, start_step);
 }
 template <typename Data, Is<StoppedCue> T>
 void listMembers(Data& data, T& stopped) {
@@ -885,7 +885,7 @@ bool isWhole(const PoliceRules& police) {
 // In the order of their numbers, as findCue() needs them.
 bool isWhole(const Cues& cues) {
     const auto is_fine = [&](const Cue& cue) {
-        const auto numbers = {cue.place.x, cue.place.y, cue.place.z, cue.volume, cue.pitch, cue.range, cue.size};
+        const auto numbers = {cue.place.x, cue.place.y, cue.place.z, cue.volume, cue.pitch, cue.range, cue.size, cue.heading};
         return cue.number != 0 && cue.number <= cues.last_number && std::ranges::all_of(numbers, [](float number) { return std::isfinite(number); });
     };
     const auto is_later = [](const Cue& a, const Cue& b) { return a.number >= b.number; };

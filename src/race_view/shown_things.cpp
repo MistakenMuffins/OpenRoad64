@@ -88,8 +88,9 @@ void updateTracks(ShownVehicle& shown, const Vehicle& vehicle, const ShownVehicl
     for (std::size_t i = 0; i < CAR_WHEELS; i++) {
         const bool is_rear = i < 2;
         const GroundPoint& ground = vehicle.obj[is_rear ? 1 : 0];
-        const bool marks = (is_rear ? shown.slide.rear : shown.slide.front) >= LEAST_FOR_MARK && ground.now.surface != Surface::WATER;
-        shown.wheels[i] = {places[i], vehicle.ground_normal, marks, ground.color};
+        const bool takes_marks = ground.now.surface != Surface::WATER;
+        const bool slides = (is_rear ? shown.slide.rear : shown.slide.front) >= LEAST_FOR_MARK;
+        shown.wheels[i] = {places[i], vehicle.ground_normal, slides && takes_marks, takes_marks && vehicle.state.motion.wheels_down == static_cast<int>(CAR_WHEELS), ground.color};
     }
     shown.wheels_before = shown.jumped ? shown.wheels : known->wheels;
 }

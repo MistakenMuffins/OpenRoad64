@@ -530,6 +530,45 @@ void testMarks() {
     expect(counts[0] == 28 && counts[1] == 28 && counts[2] == 28 && are_even, "skid marks have the same distance at any frame rate");
 }
 
+// Marks that a mod wants: of wheels that don't slide, and at a place.
+void testMarksOfMods() {
+    ShownRider rider;
+    rider.id = RIDER;
+    SkidMarks marks;
+    Cues cues;
+    const auto ride = [&](bool is_down) {
+        for (int i = 0; i < 25; i++) {
+            const float x = rider.now.rear.place.x + 0.8f;
+            rider.before = rider.now;
+            rider.now = riding(x, 20);
+            rider.now.rear.is_down = rider.now.front.is_down = is_down;
+            marks.step(std::span(&rider, 1), {}, cues);
+        }
+        return marks.all().size();
+    };
+    expect(ride(true) == 0, "wheels that hold leave no marks");
+    const std::uint32_t number = addCue(cues, {.kind = CueKind::TIRE_MARK, .what = {}, .rider = RIDER, .on_front = false, .lasts = true}, 0);
+    expect(ride(false) == 0, "nor do those in the air, though a mod wants it");
+    const std::size_t count = ride(true);
+    std::printf("      %zu marks on 20 m\n", count);
+    expect(count >= 27 && count <= 29 && std::ranges::all_of(marks.all(), &SkidMark::is_rear), "on the ground the rear wheel leaves them, as the mod wants");
+    marks.takeBack();
+    marks.step(std::span(&rider, 1), {}, cues);
+    expect(marks.all().size() == count, "the same if the step is done again");
+    stopCue(cues, number, 0);
+    expect(ride(true) == count, "until the mod stops it");
+
+    const WorldMap map = made_up::makeMap();
+    const SurfaceTunings surfaces;
+    const Ground ground = {map, surfaces};
+    addCue(cues, {.kind = CueKind::TIRE_MARK, .what = {}, .has_place = true, .place = {made_up::ROAD_X, 5, 0}, .size = 2, .heading = 1, .on_rear = false}, 0);
+    marks.addPlaced(cues, ground);
+    marks.addPlaced(cues, ground);
+    expect(marks.placed().size() == 1 && marks.placed()[0].size == 2 && !marks.placed()[0].is_rear, "one at a place comes once");
+    marks.takeBack();
+    expect(marks.placed().size() == 1, "and stays if a step is done again");
+}
+
 // A free car rolls over, and slides sideways.
 void testFreeCars() {
     World world;
@@ -853,6 +892,7 @@ int main() {
     testButtons();
     testSplitScreen();
     testMarks();
+    testMarksOfMods();
     testFreeCars();
     testPeople();
     testParticles();

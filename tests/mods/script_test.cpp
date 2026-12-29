@@ -323,6 +323,11 @@ void testCues() {
     expectInRace("effects.play('base:effect_sparks', { at = {}, position = {} })", "goes with `rider`");
     expectInRace("effects.play('base:sound_cow_1', { at = {} })", "there is no effect");
     expectInRace("music.next()", "only works in ui.lua");
+    expectInRace("marks.add({ x = 1, y = 2, heading = 90, size = 2, front = true }) marks.stop(marks.start({ rider = race.riders()[1], front = false }))", "");
+    expectInRace("marks.add({ x = 1 })", "marks.add: y needs a number, got nil");
+    expectInRace("marks.add({ x = 0/0, y = 1 })", "marks.add: x");
+    expectInRace("marks.start({ front = true })", "marks.start needs rider = rider or vehicle = vehicle");
+    expectInRace("marks.start({ rider = 3 })", "marks.start: rider needs a rider, got number 3");
     Cues many;
     for (std::size_t i = 0; i < MOST_CUES; i++) {
         addCue(many, {}, 0);

@@ -128,6 +128,9 @@ are only good in the race that you got them in, so don't keep them for the next 
 | `music.next()` | Only `ui.lua` | Goes on to the next one |
 | `effects.play(id, { rider =, vehicle =, at =, position =, size =, loop = })` | Race | Shows an effect to everybody and returns its number |
 | `effects.stop(number)` | Race | What flies already still ends as it would have |
+| `marks.add({ x =, y =, z =, heading =, size =, front = })` | Race | One tire mark on the ground, for everybody. See [Tire marks](#tire-marks) |
+| `marks.start({ rider =, vehicle =, rear =, front = })` | Race | From now on these wheels leave marks wherever they touch the ground. Returns its number |
+| `marks.stop(number)` | Race | They only leave them when they slide, as usual |
 | `race.setEverybodysPower(kind)` | Race | A `PowerUp` for all riders, until it is changed |
 | `race.everybodysPower()` | Race | `PowerUp.QUAD_DAMAGE` in `GameMode.TAG` |
 | `rider.name()` | Race | |
@@ -1045,6 +1048,36 @@ large, and with `loop = true` it goes on until `effects.stop(number)`. `my_mod:e
 The game's own are `base:effect_clods`, `base:effect_clod_puff`, `base:effect_dust`, `base:effect_smoke`, `base:effect_water`, `base:effect_bark`,
 `base:effect_wood`, `base:effect_grass`, `base:effect_sparks`, `base:effect_mace` and `base:effect_zap`. An effect in the place of one of them
 only gives it its picture, sizes and colours; how it flies stays.
+
+### Tire marks
+
+Wheels leave marks when they slide. A mod can ask for more of them, for whatever it likes: a burnout, a hard landing, a trail behind
+somebody. Here the rear wheel leaves marks as long as the player holds a button of the mod's:
+
+    local burnouts = {}
+    events.onStep(function()
+        for _, rider in ipairs(race.riders()) do
+            local name = rider.name()
+            if rider.isPressed("burnout") and not burnouts[name] then
+                burnouts[name] = marks.start({ rider = rider, front = false })
+            elseif not rider.isPressed("burnout") and burnouts[name] then
+                marks.stop(burnouts[name])
+                burnouts[name] = nil
+            end
+        end
+    end)
+
+`marks.start` needs a `rider` or a `vehicle`. Both wheels, or all four, leave marks unless you say `rear = false` or `front = false`.
+There are none in the air or in water. A car in the traffic leaves none: take it over first, see "Free cars". It ends by itself
+when the rider or the vehicle leaves the race.
+
+`marks.add` puts one mark somewhere, in metres. It lies flat on the ground below, also on a slope; `z` only decides which ground,
+where a road crosses another. `heading` is the way it runs, in degrees as in `race.things`. It is as wide as that of a bike's rear wheel,
+with `front = true` as that of its front wheel, and `size = 2` makes it twice as large. The game's own marks lie 0.72 metres apart, so
+put them that close for an unbroken line.
+
+Marks stay until the race ends, the newest 50,000 of each sort. They are only to be looked at: nobody rides differently on them. Whoever
+joins a race later doesn't see those from before.
 
 ## world.json
 

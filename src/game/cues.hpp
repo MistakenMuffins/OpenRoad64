@@ -1,6 +1,6 @@
-// Sounds, effects and music that mods want in a race. They change nothing in it, but everybody sees and hears the same ones, so
+// Sounds, effects, tire marks and music that mods want in a race. They change nothing in it, but everybody sees and hears the same ones, so
 // they are part of the World: a script on the host adds one, and each PC plays it once it knows of it (race_sound/cue_sounds.hpp,
-// race_view/effects.hpp). What lasts begins at once for whoever comes later, and a replay has all of it too.
+// race_view/effects.hpp, race_view/skid_marks.hpp). What lasts begins at once for whoever comes later, and a replay has all of it too.
 #pragma once
 
 #include <cstddef>
@@ -15,8 +15,8 @@ struct Rider;
 struct Vehicle;
 struct World;
 
-enum class CueKind : std::uint8_t { SOUND, EFFECT };
-constexpr int CUE_KIND_COUNT = 2;
+enum class CueKind : std::uint8_t { SOUND, EFFECT, TIRE_MARK };
+constexpr int CUE_KIND_COUNT = 3;
 
 struct Cue {
     std::uint32_t number = 0;  // no other one of the race has the same, and later ones have higher ones. 0: none
@@ -29,7 +29,10 @@ struct Cue {
     float volume = 1;          // of a sound, 0 to 1
     float pitch = 0;           // semitones
     float range = 0;           // metres to where nothing is heard of it; 0: as usual
-    float size = 1;            // of an effect: so many times as large
+    float size = 1;            // of an effect or a mark: so many times as large
+    float heading = 0;         // of a mark at a place, in radians
+    // Of a mark at a place: which of the two it looks like. With a rider or a vehicle: which wheels leave marks.
+    bool on_rear = true, on_front = true;
     bool lasts = false;        // until somebody stops it
     std::uint32_t start_step = 0;
 };

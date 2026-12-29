@@ -8,6 +8,7 @@
 
 #include "assets/asset_names.hpp"
 #include "assets/heard_names.hpp"
+#include "game/core/angles.hpp"
 #include "game/cues.hpp"
 #include "mods/lua_args.hpp"
 #include "mods/lua_things.hpp"
@@ -85,7 +86,7 @@ int add(ScriptState& state, const Args& args, const Cue& cue) {
     state.sandbox.useSteps(STEPS_PER_CUE);
     const std::uint32_t number = addCue(cues, cue, now);
     if (number == 0) {
-        fail("{}: {} sounds and effects at the same time are too many. What has `loop = true` goes on until it is stopped", args.call().text(), MOST_CUES);
+        fail("{}: {} sounds, effects and tire marks at the same time are too many. What has `loop = true` goes on until it is stopped", args.call().text(), MOST_CUES);
     }
     return giveBack(args, static_cast<lua_Integer>(number));
 }
@@ -201,6 +202,40 @@ int effectsPlay(ScriptState& state, const Args& args) {
     return add(state, args, cue);
 }
 
+// One mark that lies on the ground.
+int marksAdd(ScriptState& state, const Args& args) {
+    raceToChange(state, args.call());
+    args.expectCount(1);
+    const Options options(args, 0, {"x", "y", "z", "heading", "size", "front"});
+    Cue cue;
+    cue.kind = CueKind::TIRE_MARK;
+    cue.has_place = true;
+    cue.place = {options.number("x", -FARTHEST, FARTHEST), options.number("y", -FARTHEST, FARTHEST), options.number("z", -FARTHEST, FARTHEST, 0)};
+    cue.heading = options.number("heading", -36000, 36000, 0) * PI / 180;
+    cue.size = options.number("size", 0.01f, 100, 1);
+    cue.on_front = options.isOn("front");
+    cue.on_rear = !cue.on_front;
+    add(state, args, cue);
+    return 0;
+}
+
+// From now on wheels leave marks wherever they touch the ground, also without sliding.
+int marksStart(ScriptState& state, const Args& args) {
+    raceToChange(state, args.call());
+    args.expectCount(1);
+    const Options options(args, 0, {"rider", "vehicle", "rear", "front"});
+    Cue cue;
+    cue.kind = CueKind::TIRE_MARK;
+    readCommon(state, args, options, cue);
+    if (!cue.rider && !cue.vehicle) {
+        fail("{} needs rider = rider or vehicle = vehicle", args.call().text());
+    }
+    cue.on_rear = !options.has("rear") || options.isOn("rear");
+    cue.on_front = !options.has("front") || options.isOn("front");
+    cue.lasts = true;
+    return add(state, args, cue);
+}
+
 constexpr GameFunction PLAY_FUNCTIONS[] = {
     {"sound", "play", soundPlay},
     {"sound", "stop", stop},
@@ -212,6 +247,9 @@ constexpr GameFunction PLAY_FUNCTIONS[] = {
     {"music", "next", musicNext},
     {"effects", "play", effectsPlay},
     {"effects", "stop", stop},
+    {"marks", "add", marksAdd},
+    {"marks", "start", marksStart},
+    {"marks", "stop", stop},
 };
 
 }  // namespace

@@ -298,7 +298,7 @@ void RaceShow::step(const World& world, std::span<const RiderCorrection> correct
     updateShownVehicles(vehicles, world);
     m_people_before = people;
     updateShownPeople(people, world);
-    stepMarks();
+    stepMarks(world.cues);
     noteWorld(world);
 }
 
@@ -307,7 +307,7 @@ void RaceShow::redo(const World& world, float part_of_step, std::span<const Ride
     redoShownRiders(riders, m_riders_before, world, part_of_step, corrections);
     redoShownVehicles(vehicles, m_vehicles_before, world, part_of_step);
     redoShownPeople(people, m_people_before, world, part_of_step);
-    stepMarks();
+    stepMarks(world.cues);
     noteWorld(world);
 }
 
@@ -627,17 +627,24 @@ void RaceShow::addMarks(RaceView& view, float part_of_step, const RaceLook& look
     const Vec3f& target = view.m_shown.target;
     const ModelId rear = m_uploaded.model(baseId(MODEL_SKID_MARK_REAR));
     const ModelId front = m_uploaded.model(baseId(MODEL_SKID_MARK_FRONT));
-    for (const SkidMark& mark : m_marks.all()) {
-        if (m_marks.isThere(mark, part_of_step) && RR_vec3DistanceSq(mark.place, target) < look.mark_distance * look.mark_distance) {
+    const auto addIfNear = [&](const SkidMark& mark) {
+        if (RR_vec3DistanceSq(mark.place, target) < look.mark_distance * look.mark_distance) {
             Instance& instance = view.m_scene.instances.emplace_back();
             instance.model = mark.is_rear ? rear : front;
             instance.position = preciseOf(mark.place);
             instance.rotation = mark.rotation;
+            instance.scale = {mark.size, mark.size, 1};
             instance.light = DARK;
             instance.has_near_fog = true;
             instance.decal_layer = 1;
         }
+    };
+    for (const SkidMark& mark : m_marks.all()) {
+        if (m_marks.isThere(mark, part_of_step)) {
+            addIfNear(mark);
+        }
     }
+    std::ranges::for_each(m_marks.placed(), addIfNear);
 }
 
 Sprite RaceShow::spriteAt(SpriteNumber number, const Vec3f& place, float scale) const {
