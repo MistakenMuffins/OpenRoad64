@@ -400,16 +400,16 @@ void RR_riderGroundForces(const Ride& ride, RiderBody& rider) {
     lying.addEndSpring(BodyEnd::HEAD);
 }
 
-void RR_riderGravityDrag(const Ride& ride, RiderBody& rider) {
+void RR_riderGravityDrag(const Ride& ride, RiderBody& rider, float gravity_by_mods) {
     if (rider.on_bike) {
         return;
     }
     Body& body = rider.body;
     if (rider.state == RiderState::AIR) {
-        body.force.z -= body.params.mass * ride.tuning().air_gravity;
+        body.force.z -= body.params.mass * ride.tuning().air_gravity * gravity_by_mods;
         return;
     }
-    body.force.z -= body.params.mass * ride.tuning().gravity;
+    body.force.z -= body.params.mass * ride.tuning().gravity * gravity_by_mods;
     addDrag(ride, body, 1);
     RR_riderGroundForces(ride, rider);
 }
@@ -508,7 +508,7 @@ void RR_bikeRiderGetOff(Ride& ride, Rider& rider) {
     RiderBody& self = rider.body;
     Body& body = self.body;
     RR_bikeRiderSplitMass(ride, rider);
-    bike.health -= BIKE_DAMAGE;
+    bike.health -= BIKE_DAMAGE * bike.values.damage_taken;
     body.vel = RR_vec3Add(body.vel, RR_vec3Cross(bike.body.ang_vel, seatOffset(bike, bike.body.axes)));
     body.vel.x += body.impulse.x / body.params.mass;
     body.vel.y += body.impulse.y / body.params.mass;

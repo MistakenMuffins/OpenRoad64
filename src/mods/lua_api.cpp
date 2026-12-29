@@ -29,6 +29,8 @@
 #include "mods/lua_people.hpp"
 #include "mods/lua_play.hpp"
 #include "mods/lua_police.hpp"
+#include "mods/lua_riders.hpp"
+#include "mods/lua_save.hpp"
 #include "mods/lua_talk.hpp"
 #include "mods/lua_tasks.hpp"
 #include "mods/lua_things.hpp"
@@ -119,7 +121,7 @@ void setCharacter(Rider& rider, const RiderCharacter& character) {
 int raceAddRider(ScriptState& state, const Args& args) {
     World& world = raceToChange(state, args.call());
     args.expectCount(1);
-    const Options options(args, 0, {"name", "bike", "control", "profile"});
+    const Options options(args, 0, {"name", "bike", "control", "profile", "x", "y", "z", "heading", "speed", "in_race"});
     const RiderProfile* const profile = options.has("profile") ? &toProfile(world, options.placeOf("profile"), options.get("profile")) : nullptr;
     const std::string name = options.has("name") || profile == nullptr ? readRiderName(options, "name") : profile->names[0];
     if (!options.has("bike") && world.content.bikes.size() == 0) {
@@ -133,8 +135,12 @@ int raceAddRider(ScriptState& state, const Args& args) {
     }
     const RiderControl control =
         options.has("control") ? toEnum<RiderControl>(options.placeOf("control"), options.get("control")) : RiderControl::COMPUTER;
+    Rider joining;
+    readJoining(options, joining);
     state.sandbox.useSteps(STEPS_PER_ADDED);
     const RiderId id = addRider(world, name, bike, control);
+    world.riders.find(id)->is_beside_race = joining.is_beside_race;
+    world.riders.find(id)->join_place = joining.join_place;
     if (profile != nullptr) {
         Rider& rider = *world.riders.find(id);
         rider.figure = originalFigure(RR_skinPickUnused(world, profile->skin));
@@ -392,7 +398,7 @@ int raceResults(ScriptState& state, const Args& args) {
     args.expectCount(0);
     std::vector<RiderId> ids;
     for (const auto [id, rider] : world.riders) {
-        if (!rider.info.is_cop || (modeRules(world).player_is_cop && isSomebodys(rider))) {
+        if (!rider.is_beside_race && (!rider.info.is_cop || (modeRules(world).player_is_cop && isSomebodys(rider)))) {
             ids.push_back(id);
         }
     }
@@ -1519,6 +1525,9 @@ int riderScore(const World&, const Rider& rider, const Args& args) { return give
 int riderPeopleHit(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.people_hit); }
 // The race counts places from its first step on; before that, as they stand on the grid.
 int riderPlace(const World& world, const Rider& rider, const Args& args) {
+    if (rider.is_beside_race) {
+        return giveBack(args, sol::lua_nil);
+    }
     return rider.place != 0           ? giveBack(args, rider.place)
            : world.race.is_set_up ? giveBack(args, rider.order + 1)
                                   : giveBack(args, sol::lua_nil);
@@ -2027,7 +2036,7 @@ ScriptMod& addScriptMod(ScriptState& state, const std::string& id, ModKind kind)
     mod.kind = kind;
     mod.memory = &state.sandbox.addMemory(MAX_SCRIPT_MEMORY);
     mod.globals = state.sandbox.makeGlobals();
-    addModules(state, mod, {GAME_FUNCTIONS, playFunctions(), orderFunctions(), taskFunctions(), policeFunctions(), peopleFunctions(), vehicleFunctions()});
+    addModules(state, mod, {GAME_FUNCTIONS, playFunctions(), orderFunctions(), taskFunctions(), policeFunctions(), peopleFunctions(), vehicleFunctions(), riderFunctions(), saveFunctions()});
     mod.globals.raw_set("shared", makeShared(state));
     mod.globals.raw_set("options", makeOptions(state));
     sol::state_view lua = state.sandbox.lua();
@@ -2103,7 +2112,7 @@ sol::object riderForLua(ScriptState& state, RiderId id) {
     // a script first asks for them, as most are never used.
     const sol::object missing = sol::make_object(lua, sol::as_function([&state, key](sol::table functions, const sol::object& name) -> sol::object {
         const std::string wanted = name.get_type() == sol::type::string ? name.as<std::string>() : "";
-        for (const std::span<const RiderFunction> functions_of : {std::span<const RiderFunction>(RIDER_FUNCTIONS), orderRiderFunctions(), taskRiderFunctions(), policeRiderFunctions(), peopleRiderFunctions(), vehicleRiderFunctions()}) {
+        for (const std::span<const RiderFunction> functions_of : {std::span<const RiderFunction>(RIDER_FUNCTIONS), orderRiderFunctions(), taskRiderFunctions(), policeRiderFunctions(), peopleRiderFunctions(), vehicleRiderFunctions(), valueRiderFunctions()}) {
             for (const RiderFunction& function : functions_of) {
                 if (wanted != function.name) {
                     continue;

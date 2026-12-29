@@ -149,6 +149,11 @@ struct Rider {
     RiderCharacter character;
     CpuState cpu;    // while the computer rides for him
     RiderOrders orders;  // what mods want him to do then
+
+    // --- Only by a mod's word ---
+    bool is_beside_race = false;  // rides along without a place, a finish or points
+    JoinPlace join_place;         // for the step in which they join
+    StateOrder wish = StateOrder::NONE;
 };
 
 // A player's, also while the computer rides for them.

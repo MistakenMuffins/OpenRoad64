@@ -16,6 +16,7 @@
 #include "game/cues.hpp"
 #include "game/traffic/spawn.hpp"
 #include "mods/mod_lang.hpp"
+#include "mods/mod_saves.hpp"
 
 namespace {
 
@@ -840,7 +841,7 @@ void testGuide() {
     }
     std::printf("      %d names in the guide's table\n", static_cast<int>(listed.size()));
     // Every list of functions in the code: ORDER_RIDER_FUNCTIONS has a rider's, PERSON_FUNCTIONS a person's, all others modules'.
-    for (const char* file : {"api", "orders", "people", "play", "police", "tasks", "vehicles"}) {
+    for (const char* file : {"api", "orders", "people", "play", "police", "riders", "save", "tasks", "vehicles"}) {
         std::ifstream source(std::format("{}/../src/mods/lua_{}.cpp", OR64_MODS_DIR, file));
         const std::string code(std::istreambuf_iterator<char>(source), {});
         expect(!code.empty(), "the code of the functions is there");
@@ -875,6 +876,79 @@ void testGuide() {
                countLogged("Axle hit Crank") == 1, "and does what it says");
 }
 #endif
+
+void testRiderValues() {
+    std::puts("Values of riders, and riders beside the race:");
+    const std::string first = "local rider = race.riders()[1] ";
+    expectInRace(first + "rider.setValues({ grip = 0.5, damage_taken = 0 }) rider.setValues({ power = 2 }) local v = rider.values()\n"
+                         "assert(v.grip == 0.5 and v.damage_taken == 0 and v.power == 2 and v.gravity == 1)", "");
+    expectInRace(first + "rider.setValues({ grip = 0 })", "rider.setValues: grip must be from 0.05 to 10, got 0");
+    expectInRace(first + "rider.setValues({ gravity = 0/0 })", "gravity");
+    expectInRace(first + "rider.setValues({ damage_dealt = -1 })", "rider.setValues: damage_dealt must be from 0 to 1000, got -1");
+    expectInRace(first + "rider.setValues({ nitro = 2 })", "rider.setValues has no option 'nitro'");
+    expectInRace(first + "rider.setValues({ power = 'much' })", "rider.setValues: power needs a number, got 'much'");
+    expectInRace(first + "rider.setValues()", "rider.setValues takes 1 value, got 0");
+    expectInRace("race.addRider({ name = 'Bo', x = 1 })", "race.addRider: y");
+    expectInRace("race.addRider({ name = 'Bo', heading = 1 })", "race.addRider: heading goes with `x` and `y`");
+    expectInRace("race.addRider({ name = 'Bo', x = 1, y = 1, speed = 101 })", "race.addRider: speed must be from 0 to 100, got 101");
+    expectInRace("race.addRider({ name = 'Bo', x = 1, y = 1/0 })", "race.addRider: y");
+    expectInRace("race.addRider({ name = 'Bo', in_race = 1 })", "race.addRider: in_race needs true or false, got number 1");
+    expectInRace("local bo = race.addRider({ name = 'Bo', in_race = false }) assert(bo.isBesideRace()) race.removeRider(bo) assert(not bo.isInRace())", "");
+    expectInRace("race.removeRider(race.riders()[1])", "race.removeRider: Axle is a player, who can't be removed");
+    expectInRace("race.removeRider('Crank')", "race.removeRider");
+    expectInRace(first + "assert(not rider.finish() and not rider.bust() and not rider.putBack())", "");  // it hasn't begun
+    expectInRace("assert(race.placeAt(10) and race.placeAt(-1) == nil and race.placeAt(1e9) == nil)", "");
+    expectInRace("race.placeAt(0/0)", "race.placeAt needs a number of metres");
+    expectInRace("race.placeAt(10, 1000)", "race.placeAt: at most 100 metres beside the road, got 1000");
+    expectInRace("race.placeAt()", "race.placeAt takes 1 value, got 0");
+}
+
+std::string fileText(const std::filesystem::path& path) {
+    std::ifstream file(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(file), {}};
+}
+
+void testSaving() {
+    std::puts("What a mod saves:");
+    const std::filesystem::path folder = "script_test_saves";
+    std::filesystem::remove_all(folder);
+    useModSaveFolder(folder);
+    expectInRace("assert(save.get('wins') == nil and #save.keys() == 0)\n"
+                 "save.set('wins', { Axle = 3, list = { 1, 2.5, 'three', { deep = true } }, none = {} }) save.set('flag', false) save.set('gone', 1) save.set('gone', nil)", "");
+    expect(std::filesystem::exists(folder / "mod_test_mod.json"), "there is a file when the race is over");
+    useModSaveFolder(folder);  // as when the program starts again
+    expectInRace("local wins = save.get('wins') assert(wins.Axle == 3 and math.type(wins.Axle) == 'integer' and #wins.list == 4 and wins.list[2] == 2.5 and wins.list[4].deep and next(wins.none) == nil)\n"
+                 "assert(save.get('flag') == false and save.get('gone') == nil and table.concat(save.keys(), ' ') == 'flag wins')\n"
+                 "wins.Axle = 4 assert(save.get('wins').Axle == 3)", "");
+    {
+        const TestRace other(std::vector<Mod>{makeMod("other_mod", "events.onRaceStart(function() assert(save.get('flag') == nil) end)")});
+        expect(g_log.empty(), "another mod doesn't see it");
+    }
+    expectInRace("save.set('../x', 1) assert(save.get('../x') == 1)", "");
+    expect(!std::filesystem::exists(folder / "../x"), "a name is only a name, never a file");
+    expectInRace("save.set('rider', race.riders()[1])", "save.set can't keep");
+    expectInRace("save.set('f', function() end)", "save.set can keep true, false, numbers, texts and tables of these, got");
+    expectInRace("save.set('n', 0/0)", "save.set can keep");
+    expectInRace("save.set('t', { 1, nil, 3 })", "a table has either names or the numbers 1, 2, 3 ... without a gap");
+    expectInRace("save.set('t', { 1, x = 2 })", "a table has either names or the numbers");
+    expectInRace("local t = {} t.t = t save.set('t', t)", "save.set: at most 8 tables in one another");
+    expectInRace("save.set('', 1)", "save.set: a name has 1 to 100 bytes of plain text");
+    expectInRace("save.set(5, 1)", "save.set needs a name, got number 5");
+    expectInRace("save.set('big', string.rep('x', 200000)) save.set('big2', string.rep('x', 100000))", "save.set: a mod can save 256 KB altogether");
+    expectInRace("save.set('big', nil) assert(save.get('big2') == nil)", "");
+    expectInRace("save.set('bytes', '\\255')", "bytes of plain text");
+    expectWhileLoading("save.get('flag')", "save.get only works in an event");
+
+    for (const char* const broken : {"{ \"flag\": tr", "[1, 2]", ""}) {
+        useModSaveFolder(folder);
+        std::ofstream(folder / "mod_test_mod.json", std::ios::binary) << broken;
+        expectInRace("assert(save.get('flag') == nil) save.set('flag', 5)", "");
+        expect(fileText(folder / "mod_test_mod.damaged.json") == broken && fileText(folder / "mod_test_mod.json").find('5') != std::string::npos,
+               "a broken file is put aside, and a new one begins");
+    }
+    useModSaveFolder({});
+    std::filesystem::remove_all(folder);
+}
 
 void testSameTwice() {
     std::puts("The same start gives the same race:");
@@ -984,6 +1058,8 @@ int main() {
     testConsole();
     testGuide();
 #endif
+    testRiderValues();
+    testSaving();
     testSameTwice();
     testExample();
     measure();

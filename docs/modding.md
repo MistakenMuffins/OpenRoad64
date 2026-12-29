@@ -93,7 +93,7 @@ are only good in the race that you got them in, so don't keep them for the next 
 
 | Function | When | What |
 |---|---|---|
-| `race.addRider({ name =, bike =, control =, profile = })` | Race | Adds a rider at the back and returns it. Without `bike` it gets the first bike there is, without `control` it is `RiderControl.COMPUTER`. `profile` is one of `content.riders()`: its name, bike, clothes and way of riding, but for what you name yourself |
+| `race.addRider({ name =, bike =, control =, profile =, x =, y =, z =, heading =, speed =, in_race = })` | Race | Adds a rider and returns them: at the back, or where you say, see [Riders beside the race](#riders-beside-the-race). Without `bike` it gets the first bike there is, without `control` it is `RiderControl.COMPUTER`. `profile` is one of `content.riders()`: its name, bike, clothes and way of riding, but for what you name yourself |
 | `race.riders()` | Race | A list of all riders |
 | `race.track()` | Race | The track's ID |
 | `race.isRunning()` | Always | `false` while loading, and in `ui.lua` whenever there is no race |
@@ -151,6 +151,17 @@ are only good in the race that you got them in, so don't keep them for the next 
 | `rider.selectWeapon(weapon)` | Race | Which one he strikes with; `Weapon.HANDS` for his fists. `false` if he doesn't have it |
 | `rider.weapon()` | Race | The one that he strikes with |
 | `rider.weapons()` | Race | How many he carries of each: `rider.weapons()[Weapon.CHAIN]`, `nil` for none |
+| `race.removeRider(rider)` | Race | They are gone at once. Not for players, and for the police there is `race.removePolice` |
+| `race.placeAt(distance, offset)` | Race | Four values: `x`, `y`, about how high the road is there, and its `heading` in degrees. `distance` is in metres along the track, `offset` to the right of the road's middle, 0 without it. `nil` if the track isn't as long |
+| `rider.isBesideRace()` | Race | Whether a mod has added them with `in_race = false` |
+| `rider.setValues({ grip =, power =, top_speed =, gravity =, damage_taken =, damage_dealt = })` | Race | Changes how they ride and fight, see [Values of a rider](#values-of-a-rider). Only what you name |
+| `rider.values()` | Race | A copy of all six |
+| `rider.putBack()` | Race | They are put back on the road, as after a crash, as soon as there is room. Gives whether they will be: not before the start, nor if they are out or have finished |
+| `rider.finish()` | Race | They have finished, with the next step and wherever they are. `false` if they aren't racing |
+| `rider.bust()` | Race | They fall and are out of the race, as when the police catch them. `false` if they aren't racing |
+| `save.get(name)` | Race | What your mod has saved under that name, or `nil`. See [Saving](#saving). Also in `ui.lua` |
+| `save.set(name, value)` | Race | Saves it. `nil` takes it away. Also in `ui.lua` |
+| `save.keys()` | Race | A list of all names under which something is saved. Also in `ui.lua` |
 | `rider.givePowerUp(kind, seconds)` | Race | `PowerUp.DOUBLE_DAMAGE`, `QUAD_DAMAGE` or `NONE` |
 | `rider.attach(id)` | Race | Puts an attachment on him or his bike, see "Hats, plates and other attachments". `true` if he has it now, `false` if he has 16 already |
 | `rider.detach(id)` | Race | Takes it off. `false` if he didn't have it |
@@ -767,6 +778,65 @@ Every vehicle can honk, those of the traffic too. It is the horn that they have 
 long as you say. Sirens are only there for police cars and ambulances. Usually a police car has it on in a chase, that of the police or
 the task, and one in eight ambulances always. A police car under `setControls` has it off. A sound or an effect of your own moves with a car too:
 `sound.play("my_mod:sound_music", { vehicle = taxi, loop = true })`.
+
+## Values of a rider
+
+    events.onRaceStart(function()
+        for _, rider in ipairs(race.riders()) do
+            rider.setValues({ gravity = 0.4, damage_dealt = 4 })
+        end
+    end)
+
+The game's own numbers are multiplied by these. 1 is as usual. They stay until you change them or the race ends.
+
+| Value | From, to | What |
+|---|---|---|
+| `grip` | 0.05, 10 | How well the tires hold, also when they speed up: with much of it a bike rises onto its rear wheel and can fall over. The computer's riders know it and ride more slowly in bends |
+| `power` | 0, 10 | How hard the engine pulls. In the low gears the tires don't hold more than the game's own engines give, so more helps there only with more `grip` |
+| `top_speed` | 0.1, 3 | How fast the bike is in each gear |
+| `gravity` | 0.05, 5 | How hard they fall, and how heavily the bike stands on the road: with little of it the tires hold less, and the bike speeds up and turns less well |
+| `damage_taken` | 0, 1000 | How much health blows and crashes cost them. At 0 they are never knocked out or wrecked, but they still fall |
+| `damage_dealt` | 0, 1000 | How much health their blows cost other riders |
+
+## Riders beside the race
+
+    events.onStep(function()
+        if race.step() == 20 * race.stepsPerSecond() then
+            local ahead = (race.riders()[1].distance() or 0) + 300
+            local x, y, z, heading = race.placeAt(ahead, -3)
+            if x then
+                local biker = race.addRider({ name = "Bo", x = x, y = y, z = z, heading = heading + 180, speed = 20, in_race = false })
+                biker.patrol({ speed = 25, backward = true })
+            end
+        end
+    end)
+
+`x` and `y` in `race.addRider` are where they join, with the next step. They come to the ground there by themselves; `z` only decides
+which one, where a road crosses another. `heading` is in degrees, 0 along `x` and 90 along `y`, and `speed` in metres a second, at most 100.
+
+With `in_race = false` they ride along, fight and can be told all that other riders can, but have no place, finish or points, aren't in
+`race.results()`, and the race doesn't wait for them. Behind the finish they roll out and stop. Who has crashed is put back on the road, until
+the bike is wrecked. Nobody takes them away: that is up to you, with `race.removeRider`.
+
+## Saving
+
+    events.onFinish(function(rider)
+        local wins = save.get("wins") or {}
+        if rider.place() == 1 then
+            wins[rider.name()] = (wins[rider.name()] or 0) + 1
+            save.set("wins", wins)
+        end
+    end)
+
+What you save is still there when the program starts again. It can be a number, a text, `true` or `false`, or a table of these, with
+names or as a list, and tables in it. Riders and the like can't be saved, but their names can. `save.get` gives a copy: after you
+have changed it, save it again. Each mod has its own, 256 KB altogether.
+
+In `main.lua` it only works in events, and is that of the PC on which the race runs: online the host's. `ui.lua` has the same one
+on its own PC, so there it is the player's. The file is `saves/mod_my_mod.json` beside the program. If it is damaged, the mod
+begins with nothing, and the old file stays there as `mod_my_mod.damaged.json`.
+
+What belongs to one saved game of the Big Game goes into that, with `big_game.setValue` in `ui.lua`.
 
 ## Hats, plates and other attachments
 
@@ -1514,6 +1584,9 @@ These need a race. The following ones are what the pages before it choose. The p
 | `big_game.buy(bike, rider)` | Menu | Whether he could pay it. `rider` from 1 |
 | `big_game.join()`, `big_game.goSolo()` | Menu | His answer to `big_game.offer`. `join` says whether he could pay |
 | `big_game.levelUp()` | Menu | Goes on to the next level. `false` if this one isn't done |
+| `big_game.setMoney(amount)` | Always | What the player has now, from 0 to 1000000000000. In `events.onRaceEnd` it comes before the prize and the bill |
+| `big_game.value("my_mod:wins")` | Always | What your mod keeps in the game being played, or `nil` |
+| `big_game.setValue("my_mod:wins", value)` | Always | Keeps a number, a text of at most 1000 bytes, `true` or `false` in it; `nil` takes it away. It is saved, loaded and forgotten with that game. At most 100 for each mod |
 | `big_game.start()` | Menu | Begins the race. The page `base:big_game_result` opens after it |
 | `replay.last()` | Always | The race that was ridden last: `track`, `mode`, `seconds`, `has_crashes`, `is_saved`. `nil` if there was none since the program began |
 | `replay.saved()` | Always | A list of the saved ones, the newest first: `name`, `is_readable`, `track`, `mode`, `seconds`, `riders`, `has_crashes`. All but the first two are missing if it is damaged or from another version of the game |

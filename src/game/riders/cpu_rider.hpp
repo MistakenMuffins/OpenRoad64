@@ -45,6 +45,8 @@ void chooseCruiseOffset(CpuRider& self);
 // connection is gone, or stops doing it.
 void takeOver(CpuRider& self);
 void giveBack(Ride& ride, Rider& rider);
+// After a mod has changed RiderValues::grip: the tires as whoever rides now gets them.
+void refreshGrip(const World& world, Rider& rider);
 
 // ControlsFilter::AT_START for them: they stand on the brake, and in level 1 they rev along with the players.
 void RR_cpuWaitControls(const World& world, const Rider& rider, RideControls& controls);

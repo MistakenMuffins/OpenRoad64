@@ -3,11 +3,13 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <cmath>
 #include <numeric>
 #include <utility>
 
 #include "debug/log.hpp"
 #include "game/race/track_path.hpp"
+#include "mods/mod_files.hpp"
 #include "mods/ui_scripts.hpp"
 
 namespace {
@@ -23,6 +25,44 @@ std::filesystem::path settingsFolder() {
 
 // Levels beyond the original's have the bikes' feel and the opponents of its last one.
 RaceLevel raceLevelOf(std::size_t level) { return static_cast<RaceLevel>(std::min(level, static_cast<std::size_t>(RaceLevel::LEVEL_5))); }
+
+// "my_mod:wins": the drawer is my_mod's.
+TextId drawerKey(const UiArgs& args) {
+    const std::optional<TextId> key = TextId::parse(args.text());
+    if (!key || key->mod() == "base" || key->mod() == "version") {
+        args.fail("needs a name such as 'my_mod:wins'");
+    }
+    return *key;
+}
+UiValue valueOf(const Json& json) {
+    if (const bool* const flag = json.as<bool>()) {
+        return *flag;
+    }
+    if (const double* const number = json.as<double>()) {
+        return *number;
+    }
+    const std::string* const text = json.as<std::string>();
+    return text != nullptr ? UiValue(*text) : UiValue();
+}
+// The second value; nothing for nil.
+std::optional<Json> jsonOf(const UiArgs& args) {
+    constexpr std::size_t LONGEST = 1000;
+    const UiValue given = args.value(1);
+    if (const bool* const flag = given.get<bool>()) {
+        return Json{*flag};
+    }
+    if (const double* const number = given.get<double>(); number != nullptr && std::isfinite(*number)) {
+        return Json{*number};
+    }
+    const std::string* const text = given.get<std::string>();
+    if (text != nullptr && text->size() <= LONGEST && isPlainText(*text)) {
+        return Json{*text};
+    }
+    if (!given.isNil()) {
+        args.fail("can keep true, false, a number or a text of 1000 bytes at most");
+    }
+    return std::nullopt;
+}
 
 UiValue money(Money amount) { return UiValue(static_cast<double>(amount)); }
 
@@ -43,6 +83,7 @@ BigGamePage::BigGamePage(GameUi& ui, RaceChoices& choices, std::filesystem::path
     m_random.seed = static_cast<std::uint32_t>(SDL_GetPerformanceCounter());
     addQuestions();
     addCommands();
+    addForMods();
 }
 
 void BigGamePage::take(const Content& content) {
@@ -239,6 +280,28 @@ void BigGamePage::addCommands() {
     });
     command("start", [this](const UiArgs& args) {
         startRace(args);
+        return UiValue();
+    });
+}
+
+// Mods pay and fine with these, and keep what belongs to this saved game in a drawer of their own.
+void BigGamePage::addForMods() {
+    add("setMoney", UiUse::CHANGE, [this](const UiArgs& args) {
+        const double amount = args.number();
+        if (!(amount >= 0 && amount <= static_cast<double>(MOST_MONEY))) {
+            args.fail("needs an amount from 0 to 1000000000000");
+        }
+        game(args).money = static_cast<Money>(amount);
+        return UiValue();
+    });
+    add("value", UiUse::QUESTION, [this](const UiArgs& args) {
+        const Json* const kept = keptValue(game(args), drawerKey(args));
+        return kept != nullptr ? valueOf(*kept) : UiValue();
+    });
+    add("setValue", UiUse::CHANGE, [this](const UiArgs& args) {
+        if (!keepValue(game(args), drawerKey(args), jsonOf(args))) {
+            args.fail("a mod can keep 100 values in a saved game");
+        }
         return UiValue();
     });
 }

@@ -89,8 +89,30 @@ struct BikeWheel {
     bool jammed = false;  // somebody's weapon is in it
 };
 
+// What mods have changed about a rider and their bike: each number of the original is multiplied by these. 1 changes nothing, not even
+// the last bit.
+struct RiderValues {
+    float grip = 1;      // of the tires
+    float power = 1;     // of the engine
+    float top_speed = 1;
+    float gravity = 1;
+    float damage_taken = 1;  // by the rider, and by the bike in a crash
+    float damage_dealt = 1;  // to other riders
+    bool operator==(const RiderValues&) const = default;
+};
+// By their names for scripts, and from where to where they go: a race still works with any of them.
+struct RiderValueRange {
+    const char* name;
+    float RiderValues::*member;
+    float least, most;
+};
+inline constexpr RiderValueRange RIDER_VALUES[] = {{"grip", &RiderValues::grip, 0.05f, 10},           {"power", &RiderValues::power, 0, 10},
+                                                   {"top_speed", &RiderValues::top_speed, 0.1f, 3},   {"gravity", &RiderValues::gravity, 0.05f, 5},
+                                                   {"damage_taken", &RiderValues::damage_taken, 0, 1000}, {"damage_dealt", &RiderValues::damage_dealt, 0, 1000}};
+
 struct Bike {
     RiderId racer;  // whose it is
+    RiderValues values;
     BikeParams params;  // the kind's, some of them changed by RR_bikeReset
     float speed_scale = 1;  // above 1 to catch up
     float gravity_scale = 1;

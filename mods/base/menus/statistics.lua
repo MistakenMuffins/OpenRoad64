@@ -41,7 +41,7 @@ end
 local function policeLines(all)
     local caught, at_large = 0, 0
     for _, rider in ipairs(race.riders()) do
-        if not rider.isPolice() then
+        if not (rider.isPolice() or rider.isBesideRace()) then
             local is_caught = rider.isBusted() or rider.isWrecked()
             caught = caught + (is_caught and 1 or 0)
             at_large = at_large + (is_caught and 0 or 1)

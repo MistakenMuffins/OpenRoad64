@@ -159,6 +159,7 @@ float RR_bikeEngineTorque(const Bike& bike) {
         if (!(params.max_rpm < bike.desired_rpm)) {
             part = bike.desired_rpm / params.max_rpm;
         }
+        part *= bike.values.power;
     } else if (bike.desired_rpm < bike.rpm) {
         part = bike.rpm * ENGINE_BRAKE / params.max_rpm;
     }

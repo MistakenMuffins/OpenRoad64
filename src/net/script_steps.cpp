@@ -95,6 +95,8 @@ void tidyWorld(World& world) {
             fresh.info.is_cop = rider.info.is_cop;
             fresh.gang = rider.gang;
             fresh.character = rider.character;
+            fresh.is_beside_race = rider.is_beside_race;
+            fresh.machine.values = rider.machine.values;
             fresh.first_weapon = rider.first_weapon;
             fresh.first_weapons = rider.first_weapons;
             fresh.machine.racer = id;

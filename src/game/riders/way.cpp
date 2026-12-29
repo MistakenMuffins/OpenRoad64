@@ -204,7 +204,7 @@ void updatePlace(Ride& ride, Rider& rider) {
     pos.road_offset = offsetAt(path, there, place);
     pos.at_end = false;
     findSegment(path, pos, place, RR_bezier2Normal(path.nodeCurve(there.node), there.t));
-    if (info.racing || info.is_cop) {
+    if (info.racing || info.is_cop || rider.is_beside_race) {
         const float moved = moveTo(path, info, there);
         pos.node = info.node;  // the same curve, but the original's code wants the same number too
         info.has_reached_path = true;

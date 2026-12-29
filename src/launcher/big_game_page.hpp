@@ -34,6 +34,7 @@ public:
 private:
     void addQuestions();
     void addCommands();
+    void addForMods();
     void add(const char* name, UiUse use, std::function<UiValue(const UiArgs&)> run);
     BigGame& game(const UiArgs& args);  // an error in the script if there is none
     void startRace(const UiArgs& args);

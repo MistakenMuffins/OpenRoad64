@@ -143,6 +143,22 @@ void testSaves(const BigGameSettings& settings) {
     expect(readSave(folder, 1, settings).is_damaged, "something else is no saved game");
     std::filesystem::remove_all(folder);
 
+    const auto idOf = [](const std::string& key) { return *TextId::parse(key); };
+    BigGame kept = started(settings);
+    keepValue(kept, idOf("shop:wins"), Json{3.0});
+    keepValue(kept, idOf("other:wins"), Json{true});
+    std::string problem;
+    const std::optional<BigGame> again = gameOf(saveOf(kept), settings, problem);
+    const Json* const wins = again ? keptValue(*again, idOf("shop:wins")) : nullptr;
+    expect(wins != nullptr && wins->as<double>() != nullptr && *wins->as<double>() == 3 && keptValue(*again, idOf("shop:none")) == nullptr, "what a mod keeps is saved with the game");
+    keepValue(kept, idOf("shop:wins"), std::nullopt);
+    expect(keptValue(kept, idOf("shop:wins")) == nullptr && keptValue(kept, idOf("other:wins")) != nullptr, "and can be taken away");
+    int count = 0;
+    while (count < 200 && keepValue(kept, idOf("shop:v" + std::to_string(count)), Json{1.0})) {
+        count++;
+    }
+    expect(count == static_cast<int>(MOST_KEPT) && keepValue(kept, idOf("shop:v5"), Json{2.0}), "up to a limit");
+
     std::string error;
     Json newer = saveOf(game);
     std::get<Json::Object>(newer.value)[0].second.value = 2.0;

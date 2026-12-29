@@ -42,6 +42,8 @@ target_compile_definitions(car_tasks_test PRIVATE TEST_ROM="${OR64_TEST_ROM}")
 set_tests_properties(car_tasks_test PROPERTIES PROCESSORS 6)
 add_port_test(car_mods_test net_test_tools mods)
 target_compile_definitions(car_mods_test PRIVATE TEST_ROM="${OR64_TEST_ROM}" OR64_MODDING_GUIDE="${CMAKE_CURRENT_SOURCE_DIR}/../../docs/modding.md")
+# What mods change about riders.
+add_port_test(values_test net_test_tools mods)
 add_port_test(patrol_test net_test_tools)
 target_compile_definitions(patrol_test PRIVATE TEST_ROM="${OR64_TEST_ROM}")
 add_port_test(join_test net_test_tools)

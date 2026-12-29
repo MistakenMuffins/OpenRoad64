@@ -14,3 +14,5 @@ void passTag(Ride& ride, Rider& from, Rider& to);
 void RR_scorePedHit(const Ride& ride, Rider& hitter);
 // The police have him: he is out of the race.
 void bustRider(Ride& ride, Rider& victim, const Rider& cop);
+// The same by a mod's word: nobody did it, and he falls.
+void bustByMod(Ride& ride, Rider& victim);

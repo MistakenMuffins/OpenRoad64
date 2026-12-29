@@ -118,6 +118,23 @@ struct TrackPos {
     float dist = 0;  // how far he got, laps included
 };
 
+// What a mod wants for a rider. The next step does it.
+enum class StateOrder : std::uint8_t {
+    NONE,
+    PUT_BACK,  // on the road, as after a crash; stays until there is room
+    FINISH,    // where they are
+    BUST,
+};
+constexpr int STATE_ORDER_COUNT = 4;
+
+// Where a mod wants a rider to join.
+struct JoinPlace {
+    bool is_set = false;
+    Vec3f pos;          // on the ground; z only decides which one, where a road crosses another
+    float heading = 0;  // radians
+    float speed = 0;
+};
+
 // Something that comes again and again along the track, by how far the leading player is.
 struct SpawnPlan {
     float step = 0;       // metres between two

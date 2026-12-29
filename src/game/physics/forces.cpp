@@ -426,10 +426,10 @@ void addGravityAndDrag(const Ride& ride, Bike& bike) {
     if (bike.state == BikeState::AIRBORNE) {
         // Goes over to air_gravity within a second.
         if (1 <= bike.airborne_timer) {
-            body.force.z -= body.params.mass * bike.air_gravity_scale * tuning.air_gravity;
+            body.force.z -= body.params.mass * bike.air_gravity_scale * tuning.air_gravity * bike.values.gravity;
         } else {
             body.force.z -= body.params.mass * (bike.airborne_timer * bike.air_gravity_scale * tuning.air_gravity +
-                                                (1 - bike.airborne_timer) * tuning.gravity);
+                                                (1 - bike.airborne_timer) * tuning.gravity) * bike.values.gravity;
         }
         return;
     }

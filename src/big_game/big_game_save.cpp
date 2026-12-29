@@ -40,6 +40,39 @@ std::optional<BigGame> readFrom(const std::filesystem::path& path, const BigGame
 
 }  // namespace
 
+namespace {
+
+std::string mainPart(const TextId& key) { return key.text().substr(key.mod().size() + 1); }
+
+}  // namespace
+
+const Json* keptValue(const BigGame& game, const TextId& key) {
+    const auto drawer = std::ranges::find(game.other_drawers, key.mod(), &Json::Object::value_type::first);
+    return drawer != game.other_drawers.end() ? drawer->second.find(mainPart(key)) : nullptr;
+}
+
+bool keepValue(BigGame& game, const TextId& key, const std::optional<Json>& value) {
+    Json::Object& drawers = game.other_drawers;
+    auto drawer = std::ranges::find(drawers, key.mod(), &Json::Object::value_type::first);
+    if (drawer == drawers.end()) {
+        drawer = drawers.insert(drawers.end(), {std::string(key.mod()), Json{Json::Object{}}});
+    }
+    if (drawer->second.as<Json::Object>() == nullptr) {
+        drawer->second = Json{Json::Object{}};  // somebody has changed the file
+    }
+    Json::Object& kept = std::get<Json::Object>(drawer->second.value);
+    const std::string name = mainPart(key);
+    std::erase_if(kept, [&](const auto& entry) { return entry.first == name; });
+    if (!value) {
+        return true;
+    }
+    if (kept.size() >= MOST_KEPT) {
+        return false;
+    }
+    kept.emplace_back(name, *value);
+    return true;
+}
+
 Json saveOf(const BigGame& game) {
     const auto number = [](auto value) { return Json{static_cast<double>(value)}; };
     Json::Object weapons;

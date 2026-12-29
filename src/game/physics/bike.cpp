@@ -358,6 +358,10 @@ void RR_bikeReset(const Ride& ride, Bike& bike, const BikeKind& kind) {
     BikeWheel& rear = fresh.wheel[WheelPlace::REAR];
     front = RR_bikeWheelReset(ride, bike.wheel[WheelPlace::FRONT], true);
     rear = RR_bikeWheelReset(ride, bike.wheel[WheelPlace::REAR], false);
+    for (BikeWheel* const wheel : {&front, &rear}) {
+        wheel->slide_friction *= bike.values.grip;
+        wheel->grip_friction *= bike.values.grip;
+    }
     fresh.grip = front.grip_friction < rear.grip_friction ? front.grip_friction : rear.grip_friction;
     fresh.rear_dz = fresh.params.cg_height;
     fresh.front_reach = reachOf(fresh.params.wheelbase, fresh.params.nose_height);
@@ -369,6 +373,7 @@ void RR_bikeReset(const Ride& ride, Bike& bike, const BikeKind& kind) {
 
     // What lasts for the whole race.
     fresh.racer = bike.racer;
+    fresh.values = bike.values;
     fresh.air_gravity_scale = bike.air_gravity_scale;
     fresh.auto_shift = bike.auto_shift;
     fresh.top = bike.top;

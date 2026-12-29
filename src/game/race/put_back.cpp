@@ -41,7 +41,7 @@ bool needsRoad(const Ride& ride, const Rider& rider) {
     if (rider.path.off_since > 0 && (!is_player || (playerCount(world) >= 2 && !isCircuit(world.rules.mode)))) {
         off_path_time = world.race.time - rider.path.off_since;
     }
-    return (bike.crash_timer > MOST_CRASHED && !bike.extend_crash) || bike.airborne_timer > MOST_IN_AIR ||
+    return rider.wish == StateOrder::PUT_BACK || (bike.crash_timer > MOST_CRASHED && !bike.extend_crash) || bike.airborne_timer > MOST_IN_AIR ||
            (is_player && (bike.off_world || rider.body.off_world)) || off_path_time > MOST_OFF_PATH || bike.water_depth > DEEP_WATER;
 }
 
@@ -51,7 +51,7 @@ void leaveRaceWrecked(Ride& ride, Rider& rider) {
     // then the race is over anyway: see RR_raceIsOver.
     const bool is_one_of_several_cops =
         modeRules(ride.world).player_is_cop && info.is_cop && !info.wrecked && rider.control == RiderControl::PLAYER && playerCount(ride.world) >= 2;
-    if (!info.racing && !is_one_of_several_cops) {
+    if (!info.racing && !is_one_of_several_cops && !(rider.is_beside_race && !info.wrecked)) {
         return;
     }
     info.racing = false;
@@ -101,8 +101,10 @@ void RR_racerCheckRespawn(Ride& ride, Rider& rider) {
         endRaceBusted(ride, rider);
     } else if (bike.health < 0) {
         leaveRaceWrecked(ride, rider);
-    } else if (rider.info.racing) {
-        RR_racerPutBack(ride, rider, RR_racerPutBackDist(ride, rider), 0, false);
+    } else if (rider.info.racing || (rider.is_beside_race && !rider.info.wrecked)) {
+        if (RR_racerPutBack(ride, rider, RR_racerPutBackDist(ride, rider), 0, false) && rider.wish == StateOrder::PUT_BACK) {
+            rider.wish = StateOrder::NONE;
+        }
     }
 }
 
@@ -407,6 +409,16 @@ bool ridesAsUsual(const Ride& ride, const Rider& player) {
 
 }  // namespace
 
+namespace {
+
+// How fast its wheels roll for what the engine turns, and how firmly it stands on the road.
+void setScales(const Ride& ride, Bike& bike, float scale) {
+    bike.speed_scale = scale * bike.values.top_speed;
+    bike.gravity_scale = ride.level().grip * scale * scale * bike.values.gravity;
+}
+
+}  // namespace
+
 void RR_racerRubberBand(const Ride& ride, Rider& rider) {
     constexpr float MOST_BY_GAP = 0.15f;
     constexpr float BY_ORDER = 0.012f;  // for each place, with 8 riders
@@ -417,13 +429,11 @@ void RR_racerRubberBand(const Ride& ride, Rider& rider) {
     const Rider* const player = firstPlayer(world);
     if (ridesBackward(rider.orders)) {
         // The further they get, the further they are behind: that is no reason to help them.
-        bike.speed_scale = rolling;
-        bike.gravity_scale = ride.level().grip * rolling * rolling;
+        setScales(ride, bike, rolling);
         return;
     }
     if (playerCount(world) == 1 && rider.order <= wholePart(race.mean_player) && ridesAsUsual(ride, *player)) {
-        bike.speed_scale = rolling;
-        bike.gravity_scale = ride.level().grip * rolling * rolling;
+        setScales(ride, bike, rolling);
         return;
     }
     float gap = gapToOthers(ride, rider);
@@ -442,6 +452,5 @@ void RR_racerRubberBand(const Ride& ride, Rider& rider) {
     }
     scale += (gap > 0 ? RR_clampF(gap / full_gap, 0, 1) : RR_clampF(gap / full_gap, -1, 0)) * MOST_BY_GAP;
     scale = RR_clampF(scale, 0.75f, 1.25f) * rolling;
-    bike.speed_scale = scale;
-    bike.gravity_scale = ride.level().grip * scale * scale;
+    setScales(ride, bike, scale);
 }
