@@ -9,8 +9,8 @@ local function outText(rider)
     return rider.isWrecked() and langText("race.hud.wrecked") or rider.isBusted() and langText("race.results.busted") or nil
 end
 
--- Players who are the police come with how many they have caught, and then who got away. Elsewhere only who is still in the
--- race has no place.
+-- Players who are the police come with how many they have caught, and then who got away. Elsewhere nothing
+-- for who still rides.
 local function valueOf(rider)
     if race.mode() == GameMode.COP then
         if rider.isPolice() then
@@ -22,15 +22,18 @@ local function valueOf(rider)
     elseif rider.isFinished() then
         return race.timeText(rider.time()), true
     end
-    return outText(rider) or langText("race.results.missing"), false
+    return outText(rider), false
 end
 
--- { place =, value =, name =, is_player = } of each rider, the first one first. `place` is a text, "" for who has none.
+-- { place =, value =, name =, is_player = } of each rider, the first one first. `place` is a text, "" for who has none. Who still rides
+-- as the race ends isn't in it, as in the original.
 function results.linesOf()
     local lines = {}
     for place, rider in ipairs(race.results()) do
         local value, has_place = valueOf(rider)
-        table.insert(lines, { place = has_place and original.place(place) or "", value = value, name = rider.name(), is_player = rider.control() == RiderControl.PLAYER })
+        if value then
+            table.insert(lines, { place = has_place and original.place(place) or "", value = value, name = rider.name(), is_player = rider.control() == RiderControl.PLAYER })
+        end
     end
     return lines
 end
@@ -43,7 +46,7 @@ events.onRaceEnd(function()
     for place, rider in ipairs(race.results()) do
         if rider == race.ownRiders()[1] then
             local value, has_place = valueOf(rider)
-            own = { place = place, result = value, has_result = has_place }
+            own = { place = place, result = value or langText("race.results.missing"), has_result = has_place }
         end
     end
 end)
