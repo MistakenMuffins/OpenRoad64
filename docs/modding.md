@@ -191,7 +191,7 @@ and objects are only good in the race that you got them in, so don't keep them f
 | `rider.isBusted()` | Race | Out of the race: the police has him |
 | `rider.isPolice()` | Race | Rides for the police, and so isn't in the race: one of the computer's, or in `COP` a player. The computer's are in `race.riders()` from the start, also while they are out of sight |
 | `rider.isWoman()` | Race | |
-| `rider.isOnBike()` | Race | |
+| `rider.isOnBike()` | Race | `false` also while they sit in something else |
 | `rider.setPosition(x, y, z)` | Race | Puts them there at once, with their bike if they are on it. See "Moving things yourself" |
 | `rider.velocity()` | Race | Three values: how fast they go along x, y and z, in metres a second |
 | `rider.setVelocity(x, y, z)` | Race | They go that way from now on, with their bike if they are on it, and then on as they can: they ride, slide, fly or fall |
@@ -212,6 +212,10 @@ and objects are only good in the race that you got them in, so don't keep them f
 | `rider.sign()` | Race | Two values: which way to go, such as `Turn.LEFT_SHARP`, and `true` if that is only the way back to the track. `nil` if there is no sign now |
 | `rider.isPressed("my_mod:horn")` | Race | Whether he holds this button of a mod, see "Controls". Never of a computer rider. For your own mod's `"horn"` is enough |
 | `rider.wasPressed("my_mod:horn")` | Race | The same, but only in the step in which he began to press it |
+| `rider.controls()` | Race | What a player holds in this step: `{ steer =, pitch =, throttle =, buttons = }`, as `rider.setControls` takes them, so `steer` is from -1 to 1 and not only pressed or not. `nil` for a computer rider |
+| `rider.enter(thing, { camera_distance =, camera_height = })` | Race | They sit in that vehicle or object from now on. `false` if that isn't possible. See "Driving and flying" |
+| `rider.leave({ x =, y =, z =, heading =, speed = })` | Race | They are on their bike again, with the next step. `false` if they sit in nothing |
+| `rider.seat()` | Race | Two values: the vehicle or object that they sit in, and `true` if it is a vehicle that they drive. `nil` if they are on their bike, and once they were told to leave |
 | `rider.waterDepth()` | Race | Grows while his bike is in water; above 0.15 it sinks |
 | `rider.setLights(on)` | Race | The lights of their bike. They only shine when it is dark. Off, unless a mod switches them on |
 | `rider.hasLights()` | Race | |
@@ -289,6 +293,8 @@ and objects are only good in the race that you got them in, so don't keep them f
 | `vehicle.setVelocity(x, y, z)` | Race | |
 | `vehicle.heading()` | Race | |
 | `vehicle.setHeading(degrees)` | Race | |
+| `vehicle.rotation()` | Race | Three values, in degrees: its heading, how far its nose is up, and how far it leans to its right |
+| `vehicle.setRotation(heading, pitch, roll)` | Race | Turns it like that at once. It still goes where it went, and turns on as its spin says |
 | `vehicle.spin()` | Race | |
 | `vehicle.setSpin(x, y, z)` | Race | |
 | `vehicle.speed()` | Race | In metres a second |
@@ -318,6 +324,7 @@ and objects are only good in the race that you got them in, so don't keep them f
 | `vehicle.isHonking()` | Race | |
 | `vehicle.setSiren(on)` | Race | Only for police cars and ambulances: `true` or `false`, and with `nil` it is as usual again |
 | `vehicle.hasSiren()` | Race | Whether it is on now |
+| `vehicle.setEngineSound(on)` | Race | `false`: its engine is silent, for one of your own with `sound.play`. Horn, siren and tires go on |
 | `vehicle.startChase(rider)` | Race | Only for police cars: the car is after that one now. Gives whether it is: not if the rider is out of the race |
 | `vehicle.endChase()` | Race | Only for police cars: it only drives along, whoever passes |
 | `vehicle.isChasing()` | Race | |
@@ -346,6 +353,8 @@ and objects are only good in the race that you got them in, so don't keep them f
 | `object.setVelocity(x, y, z)` | Race | |
 | `object.heading()` | Race | |
 | `object.setHeading(degrees)` | Race | |
+| `object.rotation()` | Race | Three values, in degrees: its heading, how far its nose is up, and how far it leans to its right |
+| `object.setRotation(heading, pitch, roll)` | Race | Turns it like that at once. It still goes where it went, and turns on as its spin says |
 | `object.spin()` | Race | |
 | `object.setSpin(x, y, z)` | Race | |
 | `object.model()` | Race | Such as `base:model_car_taxi` |
@@ -355,6 +364,8 @@ and objects are only good in the race that you got them in, so don't keep them f
 | `object.isLoose()` | Race | |
 | `object.setLoose(on)` | Race | `true`: it falls, bounces and rolls, and whoever hits it pushes it away |
 | `object.scale()` | Race | |
+| `object.gravity()` | Race | |
+| `object.setGravity(times)` | Race | For a loose one, from -10 to 10: 1 is as usual, 0 lets it hover |
 | `object.setScale(scale)` | Race | From 0.01 to 100 times as large as its model, also for whoever runs into it |
 | `object.setAnimation(id)` | Race | The animation of its model that it plays from now on, such as `"my_mod:walk"`. `nil`: the one that the model always plays |
 | `object.putBack()` | Race | For one from `race.takeThing`: it is gone, and the thing stands in its old place again. `false` if it never stood there |
@@ -878,6 +889,89 @@ Every vehicle can honk, those of the traffic too. It is the horn that they have 
 long as you say. Sirens are only there for police cars and ambulances. Usually a police car has it on in a chase, that of the police or
 the task, and one in eight ambulances always. A police car under `setControls` has it off. A sound or an effect of your own moves with a car too:
 `sound.play("my_mod:sound_music", { vehicle = taxi, loop = true })`.
+
+## Driving and flying
+
+Any rider, a player or one of the computer's, can sit in any vehicle and in any object of `race.addObject`: a car, a truck, a helicopter
+or a blimp out of your own model. Who gets in, when, and what comes of it is up to your script. In this one a button takes the nearest
+car within 6 metres and leaves it again, and another one is the horn. Both are in the `inputs` of `mod.json`, see "Controls":
+
+    events.onStep(function()
+        for _, rider in ipairs(race.riders()) do
+            local car, drives = rider.seat()
+            if drives and rider.isPressed("horn") then car.honk(0.2) end
+            if rider.wasPressed("get_in") then
+                if car then
+                    rider.leave()
+                else
+                    local nearest = race.vehiclesNear(rider, 6)[1]
+                    if nearest then rider.enter(nearest) end
+                end
+            end
+        end
+    end)
+
+A vehicle drives by itself with what its driver holds: steering, throttle, `RideButton.BRAKE`, which also drives backwards once it stands,
+and `RideButton.WHEELIE` for the handbrake. The first one who gets in is the driver, all others only sit in it. An object does nothing by itself:
+your script reads `rider.controls()` and buttons of your own, and moves it. This is a whole helicopter, with "up" and "down" as two more `inputs`:
+
+    local helicopter
+    events.onRaceStart(function()
+        local x, y, z = race.riders()[1].position()
+        helicopter = race.addObject({ model = MODEL, x = x, y = y + 8, z = z + 1, loose = true })
+    end)
+    events.onStep(function()
+        for _, rider in ipairs(race.riders()) do
+            local held = rider.seat() == helicopter and rider.controls()
+            if held then
+                local step = 1 / race.stepsPerSecond()  -- seconds
+                local throttle = held.throttle
+                for _, button in ipairs(held.buttons) do
+                    if button == RideButton.BRAKE then throttle = -0.5 end
+                end
+                local heading = helicopter.rotation() - held.steer * 60 * step
+                local x, y, z = helicopter.velocity()
+                local ahead = math.rad(heading)
+                local lift = rider.isPressed("up") and 8 or rider.isPressed("down") and -5 or 0
+                local change = math.min(2 * step, 1)
+                x = x + (math.cos(ahead) * throttle * 45 - x) * change
+                y = y + (math.sin(ahead) * throttle * 45 - y) * change
+                z = z + (lift - z) * change
+                helicopter.setGravity(0)
+                helicopter.setVelocity(x, y, z)
+                helicopter.setSpin(0, 0, 0)
+                helicopter.setRotation(heading, -15 * throttle, 20 * held.steer)
+            end
+            if rider.wasPressed("fly") then
+                if held then
+                    rider.leave()
+                    helicopter.setGravity(1)
+                else
+                    rider.enter(helicopter, { camera_distance = 14 })
+                end
+            end
+        end
+    end)
+
+- `loose = true` makes it hit the ground, buildings, riders and cars. What a hit does to its speed is in `velocity()`, and
+  `events.onObjectHit` tells who ran into it. Without `loose` it goes through everything. `object.setGravity(0)` lets it hover.
+- `rider.enter` gives `false` if the rider is out of the race or their bike is wrecked. Who sits in another thing changes over.
+- `camera_distance` is how far away the usual camera is, `camera_height` how high above the thing's foot it looks, both in metres. Without
+  them they fit its size: that of a vehicle, and of an object what others run into. The blimp of the game is far larger than that, so it
+  wants 130 metres, and its model looks to the side. For any other camera take `draw.setCamera`, and `hud.replace` for other dials.
+- Online a player's own vehicle reacts at once, as their bike does. What your script moves reacts for a guest as soon as the host has
+  answered: that is the time of their connection there and back.
+- One of the computer's riders drives with what `rider.setControls` says. `vehicle.setControls` goes before any driver. After
+  `vehicle.giveBack()` its driver only sits in it, so give that to a taxi.
+- The bike isn't in the world meanwhile. It keeps its health, and the rider the weapons. Nobody can hit them, and they can't strike. The police
+  can't catch them. A crash does them no harm either: if it should, call `rider.addDamage` or `rider.fall`.
+- The race goes on for them: distance, place, laps, finish and zones are those of the thing, and `rider.speed()` and the speedometer show its
+  speed. `rider.setPosition` and the other three that set a motion move it. However far or high they go, nobody puts them back on the road.
+- `rider.leave()` puts them on their bike beside the thing, toward the middle of the road, as fast and as high as it is. You can name another place, a
+  `heading` in degrees and a `speed` of up to 100 metres a second. They also leave if they fall, are busted or put back on the
+  road, if the thing is removed, and if a player leaves the race: then the computer rides on by bike. A car stands then until you tell it something.
+- An engine sound: `sound.play("my_mod:sound_rotor", { object = helicopter, loop = true })` goes along, and whoever sits in it hears it from the front.
+  A vehicle has its own, until `vehicle.setEngineSound(false)`.
 
 ## Moving things yourself
 
