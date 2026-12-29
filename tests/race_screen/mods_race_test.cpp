@@ -18,12 +18,15 @@
 
 namespace {
 
+constexpr std::size_t FIRST_CAR = 216;  // the first one in WorldMap::object_kinds that is a vehicle
+
 // The made-up road as if it came from the ROM, with a zone across it.
 const Assets& madeUpAssets() {
     static const Assets s_assets = [] {
         Assets assets;
         assets.world = madeUpMap();
         assets.world.zones.push_back({textId("base:gate"), {made_up::ROAD_X, -1700, -5}, 60, 40});
+        assets.world.object_kinds[FIRST_CAR] = {.model = textId("base:model_taxi"), .width_cm = 450, .depth_cm = 180, .height_cm = 140};
         assets.ride_tuning = made_up::makeRideTuning();
         assets.riders = made_up::makeRiders();
         assets.bike_tunings.add(SPORT_BIKE, made_up::makeBike(false));
@@ -252,8 +255,13 @@ Mod withOptions(const std::string& main, std::map<std::string, std::string> chos
 }
 
 // Everybody has these mods, and the host's Lua decides.
-Session hostedRace(std::vector<Mod> mods, const BadNetworkSettings& network) {
+Session hostedRace(std::vector<Mod> mods, const BadNetworkSettings& network, bool has_cars = false) {
     HostSettings settings = raceSettings(2);
+    if (has_cars) {
+        const Content content = raceContent(madeUpAssets());
+        settings.content.vehicles = content.vehicles;
+        settings.content.things = content.things;
+    }
     mods.insert(mods.begin(), baseMod());
     settings.mods = std::move(mods);
     settings.make_scripts = makeLuaScripts;
@@ -556,6 +564,74 @@ void testPatrolOnline() {
     check(wheelies > 0, std::format("the front wheel is off the ground {} times", wheelies));
 }
 
+// Riders who look where they don't ride, taxis that come towards them, and drivers who don't put up with it. One more taxi goes round
+// in circles.
+const std::string ROAD_RAGER = R"(
+    local angry, circles
+    events.onRaceStart(function()
+        angry = {}
+        for i = 1, 12 do race.addVehicle({ model = "base:model_taxi", distance = 60 + 90 * i, oncoming = true }) end
+        local x, y, z = race.riders()[1].position()
+        circles = race.addVehicle({ model = "base:model_taxi", x = x + 30, y = y, z = z, heading = 90 })
+        circles.setControls({ throttle = 0.5, steer = 1 })
+    end)
+    events.onVehicleHit(function(event)
+        if shared.is_enough then return end
+        shared.hits = (shared.hits or 0) + 1
+        if event.rider and not angry[event.vehicle] then
+            event.vehicle.honk(2)
+            event.vehicle.chase(event.rider)
+            sound.play("base:sound_cow_1", { vehicle = event.vehicle, loop = true })
+            angry[event.vehicle] = race.time() + 5
+            shared.angry = (shared.angry or 0) + 1
+        end
+    end)
+    events.onStep(function()
+        if shared.is_enough then return end
+        for _, rider in ipairs(race.riders()) do
+            if rider.control() == RiderControl.COMPUTER and not rider.isPolice() then rider.setOrders({ offset = -2.75, dodges = false }) end
+        end
+        if race.step() == 200 then circles.setControls({ throttle = 1, reverse = true, handbrake = true }) end
+        for vehicle, ends in pairs(angry) do
+            if race.time() > ends then
+                vehicle.giveBack()
+                vehicle.setOrders({ speed = 15, offset = 3 })
+                angry[vehicle] = nil
+                shared.calm = (shared.calm or 0) + 1
+            end
+        end
+    end)
+)";
+
+void testRoadRager() {
+    std::puts("Drivers who get angry:");
+    const std::vector<Mod> mods = {scriptMod("my_mod", ROAD_RAGER)};
+    LocalRace race(madeUpAssets(), choose(LONG_TRACK), {}, 12, mods);
+    LocalRace again(madeUpAssets(), choose(LONG_TRACK), {}, 12, mods);
+    check(race.problem().empty(), "it loads " + race.problem());
+    const std::vector<std::uint32_t> checksums = ride(race, 1000, false);
+    const World& world = race.world();
+    check(sharedNumber(world, "my_mod:angry") > 0 && sharedNumber(world, "my_mod:calm") > 0,
+          std::format("{} hits, {} get angry, {} calm down", sharedNumber(world, "my_mod:hits"), sharedNumber(world, "my_mod:angry"), sharedNumber(world, "my_mod:calm")));
+    check(ride(again, 1000, true) == checksums, "the same if the steps are done again");
+    checkReplay(race, checksums, "with free cars");
+
+    Session session = hostedRace(mods, FAR_NETWORK, true);
+    joinWith(session, "Ann", mods);
+    session.race(10);
+    joinWith(session, "Late", mods);
+    session.race(14);
+    session.host().world().shared_values[*TextId::parse("my_mod:is_enough")] = true;
+    session.checkAgreement();
+    const World& late = session.client(1).world();
+    int free_cars = 0;
+    for (const auto [id, vehicle] : late.vehicles) {
+        free_cars += vehicle.is_free ? 1 : 0;
+    }
+    check(sharedNumber(late, "my_mod:angry") > 0 && free_cars > 0 && late.vehicles.size() == 13,
+          std::format("online too, also for whoever comes later: {} get angry, {} calm down, {} are free", sharedNumber(late, "my_mod:angry"), sharedNumber(late, "my_mod:calm"), free_cars));
+}
+
 void testMissingMods() {
     std::puts("Who lacks a mod:");
     std::filesystem::remove_all(SENT_MODS);
@@ -607,6 +683,7 @@ int main(int count, char** arguments) {
     testOrders();
     testPeopleOnline();
     testPatrolOnline();
+    testRoadRager();
     testMissingMods();
     std::filesystem::remove_all(SENT_MODS);
     return finishTest("mods_race_test");

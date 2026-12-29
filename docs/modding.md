@@ -118,7 +118,7 @@ are only good in the race that you got them in, so don't keep them for the next 
 | `race.pickups()` | Race | What lies on the road to be picked up: a list of `{ kind, x, y, z }`, `kind` a `Pickup` such as `Pickup.REPAIR`, `DOUBLE_DAMAGE`, `QUAD_DAMAGE` or a weapon like `Pickup.CHAIN` |
 | `race.addPickup(kind, x, y, z)` | Race | One more, in metres. The original has them a metre above the ground |
 | `race.clearPickups()` | Race | Takes all of them away |
-| `sound.play(id, { rider =, at =, volume =, pitch =, range =, loop = })` | Race | Plays a sound for everybody and returns its number, see [Sounds, music and effects](#sounds-music-and-effects) |
+| `sound.play(id, { rider =, vehicle =, at =, volume =, pitch =, range =, loop = })` | Race | Plays a sound for everybody and returns its number, see [Sounds, music and effects](#sounds-music-and-effects) |
 | `sound.stop(number)` | Race | Also one that has ended: then nothing happens. So it is with the next two |
 | `sound.setVolume(number, volume)` | Race | While it goes on. Only for those with `loop = true` |
 | `sound.setPitch(number, semitones)` | Race | The same |
@@ -126,7 +126,7 @@ are only good in the race that you got them in, so don't keep them for the next 
 | `music.playUsual()` | Race | Back to all songs in turn |
 | `music.song()` | Only `ui.lua` | The ID of the song that this player hears, or `nil` |
 | `music.next()` | Only `ui.lua` | Goes on to the next one |
-| `effects.play(id, { rider =, at =, position =, size =, loop = })` | Race | Shows an effect to everybody and returns its number |
+| `effects.play(id, { rider =, vehicle =, at =, position =, size =, loop = })` | Race | Shows an effect to everybody and returns its number |
 | `effects.stop(number)` | Race | What flies already still ends as it would have |
 | `race.setEverybodysPower(kind)` | Race | A `PowerUp` for all riders, until it is changed |
 | `race.everybodysPower()` | Race | `PowerUp.QUAD_DAMAGE` in `GameMode.TAG` |
@@ -216,6 +216,7 @@ are only good in the race that you got them in, so don't keep them for the next 
 | `rider.target()` | Race | Two values: whom they are after now, and `true` if a mod wants it so. The first is `false` if it is nobody on the mod's wish, and `nil` if they want to hit nobody themselves |
 | `rider.ownTarget()` | Race | The rider whom they want to hit themselves, whatever target a mod has set, or `nil` |
 | `rider.nearestPerson({ ahead = 100 })` | Race | The next person on their feet on the road ahead or its shoulders, so many metres away at most. Ahead is where the race goes. Three values: the person, how many metres ahead, and how many to the right (less than 0: to the left). `nil` if there is nobody. For players too |
+| `rider.nearestVehicle({ ahead = 100 })` | Race | The same for the next car or truck, also a free one that is on the road |
 | `race.people()` | Race | A list of everybody on foot, also those who lie there |
 | `race.peopleNear(place, metres)` | Race | A list of those who are so near to a place, a rider, a vehicle or another person, the nearest first |
 | `race.addPerson({ x =, y =, z =, heading =, look =, walks =, runs =, stays = })` | Race | Puts somebody on the ground there and returns them. See "People at the road" |
@@ -236,7 +237,11 @@ are only good in the race that you got them in, so don't keep them for the next 
 | `race.removePolice(rider)` | Race | They are gone at once. The computer can bring them again somewhere else |
 | `race.policeRules()` | Race | `{ most_riders, per_km, ahead, back_after, chase_seconds, most_cars, car_share, car_chase_seconds, car_speed }` of this race |
 | `race.setPoliceRules({ ... })` | Race | Changes them in the middle of the race; what you leave out stays. See "Police" |
-| `race.vehicles()` | Race | A list of the cars and trucks on the road |
+| `race.vehicles()` | Race | A list of all cars and trucks, those of the traffic and free ones |
+| `race.vehiclesNear(place, metres)` | Race | A list of those that are so near to a place, a rider, a person or another vehicle, the nearest first |
+| `race.vehicleModels()` | Race | A list of the models that `race.addVehicle` knows, such as `base:model_car_taxi` |
+| `race.addVehicle({ model =, x =, y =, z =, heading =, distance =, oncoming = })` | Race | One more car or truck. Returns it. See "Free cars" |
+| `race.removeVehicle(vehicle)` | Race | It is gone at once |
 | `rider.startChase(other)` | Race | Only for the computer's police: from now on they are after that one and nobody else. Gives whether they do: not if they have crashed or aren't out, or if the other one is out of the race |
 | `rider.endChase()` | Race | Only for the computer's police: they are after nobody any more. Whoever patrols goes back to it, the others stop at the roadside |
 | `rider.isChasing()` | Race | Whether one of the computer's police is after somebody. Not about `rider.chase`: ask `rider.task()` for that |
@@ -250,11 +255,29 @@ are only good in the race that you got them in, so don't keep them for the next 
 | `vehicle.model()` | Race | Such as `base:model_car_taxi`, or `nil` |
 | `vehicle.kind()` | Race | `VehicleKind.CAR`, `PICKUP_TRUCK`, `TRUCK`, `POLICE_CAR` or `AMBULANCE` |
 | `vehicle.isPolice()` | Race | |
-| `vehicle.isOncoming()` | Race | Whether it drives against the race |
+| `vehicle.isOncoming()` | Race | Whether it drives against the race. Of a free one: whether it looks that way |
+| `vehicle.heading()` | Race | Where it looks, in degrees from 0 to 360 as in `race.things` |
 | `vehicle.isInRace()` | Race | `false` once it has left, as they do when they are far behind all players. Then every other function of it is an error |
 | `vehicle.takeOver()` | Race | Takes it out of the traffic: it is free, and drives on along the road. See "Free cars" |
 | `vehicle.giveBack()` | Race | It goes back to its lane and is one of the traffic again |
 | `vehicle.isFree()` | Race | |
+| `vehicle.setOrders({ offset =, speed =, most_speed =, minds_others = })` | Race | Where on the road it drives, how fast, and whether it brakes for others. For the traffic and for free cars, see "Free cars". Changes only what you name; `false` takes one back |
+| `vehicle.orders()` | Race | A copy of what is ordered now: `minds_others`, and if they are set `offset`, `speed`, `most_speed` and `controls` |
+| `vehicle.clearOrders()` | Race | Takes back everything that mods have told it, also a task and `setControls`. A free one stays free and drives along the road |
+| `vehicle.drive()` | Race | It drives along the roads. Like all tasks down to `vehicle.stop` and like `vehicle.setControls`, this takes a car out of the traffic by itself |
+| `vehicle.follow(target, { distance = 15 })` | Race | It drives behind a rider, a person or another vehicle |
+| `vehicle.chase(target)` | Race | It goes after that one as fast as it can, and rams them |
+| `vehicle.flee(target, { distance = 250 })` | Race | It drives away from that one, until they are so many metres apart |
+| `vehicle.goTo(target)` | Race | It drives to a place, `{ x =, y =, z = }`, or to somebody, and stops there |
+| `vehicle.turnRound()` | Race | It turns on the road, and then goes on with what it did |
+| `vehicle.stop()` | Race | It stops at the side of the road and stays there |
+| `vehicle.endTask()` | Race | It brakes and stands where it is. For one of the traffic nothing happens |
+| `vehicle.task()` | Race | Three values: a `CarTask`, such as `CarTask.CHASE`; to whom or where, or `nil`; and whether it has done it. `CarTask.NONE` for the traffic |
+| `vehicle.setControls({ steer =, throttle =, brake =, reverse =, handbrake = })` | Race | You drive it. `nil` instead of the table: it goes on with its task. See "Free cars" |
+| `vehicle.honk(seconds)` | Race | It honks, without `seconds` for half a second. 0 ends it |
+| `vehicle.isHonking()` | Race | |
+| `vehicle.setSiren(on)` | Race | Only for police cars and ambulances: `true` or `false`, and with `nil` it is as usual again |
+| `vehicle.hasSiren()` | Race | Whether it is on now |
 | `vehicle.startChase(rider)` | Race | Only for police cars: the car is after that one now. Gives whether it is: not if it is oncoming, or the rider is out of the race |
 | `vehicle.endChase()` | Race | Only for police cars: it only drives along, whoever passes |
 | `vehicle.isChasing()` | Race | |
@@ -318,6 +341,7 @@ are only good in the race that you got them in, so don't keep them for the next 
 | `events.onBlow(function(blow) end)` | Loading | A punch, a kick or a weapon lands, see below |
 | `events.onPickup(function(event) end)` | Loading | `event.rider` has picked up `event.pickup` |
 | `events.onPersonHit(function(event) end)` | Loading | `event.person` is run over or knocked down, once each. See "People at the road" |
+| `events.onVehicleHit(function(event) end)` | Loading | `event.vehicle` is hit by a rider, their bike or another vehicle, once each time. See "Free cars" |
 | `events.onFinish(function(rider) end)` | Loading | |
 | `events.onZoneEnter(function(event) end)` | Loading | `event.rider` rides into a zone of a world.json. `event.zone` is its name, such as `"my_mod:cow_crossing"`. See [Zones](#zones) |
 | `events.onZoneLeave(function(event) end)` | Loading | The same when he leaves it. Whoever is so fast that he is in it and out again within one step does both |
@@ -472,7 +496,7 @@ With a target they still ride the race, but come up to it on their way, and stri
 - A person: they steer to them as far as the road and its shoulders go, strike when the blow would land, or run them over. They crash
   more often that way, don't get to everybody, and the blow can hit a rider who is just as near. Start early: at full speed they need
   100 metres or more to cross the road.
-- A vehicle: they pass close beside it. A place: they ride over it, or past it if it is beside the road.
+- A vehicle: they pass close beside it, also a free one that drives somewhere else than the traffic. A place: they ride over it, or past it if it is beside the road.
 - `false`: they hit nobody. A blow that is on its way still lands.
 
 A target stands until you set another one, or until it is gone: a person who is down, or a rider who is out of the race. Then they
@@ -509,7 +533,7 @@ right side of the road as they see it, and ride around others. A new task takes 
   is no faster than that: whoever races on a bike as good may stay ahead.
 - A chase hits the one who is chased, unless `rider.setTarget` says something else: with `false` they only ride there.
 - In all tasks they strike at whomever they want to hit, if that one comes near. `rider.setTarget(false)` keeps them from it.
-- Cars don't brake for somebody whom you send to the middle of the road.
+- Cars don't brake for somebody whom you send to the middle of the road. What cars can be told is in "Free cars".
 - No bike turns in less than 16 metres. Where the road is too narrow they use the shoulder or look for a wider place for some seconds,
   and then try it anyway. That can end at a wall.
 - Whoever crashes goes on with the task, where they crashed. At the start of a track that isn't a circuit the way back ends: they stop there.
@@ -627,8 +651,113 @@ To send them after somebody take `rider.startChase`.
 | `car_chase_seconds`, `car_speed` | How long a police car chases, and how fast it then goes on, in metres a second |
 
 A police car chases the first rider in the race once they have caught up with it. With `vehicle.startChase` it goes after another
-one, and with `vehicle.endChase` after nobody. It still drives as cars do: along the road, in the race's direction, and it brakes
-where roads cross. When a chase that a mod has begun is over, it only drives along.
+one, and with `vehicle.endChase` after nobody. It still drives as the traffic does: along the road, in the race's direction, and it
+brakes where roads cross. When a chase that a mod has begun is over, it only drives along. One that also turns round, leaves the road
+and rams somebody is a free car: `vehicle.chase`, see the next chapter.
+
+## Free cars
+
+The cars of the original drive in their lane and know nothing else. A mod can take each of them out of the traffic, or put one of its
+own into the world. Such a free car has the weight, the tires and the engine of a car, is bound to no lane and no road, and
+does what you tell it. In this one, whoever hits a car makes its driver angry. They honk, chase the rider for 20 seconds, and then go
+back to the traffic:
+
+    local angry = {}
+    events.onRaceStart(function() angry = {} end)
+    events.onVehicleHit(function(event)
+        if event.rider and not angry[event.vehicle] then
+            event.vehicle.honk(2)
+            event.vehicle.chase(event.rider)
+            angry[event.vehicle] = race.time() + 20
+        end
+    end)
+    events.onStep(function()
+        for vehicle, ends in pairs(angry) do
+            if not vehicle.isInRace() then
+                angry[vehicle] = nil
+            elseif race.time() > ends then
+                vehicle.giveBack()
+                angry[vehicle] = nil
+            end
+        end
+    end)
+
+There are four steps from the original's traffic to a car of your own. All of it holds until somebody changes it:
+
+- orders: it stays in the traffic, but one of its decisions is another, `vehicle.setOrders`;
+- free: `vehicle.takeOver()`. Nothing else changes in that moment, and it drives on along the road;
+- a task: it chases somebody, flees, drives to a place;
+- everything: `vehicle.setControls`.
+
+A free car stays in the race however far from the players it is, until `vehicle.giveBack()` or `race.removeVehicle`. Of the traffic,
+those that are far behind leave. There is no limit for how many are free, but each of them takes as much work as a rider.
+
+| `vehicle.setOrders` | |
+|---|---|
+| `offset` | Metres to the right of the middle of the road, as it sees it itself: less than 0 is the lane of those who come towards it |
+| `speed` | So fast, in metres a second, where the road allows it |
+| `most_speed` | Never faster than that. The rest it decides itself |
+| `minds_others = false` | It brakes for nobody and drives round nobody |
+
+| Task | What it does | Done when | And then |
+|---|---|---|---|
+| `drive` | Drives along the roads in its lane | Never | |
+| `follow` | Stays `distance` metres behind that one | It is at that distance now | It stays there; it can become `false` again |
+| `chase` | Drives to them, also off the road, and rams them | It is with them now | It goes on; it can become `false` again |
+| `flee` | Drives away from them | They are `distance` metres apart | It goes on along the road |
+| `goTo` | Drives there, also off the road | It stands there | It stays there |
+| `turnRound` | Turns on the road, forwards and backwards if it has to | | It does what it did before, in the other direction |
+| `stop` | Stops at the side of the road | It stands | It stays there |
+| `giveBack` | Drives back to a lane of the race's road | It is there | It is one of the traffic again, and no longer free |
+
+`vehicle.task()` gives them as `CarTask.DRIVE`, `FOLLOW`, `CHASE`, `FLEE`, `GO_TO`, `TURN_ROUND`, `STOP`, `REJOIN` (after
+`giveBack`) and `NONE`: then it brakes and stands, wherever it is. If the target leaves the race, it goes on with `drive`.
+
+| `vehicle.setControls` | |
+|---|---|
+| `steer` | From -1, left, to 1, right |
+| `throttle`, `brake` | From 0 to 1 |
+| `reverse = true` | The throttle drives it backwards |
+| `handbrake = true` | On the rear wheels only: they slide |
+
+What you don't name is 0 or `false`. They stay so until you change them, and go before every task.
+
+### Cars of your own
+
+    events.onRaceStart(function()
+        local x, y, z = race.riders()[1].position()
+        local taxi = race.addVehicle({ model = "base:model_car_taxi", x = x + 20, y = y, z = z, heading = 90 })
+        taxi.setControls({ throttle = 1, steer = 0.5 })
+    end)
+
+| `race.addVehicle` | |
+|---|---|
+| `model` | One of `race.vehicleModels()`: the cars and trucks of the game. A new kind of car isn't possible yet |
+| `x`, `y`, `z` | Where, in metres. It is free and stands there until you tell it something |
+| `heading` | Where it looks, in degrees: 0 is along x, 90 along y |
+| `distance` | Instead of a place: so many metres along the track, in its lane and as one of the traffic. It stays in the race, however far away the players are |
+| `oncoming = true` | With `distance`: it comes towards the race |
+
+### Hits
+
+`events.onVehicleHit` tells of each hit once, however long the two touch. Half a second apart, or much harder than before, it is
+another one. Of two vehicles that crash there are two events, one for each of them.
+
+| `event` | |
+|---|---|
+| `vehicle` | The one that is hit, in the traffic or free |
+| `rider` | Whose bike or body it was, or `nil` |
+| `other_vehicle` | The other vehicle, or `nil` |
+| `kind` | `RideEvent.HIT_VEHICLE` for a bike, `RIDER_HIT_VEHICLE` for a rider's body, `BLOW_ON_THING` for a blow with the fist or a weapon |
+| `strength` | How hard. A scratch has less than 100, and at 1500 it is a bad crash |
+| `x`, `y`, `z` | Where |
+
+### Horn, siren and other sounds
+
+Every vehicle can honk, those of the traffic too. It is the horn that they have in the original as they pass a player, over and over as long as you
+say. Sirens are only there for police cars and ambulances. Usually a police car has it on in a chase, in the traffic or as a task, and
+one in eight ambulances always. A police car under `setControls` has it off. A sound or an effect of your own moves with a car too:
+`sound.play("my_mod:sound_music", { vehicle = taxi, loop = true })`.
 
 ## Hats, plates and other attachments
 
@@ -836,15 +965,16 @@ stereo, headphones, 5.1 and 7.1, and makes it quieter with the distance:
 | Option | What |
 |---|---|
 | `rider` | It comes from there, wherever he rides. The player's own rider is always heard from the front |
-| `at` | `{ x =, y =, z = }` in metres: it stays there |
-| neither | It comes from the front and is as loud everywhere, such as a voice that announces something. Only then a stereo file is heard in stereo |
+| `vehicle` | The same for a car or truck |
+| `at` | `{ x =, y =, z = }` in metres: it stays there. Only one of these three |
+| none of them | It comes from the front and is as loud everywhere, such as a voice that announces something. Only then a stereo file is heard in stereo |
 | `volume` | From 0 to 1, which is the usual one |
 | `pitch` | Semitones up or down, from -48 to 48 |
 | `range` | In metres, up to 10000: from there on nothing is heard. Usually 130 |
-| `loop` | `true`: over and over until `sound.stop(number)`, the end of the race, or its rider leaves |
+| `loop` | `true`: over and over until `sound.stop(number)`, the end of the race, or its rider or vehicle leaves |
 
 In `main.lua` everybody in the race hears it, online too, and it is in replays. In `ui.lua` only the player on this PC does, and it
-works in the menus too; whatever has a `rider` or `at` belongs to the race: while that is paused it waits, and is heard after it.
+works in the menus too; whatever has a `rider`, `vehicle` or `at` belongs to the race: while that is paused it waits, and is heard after it.
 
 A file is `sounds/sound_siren.ogg` for `my_mod:sound_siren`, and `songs/song_night_ride.ogg` for `my_mod:song_night_ride`. Both can be
 `.ogg` (Vorbis, not Opus) or `.wav`, with one channel or two. A sound lasts at most 5 minutes and a song 30. The game's own work
@@ -873,8 +1003,8 @@ of the riders' voices `base:sport_man_light_cries`: with `sport` or `cruiser`, `
 
 ### Effects
 
-An effect is many small pictures that fly around: smoke, fire, sparks. `effects.play` needs a `rider` or a place `at`. With a rider
-`position` moves it: `x` metres ahead of the middle of his bike, `y` to its left and `z` up. `size = 2` makes the pictures twice as
+An effect is many small pictures that fly around: smoke, fire, sparks. `effects.play` needs a `rider`, a `vehicle` or a place `at`. With a rider
+`position` moves it: `x` metres ahead of the middle of his bike, `y` to its left and `z` up. With a vehicle the same from its middle on the ground. `size = 2` makes the pictures twice as
 large, and with `loop = true` it goes on until `effects.stop(number)`. `my_mod:effect_fire` is the file `effects/effect_fire.json`:
 
     {
@@ -1455,8 +1585,9 @@ dust `HIT_DEBRIS`, `SCRAPE`, `WHEELS_LAND`, `TIRE_SMOKE`, `WHEEL_SPRAY`, `RIDER_
 `event.other` who else was in it, or `nil`. `event.x`, `y` and `z` are where.
 
 The fights have `ATTACK_SWING` (`event.rider` strikes), `BLOW`, `BIKE_KICKED` and `WHEEL_JAMMED` (see "Blows"), `BLOW_ON_THING` (his own
-blow hits a wall, a tree or a vehicle, and then `event.is_vehicle` is `true`), `STUNNED` and `BLINDED` (for `strength` seconds), `WEAPON_STOLEN` (by `event.other`), `WEAPON_SELECTED`,
+blow hits a wall, a tree or a vehicle), `STUNNED` and `BLINDED` (for `strength` seconds), `WEAPON_STOLEN` (by `event.other`), `WEAPON_SELECTED`,
 `PICKED_UP` (`event.pickup`), `BUSTED` and `TAGGED` (by `event.other`) and `COP_SHOUT`. Those with a weapon have it in `event.weapon`.
+Where a car or truck is in it, it is `event.vehicle`, and `event.is_vehicle` is `true`.
 
 ### When something is wrong
 

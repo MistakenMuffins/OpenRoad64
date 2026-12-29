@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "assets/asset_names.hpp"
+#include "game/cars/car_tires.hpp"
 #include "game/world.hpp"
 #include "rider_sight.hpp"
 
@@ -31,7 +32,13 @@ struct ShownVehicle : ShownThing {  // its place is on the ground, in the middle
     VehicleId id;
     int object_kind = 0;  // in WorldMap::object_kinds: its model
     float speed = 0;
+    Vec3f velocity;
     bool brakes = false;  // or it stands
+    // Only of free ones, as those of the traffic never slide. In the order of tirePlacesOf(), and how much each slides, 0 to 1.
+    bool has_tracks = false;
+    bool jumped = true;  // it wasn't there a step ago, or far away
+    std::array<WheelTrack, CAR_WHEELS> wheels_before, wheels;
+    TireSlide slide;
 };
 
 struct ShownPerson : ShownThing {

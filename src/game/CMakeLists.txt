@@ -5,8 +5,11 @@ add_library(game STATIC
     gestures.cpp
     cars/car_driver.cpp
     cars/car_physics.cpp
+    cars/car_signals.cpp
+    cars/car_tires.cpp
     cars/car_tuning.cpp
     cars/free_cars.cpp
+    cars/vehicle_hits.cpp
     core/angles.cpp
     core/quat.cpp
     core/vec.cpp

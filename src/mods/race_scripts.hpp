@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "game/cars/vehicle_hits.hpp"
 #include "game/physics/ride.hpp"
 #include "game/race/police_watch.hpp"
 #include "game/world.hpp"
@@ -32,6 +33,8 @@ public:
     virtual void onPickup(World& world, const RideEvent& pickup) = 0;
     // Somebody on foot falls: by a blow, a bike or a vehicle, each of them once.
     virtual void onPersonHit(World& world, const RideEvent& hit) = 0;
+    // A vehicle is hit by a rider, their bike or another vehicle: once for each hit.
+    virtual void onVehicleHit(World&, const VehicleHit&) {}
     virtual void onFinish(World& world, RiderId rider) = 0;
     virtual void onZone(World& world, const Zone& zone, const ZoneEvent& event) = 0;
     virtual void onPolice(World&, const PoliceEvent&) {}

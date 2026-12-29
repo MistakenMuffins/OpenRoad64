@@ -68,13 +68,43 @@ float ShownPerson::animAt(float part) const {
     return at > 1 ? at - 1 : at;
 }
 
+namespace {
+
+// A free one has pedals to look at. Of the traffic only its speed tells.
+bool brakesNow(const Vehicle& vehicle) {
+    const CarControls& controls = vehicle.state.motion.controls;
+    return controls.brake > 0 || controls.has_handbrake;
+}
+
+void updateTracks(ShownVehicle& shown, const Vehicle& vehicle, const ShownVehicle* known) {
+    constexpr float LEAST_FOR_MARK = 0.5f;
+    shown.has_tracks = vehicle.is_free;
+    shown.jumped = known == nullptr || !known->has_tracks || RR_vec3Distance(shown.before.place, known->now.place) > 0;
+    if (!vehicle.is_free) {
+        return;
+    }
+    shown.slide = tireSlideOf(vehicle);
+    const std::array<Vec3f, CAR_WHEELS> places = tirePlacesOf(vehicle);
+    for (std::size_t i = 0; i < CAR_WHEELS; i++) {
+        const bool is_rear = i < 2;
+        const GroundPoint& ground = vehicle.obj[is_rear ? 1 : 0];
+        const bool marks = (is_rear ? shown.slide.rear : shown.slide.front) >= LEAST_FOR_MARK && ground.now.surface != Surface::WATER;
+        shown.wheels[i] = {places[i], vehicle.ground_normal, marks, ground.color};
+    }
+    shown.wheels_before = shown.jumped ? shown.wheels : known->wheels;
+}
+
+}  // namespace
+
 void updateShownVehicles(std::vector<ShownVehicle>& vehicles, const World& world) {
     updateShown(vehicles, world.vehicles, world.rules.stepSeconds(), [&world](ShownVehicle& shown, const Vehicle& vehicle, const ShownVehicle* known) {
         constexpr float STANDS = 0.5f, BRAKES = 1.5f;  // metres a second, and that each second
         shown.speed = vehicle.body.speed;
-        shown.brakes = shown.speed < STANDS || (known != nullptr && known->speed - shown.speed > BRAKES * world.rules.stepSeconds());
+        shown.brakes = vehicle.is_free ? brakesNow(vehicle) : shown.speed < STANDS || (known != nullptr && known->speed - shown.speed > BRAKES * world.rules.stepSeconds());
         shown.object_kind = vehicle.object_kind;
         shown.color = vehicle.obj[0].color;
+        shown.velocity = vehicle.body.vel;
+        updateTracks(shown, vehicle, known);
     });
 }
 

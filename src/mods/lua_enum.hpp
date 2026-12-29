@@ -249,6 +249,16 @@ struct EnumNames<VehicleKind> {
         {"AMBULANCE", VehicleKind::AMBULANCE}};
 };
 
+// As the riders' tasks where the two do the same.
+template <>
+struct EnumNames<CarTask> {
+    static constexpr const char* NAME = "CarTask";
+    static constexpr int COUNT = CAR_TASK_COUNT;
+    static constexpr std::pair<const char*, CarTask> VALUES[] = {{"NONE", CarTask::NONE},     {"DRIVE", CarTask::DRIVE}, {"FOLLOW", CarTask::FOLLOW},
+                                                                 {"CHASE", CarTask::CHASE},   {"FLEE", CarTask::FLEE},   {"GO_TO", CarTask::GO_TO},
+                                                                 {"TURN_ROUND", CarTask::TURN_ROUND}, {"STOP", CarTask::PULL_OVER}, {"REJOIN", CarTask::REJOIN}};
+};
+
 template <>
 struct EnumNames<PoliceDuty> {
     static constexpr const char* NAME = "PoliceDuty";

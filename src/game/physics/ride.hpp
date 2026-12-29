@@ -95,6 +95,7 @@ struct RideEvent {
     float strength = 0;
     int object_kind = -1;  // in WorldMap::object_kinds
     VehicleId vehicle = {};
+    VehicleId other_vehicle = {};  // that hit `vehicle`, or was hit by it
     Weapon weapon = Weapon::NONE;
     AttackMove move = AttackMove::NONE;
     bool knocks_out = false;

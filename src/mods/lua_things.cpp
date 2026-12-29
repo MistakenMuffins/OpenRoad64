@@ -2,7 +2,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
+#include "game/core/angles.hpp"
+#include "game/race/road_place.hpp"
 #include "mods/lua_people.hpp"
 #include "mods/lua_vehicles.hpp"
 
@@ -127,4 +130,57 @@ sol::object aimForLua(ScriptState& state, const Aim& aim) {
         case AimKind::NOTHING: break;
     }
     return sol::make_object(state.sandbox.lua(), sol::lua_nil);
+}
+
+// --- What is nearest ahead ---
+
+const TrackPath* pathOf(const World& world) {
+    const TrackKind* const track = world.content.tracks.find(world.track);
+    return track != nullptr ? track->path.get() : nullptr;
+}
+const TrackPath* roadPathOf(const World& world) {
+    const TrackPath* const path = pathOf(world);
+    return path != nullptr && path->nodeCount() >= 3 ? path : nullptr;
+}
+
+SearchAhead::SearchAhead(const World& world, const Rider& rider, float metres)
+    : m_path(roadPathOf(world)), m_rider(rider), m_own(RR_vec3ToVec2(rider.machine.body.pos)), m_own_dist(std::clamp(rider.info.t, 0.0f, 1.0f) * rider.info.node_length), m_ahead(metres) {}
+
+bool SearchAhead::isNearer(const Vec2f& pos) {
+    constexpr float ARM = 1;                   // so far beyond the shoulder a blow still reaches
+    // The road is never shorter than the straight way.
+    if (m_path == nullptr || RR_vec2DistanceSq(pos, m_own) > (m_ahead + FARTHEST_FROM_ROAD) * (m_ahead + FARTHEST_FROM_ROAD)) {
+        return false;
+    }
+    m_looked_up++;
+    const std::optional<RoadPlace> place = findRoadPlace(*m_path, pos, m_rider.info.node, m_own_dist + m_ahead);
+    if (!place || place->dist < m_own_dist || place->dist - m_own_dist > m_ahead) {
+        return false;
+    }
+    const PathNode& road = m_path->nodes[static_cast<std::size_t>(place->node)];
+    if (place->offset < -roadWidth(road.left_width) - innerShoulder(road.left_shoulder) - ARM || place->offset > roadWidth(road.right_width) + innerShoulder(road.right_shoulder) + ARM) {
+        return false;
+    }
+    m_ahead = place->dist - m_own_dist;
+    m_to_right = place->offset - m_rider.path.road_offset;
+    return true;
+}
+
+// --- Options ---
+
+float readCoordinate(const Options& options, const char* name) {
+    if (!options.has(name)) {
+        fail("{} needs a number, got nil", options.placeOf(name).text());
+    }
+    return options.number(name, -FARTHEST_ORDER, FARTHEST_ORDER);
+}
+
+float toRadians(float degrees) { return degrees * PI / 180; }
+
+float toMetres(const CallName& call, const sol::object& given) {
+    const float metres = toFloat(call, "a number of metres", given);
+    if (!(metres >= 0 && metres <= FARTHEST_ORDER)) {
+        fail("{} must be from 0 to {} metres, got {}", call.text(), FARTHEST_ORDER, metres);
+    }
+    return metres;
 }

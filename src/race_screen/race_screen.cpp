@@ -347,7 +347,7 @@ void RaceScreen::tellEvents() {
     m_race_sounds.tell(world, m_events, {listeners, m_settings.bugs, m_settings.vary_sounds});
     m_show->tellEffects(world.cues, world.step, world.rules.steps_per_second);
     m_race_cues.tell(m_race_sounds.isSilent() ? Cues() : world.cues,  // then nothing of it is to be heard any more
-                     {world.step, world.rules.steps_per_second, listeners, [this](RiderId id) { return shownPlace(id); }});
+                     {world.step, world.rules.steps_per_second, listeners, shownPlaces()});
     m_ui.scripts().setRace(&m_driver.world(), m_driver.ownRiders());
     if (m_replay == nullptr) {  // what the scripts have counted in the last race stays
         m_ui.scripts().sendRideEvents(m_events);
@@ -503,6 +503,15 @@ std::optional<Vec3f> RaceScreen::shownPlace(RiderId id) const {
     return rider != nullptr ? std::optional(sightBetween(*rider, m_part_of_step).bike_middle) : std::nullopt;
 }
 
+std::optional<Vec3f> RaceScreen::shownPlace(VehicleId id) const {
+    const auto vehicle = std::ranges::find(m_show->vehicles, id, &ShownVehicle::id);
+    return vehicle != m_show->vehicles.end() ? std::optional(vehicle->placeAt(m_part_of_step).place) : std::nullopt;
+}
+
+CueSounds::Places RaceScreen::shownPlaces() const {
+    return {[this](RiderId id) { return shownPlace(id); }, [this](VehicleId id) { return shownPlace(id); }};
+}
+
 void RaceScreen::hear(Uint64 now_ns) {
     const MusicLevel level = m_choices.demo ? MusicLevel::INTRO : isRaceOver() ? MusicLevel::MENU : MusicLevel::RACE;
     std::optional<MusicLevel> tried = m_menu ? m_menu->settingsMenu().musicToHear(level) : std::nullopt;
@@ -526,22 +535,16 @@ void RaceScreen::hear(Uint64 now_ns) {
     }
     m_sound.mixer().setListeners(listeners);
     m_sound.mixer().setEffectsSpeed(std::sqrt(timeSpeed()));  // as deep as they really were nothing would be heard of them
-    const auto rider_place = [this](RiderId id) { return shownPlace(id); };
+    const CueSounds::Places places = shownPlaces();
     std::vector<RiderId> own_riders;
     std::ranges::transform(m_views, std::back_inserter(own_riders), &RaceView::rider);
     const Cues own_cues = m_ui.scripts().takeCues();
-    m_sound.ownCues().tell(own_cues, {0, 1, own_riders, rider_place, isStopped()});
+    m_sound.ownCues().tell(own_cues, {0, 1, own_riders, places, isStopped()});
     m_show->tellOwnEffects(own_cues);
-    m_sound.ownCues().follow(own_riders, rider_place);
-    m_race_cues.follow(own_riders, rider_place);
+    m_sound.ownCues().follow(own_riders, places);
+    m_race_cues.follow(own_riders, places);
     m_sound.chooseSong(!own_cues.song.empty() ? own_cues.song : m_driver.world().cues.song);
-    m_race_sounds.follow({
-        rider_place,
-        [this](VehicleId id) {
-            const auto vehicle = std::ranges::find(m_show->vehicles, id, &ShownVehicle::id);
-            return vehicle != m_show->vehicles.end() ? std::optional(vehicle->placeAt(m_part_of_step).place) : std::nullopt;
-        },
-    });
+    m_race_sounds.follow({places.rider, places.vehicle});
     m_sound.update(m_settings, now_ns);
 }
 

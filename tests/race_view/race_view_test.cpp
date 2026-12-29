@@ -530,6 +530,49 @@ void testMarks() {
     expect(counts[0] == 28 && counts[1] == 28 && counts[2] == 28 && are_even, "skid marks have the same distance at any frame rate");
 }
 
+// A free car rolls over, and slides sideways.
+void testFreeCars() {
+    World world;
+    world.rules.steps_per_second = 25;
+    const VehicleId id = world.vehicles.add({});
+    Vehicle& car = *world.vehicles.find(id);
+    car.is_free = true;
+    car.wheelbase = 3;
+    std::vector<ShownVehicle> shown;
+    updateShownVehicles(shown, world);
+    expect(!shown[0].brakes, "a free one that stands without a foot on the brake shows no brake lights");
+    car.body.quat = RR_eulerToQuat({2, 0, 0});  // on its side, on its way to the roof
+    car.body.pos = {1, 0, 2};
+    car.state.motion.controls.brake = 0.5f;
+    updateShownVehicles(shown, world);
+    const ThingPlace half = shown[0].placeAt(0.5f);
+    const Vec3f up = RR_quatRotate(half.rotation, {0, 0, 1});
+    expect(isNear(up.z, std::cos(1.0f)) && isNear(half.place.z, 1) && shown[0].brakes, "it turns over evenly between two steps, also in the air, and brakes");
+
+    car.body.quat = {};
+    car.body.pos = {};
+    SkidMarks marks;
+    const auto slide = [&](float speed, int steps) {
+        car.body.vel = {0, speed, 0};
+        for (int i = 0; i < steps; i++) {
+            car.body.pos.y += speed / 25;
+            updateShownVehicles(shown, world);
+            marks.step({}, shown);
+        }
+        return marks.all().size();
+    };
+    expect(slide(1, 20) == 0, "it rolls without a mark");
+    const std::size_t count = slide(10, 25);
+    std::printf("      %zu marks of 4 tires on 10 m\n", count);
+    expect(count >= 4 * 13 && count <= 4 * 15, "each tire that slides leaves marks");
+    marks.takeBack();
+    marks.step({}, shown);
+    expect(marks.all().size() == count, "the same if the step is done again");
+    car.body.pos.z = 3;
+    car.body.axes.z = {0, 0, -1};
+    expect(slide(10, 10) == count, "but not on its roof");
+}
+
 // --- What needs models: a rider whose first bone turns with his lean, and a bike with two wheels ---
 
 struct ModelStage : Stage {
@@ -812,6 +855,7 @@ int main() {
     testButtons();
     testSplitScreen();
     testMarks();
+    testFreeCars();
     testPeople();
     testParticles();
     return finishTest("race_view_test");

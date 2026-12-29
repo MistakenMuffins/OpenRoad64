@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdint>
 
+#include "game/cars/car_signals.hpp"
 #include "game/cars/car_state.hpp"
 #include "game/physics/body.hpp"
 #include "game/physics/ground.hpp"
@@ -99,4 +100,5 @@ struct Vehicle {
     // race's road, however far away, and `mode`, `chase` and the speeds above don't count.
     bool is_free = false;
     CarState state;
+    CarSignals signals;
 };

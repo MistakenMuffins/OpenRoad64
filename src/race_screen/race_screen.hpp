@@ -142,6 +142,8 @@ private:
     RaceWindow* windowOf(const SDL_Event& event);
     bool isStopped() const { return (((m_menu && !m_shows_end) || isDebugWithKeys()) && m_driver.canStop()) || (m_replay != nullptr && m_replay->isPaused()); }
     std::optional<Vec3f> shownPlace(RiderId id) const;  // of a rider's bike, in the picture
+    std::optional<Vec3f> shownPlace(VehicleId id) const;
+    CueSounds::Places shownPlaces() const;
     void hear(Uint64 now_ns);  // the music, from where the players listen, and from where the sounds come
     void drawOver(RaceWindow& window, std::size_t number, OverlayPainter& painter);
     void drawHud(std::size_t window, float width, OverlayPainter& painter);
