@@ -6,12 +6,14 @@
 #include <unordered_map>
 #include <vector>
 
+#include "game/cars/car_body.hpp"
 #include "game/core/numbers.hpp"
 #include "game/people/people.hpp"
 #include "game/physics/collide.hpp"
 #include "game/physics/draft.hpp"
 #include "game/physics/hits.hpp"
 #include "game/physics/rider_step.hpp"
+#include "game/physics/static_things.hpp"
 #include "game/physics/weapons.hpp"
 #include "game/race/grudges.hpp"
 #include "game/race/score.hpp"
@@ -31,15 +33,7 @@ constexpr float NEAREST_NOBODY = 10000;
 constexpr float NEXT_NEAREST_NOBODY = 11000;
 
 constexpr int MOVING_SQUARE_SHIFT = 3;       // the moving grid's squares are 8 metres wide
-constexpr float STATIC_SQUARE_SIZE = 31.25f;  // and the static grid's this
 constexpr float OBJECT_REACH = 10;           // placed objects are tested in the squares this near
-
-// Sizes of objects are in centimetres.
-constexpr float HALF_IN_METRES = 0.005f;
-constexpr float IN_METRES = 0.01f;
-constexpr float SQUARE_TO_CIRCLE = 1.41f;  // the radius around a square, from half its side
-constexpr float YOUNG_TREE_HEIGHT = 2;
-constexpr float YOUNG_TREE_HARDNESS = 0.33f;
 
 // --- The grids ---
 
@@ -179,19 +173,6 @@ void collideSquare(Ride& ride, const SquareGrid::Square& square, const Thing& th
     });
 }
 
-// a and b are the lower corners of its front side.
-Wall boxOf(const ObjectKind& kind, const Vec3f& position, const Quat& rotation, const Vec3f& scale = {1, 1, 1}) {
-    const float half_width = static_cast<float>(kind.width_cm) * HALF_IN_METRES * scale.x;
-    const float half_depth = static_cast<float>(kind.depth_cm) * HALF_IN_METRES * scale.y;
-    Wall box;
-    box.kind = WallKind::BOX;
-    box.a = RR_vec3Add(RR_quatRotate(rotation, {-half_width, -half_depth, 0}), position);
-    box.b = RR_vec3Add(RR_quatRotate(rotation, {half_width, -half_depth, 0}), position);
-    box.height = static_cast<float>(kind.height_cm) * IN_METRES * scale.z;
-    box.thickness = static_cast<float>(kind.depth_cm) * IN_METRES * scale.y;
-    return box;
-}
-
 void collideWithBox(Ride& ride, const SquareGrid::Square& square, int object_kind, const Wall& box) {
     collideSquare(ride, square, {.object_kind = object_kind, .rings = true}, [&](Bike& bike) { return RR_bikeHitBox(ride, bike, box); },
                   [&](Body& body) { return RR_bodyHitBox(ride, body, box); });
@@ -208,12 +189,7 @@ void collideWithScenery(Ride& ride, const SquareGrid::Square& square, const Scen
         collideWithBox(ride, square, item.kind, boxOf(kind, item.position, item.rotation, item.scale));
         return;
     }
-    const bool is_young_tree = kind.group == ObjectGroup::TREES && item.height < YOUNG_TREE_HEIGHT;
-    collideWithPost(ride, square, item.kind,
-                    {.place = item.position,
-                     .radius = static_cast<float>(kind.width_cm) * SQUARE_TO_CIRCLE * HALF_IN_METRES * item.scale.x,
-                     .height = item.height,
-                     .hardness = is_young_tree ? YOUNG_TREE_HARDNESS : 1.0f});
+    collideWithPost(ride, square, item.kind, postOf(kind, item));
 }
 
 void collideWithWall(Ride& ride, const SquareGrid::Square& square, const Wall& wall) {
@@ -263,18 +239,10 @@ public:
     }
 
 private:
-    static constexpr int OUTSIDE = -1;
+    static constexpr int OUTSIDE = NO_STATIC_SQUARE;
     static constexpr float METRES_PER_UNIT = 1.0f / GROUND_UNITS_PER_METRE;
 
-    int squareAt(float place) const {
-        const float from_corner = place * GROUND_UNITS_PER_METRE + static_cast<float>(m_half);
-        if (!(from_corner >= 0 && from_corner < static_cast<float>(m_map.width * m_map.cell_size))) {
-            return OUTSIDE;
-        }
-        const int cell = wholePart(from_corner / static_cast<float>(m_map.cell_size));
-        const int square = wholePart(from_corner - static_cast<float>(cell * m_map.cell_size)) * WorldCell::SQUARES / m_map.cell_size;
-        return cell * WorldCell::SQUARES + square;
-    }
+    int squareAt(float place) const { return staticSquareAt(m_map, place); }
 
     const WorldMap& m_map;
     int m_half;  // of the world's width, in ground units
@@ -318,10 +286,7 @@ void RR_collidePlacedRun(Ride& ride, const StaticSquares& grid) {
         }
         const Vec3f& place = object.position;
         const Wall box = boxOf(kind, place, object.rotation);
-        const Post post = {.place = place,
-                           .radius = static_cast<float>(kind.width_cm) * HALF_IN_METRES,
-                           .height = static_cast<float>(kind.height_cm) * IN_METRES,
-                           .hardness = 1};
+        const Post post = postOf(kind, object);
         for (const SquareGrid::Square& square : grid.squares()) {
             if (!isNearSquare(grid, square, place)) {
                 continue;
@@ -378,7 +343,8 @@ void collidePair(Ride& ride, const Member& a, const Member& b) {
         SlotList<Person>& people = ride.world.people;
         b.kind == PERSON ? RR_collidePropProp(*people.find(a.person), *people.find(b.person)) : RR_collidePropTraffic(ride, a.person, b.vehicle);
     }
-    // Vehicles don't collide: they keep out of each other's way (RR_trafficUpdate).
+    // Vehicles don't collide here: the traffic keeps out of each other's way (RR_trafficUpdate), and free cars look for whatever they
+    // hit while they move (cars/car_solids.hpp).
 }
 
 // Each square: the pairs in it, then its members against those of the squares to its left and the three below
@@ -535,16 +501,35 @@ namespace {
 
 Thing thingOf(const World& world, VehicleId id) { return {world.vehicles.find(id)->object_kind, id}; }
 
+// A free car feels what hits it. Whoever hit it bounced off as from something that can't move; it gets the part of that push that goes
+// with its own weight.
+void pushBack(Vehicle& vehicle, const Body& body, const Touch& touch) {
+    if (vehicle.is_free && touch.impulse > 0) {
+        const float mass = tuningOf(vehicle).mass;
+        const Vec3f way = touch.is_hop ? Vec3f{0, 0, -1} : RR_vec3Negate(touch.normal);
+        pushCar(vehicle, touch.place, RR_vec3Scale(way, touch.impulse * mass / (mass + body.params.mass)));
+    }
+}
+
 }  // namespace
 
 void RR_collideBikeTraffic(Ride& ride, Bike& bike, VehicleId id) {
-    bikeHitsThing(ride, bike, RR_bikeHitVehicle(ride, bike, id), thingOf(ride.world, id));
+    const Touch touch = RR_bikeHitVehicle(ride, bike, id);
+    bikeHitsThing(ride, bike, touch, thingOf(ride.world, id));
+    pushBack(*ride.world.vehicles.find(id), bike.body, touch);
 }
 
 void RR_collideRiderTraffic(Ride& ride, Rider& rider, VehicleId id) {
-    const Vehicle& vehicle = *ride.world.vehicles.find(id);
+    Vehicle& vehicle = *ride.world.vehicles.find(id);
     const auto first_event = ride.events.size();
-    riderHitsThing(ride, rider.body, thingOf(ride.world, id), [&](Body& body) { return RR_bodyHitVehicle(ride, body, vehicle); });
+    riderHitsThing(ride, rider.body, thingOf(ride.world, id), [&](Body& body) {
+        const Touch touch = RR_bodyHitVehicle(ride, body, vehicle);
+        // On the bike it is the bike that weighs.
+        if (!rider.body.on_bike) {
+            pushBack(vehicle, body, touch);
+        }
+        return touch;
+    });
     if (!rider.body.on_bike && first_event < ride.events.size()) {
         const RideEvent touch = ride.events[first_event];
         if (touch.kind == RideEventKind::RIDER_HIT_VEHICLE && touch.strength > HARD_HIT) {
@@ -608,8 +593,9 @@ void RR_collidePropProp(Person& a, Person& b) {
 // Nobody gets points for it.
 void RR_collidePropTraffic(Ride& ride, PersonId id, VehicleId vehicle_id) {
     Person& person = *ride.world.people.find(id);
-    const Vehicle& vehicle = *ride.world.vehicles.find(vehicle_id);
+    Vehicle& vehicle = *ride.world.vehicles.find(vehicle_id);
     const Touch touch = RR_bodyHitVehicle(ride, person.body, vehicle);
+    pushBack(vehicle, person.body, touch);
     if (!(touch.impulse > person.body.params.mass)) {
         return;
     }

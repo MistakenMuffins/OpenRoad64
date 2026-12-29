@@ -148,6 +148,10 @@ struct EnumNames<RideEventKind> {
         {"SIREN_OFF", RideEventKind::SIREN_OFF},
         {"BUSTED", RideEventKind::BUSTED},
         {"TAGGED", RideEventKind::TAGGED},
+        {"VEHICLE_HIT_THING", RideEventKind::VEHICLE_HIT_THING},
+        {"VEHICLES_CRASH", RideEventKind::VEHICLES_CRASH},
+        {"VEHICLE_LANDS", RideEventKind::VEHICLE_LANDS},
+        {"TIRES_SLIDE", RideEventKind::TIRES_SLIDE},
     };
 };
 

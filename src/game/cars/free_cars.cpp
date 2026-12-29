@@ -38,6 +38,7 @@ void takeOver(const World& world, Vehicle& car) {
     }
     car.is_free = true;
     car.state = {};
+    car.state.motion.needs_ground = !car.obj[0].now.triangle;
     giveTask(world, car, CarTask::DRIVE);
 }
 
@@ -89,4 +90,4 @@ bool isWhole(const CarOrders& orders) {
            isWhole(orders.aim) && isWhole(orders.controls);
 }
 
-bool isWhole(const CarState& state) { return isWhole(state.motion.controls) && isWithin(state.motion.steer_angle, 2); }
+bool isWhole(const CarState& state) { return isWhole(state.motion.controls) && isWhole(state.motion); }

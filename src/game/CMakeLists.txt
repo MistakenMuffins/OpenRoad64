@@ -4,8 +4,12 @@ add_library(game STATIC
     cues.cpp
     gestures.cpp
     cars/car_driver.cpp
+    cars/car_body.cpp
     cars/car_physics.cpp
+    cars/car_solids.cpp
     cars/car_tuning.cpp
+    cars/car_upright.cpp
+    cars/car_wheels.cpp
     cars/free_cars.cpp
     core/angles.cpp
     core/quat.cpp
@@ -29,6 +33,7 @@ add_library(game STATIC
     physics/hits.cpp
     physics/lying.cpp
     physics/rider_step.cpp
+    physics/static_things.cpp
     physics/weapons.cpp
     physics/wheel_forces.cpp
     race/bezier2.cpp

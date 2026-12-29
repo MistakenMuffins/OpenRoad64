@@ -2,6 +2,7 @@
 
 #include <cmath>
 
+#include "game/cars/car_body.hpp"
 #include "game/core/angles.hpp"
 #include "game/core/numbers.hpp"
 #include "game/physics/bike_parts.hpp"
@@ -246,7 +247,7 @@ void RR_bikeUpdateAxes(Bike& bike) {
 // them has no ground, the others behind it have none either.
 std::optional<float> topBelow(const Ride& ride, const Bike& bike, BikePoint point, StepEnd when) {
     if (const Vehicle* const vehicle = ride.world.vehicles.find(bike.vehicle_under[point])) {
-        return (when == StepEnd::NOW ? vehicle->body.pos.z : vehicle->body.pos_next.z) + vehicle->height;
+        return (when == StepEnd::NOW ? vehicle->body.pos.z : vehicle->body.pos_next.z) + topOf(*vehicle);
     }
     return bike.on_top[point] ? std::optional(bike.top[point]) : std::nullopt;
 }

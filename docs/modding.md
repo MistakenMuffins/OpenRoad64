@@ -1458,6 +1458,10 @@ The fights have `ATTACK_SWING` (`event.rider` strikes), `BLOW`, `BIKE_KICKED` an
 blow hits a wall, a tree or a vehicle, and then `event.is_vehicle` is `true`), `STUNNED` and `BLINDED` (for `strength` seconds), `WEAPON_STOLEN` (by `event.other`), `WEAPON_SELECTED`,
 `PICKED_UP` (`event.pickup`), `BUSTED` and `TAGGED` (by `event.other`) and `COP_SHOUT`. Those with a weapon have it in `event.weapon`.
 
+Free cars (see `vehicle.takeOver`) have `VEHICLE_HIT_THING` (a wall, a tree or whatever stands around), `VEHICLES_CRASH` (two cars hit
+each other), `VEHICLE_LANDS` (hard, after a jump) and `TIRES_SLIDE` (in each step in which they do). Nobody is in `event.rider`, and
+`event.strength` is in metres a second: how much speed it took, or how fast the tires slide.
+
 ### When something is wrong
 
 A mod whose `ui.lua` fails while it loads is left out, with all that it changed; the others go on. A piece that fails isn't
