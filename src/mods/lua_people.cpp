@@ -11,6 +11,7 @@
 #include "game/race/road_place.hpp"
 #include "game/riders/cpu_attack.hpp"
 #include "game/riders/orders.hpp"
+#include "mods/lua_motion.hpp"
 #include "mods/lua_things.hpp"
 
 namespace {
@@ -32,14 +33,6 @@ Person& personToChange(ScriptState& state, std::uint64_t key, const Args& args) 
     return *world.people.find(idOf<Person>(key));
 }
 
-int personPosition(ScriptState& state, std::uint64_t key, const Args& args) {
-    args.expectCount(0);
-    const Vec3f& place = personOf(state, key, args).body.pos;
-    giveBack(args, place.x);
-    giveBack(args, place.y);
-    giveBack(args, place.z);
-    return 3;
-}
 int personSpeed(ScriptState& state, std::uint64_t key, const Args& args) {
     args.expectCount(0);
     return giveBack(args, RR_vec3Length(personOf(state, key, args).body.vel));
@@ -138,7 +131,14 @@ int personRemove(ScriptState& state, std::uint64_t key, const Args& args) {
 }
 
 constexpr ThingFunction PERSON_FUNCTIONS[] = {
-    {"position", personPosition},
+    {"position", readMotion<personOf, givePosition<Person>>},
+    {"setPosition", changeMotion<personToChange, changePosition<Person>>},
+    {"velocity", readMotion<personOf, giveVelocity<Person>>},
+    {"setVelocity", changeMotion<personToChange, changeVelocity<Person>>},
+    {"heading", readMotion<personOf, giveHeading<Person>>},
+    {"setHeading", changeMotion<personToChange, changeHeading<Person>>},
+    {"spin", readMotion<personOf, giveSpin<Person>>},
+    {"setSpin", changeMotion<personToChange, changeSpin<Person>>},
     {"speed", personSpeed},
     {"state", personState},
     {"isUpright", personIsUpright},

@@ -33,12 +33,35 @@ CarShape::CarShape(const Vehicle& car)
     }
 }
 
+CarShape::CarShape(float half_the_length, float half_the_width, float whole_height)
+    : half_length(RR_maxF(half_the_length, 0.05f)), half_width(RR_maxF(half_the_width, 0.05f)), height(RR_maxF(whole_height, 0.1f)) {
+    std::size_t count = 0;
+    for (const float side : {-1.0f, 1.0f}) {
+        for (const float end : {-1.0f, 1.0f}) {
+            corners[count++] = {end * half_length, side * half_width, 0};
+            corners[count++] = {end * half_length, side * half_width, height};
+        }
+        corners[count++] = {0, side * half_width, 0};
+    }
+}
+
 CarBody::CarBody(const Vehicle& car, const CarTuning& tuning)
     : shape(car), mass(RR_maxF(tuning.mass, 1)), inverse_mass(1 / mass), weight_height(tuning.weight_height), quat(car.body.quat_next), axes(car.body.axes_next),
       spin(car.body.ang_vel_next) {
     middle = RR_vec3Add(car.body.pos_next, RR_vec3Scale(axes.z, weight_height));
     vel = RR_vec3Add(car.body.vel_next, RR_vec3Cross(spin, RR_vec3Sub(middle, car.body.pos_next)));
-    // Of a box.
+    findInertia();
+}
+
+CarBody::CarBody(const CarShape& box, float weight, const Vec3f& foot, const Quat& turn, const Vec3f& foot_vel, const Vec3f& turns)
+    : shape(box), mass(weight), inverse_mass(1 / weight), weight_height(box.height * 0.5f), quat(turn), axes(RR_quatToAxes(turn)), spin(turns) {
+    middle = RR_vec3Add(foot, RR_vec3Scale(axes.z, weight_height));
+    vel = RR_vec3Add(foot_vel, RR_vec3Cross(spin, RR_vec3Sub(middle, foot)));
+    findInertia();
+}
+
+// Of a box.
+void CarBody::findInertia() {
     const float length_sq = 4 * shape.half_length * shape.half_length;
     const float width_sq = 4 * shape.half_width * shape.half_width;
     const float height_sq = shape.height * shape.height;

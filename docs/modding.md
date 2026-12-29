@@ -87,8 +87,8 @@ players are told the result. Each function works only at its time, and says so o
 ## Every function
 
 *Loading*: while `main.lua` runs. *Race*: inside an event; in `ui.lua`, whenever there is a race. What changes the race, or
-draws random numbers, only works in `main.lua`. Riders, people and vehicles
-are only good in the race that you got them in, so don't keep them for the next one. A dot and a colon both work:
+draws random numbers, only works in `main.lua`. Riders, people, vehicles
+and objects are only good in the race that you got them in, so don't keep them for the next one. A dot and a colon both work:
 `rider.addDamage(20)` and `rider:addDamage(20)`.
 
 | Function | When | What |
@@ -192,6 +192,14 @@ are only good in the race that you got them in, so don't keep them for the next 
 | `rider.isPolice()` | Race | Rides for the police, and so isn't in the race: one of the computer's, or in `COP` a player. The computer's are in `race.riders()` from the start, also while they are out of sight |
 | `rider.isWoman()` | Race | |
 | `rider.isOnBike()` | Race | |
+| `rider.setPosition(x, y, z)` | Race | Puts them there at once, with their bike if they are on it. See "Moving things yourself" |
+| `rider.velocity()` | Race | Three values: how fast they go along x, y and z, in metres a second |
+| `rider.setVelocity(x, y, z)` | Race | They go that way from now on, with their bike if they are on it, and then on as they can: they ride, slide, fly or fall |
+| `rider.heading()` | Race | Where they look, in degrees from 0 to 360: 0 is along x, 90 along y |
+| `rider.setHeading(degrees)` | Race | Turns them, with their bike if they are on it. They still go where they went, so give them another velocity too |
+| `rider.spin()` | Race | Three values: how fast they turn about x, y and z, in degrees a second |
+| `rider.setSpin(x, y, z)` | Race | |
+| `rider.fall()` | Race | They come off their bike, as after a crash. Nothing if they are off it |
 | `rider.speed()` | Race | In metres a second, as the speedometer has it |
 | `rider.mph()` | Race | The same in miles an hour, not rounded |
 | `rider.rpm()` | Race | The engine's, as the needle shows it. At full speed a little more than `maxRpm()` |
@@ -234,6 +242,13 @@ are only good in the race that you got them in, so don't keep them for the next 
 | `race.peopleNear(place, metres)` | Race | A list of those who are so near to a place, a rider, a vehicle or another person, the nearest first |
 | `race.addPerson({ x =, y =, z =, heading =, look =, walks =, runs =, stays = })` | Race | Puts somebody on the ground there and returns them. See "People at the road" |
 | `person.position()` | Race | `x, y, z` in metres |
+| `person.setPosition(x, y, z)` | Race | Puts them there at once. In the air they fall |
+| `person.velocity()` | Race | As for riders, like the next five |
+| `person.setVelocity(x, y, z)` | Race | It throws them off their feet, and they don't get up again. It is nobody's fault: no event and no points |
+| `person.heading()` | Race | |
+| `person.setHeading(degrees)` | Race | |
+| `person.spin()` | Race | |
+| `person.setSpin(x, y, z)` | Race | It throws them off their feet too |
 | `person.speed()` | Race | In metres a second |
 | `person.state()` | Race | `PersonState.STANDING`, `WALKING` (also while they run), `AIR` (falling) or `DOWN` |
 | `person.isUpright()` | Race | `false` once they are down: they don't get up again |
@@ -269,13 +284,19 @@ are only good in the race that you got them in, so don't keep them for the next 
 | `rider.setSiren(on)` | Race | Only for the police, players too: `true` or `false`, and with `nil` it is as usual again |
 | `rider.hasSiren()` | Race | |
 | `vehicle.position()` | Race | Three values, in metres |
+| `vehicle.setPosition(x, y, z)` | Race | Puts it there at once. Like the other three that set its motion, this takes a car out of the traffic by itself, see "Free cars" |
+| `vehicle.velocity()` | Race | As for riders, like the next five |
+| `vehicle.setVelocity(x, y, z)` | Race | |
+| `vehicle.heading()` | Race | |
+| `vehicle.setHeading(degrees)` | Race | |
+| `vehicle.spin()` | Race | |
+| `vehicle.setSpin(x, y, z)` | Race | |
 | `vehicle.speed()` | Race | In metres a second |
 | `vehicle.distance()` | Race | Where it is along the track, in metres |
 | `vehicle.model()` | Race | Such as `base:model_car_taxi`, or `nil` |
 | `vehicle.kind()` | Race | `VehicleKind.CAR`, `PICKUP_TRUCK`, `TRUCK`, `POLICE_CAR` or `AMBULANCE` |
 | `vehicle.isPolice()` | Race | |
 | `vehicle.isOncoming()` | Race | Whether it drives against the race. Of a free one: whether it looks that way |
-| `vehicle.heading()` | Race | Where it looks, in degrees from 0 to 360 as in `race.things` |
 | `vehicle.isInRace()` | Race | `false` once it has left, as they do when they are far behind all players. Then every other function of it is an error |
 | `vehicle.takeOver()` | Race | Takes it out of the traffic: it is free, and drives on along the road. See "Free cars" |
 | `vehicle.giveBack()` | Race | It goes back to its lane and is one of the traffic again |
@@ -312,7 +333,33 @@ are only good in the race that you got them in, so don't keep them for the next 
 | `race.windowLights()` | Race | |
 | `race.setSignal(kind, on, thing)` | Race | Switches one kind of signal: `LightKind.RED`, `AMBER`, `GREEN`, `CROSSING_LEFT`, `CROSSING_RIGHT`, `WARNING` or `ARROW`. Without `thing` on everything that has one, else only on that one. See "Signals" |
 | `race.signal(kind, thing)` | Race | Whether it is on; without `thing` the switch for all |
-| `race.things(model)` | Race | What stands beside the roads and has that model, such as `base:model_traffic_light_arm`: a list of `{ number, model, x, y, z, heading }`, in metres and degrees. It goes through the whole world, so call it once, in `events.onRaceStart` |
+| `race.things(model)` | Race | What stands beside the roads and has that model, such as `base:model_traffic_light_arm`: a list of `{ number, model, x, y, z, heading }`, in metres and degrees. It goes through the whole world, so call it once, in `events.onRaceStart`. Trees and buildings are not among them |
+| `race.thingsNear(place, metres)` | Race | The same for all models, but only what is so near to a place, a rider, a person, a vehicle or an object, the nearest first. It goes through the whole world too |
+| `race.takeThing(thing)` | Race | One that `race.things` or `race.thingsNear` gave becomes an object of yours, which stands where it stood. Nobody runs into it in its old place any more. `nil` if it is taken already, or one of the race's own signs, which can't be taken |
+| `race.addObject({ model =, x =, y =, z =, heading =, scale =, solid =, loose = })` | Race | Puts a model of the game or of a mod into the world and returns the object. See "Moving things yourself" |
+| `race.removeObject(object)` | Race | It is gone at once |
+| `race.objects()` | Race | A list of all objects, of every mod |
+| `race.objectsNear(place, metres)` | Race | A list of those that are so near to a place, a rider, a person, a vehicle or another object, the nearest first |
+| `object.position()` | Race | Three values, in metres: where its foot is |
+| `object.setPosition(x, y, z)` | Race | |
+| `object.velocity()` | Race | As for riders, like the next five |
+| `object.setVelocity(x, y, z)` | Race | |
+| `object.heading()` | Race | |
+| `object.setHeading(degrees)` | Race | |
+| `object.spin()` | Race | |
+| `object.setSpin(x, y, z)` | Race | |
+| `object.model()` | Race | Such as `base:model_car_taxi` |
+| `object.isInRace()` | Race | `false` once it is removed. Then every other function of it is an error |
+| `object.isSolid()` | Race | |
+| `object.setSolid(on)` | Race | `false`: everybody goes through it, unless it is loose |
+| `object.isLoose()` | Race | |
+| `object.setLoose(on)` | Race | `true`: it falls, bounces and rolls, and whoever hits it pushes it away |
+| `object.scale()` | Race | |
+| `object.setScale(scale)` | Race | From 0.01 to 100 times as large as its model, also for whoever runs into it |
+| `object.setAnimation(id)` | Race | The animation of its model that it plays from now on, such as `"my_mod:walk"`. `nil`: the one that the model always plays |
+| `object.putBack()` | Race | For one from `race.takeThing`: it is gone, and the thing stands in its old place again. `false` if it never stood there |
+| `race.addZone({ name =, x =, y =, z =, radius =, height = })` | Race | One more zone for this race, as in a [world.json](#zones). `x`, `y` and `z` are the middle of its floor. At most 500 of all scripts |
+| `race.removeZone(name)` | Race | Takes away all zones of scripts with that name, and says whether there was one. Those of a world.json stay |
 | `sky.changeSun({ height =, rises = })` | Race | Degrees above the horizon, -90 to 90. 45 is the original's day, 10 a red evening, and below -18 it is night with a moon. Shadows and colours follow at once, for players who have the sunlight on |
 | `sky.sunHeight()` | Race | |
 | `sky.setDayLength(minutes)` | Race | How long a day with its night takes, up to 1440. The sun then goes down to -45 and up to 45 again; `rises = true` in `sky.changeSun` makes it morning. 0: it stands still |
@@ -361,9 +408,10 @@ are only good in the race that you got them in, so don't keep them for the next 
 | `events.onPickup(function(event) end)` | Loading | `event.rider` has picked up `event.pickup` |
 | `events.onPersonHit(function(event) end)` | Loading | `event.person` is run over or knocked down, once each. See "People at the road" |
 | `events.onVehicleHit(function(event) end)` | Loading | `event.vehicle` is hit by a rider, their bike or another vehicle, once each time. See "Free cars" |
+| `events.onObjectHit(function(event) end)` | Loading | `event.object` is hit by a rider, their bike or a vehicle, once each time. See "Moving things yourself" |
 | `events.onFinish(function(rider) end)` | Loading | |
-| `events.onZoneEnter(function(event) end)` | Loading | `event.rider` rides into a zone of a world.json. `event.zone` is its name, such as `"my_mod:cow_crossing"`. See [Zones](#zones) |
-| `events.onZoneLeave(function(event) end)` | Loading | The same when he leaves it. Whoever is so fast that he is in it and out again within one step does both |
+| `events.onZoneEnter(function(event) end, { all = true })` | Loading | `event.rider` rides into a zone of a world.json or of `race.addZone`. `event.zone` is its name, such as `"my_mod:cow_crossing"`. Only with `all` it also tells of others: then `event.rider` is `nil` for them, and it is `event.vehicle`, `event.person` or `event.object`. See [Zones](#zones) |
+| `events.onZoneLeave(function(event) end, { all = true })` | Loading | The same when he leaves it. Whoever is so fast that he is in it and out again within one step does both |
 | `events.onRide(function(event) end)` | Loading, only `ui.lua` | Whatever happens to the bikes and riders, once each; see "HUD and menus" |
 | `events.on("other_mod:arrived", function(data) end)` | Loading | When a mod sends this event, see "Mods that work together". Also in `ui.lua` |
 | `events.send("my_mod:arrived", data)` | Race | Sends an event of your own to all mods that listen. `data` is one value, or nothing. Also in `ui.lua` |
@@ -831,6 +879,75 @@ long as you say. Sirens are only there for police cars and ambulances. Usually a
 the task, and one in eight ambulances always. A police car under `setControls` has it off. A sound or an effect of your own moves with a car too:
 `sound.play("my_mod:sound_music", { vehicle = taxi, loop = true })`.
 
+## Moving things yourself
+
+Riders, vehicles, people and objects all have the same functions for where they are and how they move: `position`, `velocity`, `heading`
+and `spin`, and each with `set` before it. What you make of them is up to you. In this one a cow walks across the road in front of whoever rides
+into a zone, and is gone 10 seconds later:
+
+    local cows = {}
+    events.onRaceStart(function() cows = {} end)
+    events.onZoneEnter(function(event)
+        if event.zone == "my_mod:cow_crossing" then
+            local x, y = event.rider.position()
+            local cow = race.addObject({ model = "base:model_cow", x = x + 20, y = y + 30, heading = 180 })
+            cow.setVelocity(-2, 0, 0)
+            cows[#cows + 1] = { object = cow, ends = race.time() + 10 }
+        end
+    end)
+    events.onStep(function()
+        if cows[1] and race.time() > cows[1].ends then
+            race.removeObject(table.remove(cows, 1).object)
+        end
+    end)
+
+A velocity is in metres a second, up to 300 along each of the three, and a spin in degrees a second, up to 720. A place is at most 8500 metres from the
+world's middle, and 4000 up or down. After you have set something the game goes on from there with its own physics, in the next step. To hold somebody in the air or
+on a way of your own, set the velocity in each step.
+
+| Who | |
+|---|---|
+| Riders | On the bike it is the bike and its rider together, off it only their body. Whoever is in the air falls down again, and crashes if they land badly. As always, whoever has crashed for 5 seconds or flown for 10 is put back on the road |
+| Vehicles | They are free cars from then on, until `vehicle.giveBack()`. A car is never faster than 120 metres a second and never turns faster than 400 degrees a second |
+| People | On their feet they walk as they like, and a velocity or a spin throws them over. `person.walk` sends them somewhere |
+| Objects | See below |
+
+### Objects
+
+| `race.addObject` | |
+|---|---|
+| `model` | Any model of the game that stands in the world, such as `base:model_cow`, or one of a mod. How large it is for whoever runs into it, `world.json` says, see [objects](#worldjson) |
+| `x`, `y`, `z` | Where its foot is, in metres. Without `z` it comes to the ground by itself, the lowest there is |
+| `heading` | Where it looks, in degrees |
+| `scale` | 1 is as large as the model |
+| `solid = false` | Everybody goes through it. Else bikes, riders and cars run into it as into anything beside the road, but people on their feet and cars of the traffic that aren't free don't |
+| `loose = true` | It falls, bounces, tumbles and comes to rest, and whoever hits it pushes it away: the larger it is, the heavier. The traffic does that too. Two loose ones go through each other |
+
+One that isn't loose goes exactly where its velocity and its spin take it, through the ground and everything else. It turns about its
+foot. However it leans, it is hit as if it stood upright. The computer's riders and drivers don't see objects and don't avoid them. An object stays until you remove it or the
+race is over; there can be 2000 at once.
+
+`race.takeThing` makes an object of something that stands beside the roads:
+
+    local thing = race.thingsNear(rider, 30)[1]
+    local object = thing and race.takeThing(thing)
+    if object then
+        object.setLoose(true)
+        object.setVelocity(0, 0, 15)
+    end
+
+It is an object like the others then. If you remove it, it is gone for this race; `object.putBack()` puts it where it was.
+
+| `event` of `events.onObjectHit` | |
+|---|---|
+| `object` | The one that is hit |
+| `rider` | Whose bike, body or blow it was, or `nil` |
+| `vehicle` | The vehicle, or `nil` |
+| `strength` | How hard, as in `events.onVehicleHit` |
+| `x`, `y`, `z` | Where |
+
+Half a second apart it is another hit.
+
 ## Values of a rider
 
     events.onRaceStart(function()
@@ -1273,7 +1390,8 @@ rides into it and out again.
 
 A rider is where `rider.position()` says, so also when he runs beside his bike. Whoever starts inside a zone enters it with the
 first step. Whoever is put somewhere else, more than 20 metres away, doesn't ride through what lies between, and whoever is
-taken out of the race isn't said to leave. All mods are told about all zones.  At most 500 zones
+taken out of the race isn't said to leave. All mods are told about all zones. With `{ all = true }` behind the function,
+vehicles, people and objects count too, as `event.vehicle`, `event.person` and `event.object`; that is more work for the computer. At most 500 zones
 in each file.
 
 ### Roads

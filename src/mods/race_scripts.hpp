@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "game/cars/vehicle_hits.hpp"
+#include "game/things/object_hits.hpp"
 #include "game/physics/ride.hpp"
 #include "game/race/police_watch.hpp"
 #include "game/world.hpp"
@@ -35,8 +36,12 @@ public:
     virtual void onPersonHit(World& world, const RideEvent& hit) = 0;
     // A vehicle is hit by a rider, their bike or another vehicle: once for each hit.
     virtual void onVehicleHit(World&, const VehicleHit&) {}
+    // The same of an object that a mod has put there, by a rider, their bike or a vehicle.
+    virtual void onObjectHit(World&, const ObjectHit&) {}
     virtual void onFinish(World& world, RiderId rider) = 0;
     virtual void onZone(World& world, const Zone& zone, const ZoneEvent& event) = 0;
+    // Whether onZone is for vehicles, people and objects too, and not only for riders.
+    virtual bool watchesAllInZones() const { return false; }
     virtual void onPolice(World&, const PoliceEvent&) {}
 };
 

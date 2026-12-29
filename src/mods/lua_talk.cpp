@@ -40,7 +40,7 @@ void pushCopy(ScriptState& state, lua_State* lua, int index, const std::string& 
     state.sandbox.useSteps(STEPS_PER_COPY);
     const int type = lua_type(lua, index);
     const void* const table = type == LUA_TTABLE ? lua_topointer(lua, index) : nullptr;
-    const bool is_rider = state.rider_tables.contains(table) || state.people.keys.contains(table) || state.vehicles.keys.contains(table);
+    const bool is_rider = state.rider_tables.contains(table) || state.people.keys.contains(table) || state.vehicles.keys.contains(table) || state.objects.keys.contains(table);
     if (type == LUA_TNIL || type == LUA_TBOOLEAN || type == LUA_TNUMBER || type == LUA_TSTRING || is_rider) {
         lua_pushvalue(lua, index);
         return;

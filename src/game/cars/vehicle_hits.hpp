@@ -8,6 +8,10 @@
 
 #include "game/physics/ride.hpp"
 
+// The strength of a vehicle's crash is metres a second. Scripts hear it on the scale of all the others, impulses: so much a bike feels that
+// loses as much speed (measured, with its rider).
+constexpr float IMPULSE_PER_SPEED = 220;
+
 struct VehicleHit {
     RideEventKind kind = RideEventKind::HIT_VEHICLE;
     VehicleId vehicle = {};

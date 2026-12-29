@@ -168,7 +168,7 @@ RoadThings roadThings(const WorldMap& map) {
     for (std::size_t cell = 0; cell < map.cells.size(); cell++) {
         for (const SceneryItem& item : map.cells[cell].scenery) {
             if (item.is_here && !item.faces_camera) {
-                things.standing.push_back({item.model, static_cast<std::uint32_t>(cell), item.position, item.rotation, item.scale});
+                things.standing.push_back({item.model, static_cast<std::uint32_t>(cell), item.position, item.rotation, item.scale, item.kind});
             }
         }
     }

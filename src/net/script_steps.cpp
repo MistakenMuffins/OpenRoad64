@@ -15,6 +15,7 @@ void ScriptSteps::run(RaceScripts& scripts, World& world, const std::vector<Zone
         m_zones.startRace();
         m_police.startRace();
         m_vehicle_hits.startRace();
+        m_object_hits.startRace();
         scripts.onRaceStart(world);
     }
     for (const RideEvent& event : events) {
@@ -42,9 +43,15 @@ void ScriptSteps::run(RaceScripts& scripts, World& world, const std::vector<Zone
             scripts.onVehicleHit(world, hit);
         }
     }
-    for (const ZoneEvent& event : m_zones.step(world, zones)) {
-        if (world.riders.find(event.rider) != nullptr) {
-            scripts.onZone(world, zones[event.zone], event);
+    for (const ObjectHit& hit : m_object_hits.step(world, events)) {
+        if (world.objects.find(hit.object) != nullptr && (world.riders.find(hit.rider) != nullptr || world.vehicles.find(hit.vehicle) != nullptr)) {
+            scripts.onObjectHit(world, hit);
+        }
+    }
+    for (const ZoneEvent& event : m_zones.step(world, zones, scripts.watchesAllInZones())) {
+        if (world.riders.find(event.rider) != nullptr || world.vehicles.find(event.vehicle) != nullptr || world.people.find(event.person) != nullptr ||
+            world.objects.find(event.object) != nullptr) {
+            scripts.onZone(world, event.where, event);
         }
     }
     for (const PoliceEvent& event : m_police.step(world)) {

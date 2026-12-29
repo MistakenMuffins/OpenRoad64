@@ -493,15 +493,15 @@ void listMembers(Data& data, T& cues) {
 }
 template <typename Data, Is<MovingObject> T>
 void listMembers(Data& data, T& object) {
-    auto& [kind, number, scale, is_solid, is_loose, pos, pos_next, turn, turn_next, vel, spin, animation, animation_step] = object;
-    data(kind, number, scale, is_solid, is_loose, pos, pos_next, turn, turn_next, vel, spin, animation, animation_step);
+    auto& [kind, number, scale, is_solid, is_loose, needs_ground, taken_thing, pos, pos_next, turn, turn_next, vel, spin, still_seconds, animation, animation_step] = object;
+    data(kind, number, scale, is_solid, is_loose, needs_ground, taken_thing, pos, pos_next, turn, turn_next, vel, spin, still_seconds, animation, animation_step);
 }
 // The part RACE. Riders, vehicles, people, objects, signals, cues and shared values are parts of their own; the content is the same on every PC, and a
-// request is only for the host.
+// request and the scripts' zones are only for the host.
 template <typename Data, Is<World> T>
 void listMembers(Data& data, T& world) {
     auto& [content, track, rules, bugs, is_running, step, phase_seconds, phase_steps, time_speed, riders, vehicles, people, race, placed_objects, objects, taken_things, sky, road_lights, signals, cues, shared_values,
-           request, random] = world;
+           request, script_zones, random] = world;
     data(track, rules, bugs, is_running, step, phase_seconds, phase_steps, time_speed, race, sky, road_lights, random);
 }
 

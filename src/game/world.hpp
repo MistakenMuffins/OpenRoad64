@@ -46,6 +46,7 @@
 #include "game/riders/orders.hpp"
 #include "game/riders/styles.hpp"
 #include "game/traffic/vehicle.hpp"
+#include "game/zones.hpp"
 
 // Both are sent to every player.
 constexpr std::size_t MAX_RIDER_NAME = 64;          // bytes
@@ -305,6 +306,7 @@ struct World {
     Cues cues;
     std::map<TextId, SharedValue> shared_values;
     std::optional<RaceRequest> request;
+    ScriptZones script_zones;
     Random random;
 
     // From one step to the next on the clock on the wall. In the race itself it is always rules.stepSeconds().

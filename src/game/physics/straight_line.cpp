@@ -6,6 +6,7 @@
 #include "game/core/numbers.hpp"
 #include "game/physics/ground.hpp"
 #include "game/physics/static_things.hpp"
+#include "game/things/taken_things.hpp"
 
 namespace {
 
@@ -111,17 +112,10 @@ private:
         for (std::uint32_t i = 0; i < list.count; i++) {
             const SceneryItem& item = cell.scenery[cell.scenery_numbers[list.first + i]];
             const ObjectKind& kind = m_map.object_kinds[static_cast<std::size_t>(item.kind)];
-            if (kind.is_box && !kind.is_pickup && !isTaken(item)) {
+            if (kind.is_box && !kind.is_pickup && !isTaken(m_world, item)) {
                 meetBox(boxOf(kind, item.position, item.rotation, item.scale));
             }
         }
-    }
-
-    bool isTaken(const SceneryItem& item) const {
-        return std::ranges::any_of(m_world.taken_things, [&](std::uint32_t number) {
-            const StandingThing& thing = m_world.content.things->standing[number];
-            return thing.model == item.model && RR_vec3DistanceSq(thing.position, item.position) == 0;
-        });
     }
 
     void meetBox(const Wall& box) {

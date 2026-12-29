@@ -40,47 +40,80 @@ std::optional<ZonePart> partInside(const Zone& zone, const Vec3f& from, const Ve
     return span.from <= span.to ? std::optional(span) : std::nullopt;
 }
 
-std::vector<ZoneEvent> ZoneWatch::step(const World& world, const std::vector<Zone>& zones) {
+void ZoneWatch::watch(const std::array<std::uint32_t, 3>& key, const Vec3f& place, const ZoneEvent& who, const std::vector<Seen>& zones, std::vector<ZoneEvent>& events) {
     // Farther than anybody rides in a step: he was put somewhere else, and wasn't anywhere between.
     constexpr float JUMP = 20;  // metres
     constexpr float LEAST_WAY = 0.01f;  // through a zone, in metres: less is only rounding at its edge
+    const auto [entry, is_new] = m_known.try_emplace(key, Known{place, {}});
+    Known& known = entry->second;
+    known.last_round = m_round;
+    const bool has_jumped = is_new || !(RR_vec3Distance(known.place, place) < JUMP);
+    struct Timed {
+        float when;
+        ZoneEvent event;
+    };
+    std::vector<Timed> now;
+    const auto note = [&](float when, const Seen& seen, bool enters) {
+        ZoneEvent event = who;
+        event.zone = seen.number;
+        event.enters = enters;
+        event.where = *seen.zone;
+        now.push_back({when, event});
+    };
+    for (const Seen& seen : zones) {
+        const Zone& zone = *seen.zone;
+        const auto was = std::ranges::find(known.inside, seen.number);
+        const bool was_inside = was != known.inside.end(), is_inside = isInside(zone, place);
+        std::optional<ZonePart> part = has_jumped ? std::nullopt : partInside(zone, known.place, place);
+        if (part && !was_inside && !is_inside && (part->to - part->from) * RR_vec3Distance(known.place, place) < LEAST_WAY) {
+            part.reset();
+        }
+        if (!was_inside && (is_inside || part)) {
+            note(part ? part->from : 1, seen, true);
+        }
+        if ((was_inside || part) && !is_inside) {
+            note(part ? part->to : 0, seen, false);
+        }
+        if (is_inside && !was_inside) {
+            known.inside.push_back(seen.number);
+        } else if (!is_inside && was_inside) {
+            known.inside.erase(was);
+        }
+    }
+    std::ranges::stable_sort(now, {}, &Timed::when);
+    std::ranges::transform(now, std::back_inserter(events), &Timed::event);
+    known.place = place;
+}
+
+std::vector<ZoneEvent> ZoneWatch::step(const World& world, const std::vector<Zone>& zones, bool watches_all) {
+    enum Kind : std::uint32_t { RIDER, VEHICLE, PERSON, OBJECT };
     std::vector<ZoneEvent> events;
-    if (zones.empty()) {
+    std::vector<Seen> seen;
+    for (const Zone& zone : zones) {
+        seen.push_back({static_cast<std::uint32_t>(seen.size()), &zone});
+    }
+    for (const ScriptZones::Entry& entry : world.script_zones.all) {
+        seen.push_back({static_cast<std::uint32_t>(zones.size()) + entry.number, &entry.zone});
+    }
+    if (seen.empty()) {
+        m_known.clear();
         return events;
     }
-    std::erase_if(m_riders, [&](const auto& known) { return world.riders.find(known.second.first) == nullptr; });
+    m_round++;
     for (const auto [id, rider] : world.riders) {
-        const Vec3f place = rider.body.body.pos;
-        const auto [entry, is_new] = m_riders.try_emplace(id.index, id, Known{place, {}});
-        Known& known = entry->second.second;
-        const bool has_jumped = is_new || !(RR_vec3Distance(known.place, place) < JUMP);
-        struct Timed {
-            float when;
-            ZoneEvent event;
-        };
-        std::vector<Timed> now;
-        for (std::uint32_t number = 0; number < zones.size(); number++) {
-            const auto was = std::ranges::find(known.inside, number);
-            const bool was_inside = was != known.inside.end(), is_inside = isInside(zones[number], place);
-            std::optional<ZonePart> part = has_jumped ? std::nullopt : partInside(zones[number], known.place, place);
-            if (part && !was_inside && !is_inside && (part->to - part->from) * RR_vec3Distance(known.place, place) < LEAST_WAY) {
-                part.reset();
-            }
-            if (!was_inside && (is_inside || part)) {
-                now.push_back({part ? part->from : 1, {number, id, true}});
-            }
-            if ((was_inside || part) && !is_inside) {
-                now.push_back({part ? part->to : 0, {number, id, false}});
-            }
-            if (is_inside && !was_inside) {
-                known.inside.push_back(number);
-            } else if (!is_inside && was_inside) {
-                known.inside.erase(was);
-            }
-        }
-        std::ranges::stable_sort(now, {}, &Timed::when);
-        std::ranges::transform(now, std::back_inserter(events), &Timed::event);
-        known.place = place;
+        watch({RIDER, id.index, id.generation}, rider.body.body.pos, {.rider = id}, seen, events);
     }
+    if (watches_all) {
+        for (const auto [id, vehicle] : world.vehicles) {
+            watch({VEHICLE, id.index, id.generation}, vehicle.body.pos, {.vehicle = id}, seen, events);
+        }
+        for (const auto [id, person] : world.people) {
+            watch({PERSON, id.index, id.generation}, person.body.pos, {.person = id}, seen, events);
+        }
+        for (const auto [id, object] : world.objects) {
+            watch({OBJECT, id.index, id.generation}, object.pos, {.object = id}, seen, events);
+        }
+    }
+    std::erase_if(m_known, [&](const auto& entry) { return entry.second.last_round != m_round; });
     return events;
 }
