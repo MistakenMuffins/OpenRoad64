@@ -21,21 +21,21 @@ float leaderDist(const World& world) {
 }
 
 // Before the start there is nothing to change: the race makes its plans then.
-void planAgain(World& world, SpawnPlan& plan, float per_km) {
+void planAgain(World& world, SpawnPlan& plan, float per_km, Random& random) {
     constexpr float SPREAD = 100;  // metres until the first one, at most
     const TrackKind* const track = world.content.tracks.find(world.track);
     if (world.race.phase != RacePhase::RACING || track == nullptr || !track->path) {
         return;
     }
     const float length = track->path->path_length;
-    plan = spreadOver(length, static_cast<unsigned>(wholePart(length * 0.001f * per_km)), leaderDist(world), SPREAD, world.random);
+    plan = spreadOver(length, static_cast<unsigned>(wholePart(length * 0.001f * per_km)), leaderDist(world), SPREAD, random);
 }
 
 // Police cars come among the other vehicles.
 void planVehiclesAgain(World& world) {
     const RaceRules& rules = world.rules;
     world.race.police_car_share = policeCarShare(rules);
-    planAgain(world, world.race.vehicle_plan, rules.vehicles_per_km + rules.police.per_km);
+    planAgain(world, world.race.vehicle_plan, rules.vehicles_per_km + rules.police.per_km, vehicleRandom(world));
 }
 
 float withinLimits(float per_km) { return std::clamp(per_km, 0.0f, MAX_PER_KM); }
@@ -49,12 +49,12 @@ void setTraffic(World& world, float per_km) {
 
 void setPeople(World& world, float per_km) {
     world.rules.people_per_km = withinLimits(per_km);
-    planAgain(world, world.race.people_plan, world.rules.people_per_km);
+    planAgain(world, world.race.people_plan, world.rules.people_per_km, world.random);
 }
 
 void setPolice(World& world, float per_km) {
     world.rules.police.per_km = withinLimits(per_km);
-    planAgain(world, world.race.police_plan, world.rules.police.per_km);
+    planAgain(world, world.race.police_plan, world.rules.police.per_km, world.random);
     planVehiclesAgain(world);
 }
 

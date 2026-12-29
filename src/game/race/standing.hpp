@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "assets/world_map.hpp"  // for PickupPlace
+#include "game/core/random.hpp"
 #include "game/core/vec.hpp"
 #include "game/physics/weapon.hpp"
 #include "game/race/obstacle.hpp"
@@ -166,6 +167,7 @@ struct RaceState {
     SpawnPlan police_plan;          // on bikes; the cars are in vehicle_plan
     SpawnPlan people_plan;
     SpawnPlan vehicle_plan;
+    Random vehicle_random;          // who they are, with RaceRules::has_planned_vehicles
     int people_spawned = 0;         // so far; the next one's number
     bool has_finish_people = false;  // those of ModeRules::people_at_finish have come
     std::vector<VehicleId> traffic;  // all vehicles, the furthest along the track first

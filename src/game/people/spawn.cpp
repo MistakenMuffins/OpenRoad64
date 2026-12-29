@@ -125,7 +125,7 @@ void leaveFarPeople(Ride& ride) {
     if (ride.path.nodes.empty() || people.empty()) {
         return;
     }
-    const NearCells near(ride);
+    const NearCells near(ride.world, ride.path, ride.ground.map);
     for (const auto [id, person] : people) {
         if (!person.is_kept && !near.has(person.body.pos)) {
             people.remove(id);

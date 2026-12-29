@@ -108,6 +108,11 @@ A vehicle follows the road by itself and never minds a bike; nothing that hits i
 - `Vehicle::number` counts up and is never given again. Computer riders are meant to crash: each doesn't avoid one vehicle in 22 to
   40, by that number (`DriveStyle::ignored_traffic`). So it must be given out as in the original.
 - How fast a vehicle changes its lane and turns goes by steps, as in the original.
+- `RaceRules::has_planned_vehicles`, in all our races but not in the comparisons with the original: which vehicles come is certain from the
+  countdown on. They have random numbers of their own (`RaceState::vehicle_random`) instead of the race's, come exactly at their place, and
+  already stand on the ground. `plannedVehicles()` tells them all, for the setting "Always show cars" (`src/race_view/standing_vehicles.hpp`):
+  the picture then also has those that still come and those that have left. They stand still, nobody can hit them, and the race goes the
+  same way with the setting or without.
 
 ## Free cars
 

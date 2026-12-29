@@ -37,6 +37,7 @@ constexpr SwitchSetting SWITCHES[] = {
     {"smooth_distance", &Settings::smooth_distance},
     {"sunlight", &Settings::has_sunlight},
     {"shadows", &Settings::has_shadows},
+    {"always_show_cars", &Settings::always_show_cars},
     {"background_sound", &Settings::background_sound},
     {"vary_sounds", &Settings::vary_sounds},
     {"host_for_network", &Settings::host_for_network},

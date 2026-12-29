@@ -42,6 +42,7 @@ void testOnline(const Content& content, const WorldMap& map, const char* title, 
     settings.content = content;
     settings.map = &map;
     settings.race.rules.vehicles_per_km = 9;
+    settings.race.rules.has_planned_vehicles = true;  // as in all our races
     settings.make_scripts = makeTestScripts(plan);
     Session session(std::move(settings), network);
     const auto join = [&](std::vector<std::string> names) {

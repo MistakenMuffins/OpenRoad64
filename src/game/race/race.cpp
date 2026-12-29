@@ -178,6 +178,9 @@ void RR_raceGridSetup(Ride& ride) {
     world.race.people_spawned = people_spawned;
     world.race.objects_spawned = objects_spawned;
     world.race.is_set_up = true;
+    if (world.rules.has_planned_vehicles) {
+        world.race.vehicle_random.seed = RR_randNext(world.random);
+    }
     for (auto [id, rider] : world.riders) {
         resetStanding(ride, rider);
         rider.order = static_cast<int>(world.race.order.size());

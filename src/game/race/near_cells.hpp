@@ -6,19 +6,20 @@
 
 #include <vector>
 
-#include "game/physics/ride.hpp"
+#include "game/race/track_path.hpp"
+#include "game/world.hpp"
 
 class NearCells {
 public:
     // Around every player, or around all riders if nobody plays.
-    explicit NearCells(const Ride& ride);
+    NearCells(const World& world, const TrackPath& path, const WorldMap& map);
     bool has(const Vec3f& place) const;
 
 private:
     struct Area {
         int min_x = 0, max_x = 0, min_y = 0, max_y = 0;  // cells of the map
     };
-    Area around(const Ride& ride, const Rider& rider) const;
+    Area around(const TrackPath& path, const Rider& rider) const;
     int cellAt(float place) const;  // one of its two numbers
 
     const WorldMap& m_map;

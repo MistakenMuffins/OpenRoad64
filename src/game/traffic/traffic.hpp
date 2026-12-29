@@ -37,6 +37,6 @@ void turnToChased(const World& world, const TrackPath& path, Vehicle& car, float
 void stepFreeChase(const World& world, Vehicle& car, float seconds);
 void RR_trafficUpdate(Ride& ride, Vehicle& car);
 // Puts its next place on the ground, tilted as the ground is.
-void RR_trafficFollowGround(const Ride& ride, Vehicle& car);
+void RR_trafficFollowGround(const Ground& ground, Vehicle& car);
 // Orders RaceState::traffic by distance, the first in front, without those that are gone.
 void RR_trafficSort(World& world);

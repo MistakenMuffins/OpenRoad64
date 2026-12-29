@@ -70,7 +70,7 @@ public:
         if (m_body.speed > 0) {
             moveOn();
         }
-        RR_trafficFollowGround(m_ride, m_car);
+        RR_trafficFollowGround(m_ride.ground, m_car);
         RR_bodyStepDelta(m_body);
         RR_bodyClearForces(m_body);
         m_car.level_side = m_body.axes.y;
@@ -442,7 +442,7 @@ float usualOffset(const PathNode& node, const Vehicle& car, DriveMode mode) {
     return wished;
 }
 
-void RR_trafficFollowGround(const Ride& ride, Vehicle& car) {
+void RR_trafficFollowGround(const Ground& ground, Vehicle& car) {
     constexpr float SINKS_IN = 0.15f;
     constexpr float TURN_PART = 0.2f;  // in a step
     Body& body = car.body;
@@ -457,7 +457,7 @@ void RR_trafficFollowGround(const Ride& ride, Vehicle& car) {
         point.x = place.x * GROUND_UNITS_PER_METRE;
         point.y = place.y * GROUND_UNITS_PER_METRE;
         point.z = (body.pos_next.z + body.params.max_radius) * GROUND_UNITS_PER_METRE;
-        return !car.off_world && RR_objUpdateGround(ride.ground, point);
+        return !car.off_world && RR_objUpdateGround(ground, point);
     };
     car.off_world = false;
     float front_z = 0;

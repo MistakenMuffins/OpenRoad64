@@ -444,10 +444,10 @@ void listMembers(Data& data, T& pickup) {
 template <typename Data, Is<RaceState> T>
 void listMembers(Data& data, T& race) {
     auto& [phase, is_set_up, ends_phase, clock, time, is_over, over_time, last_finish_time, order, front, leader, mean_player, best_score,
-           everybodys_power, pickups, obstacles, most_pickups, pickup_plan, police_plan, people_plan, vehicle_plan, people_spawned, has_finish_people,
+           everybodys_power, pickups, obstacles, most_pickups, pickup_plan, police_plan, people_plan, vehicle_plan, vehicle_random, people_spawned, has_finish_people,
            traffic, vehicles_spawned, objects_spawned, police_car_share, can_put_back] = race;
     data(phase, is_set_up, ends_phase, clock, time, is_over, over_time, last_finish_time, order, front, leader, mean_player, best_score,
-         everybodys_power, pickups, obstacles, most_pickups, pickup_plan, police_plan, people_plan, vehicle_plan, people_spawned, has_finish_people,
+         everybodys_power, pickups, obstacles, most_pickups, pickup_plan, police_plan, people_plan, vehicle_plan, vehicle_random, people_spawned, has_finish_people,
          traffic, vehicles_spawned, objects_spawned, police_car_share, can_put_back);
 }
 template <typename Data, Is<PoliceRules> T>
@@ -459,10 +459,10 @@ template <typename Data, Is<RaceRules> T>
 void listMembers(Data& data, T& rules) {
     auto& [mode, level, catches_up, steps_per_second, handling, has_n64_jumps, wheelie_steps, everybodys_power, has_own_randoms,
            computer_riders, vehicles_per_km, people_per_km, police, traffic_minds_riders, has_bananas, is_big_game,
-           goes_on_without_players, sun_height, day_minutes, weather] = rules;
+           goes_on_without_players, has_planned_vehicles, sun_height, day_minutes, weather] = rules;
     data(mode, level, catches_up, steps_per_second, handling, has_n64_jumps, wheelie_steps, everybodys_power, has_own_randoms,
          computer_riders.count, computer_riders.skill, vehicles_per_km, people_per_km, police, traffic_minds_riders, has_bananas, is_big_game,
-         goes_on_without_players, sun_height, day_minutes, weather);
+         goes_on_without_players, has_planned_vehicles, sun_height, day_minutes, weather);
 }
 template <typename Data, Is<PlacedObject> T>
 void listMembers(Data& data, T& object) {

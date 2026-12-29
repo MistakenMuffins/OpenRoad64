@@ -39,6 +39,7 @@
 #include "rider_sight.hpp"
 #include "shown_things.hpp"
 #include "skid_marks.hpp"
+#include "standing_vehicles.hpp"
 
 // A view's part of its window: 0 to 1 from the left and the top.
 struct ScreenPart {
@@ -172,6 +173,9 @@ public:
     std::vector<ShownVehicle> vehicles;
     std::vector<ShownPerson> people;
     std::vector<ShownObject> objects;  // of mods
+    // The player's setting: also the vehicles that aren't on the road yet, or not any more. Counts from the next step on.
+    bool shows_all_vehicles = false;
+    const StandingVehicles& standing() const { return m_standing; }
     const SkidMarks& marks() const { return m_marks; }
     const Particles& particles() const { return m_particles; }
     std::size_t effectPieces() const { return m_effects.count() + m_own_effects.count(); }
@@ -204,6 +208,9 @@ private:
     void addLamps(RaceView& view, const ShownRider& rider, const RiderSight& state, const Model& model, const RaceLook& look);
     const Quat& frontAhead(int object_kind);
     void addVehicles(RaceView& view, float part_of_step, const RaceLook& look);
+    // `added`: one that a mod has added, or null. `phase`: for the parts that move by themselves.
+    void addVehicle(RaceView& view, ThingPlace shown, int object_kind, const AddedVehicle* added, const std::array<std::uint8_t, 3>& color, bool brakes, int phase, const RaceLook& look);
+    void stepStanding(const World& world);
     void addPeople(RaceView& view, float part_of_step, const RaceLook& look) const;
     void addObjects(RaceView& view, float part_of_step, const RaceLook& look) const;
     void addMarks(RaceView& view, float part_of_step, const RaceLook& look) const;
@@ -253,6 +260,7 @@ private:
     std::vector<ShownRider> m_riders_before;    // the last step
     std::vector<ShownVehicle> m_vehicles_before;
     std::vector<ShownPerson> m_people_before;
+    StandingVehicles m_standing;
     std::vector<ShownObject> m_objects_before;
     std::map<std::uint32_t, Figure> m_figures;  // by RiderId::index
     std::vector<RiderSight> m_states;           // of `riders`, for this picture

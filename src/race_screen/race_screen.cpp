@@ -249,6 +249,7 @@ void RaceScreen::step() {
     m_driver.step(m_inputs, m_events);
 
     const World& world = m_driver.world();
+    m_show->shows_all_vehicles = m_settings.always_show_cars;
     m_show->step(world, m_driver.corrections());
     for (std::size_t i = 0; i < m_views.size(); i++) {
         RaceView& view = m_views[i];

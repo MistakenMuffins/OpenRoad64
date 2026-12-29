@@ -362,6 +362,7 @@ std::vector<MenuRow> SettingsMenu::graphicsRows() {
                    {1, langText("settings.graphics.draw_distance.further")},
                    {2, langText("settings.graphics.draw_distance.no_limit")}},
                   "settings.graphics.draw_distance.help"),
+        onOffRow("settings.graphics.always_show_cars", m_settings.always_show_cars, "settings.graphics.always_show_cars.help"),
         choiceRow("settings.graphics.detail", m_settings.detail_distance,
                   {{0, langText("settings.graphics.detail.original")},
                    {1, langText("settings.graphics.detail.far")},
