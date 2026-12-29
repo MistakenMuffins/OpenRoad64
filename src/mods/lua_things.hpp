@@ -8,6 +8,7 @@
 #include <span>
 #include <string>
 
+#include "game/cars/beside_road.hpp"
 #include "game/race/track_path.hpp"
 #include "game/riders/orders.hpp"
 #include "mods/lua_api.hpp"
@@ -22,9 +23,7 @@ sol::object thingForLua(ScriptState& state, LuaThings& things, const char* what,
 // 0 if it is none of these.
 std::uint64_t thingFromLua(const LuaThings& things, const sol::object& given);
 
-// Null if the race's track has none.
-const TrackPath* pathOf(const World& world);
-// The same, but also null if it is too short for a road.
+// The race's road as racePathOf() gives it, but also null if it is too short for a road.
 const TrackPath* roadPathOf(const World& world);
 
 constexpr float FARTHEST_FROM_ROAD = 100;  // metres: further away nobody is beside it

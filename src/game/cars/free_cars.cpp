@@ -14,11 +14,6 @@
 
 namespace {
 
-const TrackPath* pathOf(const World& world) {
-    const TrackKind* const track = world.content.tracks.find(world.track);
-    return track != nullptr && track->path && !track->path->nodes.empty() ? track->path.get() : nullptr;
-}
-
 // Metres a second along its own front, below 0: backwards.
 float ownSpeed(const Vehicle& car) { return RR_vec3Dot(car.body.vel, car.body.axes_next.x); }
 
@@ -222,7 +217,7 @@ void giveBack(const World& world, Vehicle& car) {
     car.orders.has_controls = false;  // with them it would never get to its lane
     car.orders.controls = {};
     giveTask(world, car, CarTask::REJOIN);
-    if (const TrackPath* const path = pathOf(world)) {
+    if (const TrackPath* const path = racePathOf(world)) {
         comeBack(world, *path, car);
     }
 }

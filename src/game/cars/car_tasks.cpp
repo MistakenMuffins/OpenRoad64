@@ -306,10 +306,11 @@ private:
     // On the way to the aim by road. Whether it begins to turn round for that.
     bool turnsToAim() {
         constexpr float COMES = 3;         // metres a second
+        constexpr float SOON = 10;         // seconds
         constexpr float JUST_PASSED = 80;  // metres
         const bool turns = chooseWayTo(m_self, {m_way.aim_curve, m_way.aim_t});
-        // Whoever comes from behind is waited for.
-        const bool is_coming = m_aim.gap && *m_aim.gap < 0 && m_aim.along_speed > COMES && m_orders.task != CarTask::GO_TO;
+        // Whoever comes from behind is waited for, if that doesn't take long.
+        const bool is_coming = m_aim.gap && *m_aim.gap < 0 && m_aim.along_speed > COMES && -*m_aim.gap < m_aim.along_speed * SOON && m_orders.task != CarTask::GO_TO;
         if (!turns && m_aim.gap && *m_aim.gap < -JUST_PASSED) {
             m_aim.gap = std::nullopt;  // the way round to there is shorter
         }

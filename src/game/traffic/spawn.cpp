@@ -121,7 +121,8 @@ VehicleId enter(World& world, Vehicle& car) {
 int mostVehicles(const World& world) { return 20 * std::max(playerCount(world), 1); }
 
 int spawnedVehicles(const World& world) {
-    return static_cast<int>(std::ranges::count_if(world.race.traffic, [&](VehicleId id) { const Vehicle& car = *world.vehicles.find(id);
+    return static_cast<int>(std::ranges::count_if(world.race.traffic, [&](VehicleId id) {
+        const Vehicle& car = *world.vehicles.find(id);
         return !car.is_kept && !car.is_free;
     }));
 }

@@ -699,7 +699,7 @@ those that are far behind leave. There is no limit for how many are free, but ea
 | `speed` | So fast, in metres a second, where the road allows it. Usually about 30, and as fast as it can in `chase` and `flee`. Not for `follow` and `stop` |
 | `most_speed` | Never faster than that, in every task. The rest it decides itself |
 | `minds_others = false` | It brakes for no other vehicle and drives round none |
-| `minds_riders` | `true`: it brakes for riders and people who stand or are slow in its way, and waits. `false`: it doesn't. Usually the original's traffic doesn't: `race.setTrafficMindsRiders` changes that for all at once, but for those who chase or flee |
+| `minds_riders` | `true`: it brakes for riders and people who stand or are slow in its way, and waits; a free one may also drive round them. `false`: it doesn't. Usually the original's traffic doesn't: `race.setTrafficMindsRiders` changes that for all at once, but for those who chase or flee |
 
 `offset`, `speed` and `most_speed` can be taken back with `false`. For `minds_others` and `minds_riders` that is a choice like `true`;
 only `vehicle.clearOrders()` makes `minds_riders` as usual again. None of them count under `setControls`.
@@ -713,7 +713,7 @@ only `vehicle.clearOrders()` makes `minds_riders` as usual again. None of them c
 | `goTo` | Drives there by road, and the last metres off it if nothing is in between | It stands there, within 3 metres, or as near as the road goes | It stays there, also if whom it went to moves on |
 | `turnRound` | Turns on the road, forwards and backwards if it has to | | It does what it did before, in the other direction. So it is never seen as done |
 | `stop` | Stops at the right side of the road, or beside it if there is room, but not on a junction | It stands | It stays there |
-| `giveBack` | Drives back to a lane of the race's road | It is there | It is one of the traffic again, and no longer free |
+| `giveBack` | Drives back to a lane of the race's road. If that takes longer than half a minute it is put there, as soon as no player is near | It is there | It is one of the traffic again, and no longer free |
 
 `vehicle.task()` gives them as `CarTask.DRIVE`, `FOLLOW`, `CHASE`, `FLEE`, `GO_TO`, `TURN_ROUND`, `STOP`, `REJOIN` (after
 `giveBack`) and `NONE`: then it brakes and stands, wherever it is. If the target leaves the race it goes on with `drive`. `follow`,

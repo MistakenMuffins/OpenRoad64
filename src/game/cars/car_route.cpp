@@ -279,9 +279,27 @@ bool isRaceRoad(const Ride& ride, const RoadMap& roads, int curve) {
 }
 
 MapPlace raceRoadNear(const CarSelf& self) {
-    if (self.ride.path.nodes.empty()) {
+    const TrackPath& path = self.ride.path;
+    if (path.nodes.empty()) {
         return {};
     }
-    const WayPlace place = nearestPlace(self.ride.path, self.pos());
-    return self.roads.nearest(middleAt(self.ride.path, place), RR_bezier2Tangent(self.ride.path.nodeCurve(place.node), place.t));
+    const auto road_at = [&](const WayPlace& place) { return self.roads.nearest(middleAt(path, place), RR_bezier2Tangent(path.nodeCurve(place.node), place.t)); };
+    // At a junction another of its roads may be as near. Whoever drove there would never be on the race's: then the next one along the path.
+    const WayPlace nearest = nearestPlace(path, self.pos());
+    const MapPlace first = road_at(nearest);
+    if (isRaceRoad(self.ride, self.roads, first.curve)) {
+        return first;
+    }
+    for (int away = 2; away < path.nodeCount(); away += 2) {
+        for (const int node : {nearest.node + away, nearest.node - away}) {
+            if (node < 0 || node > path.lastCurve()) {
+                continue;
+            }
+            const MapPlace place = road_at({node, 0.5f});
+            if (isRaceRoad(self.ride, self.roads, place.curve)) {
+                return place;
+            }
+        }
+    }
+    return first;
 }

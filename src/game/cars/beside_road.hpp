@@ -7,6 +7,9 @@
 
 struct TrackPath;
 
+// The race's road; nullptr if there is none.
+const TrackPath* racePathOf(const World& world);
+
 // So many metres above or below something a car is on another road, or on its way down from there.
 constexpr float OTHER_LEVEL = 3.5f;
 

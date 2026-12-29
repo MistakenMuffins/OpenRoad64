@@ -4,6 +4,7 @@
 #include <cmath>
 #include <optional>
 
+#include "game/cars/beside_road.hpp"
 #include "game/core/angles.hpp"
 #include "game/race/road_place.hpp"
 #include "mods/lua_people.hpp"
@@ -134,12 +135,8 @@ sol::object aimForLua(ScriptState& state, const Aim& aim) {
 
 // --- What is nearest ahead ---
 
-const TrackPath* pathOf(const World& world) {
-    const TrackKind* const track = world.content.tracks.find(world.track);
-    return track != nullptr ? track->path.get() : nullptr;
-}
 const TrackPath* roadPathOf(const World& world) {
-    const TrackPath* const path = pathOf(world);
+    const TrackPath* const path = racePathOf(world);
     return path != nullptr && path->nodeCount() >= 3 ? path : nullptr;
 }
 

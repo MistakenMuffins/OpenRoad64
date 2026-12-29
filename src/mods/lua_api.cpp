@@ -177,8 +177,12 @@ int raceStepsPerSecond(ScriptState& state, const Args& args) {
 int raceChange(ScriptState& state, const Args& args) {
     World& world = raceToChange(state, args.call());
     const TextId track = args.id("a track's ID");
-    if (world.content.tracks.find(track) == nullptr) {
+    const TrackKind* const kind = world.content.tracks.find(track);
+    if (kind == nullptr) {
         fail("{}: there is no track '{}'", args.call().text(), track.text());
+    }
+    if (!kind->path || kind->path->nodes.empty()) {
+        fail("{}: track '{}' has no road to race on. content.addTrack takes one from `like`", args.call().text(), track.text());
     }
     world.request = RaceRequest{track};
     return 0;
@@ -353,7 +357,7 @@ int raceLevelOf(ScriptState& state, const Args& args) {
 }
 
 int lapCount(const World& world) {
-    const TrackPath* const path = pathOf(world);
+    const TrackPath* const path = racePathOf(world);
     return path != nullptr ? lapsAfterFirst(*path, world.rules.mode) + 1 : 1;
 }
 
@@ -364,7 +368,7 @@ int raceLaps(ScriptState& state, const Args& args) {
 
 int raceIsCircuit(ScriptState& state, const Args& args) {
     args.expectCount(0);
-    const TrackPath* const path = pathOf(raceFor(state, args.call()));
+    const TrackPath* const path = racePathOf(raceFor(state, args.call()));
     return giveBack(args, path != nullptr && path->start != 0);
 }
 
@@ -1555,7 +1559,7 @@ int riderDistance(const World& world, const Rider& rider, const Args& args) {
 }
 int riderDistanceLeft(const World& world, const Rider& rider, const Args& args) {
     const std::optional<float> distance = distanceOf(world, rider);
-    const TrackPath* const path = pathOf(world);
+    const TrackPath* const path = racePathOf(world);
     if (rider.info.finished) {
         return giveBack(args, 0);
     }
@@ -1606,7 +1610,7 @@ int riderWasPressed(ScriptState& state, const Rider& rider, const Args& args) {
 }
 // Which way to go, and whether that is only the way back to the track.
 int riderSign(const World& world, const Rider& rider, const Args& args) {
-    const TrackPath* const path = pathOf(world);
+    const TrackPath* const path = racePathOf(world);
     const RacerArrow arrow = path != nullptr && distanceOf(world, rider) ? RR_racerArrow(*path, world, rider) : RacerArrow();
     if (arrow.kind == TurnKind::NONE) {
         return giveBack(args, sol::lua_nil);

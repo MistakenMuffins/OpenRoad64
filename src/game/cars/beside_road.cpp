@@ -64,6 +64,11 @@ void lieAsTraffic(Vehicle& car) {
     car.state.beside = {.is_at_road = true, .is_on_road = true, .along_speed = car.dir * car.body.speed, .half_length = car.length * 0.5f, .half_width = car.width * 0.5f};
 }
 
+const TrackPath* racePathOf(const World& world) {
+    const TrackKind* const track = world.content.tracks.find(world.track);
+    return track != nullptr && track->path && !track->path->nodes.empty() ? track->path.get() : nullptr;
+}
+
 float gapAlong(const TrackPath& path, float from, float to) {
     const float gap = to - from;
     return path.start != 0 && path.lap_length > 0 ? std::remainder(gap, path.lap_length) : gap;

@@ -14,11 +14,6 @@ namespace {
 
 constexpr float COMES_NEARER = 2;  // metres a second
 
-const TrackPath* pathOf(const World& world) {
-    const TrackKind* const track = world.content.tracks.find(world.track);
-    return track != nullptr && track->path && !track->path->nodes.empty() ? track->path.get() : nullptr;
-}
-
 float speedAlong(const TrackPath& path, const Rider& rider) {
     const Vec2f along = RR_bezier2Tangent(path.nodeCurve(rider.info.node), RR_clampF(rider.info.t, 0, 1));
     return RR_vec2Dot(RR_vec3ToVec2(rider.machine.body.vel), along);
@@ -67,7 +62,7 @@ bool startChase(const World& world, Vehicle& car, RiderId rider) {
     if (car.kind != VehicleKind::POLICE_CAR || wanted == nullptr || !wanted->info.racing || !(world.rules.police.car_chase_seconds > 0)) {
         return false;
     }
-    const TrackPath* const path = pathOf(world);
+    const TrackPath* const path = racePathOf(world);
     car.chase = CarChase::CHOSEN;
     car.chased = rider;
     car.chase_time = world.rules.police.car_chase_seconds;
