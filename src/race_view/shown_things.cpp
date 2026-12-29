@@ -80,15 +80,18 @@ bool brakesNow(const Vehicle& vehicle) {
     return controls.brake > 0 || controls.has_handbrake;
 }
 
-// What somebody sits in is corrected with them. It turns about its rear end, as RiderCorrection::bike_place is of that.
+// What somebody sits in is corrected with them, once however many they are: all in there have the same correction. It turns about
+// its rear end, as RiderCorrection::bike_place is of that.
 template <typename Shown>
 void correct(std::vector<Shown>& all, const World& world, decltype(Shown::id) Seat::* sits_in, std::span<const RiderCorrection> corrections) {
+    std::vector<decltype(Shown::id)> done;
     for (const RiderCorrection& by : corrections) {
         const Rider* const rider = world.riders.find(by.id);
         const auto shown = rider != nullptr && rider->seat.*sits_in ? std::ranges::find(all, rider->seat.*sits_in, &Shown::id) : all.end();
-        if (shown == all.end()) {
+        if (shown == all.end() || std::ranges::find(done, shown->id) != done.end()) {
             continue;
         }
+        done.push_back(shown->id);
         ThingPlace& now = shown->now;
         const Vec3f& rear = rider->machine.draw_rear_pos;
         const Vec3f to_foot = RR_vec3Sub(now.place, rear);

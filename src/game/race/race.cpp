@@ -18,6 +18,7 @@
 #include "game/race/score.hpp"
 #include "game/race/spawn_plan.hpp"
 #include "game/riders/cpu_rider.hpp"
+#include "game/things/seats.hpp"
 #include "game/traffic/spawn.hpp"
 #include "game/traffic/traffic.hpp"
 
@@ -320,7 +321,11 @@ void updateMembers(Ride& ride) {
 void letNewRidersIn(Ride& ride) {
     for (auto [id, rider] : ride.world.riders) {
         if (std::ranges::none_of(ride.world.race.order, [&](const TrackPos& place) { return place.rider == id; })) {
+            const Seat seat = rider.seat;  // a mod may have given them one already
             joinRace(ride, rider, id);
+            if (rider.is_active && (seat.vehicle || seat.object)) {
+                keepSeat(ride.world, rider, seat);
+            }
         }
     }
 }

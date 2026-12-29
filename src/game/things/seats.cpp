@@ -11,6 +11,7 @@
 #include "game/core/numbers.hpp"
 #include "game/core/quat.hpp"
 #include "game/physics/attack.hpp"
+#include "game/physics/bike_controls.hpp"
 #include "game/physics/rider_step.hpp"
 #include "game/race/racer_info.hpp"
 #include "game/riders/cpu_rider.hpp"
@@ -102,6 +103,9 @@ void moveWith(const World& world, const Carrier& carrier, Rider& rider) {
     bike.forward_axis = axes.x;
     bike.side_axis = axes.y;
     bike.normal_axis = axes.z;
+    if (Vec3f side = {-axes.x.y, axes.x.x, 0}; RR_vec3Normalize(side) > 0) {
+        bike.level_side = side;  // the search for the path goes along it
+    }
     bike.terrain_pitch = bike.body.euler.y;
     for (const WheelPlace place : {WheelPlace::FRONT, WheelPlace::REAR}) {
         BikeWheel& wheel = bike.wheel[place];
@@ -162,6 +166,11 @@ void leaveSeat(Ride& ride, Rider& rider) {
         CpuRider self(ride, rider);
         RR_cpuReset(self);
     }
+    // In there nobody was put back, however long they were away from the path. That begins now.
+    if (rider.path.off_since >= 0) {
+        findPathAgain(ride, rider);
+        rider.path.off_since = rider.path.off_since >= 0 ? ride.world.race.time : rider.path.off_since;
+    }
 }
 
 }  // namespace
@@ -190,7 +199,7 @@ Vec3f seatSize(const World& world, const Seat& seat) {
 
 RiderId driverOf(const World& world, VehicleId id) {
     for (const auto [rider_id, rider] : world.riders) {
-        if (rider.seat.drives && rider.seat.vehicle == id) {
+        if (rider.seat.drives && !rider.seat.leaves && rider.seat.vehicle == id) {
             return rider_id;
         }
     }
@@ -219,6 +228,12 @@ bool sitIn(World& world, Rider& rider, const Seat& seat) {
     }
     moveWith(world, *carrier, rider);
     return true;
+}
+
+void keepSeat(const World& world, Rider& rider, const Seat& seat) {
+    sitDown(rider);
+    rider.seat = seat;
+    goAlong(world, rider);
 }
 
 void getOut(Rider& rider, const JoinPlace& way_out) {
@@ -255,6 +270,10 @@ void driveFromSeat(Ride& ride, Rider& rider, const RiderInput& input) {
     if (!rider.info.finished && !rider.info.cop_finished) {
         RR_racerFollowPath(ride, rider);
     }
+    if (rider.controls_filter == ControlsFilter::WAIT_FOR_LEADER) {
+        RideControls none;
+        RR_racerControlsWaitForLeader(rider, none, hasLeaderPassed(ride.world, rider));
+    }
     const bool is_computer = rider.control == RiderControl::COMPUTER;
     const RiderInput given = is_computer ? inputOf(rider.orders) : input;
     rider.buttons_before = given.buttons;
@@ -277,6 +296,6 @@ void goAlongAll(Ride& ride) {
 }
 
 bool isWhole(const Seat& seat) {
-    const auto is_near = [](float metres) { return metres >= 0 && metres <= FARTHEST_CAMERA; };  // not for NaN either
+    const auto is_near = [](float metres) { return metres == FITS_SIZE || (metres >= 0 && metres <= FARTHEST_CAMERA); };  // not for NaN either
     return is_near(seat.camera_distance) && is_near(seat.camera_height);
 }

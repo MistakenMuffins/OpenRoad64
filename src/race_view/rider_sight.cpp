@@ -130,16 +130,20 @@ void sitDown(const World& world, const Rider& rider, RiderSight& state) {
     constexpr float BIKE_REACH = 1, BIKE_HEIGHT = 1.5f;  // metres: what the usual distances are made for
     constexpr float USUAL_DISTANCE = 6.2f;               // DISTANCE_ONE_VIEW
     constexpr float STEEPEST = 0.6f;                     // radians
-    constexpr float BACKS_UP = 10;                       // metres a second. Whoever is faster is sliding
+    constexpr float MOVES = 5;                           // metres a second over the ground, as for a bike
+    constexpr float BACKS_UP = 10;                       // the same: a vehicle that goes backwards faster than that is sliding
     const Seat& seat = rider.seat;
     const Body& body = rider.machine.body;
     const Vec3f size = seatSize(world, seat);
     state.is_seated = true;
-    state.camera_reach = seat.camera_distance > 0 ? seat.camera_distance - USUAL_DISTANCE : std::max(std::max(size.x, size.y) * 0.5f - BIKE_REACH, 0.0f) * 1.3f + std::max(size.z - BIKE_HEIGHT, 0.0f);
-    if (seat.camera_height > 0) {
+    state.camera_reach = seat.camera_distance != FITS_SIZE ? seat.camera_distance - USUAL_DISTANCE : std::max(std::max(size.x, size.y) * 0.5f - BIKE_REACH, 0.0f) * 1.3f + std::max(size.z - BIKE_HEIGHT, 0.0f);
+    if (seat.camera_height != FITS_SIZE) {
         state.bike_middle.z += seat.camera_height - size.z * 0.5f;
     }
-    state.backs_up = state.speed < BACKS_UP && RR_vec3Dot(body.vel, body.axes.x) < 0;
+    const float speed = RR_vec2Length(RR_vec3ToVec2(body.vel));
+    const bool goes_back = RR_vec3Dot(body.vel, body.axes.x) < 0;
+    state.follows_nose = speed <= MOVES || (goes_back && (seat.object || speed < BACKS_UP));
+    state.top = size.z * 0.5f;
     state.bike_has_shadow = state.rider_has_shadow = false;
     for (WheelTrack* const wheel : {&state.rear, &state.front}) {
         wheel->leaves_mark = wheel->is_down = false;

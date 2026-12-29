@@ -27,6 +27,8 @@
 #include "mods/race_scripts.hpp"
 #include "net/script_steps.hpp"
 #include "net/world_parts.hpp"
+#include "replay/replay.hpp"
+#include "replay/replay_file.hpp"
 
 namespace {
 
@@ -78,6 +80,22 @@ private:
     int m_listener;
 };
 
+std::vector<PartKey> changedParts(const WorldParts& before, const WorldParts& now) {
+    std::vector<PartKey> changed;
+    for (const auto& [key, part] : now) {
+        const auto old = before.find(key);
+        if (old == before.end() || old->second != part) {
+            changed.push_back(key);
+        }
+    }
+    for (const auto& [key, part] : before) {
+        if (!now.contains(key)) {
+            changed.push_back(key);
+        }
+    }
+    return changed;
+}
+
 struct Race {
     World world;
     const WorldMap& map;
@@ -85,17 +103,20 @@ struct Race {
     std::unique_ptr<RaceScripts> scripts;
     ScriptSteps steps;
     std::vector<RideEvent> events;  // of all steps
+    ReplayRecorder* recorder = nullptr;
+    WorldParts before;  // after the last step's physics; what is another now, a script or the test has changed
 
-    Race(const Content& content, const WorldMap& world_map, const std::vector<Mod>& mods, int computer_riders = 0, float per_km = 0) : map(world_map) {
+    Race(const Content& content, const WorldMap& world_map, const std::vector<Mod>& mods, int computer_riders = 0, float per_km = 0, TrackNumber track = TRACK_BAYSIDE, GameMode mode = GameMode::THRASH) : map(world_map) {
         world.content = content;
         world.rules.computer_riders.count = computer_riders;
         world.rules.vehicles_per_km = per_km;
+        world.rules.mode = mode;
         if (!mods.empty()) {
             scripts = makeLuaScripts();
             std::string problem;
             check(scripts->load(mods, world, problem), "it loads " + problem);
         }
-        expect(startRace(world, baseId(TRACK_BAYSIDE)), "a race");
+        expect(startRace(world, baseId(track)), "a race");
         ann = addRider(world, "Ann", content.bikes[0].id, RiderControl::PLAYER);
         steps.raceBegins();
     }
@@ -105,7 +126,14 @@ struct Race {
         std::vector<RiderInput> inputs(world.riders.slotCount());
         inputs[ann.index] = input;
         std::vector<RideEvent> now;
+        if (recorder != nullptr) {
+            recorder->beginStep(world, inputs, changedParts(before, partsOf(world)), false);
+        }
         stepRace(world, map, inputs, now);
+        if (recorder != nullptr) {
+            recorder->endStep(now);
+            before = partsOf(world);
+        }
         if (scripts) {
             steps.run(*scripts, world, {}, now);
         }
@@ -301,6 +329,218 @@ void testHelicopter(const Content& content, const WorldMap& map) {
     expect(race.rider().body.on_bike && isWhole(race.world, map), "and goes on after that");
 }
 
+// Out of a car and into it at once, off the road, and by a script on the first day.
+void testChanges(const Content& content, const WorldMap& map) {
+    std::puts("Getting in and out:");
+    const ScriptErrors errors;
+    Race race(content, map, modsWith(R"(
+        events.onStep(function()
+            if race.step() == 200 then
+                local car = race.vehicles()[1]
+                local x, y, z = car.position()
+                local cat = race.addRider({ name = "Cat", x = x, y = y, z = z, heading = 0, speed = 0 })
+                assert(cat.enter(car))
+            end
+        end))"));
+    race.rest(6);
+    const VehicleId car = race.addCar(0);
+    race.rest(3);
+    RiderId cat;
+    for (const auto [id, rider] : race.world.riders) {
+        cat = rider.name == "Cat" ? id : cat;
+    }
+    const auto riderOf = [&](RiderId id) -> Rider& { return *race.world.riders.find(id); };
+    expect(cat && riderOf(cat).seat.vehicle == car && riderOf(cat).seat.drives, "who joins the race gets into a car at once");
+    Seat seat;
+    seat.vehicle = car;
+    expect(sitIn(race.world, race.rider(), seat) && !race.rider().seat.drives, "Ann sits beside Cat");
+    race.rest(1);
+    getOut(riderOf(cat), {});
+    expect(sitIn(race.world, race.rider(), seat) && race.rider().seat.drives, "and takes the wheel in the step in which Cat leaves");
+    race.step({});
+    expect(driverOf(race.world, car) == race.ann && !isSeated(riderOf(cat)), "so she drives, and Cat is out");
+
+    // One of the police who still waited by the road when a mod put them in a car.
+    race.rest(4);  // Cat rides ahead
+    race.rider().controls_filter = ControlsFilter::WAIT_FOR_LEADER;
+    race.step({});
+    expect(race.rider().controls_filter == ControlsFilter::NONE, "who waited for the leader may drive once they have passed");
+
+    race.ride(20);
+    const Bike& bike = race.rider().machine;
+    const Vec3f& nose = race.world.vehicles.find(car)->body.axes.x;
+    check(RR_vec3Dot(bike.level_side, nose) < 0.01f && RR_vec3Dot(bike.level_side, {-nose.y, nose.x, 0}) > 0.9f, "the race knows which way she looks");
+
+    // Out again after a long time away from the path: on the road she is on it again, and the wrong way round the time begins now.
+    // Only where several players race is a player put back for that.
+    riderOf(cat).control = RiderControl::PLAYER;
+    constexpr float LONG_AGO = 1;
+    race.step({});
+    race.rider().path.off_since = LONG_AGO;
+    Vec3f place = bike.body.pos;
+    getOut(race.rider(), {});
+    race.step({});
+    expect(race.rider().path.off_since < 0 && RR_vec3Distance(bike.body.pos, place) < 8, "on the road she stays where she got out");
+
+    expect(sitIn(race.world, race.rider(), seat), "in again");
+    setVelocity(race.world, race.rider(), {});
+    setHeading(race.world, race.rider(), RR_angleWrap(headingOf(race.rider()) + PI));  // so she isn't on the path again
+    race.rider().path.off_since = LONG_AGO;
+    getOut(race.rider(), {});
+    race.step({});
+    int steps = 0;
+    for (place = bike.body.pos; RR_vec3Distance(bike.body.pos, place) < 10 && steps < 20 * RATE; steps++) {
+        place = bike.body.pos;
+        race.step({});
+    }
+    check(steps > 3 * RATE && steps < 8 * RATE, std::format("and the wrong way round she is put back after {:.1f} s, not at once", static_cast<float>(steps) / RATE));
+    expect(isWhole(race.world, map), "another PC would take this race");
+}
+
+void testReplay(const Content& content, const WorldMap& map) {
+    std::puts("Watched again:");
+    const ScriptErrors errors;
+    Race race(content, map, modsWith(""), 4, 6);
+    ReplayRecorder recorder;
+    race.recorder = &recorder;
+    race.rest(6);
+    race.addCar(0);
+    race.rest(1);
+    race.press(GET_IN);
+    const bool drives = isSeated(race.rider());
+    race.ride(20);
+    race.press(GET_IN);
+    race.rest(3);
+    race.press(FLY);
+    const bool flies = isSeated(race.rider());
+    for (int i = 0; i < 15 * RATE; i++) {
+        race.step(pressing(roadInput(race.world, race.rider(), 0), UP));
+    }
+    race.press(FLY);
+    race.rest(10);
+    expect(drives && flies && !isSeated(race.rider()), "a race by car, in the air and by bike");
+    const std::optional<Replay> replay = unpackReplay(packReplay(recorder.take()));
+    expect(replay.has_value(), "its file can be read");
+    if (!replay) {
+        return;
+    }
+    // From the beginning, and from each place that one can jump to.
+    int jumps = 0;
+    bool is_right = true;
+    World shown;
+    shown.content = content;
+    for (std::size_t from = 0; from < replay->steps.size(); from++) {
+        if (!replay->steps[from].is_whole) {
+            continue;
+        }
+        jumps++;
+        // In the World of the last one, as when somebody jumps while they watch.
+        for (std::size_t i = from; i < replay->steps.size(); i++) {
+            is_right = is_right && beginReplayStep(shown, map, replay->steps[i]);
+            std::vector<RideEvent> events;
+            stepRace(shown, map, replay->steps[i].inputs, events);
+        }
+        is_right = is_right && partsOf(shown) == race.before;
+    }
+    // What was there later isn't there any more after a jump back.
+    addObject(shown, 0, {}, 0);
+    is_right = is_right && beginReplayStep(shown, map, replay->steps[0]) && shown.objects.size() == 0;
+    check(is_right && jumps > 3, std::format("goes as the race did, from {} places on", jumps));
+}
+
+void testBusted(const Content& content, const WorldMap& map) {
+    std::puts("Arrested in a car:");
+    const ScriptErrors errors;
+    Race race(content, map, modsWith(""), 3, 6);
+    race.rest(6);
+    race.addCar(0);
+    race.rest(1);
+    race.press(GET_IN);
+    race.ride(10);
+    expect(isSeated(race.rider()), "she drives");
+    race.rider().wish = StateOrder::BUST;
+    race.step({});
+    expect(race.rider().info.busted && std::ranges::count(race.events, RideEventKind::BUSTED, &RideEvent::kind) == 1, "she is out of the race");
+    race.rest(20);
+    check(!isSeated(race.rider()) && isWhole(race.world, map), "and out of the car");
+}
+
+void testLaps(const Content& content, const WorldMap& map) {
+    std::puts("Three laps in a car:");
+    const ScriptErrors errors;
+    Race race(content, map, modsWith(""), 0, 0, TRACK_DOUBLE_EIGHT, GameMode::THREE_LAPS);
+    race.rest(6);
+    const VehicleId car = race.addCar(0);
+    race.rest(1);
+    race.press(GET_IN);
+    const int first = race.rider().info.lap;
+    race.ride(900);
+    const Rider& rider = race.rider();
+    const int laps = std::abs(rider.info.lap - first);
+    check(rider.info.finished && rider.seat.vehicle == car && laps >= 2, std::format("she finishes after {:.0f} s, the lap changed by {}", static_cast<float>(race.world.step) / RATE, laps));
+}
+
+// One that a mod moves goes through walls, which is up to the mod; a loose one doesn't. Nobody may come to harm but the riders.
+void testCollisions(const Content& content, const WorldMap& map) {
+    std::puts("An object flies into things:");
+    const auto kind = static_cast<int>(std::ranges::find(map.object_kinds, *TextId::parse("base:model_cow_spotted"), &ObjectKind::model) - map.object_kinds.begin());
+    for (const bool is_loose : {true, false}) {
+        for (const int target : {0, 1, 2}) {  // a building, a car, a rider
+            Race race(content, map, {}, target == 2 ? 1 : 0);
+            race.rest(6);
+            const Body& own = race.rider().machine.body;
+            Vec3f goal = own.pos;
+            Vec3f way = own.axes.x;
+            float wall_height = 0;
+            if (target == 0) {
+                float nearest = 1e9f;
+                for (const WorldCell& cell : map.cells) {
+                    for (const Wall& wall : cell.walls) {
+                        const Vec3f middle = RR_vec3Scale(RR_vec3Add(wall.a, wall.b), 0.5f);
+                        const float distance = RR_vec3Distance(middle, own.pos);
+                        if (wall.kind != WallKind::TRIANGLE && wall.height > 6 && RR_vec3Distance(wall.a, wall.b) > 8 && distance < nearest) {
+                            nearest = distance;
+                            goal = middle;
+                            way = {wall.b.y - wall.a.y, wall.a.x - wall.b.x, 0};
+                            wall_height = wall.height;
+                        }
+                    }
+                }
+                RR_vec3Normalize(way);
+            } else if (target == 1) {
+                race.addCar(0, 15);
+                race.rest(1);
+                goal = race.world.vehicles.find((*race.world.vehicles.begin()).id)->body.pos;
+            }
+            const float height = target == 0 ? wall_height * 0.4f : 0.3f;
+            const Vec3f start = RR_vec3Add(goal, RR_vec3Add(RR_vec3Scale(way, -12), {0, 0, height}));
+            const ObjectId id = addObject(race.world, kind, start, std::atan2(way.y, way.x));
+            Seat seat;
+            seat.object = id;
+            if (target != 2) {
+                expect(sitIn(race.world, race.rider(), seat), "she sits in it");
+            }
+            MovingObject& object = *race.world.objects.find(id);
+            object.is_loose = is_loose;
+            object.gravity = 0;
+            object.vel = RR_vec3Scale(way, 40);
+            bool is_fine = true;
+            float farthest = 0;
+            for (int i = 0; i < 4 * RATE; i++) {
+                if (!is_loose) {
+                    object.vel = RR_vec3Scale(way, i < RATE ? 40.0f : -40.0f);  // through it, and back
+                }
+                race.step({});
+                is_fine = is_fine && isWhole(race.world, map) && std::isfinite(RR_vec3Length(object.pos)) && std::isfinite(RR_vec3Length(race.rider().machine.body.pos));
+                farthest = i < RATE ? RR_maxF(farthest, RR_vec3Dot(RR_vec3Sub(object.pos, start), way)) : farthest;
+            }
+            const auto hits = std::ranges::count(race.events, id, &RideEvent::object);
+            const char* const what = target == 0 ? "a building" : target == 1 ? "a car" : "a rider";
+            check(is_fine && (target == 0 ? (farthest < 20) == is_loose : hits > 0), std::format("{} into {}: {:.0f} m far in the first second, {} hits", is_loose ? "loose" : "moved by a mod", what, farthest, hits));
+        }
+    }
+}
+
 // A mod that nobody uses, and none.
 void testNobodyDrives(const Content& content, const WorldMap& map) {
     std::vector<std::uint32_t> ends;
@@ -412,6 +652,18 @@ void testOnline(const Content& content, const WorldMap& map) {
     session.idle(12);
     session.checkAgreement();
     expect(isWhole(session.host().world(), map), "every PC would take this race");
+
+    // Bob's PC hears nothing for a while, and then of the whole race anew.
+    const auto objects = [](const TestClient& test_client) { return test_client.client->world().objects.size(); };
+    expect(objects(bob) > 0, "Bob sees the helicopter");
+    bob.is_stalled = true;
+    session.idle(8);
+    removeObject(const_cast<World&>(session.host().world()), craft);
+    session.idle(4);
+    bob.is_stalled = false;
+    session.idle(8);
+    check(session.host().world().objects.size() == 0 && objects(ann) == 0 && objects(bob) == 0, "what went meanwhile is gone for him too");
+    session.checkAgreement();
 }
 
 }  // namespace
@@ -429,6 +681,11 @@ int main(int argument_count, char** arguments) {
         testDrive(content, assets->world);
         testToTheEnd(content, assets->world);
         testHelicopter(content, assets->world);
+        testChanges(content, assets->world);
+        testReplay(content, assets->world);
+        testBusted(content, assets->world);
+        testLaps(content, assets->world);
+        testCollisions(content, assets->world);
         testNobodyDrives(content, assets->world);
         testOnline(content, assets->world);
     }

@@ -31,6 +31,8 @@ void RR_racerNoControls(RideControls& controls);
 void RR_racerControlsAtStart(RideControls& controls);
 // ROLL_OUT: after the finish the bike rolls to a stop.
 void RR_racerControlsRollOut(RideControls& controls);
+// Whether one of the police who waits by the road may ride now. Who waits by a mod's word stays.
+bool hasLeaderPassed(const World& world, const Rider& rider);
 // WAIT_FOR_LEADER: a cop who waits by the road with his engine off, until the first one has passed him.
 void RR_racerControlsWaitForLeader(Rider& rider, RideControls& controls, bool has_leader_passed);
 

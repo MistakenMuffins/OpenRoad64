@@ -167,6 +167,7 @@ bool ClientRace::takeWhole() {
     m_confirmed.riders.clear();
     m_confirmed.vehicles.clear();
     m_confirmed.people.clear();
+    m_confirmed.objects.clear();
     m_confirmed.shared_values.clear();
     for (const Change& change : whole.changes) {
         const std::optional<Bytes> part = applyChange({}, change.bytes);

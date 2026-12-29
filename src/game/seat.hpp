@@ -6,6 +6,8 @@
 #include "game/race/standing.hpp"
 #include "game/vehicle_id.hpp"
 
+constexpr float FITS_SIZE = -1;
+
 struct Seat {
     // One of the two. Neither: on the bike, as always.
     VehicleId vehicle;
@@ -13,9 +15,9 @@ struct Seat {
     bool drives = false;      // the vehicle does what they steer
     bool is_players = false;  // a player got in. If the computer takes over, it goes on by bike
 
-    // Of the usual view, in metres. 0: as it fits the size of the thing.
-    float camera_distance = 0;
-    float camera_height = 0;  // of the middle of the picture, above the thing's foot
+    // Of the usual view, in metres, or as it fits the size of the thing.
+    float camera_distance = FITS_SIZE;
+    float camera_height = FITS_SIZE;  // of the middle of the picture, above the thing's foot
 
     // --- For the next step ---
     bool leaves = false;

@@ -99,6 +99,7 @@ bool beginReplayStep(World& world, const WorldMap& map, const ReplayStep& step) 
         world.riders.clear();
         world.vehicles.clear();
         world.people.clear();
+        world.objects.clear();
         world.shared_values.clear();
     }
     for (const auto& [key, part] : step.changes) {

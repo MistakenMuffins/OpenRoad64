@@ -48,7 +48,7 @@ CameraAngles anglesFor(const RaceCamera& camera, const RiderSight& rider, float 
 float headingTo(const Vec3f& from, const Vec3f& to) { return RR_atan2Fast(to.y - from.y, to.x - from.x); }
 
 float RR_cameraModeFollow(const RiderSight& rider) {
-    if (rider.speed > 5 && !rider.backs_up) {
+    if (rider.speed > 5 && !rider.follows_nose) {
         return RR_atan2Fast(rider.velocity.y, rider.velocity.x) - rider.bike_euler.x * YAW_PER_LEAN;
     }
     return rider.bike_euler.z - rider.bike_euler.x * YAW_PER_LEAN;

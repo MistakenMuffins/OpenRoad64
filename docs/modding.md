@@ -956,9 +956,10 @@ your script reads `rider.controls()` and buttons of your own, and moves it. This
 - `loose = true` makes it hit the ground, buildings, riders and cars. What a hit does to its speed is in `velocity()`, and
   `events.onObjectHit` tells who ran into it. Without `loose` it goes through everything. `object.setGravity(0)` lets it hover.
 - `rider.enter` gives `false` if the rider is out of the race or their bike is wrecked. Who sits in another thing changes over.
+- A model has to be built facing forward, or it flies sideways, as the game's blimp does.
 - `camera_distance` is how far away the usual camera is, `camera_height` how high above the thing's foot it looks, both in metres. Without
   them they fit its size: that of a vehicle, and of an object what others run into. The blimp of the game is far larger than that, so it
-  wants 130 metres, and its model looks to the side. For any other camera take `draw.setCamera`, and `hud.replace` for other dials.
+  wants 130 metres. For any other camera take `draw.setCamera`, and `hud.replace` for other dials.
 - Online a player's own vehicle reacts at once, as their bike does. What your script moves reacts for a guest as soon as the host has
   answered: that is the time of their connection there and back.
 - One of the computer's riders drives with what `rider.setControls` says. `vehicle.setControls` goes before any driver. After

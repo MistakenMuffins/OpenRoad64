@@ -47,7 +47,7 @@ target_compile_definitions(car_mods_test PRIVATE TEST_ROM="${OR64_TEST_ROM}" OR6
 add_port_test(trains_test net_test_tools mods)
 target_compile_definitions(trains_test PRIVATE TEST_ROM="${OR64_TEST_ROM}")
 # Riders who drive cars.
-add_port_test(driving_test net_test_tools mods)
+add_port_test(driving_test net_test_tools mods replay)
 target_compile_definitions(driving_test PRIVATE TEST_ROM="${OR64_TEST_ROM}" OR64_MODDING_GUIDE="${CMAKE_CURRENT_SOURCE_DIR}/../../docs/modding.md")
 # What mods change about riders.
 add_port_test(values_test net_test_tools mods)

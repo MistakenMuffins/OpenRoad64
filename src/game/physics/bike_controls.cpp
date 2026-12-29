@@ -165,14 +165,13 @@ void filterControls(const Ride& ride, Rider& rider, RideControls& controls) {
             }
             break;
         case ControlsFilter::ROLL_OUT: RR_racerControlsRollOut(controls); break;
-        case ControlsFilter::WAIT_FOR_LEADER: {
-            // Who waits by a mod's word stays.
-            const TrackPos* const first = firstInOrder(ride.world);
-            const bool has_passed = rider.police.duty == PoliceDuty::NONE && first != nullptr && first->dist > trackPosOf(ride.world, rider).dist;
-            RR_racerControlsWaitForLeader(rider, controls, has_passed);
-            break;
-        }
+        case ControlsFilter::WAIT_FOR_LEADER: RR_racerControlsWaitForLeader(rider, controls, hasLeaderPassed(ride.world, rider)); break;
     }
+}
+
+bool hasLeaderPassed(const World& world, const Rider& rider) {
+    const TrackPos* const first = firstInOrder(world);
+    return rider.police.duty == PoliceDuty::NONE && first != nullptr && first->dist > trackPosOf(world, rider).dist;
 }
 
 void RR_racerNoControls(RideControls& controls) {

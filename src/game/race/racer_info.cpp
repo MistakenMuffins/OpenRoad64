@@ -147,9 +147,14 @@ void RR_racerFollowPath(Ride& ride, Rider& rider) {
         }
         return;
     }
-    if (!searchesNow(ride.world, rider.machine.racer)) {
-        return;
+    if (searchesNow(ride.world, rider.machine.racer)) {
+        findPathAgain(ride, rider);
     }
+}
+
+void findPathAgain(Ride& ride, Rider& rider) {
+    PathPos& path = rider.path;
+    const Vec2f pos = RR_vec3ToVec2(rider.body.body.pos);
     int seg = RR_racerFindNode(ride, rider);
     if (seg == -1) {
         return;

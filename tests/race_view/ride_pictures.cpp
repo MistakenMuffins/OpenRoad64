@@ -41,7 +41,7 @@ class ScriptedRace {
 public:
     static constexpr int NO_FIGHT = -1;
 
-    ScriptedRace(const Assets& assets, bool jumps, int fight, const std::string& seat) : m_map(assets.world), m_inputs(RIDERS), m_jumps(jumps), m_fight(fight), m_seat(seat.substr(0, seat.find('@'))), m_camera_distance(seat.find('@') != std::string::npos ? std::strtof(seat.c_str() + seat.find('@') + 1, nullptr) : 0) {
+    ScriptedRace(const Assets& assets, bool jumps, int fight, const std::string& seat) : m_map(assets.world), m_inputs(RIDERS), m_jumps(jumps), m_fight(fight), m_seat(seat.substr(0, seat.find('@'))), m_camera_distance(seat.find('@') != std::string::npos ? std::strtof(seat.c_str() + seat.find('@') + 1, nullptr) : FITS_SIZE) {
         world.content = raceContent(assets);
         world.rules.level = jumps ? RaceLevel::LEVEL_1 : RaceLevel::LEVEL_3;
         world.random.seed = 64;

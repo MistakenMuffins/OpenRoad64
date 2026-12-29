@@ -12,7 +12,7 @@ inline bool isSeated(const Rider& rider) { return rider.seat.vehicle || rider.se
 // Whether they and the bike are in the world by themselves.
 inline bool isOutside(const Rider& rider) { return rider.is_active && !isSeated(rider); }
 constexpr float FASTEST_JOIN = 100;  // metres a second, for whoever is put on the road by a mod
-// Nobody, if nobody drives it.
+// Nobody, if nobody drives it. Not who gets out in the next step.
 RiderId driverOf(const World& world, VehicleId id);
 // How long, wide and high what they sit in is, in metres. Nothing if its size isn't known.
 Vec3f seatSize(const World& world, const Seat& seat);
@@ -22,6 +22,8 @@ Vec3f seatSize(const World& world, const Seat& seat);
 // Whether that is possible: not for whoever is out of the race or has no bike left. The first one in a vehicle drives it and takes it
 // over from the traffic. Without orders it stands when they are gone. Who sat in another thing changes over.
 bool sitIn(World& world, Rider& rider, const Seat& seat);
+// Who sat there before their first step was set up for it on a bike.
+void keepSeat(const World& world, Rider& rider, const Seat& seat);
 // Beside the thing, on the side where the middle of the road is, as fast as it is.
 JoinPlace usualWayOut(const World& world, const Rider& rider);
 // In the next step.

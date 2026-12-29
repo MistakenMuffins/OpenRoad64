@@ -25,8 +25,8 @@ int riderEnter(ScriptState& state, World& world, Rider& rider, const Args& args)
     }
     if (args.count() == 2) {
         const Options options(args, 1, {"camera_distance", "camera_height"});
-        seat.camera_distance = options.has("camera_distance") ? options.number("camera_distance", NEAREST_CAMERA, FARTHEST_CAMERA) : 0;
-        seat.camera_height = options.number("camera_height", 0, FARTHEST_CAMERA, 0);
+        seat.camera_distance = options.has("camera_distance") ? options.number("camera_distance", NEAREST_CAMERA, FARTHEST_CAMERA) : FITS_SIZE;
+        seat.camera_height = options.has("camera_height") ? options.number("camera_height", 0, FARTHEST_CAMERA) : FITS_SIZE;
     }
     return giveBack(args, sitIn(world, rider, seat));
 }

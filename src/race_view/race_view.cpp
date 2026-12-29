@@ -741,7 +741,7 @@ void RaceShow::addSprites(RaceView& view, std::span<const Particle> from_weapons
         if (m_states[i].is_it && riders[i].id != view.rider) {
             constexpr float ARROW_SCALE = 2;
             const Vec3f& body = m_states[i].body_place;
-            Sprite& arrow = sprites.emplace_back(spriteAt(SPRITE_ARROW_DOWN, {body.x, body.y, body.z + 1}, ARROW_SCALE));
+            Sprite& arrow = sprites.emplace_back(spriteAt(SPRITE_ARROW_DOWN, {body.x, body.y, body.z + m_states[i].top + 1}, ARROW_SCALE));
             arrow.color.alpha = 0.75f;
             arrow.shrink = SHRINK;
         }

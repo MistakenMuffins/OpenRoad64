@@ -610,6 +610,37 @@ void testFreeCars() {
     expect(marks.all().size() == count, "the same if the step is done again");
 }
 
+void testSeats() {
+    World world;
+    world.rules.steps_per_second = 25;
+    const ObjectId id = world.objects.add({});
+    std::vector<RiderCorrection> corrections;
+    for (int i = 0; i < 2; i++) {
+        Rider rider;
+        rider.is_active = true;
+        rider.seat.object = id;
+        corrections.push_back({.id = world.riders.add(rider), .bike_place = {2, 0, 0}});
+    }
+    std::vector<ShownObject> shown;
+    updateShownObjects(shown, world, corrections);
+    expect(isNear(shown[0].now.place.x, 2), "what two sit in is corrected once");
+
+    Rider& rider = *world.riders.find(corrections[0].id);
+    const auto followsNose = [&](const Vec3f& vel) {
+        rider.machine.body.vel = vel;
+        rider.machine.body.speed = RR_vec3Length(vel);
+        return riderSightOf(world, rider).follows_nose;
+    };
+    rider.machine.body.axes = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+    expect(followsNose({0.1f, -0.1f, 20}) && followsNose({-30, 1, 0}), "the camera stays behind what rises or flies backwards");
+    expect(!followsNose({20, 20, 0}), "else it looks where that goes");
+    const float usual = riderSightOf(world, rider).bike_middle.z;
+    rider.seat.camera_height = 0;
+    const float foot = riderSightOf(world, rider).bike_middle.z;
+    rider.seat.camera_height = 2;
+    expect(foot <= usual && isNear(riderSightOf(world, rider).bike_middle.z, foot + 2), "a height of 0 is a height as well");
+}
+
 // --- What needs models: a rider whose first bone turns with his lean, and a bike with two wheels ---
 
 struct ModelStage : Stage {
@@ -894,6 +925,7 @@ int main() {
     testMarks();
     testMarksOfMods();
     testFreeCars();
+    testSeats();
     testPeople();
     testParticles();
     return finishTest("race_view_test");

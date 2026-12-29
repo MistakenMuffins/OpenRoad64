@@ -28,6 +28,8 @@ bool RR_racerTrackUpdate(Ride& ride, Rider& rider);
 // The second half of that: whether he is off the track, and what he skipped there. `moved`: how far he got along the track in this step.
 void noteSkipped(Ride& ride, Rider& rider, float moved, bool was_off_path);
 // Whoever is off the path is looked for every so many steps, each rider in a step of his own.
+// Then: one who has lost the path is on it again if it is found where they are.
+void findPathAgain(Ride& ride, Rider& rider);
 bool searchesNow(const World& world, RiderId id);
 // Notes when he lost the path.
 void RR_racerLeavePath(const World& world, Rider& rider);

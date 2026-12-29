@@ -393,12 +393,14 @@ void RaceScreen::feel(const std::vector<RideEvent>& events) {
         const bool is_blow = is_daze || event.kind == RideEventKind::BLOW || event.kind == RideEventKind::BIKE_KICKED || event.kind == RideEventKind::WHEEL_JAMMED;
         const bool is_person = event.kind == RideEventKind::HIT_PERSON;
         const bool is_crash = (event.kind == RideEventKind::VEHICLE_HIT_THING || event.kind == RideEventKind::VEHICLES_CRASH) && event.strength * IMPULSE_PER_SPEED >= HARD_HIT;
-        const auto view = is_crash ? viewIn(event.vehicle, {}) : std::ranges::find(std::as_const(m_views), event.rider, &RaceView::rider);
-        if (is_crash || (is_hit && event.strength >= HARD_HIT) || is_blow || is_person || event.kind == RideEventKind::CRASH) {
-            if (view == m_views.end()) {
+        if (!is_crash && !(is_hit && event.strength >= HARD_HIT) && !is_blow && !is_person && event.kind != RideEventKind::CRASH) {
+            continue;
+        }
+        for (std::size_t player = 0; player < m_views.size(); player++) {
+            const RaceView& view = m_views[player];
+            if (is_crash ? !sitsIn(view, event.vehicle, {}) && !sitsIn(view, event.other_vehicle, {}) : view.rider != event.rider) {
                 continue;
             }
-            const auto player = static_cast<std::size_t>(view - m_views.begin());
             const SDL_JoystickID device = m_input.deviceInUse(static_cast<int>(player));
             const Uint16 strength = rumbleStrength(m_controls.players[player].rumble);
             if (device == KEYS_AND_MOUSE || strength == 0) {
@@ -531,14 +533,12 @@ std::optional<Vec3f> RaceScreen::shownPlace(ObjectId id) const {
 
 CueSounds::Places RaceScreen::shownPlaces() const {
     return {[this](RiderId id) { return shownPlace(id); }, [this](VehicleId id) { return shownPlace(id); }, [this](ObjectId id) { return shownPlace(id); },
-            [this](VehicleId vehicle, ObjectId object) { return viewIn(vehicle, object) != m_views.end(); }};
+            [this](VehicleId vehicle, ObjectId object) { return std::ranges::any_of(m_views, [&](const RaceView& view) { return sitsIn(view, vehicle, object); }); }};
 }
 
-std::vector<RaceView>::const_iterator RaceScreen::viewIn(VehicleId vehicle, ObjectId object) const {
-    return std::ranges::find_if(m_views, [&](const RaceView& view) {
-        const Rider* const rider = m_driver.world().riders.find(view.rider);
-        return rider != nullptr && isSeated(*rider) && rider->seat.vehicle == vehicle && rider->seat.object == object;
-    });
+bool RaceScreen::sitsIn(const RaceView& view, VehicleId vehicle, ObjectId object) const {
+    const Rider* const rider = m_driver.world().riders.find(view.rider);
+    return rider != nullptr && ((vehicle && rider->seat.vehicle == vehicle) || (object && rider->seat.object == object));
 }
 
 std::vector<WorldDrawList> RaceScreen::drawWorld() {
