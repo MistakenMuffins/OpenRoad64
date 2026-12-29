@@ -23,6 +23,8 @@
 #include "game/race/spawn_plan.hpp"
 #include "game/traffic/spawn.hpp"
 #include "net/world_parts.hpp"
+#include "worlds/added_world.hpp"
+#include "worlds/road_ground.hpp"
 
 namespace {
 
@@ -262,6 +264,37 @@ void testSurfaces(const Content& content, const WorldMap& map) {
                                                                        dec(braking[Surface::GRASS]) + " on grass");
 }
 
+// Water and grass hold cars back, but nobody stays there for ever, the heaviest neither.
+void testSoftGround(const Content& content, const WorldMap& map) {
+    const auto speedAfter = [&](int model, Surface surface, float hill) {
+        const WorldMap ground_map = groundLike(map, [&](float x) { return 1000 + x * hill; }, surface);
+        TestGround ground(content, ground_map, 25);
+        Vehicle& car = ground.add(model, {0, 0, 1000});
+        car.orders.controls = {.throttle = 1};
+        ground.run(8);
+        return car.body.vel_next.x;
+    };
+    for (const int model : {TAXI, AMBULANCE, TRUCK}) {
+        const float in_water = speedAfter(model, Surface::WATER, 0);
+        const float on_grass = speedAfter(model, Surface::GRASS, 0.2f);
+        check(in_water > 3 && on_grass > 1, std::format("model {} gets to {} m/s in water and to {} up a hill of grass, in 8 s", model, dec(in_water), dec(on_grass)));
+    }
+}
+
+// On a ridge that its belly lies on, and neither end reaches the ground well.
+void testRidge(const Content& content, const WorldMap& map) {
+    const WorldMap ridge = groundLike(map, [](float x) { return LEVEL + std::max(0.0f, 2 - std::fabs(x) * 0.4f); });
+    for (const int model : {TAXI, AMBULANCE, TRUCK}) {
+        TestGround ground(content, ridge, 25);
+        Vehicle& car = ground.add(model, {0, 0, LEVEL + 2.5f});
+        car.orders.controls = {.brake = 1};
+        ground.run(1);
+        car.orders.controls = {.throttle = 1};
+        ground.run(8);
+        expect(car.body.pos_next.x > 10, std::format("model {} gets off a ridge, {} m", model, dec(car.body.pos_next.x)).c_str());
+    }
+}
+
 // --- Hills and jumps ---
 
 void testHill(const Content& content, const WorldMap& map) {
@@ -369,6 +402,65 @@ void testWall(const Content& content, const WorldMap& level) {
         }
     }
     check(true, "a wall holds cars from every side");
+}
+
+// Turning it back onto its wheels hasn't helped, so it is put beside the place: not on the truck that stands there, and without a
+// way that somebody could be hit by.
+void testPutBeside(const Content& content, const WorldMap& level) {
+    for (const int rate : RATES) {
+        TestGround ground(content, level, rate);
+        ground.add(TAXI, {0, 0, LEVEL});
+        ground.add(TRUCK, {5, 0, LEVEL}, 1.57f);
+        Vehicle& car = ground.at(0);
+        ground.step();
+        car.state.motion.righting = 0.001f;
+        car.state.motion.was_righted = true;
+        float longest = 0;
+        for (int i = 0; i < rate; i++) {
+            ground.step();
+            longest = std::max(longest, RR_vec3Length(car.body.step));
+        }
+        const float moved = RR_vec3Distance(car.body.pos_next, {0, 0, LEVEL});
+        expect(moved > 2.5f && longest < 0.1f && ground.hardest(RideEventKind::VEHICLES_CRASH) == 0,
+               std::format("it is put {} m further, not into a truck, no step longer than {} m", dec(moved), dec(longest, 2)).c_str());
+    }
+}
+
+// It rests, until something gives it a speed.
+void testRest(const Content& content, const WorldMap& level) {
+    TestGround ground(content, level, 25);
+    Vehicle& car = ground.add(TAXI, {0, 0, LEVEL});
+    ground.run(3);
+    const Vec3f place = car.body.pos_next;
+    ground.run(3);
+    expect(RR_vec3Distance(place, car.body.pos_next) == 0, "a car at rest stays exactly where it is");
+    car.body.vel_next = {10, 0, 0};
+    ground.run(1);
+    check(car.body.pos_next.x > place.x + 5, "and rolls on when it gets a speed");
+}
+
+// What a race itself puts there.
+void testPlacedObjects(const Content& content, const WorldMap& level) {
+    int tested = 0;
+    for (const bool is_box : {true, false}) {
+        const auto isSolid = [&](const ObjectKind& kind) { return kind.is_box == is_box && !kind.is_pickup && kind.height_cm > 150 && kind.width_cm > 30 && kind.width_cm < 400; };
+        const auto kind = std::ranges::find_if(level.object_kinds, isSolid);
+        if (kind == level.object_kinds.end()) {
+            continue;
+        }
+        const int number = static_cast<int>(kind - level.object_kinds.begin());
+        for (const int rate : RATES) {
+            TestGround ground(content, level, rate);
+            ground.world.placed_objects.push_back({number, {20, 0, LEVEL}, {0, 0, 0, 1}});
+            const Vehicle& car = ground.add(TAXI, {0, 0, LEVEL}, 0, {50, 0, 0});
+            ground.run(1);
+            const bool is_hit = std::ranges::any_of(ground.events, [&](const RideEvent& event) {
+                return event.kind == RideEventKind::VEHICLE_HIT_THING && event.object_kind == number && event.strength > 40;
+            });
+            tested += is_hit && car.body.pos_next.x < 20 ? 1 : 0;
+        }
+    }
+    check(tested == 6, "placed boxes and posts stop a car at 50 m/s");
 }
 
 struct Crash {
@@ -495,6 +587,74 @@ void testBikes(const Content& content, const WorldMap& map) {
     check(touches > 10 && differences == 0,
           std::format("a bike feels the same from a free car as from the traffic, {} times of {}; the car gets up to {} m/s", 24 - differences,
                       touches, dec(most_push)));
+}
+
+// --- Roads that a mod has drawn ---
+
+// Over the road of a track and back again, with a bridge now and then.
+WorldRoad drawnRoad(const WorldMap& map, const TrackPath& path, float width) {
+    constexpr float FROM = 1000, LENGTH = 1200, EVERY = 60, ASIDE = 45, LIFT = 5;
+    WorldRoad road;
+    road.name = "Test";
+    road.is_race = true;
+    road.width = width;
+    for (int number = 0; static_cast<float>(number) * EVERY < LENGTH; number++) {
+        int node = 0;
+        float t = 0;
+        RR_pathPlaceAt(path, FROM + static_cast<float>(number) * EVERY, 0, node, t);
+        const Vec2f middle = RR_bezier2Point(path.nodeCurve(node), t);
+        const Vec2f left = RR_bezier2Normal(path.nodeCurve(node), t);
+        const float out = ASIDE * static_cast<float>(number % 5 - 2) / 2;
+        const Vec2f place = {middle.x + left.x * out, middle.y + left.y * out};
+        const std::optional<GroundSample> ground = groundNear(map, place.x, place.y, number == 0 ? 1000 : road.points.back().position.z);
+        if (ground) {
+            road.points.push_back({{place.x, place.y, ground->height}, number % 6 == 3 ? LIFT : 0});
+        }
+    }
+    return road;
+}
+
+void testDrawnRoads(Assets& assets, const Content& content) {
+    constexpr int CARS = 8, SECONDS = 20;
+    for (const float width : {12.0f, 5.0f}) {
+        WorldFile file;
+        file.roads.push_back(drawnRoad(assets.world, *content.tracks.find(*TextId::parse("base:track_downtown"))->path, width));
+        AddedWorlds added = addWorlds(assets.world, assets.tracks, std::vector<ModWorld>{{"my_world", file, 1, {}}});
+        const Content with_road = raceContent(assets);
+        const TextId id = trackIdOf("my_world", 0);
+        const TrackKind* const track = with_road.tracks.find(id);
+        expect(track != nullptr && track->path, "the drawn road is a track");
+        for (const int rate : RATES) {
+            World world;
+            world.content = with_road;
+            world.rules.steps_per_second = rate;
+            world.rules.computer_riders.count = 0;
+            world.rules.vehicles_per_km = 0;
+            startRace(world, id);
+            std::vector<VehicleId> cars;
+            for (int i = 0; i < CARS; i++) {
+                cars.push_back(addVehicle(world, *track->path, i * 5, 40 + static_cast<float>(i) * 60, 1));
+                Vehicle& car = *world.vehicles.find(cars.back());
+                takeOver(world, car);
+                car.orders.speed = 12;
+            }
+            std::vector<RideEvent> events;
+            float way = 0;
+            int below = 0;
+            for (int step = 0; step < SECONDS * rate; step++) {
+                stepRace(world, assets.world, {}, events);
+                for (const VehicleId car_id : cars) {
+                    const Body& body = world.vehicles.find(car_id)->body;
+                    way += body.speed * world.rules.stepSeconds();
+                    const std::optional<GroundSample> ground = groundNear(assets.world, body.pos_next.x, body.pos_next.y, body.pos_next.z);
+                    below += ground && ground->height > body.pos_next.z + 1 ? 1 : 0;
+                }
+            }
+            check(way > CARS * 120 && below < rate,
+                  std::format("on a drawn road {} m wide, {} steps a second: {} m each, {} steps below it", dec(width, 0), rate, dec(way / CARS, 0), below));
+        }
+        removeWorlds(assets.world, assets.tracks, added);
+    }
 }
 
 // --- Sliding ---
@@ -689,6 +849,7 @@ void testHostile(const Content& content, const WorldMap& map) {
     const bool is_any_taken =
         isTaken([&](Vehicle& car) { car.body.pos_next.x = nan; }) || isTaken([&](Vehicle& car) { car.body.vel_next.z = 1e20f; }) ||
         isTaken([&](Vehicle& car) { car.body.ang_vel_next.y = nan; }) || isTaken([&](Vehicle& car) { car.body.quat_next = {0, 0, 0, 0}; }) ||
+        isTaken([&](Vehicle& car) { car.body.axes_next = {{0, 0, 0}, {0, 0, 0}, {0, 0, 0}}; }) ||
         isTaken([&](Vehicle& car) { car.body.impulse.x = nan; }) || isTaken([&](Vehicle& car) { car.state.motion.wheels_down = 5; }) ||
         isTaken([&](Vehicle& car) { car.state.motion.righting = nan; }) || isTaken([&](Vehicle& car) { car.state.motion.steer_angle = nan; });
     check(!is_any_taken, "a car that is no whole one isn't taken");
@@ -712,7 +873,7 @@ int main(int argument_count, char** arguments) {
         std::puts("skipped: no ROM");
         return finishTest("car_physics_test");
     }
-    const std::optional<Assets> assets = loadAssets(readWholeFile(TEST_ROM));
+    std::optional<Assets> assets = loadAssets(readWholeFile(TEST_ROM));
     expect(assets.has_value(), "the ROM gives its assets");
     if (assets) {
         const Content content = raceContent(*assets);
@@ -720,14 +881,20 @@ int main(int argument_count, char** arguments) {
         testLevelRoad(content, level);
         testEveryModel(content, level);
         testSurfaces(content, assets->world);
+        testSoftGround(content, assets->world);
+        testRidge(content, assets->world);
         testHill(content, assets->world);
         testJump(content, assets->world);
         testFall(content, assets->world);
         testUpright(content, level);
         testWall(content, level);
+        testPutBeside(content, level);
+        testRest(content, level);
+        testPlacedObjects(content, level);
         testCrashes(content, level);
         testTraffic(content, level);
         testBikes(content, assets->world);
+        testDrawnRoads(*assets, content);
         testHandbrake(content, level);
         testWildly(content, assets->world);
         measureCost(content, level);

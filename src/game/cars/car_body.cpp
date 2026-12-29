@@ -78,9 +78,13 @@ Vec3f CarBody::momentumOf(const Vec3f& own_spin) const {
     return RR_vec3Transform({own.x / m_inverse_inertia.x, own.y / m_inverse_inertia.y, own.z / m_inverse_inertia.z}, axes.x, axes.y, axes.z);
 }
 
-void CarBody::move(float seconds) {
+void CarBody::limitSpeed() {
     vel = RR_vec3Scale(vel, limited(RR_vec3Length(vel), FASTEST));
     spin = RR_vec3Scale(spin, limited(RR_vec3Length(spin), FASTEST_SPIN));
+}
+
+void CarBody::move(float seconds) {
+    limitSpeed();
     middle = RR_vec3Add(middle, RR_vec3Scale(vel, seconds));
     const Vec3f half_turn = RR_vec3Scale(spin, seconds * 0.5f);
     turnTo(RR_quatNormalize(RR_quatAdd(RR_quatMul({half_turn.x, half_turn.y, half_turn.z, 0}, quat), quat)));

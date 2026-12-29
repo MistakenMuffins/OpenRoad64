@@ -13,10 +13,18 @@
 namespace {
 
 constexpr float PARTS_PER_SECOND = 120;
+constexpr float STILL = 0.12f;      // metres and radians a second: slower than that it stands still
 constexpr float REST_AFTER = 0.4f;  // seconds that it has stood still
 
 // What is left of it beyond `most`, on either side.
 float beyond(float value, float most) { return value > most ? value - most : value < -most ? value + most : 0; }
+
+// Whether both say the same, more or less.
+bool isAlong(const Axes& axes, const Quat& quat) {
+    constexpr float CLOSE = 0.02f;
+    const Axes right = RR_quatToAxes(quat);
+    return RR_vec3Distance(axes.x, right.x) < CLOSE && RR_vec3Distance(axes.y, right.y) < CLOSE && RR_vec3Distance(axes.z, right.z) < CLOSE;
+}
 
 // Not for NaN either.
 bool isWithin(float value, float most) { return std::fabs(value) <= most; }
@@ -37,13 +45,18 @@ public:
         if (rests(cars, was_pushed)) {
             m_body.vel = {};
             m_body.spin = {};
-            finish(false);
+            finish();
             return;
         }
         const NearSolids solids(m_ride, m_body.middle, m_reach + RR_vec3Length(m_body.vel) * m_ride.length.seconds + 1);
         if (isRighted(m_motion)) {
-            rightCar(m_ride, solids, m_body, m_motion);
-            finish(true);
+            const Righting how = rightCar(m_ride, m_car, solids, m_body, m_motion);
+            finish();
+            m_car.body.vel = {};  // it was moved by hand, so how far it got says nothing about its speed
+            m_car.body.speed = 0;
+            if (how == Righting::PUT_ELSEWHERE) {
+                arriveAtOnce();
+            }
             return;
         }
         const int parts = RR_clampI(wholePart(m_ride.length.seconds * PARTS_PER_SECOND + 0.95f), 1, 30);
@@ -55,7 +68,7 @@ public:
         m_motion.wheels_down = m_wheels.report().touching;
         watchHelpless(m_ride, m_motion, m_body, depth);
         noteStill();
-        finish(false);
+        finish();
         sendEvents();
     }
 
@@ -69,6 +82,7 @@ private:
         m_body.turnPush(body.ang_impulse);
         RR_bodyClearImpulses(body);
         RR_bodyClearForces(body);
+        m_body.limitSpeed();
         return RR_vec3Length(push) > WAKES;
     }
 
@@ -78,7 +92,10 @@ private:
         point.y = m_body.middle.y * GROUND_UNITS_PER_METRE;
         point.z = m_body.middle.z * GROUND_UNITS_PER_METRE;
         if (RR_objUpdateGround(m_ride.ground, point)) {
-            m_body.middle.z = point.z / GROUND_UNITS_PER_METRE + m_body.weight_height;
+            const float height = point.z / GROUND_UNITS_PER_METRE + m_body.weight_height;
+            // Its last place comes along: it hasn't come from there, so nobody may be hit by that way.
+            m_car.body.pos.z += height - m_body.middle.z;
+            m_body.middle.z = height;
         }
         m_motion.needs_ground = false;
     }
@@ -87,14 +104,14 @@ private:
 
     bool rests(const NearCars& cars, bool was_pushed) {
         const bool is_let_go = !holdsStill() && (m_motion.controls.brake > 0 || m_motion.controls.has_handbrake);
-        if (m_controls.throttle > 0 || was_pushed || is_let_go || (m_motion.still_seconds > 0 && cars.isAnyMoving())) {
+        const bool is_moving = RR_vec3Length(m_body.vel) > STILL;
+        if (m_controls.throttle > 0 || is_moving || was_pushed || is_let_go || (m_motion.still_seconds > 0 && cars.isAnyMoving())) {
             m_motion.still_seconds = 0;
         }
         return m_motion.still_seconds >= REST_AFTER;
     }
 
     void noteStill() {
-        constexpr float STILL = 0.12f;  // metres and radians a second
         const bool is_still = m_controls.throttle == 0 && m_motion.wheels_down >= 3 && RR_vec3Length(m_body.vel) < STILL && RR_vec3Length(m_body.spin) < STILL;
         m_motion.still_seconds = is_still ? m_motion.still_seconds + m_ride.length.seconds : 0;
     }
@@ -174,13 +191,11 @@ private:
         return depth;
     }
 
-    // `is_moved`: by hand, so how far it got says nothing about its speed.
-    void finish(bool is_moved) {
+    void finish() {
         Body& body = m_car.body;
         m_body.leaveIn(body);
         RR_bodyStepDelta(body);
-        const Vec3f on_the_way = RR_vec3Scale(body.step, m_ride.length.rate);
-        body.vel = is_moved ? Vec3f{} : on_the_way;
+        body.vel = RR_vec3Scale(body.step, m_ride.length.rate);
         body.speed = RR_vec3Length(body.vel);
         body.ang_vel = body.ang_vel_next;
         m_motion.controls = m_controls;
@@ -196,6 +211,16 @@ private:
         if (RR_vec3Normalize(left) > 0) {
             m_car.level_side = left;
         }
+    }
+
+    // It is there without a way: nobody in between may be hit by it.
+    void arriveAtOnce() {
+        Body& body = m_car.body;
+        body.pos = body.pos_next;
+        body.euler = body.euler_next;
+        body.axes = body.axes_next;
+        body.quat = body.quat_next;
+        RR_bodyStepDelta(body);
     }
 
     void sendEvents() {
@@ -258,7 +283,7 @@ bool isWholeBody(const Vehicle& car) {
     const float length = quat.x * quat.x + quat.y * quat.y + quat.z * quat.z + quat.w * quat.w;
     return isWithin(body.pos, FARTHEST) && isWithin(body.pos_next, FARTHEST) && isWithin(body.vel, FASTEST) && isWithin(body.vel_next, FASTEST) &&
            isWithin(body.ang_vel_next, FASTEST) && isWithin(body.impulse, HARDEST) && isWithin(body.ang_impulse, HARDEST) && isWithin(length - 1, 0.01f) &&
-           isWithin(body.axes_next.x, 1.01f) && isWithin(body.axes_next.y, 1.01f) && isWithin(body.axes_next.z, 1.01f) && isWithin(car.length, 1000) &&
+           isAlong(body.axes_next, quat) && isWithin(car.length, 1000) &&
            isWithin(car.width, 1000) && isWithin(car.height, 1000) && isWithin(car.wheelbase, 1000);
 }
 

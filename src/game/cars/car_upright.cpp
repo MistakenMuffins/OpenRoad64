@@ -13,6 +13,7 @@ constexpr float LIES = 0.75f;     // Axes::z.z below which it lies: 41 degrees o
 constexpr float STEEP = 0.5f;     // Triangle normals' z below which nothing can stand there
 constexpr float SLOW = 2;         // metres a second
 constexpr float JAMMED = 0.35f;   // metres deep in something
+constexpr float LONGEST_FALL = 6;  // seconds: enough for 300 metres
 
 // The ground below a place, in metres, with its normal.
 bool findGroundAt(const Ride& ride, const Vec3f& place, float above, Vec3f& ground, Vec3f& normal) {
@@ -47,11 +48,13 @@ void placeOn(CarBody& car, const Vec3f& ground, const Vec3f& normal) {
     car.spin = {};
 }
 
-// The nearest place around it where it can stand: in rings, further and further out.
-bool putBeside(const Ride& ride, CarBody& car) {
+// The nearest place around it where it can stand and no other vehicle is: in rings, further and further out.
+bool putBeside(Ride& ride, const Vehicle& vehicle, CarBody& car) {
     constexpr int RINGS = 12, PLACES = 8;
     constexpr float GAP = 3, MOST_CLIMB = 8, EVEN = 0.85f;
     const Vec3f from = car.middle;
+    const float reach = car.shape.half_length + car.shape.half_width;
+    const NearCars others(ride, vehicle, reach + GAP * RINGS);
     for (int ring = 1; ring <= RINGS; ring++) {
         for (int i = 0; i < PLACES; i++) {
             const float angle = 2 * PI * static_cast<float>(i) / PLACES;
@@ -64,7 +67,7 @@ bool putBeside(const Ride& ride, CarBody& car) {
             }
             CarBody there = car;
             placeOn(there, ground, normal);
-            if (!NearSolids(ride, there.middle, there.shape.half_length + there.shape.half_width).touches(there)) {
+            if (!others.touches(there) && !NearSolids(ride, there.middle, reach).touches(there)) {
                 car = there;
                 return true;
             }
@@ -73,7 +76,7 @@ bool putBeside(const Ride& ride, CarBody& car) {
     return false;
 }
 
-// Its nose has got into a bank that lies over lower ground, and its wheels stand on that.
+// Its middle is below the ground: its nose has got into a bank that lies over lower ground, or there is no lower ground at all.
 bool isBuried(const Ride& ride, const CarBody& car) {
     constexpr float DEEP = 0.3f;  // metres
     Vec3f ground;
@@ -87,8 +90,11 @@ void watchHelpless(const Ride& ride, CarMotion& motion, const CarBody& car, floa
     const float seconds = ride.length.seconds;
     const bool lies = car.axes.z.z < LIES && motion.wheels_down < 4;  // on a steep hill all its wheels are down
     const bool hangs = motion.wheels_down < 2;
+    // Where the world has a hole it is lifted back to the ground above each time that it has fallen through.
+    const bool falls_for_ever = motion.air_seconds > LONGEST_FALL;
+    // One that is buried can shake there for ever, so its speed says nothing.
     const bool is_slow = RR_vec3Length(car.vel) < SLOW;
-    const bool is_helpless = depth > JAMMED || (is_slow && (lies || hangs || isBuried(ride, car)));
+    const bool is_helpless = depth > JAMMED || isBuried(ride, car) || falls_for_ever || (is_slow && (lies || hangs));
     if (is_helpless) {
         motion.helpless_seconds += seconds;
     } else {
@@ -104,7 +110,7 @@ void watchHelpless(const Ride& ride, CarMotion& motion, const CarBody& car, floa
 
 bool isRighted(const CarMotion& motion) { return motion.righting > 0; }
 
-void rightCar(const Ride& ride, const NearSolids& solids, CarBody& car, CarMotion& motion) {
+Righting rightCar(Ride& ride, const Vehicle& vehicle, const NearSolids& solids, CarBody& car, CarMotion& motion) {
     car.vel = {};
     car.spin = {};
     Vec3f ground;
@@ -113,13 +119,14 @@ void rightCar(const Ride& ride, const NearSolids& solids, CarBody& car, CarMotio
     const bool lies = car.axes.z.z < 0.9f;
     if (!has_ground || motion.was_righted || (!lies && motion.righting <= 0.001f)) {
         // Turning it hasn't helped, or wouldn't.
-        if (!putBeside(ride, car) && has_ground) {
+        if (!putBeside(ride, vehicle, car) && has_ground) {
             placeOn(car, ground, normal);
         }
         motion.righting = 0;
         motion.helpless_seconds = 0;
+        motion.air_seconds = 0;
         motion.was_righted = false;
-        return;
+        return Righting::PUT_ELSEWHERE;
     }
     const float before = motion.righting;
     motion.righting = RR_minF(before + ride.length.seconds / TURN_TIME, 1);
@@ -142,6 +149,8 @@ void rightCar(const Ride& ride, const NearSolids& solids, CarBody& car, CarMotio
     if (motion.righting >= 1) {
         motion.righting = 0;
         motion.helpless_seconds = 0;
+        motion.air_seconds = 0;
         motion.was_righted = true;
     }
+    return Righting::TURNS;
 }

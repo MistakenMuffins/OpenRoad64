@@ -70,7 +70,7 @@ public:
     float collide(CarBody& car, float seconds, CarHit& hardest);
     // Whether one of them stands or drives where the car is.
     bool touches(const CarBody& car) const;
-    // Whether one moves at all, or stands too near for a car that rests.
+    // Whether one of them moves at all.
     bool isAnyMoving() const;
 
 private:

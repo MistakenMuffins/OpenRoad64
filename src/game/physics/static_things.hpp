@@ -11,6 +11,8 @@ constexpr int NO_STATIC_SQUARE = -1;          // outside of the world
 
 // The number of the square that a place is in, along one of its two coordinates.
 int staticSquareAt(const WorldMap& map, float place);
+// The same, but outside of the world the square at its edge.
+int nearestStaticSquare(const WorldMap& map, float place);
 
 // The box around something that stands around. a and b are the lower corners of its front side.
 Wall boxOf(const ObjectKind& kind, const Vec3f& position, const Quat& rotation, const Vec3f& scale = {1, 1, 1});

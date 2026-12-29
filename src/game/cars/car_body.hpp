@@ -37,6 +37,8 @@ public:
     void turnPush(const Vec3f& ang_impulse);
     // The push that gives it so much spin.
     Vec3f momentumOf(const Vec3f& own_spin) const;
+    // No faster than anything can get by itself, however hard it was hit.
+    void limitSpeed();
     void move(float seconds);
     // Turns it there at once, about the middle of its weight.
     void turnTo(const Quat& rotation);

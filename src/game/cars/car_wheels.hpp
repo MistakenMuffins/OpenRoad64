@@ -27,7 +27,6 @@ public:
     // Everything that the ground does in one part of a step. `air_seconds` is how long the car has been in the air.
     void push(CarBody& car, float steer_angle, float air_seconds, float seconds);
     const WheelReport& report() const { return m_report; }
-    void clearReport() { m_report = {}; }
     // The ground below the middle of the front or the rear axle, more or less: for Vehicle::obj.
     const GroundPoint& ground(bool is_front) const { return m_points[is_front ? 0 : 2]; }
 

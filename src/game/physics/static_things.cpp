@@ -24,6 +24,12 @@ int staticSquareAt(const WorldMap& map, float place) {
     return cell * WorldCell::SQUARES + square;
 }
 
+int nearestStaticSquare(const WorldMap& map, float place) {
+    constexpr float INSIDE = 0.1f;  // metres
+    const float edge = static_cast<float>(map.width * map.cell_size) * 0.5f / GROUND_UNITS_PER_METRE - INSIDE;
+    return staticSquareAt(map, RR_clampF(place, -edge, edge));
+}
+
 Wall boxOf(const ObjectKind& kind, const Vec3f& position, const Quat& rotation, const Vec3f& scale) {
     const float half_width = static_cast<float>(kind.width_cm) * HALF_IN_METRES * scale.x;
     const float half_depth = static_cast<float>(kind.depth_cm) * HALF_IN_METRES * scale.y;

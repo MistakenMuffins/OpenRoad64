@@ -120,9 +120,10 @@ runs. `CarControls` go in, whoever presses them, and `moveCar` moves it a step:
 - `car_solids`: walls, buildings, trees, placed objects and other vehicles. It is pushed out of them the shortest way. The traffic isn't
   moved by it; two free cars push each other by their masses.
 - The race's gravity is 20 metres a second squared, so the engine and the brakes are helped on hills.
+- Dirt, grass and water hold a car back, but never by more than half of what its engine can do, or a truck would stay there for ever.
 - Bikes, riders and people bounce off a free car exactly as off the traffic. Only the car feels it too, by the masses.
-- `car_upright`: on its side, its roof, on top of something or stuck in it for 2.5 seconds, it is turned back onto its wheels, or put
-  beside the place if that doesn't help.
+- `car_upright`: on its side, its roof, on top of something, stuck in it or below the ground for 2.5 seconds, or falling without end,
+  it is turned back onto its wheels, or put beside the place if that doesn't help.
 - A car that stands still rests: that costs next to nothing.
 - `car_tuning` has the numbers of each kind, and tells drivers how tightly it can turn and how soon it can brake. `car_physics_test`
   measures whether that is true.

@@ -424,13 +424,10 @@ void surround(Solid& solid) {
 
 NearSolids::NearSolids(const Ride& ride, const Vec3f& place, float reach) : m_place(RR_vec3ToVec2(place)), m_reach(reach) {
     const WorldMap& map = ride.ground.map;
-    const int from_x = staticSquareAt(map, place.x - reach);
-    const int from_y = staticSquareAt(map, place.y - reach);
-    const int to_x = staticSquareAt(map, place.x + reach);
-    const int to_y = staticSquareAt(map, place.y + reach);
-    if (from_x == NO_STATIC_SQUARE || from_y == NO_STATIC_SQUARE || to_x == NO_STATIC_SQUARE || to_y == NO_STATIC_SQUARE) {
-        return;
-    }
+    const int from_x = nearestStaticSquare(map, place.x - reach);
+    const int from_y = nearestStaticSquare(map, place.y - reach);
+    const int to_x = nearestStaticSquare(map, place.x + reach);
+    const int to_y = nearestStaticSquare(map, place.y + reach);
     for (int x = from_x; x <= to_x; x++) {
         for (int y = from_y; y <= to_y; y++) {
             const WorldCell& cell = map.cell(x / WorldCell::SQUARES, y / WorldCell::SQUARES);

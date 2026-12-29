@@ -11,14 +11,16 @@ constexpr float DAMPING = 0.55f;       // of the springs: 1 wouldn't swing at al
 constexpr float TRAVEL = 0.16f;        // metres that a spring gives way under more than its usual load; then the wheel hits the body
 constexpr float STEEP = 0.5f;          // ground whose normal points up less than this is a wall
 constexpr float LEDGE = 0.9f;          // metres: what is that much higher under a wheel is no hill, but something to run into
-constexpr float SEARCH_ABOVE = 1;      // metres over a wheel or a corner from where on ground counts as below it
+constexpr float SEARCH_ABOVE = 1.5f;      // metres over a wheel or a corner from where on ground counts as below it
 constexpr float MOST_SHIFT = 0.3f;     // metres in one part of a step
 constexpr float SOFT_GROUND = 0.5f;    // the part of a surface's drag on bikes that a car has
+constexpr float MOST_DRAG = 0.5f;      // of its engine's acceleration that this takes: or a truck in shallow water would never get out
 constexpr float LEAN = 0.5f;           // how high the tires push, as a part of the height of its weight: lower down it would lean more
 constexpr float REAR_GRIP = 1.08f;     // so the front slides first, and the car goes wide instead of turning round
 constexpr float LOCKED_GRIP = 0.75f;   // a wheel that doesn't turn, by the handbrake
 constexpr float BRAKES_IN_BENDS = 0.8f;  // how much of the grip to the side the brakes take
 constexpr float BODY_FRICTION = 0.45f;
+constexpr float BELLY_FRICTION = 0.1f;  // the same while it is on its wheels: or it would get stuck on every edge that its belly touches
 constexpr float BODY_BOUNCE = 0.15f;
 constexpr float LONG_JUMP = 0.25f;     // seconds in the air after which wheels don't only roll on
 
@@ -155,7 +157,7 @@ void CarWheels::grip(CarBody& car, const Axle& axle, bool is_front, float steer_
 
     // The race's gravity is twice the real one, as its bikes jump better with that. A car would hardly get up a hill with it, so its
     // engine and its brakes are stronger there.
-    constexpr float HILL_HELP = 0.75f;
+    constexpr float HILL_HELP = 0.85f;
     const float hill = m_gravity * std::fabs(forward.z) * HILL_HELP;
     const bool goes_up = forward.z * ahead >= 0;
     // Along: the engine, or the brake. Against its direction the pedal brakes first.
@@ -169,7 +171,8 @@ void CarWheels::grip(CarBody& car, const Axle& axle, bool is_front, float steer_
         const bool pulls_up = forward.z * wanted_way > 0;
         drive = RR_minF(load * (m_tuning.acceleration + (pulls_up ? hill : 0)) * m_controls.throttle * left_of_back, load * (m_tuning.braking + hill) * hold);
     }
-    const float drag = load * (ROLLS_OUT + surface.roll_drag * m_gravity * SOFT_GROUND);
+    const float soft_drag = RR_minF(surface.roll_drag * m_gravity * SOFT_GROUND, m_tuning.acceleration * MOST_DRAG);
+    const float drag = load * (ROLLS_OUT + soft_drag);
     const float slow_down = RR_minF(drag + brake * (brake_limit + (goes_up ? 0 : load * hill * hold)), pushToStop(car, place, forward, std::fabs(ahead)));
     const float along = drive * wanted_way - (ahead > 0 ? slow_down : -slow_down);
 
@@ -189,6 +192,7 @@ void CarWheels::grip(CarBody& car, const Axle& axle, bool is_front, float steer_
 
 // The bumpers, the belly and the roof.
 void CarWheels::scrape(CarBody& car) {
+    const float friction = m_report.touching >= 2 ? BELLY_FRICTION : BODY_FRICTION;
     for (std::size_t i = 0; i < car.shape.corners.size(); i++) {
         const Vec3f place = car.placeOf(car.shape.corners[i]);
         GroundPoint& point = m_corner_points[i];
@@ -208,7 +212,7 @@ void CarWheels::scrape(CarBody& car) {
             Vec3f way = RR_vec3Reject(car.velocityAt(place), normal);
             const float slides = RR_vec3Normalize(way);
             if (slides > 0) {
-                car.push(place, RR_vec3Scale(way, -RR_minF(push * BODY_FRICTION, pushToStop(car, place, way, slides))));
+                car.push(place, RR_vec3Scale(way, -RR_minF(push * friction, pushToStop(car, place, way, slides))));
             }
             if (speed > m_report.landing) {
                 m_report.landing = speed;

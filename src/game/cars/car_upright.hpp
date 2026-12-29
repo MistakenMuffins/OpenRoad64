@@ -11,5 +11,9 @@
 void watchHelpless(const Ride& ride, CarMotion& motion, const CarBody& car, float depth);
 // Whether it is turned now: then it doesn't move by itself.
 bool isRighted(const CarMotion& motion);
-// A step of that.
-void rightCar(const Ride& ride, const NearSolids& solids, CarBody& car, CarMotion& motion);
+enum class Righting {
+    TURNS,
+    PUT_ELSEWHERE,  // in one go
+};
+// A step of that. `car` is the body of `vehicle`.
+Righting rightCar(Ride& ride, const Vehicle& vehicle, const NearSolids& solids, CarBody& car, CarMotion& motion);
