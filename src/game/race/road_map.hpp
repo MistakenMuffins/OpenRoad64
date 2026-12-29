@@ -38,6 +38,15 @@ struct RoadCurve {
     RoadSides at_a, at_b;
 };
 
+// Something on a road or its shoulders that never moves (road_blocks.hpp). As somebody sees it who drives from the road's first end to
+// its last.
+struct RoadBlock {
+    float from = 0, to = 0;     // t on its curve
+    float left = 0, right = 0;  // metres to the right of the road's middle
+    float bottom = 0, top = 0;  // metres, in the world: it may also be on a bridge above the road, or below it
+    bool is_on_road = false;    // else only on a shoulder, or at the very edge
+};
+
 // Another road that begins where one ends.
 struct RoadExit {
     int end = NO_END;
@@ -54,7 +63,8 @@ struct RoadTrip {
 
 class RoadMap {
 public:
-    explicit RoadMap(std::span<const RoadNetwork* const> networks);
+    // Without the world it doesn't know what stands on the roads.
+    explicit RoadMap(std::span<const RoadNetwork* const> networks, const WorldMap* world = nullptr);
 
     bool empty() const { return m_curves.empty(); }
     int curveCount() const { return static_cast<int>(m_curves.size()); }
@@ -62,6 +72,9 @@ public:
     const RoadCurve& curve(int number) const { return m_curves[static_cast<std::size_t>(number)]; }
     std::span<const RoadExit> exits(int end) const { return m_exits[static_cast<std::size_t>(end)]; }
     float roadLength(int road) const { return m_roads[static_cast<std::size_t>(road)].length; }
+
+    // Those on the road itself come first.
+    std::span<const RoadBlock> blocks(int curve) const { return m_blocks[static_cast<std::size_t>(curve)]; }
 
     // The curve that comes after this one on the same road, or NO_CURVE at its end.
     int nextCurve(int curve, bool is_against) const;
@@ -107,6 +120,7 @@ private:
 
     std::vector<Road> m_roads;
     std::vector<RoadCurve> m_curves;
+    std::vector<std::vector<RoadBlock>> m_blocks;  // by curve
     std::vector<std::vector<RoadExit>> m_exits;  // by the end that one comes to
     std::vector<Square> m_squares;
     Vec2f m_corner;

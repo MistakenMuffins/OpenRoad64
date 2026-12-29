@@ -193,7 +193,7 @@ std::shared_ptr<const RoadMap> roadMap(const WorldMap& world, const ContentList<
             networks.push_back(roads);
         }
     }
-    return std::make_shared<const RoadMap>(networks);
+    return std::make_shared<const RoadMap>(networks, &world);
 }
 
 }  // namespace

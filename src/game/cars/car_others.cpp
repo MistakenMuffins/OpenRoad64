@@ -5,8 +5,10 @@
 #include <limits>
 #include <vector>
 
+#include "game/cars/car_blocks.hpp"
 #include "game/cars/car_steering.hpp"
 #include "game/core/numbers.hpp"
+#include "game/physics/static_things.hpp"
 
 namespace {
 
@@ -21,6 +23,7 @@ struct Other {
     float half_width = 0, half_length = 0;
     float braking = TRAFFIC_BRAKING;  // how hard it may brake
     bool is_fixed = false;
+    bool is_scenery = false;  // the RoadMap knows it too
 
     // How far it reaches that way from its middle.
     float reachAlong(const Vec2f& way) const {
@@ -32,6 +35,28 @@ struct Other {
         return along * half_length + across * half_width;
     }
 };
+
+// The signs of the race, and whatever a mod has put there. Lights and signs may also hang above the road.
+template <typename IsNear, typename Look>
+void forPlacedObjects(const CarSelf& self, const IsNear& is_near, const Look& look) {
+    const std::vector<ObjectKind>& kinds = self.ride.ground.map.object_kinds;
+    for (const PlacedObject& object : self.ride.world.placed_objects) {
+        const ObjectKind& kind = kinds[static_cast<std::size_t>(object.kind)];
+        if (kind.is_pickup || !is_near(object.position)) {
+            continue;
+        }
+        const Vec2f pos = RR_vec3ToVec2(object.position);
+        if (kind.is_box) {
+            const Wall box = boxOf(kind, object.position, object.rotation);
+            Vec2f along = RR_vec2Sub(RR_vec3ToVec2(box.b), RR_vec3ToVec2(box.a));
+            const float width = RR_vec2Normalize(along);
+            look(Other{pos, {}, along, box.thickness * 0.5f, width * 0.5f, TRAFFIC_BRAKING, true});
+        } else {
+            const float radius = postOf(kind, object).radius;
+            look(Other{pos, {}, {1, 0}, radius, radius, TRAFFIC_BRAKING, true});
+        }
+    }
+}
 
 // Calls it for all but the car itself, if they are on the same level: not on a bridge above it. For whom it chases only `with_aim`.
 template <typename Look>
@@ -49,6 +74,7 @@ void forOthers(const CarSelf& self, const Vec2f& middle, float height, float far
         RR_vec2Normalize(along);
         look(Other{RR_vec3ToVec2(pos), RR_vec3ToVec2(body.vel), along, half_width, half_length, braking});
     };
+    forPlacedObjects(self, is_near, look);
     for (const auto [id, vehicle] : world.vehicles) {
         const bool is_aim = leaves_out_aim && aim.kind == AimKind::VEHICLE && aim.vehicle == id;
         if (&vehicle != &self.car && vehicle.is_driving && !is_aim && is_near(vehicle.body.pos_next)) {
@@ -77,7 +103,7 @@ void forOthers(const CarSelf& self, const Vec2f& middle, float height, float far
     for (const Obstacle& obstacle : world.race.obstacles) {
         const Vec2f pos = {obstacle.pos.x, obstacle.pos.y};
         if (RR_vec2DistanceSq(pos, middle) < farthest * farthest) {
-            look(Other{pos, {}, {1, 0}, obstacle.radius, obstacle.radius, TRAFFIC_BRAKING, true});
+            look(Other{pos, {}, {1, 0}, obstacle.radius, obstacle.radius, TRAFFIC_BRAKING, true, true});
         }
     }
 }
@@ -90,6 +116,7 @@ struct Thing {
     float half_width = 0, half_length = 0;
     float braking = 0;
     bool is_fixed = false;
+    float beside = 0;  // metres that the car keeps between them
     // Once it is clear when they would pass each other:
     float from = 0, to = 0;  // seconds
 };
@@ -97,6 +124,7 @@ struct Thing {
 // The speed with which it is reckoned: whoever stands wants to know what is in the way once they drive.
 constexpr float LEAST_SPEED = 5;
 constexpr float BESIDE = 0.7f;  // metres between two cars that pass each other
+constexpr float BESIDE_WALL = 0.2f;  // and between a car and a wall
 
 // Braking as hard as it can, whatever they do.
 float speedToStopBehind(const CarSelf& self, float their_speed, float their_braking, float free) {
@@ -115,13 +143,37 @@ float speedBehind(const CarSelf& self, float their_speed, float their_braking, f
     return RR_minF(speedToBrake(self, their_speed, free - keeps), speedToStopBehind(self, their_speed, their_braking, free - keeps * 0.5f));
 }
 
-std::vector<Thing> thingsAhead(const CarSelf& self, const CarRoad& road, const CarLine& line, float speed, float seconds) {
+// When the car, with this speed, passes a thing along its way. False if it doesn't in the next `seconds`.
+bool findWhen(Thing& thing, float speed, float seconds) {
+    if (thing.along < -thing.half_length - 1) {
+        return false;
+    }
+    const float closing = speed - thing.along_speed;
+    if (closing > 0.3f) {
+        thing.from = (thing.along - thing.half_length) / closing;
+        thing.to = (thing.along + thing.half_length) / closing;
+    } else if (std::fabs(thing.along) < thing.half_length) {
+        thing.to = 1;
+    } else {
+        return false;
+    }
+    if (thing.to < 0 || thing.from > seconds) {
+        return false;
+    }
+    thing.from = RR_maxF(thing.from, 0);
+    return true;
+}
+
+void addOthers(std::vector<Thing>& things, const CarSelf& self, const CarRoad& road, const CarLine& line, float speed, float seconds) {
     constexpr float BESIDE_ROAD = 3;
     const float half_length = self.car.length * 0.5f;
-    std::vector<Thing> things;
+    const bool is_on_road = !road.pieces().empty();
     // Whoever comes towards it is as fast as itself, or so.
     const float farthest = RR_minF(road.length() + 20, (speed + 40) * seconds);
     forOthers(self, self.pos(), self.car.body.pos_next.z, farthest, false, [&](const Other& other) {
+        if (other.is_scenery && is_on_road) {
+            return;  // addBlocks() knows better how large it is
+        }
         const CarSpot& spot = road.nearestTo(other.pos);
         Thing thing;
         thing.along = spot.dist + spot.alongOf(other.pos);
@@ -129,30 +181,43 @@ std::vector<Thing> thingsAhead(const CarSelf& self, const CarRoad& road, const C
         thing.half_width = other.reachAlong(spot.toRight());
         thing.half_length = other.reachAlong(spot.along) + half_length;
         const float beside = thing.half_width + self.car.width * 0.5f + BESIDE_ROAD;
-        if (thing.along < -thing.half_length - 1 || offset < -spot.left - spot.left_side - beside || offset > spot.right + spot.right_side + beside) {
+        if (offset < -spot.left - spot.left_side - beside || offset > spot.right + spot.right_side + beside) {
             return;
         }
         thing.braking = other.braking;
         thing.is_fixed = other.is_fixed;
+        thing.beside = other.is_fixed ? BESIDE_WALL : BESIDE;
         thing.side = offset - line.at(spot);
         thing.along_speed = RR_vec2Dot(other.speed, spot.along);
         thing.side_speed = RR_vec2Dot(other.speed, spot.toRight());
-        const float closing = speed - thing.along_speed;
-        if (closing > 0.3f) {
-            thing.from = (thing.along - thing.half_length) / closing;
-            thing.to = (thing.along + thing.half_length) / closing;
-        } else if (std::fabs(thing.along) < thing.half_length) {
-            thing.to = 1;
-        } else {
-            return;
+        if (findWhen(thing, speed, seconds)) {
+            things.push_back(thing);
         }
-        if (thing.to < 0 || thing.from > seconds) {
-            return;
-        }
-        thing.from = RR_maxF(thing.from, 0);
-        things.push_back(thing);
     });
-    return things;
+}
+
+// Walls and whatever else stands on the road.
+void addBlocks(std::vector<Thing>& things, const CarSelf& self, const CarRoad& road, const CarLine& line, float speed, float seconds, bool with_shoulders) {
+    for (const BlockAhead& block : blocksAhead(self, road, speed * seconds, with_shoulders)) {
+        Thing thing;
+        thing.along = block.along;
+        thing.side = block.offset - line.at(block.spot);
+        thing.half_width = block.half_width;
+        thing.half_length = block.half_length + self.car.length * 0.5f;
+        thing.braking = TRAFFIC_BRAKING;
+        thing.is_fixed = true;
+        thing.beside = BESIDE_WALL;
+        if (findWhen(thing, speed, seconds)) {
+            things.push_back(thing);
+        }
+    }
+}
+
+// Whether it may come onto a shoulder at all: only then what stands there matters.
+bool goesOnShoulder(const CarSelf& self, const CarRoad& road, const CarLine& line, const std::vector<Thing>& things) {
+    const CarSpot& here = road.here();
+    const auto is_beside = [&](float offset) { return offset < -here.left || offset > here.right; };
+    return !things.empty() || is_beside(here.offsetOf(self.pos())) || is_beside(line.at(here));
 }
 
 }  // namespace
@@ -172,13 +237,14 @@ CarPassage findPassage(const CarSelf& self, const CarRoad& road, const CarLine& 
     constexpr float CREEPS = 1.8f, NEAREST = 0.8f;  // metres a second, and metres before what it wants to get round
     constexpr float IMPATIENT = 3;         // seconds after which it takes any way that there is
     CarPassage best = {.speed = NO_LIMIT};
-    if (!self.orders.minds_others) {
-        return best;
-    }
     const float own_speed = RR_maxF(self.speed(), 0);
     const float speed = RR_maxF(own_speed, RR_minF(wanted_speed, LEAST_SPEED));
     const float look = RR_clampF(own_speed / softBraking(self) + 2, 4, 9);
-    const std::vector<Thing> things = thingsAhead(self, road, line, speed, look);
+    std::vector<Thing> things;
+    if (self.orders.minds_others) {
+        addOthers(things, self, road, line, speed, look);
+    }
+    addBlocks(things, self, road, line, speed, look, goesOnShoulder(self, road, line, things));
     if (things.empty()) {
         return best;
     }
@@ -204,7 +270,7 @@ CarPassage findPassage(const CarSelf& self, const CarRoad& road, const CarLine& 
     const bool is_impatient = self.way.wait_time > IMPATIENT || self.way.tries > 0;
     const float beside_road = is_impatient ? 1.5f : 0;
     const float shoulder_cost = is_impatient ? SHOULDER_COST * 0.3f : SHOULDER_COST;
-    const float beside = is_impatient ? BESIDE * 0.5f : BESIDE;
+    const float beside_part = is_impatient ? 0.5f : 1;
     const float radius = turnRadius(self.car, self.tuning, speed);
     const float gap = 2.5f + self.car.wheelbase * 0.7f;  // that it keeps, so that it can still drive round
 
@@ -227,6 +293,8 @@ CarPassage findPassage(const CarSelf& self, const CarRoad& road, const CarLine& 
             if (!(cost < best_cost)) {
                 return;  // it only gets more
             }
+            const float beside = thing.beside * beside_part;
+            const float close = thing.is_fixed ? 2 * beside : CLOSE;
             float space = NO_LIMIT;
             const float until = RR_minF(thing.to, thing.from + 1.5f);
             for (const float time : {thing.from, (thing.from + until) * 0.5f, until}) {
@@ -241,14 +309,14 @@ CarPassage findPassage(const CarSelf& self, const CarRoad& road, const CarLine& 
             const float space_then = std::fabs(shift - side_then) - thing.half_width - half_width;
             const bool is_way_round = space_then >= beside;
             // Until it has got to the side it must still be able to stop.
-            if (free > 0 && std::fabs(own - side_then) - thing.half_width - half_width < BESIDE * 0.5f) {
+            if (free > 0 && std::fabs(own - side_then) - thing.half_width - half_width < beside * 0.5f) {
                 most_speed = RR_minF(most_speed, RR_maxF(speedToStopBehind(self, then, thing.braking, free - NEAREST), CREEPS));
             }
-            if (space >= CLOSE) {
+            if (space >= close) {
                 continue;
             }
             if (space >= beside) {
-                cost += CLOSE_COST * soon * (CLOSE - space) / CLOSE;
+                cost += CLOSE_COST * soon * (close - space) / close;
                 continue;
             }
             if (thing.along_speed < -1.5f) {

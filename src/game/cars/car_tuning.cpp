@@ -13,8 +13,10 @@ constexpr float SAFE_PART = 0.92f;
 // The middle of the rear axle drives in the smallest circle that the wheels can point to, and the car's own middle is half a wheelbase
 // further out.
 float smallestRadius(const Vehicle& car, const CarTuning& tuning) {
-    const float rear = car.wheelbase / consoleTan(tuning.most_steer);
-    return std::sqrt(rear * rear + car.wheelbase * car.wheelbase * 0.25f);
+    constexpr float SHORTEST = 0.2f;  // metres: without any length there would be no circle to divide by
+    const float wheelbase = RR_maxF(car.wheelbase, SHORTEST);
+    const float rear = wheelbase / consoleTan(tuning.most_steer);
+    return std::sqrt(rear * rear + wheelbase * wheelbase * 0.25f);
 }
 
 }  // namespace

@@ -18,6 +18,7 @@ float metresPerT(const Bezier2& curve, float t) {
 
 CarRoad::CarRoad(const CarSelf& self, float metres) {
     constexpr float NEAR_JUNCTION = 12;  // metres
+    constexpr float LONGEST_LINK = 60;
     const RoadMap& roads = self.roads;
     MapPlace place = self.place();
     bool is_against = self.way.is_against;
@@ -28,8 +29,8 @@ CarRoad::CarRoad(const CarSelf& self, float metres) {
         const RoadCurve& curve = roads.curve(place.curve);
         const float gone = roads.distOf(place);
         const float left = roads.roadLength(curve.road) - gone;
-        // The original's junctions are made of short roads of one curve each: all of such a road counts.
-        const bool is_link = curve.length >= roads.roadLength(curve.road) * 0.99f;
+        // The original's junctions are made of short roads of one curve each: all of such a road counts. A longer one is only a road between two.
+        const bool is_link = curve.length < LONGEST_LINK && curve.length >= roads.roadLength(curve.road) * 0.99f;
         const bool begins = !roads.exits(RoadMap::endAhead(curve.road, true)).empty() && (is_link || gone < NEAR_JUNCTION);
         const bool ends = !roads.exits(RoadMap::endAhead(curve.road, false)).empty() && (is_link || left < NEAR_JUNCTION);
         spot.middle = roads.middleAt(place);
@@ -45,7 +46,14 @@ CarRoad::CarRoad(const CarSelf& self, float metres) {
         m_widest_gap = RR_maxF(m_widest_gap, gap);
         m_count++;
     };
+    float dist = 0;
+    const auto add_piece = [&] {
+        if (m_piece_count < m_pieces.size()) {
+            m_pieces[m_piece_count++] = {place.curve, is_against, place.t, dist};
+        }
+    };
     add_spot();
+    add_piece();
     while (m_count < m_spots.size() && length() < metres) {
         // On by one space, over the ends of curves and roads. A curve is never so short that this takes long, but a mod's may be.
         float missing = SPACE;
@@ -54,17 +62,21 @@ CarRoad::CarRoad(const CarSelf& self, float metres) {
             const float left = (is_against ? place.t : 1 - place.t) * per_t;
             if (left > missing) {
                 place.t = RR_clampF(place.t + (is_against ? -missing : missing) / per_t, 0, 1);
+                dist += missing;
                 missing = 0;
                 break;
             }
             missing -= left;
+            dist += left;
             place.t = is_against ? 0.0f : 1.0f;
             if (const int after = roads.nextCurve(place.curve, is_against); after != NO_CURVE) {
                 place = {after, is_against ? 1.0f : 0.0f};
+                add_piece();
             } else if (next < self.way.next_ends.size() && self.way.next_ends[next] != NO_END) {
                 const int end = self.way.next_ends[next++];
                 place = roads.placeAt(end);
                 is_against = RoadMap::isAgainst(end);
+                add_piece();
             } else {
                 m_has_end = roads.exits(RoadMap::endAhead(roads.curve(place.curve).road, is_against)).empty();
                 break;

@@ -155,8 +155,8 @@ void CarWheels::grip(CarBody& car, const Axle& axle, bool is_front, float steer_
         return;
     }
 
-    // The race's gravity is twice the real one, as its bikes jump better with that. A car would hardly get up a hill with it, so its
-    // engine and its brakes are stronger there.
+    // The race's gravity is twice the real one, as its bikes jump better with that. A car would hardly get up a hill with it, and
+    // would slide off a road that leans to the side, so its engine, its brakes and its tires are stronger there.
     constexpr float HILL_HELP = 0.85f;
     const float hill = m_gravity * std::fabs(forward.z) * HILL_HELP;
     const bool goes_up = forward.z * ahead >= 0;
@@ -180,7 +180,8 @@ void CarWheels::grip(CarBody& car, const Axle& axle, bool is_front, float steer_
     const float used = RR_minF(std::fabs(along) / brake_limit, 1) * BRAKES_IN_BENDS;
     const float side_left = side_limit * std::sqrt(1 - used * used);
     const float needed = pushToStop(car, place, left, -aside);
-    const float to_side = RR_clampF(needed, -side_left, side_left);
+    const float side_hill = needed * left.z > 0 ? load * m_gravity * std::fabs(left.z) * HILL_HELP * hold : 0;
+    const float to_side = RR_clampF(needed, -side_left - side_hill, side_left + side_hill);
     car.push(place, RR_vec3Add(RR_vec3Scale(forward, along), RR_vec3Scale(left, to_side)));
 
     m_report.surface = axle.surface;

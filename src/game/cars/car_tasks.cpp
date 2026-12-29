@@ -165,8 +165,20 @@ private:
         constexpr float SPEED = 13;
         const CarSpot& here = road.here();
         const float away = RR_vec2Distance(here.middle, m_self.pos());
-        const CarSpot spot = road.spotAt(RR_clampF(away * 0.6f, 12, 50));
-        return straightTo(spot.at(spot.lane), RR_minF(freeSpeed(usualSpeed()), SPEED));
+        const float nearest = RR_clampF(away * 0.6f, 12, 50);
+        const CarSpot spot = road.spotAt(nearest);
+        Vec2f to = spot.at(spot.lane);
+        // Where a wall is in between, to a place further on that has none before it.
+        constexpr float FARTHEST = 60, STEP = 12;  // metres
+        for (float ahead = nearest; ahead <= FARTHEST; ahead += STEP) {
+            const CarSpot further = road.spotAt(ahead);
+            const Vec2f place = further.at(further.lane);
+            if (isClearLine(m_ride, m_self.car.body.pos_next, place, halfWidth())) {
+                to = place;
+                break;
+            }
+        }
+        return straightTo(to, RR_minF(freeSpeed(usualSpeed()), SPEED));
     }
 
     // --- Across country ---
@@ -182,6 +194,9 @@ private:
         } else if (m_way.move == CarMove::NONE && isInsideCircle(m_self, to)) {
             constexpr float RUN_UP = 15;  // metres
             const bool has_way = isClearLine(m_ride, m_self.car.body.pos_next, {own.x + front.x * RUN_UP, own.y + front.y * RUN_UP}, halfWidth());
+            if (!has_way && !hasRoom(m_self, true, 2)) {
+                return stand();
+            }
             beginMove(m_way, has_way ? CarMove::RUNS_UP : CarMove::BACKS_OFF);
             m_way.move_side = front.x * (to.y - own.y) - front.y * (to.x - own.x) < 0 ? 1 : -1;
         }
@@ -203,6 +218,9 @@ private:
     }
 
     float halfWidth() const { return m_self.car.width * 0.5f; }
+
+    // Both are on this road, and it leads there.
+    bool leadsThere() const { return m_aim.is_on_road && m_aim.gap && *m_aim.gap > 0 && isOnRoad(); }
 
     // On the same piece of road there is nothing between them.
     bool isNearOnRoad() const {
@@ -227,6 +245,8 @@ private:
             m_way.goes_straight = false;
         } else if (isNearOnRoad()) {
             m_way.goes_straight = true;
+        } else if (leadsThere()) {
+            m_way.goes_straight = false;  // cutting its bends would only take it off the road
         } else if (m_self.looksNow(LOOK_SECONDS) && (dist < from_dist || m_way.goes_straight)) {
             m_way.goes_straight = isClearLine(m_ride, m_self.car.body.pos_next, to, halfWidth());
         }
@@ -476,6 +496,7 @@ private:
     // At the right side: off the road, if the shoulder is wide enough.
     CarControls pullOver() {
         constexpr float NEAR = 0.7f;
+        constexpr float LONGEST = 10;  // seconds that it looks for a better place
         if (!m_self.hasRoad()) {
             return stop();
         }
@@ -485,8 +506,9 @@ private:
         const auto edge_of = [&](const CarSpot& spot) { return RR_maxF(spot.right + RR_minF(spot.right_side, 2 * halfWidth() + 0.3f) - halfWidth(), spot.right - halfWidth()); };
         const float own = here.offsetOf(m_self.pos());
         const bool looks_along = RR_vec2Dot(m_self.front(), here.along) > 0.98f;
-        // Something may stand there: then beside that.
-        const bool is_there = std::fabs(own - edge_of(here)) < NEAR || (own > here.right * 0.4f && m_way.wait_time > 1);
+        // Something may stand there, or it is too steep: then beside that.
+        const bool is_enough = m_way.wait_time > 1 || m_way.move_time > LONGEST * slowness(m_self);
+        const bool is_there = std::fabs(own - edge_of(here)) < NEAR || (own > here.right * 0.4f && is_enough);
         if (is_there && looks_along && !here.is_junction) {
             return stop();
         }
