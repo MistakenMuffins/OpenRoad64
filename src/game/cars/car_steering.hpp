@@ -10,7 +10,11 @@ constexpr float NO_LIMIT = 1000;  // metres a second: faster than any car
 void steerCurve(const CarSelf& self, float curvature, CarControls& controls);
 // Whether no curve leads there: it is too near beside the car, or behind it.
 bool isInsideCircle(const CarSelf& self, const Vec2f& to);
-// Speeds up or slows down to that speed, forwards.
+// No faster than a mod allows.
+float limited(const CarSelf& self, float speed);
+// How many times as long everything may take because a mod wants the car to drive slowly: 1 or more.
+float slowness(const CarSelf& self);
+// Speeds up or slows down to that speed, forwards, but never above CarOrders::most_speed.
 void setSpeed(const CarSelf& self, float wanted, CarControls& controls);
 // The same backwards.
 void setSpeedBack(const CarSelf& self, float wanted, CarControls& controls);

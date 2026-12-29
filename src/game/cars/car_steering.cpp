@@ -38,23 +38,36 @@ bool isInsideCircle(const CarSelf& self, const Vec2f& to) {
     return RR_vec2Distance(way, middle) < radius - NEAR_ENOUGH;
 }
 
+float limited(const CarSelf& self, float speed) { return self.orders.most_speed > 0 ? RR_minF(speed, self.orders.most_speed) : speed; }
+
+float slowness(const CarSelf& self) {
+    constexpr float USUAL = 3;  // metres a second, when it turns or backs off
+    float slowest = USUAL;
+    for (const float ordered : {self.orders.speed, self.orders.most_speed}) {
+        slowest = ordered > 0 ? RR_minF(slowest, ordered) : slowest;
+    }
+    return USUAL / slowest;
+}
+
 void setSpeed(const CarSelf& self, float wanted, CarControls& controls) {
     constexpr float HOLDS = 0.1f;        // of the throttle, against what slows it down by itself
     constexpr float PER_METRE = 0.45f;   // more for each metre a second that it is too slow
-    constexpr float TOO_FAST = 0.4f;     // before it brakes
     constexpr float BRAKE_SECONDS = 0.35f;  // in which it wants to be down to that speed
+    wanted = limited(self, wanted);
+    const float too_fast = RR_minF(0.4f, wanted * 0.2f);  // before it brakes
     const float speed = self.speed();
     const float missing = wanted - speed;
     if (wanted < 0.2f || speed < -0.5f) {
         controls.brake = 1;
-    } else if (missing > -TOO_FAST) {
+    } else if (missing > -too_fast) {
         controls.throttle = RR_clampF(HOLDS + missing * PER_METRE, 0, 1);
     } else {
-        controls.brake = RR_clampF((-missing - TOO_FAST) / (self.tuning.braking * BRAKE_SECONDS), 0, 1);
+        controls.brake = RR_clampF((-missing - too_fast) / (self.tuning.braking * BRAKE_SECONDS), 0, 1);
     }
 }
 
 void setSpeedBack(const CarSelf& self, float wanted, CarControls& controls) {
+    wanted = limited(self, wanted);
     const float speed = -self.speed();
     if (speed < -0.5f) {
         controls.brake = 1;

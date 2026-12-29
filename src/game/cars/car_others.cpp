@@ -33,12 +33,12 @@ struct Other {
     }
 };
 
-// Calls it for all but the car itself and whom it wants to hit, if they are on the same level: not on a bridge above it.
+// Calls it for all but the car itself, if they are on the same level: not on a bridge above it. For whom it chases only `with_aim`.
 template <typename Look>
-void forOthers(const CarSelf& self, const Vec2f& middle, float height, float farthest, const Look& look) {
+void forOthers(const CarSelf& self, const Vec2f& middle, float height, float farthest, bool with_aim, const Look& look) {
     constexpr float OTHER_LEVEL = 4;  // metres, and more further away
     const World& world = self.ride.world;
-    const bool is_after_aim = self.orders.task == CarTask::CHASE;
+    const bool leaves_out_aim = !with_aim && self.orders.task == CarTask::CHASE;
     const Aim& aim = self.orders.aim;
     const auto is_near = [&](const Vec3f& pos) {
         const float dist_sq = RR_vec2DistanceSq(RR_vec3ToVec2(pos), middle);
@@ -50,14 +50,14 @@ void forOthers(const CarSelf& self, const Vec2f& middle, float height, float far
         look(Other{RR_vec3ToVec2(pos), RR_vec3ToVec2(body.vel), along, half_width, half_length, braking});
     };
     for (const auto [id, vehicle] : world.vehicles) {
-        const bool is_aim = is_after_aim && aim.kind == AimKind::VEHICLE && aim.vehicle == id;
+        const bool is_aim = leaves_out_aim && aim.kind == AimKind::VEHICLE && aim.vehicle == id;
         if (&vehicle != &self.car && vehicle.is_driving && !is_aim && is_near(vehicle.body.pos_next)) {
             const float braking = vehicle.is_free ? tuningOf(vehicle).braking : TRAFFIC_BRAKING;
             add(vehicle.body, vehicle.body.pos_next, vehicle.body.axes_next.x, vehicle.width * 0.5f, vehicle.length * 0.5f, braking);
         }
     }
     for (const auto [id, rider] : world.riders) {
-        if (!rider.is_active || (is_after_aim && aim.kind == AimKind::RIDER && aim.rider == id)) {
+        if (!rider.is_active || (leaves_out_aim && aim.kind == AimKind::RIDER && aim.rider == id)) {
             continue;
         }
         const Body& bike = rider.machine.body;
@@ -69,7 +69,7 @@ void forOthers(const CarSelf& self, const Vec2f& middle, float height, float far
         }
     }
     for (const auto [id, person] : world.people) {
-        const bool is_aim = is_after_aim && aim.kind == AimKind::PERSON && aim.person == id;
+        const bool is_aim = leaves_out_aim && aim.kind == AimKind::PERSON && aim.person == id;
         if (!is_aim && person.isUpright() && is_near(person.body.pos)) {
             add(person.body, person.body.pos, {1, 0, 0}, BODY_HALF, BODY_HALF);
         }
@@ -121,7 +121,7 @@ std::vector<Thing> thingsAhead(const CarSelf& self, const CarRoad& road, const C
     std::vector<Thing> things;
     // Whoever comes towards it is as fast as itself, or so.
     const float farthest = RR_minF(road.length() + 20, (speed + 40) * seconds);
-    forOthers(self, self.pos(), self.car.body.pos_next.z, farthest, [&](const Other& other) {
+    forOthers(self, self.pos(), self.car.body.pos_next.z, farthest, false, [&](const Other& other) {
         const CarSpot& spot = road.nearestTo(other.pos);
         Thing thing;
         thing.along = spot.dist + spot.alongOf(other.pos);
@@ -295,7 +295,7 @@ bool hasRoom(const CarSelf& self, bool is_backward, float metres) {
     way = is_backward ? Vec2f{-way.x, -way.y} : way;
     const float half_length = self.car.length * 0.5f;
     bool has_room = true;
-    forOthers(self, self.pos(), self.car.body.pos_next.z, metres + self.car.length + 12, [&](const Other& other) {
+    forOthers(self, self.pos(), self.car.body.pos_next.z, metres + self.car.length + 12, false, [&](const Other& other) {
         const Vec2f to = RR_vec2Sub(other.pos, self.pos());
         const float along = RR_vec2Dot(to, way);
         const float side = std::fabs(to.x * way.y - to.y * way.x);
@@ -305,10 +305,10 @@ bool hasRoom(const CarSelf& self, bool is_backward, float metres) {
     return has_room;
 }
 
-bool isAnybodyNear(const CarSelf& self, const Vec2f& place, float height, float metres, float seconds) {
+bool isAnybodyNear(const CarSelf& self, const Vec2f& place, float height, float metres, float seconds, bool with_aim) {
     constexpr float FASTEST = 70;  // metres a second
     bool is_near = false;
-    forOthers(self, place, height, metres + FASTEST * seconds, [&](const Other& other) {
+    forOthers(self, place, height, metres + FASTEST * seconds, with_aim, [&](const Other& other) {
         // The nearest that it comes until then.
         const Vec2f then = {other.pos.x + other.speed.x * seconds, other.pos.y + other.speed.y * seconds};
         is_near = is_near || RR_vec2SegmentDistance(other.pos, then, place) < metres + other.half_length;

@@ -118,6 +118,18 @@ float besideRoad(const CarSelf& self, const MapPlace& place, bool is_against) {
     return RR_maxF(RR_maxF(offset - sides.right - sides.right_side, -offset - sides.left - sides.left_side), past_end - 5);
 }
 
+// Another free car knows best which road it is on: where one parts, both are as near to it for a while. No place if the aim is
+// somebody else, or if that car has left its road.
+MapPlace ownPlaceOfAim(const CarSelf& self, const Vec2f& aim) {
+    const Aim& orders = self.orders.aim;
+    const Vehicle* const other = orders.kind == AimKind::VEHICLE ? self.ride.world.vehicles.find(orders.vehicle) : nullptr;
+    if (other == nullptr || !other->is_free || other->state.way.curve < 0 || other->state.way.curve >= self.roads.curveCount()) {
+        return {};
+    }
+    const MapPlace place = {other->state.way.curve, other->state.way.t};
+    return RR_vec2Distance(self.roads.middleAt(place), aim) < FAR_FROM_ROAD && !other->orders.has_controls ? place : MapPlace();
+}
+
 }  // namespace
 
 void followRoad(CarSelf& self) {
@@ -188,7 +200,9 @@ void followRoad(CarSelf& self) {
 void followAim(CarSelf& self, const Vec2f& aim) {
     CarWay& way = self.way;
     MapPlace place = {way.aim_curve, way.aim_t};
-    if (place.curve == NO_CURVE) {
+    if (const MapPlace known = ownPlaceOfAim(self, aim); known.curve != NO_CURVE) {
+        place = known;
+    } else if (place.curve == NO_CURVE) {
         place = self.roads.nearest(aim);
     } else if (self.orders.aim.kind != AimKind::PLACE) {
         place = self.roads.follow(place, aim);

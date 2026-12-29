@@ -51,10 +51,13 @@ public:
         if (m_orders.task == CarTask::NONE || stays()) {
             return standStill(m_self);
         }
-        if (needsAim() && !isThere(m_ride.world, m_orders.aim)) {
+        if (needsAim() && !keepsAim()) {
             giveTask(m_ride.world, m_self.car, CarTask::DRIVE);
         }
         followRoad(m_self);
+        if (!m_self.hasRoad() && isTurning(m_way.move)) {
+            beginMove(m_way, CarMove::NONE);  // there is none to turn on
+        }
         const CarControls controls = drive();
         noticeStuck(m_self, controls, m_is_blocked, m_is_by_fixed, m_free_side);
         return controls;
@@ -63,6 +66,10 @@ public:
 private:
     bool needsAim() const {
         return m_orders.task == CarTask::FOLLOW || m_orders.task == CarTask::CHASE || m_orders.task == CarTask::FLEE || m_orders.task == CarTask::GO_TO;
+    }
+    // Somebody who is out or who lies there is nobody to drive after. But it can go to them.
+    bool keepsAim() const {
+        return m_orders.task == CarTask::GO_TO ? m_orders.aim.kind != AimKind::NOTHING && !hasLeft(m_ride.world, m_orders.aim) : isThere(m_ride.world, m_orders.aim);
     }
     bool stays() const { return m_way.is_done && (m_orders.task == CarTask::GO_TO || m_orders.task == CarTask::PULL_OVER); }
 
@@ -99,7 +106,6 @@ private:
     float usualSpeed() const { return RR_minF(ROAD_SPEED * m_self.car.speed_scale, m_self.tuning.fastest); }
     // What a mod wants, or else this.
     float freeSpeed(float usual) const { return m_orders.speed > 0 ? m_orders.speed : usual; }
-    float limited(float speed) const { return m_orders.most_speed > 0 ? RR_minF(speed, m_orders.most_speed) : speed; }
 
     CarControls stand() const { return standStill(m_self); }
 
@@ -115,7 +121,7 @@ private:
     CarLine ownLine() const { return m_orders.has_offset ? CarLine{false, m_orders.offset} : CarLine(); }
 
     CarControls along(const CarRoad& road, const CarLine& line, float wanted) {
-        wanted = limited(wanted);
+        wanted = limited(m_self, wanted);
         const CarPassage passage = findPassage(m_self, road, line, wanted);
         const float own = road.here().offsetOf(m_self.pos()) - line.at(road.here());
         const float curvature = curvatureAlong(m_self, road, line, passage.shift);
@@ -167,11 +173,11 @@ private:
 
     CarControls straightTo(const Vec2f& to, float wanted) {
         constexpr float RUN_UP_SPEED = 9;
-        constexpr float LONGEST_RUN_UP = 4;  // seconds
+        constexpr float LONGEST_RUN_UP = 4;  // seconds, for one that isn't told to drive slowly
         const Vec2f own = m_self.pos();
         const Vec2f front = m_self.front();
-        wanted = limited(wanted);
-        if (m_way.move == CarMove::RUNS_UP && m_way.move_time > LONGEST_RUN_UP) {
+        wanted = limited(m_self, wanted);
+        if (m_way.move == CarMove::RUNS_UP && m_way.move_time > LONGEST_RUN_UP * slowness(m_self)) {
             beginMove(m_way, CarMove::NONE);
         } else if (m_way.move == CarMove::NONE && isInsideCircle(m_self, to)) {
             constexpr float RUN_UP = 15;  // metres

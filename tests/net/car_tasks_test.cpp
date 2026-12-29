@@ -242,8 +242,10 @@ void testTurns(const Setting& setting) {
         giveTask(world, car, CarTask::TURN_ROUND);
         tenths += static_cast<int>(10 * runWhile(world, setting.map, 45, [&] { return world.vehicles.find(id)->orders.task == CarTask::TURN_ROUND; }));
         const Vehicle& after = *world.vehicles.find(id);
-        const bool is_same_road = world.content.road_map->curve(after.state.way.curve).road == road;
-        turned += after.orders.task == CarTask::DRIVE && after.state.way.tries == 0 && (!is_same_road || RR_vec2Dot(before, RR_vec3ToVec2(after.body.axes_next.x)) < 0.3f) ? 1 : 0;
+        const int curve = after.state.way.curve;
+        const bool is_put_back = curve == NO_CURVE;  // it couldn't turn
+        const bool is_same_road = !is_put_back && world.content.road_map->curve(curve).road == road;
+        turned += after.orders.task == CarTask::DRIVE && !is_put_back && after.state.way.tries == 0 && (!is_same_road || RR_vec2Dot(before, RR_vec3ToVec2(after.body.axes_next.x)) < 0.3f) ? 1 : 0;
     });
     const int count = static_cast<int>(tracks.size());
     check(turned >= count - 1, std::format("{} of {} turn round, in {:.1f} s, and then drive on", turned.load(), count, tenths / 10.0 / count));
@@ -368,7 +370,7 @@ void testGetsPast(const Setting& setting) {
 // The same with a player on a bike that stands exactly where the car was told to drive, and with somebody on foot in its lane.
 void testSparesPeople(const Setting& setting) {
     const std::vector<TextId> tracks = trackIds(setting.content);
-    std::array<std::atomic<int>, 2> past = {}, hits = {};
+    std::array<std::atomic<int>, 2> past = {}, hits = {}, met = {};
     inParallel(tracks.size() * 2, [&](std::size_t number) {
         const bool is_on_foot = number % 2 == 1;
         World world = emptyRace(setting.content, tracks[number / 2]);
@@ -382,7 +384,7 @@ void testSparesPeople(const Setting& setting) {
             const VehicleId marker = addVehicle(world, pathOf(world), PICKUP, dist + 100, 1);
             const Vec3f place = world.vehicles.find(marker)->body.pos_next;
             removeVehicle(world, marker);
-            person = addPerson(world, place, 0, 0);
+            person = addPerson(world, place, 0, FIRST_PERSON_SKIN);
             id = addCar(world, model, dist);
         } else {
             const RacerInfo& info = world.riders.find(player)->info;
@@ -400,6 +402,7 @@ void testSparesPeople(const Setting& setting) {
             orders.has_offset = true;
             orders.offset = to.x * along.y - to.y * along.x;
         }
+        bool was_there = !is_on_foot;
         const auto pos_of_them = [&] { return is_on_foot ? RR_vec3ToVec2(world.people.find(person)->body.pos) : RR_vec3ToVec2(world.riders.find(player)->machine.body.pos); };
         bool has_hit = false;
         float farthest = 0;
@@ -407,20 +410,29 @@ void testSparesPeople(const Setting& setting) {
         runWhile(world, setting.map, 30, [&] {
             const Vehicle& car = *world.vehicles.find(id);
             farthest = RR_maxF(farthest, RR_vec2Distance(posOf(car), from));
-            if (is_on_foot && world.people.find(person) == nullptr) {
-                return true;
+            if (is_on_foot) {
+                // They stroll about, and one or the other falls down before the car comes.
+                const Person* const there = world.people.find(person);
+                const float away = there != nullptr ? RR_vec2Distance(pos_of_them(), posOf(car)) : 1000;
+                was_there = was_there || away < 20;
+                has_hit = has_hit || (away < car.length && there->state == PersonState::DOWN);
+                if (there == nullptr) {
+                    return true;
+                }
             }
             const Vec2f way = RR_vec2Sub(pos_of_them(), posOf(car));
             const Vec2f along = RR_vec3ToVec2(car.body.axes_next.x);
             has_hit = has_hit || (std::fabs(RR_vec2Dot(way, along)) < car.length * 0.5f && std::fabs(way.x * along.y - way.y * along.x) < car.width * 0.5f);
             return true;
         });
+        met[number % 2] += was_there ? 1 : 0;
         past[number % 2] += farthest > 130 ? 1 : 0;
         hits[number % 2] += has_hit ? 1 : 0;
     });
     const int count = static_cast<int>(tracks.size());
     check(past[0] > count * 9 / 10 && hits[0] < count / 10, std::format("{} of {} get past a player who stands in their way, {} touch them", past[0].load(), count, hits[0].load()));
-    check(past[1] > count * 9 / 10 && hits[1] < count / 10, std::format("{} of {} get past somebody on foot in their lane, {} touch them", past[1].load(), count, hits[1].load()));
+    check(past[1] > count * 9 / 10 && hits[1] < count / 10 && met[1] > count * 9 / 10,
+          std::format("{} of {} get past somebody on foot in their lane, whom {} meet and {} touch", past[1].load(), count, met[1].load(), hits[1].load()));
 }
 
 void testFollowsAndFlees(const Setting& setting) {
@@ -452,6 +464,90 @@ void testOrders(const Setting& setting) {
     const float limited = world.vehicles.find(id)->body.speed;
     check(std::fabs(offset + 2) < 0.7f && std::fabs(speed - 12) < 1 && std::fabs(limited - 6) < 1,
           std::format("orders: {:.1f} m beside the middle, {:.1f} m/s, and no more than {:.1f}", static_cast<double>(offset), static_cast<double>(speed), static_cast<double>(limited)));
+}
+
+// One that is told to drive slowly isn't stuck, and is no faster while it turns round or backs off either.
+void testSlowOrders(const Setting& setting) {
+    const std::vector<TextId> tracks = trackIds(setting.content);
+    std::atomic<int> jumps = 0, too_fast = 0, turned = 0;
+    inParallel(tracks.size(), [&](std::size_t number) {
+        World world = emptyRace(setting.content, tracks[number]);
+        const VehicleId id = addCar(world, MODELS[number % MODELS.size()], pathOf(world).path_length * 0.3f);
+        world.vehicles.find(id)->orders.most_speed = number % 2 == 0 ? 0.5f : 2;
+        giveTask(world, *world.vehicles.find(id), CarTask::TURN_ROUND);
+        run(world, setting.map, 4);
+        Vec2f before = posOf(*world.vehicles.find(id));
+        bool is_too_fast = false;
+        runWhile(world, setting.map, 116, [&] {
+            const Vehicle& car = *world.vehicles.find(id);
+            jumps += RR_vec2Distance(posOf(car), before) > 2 ? 1 : 0;
+            is_too_fast = is_too_fast || RR_vec3Length(car.body.vel) > car.orders.most_speed + 1;
+            before = posOf(car);
+            return true;
+        });
+        too_fast += is_too_fast ? 1 : 0;
+        turned += world.vehicles.find(id)->orders.task == CarTask::DRIVE ? 1 : 0;
+    });
+    const int count = static_cast<int>(tracks.size());
+    check(jumps == 0 && too_fast == 0 && turned > count * 9 / 10,
+          std::format("of {} cars that may only creep {} are put back as stuck, {} are too fast, and {} turn round in two minutes", count, jumps.load(), too_fast.load(), turned.load()));
+}
+
+// Something holds a car for good: it is put back on the road, along it, also when it was turning round.
+void testPutBack(const Setting& setting) {
+    const std::vector<TextId> tracks = trackIds(setting.content);
+    std::array<std::atomic<int>, 2> back = {};
+    std::atomic<int> along = 0;
+    std::array<std::atomic<int>, 2> tenths = {};
+    inParallel(tracks.size() * 2, [&](std::size_t number) {
+        const std::size_t is_turning = number % 2;
+        World world = emptyRace(setting.content, tracks[number / 2]);
+        const VehicleId id = addCar(world, MODELS[number / 2 % MODELS.size()], pathOf(world).path_length * 0.4f);
+        run(world, setting.map, 2);
+        const Body held = world.vehicles.find(id)->body;
+        if (is_turning == 1) {
+            giveTask(world, *world.vehicles.find(id), CarTask::TURN_ROUND);
+        }
+        bool is_back = false;
+        const float seconds = runWhile(world, setting.map, 80, [&] {
+            Vehicle& car = *world.vehicles.find(id);
+            is_back = RR_vec3Distance(car.body.pos_next, held.pos_next) > 8;
+            if (!is_back) {
+                car.body = held;
+                car.body.vel = car.body.vel_next = {};
+                car.body.speed = car.body.speed_next = 0;
+            }
+            return !is_back;
+        });
+        back[is_turning] += is_back ? 1 : 0;
+        tenths[is_turning] += static_cast<int>(seconds * 10);
+        const Vehicle& car = *world.vehicles.find(id);
+        const RoadMap& roads = *setting.content.road_map;
+        const Vec2f front = RR_vec3ToVec2(car.body.axes_next.x);
+        along += is_back && std::fabs(RR_vec2Dot(front, roads.alongAt(roads.nearest(posOf(car), front), false))) > 0.95f ? 1 : 0;
+    });
+    const int count = static_cast<int>(tracks.size());
+    check(back[0] == count && back[1] == count && along >= count * 2 - 1,
+          std::format("of {} cars that something holds {} are put back after {:.0f} s, and {} that were turning round after {:.0f} s; {} stand along the road", count, back[0].load(),
+                      tenths[0] / 10.0 / count, back[1].load(), tenths[1] / 10.0 / count, along.load()));
+}
+
+// Nobody drives after somebody who lies there. But one can go to them.
+void testGoesToSomebodyWhoLies(const Setting& setting) {
+    World world = emptyRace(setting.content, baseId(TRACK_BAYSIDE));
+    const VehicleId marker = addVehicle(world, pathOf(world), PICKUP, 420, 1);
+    const Vec3f place = world.vehicles.find(marker)->body.pos_next;
+    removeVehicle(world, marker);
+    const PersonId person = addPerson(world, place, 0, FIRST_PERSON_SKIN);
+    const VehicleId id = addCar(world, SMALL_CAR, 300);
+    const VehicleId chaser = addCar(world, SMALL_CAR, 250);
+    const Aim aim = {.kind = AimKind::PERSON, .person = person};
+    world.people.find(person)->state = world.people.find(person)->new_state = PersonState::DOWN;
+    giveTask(world, *world.vehicles.find(id), CarTask::GO_TO, aim);
+    giveTask(world, *world.vehicles.find(chaser), CarTask::CHASE, aim);
+    run(world, setting.map, 1);
+    check(world.vehicles.find(id)->orders.task == CarTask::GO_TO && world.vehicles.find(chaser)->orders.task == CarTask::DRIVE,
+          "a car goes to somebody who lies there, but doesn't chase them");
 }
 
 // Many cars together, and the same from another PC's copy in the middle of it.
@@ -506,7 +602,7 @@ void testHostile(const Setting& setting) {
     Random random;
     random.seed = 3;
     int taken = 0, whole = 0;
-    for (int i = 0; i < 60; i++) {
+    for (int i = 0; i < 300; i++) {
         World odd = world;
         Vehicle& car = *odd.vehicles.find(id);
         CarWay& way = car.state.way;
@@ -516,18 +612,33 @@ void testHostile(const Setting& setting) {
         way.next_ends = {RR_randI(random, roads.endCount()), RR_randI(random, roads.endCount()), RR_randI(random, roads.endCount())};
         way.move = static_cast<CarMove>(RR_randI(random, CAR_MOVE_COUNT));
         way.tries = RR_randI(random, 10);
+        way.next_task = static_cast<CarTask>(RR_randI(random, CAR_TASK_COUNT));
         car.orders.task = static_cast<CarTask>(RR_randI(random, CAR_TASK_COUNT));
+        // Also orders at their limits, or so small that they divide badly.
+        const auto one_of = [&](const std::array<float, 4>& numbers) { return numbers[static_cast<std::size_t>(RR_randI(random, 4))]; };
+        car.orders.aim = {.kind = AimKind::PLACE, .place = {one_of({0, 1e6f, -1e6f, posOf(car).x}), one_of({0, 1e6f, -1e6f, posOf(car).y}), 0}};
+        car.orders.has_offset = RR_randI(random, 2) == 1;
+        car.orders.offset = one_of({0, 1e6f, -1e6f, 900});
+        car.orders.speed = one_of({0, 500, 1e-38f, 12});
+        car.orders.most_speed = one_of({0, 500, 1e-38f, 0.3f});
+        car.orders.distance = one_of({0, 1e6f, 1e-38f, 40});
         if (isWhole(odd, setting.map)) {
             taken++;
             run(odd, setting.map, 4);
             whole += isWhole(odd, setting.map) ? 1 : 0;
         }
     }
-    check(taken > 30 && whole == taken, std::format("{} of {} cars with an odd way drive on", whole, taken));
+    check(taken > 150 && whole == taken, std::format("{} of {} cars with an odd way drive on", whole, taken));
+
+    World flat = world;
+    flat.vehicles.find(id)->wheelbase = 0;
+    expect(!isWhole(flat, setting.map), "nor a car without a length between its axles, by which the driver divides");
 
     // Another world came in the middle of the race, with fewer roads or none.
     World without = world;
     without.content.road_map = nullptr;
+    without.vehicles.find(id)->state.way = {};
+    without.vehicles.find(id)->state.way.move = CarMove::TURNS_FORWARD;
     run(without, setting.map, 8);
     check(without.vehicles.find(id)->body.speed < 0.1f && isWhole(without, setting.map), "without roads it stops");
 }
@@ -595,6 +706,9 @@ int main(int argument_count, char** arguments) {
         testSparesPeople(setting);
         testFollowsAndFlees(setting);
         testOrders(setting);
+        testSlowOrders(setting);
+        testPutBack(setting);
+        testGoesToSomebodyWhoLies(setting);
         testCrowd(setting);
         testHostile(setting);
     }

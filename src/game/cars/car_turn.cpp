@@ -55,15 +55,19 @@ CarControls turnRound(CarSelf& self) {
         steerCurve(self, (front.x * back.y - front.y * back.x) / self.car.wheelbase, controls);
         setSpeed(self, hasRoom(self, false, 3 + speed) ? FORWARD_SPEED * 0.8f : 0, controls);
         const bool is_slow = speed < FORWARD_SPEED + 1;
-        if (is_slow && (way.move_time > LONGEST_WAIT || !isAnybodyNear(self, self.pos(), self.car.body.pos_next.z, FREE_METRES, FREE_SECONDS))) {
+        const bool waits = self.orders.minds_others && way.move_time < LONGEST_WAIT;
+        if (is_slow && (!waits || !isAnybodyNear(self, self.pos(), self.car.body.pos_next.z, FREE_METRES, FREE_SECONDS, false))) {
             beginMove(way, CarMove::TURNS_FORWARD);
         }
         return controls;
     }
 
-    if (RR_vec2Dot(front, here.along) > LOOKS_THERE || way.turn_time > LONGEST) {
-        way.tries += way.turn_time > LONGEST ? 1 : 0;
+    const bool has_failed = way.turn_time > LONGEST * slowness(self);
+    if (RR_vec2Dot(front, here.along) > LOOKS_THERE || has_failed) {
         beginMove(way, CarMove::NONE);
+        if (has_failed) {
+            giveUpTurn(self);
+        }
         steerCurve(self, 0, controls);
         return controls;
     }
@@ -79,7 +83,7 @@ CarControls turnRound(CarSelf& self) {
     const bool is_at_edge = (end > now && end > roomBeside(self, here.right, here.right_side)) || (end < now && end < -roomBeside(self, here.left, here.left_side));
     const bool has_room = hasRoom(self, is_backward, 1 + std::fabs(speed) * 0.5f);
     const bool is_blocked = way.stuck_time > BLOCKED_SECONDS || (!has_room && way.move_time > BLOCKED_SECONDS);
-    if ((is_at_edge && way.move_time > 0.3f) || is_blocked || way.move_time > LONGEST_GO) {
+    if ((is_at_edge && way.move_time > 0.3f) || is_blocked || way.move_time > LONGEST_GO * slowness(self)) {
         beginMove(way, is_backward ? CarMove::TURNS_FORWARD : CarMove::TURNS_BACKWARD);
         way.stuck_time = 0;
         controls.brake = 1;
@@ -94,6 +98,6 @@ CarControls turnRound(CarSelf& self) {
     } else {
         setSpeed(self, FORWARD_SPEED, controls);
     }
-    way.stuck_time = has_room && std::fabs(speed) < 0.3f ? way.stuck_time + self.seconds() : 0;
+    way.stuck_time = has_room && std::fabs(speed) < 0.3f / slowness(self) ? way.stuck_time + self.seconds() : 0;
     return controls;
 }

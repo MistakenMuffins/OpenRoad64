@@ -11,8 +11,7 @@ inline void beginMove(CarWay& way, CarMove move) {
 // `is_by_fixed`: by something that never goes away, so that it doesn't wait as long.
 // `free_side`: where it would get round them, -1 to the left, 1 to the right; 0 if it doesn't know.
 void noticeStuck(CarSelf& self, const CarControls& controls, bool is_blocked, bool is_by_fixed, int free_side);
+// It couldn't turn round there in all the time that it had: that counts as much as all tries that it usually has.
+void giveUpTurn(CarSelf& self);
 // Backwards, away from what it is stuck at. CarWay::move is NONE again when that is done.
 CarControls backOff(CarSelf& self);
-// Puts it into its lane, at the first free place from where it was last on a road. A car that players can see waits longer for that.
-// False if there is no such place now.
-bool putBack(CarSelf& self);

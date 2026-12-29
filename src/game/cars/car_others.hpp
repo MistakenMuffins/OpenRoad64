@@ -14,5 +14,5 @@ CarPassage findPassage(const CarSelf& self, const CarRoad& road, const CarLine& 
 
 // Whether nobody is so near before the car, or behind it, that it can't go so many metres straight on.
 bool hasRoom(const CarSelf& self, bool is_backward, float metres);
-// Whether somebody is there, or comes there within those seconds.
-bool isAnybodyNear(const CarSelf& self, const Vec2f& place, float height, float metres, float seconds);
+// Whether somebody is there, or comes there within those seconds. Whom it chases only counts `with_aim`.
+bool isAnybodyNear(const CarSelf& self, const Vec2f& place, float height, float metres, float seconds, bool with_aim);
