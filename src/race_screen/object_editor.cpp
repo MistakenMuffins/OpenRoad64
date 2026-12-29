@@ -437,6 +437,7 @@ void ObjectEditor::changeAll(float ObjectLight::* value, float to) {
 void ObjectEditor::changeKind(int direction) {
     stopPlacing();
     m_kind = static_cast<LightKind>((static_cast<int>(m_kind) + (direction < 0 ? LIGHT_KIND_COUNT - 1 : 1)) % LIGHT_KIND_COUNT);
+    m_halo = usualHalo(m_kind, m_glow, m_group == BIKES);
 }
 
 // Of the light in the hand, or of the next one. A colour from a file that isn't in the list is left for the first one.

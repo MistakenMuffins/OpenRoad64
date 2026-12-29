@@ -5458,6 +5458,22 @@ void testPoliceHalos(Drawing& drawing, const std::string& folder) {
         }
         expect(pictures[0].pixels == pictures[1].pixels, "an ordinary bike looks as without halos");
     }
+    // Far from the camera its lamps are gone, but not a police bike's blinkers.
+    Rider& police = *world.riders.find(ride.race.ownRiders()[1]);
+    police.bike = idOf("base:bike_police_sport");
+    police.has_lights = true;
+    for (const float distance : {150.0f, 400.0f}) {
+        for (Rider* const moved : {&rider, &police}) {
+            moved->machine.body.pos = RR_vec3Add(ride.rider().machine.body.pos, {distance, 0, 0});
+        }
+        ride.go(0.1);
+        const std::vector<Light>& lights = ride.screen.frame(0, 1280, 720).views[0].only_here->lights;
+        const auto far_away = [&](const Light& light) { return std::abs(static_cast<float>(light.position.x) - ride.rider().machine.body.pos.x - distance) < 20; };
+        const auto lamps = std::ranges::count_if(lights, [&](const Light& light) { return far_away(light) && light.halo <= 0; });
+        const auto blinkers = std::ranges::count_if(lights, [&](const Light& light) { return far_away(light) && light.halo > 0; });
+        std::printf("      %.0f m away: %d lamps, %d blinkers\n", distance, static_cast<int>(lamps), static_cast<int>(blinkers));
+        expect((lamps > 0) == (distance < 250) && blinkers > 0, "bikes' lamps are seen as far as before, blinkers further");
+    }
 }
 
 // A street with its lamps and its windows, its traffic lights, and the skyline.

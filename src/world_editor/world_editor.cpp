@@ -1251,7 +1251,7 @@ void WorldEditor::addLightsNow(const RunningLights& lights, const LitThing& thin
     if (darkness > 0) {
         addLights(m_scene.lights, lights.at(m_seconds), thing, darkness, false);
     }
-    if (lights.hasBlinkers()) {
+    if (m_drawing.renderer->settings().has_halos && lights.hasBlinkers()) {
         addBlinkers(m_scene.lights, lights.at(m_seconds), thing, darkness);
     }
 }

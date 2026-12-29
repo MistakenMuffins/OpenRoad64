@@ -578,7 +578,7 @@ void RaceShow::addLightsOf(RaceView& view, const RunningLights& lights, const Li
 }
 
 void RaceShow::addLamps(RaceView& view, const ShownRider& rider, const RiderSight& state, const TextId& model_id, const Model& model, const RaceLook& look) {
-    constexpr float SEEN = 700;  // metres: as far as the original sees
+    constexpr float SEEN = 250;  // metres. Further away only halos are
     const float distance_sq = RR_vec3DistanceSq(state.bike_place, view.m_shown.eye);
     if (distance_sq > HALOS_END * HALOS_END) {
         return;

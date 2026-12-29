@@ -357,14 +357,16 @@ void addSignals(std::vector<Light>& to, std::span<const ObjectLight> lights, con
 
 void addBlinkers(std::vector<Light>& to, std::span<const ObjectLight> lights, const LitThing& thing, float darkness) {
     constexpr float BY_DAY = 0.8f;
-    // Those close together make one puddle, and from far away one halo, that are about as bright as that of a single one.
+    // Those of one thing are close together: from far away they make one halo that is about as bright as that of a single one.
     const auto count = static_cast<float>(std::ranges::count(lights, BLINKER, &ObjectLight::kind));
+    float lights_up = darkness;  // only the first one lights what is around, as more would cost time and hardly be seen
     for (const ObjectLight& light : lights) {
         if (light.kind == BLINKER) {
             to.push_back(lightOf(light, thing, std::lerp(BY_DAY, 1.0f, darkness), false));
-            to.back().brightness *= darkness;
-            to.back().pool.strength *= darkness / count;
+            to.back().brightness *= lights_up;
+            to.back().pool.strength *= lights_up;
             to.back().halo_strength /= std::sqrt(count);
+            lights_up = 0;
         }
     }
 }
