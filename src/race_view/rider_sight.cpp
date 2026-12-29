@@ -200,7 +200,12 @@ RiderSight riderSightOf(const World& world, const Rider& rider) {
         if (const std::optional<std::uint32_t> number = world.content.gestures.kinds.numberOf(rider.gesture.kind)) {
             look.gesture = static_cast<int>(*number);
             look.gesture_time = gestureSeconds(world, rider);
-            look.gesture_stays = rider.gesture.use == GestureUse::FINISH;
+            look.gesture_end = world.content.gestures.kinds[*number].value.end;
+            if (rider.gesture.use == GestureUse::TAUNT) {
+                look.gesture_end = GestureEnd::STOPS;
+            } else if (rider.gesture.use == GestureUse::FINISH && look.gesture_end == GestureEnd::STOPS) {
+                look.gesture_end = GestureEnd::STAYS;
+            }
             look.gesture_hides_attack = rider.gesture.use == GestureUse::TAUNT;
         }
     }

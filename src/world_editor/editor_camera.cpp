@@ -7,7 +7,7 @@
 
 namespace {
 
-constexpr float NEAR_LIMIT = 0.3f, NEAREST = 2, FARTHEST = 6000;
+constexpr float FARTHEST = 6000;
 constexpr float RADIANS_EACH_UNIT = 0.005f;
 
 float halfHeight() { return std::tan(EditorCamera::VIEW_ANGLE * PI / 360); }  // of what it sees a metre ahead
@@ -32,7 +32,7 @@ Camera EditorCamera::camera() const {
     camera.forward = ahead();
     camera.up = sidesOf(camera.forward, m_heading).up;
     camera.view_angle = VIEW_ANGLE;
-    camera.near_limit = NEAR_LIMIT;
+    camera.near_limit = m_near_limit;
     camera.far_limit = 0;
     camera.stretch = 1;
     return camera;
@@ -41,7 +41,7 @@ Camera EditorCamera::camera() const {
 void EditorCamera::lookFrom(const Vec3f& focus, float distance, float heading, float pitch) {
     m_heading = heading;
     m_pitch = std::clamp(pitch, -STEEPEST, STEEPEST);
-    m_distance = std::clamp(distance, NEAREST, FARTHEST);
+    m_distance = std::clamp(distance, m_nearest, FARTHEST);
     m_eye = RR_vec3Sub(focus, RR_vec3Scale(ahead(), m_distance));
 }
 
@@ -76,7 +76,7 @@ void EditorCamera::zoom(float steps) {
     constexpr float EACH = 0.85f;
     const float wanted = m_distance * std::pow(EACH, steps);
     m_eye = RR_vec3Add(m_eye, RR_vec3Scale(ahead(), m_distance - std::min(wanted, FARTHEST)));
-    m_distance = std::clamp(wanted, NEAREST, FARTHEST);
+    m_distance = std::clamp(wanted, m_nearest, FARTHEST);
 }
 
 void EditorCamera::fly(const FlyPush& push, float speed, float seconds) {
@@ -104,7 +104,7 @@ std::optional<SDL_FPoint> EditorCamera::onScreen(const Vec3f& place) const {
     const Sides sides = sidesOf(forward, m_heading);
     const Vec3f way = RR_vec3Sub(place, m_eye);
     const float depth = RR_vec3Dot(way, forward);
-    if (depth <= NEAR_LIMIT) {
+    if (depth <= m_near_limit) {
         return std::nullopt;
     }
     const float scale = m_area.h / 2 / halfHeight() / depth;
@@ -112,6 +112,6 @@ std::optional<SDL_FPoint> EditorCamera::onScreen(const Vec3f& place) const {
 }
 
 float EditorCamera::metresEachUnit(const Vec3f& place) const {
-    const float depth = std::max(RR_vec3Dot(RR_vec3Sub(place, m_eye), ahead()), NEAR_LIMIT);
+    const float depth = std::max(RR_vec3Dot(RR_vec3Sub(place, m_eye), ahead()), m_near_limit);
     return depth * halfHeight() / (m_area.h / 2);
 }

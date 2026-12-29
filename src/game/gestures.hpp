@@ -17,10 +17,19 @@
 constexpr std::string_view RIDER_TAUNTS = "base:rider_taunts";      // instead of one of the four when he shakes his weapon
 constexpr std::string_view RIDER_FINISHES = "base:rider_finishes";  // when he has won or is the last one, instead of one of two
 
+// What comes after the last moment of one, unless a script stops it or he has something else to do.
+enum class GestureEnd : std::uint8_t {
+    STOPS,    // he goes on as usual
+    STAYS,    // as he is then
+    REPEATS,  // it begins again
+};
+constexpr int GESTURE_END_COUNT = 3;
+
 struct GestureKind {
     TextId animation;  // "my_mod:anim_fist_pump"
     TextId on_cruiser;  // another one for those bikes. Names nothing: the same
     float seconds = 1;
+    GestureEnd end = GestureEnd::STOPS;  // both do the same
 };
 
 struct GestureMember {

@@ -14,6 +14,7 @@
 
 #include "assets/buildings.hpp"
 #include "assets/model_places.hpp"
+#include "editor_floor.hpp"
 #include "menu/menu_input.hpp"
 #include "race_pictures.hpp"
 #include "race_screen.hpp"
@@ -118,7 +119,6 @@ private:
     // From the eye through a point of the picture, in the thing's own metres.
     Vec3f rayThrough(SDL_FPoint point) const;
     std::vector<ObjectLight> lampsAtPointer() const;  // two of them with their twins
-    void buildFloor();
     void buildScene();
     std::string labelOf(int button) const;
     void drawPanel(OverlayPainter& painter);
@@ -129,12 +129,11 @@ private:
     LetterPictures m_letters;
     RacePictures m_pictures;
     RaceWindow m_window;
+    EditorFloor m_floor;
     MenuInput m_input;
     std::array<std::vector<EditedObject>, GROUP_COUNT> m_objects;
     int m_group = BIKES;
     std::size_t m_object = 0;
-    TextureId m_floor_picture;
-    ModelId m_floor;
     Scene m_scene;
 
     float m_heading = 0.6f, m_pitch = 0.25f, m_distance = 3.6f;  // of the camera around the thing, in radians and metres; for larger things more

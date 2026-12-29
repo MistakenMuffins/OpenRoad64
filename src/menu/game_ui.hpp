@@ -70,9 +70,10 @@ public:
     int loadNumber() const { return m_load_number; }  // another one each time that modsInUse() may have changed; 0: not loaded yet
     // What game.openSettings() does without a race.
     void setOpenSettings(std::function<void()> open) { m_open_settings = std::move(open); }
-    // And game.openObjectEditor() and game.openWorldEditor().
+    // And game.openObjectEditor(), game.openWorldEditor() and game.openAnimationMaker().
     void setOpenObjectEditor(std::function<void()> open) { m_open_object_editor = std::move(open); }
     void setOpenWorldEditor(std::function<void()> open) { m_open_world_editor = std::move(open); }
+    void setOpenAnimationMaker(std::function<void()> open) { m_open_animation_maker = std::move(open); }
     // Where online.* finds the game that is played online, or null while there is none.
     void setOnlineGame(std::function<OnlineGame*()> game) { m_online_game = std::move(game); }
 
@@ -108,6 +109,7 @@ private:
     std::function<void()> m_open_settings;
     std::function<void()> m_open_object_editor;
     std::function<void()> m_open_world_editor;
+    std::function<void()> m_open_animation_maker;
     int m_load_number = 0;
     std::vector<UiScripts::OpenMenu> m_menus_before;  // the launcher's, during a race
 };

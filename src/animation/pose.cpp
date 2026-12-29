@@ -2,13 +2,11 @@
 
 #include <cmath>
 
+#include "assets/joints.hpp"
 #include "game/core/quat.hpp"
 #include "game/core/vec.hpp"
 
 namespace {
-
-// The bone on the other side of the body.
-constexpr int MIRROR_BONES[RIDER_BONE_COUNT] = {0, 3, 4, 1, 2, 5, 6, 9, 10, 7, 8};
 
 enum class Body { RIDER, WEAPON };
 
@@ -76,8 +74,8 @@ template <typename Use>
 void poseBones(const Animation& animation, float place, AnimEnd end, Body body, std::span<BonePose> bones, Use use) {
     const auto [part, is_mirrored] = placeIn(place, end);
     for (std::size_t i = 0; i < bones.size(); i++) {
-        const bool changes_side = is_mirrored && body == Body::RIDER && i < std::size(MIRROR_BONES);
-        const std::size_t number = changes_side ? static_cast<std::size_t>(MIRROR_BONES[i]) : i;
+        const bool changes_side = is_mirrored && body == Body::RIDER && i < OTHER_SIDE.size();
+        const std::size_t number = changes_side ? static_cast<std::size_t>(OTHER_SIDE[i]) : i;
         if (number >= animation.tracks.size()) {
             continue;
         }

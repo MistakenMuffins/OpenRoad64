@@ -6,6 +6,7 @@
 #include <format>
 #include <utility>
 
+#include "animation/made_animation.hpp"
 #include "assets/asset_names.hpp"
 #include "assets/fit_model.hpp"
 #include "assets/mod_assets.hpp"
@@ -97,19 +98,14 @@ std::vector<ObjectLight> movedWith(const Model& model, std::vector<ObjectLight> 
 }
 
 std::optional<Animation> readAnimation(const Assets& assets, const Replacement& replacement) {
-    const std::string_view name = nameOf(replacement.original);
+    const std::optional<FigureKind> figure = figureOf(replacement.original);
     const Animation* const original = assets.animations.find(replacement.original);
-    if (original == nullptr || original->tracks.size() != RIDER_BONE_NAMES.size()) {
+    if (original == nullptr || !figure) {
         LOG_ERROR("mods", "{}: the game has no animation of a rider or of people that is called {}", replacement.name, replacement.original.text());
         return std::nullopt;
     }
-    const ModelNumber body = name.starts_with("anim_pedestrian_") ? MODEL_PEDESTRIAN : name.starts_with("anim_rider_cruiser_") ? MODEL_RIDER_CRUISER_MAN : MODEL_RIDER_SPORT_MAN;
-    const Model* const person = assets.models.find(baseId(body));
-    std::string problem = "the ROM has nobody for it";
-    std::optional<Animation> animation;
-    if (person != nullptr) {
-        animation = readGlbAnimation(*replacement.glb, {&person->levels.front(), RIDER_BONE_NAMES}, "", problem);
-    }
+    std::string problem;
+    std::optional<Animation> animation = readMovement(replacement.name, *replacement.file, assets, *figure, problem);
     if (!animation) {
         LOG_ERROR("mods", "{}: {}", replacement.name, problem);
     }
@@ -118,7 +114,7 @@ std::optional<Animation> readAnimation(const Assets& assets, const Replacement& 
 
 bool isSame(const Replacement& a, const Replacement& b) {
     const auto look = [](const Replacement& replacement) { return writeJson(replacement.object ? replacement.object->look : Json()); };
-    return a.original == b.original && a.own == b.own && *a.glb == *b.glb && look(a) == look(b);
+    return a.original == b.original && a.own == b.own && *a.file == *b.file && look(a) == look(b);
 }
 
 }  // namespace
@@ -129,7 +125,7 @@ std::vector<Replacement> replacementsOf(std::span<const Mod> mods) {
         for (const auto& [original, own] : mod.replaces) {
             const std::optional<TextId> from = TextId::parse(original), to = TextId::parse(own);
             const ModAsset asset = to ? findModAsset(std::span(&mod, 1), *to) : ModAsset{};
-            if (!from || asset.mod == nullptr || !asset.path.ends_with(".glb")) {
+            if (!from || asset.mod == nullptr || (!asset.path.ends_with(".glb") && !isMovementFile(asset.path))) {
                 LOG_ERROR("mods", "{}: there is no file for {}, which is to replace {}", mod.info.id, own, original);
                 continue;
             }
@@ -171,12 +167,14 @@ void Replacements::use(std::span<const Mod> mods, Assets& assets, UploadedAssets
     m_all = std::move(wanted);
     replaceModels(assets, uploaded, renderer);
     // Models first: an animation goes by the bones of the game's own people, which others have to have as well.
+    // And all are read before the first is in its place, as they may change what others replace.
     for (const Replacement& replacement : m_all) {
-        if (!isModel(replacement)) {
-            if (std::optional<Animation> animation = readAnimation(assets, replacement)) {
-                m_animations[replacement.original] = std::exchange(*assets.animations.find(replacement.original), std::move(*animation));
-            }
+        if (std::optional<Animation> animation = isModel(replacement) ? std::nullopt : readAnimation(assets, replacement)) {
+            m_animations[replacement.original] = std::move(*animation);
         }
+    }
+    for (auto& [id, animation] : m_animations) {  // from here on it has the originals
+        std::swap(*assets.animations.find(id), animation);
     }
 }
 
@@ -186,7 +184,7 @@ void Replacements::replaceModels(Assets& assets, UploadedAssets& uploaded, Rende
         const Model* const original = isModel(replacement) ? findOriginal(assets, replacement) : nullptr;
         if (original != nullptr) {
             // By the original's name: one file may replace several things.
-            files.push_back({replacement.original, replacement.name, *replacement.glb, turnsOf(replacement), bonesOf(replacement.original, *original),
+            files.push_back({replacement.original, replacement.name, *replacement.file, turnsOf(replacement), bonesOf(replacement.original, *original),
                              [&assets, original, id = replacement.original](GlbModel& model) { fit(model, id, *original, assets); }});
         }
     }
@@ -224,7 +222,7 @@ void replaceForMenus(std::span<const Mod> mods, Assets& assets) {
             continue;
         }
         std::string problem;
-        std::optional<GlbModel> read = readGlb(*replacement.glb, readModPng, problem, bonesOf(replacement.original, *original));
+        std::optional<GlbModel> read = readGlb(*replacement.file, readModPng, problem, bonesOf(replacement.original, *original));
         if (!read) {
             continue;  // the log tells it when the race begins
         }

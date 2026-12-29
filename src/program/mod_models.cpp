@@ -8,6 +8,7 @@
 #include <tuple>
 #include <utility>
 
+#include "animation/made_animation.hpp"
 #include "assets/glb.hpp"
 #include "assets/asset_names.hpp"
 #include "assets/heard_names.hpp"
@@ -81,11 +82,10 @@ void ModModels::addGestures(std::span<const Mod> mods, const Gestures& gestures,
             const bool is_cruiser = seat == SeatKind::CRUISER;
             const TextId& animation = is_cruiser && !kind.on_cruiser.empty() ? kind.on_cruiser : kind.animation;
             const ModAsset asset = findModAsset(mods, animation);
-            const Model* const rider = assets.models.find(baseId(is_cruiser ? MODEL_RIDER_CRUISER_MAN : MODEL_RIDER_SPORT_MAN));
             std::string problem = "there is no such file";
             std::optional<Animation> read;
-            if (asset.mod != nullptr && rider != nullptr) {
-                read = readGlbAnimation(asset.mod->files.at(asset.path), {&rider->levels.front(), RIDER_BONE_NAMES}, "", problem);
+            if (asset.mod != nullptr) {
+                read = readMovement(asset.path, asset.mod->files.at(asset.path), assets, is_cruiser ? FigureKind::CRUISER : FigureKind::SPORT, problem);
             }
             if (read) {
                 animations[static_cast<std::size_t>(seat)] = std::move(*read);

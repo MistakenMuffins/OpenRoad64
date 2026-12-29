@@ -66,6 +66,7 @@
 #include "race_screen/net_race.hpp"
 #include "race_screen/replay_race.hpp"
 #include "race_screen/race_screen.hpp"
+#include "animation_part.hpp"
 #include "world_part.hpp"
 
 namespace fs = std::filesystem;
@@ -1484,6 +1485,36 @@ void testWorld(Drawing& drawing, const std::string& folder) {
     const std::unique_ptr<ReplayRace> again = ReplayRace::open(drawing.assets, replay, ReplayPart::WHOLE_RACE, {}, problem);
     expect(again != nullptr, ("the replay can be watched " + problem).c_str());
     useWorlds(drawing, {});
+}
+
+// What has been made in the Animation Maker, on riders and people of a race.
+void testMadeAnimation(Drawing& drawing, const std::string& folder) {
+    const fs::path mods = fs::path(folder) / "animation_mods";
+    const std::uint32_t original = checksumOf(raceContent(drawing.assets));
+    testAnimationMaker(drawing, Hands::startSettings(), mods, folder);
+    expect(checksumOf(raceContent(drawing.assets)) == original, "the Animation Maker leaves the game as it was");
+    fs::create_directories(mods / "player");
+    writeModFile(mods / "player" / "mod.json", R"({"id": "player", "version": 1, "name": "Player", "kind": "gameplay"})");
+    writeModFile(mods / "player" / "main.lua", "events.onStep(function() for _, r in ipairs(race.riders()) do if not r.animation() then r.playAnimation('my_animations:big_wave') end end end)");
+    std::vector<std::string> problems;
+    const std::vector<Mod> own = orderMods(readMods(mods, problems), problems);
+    expect(problems.empty() && own.size() == 2, "the game reads both mods");
+    RaceChoices choices = choose("base:track_milk_run");
+    choices.computer_riders.count = 3;
+    useReplacements(drawing, own);
+    {
+        Hands ride(drawing, choices, folder, 60, {}, {}, nullptr, own);
+        ride.race.hands = [&](const Rider& rider, std::size_t) { return roadInput(ride.world(), rider, 0); };
+        ride.waitForStart();
+        ride.go(3);
+        expect(ride.race.problem().empty(), ride.race.problem().empty() ? "the mod loads" : ride.race.problem().c_str());
+        expect(ride.rider().gesture.kind.text() == "my_animations:big_wave", "he makes the movement");
+        for (int i = 0; i < 4; i++) {
+            ride.go(0.2);
+            savePicture(ride.look(1280, 720), std::format("{}/ride-{}.ppm", folder, i));
+        }
+    }
+    useReplacements(drawing, {});
 }
 
 // The bikes' files, the Object Editor, and the lights that it has put on them in a race.
@@ -6049,6 +6080,12 @@ int main(int argc, char** argv) {
             stopWatchdog();
             removeLogListener(listener);
             expect(drawing->renderer->stats().validation_messages == 0 && problems == 0, "nothing in the log but the model that is gone");
+            return finishTest("ride_test");
+        }
+        if (part == "animation") {
+            testMadeAnimation(*drawing, folder);
+            stopWatchdog();
+            expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
             return finishTest("ride_test");
         }
         if (part == "wrecked") {

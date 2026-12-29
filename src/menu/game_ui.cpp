@@ -79,6 +79,7 @@ void GameUi::addRaceFunctions() {
     };
     addEditor("openObjectEditor", m_open_object_editor);
     addEditor("openWorldEditor", m_open_world_editor);
+    addEditor("openAnimationMaker", m_open_animation_maker);
     add("game", "canStop", UiUse::QUESTION, [](const RaceActions& actions, const UiArgs&) { return UiValue(actions.can_stop); });
     add("game", "canRestart", UiUse::QUESTION, [](const RaceActions& actions, const UiArgs&) { return UiValue(actions.can_restart); });
     add("game", "isBigGame", UiUse::QUESTION, [](const RaceActions& actions, const UiArgs&) { return UiValue(actions.is_big_game); });
