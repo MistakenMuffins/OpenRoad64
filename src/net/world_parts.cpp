@@ -352,9 +352,9 @@ void listMembers(Data& data, T& seat) {
 }
 template <typename Data, Is<Rider> T>
 void listMembers(Data& data, T& rider) {
-    auto& [name, bike, figure, attachments, gesture, has_lights, lights, control, player, finish_step, place, finish_pose, is_out, score, score_place, people_hit, rivals_downed, police_knocked_out, order, is_active, machine, body, buttons_before, mod_buttons, mod_buttons_before, held,
+    auto& [name, bike, figure, model, voice, attachments, gesture, has_lights, lights, control, player, finish_step, place, finish_pose, is_out, score, score_place, people_hit, rivals_downed, police_knocked_out, order, is_active, machine, body, buttons_before, mod_buttons, mod_buttons_before, held,
            controls_filter, info, police, path, gang, first_weapon, first_weapons, deeds, random, character, cpu, orders, is_beside_race, join_place, wish, seat] = rider;
-    data(name, bike, figure, attachments, gesture, has_lights, lights, control, player, finish_step, place, finish_pose, is_out, score, score_place, people_hit, rivals_downed, police_knocked_out, order, is_active, machine, body, buttons_before, mod_buttons, mod_buttons_before, held,
+    data(name, bike, figure, model, voice, attachments, gesture, has_lights, lights, control, player, finish_step, place, finish_pose, is_out, score, score_place, people_hit, rivals_downed, police_knocked_out, order, is_active, machine, body, buttons_before, mod_buttons, mod_buttons_before, held,
          controls_filter, info, police, path, gang, first_weapon, first_weapons, deeds, random, character, cpu, orders, is_beside_race, join_place, wish, seat);
 }
 
@@ -591,6 +591,16 @@ void listMembers(Data& data, T& profile) {
     data(gang, bike, skin, weapon, drive, fight, pace);
 }
 
+template <typename Data, Is<RiderModel> T>
+void listMembers(Data& data, T& model) {
+    auto& [sport, cruiser] = model;
+    data(sport, cruiser);
+}
+template <typename Data, Is<RiderVoice> T>
+void listMembers(Data& data, T& voice) {
+    auto& [light, hard, knocked_out] = voice;
+    data(light, hard, knocked_out);
+}
 template <typename Data, Is<AttachmentKind> T>
 void listMembers(Data& data, T& kind) {
     auto& [model, on, place, position, turn, scale, for_everybody] = kind;
@@ -900,6 +910,8 @@ bool isWhole(const Rider& rider, const World& world, const TrackPath& path, cons
     const auto is_node = [&](int node) { return isWithin(node, 0, std::max(path.lastCurve(), 0)) && node % 2 == 0; };
     const auto has_spheres = [](const Body& body) { return isWithin(body.params.sphere_count, 0, BodyParams::MAX_SPHERES); };
     return world.content.bikes.find(rider.bike) != nullptr && areWhole(rider.attachments, world.content) && isWhole(rider.lights) &&
+           (rider.model.empty() || world.content.rider_models.find(rider.model) != nullptr) &&
+           (rider.voice.empty() || world.content.rider_voices.find(rider.voice) != nullptr) &&
            isWhole(rider.gesture, world.content) && std::ranges::all_of(bike.obj, has_ground) &&
            std::ranges::all_of(rider.body.obj, has_ground) && has_spheres(bike.body) && has_spheres(rider.body.body) && has_spheres(rider.body.attack.body) &&
            isWithin(bike.params.min_gear, 0, BikeParams::GEAR_COUNT - 1) && isWithin(bike.params.max_gear, 0, BikeParams::GEAR_COUNT - 1) &&
@@ -1220,6 +1232,8 @@ std::uint32_t checksumOf(const Content& content) {
     add_all(content.attachments.kinds);
     checksum.add(bytesOf(content.attachments.places));
     add_all(content.gestures.kinds);
+    add_all(content.rider_models);
+    add_all(content.rider_voices);
     for (const auto& [group, members] : content.gestures.groups) {
         checksum.add(asBytes(group.text()));
         checksum.add(bytesOf(members));

@@ -379,6 +379,15 @@ RaceShow::Models RaceShow::find(const TextId& id) const {
     return {m_assets.models.find(id), m_uploaded.model(id)};  // those of a mod's world.json are there too
 }
 
+RaceShow::Models RaceShow::findBody(const TextId& rider_model, const TextId& usual) const {
+    if (!rider_model.empty() && m_mod_models != nullptr) {
+        if (const auto body = m_mod_models->rider_bodies.find({rider_model, usual}); body != m_mod_models->rider_bodies.end()) {
+            return {&body->second.model, body->second.uploaded};
+        }
+    }
+    return find(usual);
+}
+
 void RaceShow::findIgnoring(const Content& content) {
     if (m_ignore_light) {
         return;  // stays the same for the whole race
@@ -473,7 +482,7 @@ void RaceShow::addRider(RaceView& view, const ShownRider& rider, const RiderSigh
         addLamps(view, rider, state, bike_model, *bike.model, look);
     }
     const TextId body_id = riderModel(state.rider.seat, rider.figure);
-    if (const Models body = find(body_id); body.model != nullptr) {
+    if (const Models body = findBody(rider.model, body_id); body.model != nullptr) {
         const std::uint32_t first_pose = addPoses(scene, *body.model, figure.poses[static_cast<std::size_t>(levels.rider)].bones);
         Instance& instance = add(body, state.rider_place, state.rider_rotation, lightOf(state.rider_color));
         setPose(instance, *body.model, first_pose, levels.rider);

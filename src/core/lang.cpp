@@ -26,6 +26,9 @@ void warnOnce(std::string problem) {
     }
 }
 
+// "thrash.race" is one. "Hollow loop", the name of a mod's track, is itself what is shown.
+bool isKey(std::string_view text) { return text.find(' ') == std::string_view::npos; }
+
 const std::string* findText(std::string_view code, std::string_view key) {
     const auto language = s_languages.find(code);
     if (language == s_languages.end()) {
@@ -78,7 +81,9 @@ std::string lineOfKey(std::string_view json_text, std::string_view key) {
 std::string langText(std::string_view key, std::initializer_list<LangArg> args) {
     const std::string* text = findText(s_current, key);
     if (text == nullptr) {
-        warnOnce(std::format("the language {} has no text {}", s_current, key));
+        if (isKey(key)) {
+            warnOnce(std::format("the language {} has no text {}", s_current, key));
+        }
         text = findText(ENGLISH, key);
     }
     return text != nullptr ? fillIn(key, *text, args) : std::string(key);

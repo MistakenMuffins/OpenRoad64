@@ -47,6 +47,10 @@ struct Replay {
     std::vector<ReplayStep> steps;
     std::vector<Crash> crashes;    // in their order
 
+    // Mods that aren't shared are in it without their files. Puts the player's `own` ones there. The ID of one that he doesn't have, or
+    // only another version of; empty if all are there.
+    std::string takeOwnMods(std::span<const Mod> own);
+
     float seconds() const { return steps_per_second > 0 ? static_cast<float>(steps.size()) / static_cast<float>(steps_per_second) : 0; }
 };
 

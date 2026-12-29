@@ -13,6 +13,7 @@
 #include "assets/asset_names.hpp"
 #include "assets/glb.hpp"
 #include "assets/mod_assets.hpp"
+#include "assets/heard_names.hpp"
 #include "assets/model_places.hpp"
 #include "core/lang.hpp"
 #include "debug/log.hpp"
@@ -1003,6 +1004,70 @@ int contentAddAttachment(ScriptState& state, const Args& args) {
     return 0;
 }
 
+// A rider's model needs his bones, and so an own file: one of the game's would only be what `replaces` is for.
+int contentAddRiderModel(ScriptState& state, const Args& args) {
+    constexpr std::size_t MOST_RIDER_MODELS = 64;
+    Content& content = contentToChange(state, args.call());
+    args.expectCount(2);
+    const TextId id = readNewId(state, args);
+    const Options options(args, 1, {"sport", "cruiser"});
+    const auto read = [&](const char* name) {
+        const TextId model = toId(options.placeOf(name), "a model's ID", options.get(name));
+        if (model.mod() == "base" && !isRiderModel(model)) {
+            fail("{}: '{}' is no model of a rider, such as base:model_rider_sport_man", options.placeOf(name).text(), model.text());
+        }
+        const auto is_known = [&](const auto& entry) { return entry.value.sport == model || entry.value.cruiser == model; };
+        if (std::ranges::none_of(content.rider_models, is_known)) {
+            expectModel(state, options.placeOf(name), model);
+        }
+        return model;
+    };
+    RiderModel model;
+    model.sport = read("sport");
+    model.cruiser = options.has("cruiser") ? read("cruiser") : model.sport;
+    if (content.rider_models.size() >= MOST_RIDER_MODELS) {
+        fail("{}: there are {} models already", args.call().text(), MOST_RIDER_MODELS);
+    }
+    state.sandbox.useSteps(STEPS_PER_ADDED);
+    if (!content.rider_models.add(id, std::move(model))) {
+        fail("{}: '{}' is there already", args.call().text(), id.text());
+    }
+    return 0;
+}
+int contentRiderModels(ScriptState& state, const Args& args) { return listIds(state, args, contentToRead(state, args.call()).rider_models); }
+
+int contentAddVoice(ScriptState& state, const Args& args) {
+    constexpr std::size_t MOST_VOICES = 256;
+    Content& content = contentToChange(state, args.call());
+    args.expectCount(2);
+    const TextId id = readNewId(state, args);
+    const Options options(args, 1, {"light", "hard", "knocked_out"});
+    const auto read = [&](const char* name) {
+        if (!options.has(name)) {
+            return TextId();
+        }
+        const TextId group = toId(options.placeOf(name), "a group of sounds", options.get(name));
+        const bool is_file = std::ranges::any_of(std::array{"sound_", "song_", "effect_"}, [&](const char* kind) { return group.text().starts_with(std::string(group.mod()) + ":" + kind); });
+        if (numberIn(SOUND_GROUPS, group) < 0 && (is_file || !state.playable.contains(group))) {
+            fail("{}: there is no group of sounds '{}'. Your own ones are in the mod.json, as \"sound_groups\"", options.placeOf(name).text(), group.text());
+        }
+        return group;
+    };
+    RiderVoice voice;
+    voice.light = read("light");
+    voice.hard = read("hard");
+    voice.knocked_out = read("knocked_out");
+    if (content.rider_voices.size() >= MOST_VOICES) {
+        fail("{}: there are {} voices already", args.call().text(), MOST_VOICES);
+    }
+    state.sandbox.useSteps(STEPS_PER_ADDED);
+    if (!content.rider_voices.add(id, std::move(voice))) {
+        fail("{}: '{}' is there already", args.call().text(), id.text());
+    }
+    return 0;
+}
+int contentVoices(ScriptState& state, const Args& args) { return listIds(state, args, contentToRead(state, args.call()).rider_voices); }
+
 // How long it takes, and what comes then. Stops the script if there is no such file or something is wrong with it.
 MovementLength expectAnimation(ScriptState& state, const CallName& call, const TextId& animation) {
     const ModAsset asset = findModAsset(state.loading, animation);
@@ -1444,6 +1509,33 @@ int riderDetach(World& world, Rider& rider, const Args& args) {
     return giveBack(args, detach(rider, toAttachment(world, args)));
 }
 
+// `nil`: his own again.
+int riderSetModel(World& world, Rider& rider, const Args& args) {
+    if (args.only().is<sol::nil_t>()) {
+        rider.model = {};
+        return 0;
+    }
+    const TextId id = toId(args.call(), "the ID of a rider's model, or nil", args.only());
+    if (world.content.rider_models.find(id) == nullptr) {
+        fail("{}: no mod has added a rider's model '{}'", args.call().text(), id.text());
+    }
+    rider.model = id;
+    return 0;
+}
+// The same.
+int riderSetVoice(World& world, Rider& rider, const Args& args) {
+    if (args.only().is<sol::nil_t>()) {
+        rider.voice = {};
+        return 0;
+    }
+    const TextId id = toId(args.call(), "the ID of a voice, or nil", args.only());
+    if (world.content.rider_voices.find(id) == nullptr) {
+        fail("{}: no mod has added a voice '{}'", args.call().text(), id.text());
+    }
+    rider.voice = id;
+    return 0;
+}
+
 bool canGesture(const Rider& rider) { return !rider.machine.tumbling; }
 // Whether he makes it now.
 int riderPlayAnimation(World& world, Rider& rider, const Args& args) {
@@ -1489,6 +1581,12 @@ int riderHasLights(ScriptState& state, const Rider& rider, const Args& args) {
 // Reading. How many values they were given is looked at before.
 int riderAnimation(const World&, const Rider& rider, const Args& args) {
     return rider.gesture.kind.empty() ? giveBack(args, sol::lua_nil) : giveBack(args, rider.gesture.kind.text());
+}
+int riderModelNow(const World&, const Rider& rider, const Args& args) {
+    return rider.model.empty() ? giveBack(args, sol::lua_nil) : giveBack(args, rider.model.text());
+}
+int riderVoiceNow(const World&, const Rider& rider, const Args& args) {
+    return rider.voice.empty() ? giveBack(args, sol::lua_nil) : giveBack(args, rider.voice.text());
 }
 int riderName(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.name); }
 int riderBike(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.bike.text()); }
@@ -1683,6 +1781,10 @@ constexpr RiderFunction RIDER_FUNCTIONS[] = {
     {"animation", riderAnimation},
     {"detach", nullptr, riderDetach},
     {"attachments", nullptr, nullptr, riderAttachments},
+    {"setModel", nullptr, riderSetModel},
+    {"model", riderModelNow},
+    {"setVoice", nullptr, riderSetVoice},
+    {"voice", riderVoiceNow},
     {"setLights", nullptr, riderSetLights},
     {"hasLights", nullptr, nullptr, riderHasLights, true},
     {"name", riderName},
@@ -1804,6 +1906,10 @@ constexpr GameFunction GAME_FUNCTIONS[] = {
     {"content", "addAttachment", contentAddAttachment},
     {"content", "attachment", contentAttachment},
     {"content", "attachments", contentAttachments},
+    {"content", "addRiderModel", contentAddRiderModel},
+    {"content", "addVoice", contentAddVoice},
+    {"content", "voices", contentVoices},
+    {"content", "riderModels", contentRiderModels},
     {"content", "addAnimation", contentAddAnimation},
     {"content", "animations", contentAnimations},
     {"content", "addToGroup", contentAddToGroup},

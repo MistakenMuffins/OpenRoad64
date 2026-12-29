@@ -107,6 +107,13 @@ Bytes packReplay(const Replay& replay) {
     writer.writeU32(replay.content);
     writer.writeVar(static_cast<std::uint32_t>(replay.mods.size()));
     for (const Mod& mod : replay.mods) {
+        if (!mod.is_shared) {  // only which one it was
+            writer.writeU32(0);
+            writer.writeText(mod.info.id);
+            writer.writeBytes(mod.info.hash);
+            writeOptions(writer, mod);
+            continue;
+        }
         const std::string packed = packMod(mod);
         writer.writeU32(static_cast<std::uint32_t>(packed.size()));
         writer.writeBytes({reinterpret_cast<const std::uint8_t*>(packed.data()), packed.size()});
@@ -158,7 +165,17 @@ std::optional<Replay> unpackReplay(std::span<const std::uint8_t> bytes) {
     replay.content = reader.readU32();
     const std::uint32_t mods = reader.readVar();
     for (std::uint32_t i = 0; i < mods && reader.isOk(); i++) {
-        const std::span<const std::uint8_t> packed = reader.readBytes(reader.readU32());
+        const std::uint32_t size = reader.readU32();
+        if (size == 0) {
+            Mod& mod = replay.mods.emplace_back();
+            mod.is_shared = false;
+            mod.info.id = reader.readText(LONGEST_ID);
+            const std::span<const std::uint8_t> hash = reader.readBytes(mod.info.hash.size());
+            std::ranges::copy(hash, mod.info.hash.begin());
+            mod.chosen = readOptions(reader);
+            continue;
+        }
+        const std::span<const std::uint8_t> packed = reader.readBytes(size);
         std::optional<Mod> mod = unpackMod({reinterpret_cast<const char*>(packed.data()), packed.size()});
         if (!reader.isOk() || !mod) {
             return std::nullopt;

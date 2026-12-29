@@ -44,6 +44,8 @@ public:
     ~ModModels();
     // One more, such as that of a vehicle. Nothing happens for one of the game's, or if it is there already.
     void addModel(std::span<const Mod> mods, const TextId& model);
+    // Their models for riders, each for a man and a woman on both kinds of bikes.
+    void addRiderModels(std::span<const Mod> mods, const ContentList<RiderModel>& models, const Assets& assets);
     // The movements that they add for riders.
     void addGestures(std::span<const Mod> mods, const Gestures& gestures, const Assets& assets);
     ModModels(const ModModels&) = delete;
@@ -67,6 +69,8 @@ public:
 
 private:
     void add(const File& file);
+    // Null if there is something wrong with it; the log says what.
+    std::optional<std::pair<Model, ModelId>> upload(const File& file);
     std::optional<Picture> addPicture(std::span<const Mod> mods, const TextId& id, std::string& problem);
 
     Renderer& m_renderer;

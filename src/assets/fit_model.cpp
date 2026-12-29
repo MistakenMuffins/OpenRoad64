@@ -5,7 +5,9 @@
 #include <optional>
 #include <vector>
 
+#include "animation.hpp"
 #include "game/core/angles.hpp"
+#include "model_places.hpp"
 
 namespace {
 
@@ -74,6 +76,26 @@ void fitToSkeleton(GlbModel& model, const DetailLevel& original, std::span<const
     model.model.animations.clear();
     model.model.turns.clear();
     measureModel(model.model);
+}
+
+namespace {
+
+void useSkins(GlbModel& model) {
+    constexpr std::pair<std::string_view, SkinPicture> SKINS[] = {{"skin_head", SkinPicture::HEAD}, {"skin_torso", SkinPicture::TORSO}};
+    for (ModelPart& part : model.model.levels.front().parts) {
+        for (std::size_t i = 0; i < model.materials.size(); i++) {
+            for (const auto& [name, skin] : SKINS) {
+                part.skin = part.texture == glbTexture(i) && model.materials[i] == name ? skin : part.skin;
+            }
+        }
+    }
+}
+
+}  // namespace
+
+void fitPerson(GlbModel& model, const DetailLevel& original) {
+    useSkins(model);
+    fitToSkeleton(model, original, RIDER_BONE_NAMES, BONE_TORSO);
 }
 
 void standLike(Model& model, const Model& original, float front, bool is_vehicle) {

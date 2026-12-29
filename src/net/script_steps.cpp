@@ -83,6 +83,12 @@ void tidyWorld(World& world) {
             LOG_WARNING("net", "{} had an unknown bike", rider.name);
             rider.bike = world.content.bikes[0].id;
         }
+        if (!rider.model.empty() && world.content.rider_models.find(rider.model) == nullptr) {
+            rider.model = {};
+        }
+        if (!rider.voice.empty() && world.content.rider_voices.find(rider.voice) == nullptr) {
+            rider.voice = {};
+        }
         std::vector<TextId> worn = std::exchange(rider.attachments, {});
         for (const TextId& kind : worn) {
             if (world.content.attachments.kinds.find(kind) != nullptr) {
@@ -96,6 +102,8 @@ void tidyWorld(World& world) {
             fresh.name = rider.name;
             fresh.bike = rider.bike;
             fresh.figure = rider.figure;
+            fresh.model = rider.model;
+            fresh.voice = rider.voice;
             fresh.attachments = rider.attachments;
             fresh.control = rider.control;
             fresh.player = rider.player;

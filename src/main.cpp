@@ -107,7 +107,7 @@ bool takeWindowBack(Launcher& launcher, SDL_Window* window, SDL_Renderer*& rende
 }
 
 // A replay in the same window, in which the launcher doesn't draw now.
-RaceEnd showReplay(Launcher& launcher, SDL_Window* window, const std::string& settings_path, Drawing& drawing, GameSound& sound, const std::shared_ptr<const Replay>& replay,
+RaceEnd showReplay(Launcher& launcher, SDL_Window* window, const std::string& settings_path, Drawing& drawing, GameSound& sound, const std::shared_ptr<const Replay>& kept,
                    ReplayPart part, std::string& problem) {
     // Online the next race doesn't wait for anybody.
     const auto goes_on = [&launcher](Uint64 now_ns) {
@@ -118,7 +118,20 @@ RaceEnd showReplay(Launcher& launcher, SDL_Window* window, const std::string& se
         online->update(now_ns);
         return !online->isOver() && !online->wantsRace() && !online->lobby().is_picking;
     };
-    useWorlds(drawing, worldsOf(replay->mods));
+    std::shared_ptr<const Replay> replay = kept;
+    if (std::ranges::any_of(kept->mods, [](const Mod& mod) { return !mod.is_shared; })) {
+        const auto whole = std::make_shared<Replay>(*kept);
+        if (const std::string missing = whole->takeOwnMods(launcher.ui().allMods()); !missing.empty()) {
+            problem = langText("replay.needs_mod", {{"mod", missing}});
+            return RaceEnd::LEFT;
+        }
+        replay = whole;
+    }
+    const std::vector<ModMap> maps = mapsWith(replay->mods, replay->track);
+    if (!useWorlds(drawing, worldsOf(replay->mods), mapOfTrack(maps, replay->track))) {
+        problem = langText("replay.cant_show");
+        return RaceEnd::LEFT;
+    }
     // Those of his own that only change what he sees count too.
     useReplacements(drawing, withOwnVisuals(replay->mods, launcher.ui().ownMods()));
     const std::unique_ptr<ReplayRace> race = ReplayRace::open(drawing.assets, replay, part, goes_on, problem);
@@ -253,7 +266,8 @@ bool runRaceInWindow(Launcher& launcher, SDL_Window* window, SDL_Renderer*& rend
             race = std::make_unique<NetRace>(*online);
         } else {
             const std::vector<Mod>& mods = launcher.ui().ownMods();
-            useWorlds(*drawing, worldsOf(mods));
+            const std::vector<ModMap> maps = mapsWith(mods, launcher.raceChoices().track);
+            useWorlds(*drawing, worldsOf(mods), mapOfTrack(maps, launcher.raceChoices().track));  // without its map the race doesn't start
             useReplacements(*drawing, mods);
             auto local = std::make_unique<LocalRace>(drawing->assets, launcher.raceChoices(), launcher.settings().bugs, std::nullopt, mods);
             problem = local->problem();
@@ -290,6 +304,9 @@ bool runEditorInWindow(Launcher& launcher, SDL_Window* window, SDL_Renderer*& re
     RaceEnd end = RaceEnd::LEFT;
     if (drawing) {
         lendWindow(launcher, renderer);
+        if (drawing->original) {
+            useWorlds(*drawing, {});  // the editors know only the original's map
+        }
         end = run(*drawing);
         problem = problemText(end == RaceEnd::NO_WINDOW, end == RaceEnd::LOST);
         if (end == RaceEnd::LOST) {

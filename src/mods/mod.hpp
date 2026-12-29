@@ -43,6 +43,9 @@ struct SoundMember {
 struct Mod {
     ModInfo info;
     std::string name;
+    // "shared": false in the mod.json: it stays on this PC. It isn't used online, can't be packed into one file, and isn't in
+    // replays, which take the player's own one instead.
+    bool is_shared = true;
     std::vector<std::string> needs;            // IDs of mods that must be loaded before it
     std::vector<std::string> works_with;       // the same, but only if they are there
     std::vector<ModOption> options;

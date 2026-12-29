@@ -23,6 +23,7 @@ struct ReplayInfo {
 };
 
 Bytes packReplay(const Replay& replay);
+// Mods that stay on their PC have no files in it: see takeOwnMods().
 std::optional<Replay> unpackReplay(std::span<const std::uint8_t> bytes);
 
 // The newest first.

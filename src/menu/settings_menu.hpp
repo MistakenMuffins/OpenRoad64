@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "audio/music.hpp"
+#include "import_pages.hpp"
 #include "menu_input.hpp"
 #include "menu_list.hpp"
 #include "menu_painter.hpp"
@@ -14,7 +15,7 @@
 #include "settings/race_choices.hpp"
 #include "settings/settings.hpp"
 
-enum SettingsTab : int { TAB_GAMEPLAY, TAB_GRAPHICS, TAB_CONTROLS, TAB_BUGS, TAB_AUDIO, TAB_ONLINE, TAB_MODS, TAB_ABOUT, TAB_COUNT };
+enum SettingsTab : int { TAB_GAMEPLAY, TAB_GRAPHICS, TAB_CONTROLS, TAB_BUGS, TAB_AUDIO, TAB_ONLINE, TAB_MODS, TAB_IMPORTERS, TAB_ABOUT, TAB_COUNT };
 
 // The settings: their sections on the left, the rows of one in the middle, and help for the row in use on the right. The
 // Controls need more room and have their help on top: first a box for each player, then the rows of the one that was opened.
@@ -27,6 +28,8 @@ public:
     SettingsMenu(MenuPlace& place, Settings& settings, std::string settings_path, RaceChoices& choices);
 
     void setMods(GameUi& ui) { m_mod_pages.emplace(ui, m_settings, m_choices); }  // it has to stay; without it there is no page for them
+    void setImporters(GameUi& ui) { m_import_pages.emplace(ui, m_window); }  // the same; without it one can't import here
+    void update();    // with each picture, also while it is closed
     void applyAll();  // once, at the start
     // With the device that opened it, see MenuInput. During a race, players are added and removed for the next one.
     void open(SDL_JoystickID device, bool is_in_race = false);
@@ -48,6 +51,7 @@ public:
     void change(const MenuRow& row, int direction);  // and saves it
 
     // For the test. Rectangles are in layout units.
+    ImportPages& importPages() { return *m_import_pages; }
     int tab() const { return m_tab; }
     int selectedRow() const { return m_row; }  // -1: the sections
     int shownPlayer() const { return m_player; }
@@ -80,6 +84,7 @@ private:
     std::vector<MenuRow> bugRows();
     std::vector<MenuRow> audioRows();
     std::vector<MenuRow> onlineRows();
+    std::vector<MenuRow> importerRows();
 
     struct Choice {
         int value;
@@ -180,6 +185,7 @@ private:
     RaceChoices& m_choices;
     PlayerBoxes m_boxes;
     std::optional<ModPages> m_mod_pages;
+    std::optional<ImportPages> m_import_pages;
     MenuInput m_input;
     bool m_open = false;
     bool m_is_in_race = false;

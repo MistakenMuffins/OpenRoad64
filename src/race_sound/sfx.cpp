@@ -166,6 +166,25 @@ int voiceNumber(const Rider& rider) {
 
 PickedSound pickCry(RaceSfx& sfx, int skin, Cry cry) { return pick(sfx, cryList(voiceOf(skin), cry)); }
 
+// `wanted.sound` is still to be picked.
+void cry(RaceSfx& sfx, const Rider& rider, Cry how_bad, Sfx wanted) {
+    if (const RiderVoice* const voice = rider.voice.empty() ? nullptr : sfx.world->content.rider_voices.find(rider.voice)) {
+        const TextId& group = how_bad == Cry::LIGHT ? voice->light : how_bad == Cry::HARD ? voice->hard : voice->knocked_out;
+        const std::optional<SoundList> list = findSoundGroup(group);
+        if (const std::optional<SoundNumber> own = list ? sfx.picker.pick(*list, false).number : sfx.picker.pick(group)) {
+            // It may be whole sentences: nobody says two at once.
+            SfxSlot& slot = sfx.slotsOf(rider.machine.racer)[SfxKind::CRY];
+            stop(sfx, slot.handle);
+            wanted.sound = {*own};
+            wanted.pitch = 0;
+            slot.handle = play(sfx, wanted);
+            return;
+        }
+    }
+    wanted.sound = pickCry(sfx, voiceNumber(rider), how_bad);
+    play(sfx, wanted);
+}
+
 // RR_sfxPickCopShout: nothing for whoever isn't one of them.
 std::optional<PickedSound> pickShout(RaceSfx& sfx, const Rider& rider) {
     const int number = originalNumber(rider.figure);
@@ -276,7 +295,7 @@ void RR_sfxWheelJam(RaceSfx& sfx, const Rider& attacker, const Rider& victim) {
     const auto [volume, importance] = loudnessBy(sfx, is_players, attacker.machine.body.pos);
     const SfxSource source = is_players ? SfxSource() : victim.machine.racer;
     play(sfx, {one(sfx, byFrame(sfx, SOUND_WHEEL_JAM_1, SOUND_WHEEL_JAM_2)), volume, importance, source});
-    play(sfx, {pickCry(sfx, voiceNumber(victim), Cry::KO), volume, importance, source, 0.1f});
+    cry(sfx, victim, Cry::KO, {{}, volume, importance, source, 0.1f});
 }
 
 void RR_sfxRiderImpact(RaceSfx& sfx, const Rider& rider, float hit) {
@@ -362,10 +381,10 @@ void RR_sfxRiderStruck(RaceSfx& sfx, const Rider& attacker, const Rider& rider, 
     const SfxSource source = is_players ? SfxSource() : rider.machine.racer;
     play(sfx, {pick(sfx, SoundList::BLOW), volume, importance, source});
     const bool is_tap = move == AttackMove::PUNCH_TAP || move == AttackMove::BACKHAND_TAP;
-    const Cry cry = knocks_out ? Cry::KO : is_tap ? Cry::LIGHT : Cry::HARD;
+    const Cry how_bad = knocks_out ? Cry::KO : is_tap ? Cry::LIGHT : Cry::HARD;
     const float pitch = (rider.machine.racer.index & 1) != 0 ? LOWER : 0;
-    play(sfx, {pickCry(sfx, voiceNumber(rider), cry), volume, importance, source, cry == Cry::LIGHT ? 0.04f : 0.07f, pitch});
-    if (cry != Cry::LIGHT) {
+    cry(sfx, rider, how_bad, {{}, volume, importance, source, how_bad == Cry::LIGHT ? 0.04f : 0.07f, pitch});
+    if (how_bad != Cry::LIGHT) {
         RR_sfxCopShoutStop(sfx, attacker, rider);
     }
 }

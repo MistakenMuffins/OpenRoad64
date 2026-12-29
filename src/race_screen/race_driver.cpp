@@ -13,13 +13,13 @@
 #include "game/race/race_content.hpp"
 #include "game/race/race_step.hpp"
 #include "game/riders/pick.hpp"
-#include "worlds/added_world.hpp"
+#include "worlds/map_set.hpp"
 
 namespace {
 
 // Of a mod without scripts, options, buttons and new looks for the game's things the replay only needs what is in the world.
 // But whole are also those whose models or animations are used by the scripts of others, which name them.
-std::vector<Mod> forReplay(std::span<const Mod> mods) {
+std::vector<Mod> forReplay(std::span<const Mod> mods, const TextId& track) {
     const auto isNamed = [&](const Mod& mod) {
         return std::ranges::any_of(mods, [&](const Mod& other) {
             return &other != &mod && other.info.id != "base" && std::ranges::any_of(other.files, [&](const auto& file) {
@@ -27,15 +27,24 @@ std::vector<Mod> forReplay(std::span<const Mod> mods) {
             });
         });
     };
-    std::vector<Mod> worlds = onlyWorlds(mods);
+    std::vector<Mod> worlds = onlyWorldsAndMap(mods, track);
     std::vector<Mod> result;
     for (const Mod& mod : mods) {
         const auto world = std::ranges::find(worlds, mod.info.id, [](const Mod& only) { return only.info.id; });
-        if (mod.info.id != "base" && (mod.files.contains("main.lua") || !mod.options.empty() || !mod.inputs.empty() || !mod.replaces.empty() || !mod.sound_groups.empty() || !mod.songs.empty() || isNamed(mod))) {
-            result.push_back(mod);
-        } else if (world != worlds.end()) {
-            result.push_back(std::move(*world));
+        const bool is_whole = mod.info.id != "base" && (mod.files.contains("main.lua") || !mod.options.empty() || !mod.inputs.empty() || !mod.replaces.empty() || !mod.sound_groups.empty() || !mod.songs.empty() || isNamed(mod));
+        if (!is_whole && world == worlds.end()) {
+            continue;
         }
+        if (!mod.is_shared) {  // the player's own one is taken when he watches it
+            Mod& own = result.emplace_back();
+            own.info = mod.info;
+            own.name = mod.name;
+            own.is_shared = false;
+            own.options = mod.options;  // else what was chosen isn't written
+            own.chosen = mod.chosen;
+            continue;
+        }
+        result.push_back(is_whole ? mod : std::move(*world));
     }
     return result;
 }
@@ -189,7 +198,7 @@ std::optional<Replay> LocalRace::takeReplay() {
         return std::nullopt;
     }
     replay.own_riders = m_riders;
-    replay.mods = forReplay(m_mods);
+    replay.mods = forReplay(m_mods, replay.track);
     replay.content = checksumOf(m_world.content);
     return replay;
 }

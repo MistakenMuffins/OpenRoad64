@@ -37,6 +37,20 @@ constexpr int MAX_GLB_PICTURE = 1'024;              // pixels, in either directi
 constexpr std::size_t MAX_GLB_PIXELS = 4 * 1'024 * 1'024;  // of all materials together
 constexpr float MAX_GLB_SIZE = 100;                 // metres from its middle
 
+// What a file may have at most. Those above are for a thing, of which many can be there; the ground of a whole map is only
+// there once, see worlds/mod_map.hpp.
+struct GlbLimits {
+    std::size_t corners = MAX_GLB_CORNERS;
+    std::size_t triangles = MAX_GLB_TRIANGLES;
+    std::size_t nodes = MAX_GLB_NODES;
+    std::size_t materials = MAX_GLB_MATERIALS;
+    std::size_t pixels = MAX_GLB_PIXELS;
+    std::size_t description = 1024 * 1024;  // bytes of its JSON
+    float size = MAX_GLB_SIZE;
+    bool has_colors = false;  // whether GlbModel::colors is wanted
+};
+constexpr GlbLimits GROUND_LIMITS = {2'000'000, 2'000'000, 20'000, 1'000, 64 * 1'024 * 1'024, 32 * 1024 * 1024, 31'000, true};
+
 struct GlbPixels {
     int width = 0, height = 0;
     std::vector<std::uint8_t> rgba;  // row by row from the top
@@ -54,12 +68,13 @@ struct GlbModel {
     std::vector<Texture> textures;
     std::vector<std::string> materials;   // the names of the materials that these are of
     std::vector<std::string> bone_names;  // of its bones; the first one, which is the whole model, has none
+    std::vector<std::uint8_t> colors;     // red, green, blue and alpha of each corner. Empty if none were wanted or it has none
 };
 TextId glbTexture(std::size_t number);
 
 // Everything is checked but what is inside the pictures, which stay white: for looking whether a file is any good.
-std::optional<GlbModel> checkGlb(std::string_view file, std::string& problem, std::span<const std::string> parts = {});
-std::optional<GlbModel> readGlb(std::string_view file, const PngReader& read_png, std::string& problem, std::span<const std::string> parts = {});
+std::optional<GlbModel> checkGlb(std::string_view file, std::string& problem, std::span<const std::string> parts = {}, const GlbLimits& limits = {});
+std::optional<GlbModel> readGlb(std::string_view file, const PngReader& read_png, std::string& problem, std::span<const std::string> parts = {}, const GlbLimits& limits = {});
 
 // What an animation is for: the game's own skeleton, at rest, with a name for each bone after the first one.
 struct Skeleton {

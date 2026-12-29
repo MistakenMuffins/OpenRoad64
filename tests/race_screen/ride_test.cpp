@@ -72,6 +72,8 @@
 #include "race_screen/race_screen.hpp"
 #include "animation_part.hpp"
 #include "world_part.hpp"
+#include "replay/replay_file.hpp"
+#include "worlds/map_set.hpp"
 
 namespace fs = std::filesystem;
 
@@ -6626,6 +6628,325 @@ void testDemo(Drawing& drawing, const std::string& folder) {
     }
 }
 
+// A race on the map of a mod, and then one on the original's as if nothing had been. `mods`: a folder with the mod.
+void testModMap(Drawing& drawing, const std::string& folder, const fs::path& mods_folder) {
+    std::vector<std::string> problems;
+    const std::vector<Mod> mods = readMods(mods_folder, problems);
+    const std::vector<ModMap> maps = mapsOf(mods);
+    expect(problems.empty() && maps.size() == 1, "the mod has a map");
+    if (maps.empty()) {
+        return;
+    }
+    const std::uint32_t before = checksumOf(raceContent(drawing.assets));
+    const Uint64 start = SDL_GetTicks();
+    expect(useWorlds(drawing, {}, &maps.front()), "it is loaded");
+    std::printf("      in %llu ms\n", SDL_GetTicks() - start);
+    RaceChoices choices = choose(mapTrackId(maps.front().id, 0).text().c_str());
+    choices.mode = GameMode::THREE_LAPS;
+    choices.computer_riders.count = 9;
+    {
+        LocalRace race(drawing.assets, choices, {}, 1, mods);
+        expect(!race.ownRiders().empty(), "a race begins there");
+        std::vector<Vec3f> places;  // of all riders, who stay in the same order
+        std::vector<float> ridden(race.world().riders.size());
+        for (const auto [id, rider] : race.world().riders) {
+            places.push_back(rider.machine.body.pos);
+        }
+        std::vector<RideEvent> events;
+        float lowest = 1e9f;
+        for (int i = 0; i < 60 * race.world().rules.steps_per_second; i++) {
+            events.clear();
+            race.step({}, events);
+            std::size_t number = 0;
+            for (const auto [id, rider] : race.world().riders) {
+                const Vec3f& now = rider.machine.body.pos;
+                lowest = std::min(lowest, now.z);
+                ridden[number] += RR_vec3Distance(now, places[number]);
+                places[number++] = now;
+            }
+        }
+        int moving = 0, others = 0;
+        std::size_t number = 0;
+        for (const auto [id, rider] : race.world().riders) {
+            if (rider.control == RiderControl::COMPUTER) {
+                others++;
+                const float from_middle = std::hypot(places[number].x, places[number].y);
+                moving += ridden[number] > 800 && from_middle > 350 && from_middle < 760 ? 1 : 0;  // where the ring is
+                std::printf("      %.0f m in a minute, now %.0f m from the middle\n", static_cast<double>(ridden[number]), static_cast<double>(from_middle));
+            }
+            number++;
+        }
+        expect(others == 9 && moving >= 8, "the computer's riders find their way round");
+        expect(lowest > -60, "nobody falls out of the world");
+    }
+    std::shared_ptr<const Replay> replay;
+    Vec3f end;
+    {
+        Hands ride(drawing, choices, folder, 60, {}, {}, nullptr, mods);
+        ride.go(2);
+        savePicture(ride.look(1280, 720), folder + "/map_start.ppm");
+        ride.go(10);
+        savePicture(ride.look(1280, 720), folder + "/map_later.ppm");
+        ride.key(SDL_SCANCODE_UP, true);
+        ride.go(8);
+        ride.key(SDL_SCANCODE_UP, false);
+        end = ride.world().riders.find(ride.race.ownRiders()[0])->machine.body.pos;
+        if (const std::optional<Replay> taken = ride.race.takeReplay()) {
+            if (std::optional<Replay> read = unpackReplay(packReplay(*taken))) {
+                replay = std::make_shared<const Replay>(std::move(*read));
+            }
+        }
+    }
+    useWorlds(drawing, {});
+    expect(replay != nullptr, "the race is kept, also as a file");
+    if (replay) {
+        const std::vector<ModMap> kept = mapsWith(replay->mods, replay->track);
+        expect(useWorlds(drawing, worldsOf(replay->mods), mapOfTrack(kept, replay->track)) && drawing.original, "its map is in the replay");
+        std::string problem;
+        const std::unique_ptr<ReplayRace> race = ReplayRace::open(drawing.assets, replay, ReplayPart::WHOLE_RACE, {}, problem);
+        expect(race != nullptr, ("it can be watched " + problem).c_str());
+        if (race) {
+            Hands watcher(drawing, choices, folder, 60, {}, {}, race.get());
+            watcher.go(19);
+            const Vec3f place = race->world().riders.find(replay->own_riders[0])->machine.body.pos;
+            std::printf("      after %.1f s of %.1f he is %.1f m from where the race was left\n", static_cast<double>(race->seconds()), static_cast<double>(replay->steps.size()) / replay->steps_per_second,
+                        static_cast<double>(RR_vec3Distance(place, end)));
+            expect(RR_vec3Distance(place, end) < 60, "and goes the same way");
+            savePicture(watcher.look(1280, 720), folder + "/map_replay.ppm");
+        }
+        useWorlds(drawing, {});
+    }
+    expect(!drawing.original && checksumOf(raceContent(drawing.assets)) == before, "afterwards the original's world is what it was");
+    Hands ride(drawing, choose("base:track_milk_run"), folder);
+    ride.go(2);
+    savePicture(ride.look(1280, 720), folder + "/map_original_again.ppm");
+}
+
+// One rider with a model of his own: he looks different, on both kinds of bikes, and nobody else does.
+void testRiderModels(Drawing& drawing, const std::string& folder) {
+    std::vector<TestNode> boxes;
+    for (const std::string_view name : RIDER_BONE_NAMES) {
+        boxes.push_back({std::string(name), boxes.empty() ? -1 : 0, {}, 0.3f});
+    }
+    const auto modWith = [&](const std::string& in_race) {
+        Mod mod;
+        mod.info = {.id = "test_mod"};
+        mod.files = {{"models/model_box.glb", movingGlb(boxes, "", "red")},
+                     {"main.lua", "content.addRiderModel('test_mod:box', { sport = 'test_mod:model_box' })\n"
+                                  "events.onRaceStart(function()\n  local first, second = race.riders()[1], race.riders()[2]\n" + in_race + "end)"}};
+        return std::vector<Mod>{mod};
+    };
+    for (const char* const bike : {"base:bike_dumoto_500", "base:bike_razorback_1600"}) {
+        const auto ride = [&](const std::string& in_race, const char* name) {
+            const std::vector<Mod> mods = modWith(in_race);
+            RaceChoices choices = choose("base:track_milk_run");
+            choices.players[0].bike = *TextId::parse(bike);
+            choices.computer_riders.count = 1;
+            Hands hands(drawing, choices, folder, 60, {}, {}, nullptr, mods);
+            hands.go(0.5);
+            std::array<Picture, 2> pictures;
+            std::size_t number = 0;
+            for (const auto [id, rider] : hands.world().riders) {
+                const Vec3f at = rider.machine.body.pos;
+                pictures[number] = lookFrom(drawing, hands, {at.x + 1.5f, at.y + 1.8f, at.z + 1.2f}, {at.x, at.y, at.z + 0.6f});
+                savePicture(pictures[number], std::format("{}/rider_model_{}_{}_{}.ppm", folder, bike + 5, name, number));
+                number++;
+            }
+            expect(hands.race.problem().empty(), hands.race.problem().empty() ? name : hands.race.problem().c_str());
+            return pictures;
+        };
+        const auto usual = ride("", "usual"), one = ride("  first.setModel('test_mod:box')\n", "one");
+        const auto back = ride("  first.setModel('test_mod:box') first.setModel(nil)\n", "back");
+        expect(usual[0].pixels != one[0].pixels, "he looks different");
+        expect(usual[0].pixels == back[0].pixels && usual[1].pixels == back[1].pixels, "and as before without it");
+    }
+    expect(drawing.renderer->stats().validation_messages == 0, "Vulkan has nothing to say");
+}
+
+// What a mod lets the riders say in a race with everything in it: how often each line comes, and how many talk at once.
+// `track`: one of the game's, where the mod then has to do it too. Empty: a mod's.
+void listenToRiders(Drawing& drawing, const fs::path& mods_folder, const std::string& track) {
+    std::vector<std::string> problems;
+    std::vector<Mod> mods = readMods(mods_folder, problems);
+    if (!track.empty()) {
+        for (Mod& mod : mods) {
+            std::string& script = mod.files["main.lua"];
+            if (const std::size_t at = script.find("options.everywhere"); at != std::string::npos) {
+                script.replace(at, std::string("options.everywhere").size(), "true");
+                // Now and then one of them flies, and another has people in the way.
+                script += "\nevents.onStep(function()\n"
+                          "  local second = race.step() / race.stepsPerSecond()\n"
+                          "  if second < 10 or second % 10 ~= 0 then return end\n"
+                          "  local riders = race.riders()\n"
+                          "  local jumper, other = riders[2 + second / 10 % 5], riders[7 + second / 10 % 5]\n"
+                          "  local x, y = jumper.velocity()\n"
+                          "  jumper.setVelocity(x, y, 9)\n"
+                          "  local from_x, from_y, z = other.position()\n"
+                          "  x, y = other.velocity()\n"
+                          "  for i = 1, 4 do race.addPerson({ x = from_x + x * i / 4, y = from_y + y * i / 4, z = z, stays = true }) end\n"
+                          "end)\n";
+            }
+        }
+    }
+    const std::vector<ModMap> maps = mapsOf(mods);
+    if (!problems.empty() || maps.empty()) {
+        expect(false, problems.empty() ? "there is no map" : problems.front().c_str());
+        return;
+    }
+    expect(!track.empty() || useWorlds(drawing, {}, &maps.front()), "a map");
+    RaceChoices choices = choose(track.empty() ? mapTrackId(maps.front().id, 2).text().c_str() : track.c_str());
+    choices.computer_riders.count = 11;
+    choices.people_per_km = 30;
+    choices.police = PoliceChoice{.most_riders = 3, .per_km = 2};
+    LocalRace race(drawing.assets, choices, {}, 1, mods);
+    expect(race.problem().empty(), race.problem().empty() ? "the mods load" : race.problem().c_str());
+    std::map<std::string, int> said, voices;
+    std::set<std::uint32_t> known;
+    std::vector<RideEvent> events;
+    int blows = 0, people = 0;
+    float longest_jump = 0;
+    constexpr int SECONDS = 240;
+    const int steps = race.world().rules.steps_per_second;
+    for (int i = 0; i < SECONDS * steps; i++) {
+        events.clear();
+        race.step({}, events);
+        blows += static_cast<int>(std::ranges::count(events, RideEventKind::BLOW, &RideEvent::kind));
+        people += static_cast<int>(std::ranges::count(events, RideEventKind::HIT_PERSON, &RideEvent::kind));
+        for (const auto [id, rider] : race.world().riders) {
+            longest_jump = std::max(longest_jump, rider.machine.tumbling ? 0 : rider.machine.airborne_timer);
+        }
+        for (const Cue& cue : race.world().cues.all) {
+            if (cue.kind == CueKind::SOUND && known.insert(cue.number).second) {
+                said[cue.what.text()]++;
+            }
+        }
+    }
+    for (const auto [id, rider] : race.world().riders) {
+        std::printf("      %s%s: %s, %s\n", rider.name.c_str(), rider.info.is_cop ? " (police)" : "", rider.model.text().c_str(), rider.voice.text().c_str());
+    }
+    for (const auto& [line, times] : said) {
+        std::printf("      %3d %s\n", times, line.c_str());
+    }
+    std::printf("      %zu lines, %zu different, and %d blows with a cry in %d s; the song: %s\n", known.size(), said.size(), blows, SECONDS, race.world().cues.song.text().c_str());
+    std::printf("      %d times a bike ran into somebody; the longest jump: %.2f s\n", people, longest_jump);
+    expect(race.problem().empty() && !said.empty(), "they talk");
+    useWorlds(drawing, {});
+}
+
+// Everybody in a race on a mod's map from near by, on the grid and on the way.
+void lookAtRiders(Drawing& drawing, const std::string& folder, const fs::path& mods_folder) {
+    std::vector<std::string> problems;
+    const std::vector<Mod> mods = readMods(mods_folder, problems);
+    const std::vector<ModMap> maps = mapsOf(mods);
+    if (!problems.empty() || maps.empty()) {
+        expect(false, problems.empty() ? "there is no map" : problems.front().c_str());
+        return;
+    }
+    expect(useWorlds(drawing, {}, &maps.front()), "a map");
+    RaceChoices choices = choose(mapTrackId(maps.front().id, 0).text().c_str());
+    choices.computer_riders.count = 15;
+    const Uint64 start = SDL_GetTicks();
+    Hands ride(drawing, choices, folder, 60, {}, {}, nullptr, mods);
+    std::printf("      starts in %llu ms\n", SDL_GetTicks() - start);
+    expect(ride.race.problem().empty(), ride.race.problem().empty() ? "the mods load" : ride.race.problem().c_str());
+    ride.race.hands = [&](const Rider& rider, std::size_t) { return roadInput(ride.world(), rider, 0); };
+    for (const char* const when : {"grid", "way"}) {
+        for (const auto [id, rider] : ride.world().riders) {
+            const Vec3f at = rider.machine.body.pos, ahead = rider.machine.body.axes.x, left = rider.machine.body.axes.y;
+            const Vec3f eye = RR_vec3Add(at, RR_vec3Add(RR_vec3Scale(ahead, 0.6f), RR_vec3Scale(left, id.index % 2 == 0 ? 2.3f : -2.3f)));
+            savePicture(lookFrom(drawing, ride, {eye.x, eye.y, eye.z + 0.6f}, {at.x, at.y, at.z + 0.3f}), std::format("{}/rider_{}_{:02}_{}.ppm", folder, when, id.index, rider.model.empty() ? "usual" : rider.model.text().substr(rider.model.text().find(':') + 1)));
+        }
+        ride.waitForStart();
+        ride.go(7);
+    }
+    useWorlds(drawing, {});
+}
+
+// Every race on every map of some mods: whether the computer's riders get along there, with a picture of each.
+void lookAtMaps(Drawing& drawing, const std::string& folder, const fs::path& mods_folder, const std::string& only) {
+    std::vector<std::string> problems;
+    const std::vector<Mod> mods = readMods(mods_folder, problems);
+    for (const std::string& problem : problems) {
+        std::printf("      %s\n", problem.c_str());
+    }
+    for (const ModMap& map : mapsOf(mods)) {
+        if (!only.empty() && map.id.text().find(only) == std::string::npos) {
+            continue;
+        }
+        const Uint64 start = SDL_GetTicks();
+        const bool is_loaded = useWorlds(drawing, {}, &map);
+        expect(is_loaded, map.id.text().c_str());
+        std::printf("      in %llu ms\n", SDL_GetTicks() - start);
+        for (std::size_t number = 0; is_loaded && number < map.file.races.size(); number++) {
+            const TextId track = mapTrackId(map.id, number);
+            if (drawing.assets.tracks.find(track) == nullptr) {
+                expect(false, (track.text() + " can't be ridden").c_str());
+                continue;
+            }
+            RaceChoices choices = choose(track.text().c_str());
+            choices.mode = map.file.races[number].is_loop ? GameMode::THREE_LAPS : GameMode::THRASH;
+            choices.computer_riders.count = 9;
+            LocalRace race(drawing.assets, choices, {}, 1, mods);
+            struct Way {
+                Vec3f place;
+                float ridden = 0, lowest = 1e9f;
+                int standing = 0;
+            };
+            std::vector<Way> ways(race.world().riders.size());  // the riders stay in the same order
+            std::map<std::pair<int, int>, int> stood;  // seconds, by squares of 8 metres
+            std::vector<RideEvent> events;
+            constexpr int SECONDS = 90;
+            const int steps = race.world().rules.steps_per_second;
+            for (int i = 0; i < SECONDS * steps; i++) {
+                events.clear();
+                race.step({}, events);
+                if (i % steps != 0) {
+                    continue;
+                }
+                std::size_t place = 0;
+                for (const auto [id, rider] : race.world().riders) {
+                    Way& way = ways[place++];
+                    const Vec3f now = rider.machine.body.pos;
+                    const float gone = i == 0 ? 0 : RR_vec3Distance(now, way.place);
+                    way.ridden += gone;
+                    if (gone < 1 && i > 5 * steps) {
+                        way.standing++;
+                        stood[{static_cast<int>(std::floor(now.x / 8)), static_cast<int>(std::floor(now.y / 8))}]++;
+                    }
+                    way.lowest = std::min(way.lowest, now.z);
+                    way.place = now;
+                }
+            }
+            std::printf("      %s: metres in %d s (seconds standing, lowest place):", map.file.races[number].name.c_str(), SECONDS);
+            std::size_t place = 0;
+            for (const auto [id, rider] : race.world().riders) {
+                const Way& way = ways[place++];
+                if (rider.control == RiderControl::COMPUTER) {
+                    std::printf(" %.0f%s (%d, %.0f)", static_cast<double>(way.ridden), rider.info.finished ? "!" : "", way.standing, static_cast<double>(way.lowest));
+                }
+            }
+            std::vector<std::pair<int, std::pair<int, int>>> worst;
+            for (const auto& [square, seconds] : stood) {
+                worst.push_back({seconds, square});
+            }
+            std::ranges::sort(worst, std::ranges::greater());
+            std::printf("; they stood most at");
+            for (std::size_t i = 0; i < std::min<std::size_t>(worst.size(), 4); i++) {
+                std::printf(" %d %d (%d s)", worst[i].second.first * 8 + 4, worst[i].second.second * 8 + 4, worst[i].first);
+            }
+            std::printf("\n");
+            Hands ride(drawing, choices, folder, 60, {}, {}, nullptr, mods);
+            const std::string name = folder + "/" + map.id.text().substr(map.id.text().find(':') + 1) + "_" + std::to_string(number + 1);
+            ride.go(3);
+            savePicture(ride.look(1280, 720), name + "_start.ppm");
+            ride.key(SDL_SCANCODE_UP, true);
+            ride.go(12);
+            savePicture(ride.look(1280, 720), name + "_later.ppm");
+        }
+        useWorlds(drawing, {});
+    }
+}
+
 int main(int argc, char** argv) {
     if (argc < 3) {
         std::printf("ride_test ROM FOLDER [RACES]\n");
@@ -6687,6 +7008,30 @@ int main(int argc, char** argv) {
             return finishTest("ride_test");
         }
         const std::string part = argc > 3 ? argv[3] : "";
+        if (part == "map" && argc > 4) {
+            testModMap(*drawing, folder, argv[4]);
+            expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
+            stopWatchdog();
+            return finishTest("ride_test");
+        }
+        if (part == "maps" && argc > 4) {
+            lookAtMaps(*drawing, folder, argv[4], argc > 5 ? argv[5] : "");
+            expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
+            stopWatchdog();
+            return finishTest("ride_test");
+        }
+        if (part == "rider_voices" && argc > 4) {
+            listenToRiders(*drawing, argv[4], argc > 5 ? argv[5] : "");
+            stopWatchdog();
+            expect(log.problems() == 0, "nothing in the log");
+            return finishTest("ride_test");
+        }
+        if (part == "rider_models") {
+            argc > 4 ? lookAtRiders(*drawing, folder, argv[4]) : testRiderModels(*drawing, folder);
+            stopWatchdog();
+            expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
+            return finishTest("ride_test");
+        }
         if (part == "single_lights") {
             testSingleLights(*drawing, folder);
             stopWatchdog();
@@ -6886,6 +7231,11 @@ int main(int argc, char** argv) {
             return finishTest("ride_test");
         }
         if (argc > 3 && std::string(argv[3]) == "traffic") {
+            if (argc > 4) {  // with the looks that mods in this folder give the vehicles
+                std::vector<std::string> problems;
+                useReplacements(*drawing, orderMods(readMods(argv[4], problems), problems));
+                expect(problems.empty(), "the mods are read");
+            }
             testTraffic(*drawing, folder);
             stopWatchdog();
             expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");

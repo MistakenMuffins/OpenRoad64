@@ -285,6 +285,7 @@ std::string readDescription(std::string_view text, Mod& mod) {
     EntryReader entry(*json, "");
     entry.takeText("id", mod.info.id);
     entry.takeText("name", mod.name);
+    entry.take("shared", mod.is_shared, "true or false");
     double version = 0;
     if (entry.take("version", version, "a number") && version >= 1 && version <= UINT32_MAX && version == std::floor(version)) {
         mod.info.version = static_cast<std::uint32_t>(version);
@@ -403,6 +404,9 @@ std::string writeDescription(const Mod& mod) {
         {"name", {mod.name}},
         {"kind", {std::string(mod.info.kind == ModKind::VISUAL ? "visual" : "gameplay")}},
     };
+    if (!mod.is_shared) {
+        object.emplace_back("shared", Json{false});
+    }
     if (!mod.needs.empty()) {
         object.emplace_back("needs", list(mod.needs));
     }

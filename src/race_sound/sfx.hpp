@@ -42,8 +42,9 @@ enum class SfxKind : std::uint8_t {
     BIKES,
     RIDER,
     SHOUT,  // of a player who is the police
+    CRY,    // in a mod's voice
 };
-constexpr std::size_t SFX_KIND_COUNT = 10;
+constexpr std::size_t SFX_KIND_COUNT = 11;
 constexpr std::size_t LASTING_SFX_COUNT = 4;
 
 struct SfxSlot {

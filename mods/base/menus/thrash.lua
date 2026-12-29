@@ -55,13 +55,34 @@ local function modeFor(kind, level)
     return level == RaceLevel.COP and GameMode.COP or FIRST_MODE[kind]
 end
 
-local function tracksFor(kind, level)
+-- The map of a mod that the race is on, or nil for the original's.
+local function mapOf(race)
+    local track = entryOf(setup.tracks(), race.track)
+    return track and track.map ~= "" and entryOf(setup.maps(), track.map) or nil
+end
+
+-- A mod's map has the same races on every level. For a race to the finish they are roads, for laps and the like rings; a
+-- free roam begins on either.
+local function tracksOfMap(map, kind)
+    local tracks = {}
+    for _, track in ipairs(setup.tracks()) do
+        if track.map == map.id and (kind == FREE_ROAM or track.is_circuit ~= (IS_ON_ROADS[kind] or false)) then
+            table.insert(tracks, track.id)
+        end
+    end
+    return tracks
+end
+
+local function tracksFor(kind, level, map)
+    if map then
+        return tracksOfMap(map, kind)
+    end
     if IS_ON_ROADS[kind] and kind ~= FREE_ROAM then
         return setup.tracksOf(level)
     end
     local arenas = kind == FREE_ROAM and setup.tracksOf(level) or {}  -- a free roam begins anywhere
     for _, track in ipairs(setup.tracks()) do
-        if track.is_circuit then
+        if track.is_circuit and track.map == "" then
             table.insert(arenas, track.id)
         end
     end
@@ -69,14 +90,18 @@ local function tracksFor(kind, level)
 end
 
 -- The race of that kind and level that has the same number, or the first one.
-local function chooseRace(kind, level)
+-- `map`: a mod's; without it the original's.
+local function chooseRace(kind, level, map)
     local race = setup.race()
     local old_kind = typeOf(race)
-    local old_place = placeOf(tracksFor(old_kind, race.level), race.track)
+    local old_place = placeOf(tracksFor(old_kind, race.level, mapOf(race)), race.track)
+    if map and #tracksOfMap(map, kind) == 0 then
+        map = nil
+    end
     if kind ~= RACING and level == RaceLevel.COP then
         level = RaceLevel.LEVEL_1
     end
-    local tracks = tracksFor(kind, level)
+    local tracks = tracksFor(kind, level, map)
     if not placeOf(tracks, race.track) then
         setup.setTrack(tracks[old_place or 1] or tracks[1])
     end
@@ -93,10 +118,46 @@ local function chooseRace(kind, level)
     setup.giveBikes(level)
 end
 
+-- If the map has no races of this kind, it is the first kind that it has.
+local function chooseMap(map)
+    local race = setup.race()
+    local kind = typeOf(race)
+    if map and #tracksOfMap(map, kind) == 0 then
+        for _, other in ipairs(TYPES) do
+            if #tracksOfMap(map, other) > 0 then
+                kind = other
+                break
+            end
+        end
+    end
+    chooseRace(kind, race.level, map)
+end
+
+-- Only there if a mod has brought a map.
+local function addMapRow(rows, race)
+    local maps = { {} }  -- the first one is the original's
+    table.move(setup.maps(), 1, #setup.maps(), 2, maps)
+    if #maps == 1 then
+        return
+    end
+    local map = mapOf(race)
+    local place = 1
+    for i, other in ipairs(maps) do
+        place = map and other.id == map.id and i or place
+    end
+    table.insert(rows, {
+        kind = Row.CHOICE, key = "map", label_key = "thrash.map", value = map and map.name or langText("thrash.map.original"), size = original.SMALL,
+        on_change = function(direction)
+            local next = maps[(place - 1 + direction) % #maps + 1]
+            chooseMap(next.id and next or nil)
+        end,
+    })
+end
+
 -- Whatever was chosen elsewhere becomes something that these pages can show.
 function thrash.prepare()
     local race = setup.race()
-    chooseRace(typeOf(race), race.mode == GameMode.COP and RaceLevel.COP or race.level)
+    chooseRace(typeOf(race), race.mode == GameMode.COP and RaceLevel.COP or race.level, mapOf(race))
 end
 
 function thrash.addTypeRows(rows)
@@ -104,13 +165,13 @@ function thrash.addTypeRows(rows)
     local kind = typeOf(race)
     table.insert(rows, {
         kind = Row.CHOICE, key = "type", label_key = "thrash.type", value_key = kind, help_key = TYPE_HELP[kind],
-        on_change = function(direction) chooseRace(nextOf(TYPES, kind, direction), race.level) end,
+        on_change = function(direction) chooseRace(nextOf(TYPES, kind, direction), race.level, mapOf(race)) end,
     })
     local style = styleOf(race)
     local styles = kind == RACING and { NORMAL, SCOOTERS, COP_MODE } or { NORMAL, SCOOTERS }
     table.insert(rows, {
         kind = Row.CHOICE, key = "style", label_key = "thrash.style", value_key = style, help_key = STYLE_HELP[style],
-        on_change = function(direction) chooseRace(kind, STYLE_LEVELS[nextOf(styles, style, direction)]) end,
+        on_change = function(direction) chooseRace(kind, STYLE_LEVELS[nextOf(styles, style, direction)], mapOf(race)) end,
     })
 end
 
@@ -222,6 +283,8 @@ local function drawArena(picture, x, y)
     draw.picture(picture, x - width / 2, y - height / 2)
 end
 
+local MAP_PICTURE = 125  -- so large is the longer side of a mod's
+
 -- `race`: as setup.race() or online.race() give it.
 function thrash.drawTrack(view, race)
     if not draw.hasPictures() then
@@ -231,7 +294,14 @@ function thrash.drawTrack(view, race)
     if not track then
         return
     end
-    if not track.is_circuit then
+    local map = track.map ~= "" and entryOf(setup.maps(), track.map)
+    if map then
+        if map.has_picture then
+            local width, height = draw.pictureSize(map.id)
+            local scale = MAP_PICTURE / math.max(width, height)
+            draw.picture(map.id, original.left(view) + 225 - width * scale / 2, 112 - height * scale / 2, { width = width * scale, height = height * scale })
+        end
+    elseif not track.is_circuit then
         original.picture(view, track.id, 160, 120)
     elseif ARENA_PICTURES[track.id] then
         drawArena(ARENA_PICTURES[track.id], original.left(view) + 190, 125)
@@ -257,7 +327,7 @@ function thrash.addRaceInfo(rows, race)
         table.insert(rows, { kind = Row.INFO, key = key, label = label_key and langText(label_key) or value, value = label_key and value or nil })
     end
     show("level", "race.level", levelValue(race))
-    show("race", raceKey(kind), placeOf(tracksFor(kind, race.level), race.track) or "")
+    show("race", raceKey(kind), placeOf(tracksFor(kind, race.level, mapOf(race)), race.track) or "")
     if kind ~= FREE_ROAM then
         show("opponents", nil, amountText(race.computer_riders, RIDER_KEYS, "thrash.opponents.number"))
     end
@@ -273,6 +343,8 @@ function thrash.addRaceInfo(rows, race)
     end
 end
 
+local SIZE_WITH_MAP = 0.86 * original.LARGE  -- so that all rows fit without a scroll bar
+
 menu.add("base:thrash", {
     look = Look.GAME,
     background = "base:sprite_thrash_backdrop",
@@ -285,17 +357,21 @@ menu.add("base:thrash", {
     rows = function()
         local race = setup.race()
         local kind = typeOf(race)
-        local tracks = tracksFor(kind, race.level)
-        local rows = {
+        local tracks = tracksFor(kind, race.level, mapOf(race))
+        local rows = {}
+        addMapRow(rows, race)
+        for _, row in ipairs({
             {
                 kind = Row.CHOICE, key = "level", label_key = "race.level", value = levelValue(race),
-                on_change = function(direction) chooseRace(kind, nextOf(levelsFor(kind), race.level, direction)) end,
+                on_change = function(direction) chooseRace(kind, nextOf(levelsFor(kind), race.level, direction), mapOf(race)) end,
             },
             {
                 kind = Row.CHOICE, key = "race", label_key = raceKey(kind), value = placeOf(tracks, race.track) or 1,
                 on_change = function(direction) setup.setTrack(nextOf(tracks, race.track, direction)) end,
             },
-        }
+        }) do
+            table.insert(rows, row)
+        end
         -- Online everybody picks a bike then, and the race waits for that.
         table.insert(rows, { kind = Row.ACTION, key = "start", label_key = kind == FREE_ROAM and "thrash.free_roam.go" or "thrash.go", on_use = online.isOnline() and online.letPick or setup.start })
         table.insert(rows, { kind = Row.ACTION, key = "options", label_key = "main.options", on_use = function() are_options_open = not are_options_open end })
@@ -307,6 +383,11 @@ menu.add("base:thrash", {
         elseif not online.isOnline() then
             table.insert(rows, { kind = Row.ACTION, key = "bikes", label_key = "thrash.bikes", size = original.SMALL, on_use = function() menu.open("base:bikes") end })
             table.insert(rows, { kind = Row.ACTION, key = "quit", label_key = "thrash.quit", size = original.SMALL, on_use = menu.close })
+        end
+        if rows[1].key == "map" and not are_options_open then
+            for _, row in ipairs(rows) do
+                row.size = row.size or SIZE_WITH_MAP
+            end
         end
         return rows
     end,

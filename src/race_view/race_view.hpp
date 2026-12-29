@@ -200,6 +200,8 @@ private:
     };
 
     Models find(const TextId& id) const;
+    // What a rider's body looks like. `usual`: the game's own one, whose place a mod's `rider_model` takes.
+    Models findBody(const TextId& rider_model, const TextId& usual) const;
     // Finds the models that ignore the light, once for the race.
     void findIgnoring(const Content& content);
     void markIgnoring(std::span<Instance> instances) const;  // as ignoreLight(), with what was found

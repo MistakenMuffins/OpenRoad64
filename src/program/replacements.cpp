@@ -45,23 +45,10 @@ bool isVehicle(const TextId& id, const Assets& assets) {
     return isBikeModel(id) || std::ranges::any_of(vehicleModels(assets.world), is_it);
 }
 
-// Materials with these names have the pictures of whoever it is, as the original's do.
-void useSkins(GlbModel& model) {
-    constexpr std::pair<std::string_view, SkinPicture> SKINS[] = {{"skin_head", SkinPicture::HEAD}, {"skin_torso", SkinPicture::TORSO}};
-    for (ModelPart& part : model.model.levels.front().parts) {
-        for (std::size_t i = 0; i < model.materials.size(); i++) {
-            for (const auto& [name, skin] : SKINS) {
-                part.skin = part.texture == glbTexture(i) && model.materials[i] == name ? skin : part.skin;
-            }
-        }
-    }
-}
-
 void fit(GlbModel& model, const TextId& id, const Model& original, const Assets& assets) {
     const DetailLevel& level = original.levels.front();
     if (isPerson(original)) {
-        useSkins(model);
-        fitToSkeleton(model, level, RIDER_BONE_NAMES, BONE_TORSO);
+        fitPerson(model, level);
     } else if (isWeapon(id) && level.bones.size() > 1) {
         fitToSkeleton(model, level, WEAPON_BONE_NAMES, 1);
     } else {

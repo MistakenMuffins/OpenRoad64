@@ -117,6 +117,22 @@ Replay ReplayRecorder::take() {
     return replay;
 }
 
+std::string Replay::takeOwnMods(std::span<const Mod> own) {
+    for (Mod& mod : mods) {
+        if (mod.is_shared) {
+            continue;
+        }
+        const auto found = std::ranges::find_if(own, [&](const Mod& other) { return other.info.id == mod.info.id && other.info.hash == mod.info.hash; });
+        if (found == own.end()) {
+            return mod.info.id;
+        }
+        std::map<std::string, std::string> chosen = std::move(mod.chosen);
+        mod = *found;
+        mod.chosen = std::move(chosen);
+    }
+    return "";
+}
+
 bool beginReplayStep(World& world, const WorldMap& map, const ReplayStep& step) {
     if (step.is_whole) {
         world.riders.clear();
