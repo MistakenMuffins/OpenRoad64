@@ -439,6 +439,7 @@ void WorldEditor::select(const Pointed& pointed, bool adds) {
 
 // On the road's page all points of its road, on that of the zones all of them, else all props.
 void WorldEditor::selectAll(bool all) {
+    finish(true);  // which was for what is selected now
     const std::optional<std::size_t> road = m_selection.road;
     m_selection = {};
     m_original.reset();
@@ -486,7 +487,8 @@ void WorldEditor::selectInFrame() {
     const WorldFile& world = m_document.world();
     std::erase_if(m_selection.props, [&](std::size_t number) {
         const WorldProp& prop = world.props[number];
-        const float height = m_drawing.assets.models.find(prop.model)->highest.z * prop.scale.z;
+        const Model* const model = m_drawing.assets.models.find(prop.model);
+        const float height = model != nullptr ? model->highest.z * prop.scale.z : 0;
         return !isPartInFrame(prop.position, RR_quatRotate(prop.rotation(), {0, 0, height}));
     });
     std::erase_if(m_selection.zones, [&](std::size_t number) { return !isPartInFrame(world.zones[number].position, {0, 0, world.zones[number].height}); });
@@ -753,7 +755,7 @@ std::optional<WorldProp> WorldEditor::likeOriginal() const {
 }
 
 std::optional<WorldProp> WorldEditor::oneMore() const {
-    if (isBusy() || !listsProps()) {
+    if (isBusy() || m_is_flying || !listsProps()) {
         return std::nullopt;
     }
     if (m_selection.isEmpty()) {
@@ -1047,6 +1049,9 @@ bool WorldEditor::handleOperationKey(const SDL_KeyboardEvent& key) {
         if (!now.typed.empty()) {
             now.typed.pop_back();
         }
+    } else if (code == SDLK_Z && (key.mod & SDL_KMOD_CTRL) != 0) {  // undoes what isn't done yet
+        finish(false);
+        return true;
     } else if (key.scancode == SDL_SCANCODE_X || code == SDLK_X) {
         lock(Axis::X);
     } else if (code == SDLK_Y) {
@@ -1110,7 +1115,7 @@ void WorldEditor::handleKey(const SDL_KeyboardEvent& key) {
     if (m_operation && handleOperationKey(key)) {
         return;
     }
-    if (m_press && !m_operation) {  // the button is down: everything else has to wait
+    if (m_press) {  // the button is down: everything else has to wait
         if (key.key == SDLK_ESCAPE) {
             m_press.reset();
         }
@@ -1218,13 +1223,13 @@ void WorldEditor::dragOn() {
         if (moved > DRAG) {
             beginDrag();
         }
+    } else if (moved <= FRAME || m_press->is_done) {
+        return;
     } else if (on.original || !on.owner.empty()) {
-        if (moved > DRAG && !m_press->is_done) {
-            select(on, m_press->adds);
-            m_message = on.original ? langText("world.not_ours") : m_message;
-            m_press->is_done = true;
-        }
-    } else if (moved > FRAME) {
+        select(on, m_press->adds);
+        m_message = on.original ? langText("world.not_ours") : m_message;
+        m_press->is_done = true;
+    } else {
         m_press->is_frame = true;
     }
 }
@@ -1300,7 +1305,7 @@ void WorldEditor::handleMouse(const SDL_Event& event) {
     const bool is_motion = event.type == SDL_EVENT_MOUSE_MOTION;
     const SDL_FPoint mouse = is_motion ? m_window.toLayout(event.motion.x, event.motion.y) : m_window.toLayout(event.button.x, event.button.y);
     const SDL_FPoint before = std::exchange(m_pointer, mouse);
-    m_has_pointer = mouse.x > PANEL_WIDTH;
+    m_has_pointer = mouse.x > PANEL_WIDTH && SDL_PointInRectFloat(&mouse, &m_camera.area());  // with a button down, the mouse is seen outside of the window too
     if (m_press) {
         movePointer(mouse);  // it stays in the world until the button is up
     }
@@ -1508,7 +1513,7 @@ void WorldEditor::addOwnProps() {
             show(*m_in_hand, SELECTED, true);
         }
     }
-    if (const std::optional<WorldProp> more = m_has_pointer && isAdding() ? oneMore() : std::nullopt; more && (!m_pointed.prop || isSelected(m_pointed))) {
+    if (const std::optional<WorldProp> more = m_has_pointer && isAdding() && m_drag == Drag::NONE ? oneMore() : std::nullopt; more && (!m_pointed.prop || isSelected(m_pointed))) {
         if (const std::optional<Vec3f> place = groundUnder(m_pointer)) {
             WorldProp there = *more;
             there.position = *place;
