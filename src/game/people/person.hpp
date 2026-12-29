@@ -4,6 +4,7 @@
 
 #include <cstdint>
 
+#include "game/gestures.hpp"
 #include "game/person_id.hpp"
 #include "game/physics/body.hpp"
 #include "game/physics/body_end.hpp"
@@ -33,6 +34,7 @@ struct Person {
     Body body;
     BodyEnds<float> depth;  // how deep in the ground
     BodyEnds<GroundPoint> obj;
+    Gesture gesture;  // the movement of a mod that they make. Only looks
 
     bool isUpright() const { return state == PersonState::STANDING || state == PersonState::WALKING; }
 };

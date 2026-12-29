@@ -268,7 +268,8 @@ bool runRaceInWindow(Launcher& launcher, SDL_Window* window, SDL_Renderer*& rend
             end = showRace(launcher, window, settings_path, *drawing, sound, *race, problem);
         }
         launcher.racePage().closeLoading();
-        launcher.racePage().raceLeft(race->ownRiders().empty() ? nullptr : race->world().riders.find(race->ownRiders().front()), end == RaceEnd::ENDED);
+        const bool has_given_up = (end == RaceEnd::LEFT || end == RaceEnd::QUIT) && race->world().race.phase != RacePhase::COUNTDOWN;  // not when the graphics card failed
+        launcher.racePage().raceLeft(race->ownRiders().empty() ? nullptr : race->world().riders.find(race->ownRiders().front()), end == RaceEnd::ENDED, has_given_up);
         if (end == RaceEnd::LOST) {
             drawing.reset();
         }

@@ -419,7 +419,7 @@ private:
     }
 
     // One race of the Big Game that ends that way, with the player's rider as he is then.
-    void ride(void (*end)(Rider& rider)) {
+    void ride(void (*end)(Rider& rider), bool has_given_up = false) {
         click("start");
         check(m_launcher.result() == LauncherResult::START_GAME && m_launcher.raceChoices().big_game.has_value(), "Go starts a race of the Big Game");
         m_launcher.reopen();
@@ -428,7 +428,7 @@ private:
         rider.body.attack.selected = m_launcher.raceChoices().big_game->in_hand;
         rider.info.racing = false;
         end(rider);
-        m_page.raceLeft(&rider);
+        m_page.raceLeft(&rider, false, has_given_up);
         check(!m_launcher.raceChoices().big_game, "afterwards the choices are those from before");
     }
     void type(const char* text) {
@@ -567,7 +567,12 @@ private:
         key(SDLK_RETURN);
         check(isAt("base:big_game_races"), "and so has a repair");
         ride([](Rider&) {});
-        check(isAt("base:big_game_races"), "leaving a race costs nothing");
+        check(isAt("base:big_game_races"), "leaving a race before its start costs nothing");
+        ride([](Rider&) {}, true);
+        check(isAt("base:big_game_result"), "but after it a repair");
+        settle();
+        picture("big_game_quit_race");
+        key(SDLK_RETURN);
         for (int i = 0; i < 6 && isAt("base:big_game_races"); i++) {
             ride([](Rider& rider) { rider.info.wrecked = true; });
             key(SDLK_RETURN);

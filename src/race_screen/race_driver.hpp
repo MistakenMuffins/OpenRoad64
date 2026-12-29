@@ -103,7 +103,7 @@ public:
     std::vector<Mod> mods() const override { return m_mods; }
     bool isOver() const override { return m_is_over; }
     bool canStop() const override { return !m_choices.demo; }
-    bool canRestart() const override;  // in the Big Game only until the race has gone well or badly
+    bool canRestart() const override;  // in the Big Game only before the start: leaving costs money after it
     void restart() override;
     std::uint32_t raceNumber() const override { return m_race_number; }
     void setBugs(const OriginalBugs& bugs) override;

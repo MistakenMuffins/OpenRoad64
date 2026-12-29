@@ -19,8 +19,10 @@
 
 #include "assets/animation.hpp"
 #include "assets/asset_names.hpp"
+#include "assets/joints.hpp"
 #include "assets/model_places.hpp"
 #include "core/text_id.hpp"
+#include "game/gestures.hpp"
 #include "game/physics/tuning.hpp"
 #include "render/scene.hpp"
 
@@ -33,14 +35,17 @@ void RR_animPose(const Animation& animation, float place, std::span<BonePose> bo
 // Moves the pose towards the animation: with weight 0 it stays, with 1 it is the animation's.
 void RR_animPoseBlend(const Animation& animation, float place, float weight, std::span<BonePose> bones);
 
+// A mod's animation over what they do anyway, with a soft beginning and end. `time`: since it began, however often it has repeated.
+void addGesture(const Animation& gesture, float time, GestureEnd end, std::span<BonePose> bones);
+
 // Adds the animation to the pose.
 void RR_animPoseAdd(const Animation& animation, float place, std::span<BonePose> bones);
 
 // For what a rider holds. Mirrored, its bones don't change places as those of riders do.
 void RR_weaponAnimPose(const Animation& animation, float place, std::span<BonePose> bones);
 
-// One that a mod has added, by SeatKind.
-using GestureAnimations = std::array<Animation, 2>;
+// One that a mod has added, by FigureKind.
+using GestureAnimations = std::array<Animation, FIGURE_KIND_COUNT>;
 
 // The original's animations by number, without searching for each.
 class AnimationSet {
@@ -51,7 +56,7 @@ public:
     // An empty one if it isn't there; posing with that changes nothing.
     const Animation& operator[](AnimNumber number) const;
     // By their numbers in Content::gestures.
-    const Animation& gesture(int number, SeatKind seat) const;
+    const Animation& gesture(int number, FigureKind figure) const;
 
 private:
     std::unordered_map<int, const Animation*> m_animations;

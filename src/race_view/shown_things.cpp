@@ -137,7 +137,7 @@ void updateShownVehicles(std::vector<ShownVehicle>& vehicles, const World& world
 }
 
 void updateShownPeople(std::vector<ShownPerson>& people, const World& world) {
-    updateShown(people, world.people, world.rules.stepSeconds(), [](ShownPerson& shown, const Person& person, const ShownPerson* known) {
+    updateShown(people, world.people, world.rules.stepSeconds(), [&world](ShownPerson& shown, const Person& person, const ShownPerson* known) {
         shown.skin = person.skin;
         shown.color = person.obj[BodyEnd::FEET].color;
         if (person.isUpright()) {
@@ -148,6 +148,13 @@ void updateShownPeople(std::vector<ShownPerson>& people, const World& world) {
         } else if (known != nullptr) {
             shown.animation = known->animation;
             shown.anim_now = shown.anim_before = known->anim_now;
+        }
+        const Gestures& gestures = world.content.gestures;
+        if (const std::optional<std::uint32_t> number = person.gesture.kind.empty() ? std::nullopt : gestures.kinds.numberOf(person.gesture.kind)) {
+            shown.gesture = static_cast<int>(*number);
+            shown.gesture_now = world.step > person.gesture.start_step ? gestureSeconds(world, person.gesture) : 0;
+            shown.gesture_before = std::max(shown.gesture_now - world.rules.stepSeconds(), 0.0f);
+            shown.gesture_end = gestures.kinds[*number].value.end;
         }
     });
 }

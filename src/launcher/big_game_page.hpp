@@ -29,7 +29,7 @@ public:
     void close() { m_game.reset(); }
     // Pays and counts what the player did in the race, and opens the page that says so. The choices are those from before again.
     // `rider`: null if there was no race. Does nothing after other races.
-    void raceLeft(const Rider* rider);
+    void raceLeft(const Rider* rider, bool has_given_up);  // see outcomeOf()
 
 private:
     void addQuestions();

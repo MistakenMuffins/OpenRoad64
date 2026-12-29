@@ -246,7 +246,8 @@ void testVehicles() {
     expectOf("car.honk(-1)", "vehicle.honk needs from 0 to 1e+05 seconds, got -1");
     expectOf("car.honk('loud')", "vehicle.honk needs a number of seconds, got 'loud'");
     expectOf("assert(cop.isPolice() and not cop.hasSiren()) cop.setSiren(true) assert(cop.hasSiren()) cop.setSiren(false) cop.chase(riders[1]) assert(not cop.hasSiren()) cop.setSiren(nil) assert(cop.hasSiren())", "");
-    expectOf("car.setLights(true) assert(car.hasLights() and not cop.hasLights()) race.setVehicleLights(true) car.setLights(false) assert(cop.hasLights() and not car.hasLights())\n"
+    expectOf("assert(race.vehicleLights() and race.streetLights() and race.windowLights() and car.hasLights()) race.setVehicleLights(false)\n"
+             "car.setLights(true) assert(car.hasLights() and not cop.hasLights()) race.setVehicleLights(true) car.setLights(false) assert(cop.hasLights() and not car.hasLights())\n"
              "car.setLights(true, LightKind.TAIL) assert(car.hasLights(LightKind.TAIL) and not car.hasLights(LightKind.HEAD)) car.setLights(nil) assert(car.hasLights(LightKind.HEAD))", "");
     expectOf("car.setSiren(true)", "vehicle.setSiren only works for police cars and ambulances");
     expectOf("cop.setSiren('on')", "vehicle.setSiren needs true, false or nil, got 'on'");
@@ -422,12 +423,13 @@ void testSignals() {
         it.setLights(nil) assert(it.hasLights()))", "objects");
     expectLights(R"(
         local r = race.riders()[1]
+        assert(r.hasLights()) r.setLights(false) assert(not r.hasLights())
         r.setLights(true) assert(r.hasLights() and r.hasLights(LightKind.TAIL) and not r.hasLights(LightKind.RED))
         r.setLights(false, LightKind.TAIL) assert(r.hasLights() and not r.hasLights(LightKind.TAIL))
         race.setSignal(LightKind.RED, true) assert(r.hasLights(LightKind.RED))
         race.setSignal(LightKind.RED, false)
         r.setLights(true) assert(r.hasLights(LightKind.TAIL))
-        r.setLights(nil) assert(not r.hasLights()))", "and bikes");
+        r.setLights(false) r.setLights(nil) assert(r.hasLights()))", "and bikes");
     expectInRace("race.riders()[1].setLights('on')", "needs true, false or nil");
     expectInRace("race.riders()[1].setLights(true, 'red')", "LightKind");
     expectInRace("race.setThingLights({ number = 1 })", "takes");
@@ -511,6 +513,26 @@ void testAnimations() {
     axle.body.stun_time = 1;
     stepGestures(good.world);
     expect(axle.gesture.kind.empty(), "a stunned rider makes none");
+
+    TestRace on_foot = race(add + "events.onRaceStart(function()\n"
+                                  "  local bo = race.addPerson({ x = 1, y = 1 })\n"
+                                  "  assert(bo.animation() == nil and bo.playAnimation('test_mod:fist') and bo.animation() == 'test_mod:fist')\n"
+                                  "  bo.stopAnimation()\n"
+                                  "  assert(bo.animation() == nil and bo.playAnimation('test_mod:fist'))\n"
+                                  "end)");
+    expectText(on_foot.error, "", "people on foot too");
+    expect(g_log.empty(), g_log.empty() ? "their functions" : g_log[0].c_str());
+    Person& bo = *on_foot.world.people.find(on_foot.world.people.idAt(0));
+    on_foot.world.step += 24;
+    stepGestures(on_foot.world);
+    expect(!bo.gesture.kind.empty(), "also for a second");
+    on_foot.world.step += 1;
+    stepGestures(on_foot.world);
+    expect(bo.gesture.kind.empty(), "and no longer either");
+    startGesture(on_foot.world, bo, *TextId::parse("test_mod:fist"));
+    bo.state = PersonState::DOWN;
+    stepGestures(on_foot.world);
+    expect(bo.gesture.kind.empty(), "whoever lies there makes none");
 
     const auto expectWrong = [&](const std::string& script, const std::string& wanted) { expectText(race(script).error, wanted, script.substr(0, 110).c_str()); };
     expectWrong("content.addAnimation('test_mod:x', { animation = 'test_mod:anim_none' })",

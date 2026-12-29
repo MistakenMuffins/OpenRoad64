@@ -125,8 +125,8 @@ struct Rider {
     TextId bike;
     RiderFigure figure;
     std::vector<TextId> attachments;  // kinds of Content::attachments, each once. Only looks
-    RiderGesture gesture;             // the movement of a mod that he makes. Only looks
-    bool has_lights = false;          // his bike's lamps are on. They are seen when it is dark
+    Gesture gesture;             // the movement of a mod that he makes. Only looks
+    bool has_lights = true;           // his bike's lamps are on. They are only seen when it is dark
     LightRules lights;                // what a mod has told some kinds of them besides
     RiderControl control = RiderControl::COMPUTER;
     std::uint32_t player = 0;  // online: whose rider he is, also while the computer rides for him; 0: nobody's
@@ -206,12 +206,12 @@ struct Sky {
     bool operator==(const Sky&) const = default;
 };
 
-// The switches for the lights of everything but the riders' bikes. They are seen when it is dark. Off, unless a mod wants them. A
-// single thing can have LightRules of its own.
+// The switches for the lights of everything but the riders' bikes. They are on, but only seen when it is dark, so they come
+// and go with the light by themselves. A mod can switch them off. A single thing can have LightRules of its own.
 struct RoadLights {
-    bool vehicles = false;
-    bool street_lamps = false;  // and whatever else stands beside the roads, but for the signals
-    bool windows = false;       // of the buildings
+    bool vehicles = true;
+    bool street_lamps = true;  // and whatever else stands beside the roads, but for the signals
+    bool windows = true;       // of the buildings
     bool operator==(const RoadLights&) const = default;
 };
 

@@ -77,18 +77,18 @@ ModModels::~ModModels() {
 
 void ModModels::addGestures(std::span<const Mod> mods, const Gestures& gestures, const Assets& assets) {
     for (const auto& [id, kind] : gestures.kinds) {
-        std::array<Animation, 2>& animations = m_models.gestures.emplace_back();
-        for (const SeatKind seat : {SeatKind::SPORT, SeatKind::CRUISER}) {
-            const bool is_cruiser = seat == SeatKind::CRUISER;
+        GestureAnimations& animations = m_models.gestures.emplace_back();
+        for (const FigureKind figure : {FigureKind::SPORT, FigureKind::CRUISER, FigureKind::FOOT}) {
+            const bool is_cruiser = figure == FigureKind::CRUISER;
             const TextId& animation = is_cruiser && !kind.on_cruiser.empty() ? kind.on_cruiser : kind.animation;
             const ModAsset asset = findModAsset(mods, animation);
             std::string problem = "there is no such file";
             std::optional<Animation> read;
             if (asset.mod != nullptr) {
-                read = readMovement(asset.path, asset.mod->files.at(asset.path), assets, is_cruiser ? FigureKind::CRUISER : FigureKind::SPORT, problem);
+                read = readMovement(asset.path, asset.mod->files.at(asset.path), assets, figure, problem);
             }
             if (read) {
-                animations[static_cast<std::size_t>(seat)] = std::move(*read);
+                animations[static_cast<std::size_t>(figure)] = std::move(*read);
             } else {
                 LOG_ERROR("mods", "{}: {}", animation.text(), problem);
             }

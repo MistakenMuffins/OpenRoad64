@@ -1,11 +1,12 @@
 // Whether the sun reaches a place. Needs common.glsl.
 
-const float FADE_START = 0.85;  // towards the map's edge its shadows fade out
+const float FADE_START = 0.85;  // towards the map's edge its shadows fade out, and towards the end of its depth
 
 // `at`: x and y from -1 to 1 across the map, and the depth. 1: in the sun, 0: in the shadow. Each pixel of the map is
-// one square block of shadow; nothing smooths their edges.
+// one square block of shadow; nothing smooths their edges. Outside the map nothing is known, so the sun shines there: also far
+// below a camera that is high up, where the depth ends.
 float sunReaches(uint map, vec3 at) {
-    const float to_edge = max(abs(at.x), abs(at.y));
+    const float to_edge = max(max(abs(at.x), abs(at.y)), abs(at.z * 2.0 - 1.0));
     if (to_edge >= 1.0) {
         return 1.0;
     }

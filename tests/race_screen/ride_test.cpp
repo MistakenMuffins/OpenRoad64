@@ -179,13 +179,13 @@ class Hands {
 public:
     Hands(Drawing& drawing, const RaceChoices& wanted, const std::string& folder, int pictures_per_second = 60, const fs::path& mods_folder = {}, const Controls& controls = {},
           RaceDriver* other_race = nullptr,  // is shown instead of `race`
-          std::span<const Mod> mods = {})
+          std::span<const Mod> mods = {}, std::uint32_t seed = 1)
         : settings(startSettings(controls)),
           choices(wanted),
           m_drawing(drawing),
           m_folder(folder),
           m_picture_ns(SDL_NS_PER_SECOND / static_cast<Uint64>(pictures_per_second)),
-          race(drawing.assets, choices, settings.bugs, 1, mods),
+          race(drawing.assets, choices, settings.bugs, seed, mods),
           ui(settings, mods_folder),
           screen(drawing, other_race != nullptr ? *other_race : race, withLauncher(ui, settings), settings, folder + "/settings.txt", choices, nullptr, silentSound()) {
         expect(screen.hasWindows() && static_cast<int>(race.ownRiders().size()) == choices.player_count, ("a race opens for " + choices.track.text()).c_str());
@@ -1851,19 +1851,35 @@ void testLights(Drawing& drawing, const std::string& folder) {
         return picture;
     };
     const auto at_height = [&](float sun_height) { const_cast<World&>(ride.world()).sky.sun_height = sun_height; };
+    // Nobody has switched anything: the lamps go with the light.
+    const auto lampCount = [&] {
+        ride.go(0.1);
+        const View view = ride.screen.frame(0, 1280, 720).views[0];
+        const auto shines = [](const Light& light) { return light.brightness > 0; };
+        return std::ranges::count_if(view.scene->lights, shines) + std::ranges::count_if(view.only_here->lights, shines);
+    };
+    Weather& weather = const_cast<World&>(ride.world()).sky.weather;
+    at_height(45);
+    expect(lampCount() == 0, "by day no lamp shines");
+    const Weather bright = std::exchange(weather, Weather{.clouds = 1, .darkness = 0.75f});
+    ride.go(8);  // weather comes and goes slowly
+    expect(lampCount() > 0, "in a dark storm they shine by themselves");
+    look("storm");
+    weather = bright;
+    ride.go(8);
+    expect(lampCount() == 0, "and no more when it is over");
     at_height(-24);
-    ride.go(0.1);
+    expect(lampCount() > 0, "at night they do too");
+    ride.tap(LIGHTS_KEY);
+    expect(lampCount() == 0, "F4 switches them off");
     const Picture dark = look("off");
-    for (const auto [id, rider] : ride.world().riders) {
-        expect(!rider.has_lights, "without a mod no bike has lights");
-    }
     ride.tap(LIGHTS_KEY);
     ride.go(0.1);
     const Picture lit = look("on");
     const_cast<World&>(ride.world()).race.pickups.push_back({PickupKind::REPAIR, RR_vec3Add(ride.rider().machine.body.pos, RR_vec3Scale(ride.rider().machine.body.axes.x, 25))});
     ride.go(0.1);
     look("pickup");
-    expect(dark.pixels != lit.pixels && ride.rider().has_lights, "F4 switches the lights on");
+    expect(dark.pixels != lit.pixels && ride.rider().has_lights, "and on again");
     expect(ride.world().road_lights.vehicles && ride.world().road_lights.street_lamps, "those of cars and streets too");
     for (int i = 1; i <= 4; i++) {
         ride.go(3);
@@ -2150,9 +2166,6 @@ void testWeather(Drawing& drawing, const std::string& folder) {
                 });
                 expect(is_free, "no fog cloud between the camera and the bike");
                 savePicture(ride.look(1280, 720), std::format("{}/weather_puffs_{}.ppm", folder, i));
-            }
-            for (auto [id, rider] : const_cast<World&>(ride.world()).riders) {
-                rider.has_lights = false;
             }
             expect(stayed > 50 && stayed == seen_again, std::format("{} of {} fog clouds have stayed in their places", stayed, seen_again).c_str());
         }
@@ -2575,13 +2588,14 @@ void testPolicePictures(Drawing& drawing, const std::string& folder) {
         expect(while_waiting > 3 && !waits() && came_close, "until the player has passed, and then they chase");
         expect(watch.count(SOUND_POLICE_BIKE_SIREN) > 0, "with the siren on");
     }
-    for (const int style : {0, 1}) {  // both kinds of the HUD. Busted: the original's end of a race.
+    // Both kinds of the HUD. The police catch him in about every second race, so there are several tries. False: he got away.
+    const auto is_busted = [&](int style, std::uint32_t seed) {
         const std::string name = style == 0 ? "busted" : "busted_plain";
         RaceChoices choices = choose("base:track_milk_run");
         choices.computer_riders.count = 1;
         choices.police = PoliceChoice{3, 1};
         SoundWatch watch(silentSound());
-        Hands ride(drawing, choices, folder, 30);
+        Hands ride(drawing, choices, folder, 30, {}, {}, nullptr, {}, seed);
         ride.settings.hud = style;
         float last_call = 0;
         ride.race.stage = [&](World& world) {
@@ -2606,18 +2620,24 @@ void testPolicePictures(Drawing& drawing, const std::string& folder) {
         for (int i = 0; i < 30 * 200 && !ride.rider().info.busted && !ride.screen.isRaceOver(); i++) {
             ride.go(0);
         }
-        expect(ride.rider().info.busted, "the player is busted");
-        int pictures = 0;
-        for (int i = 0; i < 30 * 12 && !ride.screen.isRaceOver(); i++) {
-            if (i % 10 == 0) {
-                savePicture(ride.look(1280, 720), std::format("{}/{}_{}.ppm", folder, name, pictures++));
-            }
-            ride.go(0);
+        if (!ride.rider().info.busted) {
+            return false;
         }
-        expect(ride.screen.isRaceOver() && pictures >= 14 && pictures < 22, "after some seconds on the ground the race is over");
-        ride.go(1.5);
-        expect(watch.count({SoundList::BUSTED_MALE, SoundList::BUSTED_FEMALE}) == 1, "and the policeman says so, once");
-        ride.picture(name + "_results");
+        for (int i = 0; i < 18; i++) {
+            savePicture(ride.look(1280, 720), std::format("{}/{}_{}.ppm", folder, name, i));
+            ride.go(0.33);
+        }
+        expect(ride.world().race.phase == RacePhase::RACING, "once the player is busted the others ride on");
+        expect(watch.count({SoundList::BUSTED_MALE, SoundList::BUSTED_FEMALE}) == 0, "and the policeman only speaks on the page after the race");
+        return true;
+    };
+    for (const int style : {0, 1}) {
+        constexpr std::uint32_t FIRST_SEED = 3, TRIES = 10;
+        bool was_busted = false;
+        for (std::uint32_t seed = FIRST_SEED; seed < FIRST_SEED + TRIES && !was_busted; seed++) {
+            was_busted = is_busted(style, seed);
+        }
+        expect(was_busted, "the player is busted");
     }
     for (const int players : {1, 4}) {  // Cop mode, to its results.
         RaceChoices choices = choose("base:track_milk_run", players, GameMode::COP);
@@ -3012,6 +3032,10 @@ void testBigGameRace(Drawing& drawing) {
     constexpr std::uint32_t LONGEST = 15'000;  // steps
     const auto player = [&race]() -> const Rider& { return *race.world().riders.find(race.ownRiders()[0]); };
     const auto isDecided = [&player] { return player().info.finished || player().info.busted || player().info.wrecked; };
+    for (std::uint32_t i = 0; i < LONGEST && race.world().race.phase == RacePhase::COUNTDOWN; i++) {
+        race.step({}, events);
+    }
+    expect(race.world().race.phase == RacePhase::RACING && !isDecided() && !race.canRestart(), "once it has started it can't begin anew");
     for (std::uint32_t i = 0; i < LONGEST && !isDecided(); i++) {
         events.clear();
         race.step({}, events);
@@ -3634,6 +3658,8 @@ void testSingleLights(Drawing& drawing, const std::string& folder) {
     const auto look = [&](const char* name) { savePicture(ride.look(1280, 720), std::format("{}/single_{}.ppm", folder, name)); };
     World& world = const_cast<World&>(ride.world());
 
+    world.road_lights = {false, false, false};
+    ride.race.edit([&](World& raced, const WorldMap&) { raced.riders.find(ride.race.ownRiders()[0])->has_lights = false; });
     look("bike_off");
     ride.key(SDL_SCANCODE_H, true);
     ride.go(1);
@@ -3723,7 +3749,7 @@ void testSingleLights(Drawing& drawing, const std::string& folder) {
     both.go(0.2);
     both.key(SDL_SCANCODE_U, false);
     const auto hasLights = [&](std::size_t player) { return both.world().riders.find(both.race.ownRiders()[player])->has_lights; };
-    expect(hasLights(1) && !hasLights(0), "in a split screen each has his own button");
+    expect(!hasLights(1) && hasLights(0), "in a split screen each has his own button");
     savePicture(both.look(1280, 720), folder + "/single_split.ppm");
 }
 
@@ -5568,6 +5594,38 @@ Picture lookFrom(Drawing& drawing, Hands& ride, const Vec3f& eye, const Vec3f& t
     return picture;
 }
 
+// High above the ground, as in the World Editor: the shadow map doesn't reach down there, which must not make all of it dark.
+void testShadowsFromHigh(Drawing& drawing, const std::string& folder) {
+    RaceChoices choices = choose("base:track_milk_run");
+    choices.computer_riders.count = 0;
+    choices.vehicles_per_km = 0;
+    Hands ride(drawing, choices, folder);
+    ride.settings.has_sunlight = true;
+    ride.settings.draw_distance = 2;
+    ride.waitForStart();
+    const Vec3f at = ride.rider().machine.body.pos;
+    for (const float sun : {45.0f, 10.0f, -24.0f}) {
+        const_cast<World&>(ride.world()).sky.sun_height = sun;
+        for (const float height : {100.0f, 300.0f, 700.0f}) {
+            Picture pictures[2];
+            for (const bool is_on : {false, true}) {
+                ride.settings.has_shadows = is_on;
+                drawing.renderer->setSettings(renderSettings(ride.settings));
+                ride.go(0);
+                pictures[is_on ? 1 : 0] = lookFrom(drawing, ride, {at.x, at.y, at.z + height}, {at.x + height * 0.5f, at.y, at.z});
+            }
+            savePicture(pictures[1], std::format("{}/high_{}_{}.ppm", folder, sun, height));
+            std::size_t darker = 0;
+            for (std::size_t i = 0; i < pictures[0].pixels.size(); i += 4) {
+                darker += pictures[1].pixels[i + 1] + 3 < pictures[0].pixels[i + 1] ? 1 : 0;
+            }
+            const double part = 400.0 * static_cast<double>(darker) / static_cast<double>(pictures[0].pixels.size());
+            std::printf("      sun at %.0f degrees, %.0f m up: %.2f %% in the shadow\n", sun, height, part);
+            expect(height < 700 || part < 0.5, "no giant shadow lies on the ground far below the camera");
+        }
+    }
+}
+
 // The same view with halos and without, in pictures to look at.
 std::array<Picture, 2> lookAtHalos(Drawing& drawing, Hands& ride, const std::string& path, const Vec3f& eye, const Vec3f& target) {
     std::array<Picture, 2> pictures;
@@ -5614,6 +5672,10 @@ void testPoliceHalos(Drawing& drawing, const std::string& folder) {
     ride.settings.draw_distance = 1;
     ride.waitForStart();
     World& world = const_cast<World&>(ride.world());
+    world.road_lights = {false, false, false};
+    for (auto [id, rider] : world.riders) {
+        rider.has_lights = false;
+    }
     int police_car = 0;
     while (vehicleModels(drawing.assets.world)[static_cast<std::size_t>(police_car)].kind != VehicleKind::POLICE_CAR) {
         police_car++;
@@ -6723,7 +6785,7 @@ int main(int argc, char** argv) {
             return finishTest("ride_test");
         }
         if (part == "light" || part == "weather" || part == "debug") {
-            part == "light" ? testLight(*drawing, folder) : part == "weather" ? testWeather(*drawing, folder) : testDebugPanel(*drawing, folder);
+            part == "light" ? (testLight(*drawing, folder), testShadowsFromHigh(*drawing, folder)) : part == "weather" ? testWeather(*drawing, folder) : testDebugPanel(*drawing, folder);
             stopWatchdog();
             expect(log.problems() == 0, "nothing in the log");
             return finishTest("ride_test");

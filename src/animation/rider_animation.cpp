@@ -143,27 +143,6 @@ void poseAfterFinish(const AnimationSet& animations, const RiderAnims& anims, co
     }
 }
 
-// A mod's animation over what he does anyway, with a soft beginning and end.
-void addGesture(const AnimationSet& animations, const RiderLook& look, RiderPose& pose) {
-    constexpr float FADE = 0.15f;  // seconds
-    const Animation& gesture = animations.gesture(look.gesture, look.seat);
-    if (gesture.tracks.empty() || !(gesture.seconds > 0)) {
-        return;
-    }
-    const float left = look.gesture_end != GestureEnd::STOPS ? FADE : gesture.seconds - look.gesture_time;
-    const float weight = std::clamp(std::min(look.gesture_time, left) / FADE, 0.0f, 1.0f);
-    const float time = look.gesture_end == GestureEnd::REPEATS ? std::fmod(look.gesture_time, gesture.seconds) : look.gesture_time;
-    const float place = std::clamp(time / gesture.seconds, 0.0f, 1.0f);
-    std::array<BonePose, RIDER_BONE_COUNT> moved = pose.bones;
-    RR_animPoseBlend(gesture, place, weight, moved);
-    for (std::size_t i = 0; i < moved.size() && i < gesture.moves.size(); i++) {
-        if (gesture.moves[i]) {
-            // Both: the game's bones all turn around the body's middle, and their positions keep them at their joints.
-            pose.bones[i] = moved[i];
-        }
-    }
-}
-
 void poseWithoutGesture(const AnimationSet& animations, const RiderLook& look, float seconds, const OriginalBugs& bugs, RiderPose& pose);
 
 }  // namespace
@@ -176,7 +155,8 @@ void poseRider(const AnimationSet& animations, const RiderLook& look, float seco
     poseWithoutGesture(animations, look, seconds, bugs, pose);
     if (look.gesture != RiderLook::NO_GESTURE && !look.is_tumbling) {
         pose.without_gesture = pose.bones;
-        addGesture(animations, look, pose);
+        const FigureKind figure = look.seat == SeatKind::CRUISER ? FigureKind::CRUISER : FigureKind::SPORT;
+        addGesture(animations.gesture(look.gesture, figure), look.gesture_time, look.gesture_end, pose.bones);
     }
 }
 

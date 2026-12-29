@@ -231,7 +231,7 @@ const std::vector<ObjectLight>* findLights(const TextId& id, const ObjectLights&
 }
 
 // How large the usual halo of each kind is. Those of vehicles are small, or a column of them would hide a police car's blinkers.
-constexpr float SMALL_HALO = 0.45f, STREET_HALO = 1.7f, SIGNAL_HALO = 1.6f, BLINKER_HALO = 1.5f;
+constexpr float SMALL_HALO = 0.45f, STREET_HALO = 1.7f, SIGNAL_HALO = 1.6f, BLINKER_HALO = 0.75f;
 
 Light lightOf(const ObjectLight& light, const LitThing& thing, float strength, bool brakes) {
     const auto toWorld = [&](const Vec3f& way) { return RR_quatRotate(thing.rotation, turnLeft(way, light.turn)); };
@@ -293,7 +293,7 @@ Light lightOf(const ObjectLight& light, const LitThing& thing, float strength, b
             shown.brightness = 0.7f * strength;
             shown.reach = 9;
             shown.angle = 80;
-            shown.glow = 0.7f;
+            shown.glow = 0.35f;
             shown.glow_around = strength;
             shown.halo *= BLINKER_HALO;
             shown.halo_around = true;

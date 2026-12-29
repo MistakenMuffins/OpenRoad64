@@ -816,14 +816,14 @@ void RacePage::update(Uint64 now_ns, bool is_seen) {
 
 // The same after every kind of race: the results, the rap sheet, and for a player alone what became of him. That is all he gets if he
 // is out. Each page lies over the next one. The Big Game and cop mode have said the last thing in their own way.
-void RacePage::openPagesAfterRace(const Rider* player, bool has_ended) {
+void RacePage::openPagesAfterRace(const Rider* player, bool has_ended, bool has_given_up) {
     std::erase_if(m_ui.scripts().openMenus(), [](const UiScripts::OpenMenu& open) {  // online the next race may have come before he had read them
         return std::ranges::find(PAGES_AFTER_RACE, open.id) != std::end(PAGES_AFTER_RACE);
     });
     const bool is_alone = !m_online && m_choices.player_count == 1 && player != nullptr;
     const bool is_out = is_alone && (player->info.busted || player->info.wrecked);
     if (m_choices.big_game) {
-        m_big_game.raceLeft(player);
+        m_big_game.raceLeft(player, has_given_up);
         savePlayers();  // the settings menu may have saved the race's only player as all there are
     } else if (is_out) {
         m_ui.scripts().open(player->info.busted ? "base:busted" : "base:wrecked");
@@ -835,12 +835,12 @@ void RacePage::openPagesAfterRace(const Rider* player, bool has_ended) {
     }
 }
 
-void RacePage::raceLeft(const Rider* player, bool has_ended) {
+void RacePage::raceLeft(const Rider* player, bool has_ended, bool has_given_up) {
     if (m_usual_choices) {
         demoLeft(has_ended);
         return;
     }
-    openPagesAfterRace(player, has_ended);
+    openPagesAfterRace(player, has_ended, has_given_up);
     if (m_online && !m_online->isOver()) {
         m_online->leaveRace();
     }

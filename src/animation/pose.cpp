@@ -107,6 +107,25 @@ void RR_animPoseBlend(const Animation& animation, float place, float weight, std
     });
 }
 
+void addGesture(const Animation& gesture, float time, GestureEnd end, std::span<BonePose> bones) {
+    constexpr float FADE = 0.15f;  // seconds
+    if (gesture.tracks.empty() || !(gesture.seconds > 0)) {
+        return;
+    }
+    const float left = end != GestureEnd::STOPS ? FADE : gesture.seconds - time;
+    const float weight = std::clamp(std::min(time, left) / FADE, 0.0f, 1.0f);
+    const float now = end == GestureEnd::REPEATS ? std::fmod(time, gesture.seconds) : time;
+    const float place = std::clamp(now / gesture.seconds, 0.0f, 1.0f);
+    std::vector<BonePose> moved(bones.begin(), bones.end());
+    RR_animPoseBlend(gesture, place, weight, moved);
+    for (std::size_t i = 0; i < moved.size() && i < gesture.moves.size(); i++) {
+        if (gesture.moves[i]) {
+            // Both: the game's bones all turn around the body's middle, and their positions keep them at their joints.
+            bones[i] = moved[i];
+        }
+    }
+}
+
 void RR_animPoseAdd(const Animation& animation, float place, std::span<BonePose> bones) {
     poseBones(animation, place, AnimEnd::STAYS, Body::RIDER, bones, [](BonePose& bone, const BonePose& pose) {
         bone.rotation = RR_quatMul(bone.rotation, pose.rotation);
@@ -132,8 +151,8 @@ namespace {
 const Animation NOTHING;
 }
 
-const Animation& AnimationSet::gesture(int number, SeatKind seat) const {
-    return number >= 0 && static_cast<std::size_t>(number) < m_gestures.size() ? m_gestures[static_cast<std::size_t>(number)][static_cast<std::size_t>(seat)] : NOTHING;
+const Animation& AnimationSet::gesture(int number, FigureKind figure) const {
+    return number >= 0 && static_cast<std::size_t>(number) < m_gestures.size() ? m_gestures[static_cast<std::size_t>(number)][static_cast<std::size_t>(figure)] : NOTHING;
 }
 
 const Animation& AnimationSet::operator[](AnimNumber number) const {

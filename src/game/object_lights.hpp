@@ -1,6 +1,6 @@
-// Where the lights of bikes, vehicles, street lamps and other things are. They are only looks, and the game itself never
-// switches them on: that is up to mods, with World::road_lights, World::signals and a LightRules for each single thing, and to the
-// players for their own bikes with RideButton::LIGHTS. In the Object Editor of the main menu one puts them on a thing; its file in
+// Where the lights of bikes, vehicles, street lamps and other things are. They are only looks. The lamps
+// shine by themselves when it is dark. Mods can switch them off, with World::road_lights and a LightRules for each single thing, and
+// so can the players for their own bikes with RideButton::LIGHTS. Signals are off unless a mod wants them, see World::signals. In the Object Editor of the main menu one puts them on a thing; its file in
 // objects has them then.
 #pragma once
 

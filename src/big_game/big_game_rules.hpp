@@ -76,7 +76,8 @@ struct RaceOutcome {
     EnumArray<std::uint8_t, Weapon, WEAPON_COUNT> weapons;
     Weapon in_hand = Weapon::HANDS;
 };
-RaceOutcome outcomeOf(const Rider& rider);
+// `has_given_up`: he quit after the start. As in the original that costs as much as a wreck, and counts as one. Before it, it is free.
+RaceOutcome outcomeOf(const Rider& rider, bool has_given_up);
 
 struct RaceResult {
     RaceOutcome::Kind kind = RaceOutcome::Kind::LEFT;

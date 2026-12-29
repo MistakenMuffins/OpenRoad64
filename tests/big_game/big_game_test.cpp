@@ -115,6 +115,17 @@ void testBills(const BigGameSettings& settings) {
     game.money = 100;
     outcome.kind = RaceOutcome::Kind::LEFT;
     expect(finishRace(settings, game, outcome, random).bill == 0 && game.money == 100, "leaving costs nothing");
+    Rider rider;
+    rider.info.racing = true;
+    expect(outcomeOf(rider, false).kind == RaceOutcome::Kind::LEFT, "before the start");
+    game.money = 400;
+    result = finishRace(settings, game, outcomeOf(rider, true), random);
+    expect(result.kind == RaceOutcome::Kind::WRECKED && result.bill == 300 && game.money == 100, "quitting a race that has started costs a repair, as in the original");
+    rider.info.finished = true;
+    expect(outcomeOf(rider, true).kind == RaceOutcome::Kind::FINISHED, "but not after the finish");
+    rider.info.finished = false;
+    rider.info.busted = true;
+    expect(outcomeOf(rider, true).kind == RaceOutcome::Kind::BUSTED, "and who is busted pays that fine");
 }
 
 void testSaves(const BigGameSettings& settings) {

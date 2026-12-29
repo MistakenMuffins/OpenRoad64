@@ -81,22 +81,22 @@ void testButton(const Content& content, const WorldMap& map) {
     std::puts("The button:");
     Race race(content, map);
     race.run(6 * RATE);
-    expect(!race.isOn(race.ann), "off at first");
+    expect(race.isOn(race.ann), "on at first, as they only shine when it is dark");
     race.run(20, {RideButton::LIGHTS});
-    check(race.isOn(race.ann), "held for 20 steps it switches once");
+    check(!race.isOn(race.ann), "held for 20 steps it switches once");
     race.run(1);
     race.run(1, {RideButton::LIGHTS});
-    check(!race.isOn(race.ann), "the next press switches back");
+    check(race.isOn(race.ann), "the next press switches back");
     race.run(1);
     fallOff(*race.world.riders.find(race.ann));
     race.run(3);
     expect(!race.world.riders.find(race.ann)->body.on_bike, "she lies on the road");
     race.run(2, {RideButton::LIGHTS});
-    check(race.isOn(race.ann), "there it works too");
-    check(!race.isOn(race.computer), "the computer's riders never do it by themselves");
+    check(!race.isOn(race.ann), "there it works too");
+    check(race.isOn(race.computer), "the computer's riders never do it by themselves");
     race.world.riders.find(race.computer)->orders.press_until[static_cast<std::size_t>(RideButton::LIGHTS)] = race.world.step + 5;
     race.run(10);
-    check(race.isOn(race.computer), "but if a mod has them press it, once");
+    check(!race.isOn(race.computer), "but if a mod has them press it, once");
 }
 
 void testTakenThing(const Content& content, const WorldMap& map) {

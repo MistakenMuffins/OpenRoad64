@@ -51,6 +51,11 @@ struct ShownPerson : ShownThing {
     AnimNumber animation = ANIM_PEDESTRIAN_STAND;
     float anim_before = 0;  // 0 to 1; more than `anim_now` if it began again since
     float anim_now = 0;
+    // The movement of a mod that they make.
+    static constexpr int NO_GESTURE = -1;
+    int gesture = NO_GESTURE;                      // its number in Content::gestures
+    float gesture_before = 0, gesture_now = 0;     // seconds since it began, however often it has repeated
+    GestureEnd gesture_end = GestureEnd::STOPS;
 
     float animAt(float part) const;
 };

@@ -53,6 +53,12 @@ int personLook(ScriptState& state, std::uint64_t key, const Args& args) {
     args.expectCount(0);
     return giveBack(args, personOf(state, key, args).skin - FIRST_PERSON_SKIN + 1);
 }
+// Nothing if they make none.
+int personAnimation(ScriptState& state, std::uint64_t key, const Args& args) {
+    args.expectCount(0);
+    const std::string& id = personOf(state, key, args).gesture.kind.text();
+    return id.empty() ? giveBack(args, sol::lua_nil) : giveBack(args, id);
+}
 // How far along the track, and how far to the right of the road's middle.
 int personDistance(ScriptState& state, std::uint64_t key, const Args& args) {
     args.expectCount(0);
@@ -123,6 +129,23 @@ int personKnockDown(ScriptState& state, std::uint64_t key, const Args& args) {
     knockDown(person, push);
     return 0;
 }
+// Whether they make it now.
+int personPlayAnimation(ScriptState& state, std::uint64_t key, const Args& args) {
+    Person& person = personToChange(state, key, args);
+    const TextId id = args.id("an animation's ID");
+    if (state.changeable->content.gestures.kinds.find(id) == nullptr) {
+        fail("{}: there is no animation '{}'", args.call().text(), id.text());
+    }
+    if (person.isUpright()) {
+        startGesture(*state.changeable, person, id);
+    }
+    return giveBack(args, person.isUpright());
+}
+int personStopAnimation(ScriptState& state, std::uint64_t key, const Args& args) {
+    args.expectCount(0);
+    personToChange(state, key, args).gesture = {};
+    return 0;
+}
 int personRemove(ScriptState& state, std::uint64_t key, const Args& args) {
     args.expectCount(0);
     personToChange(state, key, args);
@@ -145,11 +168,14 @@ constexpr ThingFunction PERSON_FUNCTIONS[] = {
     {"health", personHealth},
     {"look", personLook},
     {"distance", personDistance},
+    {"animation", personAnimation},
     {"isInRace", personIsInRace},
     {"setLook", personSetLook},
     {"walk", personWalk},
     {"stand", personStand},
     {"knockDown", personKnockDown},
+    {"playAnimation", personPlayAnimation},
+    {"stopAnimation", personStopAnimation},
     {"remove", personRemove},
 };
 

@@ -125,8 +125,7 @@ bool LocalRace::canRestart() const {
     if (m_choices.demo) {
         return false;
     }
-    const Rider* const rider = m_riders.empty() ? nullptr : m_world.riders.find(m_riders.front());
-    return !m_choices.big_game || rider == nullptr || !(rider->info.finished || rider->info.busted || rider->info.wrecked);
+    return !m_choices.big_game || m_world.race.phase == RacePhase::COUNTDOWN;
 }
 
 void LocalRace::copyRace(World& from, World& to) {

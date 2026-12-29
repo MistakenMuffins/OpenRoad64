@@ -205,7 +205,7 @@ void startMove(Ride& ride, Rider& rider, RideButtons held, RideButtons changed, 
     attack.hold_from = 0;
     attack.shows_weapon = false;
     attack.combo_window = COMBO_WINDOW;
-    const RiderGesture before = std::exchange(rider.gesture, {});
+    const Gesture before = std::exchange(rider.gesture, {});
     if (!pickMove(ride, rider, held, changed)) {
         rider.gesture = before;  // he only holds the button
         stopAttack(attack, true);

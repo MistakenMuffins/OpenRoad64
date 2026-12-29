@@ -60,7 +60,7 @@ public:
     OnlineGame* online() { return m_online.get(); }  // null while the players are on their own
     // The race's picture has been left. `player`: the first one here as he was then, or null if there was no race.
     // `has_ended`: the race was over, and the player hasn't left it before.
-    void raceLeft(const Rider* player, bool has_ended = false);
+    void raceLeft(const Rider* player, bool has_ended = false, bool has_given_up = false);  // given up: quit after the start
     void leaveOnline();
 
     void handleEvent(const SDL_Event& event);
@@ -100,7 +100,7 @@ private:
     std::string watchReplay(const UiArgs& args, bool is_only_crashes);  // the problem, if there is one
     void startDemo();
     void demoLeft(bool has_ended);
-    void openPagesAfterRace(const Rider* player, bool has_ended);
+    void openPagesAfterRace(const Rider* player, bool has_ended, bool has_given_up);
     void add(const char* module, const char* name, UiUse use, std::function<UiValue(const UiArgs&)> run);
     void savePlayers();                     // how many they are, and their devices
     PlayerChoice& playerOf(const UiArgs& args);  // the first argument, which counts from 1

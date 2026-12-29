@@ -199,7 +199,7 @@ RiderSight riderSightOf(const World& world, const Rider& rider) {
     if (!rider.gesture.kind.empty()) {
         if (const std::optional<std::uint32_t> number = world.content.gestures.kinds.numberOf(rider.gesture.kind)) {
             look.gesture = static_cast<int>(*number);
-            look.gesture_time = gestureSeconds(world, rider);
+            look.gesture_time = gestureSeconds(world, rider.gesture);
             look.gesture_end = world.content.gestures.kinds[*number].value.end;
             if (rider.gesture.use == GestureUse::TAUNT) {
                 look.gesture_end = GestureEnd::STOPS;

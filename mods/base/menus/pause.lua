@@ -26,7 +26,7 @@ menu.add("base:pause", {
             {
                 kind = Row.ACTION, key = "leave", label_key = leaveKey(), x = 120, y = 101, size = SIZE,
                 on_use = function()
-                    -- Only there it costs anything.
+                    -- Only there it costs anything: once the race has started, as much as a wreck.
                     if game.isBigGame() then
                         menu.open("base:pause_quit")
                     else

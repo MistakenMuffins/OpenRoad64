@@ -1,5 +1,5 @@
-// Movements that mods add for riders: a raised fist, a look back. They are only seen, and change nothing about how he rides or
-// fights; still all players see the same ones, so they are part of the World.
+// Movements that mods add for riders and people on foot: a raised fist, a look back. They are only seen, and change nothing about
+// how somebody rides, fights or walks; still all players see the same ones, so they are part of the World.
 //
 // Animations can be in groups, of which the game or a mod picks one by chance. In the game's own groups the original's ones are
 // members too. As long as no mod has added any, the race asks for no random number more than the original.
@@ -51,21 +51,23 @@ enum class GestureUse : std::uint8_t {
 };
 constexpr int GESTURE_USE_COUNT = 3;
 
-struct RiderGesture {
+struct Gesture {
     TextId kind;  // names nothing: he makes none
     std::uint32_t start_step = 0;
     GestureUse use = GestureUse::PLAIN;
 };
 
+struct Person;
 struct Rider;
 struct World;
 
-float gestureSeconds(const World& world, const Rider& rider);  // since it began
+float gestureSeconds(const World& world, const Gesture& gesture);  // since it began
 void startGesture(const World& world, Rider& rider, const TextId& kind, GestureUse use = GestureUse::PLAIN);
+void startGesture(const World& world, Person& person, const TextId& kind);
 // One of the group that fits how he rides. Nothing if there is none, or if it is the turn of one of the original's, of which
 // there are `originals`.
 std::optional<TextId> pickGesture(const World& world, const Rider& rider, Random& random, const TextId& group, int originals = 0);
 // The same, and he makes it.
 bool startFromGroup(const World& world, Rider& rider, Random& random, std::string_view group, int originals, GestureUse use);
-// Ends those that are over, and those of riders who have something else to do.
+// Ends those that are over, and those of whoever has something else to do or has fallen.
 void stepGestures(World& world);

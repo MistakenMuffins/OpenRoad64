@@ -674,6 +674,10 @@ void RaceShow::addPeople(RaceView& view, float part_of_step, const RaceLook& loo
         const ThingPlace shown = person.placeAt(part_of_step);
         std::array<BonePose, RIDER_BONE_COUNT> bones;
         RR_animPose(m_animations[person.animation], person.animAt(part_of_step), bones);
+        if (person.gesture != ShownPerson::NO_GESTURE) {
+            const float time = person.gesture_before + (person.gesture_now - person.gesture_before) * part_of_step;
+            addGesture(m_animations.gesture(person.gesture, FigureKind::FOOT), time, person.gesture_end, bones);
+        }
         const std::uint32_t first_pose = addPoses(view.m_scene, *models.model, bones);
         Instance& instance = view.m_scene.instances.emplace_back();
         instance.model = models.uploaded;

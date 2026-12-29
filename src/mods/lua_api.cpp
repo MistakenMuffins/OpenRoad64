@@ -1470,11 +1470,12 @@ int riderStopAnimation(World&, Rider& rider, const Args& args) {
     return 0;
 }
 
-// Without a kind it is his own switch, as a player has it on a button. No switch for all has a say in that one.
+// Without a kind it is his own switch, as a player has it on a button. No switch for all has a say in that one. Nil: as from the
+// start, on when it is dark.
 int riderSetLights(World&, Rider& rider, const Args& args) {
     const LightOrder order = readLights(args);
     if (order.kinds == ALL_LAMPS) {
-        rider.has_lights = order.is_on.value_or(false);
+        rider.has_lights = order.is_on.value_or(true);
         rider.lights.set(ALL_LAMPS, std::nullopt);
     } else {
         rider.lights.set(order.kinds, order.is_on);

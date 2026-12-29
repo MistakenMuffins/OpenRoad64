@@ -133,11 +133,12 @@ bool levelUp(const BigGameSettings& settings, BigGame& game) {
     return true;
 }
 
-RaceOutcome outcomeOf(const Rider& rider) {
+RaceOutcome outcomeOf(const Rider& rider, bool has_given_up) {
     RaceOutcome outcome;
     outcome.kind = rider.info.busted     ? RaceOutcome::Kind::BUSTED
                    : rider.info.wrecked  ? RaceOutcome::Kind::WRECKED
                    : rider.info.finished ? RaceOutcome::Kind::FINISHED
+                   : has_given_up        ? RaceOutcome::Kind::WRECKED
                                          : RaceOutcome::Kind::LEFT;
     outcome.place = rider.place > 0 ? rider.place - 1 : 0;
     outcome.race_time = rider.info.race_time;

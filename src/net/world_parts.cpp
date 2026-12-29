@@ -325,7 +325,7 @@ void listMembers(Data& data, T& deeds) {
     auto& [riders, gangs] = deeds;
     data(riders, gangs);
 }
-template <typename Data, Is<RiderGesture> T>
+template <typename Data, Is<Gesture> T>
 void listMembers(Data& data, T& gesture) {
     auto& [kind, start_step, use] = gesture;
     data(kind, start_step, use);
@@ -432,9 +432,9 @@ void listMembers(Data& data, T& vehicle) {
 template <typename Data, Is<Person> T>
 void listMembers(Data& data, T& person) {
     auto& [number, skin, state, new_state, walk_kind, walk_timer, stand_timer, state_time, anim_time, is_kept, off_world, health, height, body,
-           depth, obj] = person;
+           depth, obj, gesture] = person;
     data(number, skin, state, new_state, walk_kind, walk_timer, stand_timer, state_time, anim_time, is_kept, off_world, health, height, body,
-         depth, obj);
+         depth, obj, gesture);
 }
 template <typename Data, Is<SpawnPlan> T>
 void listMembers(Data& data, T& plan) {
@@ -890,6 +890,8 @@ bool isWhole(const JoinPlace& place) {
 
 bool isWhole(const LightRules& rules) { return (rules.has_rule & ~ALL_LIGHTS) == 0 && (rules.on & ~rules.has_rule) == 0; }
 
+bool isWhole(const Gesture& gesture, const Content& content) { return gesture.kind.empty() || content.gestures.kinds.find(gesture.kind) != nullptr; }
+
 bool isWhole(const Rider& rider, const World& world, const TrackPath& path, const WorldMap& map) {
     constexpr int MOST_LAPS = 100000;
     constexpr int MOST_SKINS = 67;
@@ -898,7 +900,7 @@ bool isWhole(const Rider& rider, const World& world, const TrackPath& path, cons
     const auto is_node = [&](int node) { return isWithin(node, 0, std::max(path.lastCurve(), 0)) && node % 2 == 0; };
     const auto has_spheres = [](const Body& body) { return isWithin(body.params.sphere_count, 0, BodyParams::MAX_SPHERES); };
     return world.content.bikes.find(rider.bike) != nullptr && areWhole(rider.attachments, world.content) && isWhole(rider.lights) &&
-           (rider.gesture.kind.empty() || world.content.gestures.kinds.find(rider.gesture.kind) != nullptr) && std::ranges::all_of(bike.obj, has_ground) &&
+           isWhole(rider.gesture, world.content) && std::ranges::all_of(bike.obj, has_ground) &&
            std::ranges::all_of(rider.body.obj, has_ground) && has_spheres(bike.body) && has_spheres(rider.body.body) && has_spheres(rider.body.attack.body) &&
            isWithin(bike.params.min_gear, 0, BikeParams::GEAR_COUNT - 1) && isWithin(bike.params.max_gear, 0, BikeParams::GEAR_COUNT - 1) &&
            isWithin(bike.gear, 0, BikeParams::GEAR_COUNT - 1) && isWithin(bike.hop_step, 0, 3) && isWithin(bike.slide_anim, 0, 1) &&
@@ -920,9 +922,9 @@ bool isWhole(const Vehicle& vehicle, const World& world, const TrackPath& path, 
            isWhole(vehicle.state.way, world) && (!vehicle.is_free || isWholeBody(vehicle));
 }
 
-bool isWhole(const Person& person, const WorldMap& map) {
+bool isWhole(const Person& person, const World& world, const WorldMap& map) {
     const auto has_ground = [&](const GroundPoint& point) { return isFound(point.now.triangle, map) && isFound(point.before.triangle, map); };
-    return person.number >= 0 && isWithin(person.skin, FIRST_PERSON_SKIN, FIRST_PERSON_SKIN + PERSON_SKIN_COUNT - 1) &&
+    return person.number >= 0 && isWhole(person.gesture, world.content) && isWithin(person.skin, FIRST_PERSON_SKIN, FIRST_PERSON_SKIN + PERSON_SKIN_COUNT - 1) &&
            person.state >= PersonState::STANDING && person.new_state >= PersonState::STANDING &&
            isWithin(person.body.params.sphere_count, 0, BodyParams::MAX_SPHERES) && std::ranges::all_of(person.obj, has_ground);
 }
@@ -1108,7 +1110,7 @@ bool isWhole(const World& world, const WorldMap& map) {
         }
     }
     for (const auto [id, person] : world.people) {
-        if (!isWhole(person, map)) {
+        if (!isWhole(person, world, map)) {
             return false;
         }
     }

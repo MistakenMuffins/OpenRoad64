@@ -35,7 +35,7 @@ private:
 struct ExtraModels {
     std::map<TextId, Model> models;
     std::map<TextId, ModelId> uploaded;
-    std::vector<std::array<Animation, 2>> gestures;  // GestureAnimations, in the order of Content::gestures
+    std::vector<std::array<Animation, FIGURE_KIND_COUNT>> gestures;  // GestureAnimations, in the order of Content::gestures
 };
 
 // Which of UploadedAssets::skins' pictures goes on such a part: PartPicture::slot.

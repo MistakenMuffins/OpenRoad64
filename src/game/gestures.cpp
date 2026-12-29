@@ -11,24 +11,30 @@ bool fits(const GestureMember& member, const Rider& rider) {
     return speed >= member.min_speed && speed <= member.max_speed && (rider.body.seat == SeatKind::CRUISER ? member.on_cruiser : member.on_sport);
 }
 
+bool hasEnded(const World& world, const Gesture& gesture) {
+    const GestureKind* const kind = world.content.gestures.kinds.find(gesture.kind);
+    const bool goes_on = kind != nullptr && (gesture.use == GestureUse::FINISH || (gesture.use == GestureUse::PLAIN && kind->end != GestureEnd::STOPS));
+    return kind == nullptr || (!goes_on && gestureSeconds(world, gesture) >= kind->seconds);
+}
+
 bool isOver(const World& world, const Rider& rider) {
-    const RiderGesture& gesture = rider.gesture;
+    const Gesture& gesture = rider.gesture;
     const RiderBody& body = rider.body;
     const bool is_attacking = body.attack.time != 0;
     const bool is_shaking = is_attacking && gesture.use == GestureUse::TAUNT && isTaunt(body.attack.move);
     if (rider.machine.tumbling || body.blind_time != 0 || body.stun_time != 0 || (is_attacking && !is_shaking)) {
         return true;
     }
-    const GestureKind* const kind = world.content.gestures.kinds.find(gesture.kind);
-    const bool goes_on = kind != nullptr && (gesture.use == GestureUse::FINISH || (gesture.use == GestureUse::PLAIN && kind->end != GestureEnd::STOPS));
-    return kind == nullptr || (!goes_on && !is_shaking && gestureSeconds(world, rider) >= kind->seconds);
+    return !is_shaking && hasEnded(world, gesture);
 }
 
 }  // namespace
 
-float gestureSeconds(const World& world, const Rider& rider) { return static_cast<float>(world.step - rider.gesture.start_step) * world.rules.stepSeconds(); }
+float gestureSeconds(const World& world, const Gesture& gesture) { return static_cast<float>(world.step - gesture.start_step) * world.rules.stepSeconds(); }
 
 void startGesture(const World& world, Rider& rider, const TextId& kind, GestureUse use) { rider.gesture = {kind, world.step, use}; }
+
+void startGesture(const World& world, Person& person, const TextId& kind) { person.gesture = {kind, world.step, GestureUse::PLAIN}; }
 
 std::optional<TextId> pickGesture(const World& world, const Rider& rider, Random& random, const TextId& group, int originals) {
     const auto found = world.content.gestures.groups.find(group);
@@ -78,6 +84,11 @@ void stepGestures(World& world) {
     for (auto [id, rider] : world.riders) {
         if (!rider.gesture.kind.empty() && isOver(world, rider)) {
             rider.gesture = {};
+        }
+    }
+    for (auto [id, person] : world.people) {
+        if (!person.gesture.kind.empty() && (!person.isUpright() || hasEnded(world, person.gesture))) {
+            person.gesture = {};
         }
     }
 }

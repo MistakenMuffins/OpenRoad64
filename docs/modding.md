@@ -253,7 +253,7 @@ and not `onRaceEnd` and `onRide`.
 | `rider.leave({ x =, y =, z =, heading =, speed = })` | Race | They are on their bike again, with the next step. `false` if they sit in nothing |
 | `rider.seat()` | Race | Three values: the vehicle or object that they sit in, `true` if it is a vehicle that they drive, and `true` if it is a vehicle at all. `nil` if they are on their bike, and once they were told to leave |
 | `rider.waterDepth()` | Race | How many metres his bike has sunk in water: 0.4 more in each second, and 0 again outside of it. From 0.15 on the HUD says that he is in the water, and above 0.75 he is put back on the road |
-| `rider.setLights(on, kind)` | Race | The lights of their bike. They only shine when it is dark. Off, unless a mod or the player's own button switches them on. With a `kind`, such as `LightKind.TAIL`, only those, see [lights](#lights-and-the-folder-objects) |
+| `rider.setLights(on, kind)` | Race | The lights of their bike. On from the start, but they only shine when it is dark. `false`, or the player's own button, switches them off. With a `kind`, such as `LightKind.TAIL`, only those, see [lights](#lights-and-the-folder-objects) |
 | `rider.hasLights(kind)` | Race | Whether that kind is on; without `kind` whether any lamp is |
 | `rider.isInRace()` | Race | `false` once the rider has left. Then every other function of the rider is an error |
 | `rider.setOrders({ offset =, dodges =, speed =, most_speed =, hold =, never = })` | Race | What one of the computer's riders does instead of what they decide themselves; see "Telling riders what to do". Changes only what you name; `false` takes one back |
@@ -299,6 +299,9 @@ and not `onRaceEnd` and `onRide`.
 | `person.walk({ heading =, runs = })` | Race | They go that way for some seconds, and then on as they like. Without `heading` the way they look |
 | `person.stand(seconds)` | Race | They stay where they are, without `seconds` for the whole race |
 | `person.knockDown({ x =, y =, z = })` | Race | They fall, and it is nobody's fault: no event and no points. The values are a push in metres a second, each from -100 to 100 and 0 if it is left out; without the table it is a small one ahead |
+| `person.playAnimation(id)` | Race | They make a movement of a mod, see [New animations](#new-animations). `false` if they can't now, as they are down or falling |
+| `person.stopAnimation()` | Race | They go on as usual |
+| `person.animation()` | Race | The ID of the one that they make, or `nil` |
 | `person.remove()` | Race | They are gone at once |
 | `person.isInRace()` | Race | `false` once they have left. Then every other function of the person is an error |
 | `race.addPolice({ distance =, near =, ahead =, waiting =, patrol =, speed =, backward =, profile =, bike = })` | Race | One more of the computer's police comes to the road. Gives the rider, or `nil` if nobody can come there, as behind the finish. See "Police" |
@@ -1351,6 +1354,10 @@ then the forearms, lower legs and `head`), and turns for those that move. The sa
 
 It is only seen, and changes nothing about how he rides. It ends when its time is over, when he falls, is stunned or blinded, or strikes.
 
+People at the road can make them too, with `person.playAnimation("my_mod:wave")`: those made for people on foot, and riders' as well, but these know
+nothing of standing upright. Whoever walks walks on: animate only the arms and the head, and the legs do as they did. Let them stand with `person.stand(seconds)` first if the whole
+body takes part. It ends when they are knocked down. Groups, `playFrom` and the option `cruiser` are only for riders.
+
 Of a group, one is picked by chance. The game has two, in which its own movements are too:
 
 | Group | When |
@@ -1376,7 +1383,7 @@ mod that you choose, or into a new one, `my_animations`, and the lines for `cont
 yours, it stays as it is, and "Copy the mod's lines" gives them to you to paste. If it has an `anims/anim_<name>.glb`, that one would be
 used instead, so the name has to be another one. Everything works with the mouse, the keys and a gamepad.
 
-People on foot only have the movements of the game. So one that is made for them takes the place of one of those: of the one that it starts from, or else
+What a script lets people on foot make is a file like these, with `"for": "foot"`, and a line for `content.addAnimation`. The Animation Maker saves one that is made for them in another way: it takes the place of one of the game's: of the one that it starts from, or else
 of how they walk. "Save" then adds it to `replaces` in the `mod.json`.
 
 The file can be written by hand too:
@@ -1702,7 +1709,7 @@ have these windows.
 
 From 20 metres on a lit lamp gets a soft round halo in its colour, which is full at 50 metres. It never gets smaller than a few
 pixels, so that the lamp can be seen from far away; fog and whatever stands before the lamp hide it. By day it is faint.
-Street lamps, signals and blinkers have large ones, the head and tail lamps of vehicles small ones.
+Street lamps and signals have large ones, blinkers and the head and tail lamps of vehicles small ones.
 Each light has its own: 0 is none, 1 the usual one for its kind, and up to 6 a larger one. A file that says nothing about it means
 the usual one, or none for a light whose glow is 0 and for the head and tail lamps of bikes.
 "Halo far away" in the Object Editor changes it. Lit windows glow beyond their walls by themselves, fully from 70 metres on. Players can switch all halos
@@ -1720,25 +1727,19 @@ if a police car should keep them:
 
 The easiest way to place lights is "Object Editor" in the main menu: choose a thing, choose "Head lamp" and click on "Place this light", then on the thing. "Mark a window" marks one with two clicks, on a building or on anything else. "Color" gives the next light a colour of its own, such as a red "Only a glow" for the top of a tower.
 
-Lights stay off until a mod switches them on. To have them at night:
+Lamps, lit windows and the lights of bikes and vehicles need no mod: they shine by themselves as soon as it is dark enough, at night
+as well as in a dark storm, and the brighter it gets the weaker they are, until by day there is nothing to see. So their switches are on
+from the start, and `race.streetLights()` or `rider.hasLights()` give `true` by day too. Signals are off until a mod switches them on.
+A mod has the last word. To have a power cut at night:
 
-    local was_dark
-    events.onRaceStart(function() was_dark = nil end)
-    events.onStep(function()
-        local is_dark = sky.sunHeight() < 5
-        if is_dark == was_dark then return end
-        was_dark = is_dark
-        race.setVehicleLights(is_dark)
-        race.setStreetLights(is_dark)
-        race.setWindowLights(is_dark)
-        for _, rider in ipairs(race.riders()) do
-            rider.setLights(is_dark)
-        end
+    events.onRaceStart(function()
+        race.setStreetLights(false)
+        race.setWindowLights(false)
     end)
 
-It only switches when it gets dark or light. Every player has a button for the lights of his own bike, `H` or pressing the left stick
+Every player has a button for the lights of his own bike, `H` or pressing the left stick
 unless he has chosen another one. A mod that calls `rider.setLights` in every step would undo that at once. The computer's riders never switch theirs by themselves.
-Whoever joins the race later stays dark here until the next evening, unless the mod switches theirs too.
+Whoever joins the race later has them on, unless the mod switches theirs too.
 
 To try them without a mod, press F4 in a race: it switches all of them on or off, but for the signals and for whatever has been switched by itself.
 
@@ -1761,7 +1762,7 @@ Single ones can be switched too, and then the switches for all don't count for t
 | `race.setThingLights(thing, on, kind)` | Anything beside the roads |
 
 `on` is `true`, `false`, or `nil`: as the switches for all say again, which are `race.setVehicleLights`, `race.setStreetLights` and
-`race.setSignal`. Bikes have no switch for all, so for their lamps `nil` is off.
+`race.setSignal`. Bikes have no switch for all, so for their lamps `nil` is as from the start: on when it is dark.
 Without `kind` it is for all lamps: `LightKind.HEAD`, `TAIL`, `STREET`, `LANTERN` and `GLOW`. With one it is for this kind only, and that
 can be a signal too, such as `LightKind.RED`. A kind that the thing has no lights of does nothing. For things beside the roads
 `race.setSignal` with a `thing` does the same, and without one it counts for all of these things again; vehicles, objects and bikes keep what they were told by themselves.
@@ -2183,7 +2184,7 @@ the player gets a small one of the program's own.
 | `game.watchCrashes()` | Menu, in a race | In `base:race_end`: the best crashes of the race that is over, and then back to its end |
 | `game.isBigGame()` | Race | Whether this race belongs to the Big Game. Only in menus and the HUD, as all of `game`: in `main.lua` it is `race.isBigGame()` |
 | `game.player()` | Race | Which player at this PC opened the menu, from 1 |
-| `game.canStop()`, `game.canRestart()` | Race | Online the race goes on behind the menu, and only the host can restart it |
+| `game.canStop()`, `game.canRestart()` | Race | Online the race goes on behind the menu, and only the host can restart it. In the Big Game nobody can once the race has started |
 | `camera.tilt(direction)`, `camera.zoom(direction)` | Menu, in a race | The camera of the player who opened the menu. 1 is up and farther away, -1 down and closer |
 | `camera.reset()` | Menu, in a race | |
 
@@ -2210,7 +2211,7 @@ somebody plays the Big Game: ask `big_game.player()` first.
 | `big_game.setMoney(amount)` | Always | What the player has now, from 0 to 1000000000000. In `events.onRaceEnd` it comes before the prize and the bill |
 | `big_game.value("my_mod:wins")` | Always | What your mod keeps in the game being played, or `nil` |
 | `big_game.setValue("my_mod:wins", value)` | Always | Keeps a number, a text of at most 1000 bytes, `true` or `false` in it; `nil` takes it away. It is saved, loaded and forgotten with that game. At most 100 for each mod |
-| `big_game.start()` | Menu | Begins the race. The page `base:big_game_result` opens after it, unless he has left the race |
+| `big_game.start()` | Menu | Begins the race. The page `base:big_game_result` opens after it, unless he has quit before the start. Quitting later counts as `"wrecked"` and costs the repair |
 | `replay.last()` | Always | The race that was ridden last: `track`, `mode`, `seconds`, `has_crashes`, `is_saved`. `nil` if there was none since the program began |
 | `replay.saved()` | Always | A list of the saved ones, the newest first: `name`, `is_readable`, `track`, `mode`, `seconds`, `riders`, `has_crashes`. All but the first two are missing if it is damaged or from another version of the game |
 | `replay.watch(name)`, `replay.watchCrashes(name)` | Menu | The whole race, or its best crashes; without a name those of the last one. Give back what is wrong, or `nil` |

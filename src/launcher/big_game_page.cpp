@@ -341,7 +341,7 @@ void BigGamePage::startRace(const UiArgs& args) {
     m_start();
 }
 
-void BigGamePage::raceLeft(const Rider* rider) {
+void BigGamePage::raceLeft(const Rider* rider, bool has_given_up) {
     if (!m_usual_choices) {
         return;
     }
@@ -351,7 +351,7 @@ void BigGamePage::raceLeft(const Rider* rider) {
     if (!m_game || rider == nullptr) {
         return;
     }
-    m_result = finishRace(m_settings, *m_game, outcomeOf(*rider), m_random);
+    m_result = finishRace(m_settings, *m_game, outcomeOf(*rider, has_given_up), m_random);
     if (m_result->kind != RaceOutcome::Kind::LEFT) {
         m_ui.scripts().open(RESULT_PAGE);
     }
