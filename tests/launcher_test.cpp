@@ -22,6 +22,7 @@
 #include "core/json.hpp"
 #include "core/lang.hpp"
 #include "debug/log.hpp"
+#include "discord/discord.hpp"
 #include "highlights.hpp"
 #include "launcher/launcher.hpp"
 #include "menu/input_labels.hpp"
@@ -1459,10 +1460,13 @@ void testSettings(SDL_Window* window, SDL_Renderer* renderer, const std::string&
         choose("HUD", "Plain");
         check(now.hud == 1, "the HUD is chosen with a click");
         const Settings before = now;
-        for (const char* label : {"Language", "Check for updates", "Discord", "Discord rich presence"}) {
+        for (const char* label : {"Language", "Check for updates", "Discord"}) {
             mouseTo(launcher, window, menu.rowRect(menu.findRow(label)), 0.9f, SDL_BUTTON_LEFT);
         }
         check(now == before && menu.isOpen(), "what can't be used yet does nothing");
+        mouseTo(launcher, window, menu.rowRect(menu.findRow("Discord rich presence")), 0.05f, SDL_BUTTON_LEFT);
+        check(now.discord_presence == !HAS_DISCORD_APP, "Discord is switched off with a click, if we have an app there");
+        launcher.settings().discord_presence = true;
 
         mouseTo(launcher, window, menu.tabRect(TAB_GRAPHICS), 0.5f, SDL_BUTTON_LEFT);
         check(menu.tab() == TAB_GRAPHICS, "clicking a tab opens it");

@@ -31,6 +31,7 @@ constexpr SwitchSetting SWITCHES[] = {
     {"open_launcher", &Settings::open_launcher},
     {"background_input", &Settings::background_input},
     {"skip_intro", &Settings::skip_intro},
+    {"discord_presence", &Settings::discord_presence},
     {"fullscreen", &Settings::fullscreen},
     {"vsync", &Settings::vsync},
     {"show_frame_rate", &Settings::show_frame_rate},

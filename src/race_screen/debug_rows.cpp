@@ -36,12 +36,6 @@ constexpr std::pair<Weapon, const char*> WEAPONS[] = {
     {Weapon::TAZER, "race.weapon.tazer"},             {Weapon::MACE_SPRAY, "race.weapon.mace_spray"},   {Weapon::NUNCHAKU, "race.weapon.nunchaku"},
     {Weapon::CHAIN, "race.weapon.chain"}};
 
-// In the order of GameMode.
-constexpr const char* MODE_KEYS[] = {"race.mode.thrash",   "race.mode.one_lap",    "race.mode.three_laps", "race.mode.seven_laps",
-                                     "race.mode.ped_hunt", "race.mode.deathmatch", "race.mode.tag",        "race.mode.cop",
-                                     "race.mode.free_roam"};
-static_assert(std::size(MODE_KEYS) == GAME_MODE_COUNT);
-
 constexpr float VEHICLE_AHEAD = 200, PERSON_AHEAD = 100, POLICE_AHEAD = 100;  // metres
 
 std::string percent(float part) { return std::format("{:.0f}", part * 100); }  // the race's letters have no sign for it
@@ -332,7 +326,7 @@ std::vector<MenuRow> DebugRows::raceRows() {
         if (fitsTrack(static_cast<GameMode>(i), is_circuit)) {
             mode = static_cast<GameMode>(i) == m_next.mode ? static_cast<int>(modes.size()) : mode;
             mode_ids.push_back(static_cast<GameMode>(i));
-            modes.push_back(langText(MODE_KEYS[i]));
+            modes.push_back(modeLabel(static_cast<GameMode>(i)));
         }
     }
     for (std::size_t i = 0; i < RACE_LEVEL_COUNT; i++) {

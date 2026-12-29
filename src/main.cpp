@@ -18,6 +18,7 @@
 #include "core/lang.hpp"
 #include "debug/log.hpp"
 #include "debug/watchdog.hpp"
+#include "discord/discord.hpp"
 #include "game/race/race_content.hpp"
 #include "launcher/launcher.hpp"
 #include "mods/mod_content.hpp"
@@ -190,6 +191,14 @@ void present(SDL_Window* window, SDL_Renderer* renderer) {
     }
 }
 
+// What friends see on Discord while no race goes on.
+DiscordActivity menuActivity(Launcher& launcher) {
+    const OnlineGame* const online = launcher.racePage().online();
+    return {langText(online != nullptr && online->isConnected() ? "discord.lobby" : "discord.menus"), ""};
+}
+
+DiscordActivity editorActivity(const char* editor_key) { return {langText("discord.editor", {{"editor", langText(editor_key)}}), ""}; }
+
 void showLauncher(Launcher& launcher, SDL_Window* window, SDL_Renderer* renderer) {
     launcher.draw(SDL_GetTicks() / 1000.0f);
     present(window, renderer);
@@ -317,6 +326,7 @@ bool runEditorInWindow(Launcher& launcher, SDL_Window* window, SDL_Renderer*& re
 }
 
 RaceEnd showWorldEditor(Launcher& launcher, SDL_Window* window, const std::filesystem::path& folder, Drawing& drawing) {
+    showOnDiscord(editorActivity("main.world_editor"));
     useReplacements(drawing, launcher.ui().ownMods());
     const RaceEnd end = runWorldEditor(drawing, launcher.settings(), folder / "mods", window);
     // The menus get to know the new races.
@@ -411,6 +421,7 @@ bool openChosen(Launcher& launcher, SDL_Window* window, SDL_Renderer*& renderer,
     if (launcher.result() == LauncherResult::OPEN_OBJECT_EDITOR) {
         launcher.reopen();
         if (!runEditorInWindow(launcher, window, renderer, drawing, [&](Drawing& with) {
+                showOnDiscord(editorActivity("main.object_editor"));
                 useReplacements(with, {});  // it is about the game's own things
                 return runObjectEditor(with, launcher.settings(), objectFolder(), window);
             })) {
@@ -426,6 +437,7 @@ bool openChosen(Launcher& launcher, SDL_Window* window, SDL_Renderer*& renderer,
     if (launcher.result() == LauncherResult::OPEN_ANIMATION_MAKER) {
         launcher.reopen();
         if (!runEditorInWindow(launcher, window, renderer, drawing, [&](Drawing& with) {
+                showOnDiscord(editorActivity("main.animation_maker"));
                 useReplacements(with, {});  // one starts from the game's own movements
                 const RaceEnd end = runAnimationMaker(with, launcher.settings(), folder / "mods", window);
                 launcher.ui().readModsAgain();
@@ -447,6 +459,7 @@ bool openChosen(Launcher& launcher, SDL_Window* window, SDL_Renderer*& renderer,
 void runLauncher(Launcher& launcher, SDL_Window* window, SDL_Renderer*& renderer, const std::filesystem::path& folder, const std::string& settings_path) {
     SDL_AddEventWatch(onAnyEvent, nullptr);
     startWatchdog(FROZEN_SECONDS);
+    startDiscord(DISCORD_APP_ID);
     std::unique_ptr<Drawing> drawing;
     GameSound sound(SoundDevice::REAL);
     RaceSfx page_sounds(sound, static_cast<std::uint32_t>(SDL_GetPerformanceCounter()));
@@ -467,9 +480,13 @@ void runLauncher(Launcher& launcher, SDL_Window* window, SDL_Renderer*& renderer
         }
         prepareOnlineRace(launcher, drawing);  // now, so that the first page after a race doesn't stand still
         hearLauncher(launcher, sound);
+        if (isDiscordDue(launcher.settings().discord_presence)) {
+            showOnDiscord(menuActivity(launcher));
+        }
         showLauncher(launcher, window, renderer);
     }
     launcher.ui().scripts().setSound({}, {}, {});
+    stopDiscord();
     stopWatchdog();
     SDL_RemoveEventWatch(onAnyEvent, nullptr);
 }

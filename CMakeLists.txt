@@ -14,6 +14,7 @@ find_package(SDL3 REQUIRED CONFIG)
 
 add_subdirectory(src/debug)  # has the switches OR64_DEV_TOOLS and OR64_CRASH_HANDLER
 add_subdirectory(src/core)
+add_subdirectory(src/discord)
 add_subdirectory(src/assets)
 add_subdirectory(src/render)
 

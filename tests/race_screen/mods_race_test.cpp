@@ -12,6 +12,7 @@
 #include "core/lang.hpp"
 #include "game/race/race_content.hpp"
 #include "mods/mod_lang.hpp"
+#include "race_screen/race_activity.hpp"
 #include "race_screen/race_driver.hpp"
 #include "race_screen/race_input.hpp"
 #include "race_screen/replay_race.hpp"
@@ -239,6 +240,31 @@ void testRequests() {
     LocalRace shown(madeUpAssets(), demo, {}, 7, std::vector{scriptMod("my_mod", EVERYTHING)});
     ride(shown, 100, true);
     check(sharedNumber(shown.world(), "my_mod:steps") == 99, "the demo race has mods too");
+}
+
+// What friends see on Discord.
+void testActivity() {
+    std::puts("A race on Discord:");
+    RaceChoices choices = choose(LONG_TRACK);
+    choices.police = PoliceChoice{};  // nobody in the made-up world is of their gang, so they would count as racers
+    LocalRace race(madeUpAssets(), choices, {}, 5);
+    const std::string track = raceActivity(race, choices).what;
+    check(!track.empty() && raceActivity(race, choices).more == "To the finish", "the track, and in the countdown no place: " + track);
+    ride(race, 400, true);
+    const Rider& rider = *race.world().riders.find(race.ownRiders().front());
+    const std::string place = std::to_string(rider.place != 0 ? static_cast<int>(rider.place) : rider.order + 1);
+    const std::string more = raceActivity(race, choices).more;
+    check(race.world().race.phase != RacePhase::COUNTDOWN && more == "To the finish, place " + place + " of 7", "then the place: " + more);
+
+    RaceChoices two = choose(LONG_TRACK, 2);
+    LocalRace split(madeUpAssets(), two, {}, 5);
+    ride(split, 400, true);
+    check(raceActivity(split, two).more == "To the finish", "on a split screen there is none");
+
+    RaceChoices demo = choices;
+    demo.demo = 0;
+    LocalRace shown(madeUpAssets(), demo, {}, 5);
+    check(raceActivity(shown, demo) == DiscordActivity{"In the menus", ""}, "the title's race belongs to the menus");
 }
 
 void testBroken() {
@@ -677,12 +703,14 @@ int main(int count, char** arguments) {
     startTests(count, arguments);
     std::vector<std::string> problems;
     std::string error;
-    addLangFile("en", R"({ "race.mod_failed": "A mod doesn't work: {problem}", "race.player": "Player {n}" })", error);
+    addLangFile("en", R"({ "race.mod_failed": "A mod doesn't work: {problem}", "race.player": "Player {n}", "race.mode.thrash": "To the finish",
+        "discord.menus": "In the menus", "discord.place": "{mode}, place {place} of {count}" })", error);
     chooseLanguage("en");
     addModLanguages({}, problems);
     testLocalRace();
     testNoScripts();
     testRequests();
+    testActivity();
     testBroken();
     testOptions();
     testButtons();
