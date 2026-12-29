@@ -141,7 +141,16 @@ void Session::checkAgreement(std::uint64_t most_disagreements) {
     for (int i = 0; i < 4 && std::ranges::any_of(m_clients, isBehind); i++) {
         idle(0.25);
     }
-    // The test's scripts change things after the step, which the clients hear of before the next one.
+    const auto hasTruth = [&](const ClientRace& race) {
+        const auto truth = m_truth.find(race.confirmedStep());
+        return truth != m_truth.end() && truth->second == checksumOf(partsOf(race.confirmedWorld()));
+    };
+    // The test's scripts change things after the step, which the clients hear of before the next one. Whoever is just between the two
+    // is looked at again a moment later. A real difference is still there then.
+    const auto differs = [&](const auto& test_client) { return !hasTruth(test_client->client->race()); };
+    for (int i = 0; i < 3 && std::ranges::any_of(m_clients, differs); i++) {
+        idle(0.1);
+    }
     bool is_playing = true, is_same = true, is_near = true, same_values = true;
     std::uint64_t disagreements = 0;
     std::uint32_t most_behind = 0;
@@ -149,8 +158,7 @@ void Session::checkAgreement(std::uint64_t most_disagreements) {
         const Client& client = *test_client->client;
         const ClientRace& race = client.race();
         is_playing = is_playing && client.state() == ClientState::PLAYING;
-        const auto truth = m_truth.find(race.confirmedStep());
-        is_same = is_same && truth != m_truth.end() && truth->second == checksumOf(partsOf(race.confirmedWorld()));
+        is_same = is_same && hasTruth(race);
         same_values = same_values && race.confirmedWorld().shared_values == m_host->world().shared_values;
         disagreements += race.stats().disagreements;
         most_behind = std::max(most_behind, m_host->step() - race.confirmedStep());
