@@ -849,8 +849,10 @@ bool isWhole(const Rider& rider, const World& world, const TrackPath& path, cons
 }
 
 bool isWhole(const Vehicle& vehicle, const World& world, const TrackPath& path, const WorldMap& map) {
+    constexpr float LARGEST = 100;  // metres: a car as high as a mountain would be thrown out of the world
+    const auto is_size = [](float metres) { return metres >= 0 && metres <= LARGEST; };
     const auto has_ground = [&](const GroundPoint& point) { return isFound(point.now.triangle, map) && isFound(point.before.triangle, map); };
-    return isWithin(vehicle.object_kind, 0, static_cast<int>(map.object_kinds.size()) - 1) && vehicle.kind >= VehicleKind::CAR &&
+    return is_size(vehicle.wheelbase) && is_size(vehicle.height) && is_size(vehicle.width) && is_size(vehicle.length) && isWithin(vehicle.object_kind, 0, static_cast<int>(map.object_kinds.size()) - 1) && vehicle.kind >= VehicleKind::CAR &&
            isWithin(vehicle.node, 0, std::max(path.lastCurve(), 0)) && vehicle.node % 2 == 0 && vehicle.number >= 0 && vehicle.wheelbase > 0.1f &&
            vehicle.body.params.sphere_count == 0 && std::ranges::all_of(vehicle.obj, has_ground) && isWhole(vehicle.orders) && isWhole(vehicle.state) &&
            isWhole(vehicle.state.way, world) && (!vehicle.is_free || isWholeBody(vehicle));

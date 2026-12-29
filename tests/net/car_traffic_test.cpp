@@ -973,6 +973,46 @@ void testOnline(const Content& content, const WorldMap& map, const char* title, 
     check(free > 500 && chases > 50, std::format("with {} steps of free cars, {} of them in a chase", free, chases));
 }
 
+// A mod that drives every car itself tells all of them something else in each step. That is the most that free cars can cost, and with 60
+// steps a second on a bad connection the clients once never caught up again.
+void testControlsOnline(const Content& content, const WorldMap& map) {
+    constexpr int CARS = 20;
+    std::printf("Online, %d cars that a mod drives itself, on the same bad network\n", CARS);
+    auto plan = std::make_shared<ScriptPlan>();
+    plan->on_step = [&](World& world) {
+        const Rider* const first = firstPlayer(world);
+        if (first == nullptr || world.race.phase != RacePhase::RACING) {
+            return;
+        }
+        for (int i = static_cast<int>(world.vehicles.size()); i < CARS; i++) {
+            const VehicleId id = addVehicle(world, pathOf(world), i, trackPosOf(world, *first).dist + 60 + static_cast<float>(i) * 35, i % 2 == 0 ? 1.0f : -1.0f);
+            takeOver(world, *world.vehicles.find(id));
+        }
+        for (auto [id, car] : world.vehicles) {
+            const auto turn = static_cast<float>((world.step + static_cast<std::uint32_t>(car.number)) % 40);
+            car.orders.has_controls = true;
+            car.orders.controls = {.steer = turn / 80 - 0.25f, .throttle = 0.4f};
+        }
+    };
+    HostSettings settings = raceSettings(5, baseId(TRACK_BAYSIDE));
+    settings.content = content;
+    settings.map = &map;
+    settings.race.rules.steps_per_second = 60;
+    settings.make_scripts = makeTestScripts(plan);
+    Session session(std::move(settings), WORSE_NETWORK);
+    JoinSettings joining;
+    joining.bike = content.bikes[0].id;
+    joining.network = WORSE_NETWORK;
+    session.join(std::move(joining));
+    session.idle(8);
+    const std::uint64_t before = session.host().traffic()[0].bytes;
+    session.idle(10);
+    const double kilobytes = static_cast<double>(session.host().traffic()[0].bytes - before) / 10e3;
+    plan->on_step = {};
+    session.checkAgreement();
+    check(kilobytes < 40, std::format("for {:.0f} kB a second", kilobytes));
+}
+
 // --- Riders ---
 
 struct Meeting {
@@ -1108,6 +1148,7 @@ int main(int argument_count, char** arguments) {
         testRiders(content, map);
         testOnline(content, map, "Online, no lag", GOOD_NETWORK);
         testOnline(content, map, "Online, 100 ms each way +-30 ms, 10% lost, 5% twice, 5% out of order", WORSE_NETWORK);
+        testControlsOnline(content, map);
     }
     return finishTest("car_traffic_test");
 }

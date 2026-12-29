@@ -11,6 +11,18 @@
 
 namespace {
 
+// With one change.
+ByteWriter changeMessage(std::uint32_t before_step, const PartKey& key, const Bytes& change) {
+    ByteWriter one;
+    writePartKey(one, key);
+    one.writeBytes(change);
+    ByteWriter message = beginMessage(HostMessage::CHANGES);
+    message.writeU32(before_step);
+    message.writeVar(static_cast<std::uint32_t>(one.size()));
+    message.writeBytes(one.bytes());
+    return message;
+}
+
 Random g_random;
 
 std::uint32_t randomNumber() {
@@ -527,15 +539,11 @@ private:
         if (setPart(damaged, key, part) && isWhole(damaged, madeUpMap()) && damaged.is_running) {
             m_world = std::move(damaged);
         }
-        ByteWriter message = beginMessage(HostMessage::CHANGE);
-        message.writeU32(before_step + (key.kind != PartKind::RACE && below(100) == 0 ? below(400) : 0));
-        writePartKey(message, key);
         Bytes change = packChange(before, part);
         if (isRare() && !change.empty()) {
             change[below(static_cast<std::uint32_t>(change.size()))] ^= 0x55;
         }
-        message.writeBytes(change);
-        link.sendReliable(message);
+        link.sendReliable(changeMessage(before_step + (key.kind != PartKind::RACE && below(100) == 0 ? below(400) : 0), key, change));
     }
 
     World m_world;
@@ -692,16 +700,13 @@ void testHostileMemory() {
         message.writeVar(0);
         link.sendReliable(message);
         for (const auto& [key, part] : parts) {
-            ByteWriter change = beginMessage(HostMessage::CHANGE);
-            change.writeU32(2);
-            writePartKey(change, key);
-            change.writeBytes(packChange({}, part));
-            link.sendReliable(change);
+            link.sendReliable(changeMessage(2, key, packChange({}, part)));
         }
         session.run(30);
         check(isPlaying(*session.client) && session.client->world().riders.size() == 1, "a rider in the highest place is fine");
-        ByteWriter change = beginMessage(HostMessage::CHANGE);
+        ByteWriter change = beginMessage(HostMessage::CHANGES);
         change.writeU32(3);
+        change.writeVar(3);  // bytes: one for the kind, two for the slot
         change.writeU8(static_cast<std::uint8_t>(PartKind::RIDER));
         change.writeVar(MAX_RIDER_SLOT);
         link.sendReliable(change);
@@ -714,10 +719,7 @@ void testHostileMemory() {
     Link& link = *session.host.link();
     HostileRace race;
     race.sendWhole(link);
-    ByteWriter change = beginMessage(HostMessage::CHANGE);
-    change.writeU32(1000000);
-    writePartKey(change, {PartKind::OBJECTS});
-    change.writeBytes(Bytes(1000, 1));
+    const ByteWriter change = changeMessage(1000000, {PartKind::OBJECTS}, Bytes(1000, 1));
     for (int i = 0; i < 20000; i++) {
         link.sendReliable(change);
         if (i % 100 == 0) {

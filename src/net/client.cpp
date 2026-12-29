@@ -164,7 +164,7 @@ bool Client::receiveMessage(const Bytes& message) {
         case HostMessage::PINGS: return receivePings(reader);
         case HostMessage::CHAT: return receiveChat(reader);
         case HostMessage::WHOLE: return m_race.receiveWhole(reader);
-        case HostMessage::CHANGE: return m_race.receiveChange(reader);
+        case HostMessage::CHANGES: return m_race.receiveChanges(reader);
         default: return false;
     }
 }

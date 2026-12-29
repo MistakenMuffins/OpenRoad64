@@ -40,8 +40,9 @@ enum class HostMessage : std::uint8_t {
     PINGS,      // for each PC: its first player u32, ping in ms var
     CHAT,       // a line: number u32, player u32, name, text
     WHOLE,      // forget the World; here is all of it, as it was after step u32: number of parts var, then the input that each
-                // slot had in that step (see writeInputChanges). The parts follow as CHANGEs of nothing
-    CHANGE,     // a part of the World (see world_parts.hpp) that changed before step u32: PartKind u8, slot var or name, change
+                // slot had in that step (see writeInputChanges). The parts follow as CHANGES of nothing
+    CHANGES,    // parts of the World (see world_parts.hpp) that changed before step u32. For each: how many bytes follow var, then
+                // PartKind u8, slot var or name, change
 };
 enum class ClientMessage : std::uint8_t {
     MOD_REQUEST,  // mod var
