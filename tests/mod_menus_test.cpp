@@ -36,7 +36,7 @@ void writeMods(const fs::path& mods) {
               "choices": [{ "value": "low", "label_key": "horns.low" }, { "value": "high", "label_key": "horns.high" }] },
             { "id": "range", "kind": "number", "label_key": "horns.range", "default": 50, "min": 10, "max": 100, "step": 5 },
             { "id": "word", "kind": "text", "label_key": "horns.word", "default": "Honk", "only_for_player": true }],
-        "inputs": [{ "id": "horn", "label_key": "horns.horn", "key": "H", "gamepad": "leftstick" }, { "id": "wave", "label_key": "horns.wave", "key": "W" }] })");
+        "inputs": [{ "id": "horn", "label_key": "horns.horn", "key": "H", "gamepad": "dpup" }, { "id": "wave", "label_key": "horns.wave", "key": "W" }] })");
     writeFile(mods / "horns/lang/en.json", R"({ "horns.loud": "Very loud", "horns.loud.help": "Heard from far away.", "horns.tune": "Tune", "horns.low": "Low", "horns.high": "High",
         "horns.range": "Range", "horns.word": "Word", "horns.horn": "Horn", "horns.wave": "Wave" })");
     writeFile(mods / "sounds/mod.json", R"({ "id": "sounds", "version": 1, "name": "More Sounds" })");

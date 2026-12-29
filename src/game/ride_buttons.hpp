@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <initializer_list>
 
-// What a rider can hold down. The original's buttons, except the throttle.
+// What a rider can hold down. The original's buttons, except the throttle, and ours.
 enum class RideButton : std::uint8_t {
     BRAKE,
     WHEELIE,
@@ -13,8 +13,9 @@ enum class RideButton : std::uint8_t {
     PUNCH,
     BACKHAND,  // with PUNCH: the weapon goes into the front wheel of the other bike
     KICK,
+    LIGHTS,  // each press switches those of his bike. The original has none
 };
-constexpr int RIDE_BUTTON_COUNT = 7;
+constexpr int RIDE_BUTTON_COUNT = 8;
 
 // Some of them at once. There is room for 16: more need a wider Bits, and INPUT_BYTES in net/messages.cpp.
 class RideButtons {
@@ -50,3 +51,6 @@ private:
 
     Bits m_bits = 0;
 };
+
+// Whether it goes down in this step.
+constexpr bool isPressed(RideButton button, RideButtons before, RideButtons now) { return now.has(button) && !before.has(button); }

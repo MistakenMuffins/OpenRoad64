@@ -28,7 +28,7 @@ struct InputGroup {
 const InputGroup INPUT_GROUPS[] = {
     {"settings.controls.riding", {N64_Z, N64_R, N64_B, N64_STICK_LEFT, N64_STICK_RIGHT, N64_STICK_UP, N64_STICK_DOWN, N64_A}},
     {"settings.controls.fighting", {N64_C_RIGHT, N64_C_DOWN, N64_C_LEFT, N64_C_UP, N64_L}},
-    {"settings.controls.other", {N64_START, N64_DPAD_UP, N64_DPAD_DOWN, N64_DPAD_LEFT, N64_DPAD_RIGHT}},
+    {"settings.controls.other", {N64_START, LIGHTS_INPUT, N64_DPAD_UP, N64_DPAD_DOWN, N64_DPAD_LEFT, N64_DPAD_RIGHT}},
 };
 
 // The panel fits a 4:3 screen, and is wider and centred on wider ones.

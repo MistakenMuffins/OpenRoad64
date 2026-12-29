@@ -127,6 +127,7 @@ struct Rider {
     std::vector<TextId> attachments;  // kinds of Content::attachments, each once. Only looks
     RiderGesture gesture;             // the movement of a mod that he makes. Only looks
     bool has_lights = false;          // his bike's lamps are on. They are seen when it is dark
+    LightRules lights;                // what a mod has told some kinds of them besides
     RiderControl control = RiderControl::COMPUTER;
     std::uint32_t player = 0;  // online: whose rider he is, also while the computer rides for him; 0: nobody's
     std::uint32_t finish_step = 0;  // 0 while still racing
@@ -205,11 +206,13 @@ struct Sky {
     bool operator==(const Sky&) const = default;
 };
 
-// The lights of everything but the riders' bikes. They are seen when it is dark. Off, unless a mod wants them.
+// The switches for the lights of everything but the riders' bikes. They are seen when it is dark. Off, unless a mod wants them. A
+// single thing can have LightRules of its own.
 struct RoadLights {
     bool vehicles = false;
     bool street_lamps = false;  // and whatever else stands beside the roads, but for the signals
     bool windows = false;       // of the buildings
+    bool operator==(const RoadLights&) const = default;
 };
 
 // What a script or the host asked for. It waits for the end of the step, because whoever asked may

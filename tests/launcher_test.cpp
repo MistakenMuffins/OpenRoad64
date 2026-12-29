@@ -1167,6 +1167,16 @@ void testControls(Launcher& launcher, SDL_Window* window, const std::function<vo
     pressKey(launcher, SDLK_7);
     check(!menu.isListening() && controls.players[2].keys[N64_Z] == SDL_SCANCODE_7, "but a free one");
 
+    // Ours, which the N64 had no button for.
+    clickIn(menu.backRect());
+    openPlayer(launcher, window, 0);
+    clickControl(LIGHTS_INPUT, KEY);
+    pressKey(launcher, SDLK_G);
+    check(controls.players[0].keys[LIGHTS_INPUT] == SDL_SCANCODE_G, "the button for the lights can be changed too");
+    clickControl(LIGHTS_INPUT, GAMEPAD);
+    savePage("tab_controls_lights");
+    pressKey(launcher, SDLK_ESCAPE);
+
     // Buttons of the second player.
     const auto pad_before = controls.players[0].pad;
     openPlayer(launcher, window, 1);
@@ -1353,6 +1363,15 @@ void testOldControls(const std::string& folder) {
               return own.pad[N64_B].button == SDL_GAMEPAD_BUTTON_WEST && own.pad[N64_Z] == PadInput{SDL_GAMEPAD_BUTTON_INVALID, SDL_GAMEPAD_AXIS_LEFTX, -1};
           }), "changed buttons go to everybody");
     check(saveSettings(file, old) && loadSettings(file) == old, "saved as a new file it stays the same");
+
+    // From before there was a button for the lights.
+    const auto keyOfLights = [](const Settings& settings, int player) { return settings.controls.players[player].keys[LIGHTS_INPUT]; };
+    const Settings usual = load("key1_l=Q\npad1_l=leftshoulder\n"), taken = load("key1_l=H\nkey1_r=U\npad1_l=leftstick\n");
+    check(keyOfLights(usual, 0) == SDL_SCANCODE_H && keyOfLights(usual, 1) == SDL_SCANCODE_U && usual == Settings(), "an old file gets the button for the lights");
+    check(keyOfLights(taken, 0) == SDL_SCANCODE_UNKNOWN && keyOfLights(taken, 1) == SDL_SCANCODE_UNKNOWN && taken.controls.players[0].pad[LIGHTS_INPUT] == PadInput() &&
+              taken.controls.players[1].pad[LIGHTS_INPUT] == defaults.players[1].pad[LIGHTS_INPUT],
+          "but not where the player has put something else on it");
+    check(saveSettings(file, taken) && loadSettings(file) == taken, "and saved it stays so");
     SDL_RemovePath(file.c_str());
 
     // Who has moved up without keys has none after a start either.

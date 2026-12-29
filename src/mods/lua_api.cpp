@@ -28,6 +28,7 @@
 #include "game/things/seats.hpp"
 #include "mods/lua_seats.hpp"
 #include "mods/lua_enum.hpp"
+#include "mods/lua_lights.hpp"
 #include "mods/lua_orders.hpp"
 #include "mods/lua_objects.hpp"
 #include "mods/lua_people.hpp"
@@ -249,7 +250,7 @@ int raceSetSignal(ScriptState& state, const Args& args) {
     const LightKind kind = toSignal(args.call(), args[0]);
     const bool is_on = toBool(args.call(), "true or false", args[1]);
     if (args.count() == 3) {
-        world.signals.setAt(toThing(args.call(), world, args[2]), kind, is_on);
+        world.signals.setAt(toThing(args.call(), world, args[2]), lightBit(kind), is_on);
     } else {
         world.signals.setAll(kind, is_on);
     }
@@ -261,8 +262,20 @@ int raceSignal(ScriptState& state, const Args& args) {
         args.expectCount(1);
     }
     const LightKind kind = toSignal(args.call(), args[0]);
-    const std::uint16_t on = args.count() == 2 ? world.signals.onAt(toThing(args.call(), world, args[1])) : world.signals.on;
-    return giveBack(args, (on & signalBit(kind)) != 0);
+    const LightRules rules = args.count() == 2 ? world.signals.rulesOf(toThing(args.call(), world, args[1])) : LightRules();
+    return giveBack(args, (rules.lit(world.signals.on) & lightBit(kind)) != 0);
+}
+
+int raceSetThingLights(ScriptState& state, const Args& args) {
+    World& world = raceToChange(state, args.call());
+    const LightOrder order = readLights(args, 1);
+    world.signals.setAt(toThing(args.call(), world, args[0]), order.kinds, order.is_on);
+    return 0;
+}
+int raceThingLights(ScriptState& state, const Args& args) {
+    const World& world = raceFor(state, args.call());
+    const LightRules rules = world.signals.rulesOf(toThing(args.call(), world, args[0]));
+    return giveLights(args, rules.lit(switchedOn(world.road_lights.street_lamps, world.signals.on)), 1);
 }
 
 int racePickups(ScriptState& state, const Args& args) {
@@ -1450,13 +1463,22 @@ int riderStopAnimation(World&, Rider& rider, const Args& args) {
     return 0;
 }
 
+// Without a kind it is his own switch, as a player has it on a button. No switch for all has a say in that one.
 int riderSetLights(World&, Rider& rider, const Args& args) {
-    rider.has_lights = toBool(args.call(), "true or false", args.only());
+    const LightOrder order = readLights(args);
+    if (order.kinds == ALL_LAMPS) {
+        rider.has_lights = order.is_on.value_or(false);
+        rider.lights.set(ALL_LAMPS, std::nullopt);
+    } else {
+        rider.lights.set(order.kinds, order.is_on);
+    }
     return 0;
+}
+int riderHasLights(ScriptState& state, const Rider& rider, const Args& args) {
+    return giveLights(args, rider.lights.lit(switchedOn(rider.has_lights, state.world->signals.on)));
 }
 
 // Reading. How many values they were given is looked at before.
-int riderHasLights(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.has_lights); }
 int riderAnimation(const World&, const Rider& rider, const Args& args) {
     return rider.gesture.kind.empty() ? giveBack(args, sol::lua_nil) : giveBack(args, rider.gesture.kind.text());
 }
@@ -1654,7 +1676,7 @@ constexpr RiderFunction RIDER_FUNCTIONS[] = {
     {"detach", nullptr, riderDetach},
     {"attachments", nullptr, nullptr, riderAttachments},
     {"setLights", nullptr, riderSetLights},
-    {"hasLights", riderHasLights},
+    {"hasLights", nullptr, nullptr, riderHasLights, true},
     {"name", riderName},
     {"bike", riderBike},
     {"control", riderControl},
@@ -1736,6 +1758,8 @@ constexpr GameFunction GAME_FUNCTIONS[] = {
     {"race", "setWindowLights", raceSetWindowLights},
     {"race", "setSignal", raceSetSignal},
     {"race", "signal", raceSignal},
+    {"race", "setThingLights", raceSetThingLights},
+    {"race", "thingLights", raceThingLights},
     {"race", "pickups", racePickups},
     {"race", "addPickup", raceAddPickup},
     {"race", "clearPickups", raceClearPickups},

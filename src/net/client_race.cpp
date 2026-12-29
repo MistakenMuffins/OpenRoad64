@@ -169,6 +169,7 @@ bool ClientRace::takeWhole() {
     m_confirmed.people.clear();
     m_confirmed.objects.clear();
     m_confirmed.shared_values.clear();
+    m_light_delay.clear();
     for (const Change& change : whole.changes) {
         const std::optional<Bytes> part = applyChange({}, change.bytes);
         if (!part || !setPart(m_confirmed, change.key, *part)) {
@@ -195,6 +196,7 @@ void ClientRace::noteRace() {
     if (m_confirmed.is_running && (m_race_number == 0 || began != m_race_began)) {
         m_race_number++;
         m_race_began = began;
+        m_light_delay.clear();
         m_reported.clear();
         if (m_watcher != nullptr) {
             m_watcher->raceBegins();
@@ -240,8 +242,11 @@ bool ClientRace::confirmStep(News& news) {
 
     m_confirmed_step++;
     m_confirmed_inputs = told->inputs;
-    const OwnStep& own = ownStep(m_confirmed_step);
+    OwnStep& own = ownStep(m_confirmed_step);
     m_is_assumed_right = m_is_assumed_right && own.step == m_confirmed_step && own.assumed == told->inputs;
+    if (own.step == m_confirmed_step) {
+        own.assumed = told->inputs;
+    }
     if (m_confirmed.is_running) {
         if (m_watcher != nullptr) {
             std::vector<PartKey> changed;
@@ -254,6 +259,7 @@ bool ClientRace::confirmStep(News& news) {
             m_watcher->endStep(events);
         }
         reportConfirmed(events);
+        m_light_delay.confirm(m_confirmed_step, m_confirmed, m_step);
     }
     m_stats.steps_confirmed++;
     return true;
@@ -386,6 +392,28 @@ void ClientRace::glide(const World& before) {
     m_corrections = std::move(corrections);
 }
 
+// The others' and those of all things as the host's mods switched them, see LightDelay. But what our own players switch since then
+// shows at once.
+void ClientRace::showLights() {
+    if (!m_shown.is_running) {
+        return;
+    }
+    const std::uint32_t shown = m_light_delay.show(m_shown, m_step);
+    // Who has done nothing yet isn't in the host's list. After a stall some steps are missing: what was held on then isn't pressed again.
+    const auto isPressedIn = [this](std::uint32_t step, RiderId id) {
+        const OwnStep &before = ownStep(step - 1), &now = ownStep(step);
+        const auto buttonsOf = [id](const OwnStep& own) { return id.index < own.assumed.size() ? own.assumed[id.index].buttons : RideButtons(); };
+        return before.step == step - 1 && now.step == step && isPressed(RideButton::LIGHTS, buttonsOf(before), buttonsOf(now));
+    };
+    for (auto [id, rider] : m_shown.riders) {
+        for (std::uint32_t step = shown + 1; step <= m_step && isOwn(rider) && rider.control == RiderControl::PLAYER; step++) {
+            if (isPressedIn(step, id)) {
+                rider.has_lights = !rider.has_lights;
+            }
+        }
+    }
+}
+
 void ClientRace::fadeCorrections() {
     const float kept = std::pow(KEPT_PER_SECOND, stepSeconds());
     for (RiderCorrection& correction : m_corrections) {
@@ -427,6 +455,7 @@ void ClientRace::catchUp(double now) {
         m_samples.clear();
         m_newest_echo = 0;  // the host forgets the old input too
         m_own_steps.assign(INPUT_HISTORY, {});
+        m_light_delay.clear();
         m_is_assumed_right = false;
     }
     if (m_confirmed_step > m_step) {
@@ -434,10 +463,11 @@ void ClientRace::catchUp(double now) {
         // what the clock learns from: without any it would stay behind for ever.
         m_step = m_confirmed_step;
         m_is_assumed_right = false;
-        ownStep(m_step) = {m_step, now, m_step * static_cast<double>(stepSeconds()) - now, std::vector<RiderInput>(m_players.size()), {}};
+        ownStep(m_step) = {m_step, now, m_step * static_cast<double>(stepSeconds()) - now, std::vector<RiderInput>(m_players.size()), m_confirmed_inputs};
     }
     if (!m_is_assumed_right) {
         rerun();
+        showLights();
     }
 
     if (!m_samples.isEmpty()) {
@@ -486,6 +516,8 @@ bool ClientRace::step(double now, std::span<const RiderInput> inputs, std::vecto
         }
         std::erase_if(m_reported, [&](const Reported& reported) { return reported.step + INPUT_HISTORY < m_step; });
     }
+    m_light_delay.beginStep(m_step, m_shown.rules.steps_per_second);
+    showLights();
     fadeCorrections();
     events.insert(events.end(), m_waiting_events.begin(), m_waiting_events.end());
     m_waiting_events.clear();

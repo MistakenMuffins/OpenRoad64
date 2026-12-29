@@ -115,6 +115,7 @@ struct ShownRider {
     SightGap gap;  // what was shown, against where he really was, when the catching up began
     TextId kind = {};  // of his bike, which may look like another one
     bool has_lights = false;
+    LightRules lights = {};
 };
 
 // Moves on by one step: what was now becomes before. Call it after each step of the race.

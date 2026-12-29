@@ -53,6 +53,9 @@ void moveSun(Sky& sky, float seconds) {
     }
 }
 
+// Those of the last step that he did. While the computer rides, buttons_before isn't always up to date.
+RideButtons heldBy(const Rider& rider) { return rider.control == RiderControl::COMPUTER && !isSeated(rider) ? rider.cpu.held_buttons : rider.buttons_before; }
+
 }  // namespace
 
 // From RR_raceUpdate in the decomp's src/race/race_frame.c.
@@ -70,7 +73,11 @@ void stepRace(World& world, const WorldMap& map, std::span<const RiderInput> inp
         rider.mod_buttons_before = std::exchange(rider.mod_buttons, rider.control == RiderControl::PLAYER ? input.mod_buttons : nothing.mod_buttons);
         rider.held = rider.control == RiderControl::PLAYER ? HeldSticks{input.steer, input.pitch, input.throttle} : HeldSticks();
         if (rider.is_active) {
+            const RideButtons before = heldBy(rider);
             driveRider(ride, rider, input);
+            if (isPressed(RideButton::LIGHTS, before, heldBy(rider))) {
+                rider.has_lights = !rider.has_lights;
+            }
         }
     }
     moveRiders(ride);

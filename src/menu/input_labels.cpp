@@ -12,6 +12,7 @@ constexpr const char* INPUT_KEYS[] = {
     "n64.stick_up", "n64.stick_down", "n64.stick_left", "n64.stick_right", "n64.a", "n64.b",
     "n64.z", "n64.start", "n64.l", "n64.r", "n64.c_up", "n64.c_down",
     "n64.c_left", "n64.c_right", "n64.dpad_up", "n64.dpad_down", "n64.dpad_left", "n64.dpad_right",
+    "controls.lights",
 };
 static_assert(SDL_arraysize(INPUT_KEYS) == N64_INPUT_COUNT);
 

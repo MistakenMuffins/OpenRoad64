@@ -313,6 +313,7 @@ RiderInput RaceInput::inputOf(int player, bool with_keys) const {
     input.buttons.set(RideButton::PUNCH, is_held(N64_C_RIGHT) || mouse_hits(SDL_BUTTON_LEFT));
     input.buttons.set(RideButton::BACKHAND, is_held(N64_C_DOWN) || mouse_hits(SDL_BUTTON_RIGHT));
     input.buttons.set(RideButton::KICK, is_held(N64_C_LEFT));
+    input.buttons.set(RideButton::LIGHTS, is_held(LIGHTS_INPUT));
     input.mod_buttons = modButtonsOf(player, with_keys);
     return input;
 }

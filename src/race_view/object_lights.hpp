@@ -25,11 +25,11 @@ struct LitThing {
 };
 // `strength`: from 0 to 1.
 Light lightOf(const ObjectLight& light, const LitThing& thing, float strength, bool brakes);
-// All lights of a thing but for its signals.
-void addLights(std::vector<Light>& to, std::span<const ObjectLight> lights, const LitThing& thing, float strength, bool brakes);
+// The lights of a thing that are on, but for its signals.
+void addLights(std::vector<Light>& to, std::span<const ObjectLight> lights, const LitThing& thing, float strength, bool brakes, LightKinds on = ALL_LAMPS);
 
 // Its signals that are on, one bit for each LightKind. They are seen by day too. `darkness`: see below.
-void addSignals(std::vector<Light>& to, std::span<const ObjectLight> lights, const LitThing& thing, float darkness, std::uint16_t on);
+void addSignals(std::vector<Light>& to, std::span<const ObjectLight> lights, const LitThing& thing, float darkness, LightKinds on);
 
 // Which way the thing's own front is, in degrees to the left of the model's x axis: most have it there, but not all.
 float frontOf(const TextId& model_id, const Model& model);

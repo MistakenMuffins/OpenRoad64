@@ -128,6 +128,7 @@ void updateShownVehicles(std::vector<ShownVehicle>& vehicles, const World& world
         shown.leaves_when_far = !vehicle.is_kept && !vehicle.is_free;
         shown.object_kind = vehicle.object_kind;
         shown.added = vehicle.added;
+        shown.lights = vehicle.lights;
         shown.color = vehicle.obj[0].color;
         shown.velocity = vehicle.body.vel;
         updateTracks(shown, vehicle, known);
@@ -167,6 +168,7 @@ void updateShownObjects(std::vector<ShownObject>& objects, const World& world, s
     updateShown(objects, world.objects, step_seconds, [&](ShownObject& shown, const MovingObject& object, const ShownObject*) {
         shown.kind = object.kind;
         shown.scale = object.scale;
+        shown.lights = object.lights;
         shown.velocity = object.vel;
         shown.animation = object.animation;
         // An online guest may hear of a movement a little before it begins.

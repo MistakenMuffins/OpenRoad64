@@ -8,6 +8,7 @@
 #include "game/core/quat.hpp"
 #include "game/core/vec.hpp"
 #include "game/object_id.hpp"
+#include "game/object_lights.hpp"
 
 struct Ride;
 struct World;
@@ -28,6 +29,7 @@ struct MovingObject {
 
     bool needs_ground = false;  // its first step puts it on the ground, wherever that is
     std::uint32_t taken_thing = NO_THING;  // what it was before a mod took it, in RoadThings::standing: see taken_things.hpp
+    LightRules lights;
 
     Vec3f pos, pos_next;  // of its foot, in metres
     Quat turn, turn_next;

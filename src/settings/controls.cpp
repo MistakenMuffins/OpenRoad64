@@ -41,6 +41,7 @@ constexpr InputInfo INPUTS[] = {
     {"dpad_down", {SDL_SCANCODE_2, SDL_SCANCODE_KP_2}, padButton(SDL_GAMEPAD_BUTTON_DPAD_DOWN)},
     {"dpad_left", {SDL_SCANCODE_3, SDL_SCANCODE_KP_4}, padButton(SDL_GAMEPAD_BUTTON_DPAD_LEFT)},
     {"dpad_right", {SDL_SCANCODE_4, SDL_SCANCODE_KP_6}, padButton(SDL_GAMEPAD_BUTTON_DPAD_RIGHT)},
+    {"lights", {SDL_SCANCODE_H, SDL_SCANCODE_U}, padButton(SDL_GAMEPAD_BUTTON_LEFT_STICK)},
 };
 static_assert(SDL_arraysize(INPUTS) == N64_INPUT_COUNT);
 
@@ -243,6 +244,22 @@ void readControl(Controls& controls, const std::string& name, const std::string&
             own.right_stick = SDL_clamp(SDL_atoi(value.c_str()), int(RIGHT_STICK_FIGHTS), int(RIGHT_STICK_CAMERA_FLIPPED));
         } else if (name == "mouse_look" + number) {
             own.has_mouse_look = value == "1";
+        }
+    }
+}
+
+void leaveTakenDefaults(Controls& controls, const std::function<bool(const std::string& name)>& is_in_file) {
+    for (int player = 0; player < MAX_SCREEN_PLAYERS; player++) {
+        PlayerControls& own = controls.players[player];
+        const std::string name = std::to_string(player + 1) + "_" + INPUTS[LIGHTS_INPUT].file_name;
+        SDL_Scancode& key = own.keys[LIGHTS_INPUT];
+        const SDL_Scancode usual = std::exchange(key, SDL_SCANCODE_UNKNOWN);
+        const bool is_free = hasKeys(own) && !hasKey(own, usual) && whoElseHas(controls, player, usual) < 0;
+        key = is_in_file("key" + name) || is_free ? usual : SDL_SCANCODE_UNKNOWN;
+        for (const auto& [kind, pads] : {std::pair{"pad", &own.pad}, std::pair{"camera_pad", &own.camera_pad}}) {
+            if (!is_in_file(kind + name) && std::ranges::count(*pads, (*pads)[LIGHTS_INPUT]) > 1) {
+                (*pads)[LIGHTS_INPUT] = {};
+            }
         }
     }
 }

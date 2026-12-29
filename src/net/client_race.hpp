@@ -18,6 +18,7 @@
 
 #include "game/correction.hpp"
 #include "game/physics/ride.hpp"
+#include "net/light_delay.hpp"
 #include "net/messages.hpp"
 #include "net/race_watcher.hpp"
 
@@ -146,6 +147,7 @@ private:
     bool wasReported(const RideEvent& event, std::uint32_t step) const;
     void glide(const World& before);
     void fadeCorrections();
+    void showLights();
 
     const WorldMap& m_map;
     std::vector<std::uint32_t> m_players;  // Rider::player of those at this PC
@@ -169,6 +171,7 @@ private:
     std::vector<RideEvent> m_waiting_events;  // confirmed, for the next step()
     std::vector<Reported> m_reported;
     std::vector<RiderCorrection> m_corrections;
+    LightDelay m_light_delay;
 
     SteeredClock m_clock;  // local time to that of the shown steps
     ClockSamples m_samples;

@@ -1420,6 +1420,7 @@
     "n64.dpad_down": "D-pad down",
     "n64.dpad_left": "D-pad left",
     "n64.dpad_right": "D-pad right",
+    "controls.lights": "Lights on or off",
 
     "gamepad.left_stick_up": "Left stick up",
     "gamepad.left_stick_down": "Left stick down",

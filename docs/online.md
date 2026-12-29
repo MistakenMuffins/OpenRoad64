@@ -70,6 +70,10 @@ guessed wrongly for the time his input is under way.
 picture glides there: `RiderCorrection` holds the difference, half of which is gone after a tenth of a
 second. Being put back on the road, or a difference too large to glide, is a cut.
 
+**Lights.** They change nothing in the race, but mods flash them, and news comes unevenly. So they are shown as
+they were a fixed number of steps ago (`LightDelay`), each change for as long as at the host. What the own
+players switch with their buttons since then shows at once.
+
 **Events.** What a player's own rider does is reported when it is predicted, what the others do when it
 is confirmed. So is what can't be taken back: the finish, and a wrecked bike. Nothing is reported twice.
 

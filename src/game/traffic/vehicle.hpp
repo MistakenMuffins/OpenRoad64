@@ -8,6 +8,7 @@
 #include "core/text_id.hpp"
 #include "game/cars/car_signals.hpp"
 #include "game/cars/car_state.hpp"
+#include "game/object_lights.hpp"
 #include "game/physics/body.hpp"
 #include "game/physics/ground.hpp"
 #include "game/race/standing.hpp"
@@ -72,6 +73,7 @@ struct Vehicle {
     bool off_world = false;   // no ground under it
     // Put there by addVehicle: it stays, however far away from the players it is, and doesn't count for how many there may be.
     bool is_kept = false;
+    LightRules lights;
 
     // --- Its place on the path, as in RacerInfo ---
     float dir = 1;         // 1 drives along with the race, -1 comes the other way

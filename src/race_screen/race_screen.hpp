@@ -11,6 +11,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <array>
 #include <memory>
 #include <optional>
 #include <span>
@@ -97,6 +98,10 @@ private:
     bool canWatchOthers() const;
     void watchNext(std::size_t player, int direction);
     void redoIfChanged();  // the last step, if a player does something else by now
+    struct LightsNotice {
+        std::string text;
+        Uint64 end = 0;  // shown until then
+    };
     bool isInMenu(std::size_t player) const;  // what he presses is for a menu or the debug panel, not for his bike
     std::vector<RiderInput> inputs() const;
     void takeModInputs();  // the buttons that this race's mods have added
@@ -116,6 +121,8 @@ private:
     void closeDebug();
     bool toggleDebug(const SDL_Event& event);
     bool switchLights(const SDL_Event& event);
+    LightsNotice lightsNotice(bool is_on) const;
+    void noticeOwnLights();  // after a step, or after it was done again
     bool handleDebugEvent(const SDL_Event& event, const RaceWindow* window);
     void debugKeysChanged();  // the race stands still from now on, or goes on
     bool showsDebug() const { return m_debug && !m_menu; }
@@ -229,8 +236,9 @@ private:
     bool m_wants_crashes = false;
     RaceFinale m_own_finale;
     RaceFinale& m_finale;
-    std::string m_lights_notice;  // what switchLights() did, or why it can't
-    Uint64 m_lights_notice_end = 0;  // shown until then
+    LightsNotice m_lights_notice;  // what switchLights() did, or why it can't
+    std::array<LightsNotice, MAX_SCREEN_PLAYERS> m_own_lights_notices;  // of those who have switched the ones of their own bikes
+    std::array<bool, MAX_SCREEN_PLAYERS> m_had_lights = {};  // their own bikes before the last step
     int m_demo_camera = 0;  // which of its two; the next demo begins with the other one
     bool m_wants_quit = false;
     Uint64 m_frames_since = 0;

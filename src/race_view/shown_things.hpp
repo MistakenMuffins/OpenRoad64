@@ -36,6 +36,7 @@ struct ShownVehicle : ShownThing {  // its place is on the ground, in the middle
     Vec3f velocity;
     bool brakes = false;  // or it stands
     bool leaves_when_far = false;  // one of the traffic: see leaveFarTraffic()
+    LightRules lights;
     // Only of free ones, as those of the traffic never slide. In the order of tirePlacesOf(), and how much each slides, 0 to 1.
     bool has_tracks = false;
     bool jumped = true;  // it wasn't there a step ago, or far away
@@ -58,6 +59,7 @@ struct ShownObject : ShownThing {  // its place is that of its foot
     ObjectId id;
     int kind = 0;  // in WorldMap::object_kinds: its model
     float scale = 1;
+    LightRules lights;
     Vec3f velocity;
     TextId animation;  // empty: the one that always runs
     double animation_before = 0, animation_now = 0;  // seconds since it began

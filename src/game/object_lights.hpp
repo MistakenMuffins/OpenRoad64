@@ -1,11 +1,13 @@
 // Where the lights of bikes, vehicles, street lamps and other things are. They are only looks, and the game itself never
-// switches them on: that is up to mods, with Rider::has_lights, World::road_lights and World::signals. In the Object Editor
-// of the main menu one puts them on a thing; its file in objects has them then.
+// switches them on: that is up to mods, with World::road_lights, World::signals and a LightRules for each single thing, and to the
+// players for their own bikes with RideButton::LIGHTS. In the Object Editor of the main menu one puts them on a thing; its file in
+// objects has them then.
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <vector>
 
 #include "core/text_id.hpp"
@@ -50,18 +52,39 @@ constexpr std::size_t MOST_OBJECT_LIGHTS = 16;  // on one thing
 // here has its usual lights, one with an empty list has none.
 using ObjectLights = std::map<TextId, std::vector<ObjectLight>>;
 
-// Which signals are on. The game has no clock for them: a mod switches each of them on and off. By the numbers of things in
-// RoadThings, and one that isn't in here follows the switches for all.
+// Several kinds at once, a bit for each.
+using LightKinds = std::uint16_t;
+constexpr LightKinds lightBit(LightKind kind) { return static_cast<LightKinds>(1u << static_cast<unsigned>(kind)); }
+constexpr LightKinds ALL_LAMPS = lightBit(LightKind::RED) - 1;  // all kinds that are no signals
+constexpr LightKinds ALL_LIGHTS = (1u << LIGHT_KIND_COUNT) - 1;
+
+// What a single bike, vehicle or other thing has been told for itself. It counts before the switches for all, which decide about all
+// other kinds of its lights.
+struct LightRules {
+    LightKinds has_rule = 0;
+    LightKinds on = 0;  // of those
+
+    void set(LightKinds kinds, std::optional<bool> is_on);  // nothing: as the switches for all again
+    constexpr LightKinds lit(LightKinds by_switches) const { return static_cast<LightKinds>((by_switches & ~has_rule) | on); }
+    bool operator==(const LightRules&) const = default;
+};
+
+// Which signals are on. The game has no clock for them: a mod switches each of them on and off.
 struct Signals {
     struct OfThing {
         std::uint32_t thing = 0;
-        std::uint16_t on = 0;
+        LightRules rules;
+        bool operator==(const OfThing&) const = default;
     };
-    std::uint16_t on = 0;  // a bit for each LightKind
-    std::vector<OfThing> of_things;  // by their numbers
+    LightKinds on = 0;
+    // What stands beside the roads and has rules of its own, for its other lamps too. By the numbers in RoadThings.
+    std::vector<OfThing> of_things;
 
-    std::uint16_t onAt(std::uint32_t thing) const;
+    LightRules rulesOf(std::uint32_t thing) const;
     void setAll(LightKind kind, bool is_on);  // those that were switched by themselves too
-    void setAt(std::uint32_t thing, LightKind kind, bool is_on);
+    void setAt(std::uint32_t thing, LightKinds kinds, std::optional<bool> is_on);
+    void setRules(std::uint32_t thing, const LightRules& rules);
+    bool operator==(const Signals&) const = default;
 };
-constexpr std::uint16_t signalBit(LightKind kind) { return static_cast<std::uint16_t>(1u << static_cast<unsigned>(kind)); }
+// What the switches for all say: `has_lamps` is that for the lamps of such things.
+constexpr LightKinds switchedOn(bool has_lamps, LightKinds signals) { return static_cast<LightKinds>((has_lamps ? ALL_LAMPS : 0) | signals); }

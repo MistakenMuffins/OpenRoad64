@@ -244,11 +244,17 @@ void RaceScreen::begin() {
 // --- Moving on ---
 
 void RaceScreen::step() {
+    const World& world = m_driver.world();
+    const std::span<const RiderId> own = m_driver.ownRiders();
+    for (std::size_t i = 0; i < own.size(); i++) {
+        const Rider* const rider = world.riders.find(own[i]);
+        m_had_lights[i] = rider != nullptr && rider->has_lights;
+    }
     m_inputs = inputs();
     m_events.clear();
     m_driver.step(m_inputs, m_events);
+    noticeOwnLights();
 
-    const World& world = m_driver.world();
     m_show->shows_all_vehicles = m_settings.always_show_cars;
     m_show->step(world, m_driver.corrections());
     for (std::size_t i = 0; i < m_views.size(); i++) {
@@ -330,6 +336,7 @@ void RaceScreen::redoIfChanged() {
     m_inputs = std::move(wanted);
     m_events.clear();
     m_driver.redo(m_inputs, m_events);
+    noticeOwnLights();
 
     const World& world = m_driver.world();
     m_show->redo(world, m_part_of_step, m_driver.corrections());
@@ -700,16 +707,17 @@ void RaceScreen::showStandingLights(float darkness) {
     m_around.lights.clear();
     m_around.windows = world.road_lights.windows ? m_drawing.windows : nullptr;
     m_around.window_light = darkness;
-    const bool has_street_lamps = world.road_lights.street_lamps && darkness > 0;
+    const LightKinds by_switches = switchedOn(world.road_lights.street_lamps, world.signals.on);
     for (const StandingLights& thing : m_standing_lights) {
         if (m_taken.has(thing.number)) {
             continue;
         }
-        if (has_street_lamps) {
-            addLights(m_around.lights, thing.lights.at(m_around.seconds), thing.thing, darkness, false);
+        const LightKinds on = world.signals.rulesOf(thing.number).lit(by_switches);
+        if ((on & ALL_LAMPS) != 0 && darkness > 0) {
+            addLights(m_around.lights, thing.lights.at(m_around.seconds), thing.thing, darkness, false, on);
         }
         if (thing.has_signals) {
-            addSignals(m_around.lights, thing.lights.at(m_around.seconds), thing.thing, darkness, world.signals.onAt(thing.number));
+            addSignals(m_around.lights, thing.lights.at(m_around.seconds), thing.thing, darkness, on);
         }
     }
 }
@@ -867,9 +875,23 @@ bool RaceScreen::toggleDebug(const SDL_Event& event) {
     return true;
 }
 
+RaceScreen::LightsNotice RaceScreen::lightsNotice(bool is_on) const {
+    constexpr Uint64 SHOWN_NS = 2 * SDL_NS_PER_SECOND;
+    return {langText(!is_on ? "race.lights.off" : darknessOf(m_around.sunlight) > 0 ? "race.lights.on" : "race.lights.on_by_day"), m_last_ns + SHOWN_NS};
+}
+
+void RaceScreen::noticeOwnLights() {
+    const std::span<const RiderId> own = m_driver.ownRiders();
+    for (std::size_t i = 0; i < own.size() && i < m_inputs.size(); i++) {
+        const Rider* const rider = m_driver.world().riders.find(own[i]);
+        if (rider != nullptr && rider->has_lights != m_had_lights[i] && m_inputs[i].buttons.has(RideButton::LIGHTS)) {
+            m_own_lights_notices[i] = lightsNotice(rider->has_lights);
+        }
+    }
+}
+
 // Those of all bikes, as a mod would do it.
 bool RaceScreen::switchLights(const SDL_Event& event) {
-    constexpr Uint64 SHOWN_NS = 2 * SDL_NS_PER_SECOND;
     const bool is_busy = m_menu && (m_menu->settingsMenu().isOpen() || isTyping());
     if (!switchesLights(event) || isShow() || is_busy) {
         return false;
@@ -887,8 +909,10 @@ bool RaceScreen::switchLights(const SDL_Event& event) {
             world.road_lights = {.vehicles = !was_on, .street_lamps = !was_on, .windows = !was_on};
         });
     }
-    m_lights_notice = langText(!m_driver.canEdit() ? "debug.only_host" : was_on ? "race.lights.off" : darknessOf(m_around.sunlight) > 0 ? "race.lights.on" : "race.lights.on_by_day");
-    m_lights_notice_end = m_last_ns + SHOWN_NS;
+    m_lights_notice = lightsNotice(!was_on);
+    if (!m_driver.canEdit()) {
+        m_lights_notice.text = langText("debug.only_host");
+    }
     return true;
 }
 
@@ -1314,6 +1338,12 @@ void RaceScreen::drawHud(std::size_t window, float width, OverlayPainter& painte
             painter.textCentered(langText("race.watching", {{"name", rider->name}}), line, {30, 4.8f, 0, CREAM});
             painter.textCentered(langText("race.watching.help"), {line.x, line.y + LINE, line.w, LINE}, {19, 3.1f, 0, CREAM});
         }
+        if (const LightsNotice& notice = m_own_lights_notices[player]; isHere(view) && m_last_ns < notice.end) {
+            const float height = view.part.bottom - view.part.top;
+            const float from_top = height < 1 ? 0.4f : 0.2f;  // in a low view the names of others are above it
+            painter.textCentered(notice.text, {view.part.left * width, (view.part.top + height * from_top) * SCREEN_HEIGHT, (view.part.right - view.part.left) * width, 60},
+                                 {26, 4.2f, 0, CREAM});
+        }
     }
 }
 
@@ -1351,8 +1381,8 @@ void RaceScreen::drawOver(RaceWindow& window, std::size_t number, OverlayPainter
     if (const std::string notice = m_driver.notice(); !notice.empty() && !has_menu) {
         painter.textCentered(notice, {0, SCREEN_HEIGHT * 0.32f, width, 60}, {30, 4.8f, 0, CREAM});
     }
-    if (m_last_ns < m_lights_notice_end) {
-        painter.textCentered(m_lights_notice, {0, SCREEN_HEIGHT * 0.2f, width, 60}, {26, 4.2f, 0, CREAM});
+    if (m_last_ns < m_lights_notice.end) {
+        painter.textCentered(m_lights_notice.text, {0, SCREEN_HEIGHT * 0.2f, width, 60}, {26, 4.2f, 0, CREAM});
     }
     if (m_settings.show_frame_rate) {
         painter.textRight(std::to_string(m_frame_rate), width - 12, 8, {19, 3.1f, 0, CREAM});
