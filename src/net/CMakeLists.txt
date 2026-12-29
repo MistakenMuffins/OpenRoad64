@@ -5,6 +5,7 @@ add_library(net STATIC
     game_search.cpp
     host.cpp
     host_thread.cpp
+    light_delay.cpp
     link.cpp
     messages.cpp
     script_steps.cpp

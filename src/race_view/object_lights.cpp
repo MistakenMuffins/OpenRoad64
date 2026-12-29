@@ -295,9 +295,9 @@ Light lightOf(const ObjectLight& light, const LitThing& thing, float strength, b
     return shown;
 }
 
-void addLights(std::vector<Light>& to, std::span<const ObjectLight> lights, const LitThing& thing, float strength, bool brakes) {
+void addLights(std::vector<Light>& to, std::span<const ObjectLight> lights, const LitThing& thing, float strength, bool brakes, LightKinds on) {
     for (const ObjectLight& light : lights) {
-        if (isSignal(light.kind)) {
+        if (isSignal(light.kind) || (on & lightBit(light.kind)) == 0) {
             continue;
         }
         to.push_back(lightOf(light, thing, strength, brakes));
@@ -306,10 +306,10 @@ void addLights(std::vector<Light>& to, std::span<const ObjectLight> lights, cons
     }
 }
 
-void addSignals(std::vector<Light>& to, std::span<const ObjectLight> lights, const LitThing& thing, float darkness, std::uint16_t on) {
+void addSignals(std::vector<Light>& to, std::span<const ObjectLight> lights, const LitThing& thing, float darkness, LightKinds on) {
     constexpr float BY_DAY = 0.35f;
     for (const ObjectLight& light : lights) {
-        if (isSignal(light.kind) && (on & signalBit(light.kind)) != 0) {
+        if (isSignal(light.kind) && (on & lightBit(light.kind)) != 0) {
             to.push_back(lightOf(light, thing, std::max(darkness, BY_DAY), false));
             to.back().pool.strength *= darkness;
         }

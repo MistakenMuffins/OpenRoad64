@@ -8,6 +8,7 @@
 #include "game/things/motion.hpp"
 #include "game/things/moving_object.hpp"
 #include "game/things/taken_things.hpp"
+#include "mods/lua_lights.hpp"
 #include "mods/lua_motion.hpp"
 #include "mods/lua_things.hpp"
 #include "mods/lua_vehicles.hpp"
@@ -102,6 +103,11 @@ int objectSetAnimation(ScriptState& state, std::uint64_t key, const Args& args) 
     object.animation_step = state.world->step;
     return 0;
 }
+int objectSetLights(ScriptState& state, std::uint64_t key, const Args& args) { return setLights(args, objectToChange(state, key, args).lights); }
+int objectHasLights(ScriptState& state, std::uint64_t key, const Args& args) {
+    const World& world = raceFor(state, args.call());
+    return giveLights(args, objectOf(state, key, args).lights.lit(switchedOn(world.road_lights.street_lamps, world.signals.on)));
+}
 // Whether it stands where it was taken from again.
 int objectPutBack(ScriptState& state, std::uint64_t key, const Args& args) {
     args.expectCount(0);
@@ -131,6 +137,8 @@ constexpr ThingFunction OBJECT_FUNCTIONS[] = {
     {"scale", objectScale},
     {"setScale", objectSetScale},
     {"setAnimation", objectSetAnimation},
+    {"setLights", objectSetLights},
+    {"hasLights", objectHasLights},
     {"putBack", objectPutBack},
 };
 
@@ -260,7 +268,7 @@ void forEachThing(ScriptState& state, const World& world, const Use& use) {
     }
 }
 
-// All with that model, each with the number that race.setSignal and race.takeThing know it by.
+// All with that model, each with the number that race.setSignal, race.setThingLights and race.takeThing know it by.
 int raceThings(ScriptState& state, const Args& args) {
     const World& world = raceFor(state, args.call());
     const TextId wanted = args.id("a model's ID");

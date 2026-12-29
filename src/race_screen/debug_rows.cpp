@@ -207,7 +207,7 @@ std::vector<MenuRow> DebugRows::roadRows() {
     };
     // Nothing here blinks by itself: that is for mods.
     for (const auto& [label_key, kind] : SIGNALS) {
-        rows.push_back(onOff(label_key, "debug.signals.help", (world().signals.on & signalBit(kind)) != 0, [this, kind](bool is_on) { change([=](World& world) { world.signals.setAll(kind, is_on); }); }));
+        rows.push_back(onOff(label_key, "debug.signals.help", (world().signals.on & lightBit(kind)) != 0, [this, kind](bool is_on) { change([=](World& world) { world.signals.setAll(kind, is_on); }); }));
     }
     return usable(std::move(rows));
 }

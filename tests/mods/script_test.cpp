@@ -388,11 +388,47 @@ void testSignals() {
     race.world.content.things = things;
     race.scripts->onStep(race.world);
     expect(g_log.empty(), g_log.empty() ? "things and their switches" : g_log[0].c_str());
-    expect(race.world.signals.onAt(0) == signalBit(LightKind::RED) && race.world.signals.onAt(2) == signalBit(LightKind::GREEN), "the World has them");
+    expect(race.world.signals.rulesOf(0).lit(race.world.signals.on) == lightBit(LightKind::RED) && race.world.signals.rulesOf(2).lit(race.world.signals.on) == lightBit(LightKind::GREEN), "the World has them");
     race.world.step = 1;
     race.scripts->onStep(race.world);
-    expect(g_log.empty() && race.world.signals.onAt(2) == (signalBit(LightKind::RED) | signalBit(LightKind::GREEN)), "a switch for all is for single ones too");
+    expect(g_log.empty() && race.world.signals.rulesOf(2).lit(race.world.signals.on) == (lightBit(LightKind::RED) | lightBit(LightKind::GREEN)), "a switch for all is for single ones too");
     expect(startRace(race.world, race.world.track) && race.world.signals.on == 0 && race.world.signals.of_things.empty(), "a new race begins without any");
+    const auto expectLights = [&](const std::string& script, const char* what) {
+        TestRace each({makeMod("test_mod", "events.onRaceStart(function() " + script + " end)")});
+        expectText(each.error, "", what);
+        each.world.content.things = things;
+        g_log.clear();
+        each.scripts->onRaceStart(each.world);
+        expect(g_log.empty(), g_log.empty() ? what : g_log[0].c_str());
+    };
+    expectLights(R"(
+        local one, other = race.things("base:model_light")[1], race.things("base:model_light")[2]
+        race.setStreetLights(true)
+        race.setThingLights(one, false)
+        assert(not race.thingLights(one) and race.thingLights(other) and race.thingLights(other, LightKind.STREET))
+        race.setThingLights(one, true, LightKind.GLOW)
+        assert(race.thingLights(one) and race.thingLights(one, LightKind.GLOW) and not race.thingLights(one, LightKind.STREET))
+        race.setThingLights(one, true, LightKind.RED)
+        assert(race.signal(LightKind.RED, one) and not race.signal(LightKind.RED, other))
+        race.setThingLights(one, nil) race.setThingLights(one, nil, LightKind.RED)
+        assert(race.thingLights(one, LightKind.STREET) and not race.signal(LightKind.RED, one)))", "single things beside the roads");
+    expectLights(R"(
+        local it = race.addObject({ model = "base:model_tree", x = 0, y = 0, z = 0 })
+        race.setStreetLights(false) assert(not it.hasLights())
+        race.setStreetLights(true) assert(it.hasLights())
+        it.setLights(false) assert(not it.hasLights())
+        it.setLights(nil) assert(it.hasLights()))", "objects");
+    expectLights(R"(
+        local r = race.riders()[1]
+        r.setLights(true) assert(r.hasLights() and r.hasLights(LightKind.TAIL) and not r.hasLights(LightKind.RED))
+        r.setLights(false, LightKind.TAIL) assert(r.hasLights() and not r.hasLights(LightKind.TAIL))
+        race.setSignal(LightKind.RED, true) assert(r.hasLights(LightKind.RED))
+        race.setSignal(LightKind.RED, false)
+        r.setLights(true) assert(r.hasLights(LightKind.TAIL))
+        r.setLights(nil) assert(not r.hasLights()))", "and bikes");
+    expectInRace("race.riders()[1].setLights('on')", "needs true, false or nil");
+    expectInRace("race.riders()[1].setLights(true, 'red')", "LightKind");
+    expectInRace("race.setThingLights({ number = 1 })", "takes");
     expectInRace("race.setSignal(LightKind.HEAD, true)", "is for signals such as LightKind.RED");
     expectInRace("race.setSignal(LightKind.RED, true, 5)", "needs a thing from race.things, got number 5");
     expectInRace("race.setSignal(LightKind.RED, true, { number = 5 })", "there is no thing with the number 5");

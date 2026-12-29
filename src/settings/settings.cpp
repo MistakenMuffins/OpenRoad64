@@ -212,6 +212,7 @@ Settings loadSettings(const std::string& file_path) {
     for (const auto& [name, value] : lines) {
         readSetting(settings, name, value);
     }
+    leaveTakenDefaults(settings.controls, [&](const std::string& name) { return lines.contains(name); });
     knownLines()[file_path] = lines;
     settings.mods = savedMods()[file_path] = loadModSettings(modSettingsPath(file_path));
     return settings;

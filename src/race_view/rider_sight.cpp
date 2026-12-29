@@ -290,6 +290,7 @@ void updateShownRiders(std::vector<ShownRider>& riders, const World& world, std:
             shown.attachments = rider.attachments;
             shown.kind = rider.bike;
             shown.has_lights = rider.has_lights;
+            shown.lights = rider.lights;
         }
     }
 }

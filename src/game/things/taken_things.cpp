@@ -16,6 +16,8 @@ ObjectId takeThing(World& world, std::uint32_t number) {
     object.turn = object.turn_next = thing.rotation;
     object.scale = thing.scale.x;
     object.taken_thing = number;
+    object.lights = world.signals.rulesOf(number);
+    world.signals.setRules(number, {});
     return id;
 }
 
@@ -25,6 +27,7 @@ bool putThingBack(World& world, ObjectId id) {
         return false;
     }
     std::erase(world.taken_things, object->taken_thing);
+    world.signals.setRules(object->taken_thing, object->lights);
     removeObject(world, id);
     return true;
 }

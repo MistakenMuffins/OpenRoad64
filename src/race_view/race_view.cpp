@@ -457,8 +457,8 @@ void RaceShow::addRider(RaceView& view, const ShownRider& rider, const RiderSigh
         if (!rider.attachments.empty()) {
             addAttachments(view, rider, AttachTo::BIKE, bikeModel(rider.bike), *bike.model, Instance(instance), first_pose, look);
         }
-        if (rider.has_lights) {
-            addLamps(view, rider, state, *bike.model, look);
+        if (const LightKinds on = rider.lights.lit(switchedOn(rider.has_lights, m_signals_on)); on != 0) {
+            addLamps(view, rider, state, *bike.model, look, on);
         }
     }
     const TextId body_id = riderModel(state.rider.seat, rider.figure);
@@ -552,9 +552,10 @@ void RaceShow::addAttachments(RaceView& view, const ShownRider& rider, AttachTo 
 }
 
 // What a mod says counts first, then the bike's own file in objects.
-void RaceShow::addLamps(RaceView& view, const ShownRider& rider, const RiderSight& state, const Model& model, const RaceLook& look) {
+void RaceShow::addLamps(RaceView& view, const ShownRider& rider, const RiderSight& state, const Model& model, const RaceLook& look, LightKinds on) {
     constexpr float SEEN = 250;  // metres
-    if (look.darkness <= 0 || RR_vec3DistanceSq(state.bike_place, view.m_shown.eye) > SEEN * SEEN) {
+    const bool shines = (on & ALL_LAMPS) != 0 && look.darkness > 0;
+    if ((!shines && (on & ~ALL_LAMPS) == 0) || RR_vec3DistanceSq(state.bike_place, view.m_shown.eye) > SEEN * SEEN) {
         return;
     }
     const std::vector<ObjectLight>* lamps = findLights(rider.kind, m_lamps, {});
@@ -568,7 +569,11 @@ void RaceShow::addLamps(RaceView& view, const ShownRider& rider, const RiderSigh
         }
         lamps = &usual->second;
     }
-    addLights(view.m_scene.lights, *lamps, {preciseOf(state.bike_place), state.bike_rotation, model.lowest.z}, look.darkness, state.rider.brake_time > 0);
+    const LitThing bike = {preciseOf(state.bike_place), state.bike_rotation, model.lowest.z};
+    if (shines) {
+        addLights(view.m_scene.lights, *lamps, bike, look.darkness, state.rider.brake_time > 0, on);
+    }
+    addSignals(view.m_scene.lights, *lamps, bike, look.darkness, on);
 }
 
 // Where the model of a mod's vehicle is, whose place is on the ground in its middle.
@@ -611,14 +616,15 @@ void RaceShow::addVehicles(RaceView& view, float part_of_step, const RaceLook& l
         instance.light = lightOf(vehicle.color);
         instance.has_one_shade = true;
         instance.textures_stand_still = look.bugs.has(OriginalBug::POLICE_LIGHTS_FROZEN);
-        const bool shines = m_road_lights.vehicles && look.darkness > 0;
-        const std::vector<ObjectLight>* const lights = shines || m_signals_on != 0 ? findLights(model, m_lamps, m_assets.object_lights) : nullptr;
+        const LightKinds on = vehicle.lights.lit(switchedOn(m_road_lights.vehicles, m_signals_on));
+        const bool shines = (on & ALL_LAMPS) != 0 && look.darkness > 0;
+        const std::vector<ObjectLight>* const lights = shines || (on & ~ALL_LAMPS) != 0 ? findLights(model, m_lamps, m_assets.object_lights) : nullptr;
         if (lights != nullptr && models.model != nullptr) {
             const LitThing thing = {instance.position, shown.rotation, models.model->lowest.z};
             if (shines) {
-                addLights(view.m_scene.lights, *lights, thing, look.darkness, vehicle.brakes);
+                addLights(view.m_scene.lights, *lights, thing, look.darkness, vehicle.brakes, on);
             }
-            addSignals(view.m_scene.lights, *lights, thing, look.darkness, m_signals_on);
+            addSignals(view.m_scene.lights, *lights, thing, look.darkness, on);
         }
     }
 }
@@ -666,13 +672,14 @@ void RaceShow::addObjects(RaceView& view, float part_of_step, const RaceLook& lo
         instance.rotation = shown.rotation;
         instance.scale = {object.scale, object.scale, object.scale};
         instance.has_one_shade = true;
-        const bool shines = m_road_lights.street_lamps && look.darkness > 0;
-        if (const std::vector<ObjectLight>* const lights = shines || m_signals_on != 0 ? findLights(id, m_lamps, m_assets.object_lights) : nullptr) {
+        const LightKinds on = object.lights.lit(switchedOn(m_road_lights.street_lamps, m_signals_on));
+        const bool shines = (on & ALL_LAMPS) != 0 && look.darkness > 0;
+        if (const std::vector<ObjectLight>* const lights = shines || (on & ~ALL_LAMPS) != 0 ? findLights(id, m_lamps, m_assets.object_lights) : nullptr) {
             const LitThing thing = {instance.position, shown.rotation, models.model->lowest.z, instance.scale};
             if (shines) {
-                addLights(view.m_scene.lights, *lights, thing, look.darkness, false);
+                addLights(view.m_scene.lights, *lights, thing, look.darkness, false, on);
             }
-            addSignals(view.m_scene.lights, *lights, thing, look.darkness, m_signals_on);
+            addSignals(view.m_scene.lights, *lights, thing, look.darkness, on);
         }
     }
 }

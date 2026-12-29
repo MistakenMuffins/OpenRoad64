@@ -27,6 +27,7 @@
 #include <fstream>
 #include <set>
 
+#include "game/cars/free_cars.hpp"
 #include "net/world_parts.hpp"
 #include "../attachments_mod.hpp"
 #include "../moving_glb.hpp"
@@ -417,7 +418,7 @@ void testInput() {
 
     // All that a ride needs has its key.
     const std::pair<N64Input, RideButton> BUTTONS[] = {{N64_B, RideButton::BRAKE}, {N64_R, RideButton::BRAKE}, {N64_A, RideButton::WHEELIE},
-        {N64_L, RideButton::TAUNT}, {N64_C_UP, RideButton::NEXT_WEAPON}, {N64_C_RIGHT, RideButton::PUNCH}, {N64_C_DOWN, RideButton::BACKHAND}, {N64_C_LEFT, RideButton::KICK}};
+        {N64_L, RideButton::TAUNT}, {N64_C_UP, RideButton::NEXT_WEAPON}, {N64_C_RIGHT, RideButton::PUNCH}, {N64_C_DOWN, RideButton::BACKHAND}, {N64_C_LEFT, RideButton::KICK}, {LIGHTS_INPUT, RideButton::LIGHTS}};
     bool all_work = true;
     input.releaseAll();
     Uint64 time = 1000;
@@ -1325,7 +1326,7 @@ void testDebugPanel(Drawing& drawing, const std::string& folder) {
     }
     expect(has_police, "the police come");
     choose_button("editor.red", 1);
-    expect(world.signals.on == signalBit(LightKind::RED), "the signals have their switches here");
+    expect(world.signals.on == lightBit(LightKind::RED), "the signals have their switches here");
     ride.picture("debug_road");
 
     openTab(DEBUG_RIDERS);
@@ -1484,6 +1485,27 @@ void testWorld(Drawing& drawing, const std::string& folder) {
     const std::unique_ptr<ReplayRace> again = ReplayRace::open(drawing.assets, replay, ReplayPart::WHOLE_RACE, {}, problem);
     expect(again != nullptr, ("the replay can be watched " + problem).c_str());
     useWorlds(drawing, {});
+}
+
+// Which track has the most street lamps beside the first part of its road.
+std::string trackWithLamps(const Drawing& drawing) {
+    std::string track_id;
+    std::ptrdiff_t most = 0;
+    for (const auto& [id, track] : raceContent(drawing.assets).tracks) {
+        std::ptrdiff_t count = 0;
+        for (const WorldCell& cell : drawing.assets.world.cells) {
+            count += std::ranges::count_if(cell.scenery, [&](const SceneryItem& item) {
+                const auto& start = track.path->start_place;
+                return item.is_here && item.model.text().find("street_lamp") != std::string::npos && std::hypot(item.position.x - start.x, item.position.y - start.y) < 400;
+            });
+        }
+        if (count > most) {
+            most = count;
+            track_id = id.text();
+        }
+    }
+    std::printf("      %s has %d street lamps near its start\n", track_id.c_str(), static_cast<int>(most));
+    return track_id;
 }
 
 // The bikes' files, the Object Editor, and the lights that it has put on them in a race.
@@ -1766,23 +1788,7 @@ void testLights(Drawing& drawing, const std::string& folder) {
     expect(checksumOf(raceContent(drawing.assets)) == before, "and nothing else has changed");
     expect(drawing.assets.ignore_light.size() == 1, "what ignores the light is saved");
 
-    // Where most street lamps stand beside the first part of the road.
-    std::string track_id;
-    std::ptrdiff_t most = 0;
-    for (const auto& [id, track] : raceContent(drawing.assets).tracks) {
-        std::ptrdiff_t count = 0;
-        for (const WorldCell& cell : drawing.assets.world.cells) {
-            count += std::ranges::count_if(cell.scenery, [&](const SceneryItem& item) {
-                const auto& start = track.path->start_place;
-                return item.is_here && item.model.text().find("street_lamp") != std::string::npos && std::hypot(item.position.x - start.x, item.position.y - start.y) < 400;
-            });
-        }
-        if (count > most) {
-            most = count;
-            track_id = id.text();
-        }
-    }
-    std::printf("      %s has %d street lamps near its start\n", track_id.c_str(), static_cast<int>(most));
+    const std::string track_id = trackWithLamps(drawing);
     RaceChoices choices = choose(track_id.c_str(), 1);
     choices.computer_riders.count = 8;
     Hands ride(drawing, choices, folder);
@@ -1861,7 +1867,7 @@ void testArrows(Drawing& drawing, const std::string& folder) {
         board.model = drawing.uploaded.model(id);
         scene.instances.push_back(board);
         std::vector<Light> shown;
-        addSignals(scene.lights, lights.at(scene.seconds), {{}, {}, model.lowest.z}, 1, signalBit(LightKind::ARROW));
+        addSignals(scene.lights, lights.at(scene.seconds), {{}, {}, model.lowest.z}, 1, lightBit(LightKind::ARROW));
         std::printf("      after %.3f s:", scene.seconds);
         for (const Light& light : scene.lights) {
             std::printf(" (%.2f %.2f %.2f)", light.position.x, light.position.y, light.position.z);
@@ -1923,7 +1929,7 @@ void testSignals(Drawing& drawing, const std::string& folder) {
     ride.waitForStart();
     drawing.renderer->setSettings(renderSettings(ride.settings));
     const Signals& signals = ride.world().signals;
-    expect((signals.on & signalBit(LightKind::ARROW)) != 0 && signals.of_things.size() > 100, "the mod switches the signals");
+    expect((signals.on & lightBit(LightKind::ARROW)) != 0 && signals.of_things.size() > 100, "the mod switches the signals");
     int pictures = 0;
     for (int i = 0; i < 900 && pictures < 6; i++) {
         ride.go(0.1);
@@ -1932,7 +1938,7 @@ void testSignals(Drawing& drawing, const std::string& folder) {
         for (const StandingThing& thing : content.things->standing) {
             const Vec3f way = RR_vec3Sub(thing.position, bike.pos);
             const float ahead = RR_vec3Dot(way, bike.axes.x);
-            if (isTrafficLight(thing) && ahead > 12 && ahead < 40 && RR_vec3Length(way) < 45 && std::popcount(signals.onAt(number)) >= 1) {
+            if (isTrafficLight(thing) && ahead > 12 && ahead < 40 && RR_vec3Length(way) < 45 && std::popcount(signals.rulesOf(number).lit(signals.on)) >= 1) {
                 savePicture(ride.look(1280, 720), std::format("{}/signals_{}.ppm", folder, pictures++));
                 ride.go(1.5);
                 break;
@@ -3509,6 +3515,92 @@ public:
     Uint16 strength = 0;  // of the last time that it shook
 };
 
+// At night: a car with its lights among dark ones, a lamp that is off among the others, and the own bike's
+// before and after its button, by keyboard and gamepad.
+void testSingleLights(Drawing& drawing, const std::string& folder) {
+    const std::string track_id = trackWithLamps(drawing);
+    RaceChoices choices = choose(track_id.c_str(), 1);
+    choices.computer_riders.count = 0;
+    choices.sun_height = -24;
+    const FakeGamepad pad;
+    Hands ride(drawing, choices, folder);
+    ride.settings.has_sunlight = ride.settings.has_shadows = true;
+    drawing.renderer->setSettings(renderSettings(ride.settings));
+    ride.waitForStart();
+    const auto look = [&](const char* name) { savePicture(ride.look(1280, 720), std::format("{}/single_{}.ppm", folder, name)); };
+    World& world = const_cast<World&>(ride.world());
+
+    look("bike_off");
+    ride.key(SDL_SCANCODE_H, true);
+    ride.go(1);
+    expect(ride.rider().has_lights, "the button on the keyboard switches the own bike's lights, once while it is held");
+    look("bike_key");
+    ride.key(SDL_SCANCODE_H, false);
+    ride.go(3);
+    look("bike_on");
+    ride.button(pad.id, SDL_GAMEPAD_BUTTON_LEFT_STICK, true);
+    ride.go(0.2);
+    ride.button(pad.id, SDL_GAMEPAD_BUTTON_LEFT_STICK, false);
+    ride.go(0.2);
+    expect(!ride.rider().has_lights, "pressing the gamepad's stick switches them back");
+    look("bike_pad");
+
+    const Body& bike = ride.rider().machine.body;
+    std::vector<VehicleId> cars;
+    for (int i = 0; i < 3; i++) {
+        const Vec3f place = RR_vec3Add(bike.pos, RR_vec3Add(RR_vec3Scale(bike.axes.x, 14), RR_vec3Scale(bike.axes.y, 5.0f * static_cast<float>(1 - i))));
+        cars.push_back(addFreeCar(world, 0, {place.x, place.y, place.z + 0.5f}, std::atan2(bike.axes.x.y, bike.axes.x.x) + PI));
+    }
+    ride.go(3);
+    world.vehicles.find(cars[1])->lights.set(ALL_LAMPS, true);
+    ride.go(0.1);
+    look("car");
+    world.road_lights.vehicles = true;
+    world.vehicles.find(cars[1])->lights.set(ALL_LAMPS, false);
+    ride.go(0.1);
+    look("car_off");
+    for (const VehicleId car : cars) {
+        world.vehicles.remove(car);
+    }
+
+    // On the way there is a place with several street lamps ahead. The nearest one goes out.
+    world.road_lights.street_lamps = true;
+    ride.race.hands = [&](const Rider& rider, std::size_t) { return roadInput(ride.world(), rider, 0); };
+    std::uint32_t lamp = 0;
+    int lamps_ahead = 0;
+    for (int i = 0; i < 900 && lamps_ahead < 2; i++) {
+        ride.go(0.1);
+        lamps_ahead = 0;
+        float nearest = 140;  // metres
+        std::uint32_t number = 0;
+        for (const StandingThing& thing : world.content.things->standing) {
+            const Vec3f way = RR_vec3Sub(thing.position, bike.pos);
+            const float metres = RR_vec3Length(way);
+            if (thing.model.text().find("street_lamp") != std::string::npos && RR_vec3Dot(way, bike.axes.x) > 0.95f * metres && metres > 20 && metres < 140) {
+                lamps_ahead++;
+                lamp = metres < nearest ? number : lamp;
+                nearest = std::min(nearest, metres);
+            }
+            number++;
+        }
+    }
+    expect(lamps_ahead >= 2, "street lamps stand together");
+    look("lamps");
+    world.signals.setAt(lamp, ALL_LAMPS, false);
+    ride.go(0.05);
+    look("lamp_off");
+
+    choices.player_count = 2;
+    Hands both(drawing, choices, folder);
+    both.waitForStart();
+    both.key(SDL_SCANCODE_U, true);
+    both.go(0.2);
+    both.key(SDL_SCANCODE_U, false);
+    const World& shared = both.world();
+    expect(shared.riders.find(both.race.ownRiders()[1])->has_lights != shared.riders.find(both.race.ownRiders()[0])->has_lights, "in a split screen each has his own button");
+    savePicture(both.look(1280, 720), folder + "/single_split.ppm");
+}
+
 // Rides along the road by itself, through the network inside this PC.
 class OnlineRide : public NetRace {
 public:
@@ -4869,7 +4961,7 @@ void testRightStick() {
     PlayerControls bare = defaults.players[0];
     bare.right_stick = RIGHT_STICK_CAMERA;
     expect(bindPad(bare, N64_B, {SDL_GAMEPAD_BUTTON_WEST}).left_without == N64_C_LEFT && !bare.camera_pad[N64_C_LEFT].exists(), "one knows which move lost its button to one that had none");
-    expect(bindPad(bare, N64_C_LEFT, {SDL_GAMEPAD_BUTTON_LEFT_STICK}).left_without == -1 && bindPad(bare, N64_A, {SDL_GAMEPAD_BUTTON_NORTH}).left_without == -1,
+    expect(bindPad(bare, N64_C_LEFT, {SDL_GAMEPAD_BUTTON_RIGHT_PADDLE1}).left_without == -1 && bindPad(bare, N64_A, {SDL_GAMEPAD_BUTTON_NORTH}).left_without == -1,
            "but none does to a new button, or in a trade");
     Controls one_less = defaults;
     one_less.players[0].keys[N64_B] = SDL_SCANCODE_UNKNOWN;
@@ -6022,6 +6114,12 @@ int main(int argc, char** argv) {
             return finishTest("ride_test");
         }
         const std::string part = argc > 3 ? argv[3] : "";
+        if (part == "single_lights") {
+            testSingleLights(*drawing, folder);
+            stopWatchdog();
+            expect(log.problems() == 0, "nothing in the log");
+            return finishTest("ride_test");
+        }
         if (part == "lamps") {
             testLights(*drawing, folder);
             testHills(*drawing, folder);

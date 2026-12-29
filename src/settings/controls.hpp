@@ -4,9 +4,10 @@
 #include <SDL3/SDL.h>
 
 #include <array>
+#include <functional>
 #include <string>
 
-// Everything on an N64 controller, in the order the Controls screen shows it.
+// Everything on an N64 controller, and what it had no button for.
 enum N64Input : int {
     N64_STICK_UP,
     N64_STICK_DOWN,
@@ -26,6 +27,7 @@ enum N64Input : int {
     N64_DPAD_DOWN,
     N64_DPAD_LEFT,
     N64_DPAD_RIGHT,
+    LIGHTS_INPUT,  // ours: those of the own bike
     N64_INPUT_COUNT,
 };
 
@@ -128,5 +130,8 @@ bool resetControls(Controls& controls, int player, bool takes_back);
 // For the settings file: "key1_a=X" and "pad1_a=a" of the first player, "camera_pad1_a=a", "rumble1=3", "right_stick1=0", "mouse_look1=0". They ignore what they don't know.
 std::string writeControls(const Controls& controls);
 void readControl(Controls& controls, const std::string& name, const std::string& value);
+// Once the whole file is read. One from before LIGHTS_INPUT leaves it on its defaults, but not where a player has put them on something
+// else, nor a key for one who has none. `is_in_file` says whether the file has a line of that name.
+void leaveTakenDefaults(Controls& controls, const std::function<bool(const std::string& name)>& is_in_file);
 // From before each player had his own: "pad_a=a" and "rumble=1" were for all.
 void readOldControl(Controls& controls, const std::string& name, const std::string& value);

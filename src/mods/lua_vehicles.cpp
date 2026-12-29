@@ -17,6 +17,7 @@
 #include "game/things/seats.hpp"
 #include "game/traffic/spawn.hpp"
 #include "game/traffic/traffic.hpp"
+#include "mods/lua_lights.hpp"
 #include "mods/lua_motion.hpp"
 #include "mods/lua_things.hpp"
 
@@ -341,6 +342,12 @@ int vehicleSetSiren(ScriptState& state, std::uint64_t key, const Args& args) {
 }
 int vehicleHasSiren(ScriptState& state, std::uint64_t key, const Args& args) { return readVehicle(state, key, args, wantsSiren); }
 
+int vehicleSetLights(ScriptState& state, std::uint64_t key, const Args& args) { return setLights(args, vehicleToChange(state, key, args).lights); }
+int vehicleHasLights(ScriptState& state, std::uint64_t key, const Args& args) {
+    const World& world = raceFor(state, args.call());
+    return giveLights(args, vehicleToRead(state, key, args).lights.lit(switchedOn(world.road_lights.vehicles, world.signals.on)));
+}
+
 int vehicleSetEngineSound(ScriptState& state, std::uint64_t key, const Args& args) {
     Vehicle& car = vehicleToChange(state, key, args);
     args.expectCount(1);
@@ -393,6 +400,8 @@ constexpr ThingFunction VEHICLE_FUNCTIONS[] = {
     {"setSiren", vehicleSetSiren},
     {"hasSiren", vehicleHasSiren},
     {"setEngineSound", vehicleSetEngineSound},
+    {"setLights", vehicleSetLights},
+    {"hasLights", vehicleHasLights},
 };
 
 // --- race ---

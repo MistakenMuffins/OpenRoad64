@@ -218,7 +218,8 @@ struct EnumNames<RideButton> {
     static constexpr int COUNT = RIDE_BUTTON_COUNT;
     static constexpr std::pair<const char*, RideButton> VALUES[] = {
         {"BRAKE", RideButton::BRAKE}, {"WHEELIE", RideButton::WHEELIE}, {"TAUNT", RideButton::TAUNT}, {"NEXT_WEAPON", RideButton::NEXT_WEAPON},
-        {"PUNCH", RideButton::PUNCH}, {"BACKHAND", RideButton::BACKHAND}, {"KICK", RideButton::KICK}};
+        {"PUNCH", RideButton::PUNCH}, {"BACKHAND", RideButton::BACKHAND}, {"KICK", RideButton::KICK},
+        {"LIGHTS", RideButton::LIGHTS}};
 };
 
 template <>

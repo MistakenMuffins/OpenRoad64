@@ -253,8 +253,8 @@ and not `onRaceEnd` and `onRide`.
 | `rider.leave({ x =, y =, z =, heading =, speed = })` | Race | They are on their bike again, with the next step. `false` if they sit in nothing |
 | `rider.seat()` | Race | Three values: the vehicle or object that they sit in, `true` if it is a vehicle that they drive, and `true` if it is a vehicle at all. `nil` if they are on their bike, and once they were told to leave |
 | `rider.waterDepth()` | Race | How many metres his bike has sunk in water: 0.4 more in each second, and 0 again outside of it. From 0.15 on the HUD says that he is in the water, and above 0.75 he is put back on the road |
-| `rider.setLights(on)` | Race | The lights of their bike. They only shine when it is dark. Off, unless a mod switches them on |
-| `rider.hasLights()` | Race | |
+| `rider.setLights(on, kind)` | Race | The lights of their bike. They only shine when it is dark. Off, unless a mod or the player's own button switches them on. With a `kind`, such as `LightKind.TAIL`, only those, see [lights](#lights-and-the-folder-objects) |
+| `rider.hasLights(kind)` | Race | Whether that kind is on; without `kind` whether any lamp is |
 | `rider.isInRace()` | Race | `false` once the rider has left. Then every other function of the rider is an error |
 | `rider.setOrders({ offset =, dodges =, speed =, most_speed =, hold =, never = })` | Race | What one of the computer's riders does instead of what they decide themselves; see "Telling riders what to do". Changes only what you name; `false` takes one back |
 | `rider.orders()` | Race | A copy of what is ordered now: `dodges`, `hold`, `never`, `pressed`, and if they are set `offset`, `speed`, `most_speed` and `controls` |
@@ -364,6 +364,8 @@ and not `onRaceEnd` and `onRide`.
 | `vehicle.setSiren(on)` | Race | Only for police cars and ambulances: `true` or `false`, and with `nil` it is as usual again |
 | `vehicle.hasSiren()` | Race | Whether it is on now |
 | `vehicle.setEngineSound(on)` | Race | `false`: its engine is silent, for one of your own with `sound.play`. Horn, siren and tires go on |
+| `vehicle.setLights(on, kind)` | Race | The lights of this vehicle alone, whatever `race.setVehicleLights` says. `nil`: it follows that again. See [lights](#lights-and-the-folder-objects) |
+| `vehicle.hasLights(kind)` | Race | Whether that kind is on; without `kind` whether any lamp is |
 | `vehicle.startChase(rider)` | Race | Only for police cars: the car is after that one now. Gives whether it is: not if the rider is out of the race, or if the police's `car_chase_seconds` is 0 |
 | `vehicle.endChase()` | Race | Only for police cars: it only drives along, whoever passes |
 | `vehicle.isChasing()` | Race | |
@@ -379,6 +381,8 @@ and not `onRaceEnd` and `onRide`.
 | `race.windowLights()` | Race | |
 | `race.setSignal(kind, on, thing)` | Race | Switches one kind of signal: `LightKind.RED`, `AMBER`, `GREEN`, `CROSSING_LEFT`, `CROSSING_RIGHT`, `WARNING` or `ARROW`. Without `thing` on everything that has one, else only on that one. See "Signals" |
 | `race.signal(kind, thing)` | Race | Whether it is on; without `thing` the switch for all |
+| `race.setThingLights(thing, on, kind)` | Race | The lights of a single thing beside the roads, such as one street lamp. `thing` is one that `race.things` or `race.thingsNear` gave. `nil`: it follows the switches for all again. See [lights](#lights-and-the-folder-objects) |
+| `race.thingLights(thing, kind)` | Race | Whether that kind is on there; without `kind` whether any lamp is |
 | `race.things(model)` | Race | What stands beside the roads and has that model, such as `base:model_traffic_light_arm`: a list of `{ number, model, x, y, z, heading }`, in metres and degrees. It goes through the whole world, so call it once, in `events.onRaceStart`. Trees and buildings are not among them |
 | `race.thingsNear(place, metres)` | Race | The same for all models, but only what is so near to a place, a rider, a person, a vehicle or an object, the nearest first. It goes through the whole world too |
 | `race.takeThing(thing)` | Race | One that `race.things` or `race.thingsNear` gave becomes an object of yours, which stands where it stood. Nobody runs into it in its old place any more. `nil` if it is taken already, or one of the race's own signs, which can't be taken |
@@ -407,6 +411,8 @@ and not `onRaceEnd` and `onRide`.
 | `object.setGravity(times)` | Race | For a loose one, from -10 to 10: 1 is as usual, 0 lets it hover |
 | `object.setScale(scale)` | Race | From 0.01 to 100 times as large as its model, also for whoever runs into it |
 | `object.setAnimation(id)` | Race | The animation that it plays from now on, over and over. `"my_mod:walk"` is the one called `walk` in the model's own file; begin each name with your mod's. `nil`: again what the model plays by itself, see "Parts that move" |
+| `object.setLights(on, kind)` | Race | The lights of this object alone, whatever `race.setStreetLights` says. `nil`: it follows that again. See [lights](#lights-and-the-folder-objects) |
+| `object.hasLights(kind)` | Race | Whether that kind is on; without `kind` whether any lamp is |
 | `object.putBack()` | Race | For one from `race.takeThing`: it is gone, and the thing stands in its old place again. `false` if it never stood there |
 | `race.addZone({ name =, x =, y =, z =, radius =, height = })` | Race | One more zone for this race, as in a [world.json](#zones). `x`, `y` and `z` are the middle of its floor. At most 500 of all scripts |
 | `race.removeZone(name)` | Race | Takes away all zones of scripts with that name, and says whether there was one. Those of a world.json stay |
@@ -580,7 +586,7 @@ and a target are kept, and count when the computer goes on for a player who has 
 | `hold` | A list of buttons that they hold besides their own |
 | `never` | A list of buttons that they don't press, whatever they or a mod decide |
 
-A `RideButton` is `BRAKE`, `WHEELIE`, `TAUNT`, `NEXT_WEAPON`, `PUNCH`, `BACKHAND` or `KICK`. They are the ones that players have, so
+A `RideButton` is `BRAKE`, `WHEELIE`, `TAUNT`, `NEXT_WEAPON`, `PUNCH`, `BACKHAND`, `KICK` or `LIGHTS`. They are the ones that players have, so
 the bike does what it would do for them: a wheelie needs more than 6 metres a second, and of those who hold it about one in
 three falls, mostly after 1.5 to 3 seconds. While they hold the brake because of you they let go of the throttle;
 `hold = { RideButton.BRAKE }` stops them. `rider.press(button, seconds)` holds one for a while, and `rider.press(button, 0)` ends that.
@@ -1613,8 +1619,12 @@ The easiest way to place lights is "Object Editor" in the main menu: choose a th
 
 Lights stay off until a mod switches them on. To have them at night:
 
+    local was_dark
+    events.onRaceStart(function() was_dark = nil end)
     events.onStep(function()
         local is_dark = sky.sunHeight() < 5
+        if is_dark == was_dark then return end
+        was_dark = is_dark
         race.setVehicleLights(is_dark)
         race.setStreetLights(is_dark)
         race.setWindowLights(is_dark)
@@ -1623,7 +1633,39 @@ Lights stay off until a mod switches them on. To have them at night:
         end
     end)
 
-To try them without a mod, press F4 in a race: it switches all of them on or off, but for the signals.
+It only switches when it gets dark or light. Every player has a button for the lights of his own bike, `H` or pressing the left stick
+unless he has chosen another one. A mod that calls `rider.setLights` in every step would undo that at once. The computer's riders never switch theirs by themselves.
+
+To try them without a mod, press F4 in a race: it switches all of them on or off, but for the signals and for whatever has been switched by itself.
+
+Single ones can be switched too, and then the switches for all don't count for them:
+
+    local lamp
+    events.onRaceStart(function() lamp = race.things("base:model_street_lamp")[1] end)
+    events.onStep(function()
+        local is_on = race.step() % 6 < 3
+        local car = race.vehicles()[1]
+        if car then car.setLights(is_on) end
+        if lamp then race.setThingLights(lamp, not is_on) end
+    end)
+
+| | |
+|---|---|
+| `rider.setLights(on, kind)` | Their bike |
+| `vehicle.setLights(on, kind)` | A car, truck, police car or free car |
+| `object.setLights(on, kind)` | An object of `race.addObject` or `race.takeThing`. One that was taken keeps the lights it had, also when it is put back |
+| `race.setThingLights(thing, on, kind)` | Anything beside the roads |
+
+`on` is `true`, `false`, or `nil`: as the switches for all say again, which are `race.setVehicleLights`, `race.setStreetLights` and
+`race.setSignal`. Bikes have no switch for all, so for their lamps `nil` is off.
+Without `kind` it is for all lamps: `LightKind.HEAD`, `TAIL`, `STREET`, `LANTERN` and `GLOW`. With one it is for this kind only, and that
+can be a signal too, such as `LightKind.RED`. A kind that the thing has no lights of does nothing. For things beside the roads
+`race.setSignal` with a `thing` does the same, and without one it counts for all of these things again; vehicles, objects and bikes keep what they were told by themselves.
+The windows of buildings can only be switched all at once.
+
+This is fast enough to flash. Each change is one step long at least, and online everybody sees each of them for as many steps as on the
+host's PC, some moments later; only now and then a bad connection cuts one short. What is switched to what it is already costs nothing online. `race.things` goes through the whole
+world, so call it once as above, not in every step. Everything begins anew with the next race.
 
 ## Signals
 
@@ -1648,7 +1690,8 @@ game never switches one on, and has no timing for them. A mod does both:
 Without a mod the F3 panel, on its page "Road", switches them by hand.
 
 Signals shine by day too. They all go out when the next race begins. With `content.addLight` or in the Object Editor any thing can
-have them, vehicles too: those follow the switches for all.
+have them, vehicles and bikes too. `vehicle.setLights`, `object.setLights` and `rider.setLights` switch the signals of a single one,
+see [lights](#lights-and-the-folder-objects); else they follow the switches for all.
 
 ## Shared values
 
@@ -1699,7 +1742,7 @@ What a player has set stays when you bring out a new version. If the value isn't
 A mod can have buttons of its own, as many as it needs. List them in `mod.json`:
 
     "inputs": [
-        { "id": "horn", "label_key": "my_mod.horn", "key": "H", "gamepad": "leftstick" },
+        { "id": "horn", "label_key": "my_mod.horn", "key": "G", "gamepad": "dpup" },
         { "id": "wave", "label_key": "my_mod.wave" }
     ]
 
@@ -1719,11 +1762,12 @@ These are taken already, unless the player has changed them:
 | Wheelie | `Space` | `a` |
 | Punch, backhand, kick, next weapon | `V`, `C`, `X`, `E` | The right stick |
 | Taunt | `Q` | `leftshoulder` |
+| Lights of the own bike | `H` | `leftstick` |
 | Pause, chat | `P`, `Escape`, `T` | `start` |
 
-One who plays alone has the second player's keys as well: the arrows, `Return`, `I` to `L`, `O`, Page Up and Page Down, and those on the right of
+One who plays alone has the second player's keys as well: the arrows, `Return`, `I` to `L`, `O`, `U`, Page Up and Page Down, and those on the right of
 the space bar. If the right stick moves the camera, `x`, `y`, `a` and `b` fight, `rightshoulder` is the wheelie, and `rightstick` looks ahead. So
-free are the keys `G`, `H`, `M`, `N`, `U`, `Y`, `Z` and `0` to `9`, and on the gamepad `dpup`, `dpdown`, `dpleft`, `dpright` and `leftstick`. For
+free are the keys `G`, `M`, `N`, `Y`, `Z` and `0` to `9`, and on the gamepad `dpup`, `dpdown`, `dpleft` and `dpright`. For
 somebody who sits in something all of the fighting buttons are free too.
 
 A script can't ask which key a player has chosen. In a hint write what your button is called on that page, not its key.

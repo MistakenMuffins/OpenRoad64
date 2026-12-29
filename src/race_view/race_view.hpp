@@ -201,7 +201,7 @@ private:
     // What hangs on a bike or rider that was just put into the scene. `poses`: where the bones of its best level begin there.
     void addAttachments(RaceView& view, const ShownRider& rider, AttachTo on, const TextId& wearer, const Model& model, const Instance& instance,
                         std::uint32_t poses, const RaceLook& look);
-    void addLamps(RaceView& view, const ShownRider& rider, const RiderSight& state, const Model& model, const RaceLook& look);
+    void addLamps(RaceView& view, const ShownRider& rider, const RiderSight& state, const Model& model, const RaceLook& look, LightKinds on);
     const Quat& frontAhead(int object_kind);
     void addVehicles(RaceView& view, float part_of_step, const RaceLook& look);
     void addPeople(RaceView& view, float part_of_step, const RaceLook& look) const;
@@ -244,7 +244,7 @@ private:
     std::map<int, Quat> m_fronts_ahead;  // of vehicles, by their object kind
     ObjectLights m_usual_lights;  // of the bikes that needed them so far
     RoadLights m_road_lights;
-    std::uint16_t m_signals_on = 0;  // the switches for all things
+    LightKinds m_signals_on = 0;  // the switches for all things
     std::optional<std::vector<ModelId>> m_ignore_light;  // those models; nothing: not looked for yet
     SurfaceTunings m_surfaces;
     float m_step_seconds = 0;

@@ -335,6 +335,11 @@ void listMembers(Data& data, T& place) {
     auto& [is_set, pos, heading, speed] = place;
     data(is_set, pos, heading, speed);
 }
+template <typename Data, Is<LightRules> T>
+void listMembers(Data& data, T& rules) {
+    auto& [has_rule, on] = rules;
+    data(has_rule, on);
+}
 template <typename Data, Is<HeldSticks> T>
 void listMembers(Data& data, T& held) {
     auto& [steer, pitch, throttle] = held;
@@ -347,9 +352,9 @@ void listMembers(Data& data, T& seat) {
 }
 template <typename Data, Is<Rider> T>
 void listMembers(Data& data, T& rider) {
-    auto& [name, bike, figure, attachments, gesture, has_lights, control, player, finish_step, place, finish_pose, is_out, score, score_place, people_hit, rivals_downed, police_knocked_out, order, is_active, machine, body, buttons_before, mod_buttons, mod_buttons_before, held,
+    auto& [name, bike, figure, attachments, gesture, has_lights, lights, control, player, finish_step, place, finish_pose, is_out, score, score_place, people_hit, rivals_downed, police_knocked_out, order, is_active, machine, body, buttons_before, mod_buttons, mod_buttons_before, held,
            controls_filter, info, police, path, gang, first_weapon, first_weapons, deeds, random, character, cpu, orders, is_beside_race, join_place, wish, seat] = rider;
-    data(name, bike, figure, attachments, gesture, has_lights, control, player, finish_step, place, finish_pose, is_out, score, score_place, people_hit, rivals_downed, police_knocked_out, order, is_active, machine, body, buttons_before, mod_buttons, mod_buttons_before, held,
+    data(name, bike, figure, attachments, gesture, has_lights, lights, control, player, finish_step, place, finish_pose, is_out, score, score_place, people_hit, rivals_downed, police_knocked_out, order, is_active, machine, body, buttons_before, mod_buttons, mod_buttons_before, held,
          controls_filter, info, police, path, gang, first_weapon, first_weapons, deeds, random, character, cpu, orders, is_beside_race, join_place, wish, seat);
 }
 
@@ -417,10 +422,10 @@ void listMembers(Data& data, T& signals) {
 }
 template <typename Data, Is<Vehicle> T>
 void listMembers(Data& data, T& vehicle) {
-    auto& [object_kind, kind, added, number, is_driving, off_world, is_kept, dir, offset, lane_side, node, t, node_length, node_dist, dist, order,
+    auto& [object_kind, kind, added, number, is_driving, off_world, is_kept, lights, dir, offset, lane_side, node, t, node_length, node_dist, dist, order,
            wheelbase, height, width, length, mass, mode, new_mode, speed_scale, target_speed, accel, chase_time, chase, chased, last_end, body, obj, ground_normal, level_side,
            pass_dist_sq, orders, values, is_free, state, signals] = vehicle;
-    data(object_kind, kind, added, number, is_driving, off_world, is_kept, dir, offset, lane_side, node, t, node_length, node_dist, dist, order,
+    data(object_kind, kind, added, number, is_driving, off_world, is_kept, lights, dir, offset, lane_side, node, t, node_length, node_dist, dist, order,
          wheelbase, height, width, length, mass, mode, new_mode, speed_scale, target_speed, accel, chase_time, chase, chased, last_end, body, obj, ground_normal, level_side,
          pass_dist_sq, orders, values, is_free, state, signals);
 }
@@ -486,8 +491,8 @@ void listMembers(Data& data, T& lights) {
 }
 template <typename Data, Is<Signals::OfThing> T>
 void listMembers(Data& data, T& signals) {
-    auto& [thing, on] = signals;
-    data(thing, on);
+    auto& [thing, rules] = signals;
+    data(thing, rules);
 }
 template <typename Data, Is<Signals> T>
 void listMembers(Data& data, T& signals) {
@@ -511,8 +516,8 @@ void listMembers(Data& data, T& cues) {
 }
 template <typename Data, Is<MovingObject> T>
 void listMembers(Data& data, T& object) {
-    auto& [kind, number, scale, is_solid, is_loose, gravity, needs_ground, taken_thing, pos, pos_next, turn, turn_next, vel, spin, still_seconds, animation, animation_step] = object;
-    data(kind, number, scale, is_solid, is_loose, gravity, needs_ground, taken_thing, pos, pos_next, turn, turn_next, vel, spin, still_seconds, animation, animation_step);
+    auto& [kind, number, scale, is_solid, is_loose, gravity, needs_ground, taken_thing, lights, pos, pos_next, turn, turn_next, vel, spin, still_seconds, animation, animation_step] = object;
+    data(kind, number, scale, is_solid, is_loose, gravity, needs_ground, taken_thing, lights, pos, pos_next, turn, turn_next, vel, spin, still_seconds, animation, animation_step);
 }
 // The part RACE. Riders, vehicles, people, objects, signals, cues and shared values are parts of their own; the content is the same on every PC, and a
 // request and the scripts' zones are only for the host.
@@ -883,6 +888,8 @@ bool isWhole(const JoinPlace& place) {
     return is_near(place.pos.x) && is_near(place.pos.y) && is_near(place.pos.z) && std::isfinite(place.heading) && place.speed >= 0 && place.speed <= FASTEST_ORDER;
 }
 
+bool isWhole(const LightRules& rules) { return (rules.has_rule & ~ALL_LIGHTS) == 0 && (rules.on & ~rules.has_rule) == 0; }
+
 bool isWhole(const Rider& rider, const World& world, const TrackPath& path, const WorldMap& map) {
     constexpr int MOST_LAPS = 100000;
     constexpr int MOST_SKINS = 67;
@@ -890,7 +897,7 @@ bool isWhole(const Rider& rider, const World& world, const TrackPath& path, cons
     const auto has_ground = [&](const GroundPoint& point) { return isFound(point.now.triangle, map) && isFound(point.before.triangle, map); };
     const auto is_node = [&](int node) { return isWithin(node, 0, std::max(path.lastCurve(), 0)) && node % 2 == 0; };
     const auto has_spheres = [](const Body& body) { return isWithin(body.params.sphere_count, 0, BodyParams::MAX_SPHERES); };
-    return world.content.bikes.find(rider.bike) != nullptr && areWhole(rider.attachments, world.content) &&
+    return world.content.bikes.find(rider.bike) != nullptr && areWhole(rider.attachments, world.content) && isWhole(rider.lights) &&
            (rider.gesture.kind.empty() || world.content.gestures.kinds.find(rider.gesture.kind) != nullptr) && std::ranges::all_of(bike.obj, has_ground) &&
            std::ranges::all_of(rider.body.obj, has_ground) && has_spheres(bike.body) && has_spheres(rider.body.body) && has_spheres(rider.body.attack.body) &&
            isWithin(bike.params.min_gear, 0, BikeParams::GEAR_COUNT - 1) && isWithin(bike.params.max_gear, 0, BikeParams::GEAR_COUNT - 1) &&
@@ -909,7 +916,7 @@ bool isWhole(const Vehicle& vehicle, const World& world, const TrackPath& path, 
     return is_size(vehicle.wheelbase) && is_size(vehicle.height) && is_size(vehicle.width) && is_size(vehicle.length) && isWithin(vehicle.object_kind, 0, static_cast<int>(map.object_kinds.size()) - 1) && vehicle.kind >= VehicleKind::CAR &&
            isWithin(vehicle.added, -1, static_cast<int>(world.content.added_vehicles.size()) - 1) && vehicle.mass >= 0 && vehicle.mass <= MOST_VEHICLE_MASS &&
            isWithin(vehicle.node, 0, std::max(path.lastCurve(), 0)) && vehicle.node % 2 == 0 && vehicle.number >= 0 && vehicle.wheelbase > 0.1f &&
-           vehicle.body.params.sphere_count == 0 && std::ranges::all_of(vehicle.obj, has_ground) && isWhole(vehicle.orders) && isWhole(vehicle.values) && isWhole(vehicle.state) &&
+           vehicle.body.params.sphere_count == 0 && std::ranges::all_of(vehicle.obj, has_ground) && isWhole(vehicle.lights) && isWhole(vehicle.orders) && isWhole(vehicle.values) && isWhole(vehicle.state) &&
            isWhole(vehicle.state.way, world) && (!vehicle.is_free || isWholeBody(vehicle));
 }
 
@@ -924,6 +931,13 @@ bool isWhole(const Person& person, const WorldMap& map) {
 bool isWhole(const PoliceRules& police) {
     return std::ranges::all_of(POLICE_COUNTS, [&](const auto& rule) { return isWithin(police.*rule.member, 0, rule.most); }) &&
            std::ranges::all_of(POLICE_NUMBERS, [&](const auto& rule) { return police.*rule.member >= 0 && police.*rule.member <= rule.most; });
+}
+
+// Each thing once and in the order of their numbers, which whoever looks for one counts on.
+bool isWhole(const Signals& signals) {
+    const auto has_rules = [](const Signals::OfThing& each) { return isWhole(each.rules) && !(each.rules == LightRules()); };
+    return (signals.on & ~(ALL_LIGHTS & ~ALL_LAMPS)) == 0 && std::ranges::all_of(signals.of_things, has_rules) &&
+           std::ranges::adjacent_find(signals.of_things, std::ranges::greater_equal(), &Signals::OfThing::thing) == signals.of_things.end();
 }
 
 // In the order of their numbers, as findCue() needs them.
@@ -1065,7 +1079,7 @@ bool isWhole(const World& world, const WorldMap& map) {
     if (!isWhole(world.rules.police)) {
         return false;
     }
-    if (!isWhole(world.cues) || !isWhole(world.rules.weather) || !isWhole(world.sky.weather)) {
+    if (!isWhole(world.cues) || !isWhole(world.signals) || !isWhole(world.rules.weather) || !isWhole(world.sky.weather)) {
         return false;
     }
     if (!world.is_running) {
@@ -1099,7 +1113,7 @@ bool isWhole(const World& world, const WorldMap& map) {
         }
     }
     for (const auto [id, object] : world.objects) {
-        if (!isWhole(object, map)) {
+        if (!isWhole(object, map) || !isWhole(object.lights)) {
             return false;
         }
     }
