@@ -49,6 +49,8 @@ target_compile_definitions(trains_test PRIVATE TEST_ROM="${OR64_TEST_ROM}")
 # Riders who drive cars.
 add_port_test(driving_test net_test_tools mods replay)
 target_compile_definitions(driving_test PRIVATE TEST_ROM="${OR64_TEST_ROM}" OR64_MODDING_GUIDE="${CMAKE_CURRENT_SOURCE_DIR}/../../docs/modding.md")
+# Mods that work together.
+add_port_test(three_mods_test net_test_tools mods)
 # What mods change about riders.
 add_port_test(values_test net_test_tools mods)
 add_port_test(patrol_test net_test_tools)
