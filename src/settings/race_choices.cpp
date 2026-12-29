@@ -89,6 +89,15 @@ std::string levelLabel(RaceLevel level) {
     }
 }
 
+std::string modeLabel(GameMode mode) {
+    // In the order of GameMode.
+    constexpr const char* KEYS[] = {"race.mode.thrash",   "race.mode.one_lap",    "race.mode.three_laps", "race.mode.seven_laps",
+                                    "race.mode.ped_hunt", "race.mode.deathmatch", "race.mode.tag",        "race.mode.cop",
+                                    "race.mode.free_roam"};
+    static_assert(std::size(KEYS) == GAME_MODE_COUNT);
+    return langText(KEYS[static_cast<std::size_t>(mode)]);
+}
+
 // Only there the original lets one choose people and police.
 static bool isRaceForOne(const RaceChoices& choices) {
     return (choices.mode == GameMode::THRASH || choices.mode == GameMode::COP) && choices.player_count == 1 && !choices.is_count_fixed;

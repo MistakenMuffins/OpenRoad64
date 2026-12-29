@@ -47,6 +47,7 @@ art, and the lettering is drawn by our own code. Players bring their own ROM; it
 | `crash_message.cpp` | What the player sees after a crash, in their language |
 | `drawing.cpp` | Loads the ROM and starts Vulkan with the player's settings; chooses which part of the world is drawn |
 | `game_sound.cpp` | All that can be heard, for as long as the program runs: sounds, music, the device (see `docs/sound.md`) |
+| **`src/discord/`** | **What friends see on Discord while somebody plays (see below)** |
 | **`src/settings/`** | **What the program remembers** |
 | `settings.cpp` | `settings.txt`, kept beside the program |
 | `controls.cpp` | Which key and gamepad button stands for each N64 button, how strong the rumble is and what the right stick does, for each player |
@@ -95,6 +96,16 @@ keep the keys and the `{placeholders}`. The language is then a choice under Sett
 a file lacks shows in English. The lettering has no letters with accents yet; they show as a crossed
 box. In the source, `langText("launcher.start")` gives the text; `lang_test` fails if a key is
 missing from `en.json` or no longer used.
+
+## Discord
+
+Friends on Discord can see the track that somebody rides, the race and their place in it, or that they are in the menus or an
+editor. The game tells it the Discord program on the same PC and nobody else, and never says who plays online with whom or
+where. A switch under Settings, Gameplay turns it off.
+
+It needs an application of our own at discord.com/developers. Its name is what Discord shows as the game, and its icon the
+picture. Its Application ID goes into `DISCORD_APP_ID` in `src/discord/discord.hpp`; it is no secret. While that is empty,
+nothing is shown and the switch can't be used.
 
 ## When something goes wrong
 

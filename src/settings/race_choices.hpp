@@ -91,6 +91,7 @@ std::vector<TextId> levelTracks(RaceLevel level, std::span<const TextId> roads);
 // The level chosen, or else that of the players' fastest bike. Where they are the police it is the one for that.
 RaceLevel raceLevel(const RaceChoices& choices);
 std::string levelLabel(RaceLevel level);
+std::string modeLabel(GameMode mode);
 
 // How many vehicles for each kilometre the original has in such a race. For one player that is what it chooses at first of
 // 0, 1.5, 5 and 9; several have the only number that they can choose besides none, which is less with more views. Its

@@ -5,6 +5,13 @@
     "startup.no_window": "Couldn't open a window",
     "startup.bad_language_file": "Couldn't read {file}. The log says why.",
 
+    "discord.menus": "In the menus",
+    "discord.lobby": "In an online lobby",
+    "discord.editor": "Building with the {editor}",
+    "discord.replay": "Watching a replay",
+    "discord.online": "{mode} online",
+    "discord.place": "{mode}, place {place} of {count}",
+
     "crash.title": "Open Road 64 has crashed",
     "crash.text": "Sorry, Open Road 64 has crashed. A report of what went wrong is in this folder:",
 
@@ -999,7 +1006,8 @@
     "settings.gameplay.discord": "Discord",
     "settings.gameplay.discord.help": "Needs an invite link first.",
     "settings.gameplay.discord_presence": "Discord rich presence",
-    "settings.gameplay.discord_presence.help": "Needs our own Discord app first.",
+    "settings.gameplay.discord_presence.help": "Your friends on Discord see the track you ride, your place and how long you have played.",
+    "settings.gameplay.discord_presence.no_app": "Needs our own Discord app first.",
     "settings.gameplay.quit": "Quit to desktop",
     "settings.gameplay.quit.help": "Everything here is already saved.",
 

@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "core/lang.hpp"
+#include "discord/discord.hpp"
 #include "input_labels.hpp"
 #include "menu_style.hpp"
 #include "program/languages.hpp"
@@ -249,8 +250,9 @@ std::vector<MenuRow> SettingsMenu::gameplayRows() {
         languageRow(),
         {RowKind::UNUSABLE, langText("settings.gameplay.updates"), "", langText("settings.gameplay.updates.help"), {}},
         {RowKind::UNUSABLE, langText("settings.gameplay.discord"), "", langText("settings.gameplay.discord.help"), {}},
-        {RowKind::UNUSABLE, langText("settings.gameplay.discord_presence"), onOff(false),
-         langText("settings.gameplay.discord_presence.help"), {}},
+        HAS_DISCORD_APP ? onOffRow("settings.gameplay.discord_presence", m_settings.discord_presence, "settings.gameplay.discord_presence.help")
+                        : MenuRow{RowKind::UNUSABLE, langText("settings.gameplay.discord_presence"), onOff(false),
+                                  langText("settings.gameplay.discord_presence.no_app"), {}},
         {RowKind::ACTION, langText("settings.gameplay.quit"), "", langText("settings.gameplay.quit.help"),
          [this](int) { m_wants_quit = true; }},
     };

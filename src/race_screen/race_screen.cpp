@@ -12,6 +12,7 @@
 #include "game/race/track_path.hpp"
 #include "game/things/seats.hpp"
 #include "menu/menu_style.hpp"
+#include "race_activity.hpp"
 #include "race_view/daylight.hpp"
 
 namespace {
@@ -1448,6 +1449,9 @@ RaceEnd runRace(Drawing& drawing, RaceDriver& driver, GameUi& ui, Settings& sett
             if (screen.wantsQuit()) {
                 end = RaceEnd::QUIT;
                 break;
+            }
+            if (isDiscordDue(settings.discord_presence)) {
+                showOnDiscord(raceActivity(driver, choices));
             }
             const DrawResult result = screen.draw(SDL_GetTicksNS());
             if (result == DrawResult::LOST) {
