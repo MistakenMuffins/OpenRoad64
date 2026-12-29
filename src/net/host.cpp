@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <optional>
 #include <utility>
 
 #include "game/race/police.hpp"
@@ -829,20 +830,59 @@ void Host::collectInputs() {
     }
 }
 
+namespace {
+
+// Tells several changes in one message, as many as fit into a packet. Else a mod that drives lots of cars, and changes each of them in
+// every step, would have more messages under way than a Link takes at once, and on a bad connection the client never caught up.
+template <typename Send>
+class ChangeBundle {
+public:
+    ChangeBundle(std::uint32_t before_step, const Send& send) : m_before_step(before_step), m_send(send) {}
+
+    void add(const PartKey& key, const Bytes& change) {
+        constexpr std::size_t SIZE_BYTES = 5;  // at most
+        ByteWriter one;
+        writePartKey(one, key);
+        one.writeBytes(change);
+        if (m_message && m_message->size() + SIZE_BYTES + one.size() > MAX_PIECE) {
+            sendRest();
+        }
+        if (!m_message) {
+            m_message = beginMessage(HostMessage::CHANGES);
+            m_message->writeU32(m_before_step);
+        }
+        m_message->writeVar(static_cast<std::uint32_t>(one.size()));
+        m_message->writeBytes(one.bytes());
+    }
+    void sendRest() {
+        if (m_message) {
+            m_send(*m_message);
+            m_message = std::nullopt;
+        }
+    }
+
+private:
+    std::uint32_t m_before_step;
+    const Send& m_send;
+    std::optional<ByteWriter> m_message;
+};
+
+}  // namespace
+
 // Sends what is different from the World after the last step. Tells how many parts that are.
 std::uint32_t Host::tellChanges() {
     WorldParts now = partsOf(m_world);
     std::uint32_t count = 0;
-    const auto tell = [&](const PartKey& key, const Bytes& before, const Bytes& after) {
-        ByteWriter message = beginMessage(HostMessage::CHANGE);
-        message.writeU32(m_step);
-        writePartKey(message, key);
-        message.writeBytes(packChange(before, after));
+    const auto send = [&](const ByteWriter& message) {
         for (const auto& client : m_clients) {
             if (client->is_in_game && !client->is_silent && !client->needs_whole) {
                 client->link.sendReliable(message);
             }
         }
+    };
+    ChangeBundle bundle(m_step, send);
+    const auto tell = [&](const PartKey& key, const Bytes& before, const Bytes& after) {
+        bundle.add(key, packChange(before, after));
         count++;
     };
     for (const auto& [key, part] : m_told) {
@@ -856,6 +896,7 @@ std::uint32_t Host::tellChanges() {
             tell(key, told != m_told.end() ? told->second : Bytes{}, part);
         }
     }
+    bundle.sendRest();
     m_told = std::move(now);
     return count;
 }
@@ -870,13 +911,12 @@ void Host::sendWhole(Client& client) {
     message.writeVar(static_cast<std::uint32_t>(m_told.size()));
     writeInputChanges(message, m_inputs, {});
     client.link.sendReliable(message);
+    const auto send = [&](const ByteWriter& changes) { client.link.sendReliable(changes); };
+    ChangeBundle bundle(m_step, send);
     for (const auto& [key, part] : m_told) {
-        ByteWriter change = beginMessage(HostMessage::CHANGE);
-        change.writeU32(m_step);
-        writePartKey(change, key);
-        change.writeBytes(packChange({}, part));
-        client.link.sendReliable(change);
+        bundle.add(key, packChange({}, part));
     }
+    bundle.sendRest();
 }
 
 void Host::step(double now) {

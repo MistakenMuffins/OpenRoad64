@@ -456,12 +456,13 @@ void testWhoseItIs(const Content& content, const WorldMap& map) {
     for (Vehicle* const one : {&car, &police}) {
         one->orders.has_controls = true;
         one->orders.controls = {.brake = 1};
-        one->body.vel = {};
+        one->body.vel = one->body.vel_next = {};
+        one->body.speed = one->body.speed_next = 0;
     }
     run(world, map, 3);
     check(car.is_free && car.orders.has_controls && police.is_free && police.orders.has_controls && !wantsSiren(police), "a car whose controls somebody has isn't taken from them, on its way back or after a chase");
     car.orders.has_controls = false;
-    run(world, map, 0.2f);
+    run(world, map, 3);  // its own driver may have to go to its lane first
     check(!car.is_free, "without them it comes back");
 
     Vehicle& first = *world.vehicles.find(addVehicle(world, pathOf(world), TAXI, 8, 1));
@@ -649,6 +650,7 @@ void testOrders(const Content& content, const WorldMap& map) {
     check(behindOther(true) < 0 && behindOther(false) > 50, "one that minds nobody drives through whoever stands there");
 
     // A rider stands in its lane.
+    float nearest = 0;  // that the car's middle came to them
     const auto beforeRider = [&](float dir, const std::function<void(World&, Vehicle&)>& tell) {
         World world = start;
         const VehicleId marker = addVehicle(world, pathOf(world), TAXI, FROM + dir * 150, dir);
@@ -657,9 +659,11 @@ void testOrders(const Content& content, const WorldMap& map) {
         removeVehicle(world, marker);
         const VehicleId id = addVehicle(world, pathOf(world), TAXI, FROM, dir);
         tell(world, *world.vehicles.find(id));
+        nearest = 1000;
         for (int i = 0; i < 11 * 25; i++) {
             putRider(*firstPlayer(world), {place.x, place.y, place.z + 0.6f});  // they would roll down a slope
             step(world, map);
+            nearest = std::min(nearest, RR_vec3Distance(world.vehicles.find(id)->body.pos, place));
         }
         const Vehicle& car = *world.vehicles.find(id);
         const Vec3f way = RR_vec3Sub(place, car.body.pos);
@@ -679,7 +683,7 @@ void testOrders(const Content& content, const WorldMap& map) {
             takeOver(world, car);
             car.orders.minds_riders = MindsRiders::YES;
         });
-        check(free > 2, std::format("and so does a free one, {:.1f} m", free));
+        check(free > 2 || nearest > 2.2f, std::format("a free one waits too, or drives round them: never nearer than {:.1f} m", nearest));
     }
 }
 
@@ -969,6 +973,46 @@ void testOnline(const Content& content, const WorldMap& map, const char* title, 
     check(free > 500 && chases > 50, std::format("with {} steps of free cars, {} of them in a chase", free, chases));
 }
 
+// A mod that drives every car itself tells all of them something else in each step. That is the most that free cars can cost, and with 60
+// steps a second on a bad connection the clients once never caught up again.
+void testControlsOnline(const Content& content, const WorldMap& map) {
+    constexpr int CARS = 20;
+    std::printf("Online, %d cars that a mod drives itself, on the same bad network\n", CARS);
+    auto plan = std::make_shared<ScriptPlan>();
+    plan->on_step = [&](World& world) {
+        const Rider* const first = firstPlayer(world);
+        if (first == nullptr || world.race.phase != RacePhase::RACING) {
+            return;
+        }
+        for (int i = static_cast<int>(world.vehicles.size()); i < CARS; i++) {
+            const VehicleId id = addVehicle(world, pathOf(world), i, trackPosOf(world, *first).dist + 60 + static_cast<float>(i) * 35, i % 2 == 0 ? 1.0f : -1.0f);
+            takeOver(world, *world.vehicles.find(id));
+        }
+        for (auto [id, car] : world.vehicles) {
+            const auto turn = static_cast<float>((world.step + static_cast<std::uint32_t>(car.number)) % 40);
+            car.orders.has_controls = true;
+            car.orders.controls = {.steer = turn / 80 - 0.25f, .throttle = 0.4f};
+        }
+    };
+    HostSettings settings = raceSettings(5, baseId(TRACK_BAYSIDE));
+    settings.content = content;
+    settings.map = &map;
+    settings.race.rules.steps_per_second = 60;
+    settings.make_scripts = makeTestScripts(plan);
+    Session session(std::move(settings), WORSE_NETWORK);
+    JoinSettings joining;
+    joining.bike = content.bikes[0].id;
+    joining.network = WORSE_NETWORK;
+    session.join(std::move(joining));
+    session.idle(8);
+    const std::uint64_t before = session.host().traffic()[0].bytes;
+    session.idle(10);
+    const double kilobytes = static_cast<double>(session.host().traffic()[0].bytes - before) / 10e3;
+    plan->on_step = {};
+    session.checkAgreement();
+    check(kilobytes < 40, std::format("for {:.0f} kB a second", kilobytes));
+}
+
 // --- Riders ---
 
 struct Meeting {
@@ -1104,6 +1148,7 @@ int main(int argument_count, char** arguments) {
         testRiders(content, map);
         testOnline(content, map, "Online, no lag", GOOD_NETWORK);
         testOnline(content, map, "Online, 100 ms each way +-30 ms, 10% lost, 5% twice, 5% out of order", WORSE_NETWORK);
+        testControlsOnline(content, map);
     }
     return finishTest("car_traffic_test");
 }

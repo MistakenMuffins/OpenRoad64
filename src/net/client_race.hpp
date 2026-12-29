@@ -71,7 +71,7 @@ public:
 
     // --- What the host tells. False: it makes no sense ---
     bool receiveWhole(ByteReader& reader);
-    bool receiveChange(ByteReader& reader);
+    bool receiveChanges(ByteReader& reader);
     // Gives the round trip in seconds if this packet shows one.
     std::optional<double> receiveSteps(ByteReader& reader, double now);
     // Something was wrong since the last call, and the whole World has to come again.
@@ -104,6 +104,7 @@ private:
         PartKey key;
         Bytes bytes;
     };
+    bool takeChange(std::uint32_t before_step, ByteReader& reader);
     // The host's news of one step, as they come in.
     struct News {
         std::vector<Bytes> pieces;

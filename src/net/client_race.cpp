@@ -69,8 +69,19 @@ bool ClientRace::receiveWhole(ByteReader& reader) {
     return true;
 }
 
-bool ClientRace::receiveChange(ByteReader& reader) {
+bool ClientRace::receiveChanges(ByteReader& reader) {
     const std::uint32_t before_step = reader.readU32();
+    while (reader.isOk() && reader.left() > 0) {
+        const std::uint32_t size = reader.readVar();
+        ByteReader change(reader.readBytes(size));
+        if (!reader.isOk() || !takeChange(before_step, change)) {
+            return false;
+        }
+    }
+    return reader.isOk();
+}
+
+bool ClientRace::takeChange(std::uint32_t before_step, ByteReader& reader) {
     const std::optional<PartKey> key = readPartKey(reader);
     const auto bytes = reader.readRest();
     if (!key || !reader.isOk() || before_step > MAX_STEP) {
