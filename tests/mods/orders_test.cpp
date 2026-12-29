@@ -762,7 +762,7 @@ void testFreeRoam(const Assets& assets, const Content& content) {
                 return
             end
             assert(race.mode() == GameMode.FREE_ROAM and not race.isCircuit())
-            assert(rider.place() == nil and rider.distance() == nil)
+            assert(rider.place() == nil and rider.distance() == nil and not rider.finish())
             local x, y = rider.position()
             local distance, side = race.trackPlace(x, y)
             assert(distance and side)

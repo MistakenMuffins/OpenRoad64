@@ -195,7 +195,7 @@ and not `onRaceEnd` and `onRide`.
 | `rider.setValues({ grip =, power =, top_speed =, gravity =, damage_taken =, damage_dealt = })` | Race | Changes how they ride and fight, see [Values of a rider](#values-of-a-rider). Only what you name |
 | `rider.values()` | Race | A copy of all six |
 | `rider.putBack()` | Race | They are put back on the road, as after a crash, as soon as there is room. Gives whether they will be: not before the start, nor if they are out or have finished |
-| `rider.finish()` | Race | They have finished, with the next step and wherever they are. `false` if they aren't racing |
+| `rider.finish()` | Race | They have finished, with the next step and wherever they are. `false` if they aren't racing, and always in `GameMode.FREE_ROAM` |
 | `rider.bust()` | Race | They fall and are out of the race, as when the police catch them. `false` if they aren't racing |
 | `save.get(name)` | Race; in `ui.lua` Always | What your mod has saved under that name, or `nil`. See [Saving](#saving) |
 | `save.set(name, value)` | Race; in `ui.lua` Always | Saves it. `nil` takes it away |
@@ -790,7 +790,8 @@ leave. What a script finds then:
 - `race.trackPlace()` and all else about the track tell of the track where the ride began. Nobody has to stay there.
 - `rider.place()`, `rider.distance()` and what else needs the way along a track give `nil`, so ask for that before you calculate with it.
 - Nobody finishes, is wrecked for good or gets a result, and `events.onRaceEnd` doesn't come.
-- There are neither computer riders nor police, but `race.addRider` can add some. The computer's keep to the track of the start.
+- There are neither computer riders nor police, but `race.addRider` can add some. The computer's, and those of `race.addPolice`,
+  keep to the track of the start and stay at its end.
 - Cars and people come and go around each player. The cars are [free cars](#free-cars) that belong to the traffic: `vehicle.isFree()` is
   `false` until a script takes one over, and such a car stays however far away everybody is.
 - Whoever crashes goes on in the nearest free lane.

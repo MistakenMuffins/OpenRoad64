@@ -68,11 +68,11 @@ std::optional<float> nearestHeight(const Ground& ground, const Vec2f& place, flo
 
 // --- Who comes and goes ---
 
-constexpr float NEAREST = 280;        // metres from every player, where nobody sees them come
+constexpr float NEAREST = 350;        // metres from every player: as far as the original's come ahead of the leader
 constexpr float NEAREST_FIRST = 150;  // before the ride begins; cars don't get to the start until then
 constexpr float NEAREST_FIRST_PERSON = 30;
-constexpr float REACH = 480;
-constexpr float LEAVES = 600;
+constexpr float REACH = 550;
+constexpr float LEAVES = 700;
 constexpr float CHECKS_PER_SECOND = 4;
 constexpr int MOST_FOR_EACH = 20;     // cars, and people, as in the original
 constexpr int MOST_FOR_ALL = 300;     // of many players each has fewer around: free cars take time
@@ -282,14 +282,17 @@ void spawnRoaming(Ride& ride) {
 void leaveFarRoaming(Ride& ride) {
     World& world = ride.world;
     const std::vector<Vec2f> players = playerPlaces(world);
-    const auto is_far = [&](int number, const Vec3f& place) { return isStep(world, static_cast<std::uint32_t>(number), 1) && !isNearAny(players, RR_vec3ToVec2(place), LEAVES); };
+    const auto is_far = [&](int number, const Vec3f& place, float dist) { return isStep(world, static_cast<std::uint32_t>(number), 1) && !isNearAny(players, RR_vec3ToVec2(place), dist); };
     for (const VehicleId id : std::vector(world.race.traffic)) {
-        if (const Vehicle& car = *world.vehicles.find(id); car.is_roaming && is_far(car.number, car.body.pos)) {
+        constexpr float STANDS = 0.5f;  // metres a second. Such a one makes room for another as soon as nobody sees it, so that no heap grows
+        const Vehicle& car = *world.vehicles.find(id);
+        const bool stays = car.is_kept || (car.is_free && !car.is_roaming);
+        if (!stays && is_far(car.number, car.body.pos, car.body.speed < STANDS ? NEAREST : LEAVES)) {
             removeVehicle(world, id);
         }
     }
     for (const auto [id, person] : world.people) {
-        if (!person.is_kept && is_far(person.number, person.body.pos)) {
+        if (!person.is_kept && is_far(person.number, person.body.pos, LEAVES)) {
             world.people.remove(id);
         }
     }

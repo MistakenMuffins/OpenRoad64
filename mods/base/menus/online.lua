@@ -292,7 +292,10 @@ menu.add("base:pick", {
 menu.add("base:waiting", {
     look = Look.GAME,
     background = "base:sprite_multiplayer_backdrop",
-    title_key = "thrash.go",
+    title = function()
+        local race = online.race()
+        return langText(race and race.mode == GameMode.FREE_ROAM and "thrash.free_roam.go" or "thrash.go")
+    end,
     top = 150, bottom = 200, size = original.SMALL,
     has_confirm = false, back_key = "race.ready.change",
     draw = function(view)

@@ -14,7 +14,7 @@
 void fillRoads(Ride& ride);
 // In each step of the ride: whoever is missing comes.
 void spawnRoaming(Ride& ride);
-// Takes the cars and people out that are far from every player. Who was put there by a mod stays.
+// Takes the cars and people out that are far from every player, and cars that stand somewhere unseen. Who was put there by a mod stays.
 void leaveFarRoaming(Ride& ride);
 
 // PathPos::normal and road_offset beside the nearest road, whichever that is. Fights go by them.

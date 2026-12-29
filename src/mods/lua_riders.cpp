@@ -1,5 +1,6 @@
 #include "mods/lua_riders.hpp"
 
+#include "game/race/rules.hpp"
 #include "game/riders/cpu_rider.hpp"
 #include "game/things/seats.hpp"
 #include "mods/lua_things.hpp"
@@ -49,7 +50,8 @@ int riderPutBack(World& world, Rider& rider, const Args& args) {
     const bool rides_along = rider.is_beside_race && !rider.info.wrecked && world.race.phase == RacePhase::RACING;
     return wish(rider, args, StateOrder::PUT_BACK, (isRacing(world, rider) || rides_along) && rider.machine.health >= 0);
 }
-int riderFinish(World& world, Rider& rider, const Args& args) { return wish(rider, args, StateOrder::FINISH, isRacing(world, rider)); }
+// A free roam has no end that one could reach.
+int riderFinish(World& world, Rider& rider, const Args& args) { return wish(rider, args, StateOrder::FINISH, isRacing(world, rider) && !modeRules(world).roams); }
 int riderBust(World& world, Rider& rider, const Args& args) { return wish(rider, args, StateOrder::BUST, isRacing(world, rider)); }
 
 int raceRemoveRider(ScriptState& state, const Args& args) {

@@ -22,6 +22,7 @@
 #include "game/race/race_step.hpp"
 #include "game/race/road_map.hpp"
 #include "game/race/rules.hpp"
+#include "game/traffic/spawn.hpp"
 #include "net/world_parts.hpp"
 
 namespace {
@@ -147,7 +148,7 @@ void testRide(const Content& content, const WorldMap& map, const TextId& track) 
                 100 * slow / std::max(all_cars, 1.0), crashes, put_back, micros, most_cars);
     check(farthest_apart > 1500, std::format("they get {:.0f} m apart", static_cast<double>(farthest_apart)));
     check(cars / looks > 5 && people / looks > 3 && alone < looks / 20, std::format("cars and people around each of them; in {} of {:.0f} looks somebody had no car", alone, looks));
-    check(nearest_new > 270, std::format("nobody comes nearer than {:.0f} m", static_cast<double>(nearest_new)));
+    check(nearest_new > 340, std::format("nobody comes nearer than {:.0f} m", static_cast<double>(nearest_new)));
     check(slow < all_cars * 0.12 && longest_pile < 30 && touching == 0, std::format("the cars get on: a heap lasts {} s at most, {} times one stood in another", longest_pile, touching));
     check(put_back == 0 || (farthest_put < 200 && off_road < 12), std::format("who crashes goes on within {:.0f} m, on a road", static_cast<double>(farthest_put)));
     const auto is_in_it = [](const Rider& rider) { return rider.info.racing && !rider.info.finished && !rider.info.wrecked; };
@@ -239,6 +240,14 @@ void testScripts(const Content& content, const WorldMap& map) {
         step(world, map, roamInput);
     }
     check(world.vehicles.find(id) == nullptr, "and leaves when nobody is near");
+    const TrackPath& path = *content.tracks.find(world.track)->path;
+    const VehicleId own = addVehicle(world, path, 0, 200, 1);
+    takeOver(world, *world.vehicles.find(own));
+    giveBack(world, *world.vehicles.find(own));
+    for (int i = 0; i < 60 * 25; i++) {
+        step(world, map, roamInput);
+    }
+    check(world.vehicles.find(own) != nullptr, "one that a mod has put there stays, also given back");
     const RiderId added = addRider(world, "Bo", content.bikes[0].id, RiderControl::COMPUTER);
     step(world, map, roamInput);
     const Vec2f start = placeOf(*world.riders.find(added));

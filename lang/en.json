@@ -840,6 +840,7 @@
     "race.pause.settings": "Settings",
     "race.pause.leave": "Leave the race",
     "race.pause.end_race": "End the race",
+    "race.pause.end_ride": "End the ride",
     "race.watching": "Watching {name}",
     "race.watching.help": "Left or right: somebody else. Pause menu: leave",
     "race.camera.height": "Height",

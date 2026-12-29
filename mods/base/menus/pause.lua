@@ -10,7 +10,10 @@ local function leaveKey()
     if not online.isOnline() then
         return "race.pause.quit"
     end
-    return online.isHost() and "race.pause.end_race" or "multiplayer.exit"
+    if not online.isHost() then
+        return "multiplayer.exit"
+    end
+    return race.mode() == GameMode.FREE_ROAM and "race.pause.end_ride" or "race.pause.end_race"
 end
 
 -- Rows from mods go below these.
