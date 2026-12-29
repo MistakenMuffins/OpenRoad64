@@ -43,7 +43,7 @@ inline WorldCell makeCell(const Vec3f& middle) {
         const int y = row * 64 - 256;
         const float z = hillHeight(middle.y + static_cast<float>(y) / GROUND_UNITS_PER_METRE);
         for (const std::int16_t x : EDGES) {
-            cell.ground_corners.push_back({x, static_cast<std::int16_t>(y), static_cast<std::int16_t>(z * 8), {128, 128, 128}});
+            cell.ground_corners.push_back({static_cast<float>(x), static_cast<float>(y), std::trunc(z * 8), {128, 128, 128}});
         }
     }
     const auto addStrips = [&](Surface surface, std::initializer_list<std::uint32_t> strips) {

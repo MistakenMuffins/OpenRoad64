@@ -41,6 +41,16 @@ void putPoint(RoadPoint& point, const Vec3f& to, const GroundHeight& ground) {
     point.position = {to.x, to.y, ground(to.x, to.y, point.position.z).value_or(point.position.z)};
 }
 
+// An end that is moved or deleted isn't at the other road's edge any more.
+void letGo(WorldRoad& road, const std::set<std::size_t>& points) {
+    if (points.contains(0)) {
+        road.start_hook.reset();
+    }
+    if (!road.points.empty() && points.contains(road.points.size() - 1)) {
+        road.end_hook.reset();
+    }
+}
+
 template <typename Change>
 void changePlaces(WorldFile& world, const EditSelection& selection, const GroundHeight& ground, const Change& change) {
     for (const std::size_t number : selection.props) {
@@ -49,10 +59,24 @@ void changePlaces(WorldFile& world, const EditSelection& selection, const Ground
     for (const std::size_t number : selection.zones) {
         putAt(world.zones[number], within(change(world.zones[number].position)), ground);
     }
-    for (const std::size_t number : pointsOf(world, selection)) {
+    const std::set<std::size_t> points = pointsOf(world, selection);
+    for (const std::size_t number : points) {
         RoadPoint& point = world.roads[*selection.road].points[number];
         putPoint(point, within(change(point.position)), ground);
     }
+    if (selection.road) {
+        letGo(world.roads[*selection.road], points);
+    }
+}
+
+// Hooks find a road by its name.
+std::string freeName(const WorldFile& world, const std::string& name) {
+    std::string free = name;
+    for (int number = 2; std::ranges::find(world.roads, free, &WorldRoad::name) != world.roads.end(); number++) {
+        const std::string behind = " " + std::to_string(number);
+        free = name.substr(0, WorldRoad::LONGEST_NAME - behind.size()) + behind;
+    }
+    return free;
 }
 
 std::size_t countOf(const WorldFile& world, const EditSelection& selection) { return selection.props.size() + selection.zones.size() + pointsOf(world, selection).size(); }
@@ -147,12 +171,21 @@ void deleteSelected(WorldFile& world, EditSelection& selection) {
         world.zones.erase(world.zones.begin() + static_cast<std::ptrdiff_t>(*number));
     }
     if (selection.road) {
+        letGo(world.roads[*selection.road], selection.points);
         std::vector<RoadPoint>& points = world.roads[*selection.road].points;
         for (auto number = selection.points.rbegin(); number != selection.points.rend(); ++number) {
             points.erase(points.begin() + static_cast<std::ptrdiff_t>(*number));
         }
         if (selection.points.empty() || points.empty()) {
+            const std::string name = world.roads[*selection.road].name;
             world.roads.erase(world.roads.begin() + static_cast<std::ptrdiff_t>(*selection.road));
+            for (WorldRoad& road : world.roads) {
+                for (std::optional<RoadHook>* const hook : {&road.start_hook, &road.end_hook}) {
+                    if (*hook && (*hook)->road == name) {
+                        hook->reset();
+                    }
+                }
+            }
         }
     }
     selection = {};
@@ -176,7 +209,8 @@ bool copySelected(WorldFile& world, EditSelection& selection) {
     }
     if (copies_road) {
         copies.road = world.roads.size();
-        const WorldRoad copy = world.roads[*selection.road];
+        WorldRoad copy = world.roads[*selection.road];
+        copy.name = freeName(world, copy.name);
         world.roads.push_back(copy);
     }
     if (copies.isEmpty()) {

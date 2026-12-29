@@ -544,6 +544,7 @@ void WorldEditor::applyOperation() {
             way = {now.axis == Axis::Y ? 0 : snapped(moved.x, 1), now.axis == Axis::X ? 0 : snapped(moved.y, 1), 0};
         }
         moveSelected(world, m_selection, way, ground);
+        snapMovedEnd(world);
     } else if (now.tool == Tool::TURN) {
         const Vec3f axis = now.axis == Axis::X ? Vec3f{1, 0, 0} : now.axis == Axis::Y ? Vec3f{0, 1, 0} : Vec3f{0, 0, 1};
         float degrees = typed.value_or(0);
@@ -749,7 +750,10 @@ void WorldEditor::newRoad() {
     }
     WorldFile world = m_document.world();
     WorldRoad road;
-    road.name = langText("world.road_name", {{"number", std::to_string(world.roads.size() + 1)}});
+    std::size_t number = world.roads.size();
+    do {
+        road.name = langText("world.road_name", {{"number", std::to_string(++number)}});
+    } while (std::ranges::find(world.roads, road.name, &WorldRoad::name) != world.roads.end());
     world.roads.push_back(road);
     m_selection = {};
     m_original.reset();
@@ -759,6 +763,9 @@ void WorldEditor::newRoad() {
 }
 
 void WorldEditor::addPoint() {
+    if (addHookedPoint()) {
+        return;
+    }
     const std::optional<Vec3f> place = m_has_pointer ? groundUnder(m_pointer) : std::nullopt;
     if (!m_selection.road || !place) {
         m_message = langText("world.no_ground");
@@ -768,7 +775,11 @@ void WorldEditor::addPoint() {
         m_message = langText("world.full");
         return;
     }
-    changeRoad([&](WorldRoad& road) { road.points.push_back({*place, 0}); });
+    changeRoad([&](WorldRoad& road) {
+        road.points.push_back({*place, 0});
+        road.end_hook.reset();
+        turnHook(road);
+    });
 }
 
 // In the middle of the piece behind the selected point.
@@ -867,6 +878,7 @@ void WorldEditor::moveOn(float seconds) {
         m_pointed = pointedAt(m_pointer);
     }
     applyOperation();
+    updateHookMark();
 }
 
 void WorldEditor::movePointer(SDL_FPoint to) {
@@ -1466,15 +1478,16 @@ void WorldEditor::addHandles(OverlayPainter& painter) const {
             }
         }
         std::optional<SDL_FPoint> before;
-        const std::vector<Bezier2> curves = roadCurves(road);
+        const auto mesh = std::ranges::find_if(m_drawing.worlds.roads, [&](const RoadMesh& of) { return of.mod == m_document.mod() && of.number == *m_selection.road; });
+        const std::vector<Bezier2> curves = mesh != m_drawing.worlds.roads.end() ? mesh->curves : std::vector<Bezier2>();
+        float height = road.points.empty() ? 0 : road.points.front().position.z + road.points.front().lift;
         for (std::size_t i = 0; i < curves.size(); i++) {
             constexpr int STEPS = 6;
             for (int step = i == 0 ? 0 : 1; step <= STEPS; step++) {
                 const Vec2f place = RR_bezier2Point(curves[i], static_cast<float>(step) / STEPS);
-                // Only roughly at its height: the road itself shows that.
-                const float near = road.points[std::min(i / 2 + 1, road.points.size() - 1)].position.z;
-                const std::optional<GroundSample> ground = groundNear(m_drawing.assets.world, place.x, place.y, near + road.points[std::min(i / 2 + 1, road.points.size() - 1)].lift);
-                const std::optional<SDL_FPoint> now = m_camera.onScreen({place.x, place.y, (ground ? ground->height : near) + 0.3f});
+                const std::optional<GroundSample> ground = groundNear(m_drawing.assets.world, place.x, place.y, height);
+                height = ground ? ground->height : height;
+                const std::optional<SDL_FPoint> now = m_camera.onScreen({place.x, place.y, height + 0.3f});
                 if (before && now) {
                     lines.line(*before, *now, 3, drawColor(SELECTED, 0.9f));
                 }
@@ -1495,6 +1508,7 @@ void WorldEditor::addHandles(OverlayPainter& painter) const {
             }
         }
     }
+    addHookMark(lines);
     if (m_operation && m_operation->axis != Axis::FREE) {
         const Vec3f way = m_operation->axis == Axis::X ? Vec3f{1, 0, 0} : m_operation->axis == Axis::Y ? Vec3f{0, 1, 0} : Vec3f{0, 0, 1};
         const DrawColor color = m_operation->axis == Axis::X ? DrawColor{1, 0.3f, 0.3f, 0.9f} : m_operation->axis == Axis::Y ? DrawColor{0.4f, 1, 0.3f, 0.9f} : DrawColor{0.35f, 0.55f, 1, 0.9f};

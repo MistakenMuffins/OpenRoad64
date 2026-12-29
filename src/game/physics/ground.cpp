@@ -1,5 +1,6 @@
 #include "game/physics/ground.hpp"
 
+#include <cmath>
 #include <optional>
 
 #include "game/core/numbers.hpp"
@@ -23,21 +24,22 @@ std::uint8_t blendColor(int p, int o, int q, float u, float v) {
 }
 
 // Height and light of a triangle at (x, y) from its cell's middle. Nothing if that is outside of it, or
-// if its corners go round the wrong way.
-std::optional<Sample> RR_vtxTriangleSample(const GroundCorner& p, const GroundCorner& o, const GroundCorner& q, float x, float y) {
-    const auto px = static_cast<float>(p.x - o.x);
-    const auto qx = static_cast<float>(q.x - o.x);
-    const auto py = static_cast<float>(p.y - o.y);
-    const auto qy = static_cast<float>(q.y - o.y);
+// if its corners go round the wrong way. `margin`: so far around it counts too, in ground units.
+std::optional<Sample> RR_vtxTriangleSample(const GroundCorner& p, const GroundCorner& o, const GroundCorner& q, float x, float y, float margin) {
+    const float px = p.x - o.x;
+    const float qx = q.x - o.x;
+    const float py = p.y - o.y;
+    const float qy = q.y - o.y;
     const float area = qy * px - py * qx;
     if (area == 0) {
         return std::nullopt;
     }
-    const float dx = static_cast<float>(o.x) - x;
-    const float dy = static_cast<float>(o.y) - y;
+    const float dx = o.x - x;
+    const float dy = o.y - y;
     float u = dy * qx - dx * qy;
     float v = py * dx - px * dy;
-    if (!(u >= 0 && v >= 0 && u + v <= area)) {
+    const float outside = margin > 0 ? -margin * (std::fabs(px) + std::fabs(py) + std::fabs(qx) + std::fabs(qy)) : 0;
+    if (!(u >= outside && v >= outside && u + v <= area - outside)) {
         return std::nullopt;
     }
     const float inverse = 1 / area;
@@ -51,18 +53,30 @@ std::optional<Sample> RR_vtxTriangleSample(const GroundCorner& p, const GroundCo
     return sample;
 }
 
+// The number of the mod's road that a corner belongs to, or 0.
+int roadOf(const WorldCell& cell, std::uint32_t corner) {
+    int road = 0;
+    for (const RoadCorners& corners : cell.road_corners) {
+        road = corner >= corners.first ? corners.road : road;
+    }
+    return road;
+}
+
 std::optional<Sample> sampleAlone(const WorldCell& cell, const std::array<std::uint32_t, 3>& corners, const GroundPoint& point) {
+    // The corners of a mod's road aren't whole numbers: between two of its triangles a point might be in neither.
+    constexpr float MARGIN = 0.002f;
+    const float margin = roadOf(cell, corners[0]) > 0 ? MARGIN : 0;
     return RR_vtxTriangleSample(cell.ground_corners[corners[0]], cell.ground_corners[corners[1]], cell.ground_corners[corners[2]],
-                                point.x - cell.middle.x * GROUND_UNITS_PER_METRE, point.y - cell.middle.y * GROUND_UNITS_PER_METRE);
+                                point.x - cell.middle.x * GROUND_UNITS_PER_METRE, point.y - cell.middle.y * GROUND_UNITS_PER_METRE, margin);
 }
 
 float cornerHeight(const GroundCorner& from, const GroundCorner& to) {
-    return static_cast<float>(to.z - from.z) * CORNER_HEIGHT;
+    return (to.z - from.z) * CORNER_HEIGHT;
 }
 
 Vec3f triangleNormal(const GroundCorner& a, const GroundCorner& b, const GroundCorner& c) {
-    const Vec3f to_a = {static_cast<float>(a.x - b.x), static_cast<float>(a.y - b.y), cornerHeight(b, a)};
-    const Vec3f to_c = {static_cast<float>(c.x - b.x), static_cast<float>(c.y - b.y), cornerHeight(b, c)};
+    const Vec3f to_a = {a.x - b.x, a.y - b.y, cornerHeight(b, a)};
+    const Vec3f to_c = {c.x - b.x, c.y - b.y, cornerHeight(b, c)};
     Vec3f normal = RR_vec3Cross(to_a, to_c);
     RR_vec3Normalize(normal);
     return normal;
@@ -95,15 +109,6 @@ ListPart RR_objFindItem(const WorldMap& map, const WorldCell& cell, const Ground
     // Just outside of the world the numbers are too large, and the original takes the last list.
     constexpr int LAST = WorldCell::SQUARES - 1;
     return x <= LAST && y <= LAST ? cell.square(x, y).ground : cell.square(LAST, LAST).ground;
-}
-
-// The number of the mod's road that a corner belongs to, or 0.
-int roadOf(const WorldCell& cell, std::uint32_t corner) {
-    int road = 0;
-    for (const RoadCorners& corners : cell.road_corners) {
-        road = corner >= corners.first ? corners.road : road;
-    }
-    return road;
 }
 
 // Not where a road of a mod covers the triangle.

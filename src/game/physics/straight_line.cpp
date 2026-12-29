@@ -79,8 +79,8 @@ private:
                 const std::array<std::uint32_t, 3>& corners = cell.ground_triangles[group.first_triangle + j];
                 const auto placeOfCorner = [&](std::uint32_t number) {
                     const GroundCorner& corner = cell.ground_corners[number];
-                    return Vec3f{cell.middle.x + static_cast<float>(corner.x) / GROUND_UNITS_PER_METRE, cell.middle.y + static_cast<float>(corner.y) / GROUND_UNITS_PER_METRE,
-                                 static_cast<float>(corner.z) * CORNER_UNIT + height};
+                    return Vec3f{cell.middle.x + corner.x / GROUND_UNITS_PER_METRE, cell.middle.y + corner.y / GROUND_UNITS_PER_METRE,
+                                 corner.z * CORNER_UNIT + height};
                 };
                 const Vec3f a = placeOfCorner(corners[0]), b = placeOfCorner(corners[1]), c = placeOfCorner(corners[2]);
                 const std::optional<float> part = meet(a, b, c);

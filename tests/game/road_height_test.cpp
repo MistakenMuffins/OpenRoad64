@@ -33,7 +33,7 @@ WorldMap makeRoadMap(const Height& road, const Height& below, int metres_between
                 }
                 const auto corner = static_cast<std::uint32_t>(cell.ground_corners.size());
                 const auto add_corner = [&](int x, int at_y) {
-                    cell.ground_corners.push_back({static_cast<std::int16_t>(x), static_cast<std::int16_t>(at_y), static_cast<std::int16_t>(z * 8), {128, 128, 128}});
+                    cell.ground_corners.push_back({static_cast<float>(x), static_cast<float>(at_y), std::trunc(z * 8), {128, 128, 128}});
                 };
                 add_corner(-half_width, y);
                 add_corner(-half_width, y + ROW);

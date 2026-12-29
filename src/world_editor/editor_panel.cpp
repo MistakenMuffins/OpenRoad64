@@ -57,6 +57,16 @@ SDL_FRect part(float y, float height, int number, int count) {
     return {INSET + static_cast<float>(number) * (width + GAP), y, width, height};
 }
 
+// All but the automatic one, which is shown as the kind that it chooses.
+RoadLook nextLook(RoadLook now, int direction) {
+    constexpr int FIRST = static_cast<int>(RoadLook::PAINTED), COUNT = ROAD_LOOK_COUNT - FIRST;
+    return static_cast<RoadLook>((static_cast<int>(now) - FIRST + (direction < 0 ? COUNT - 1 : 1)) % COUNT + FIRST);
+}
+void useLook(WorldRoad& road, RoadLook look) {
+    road.look = look;
+    road.width = look != RoadLook::PAINTED ? infoOf(look).width : road.width;
+}
+
 const char* onOff(bool is_on) { return is_on ? "world.on" : "world.off"; }
 
 }  // namespace
@@ -107,7 +117,7 @@ std::optional<std::size_t> WorldEditor::listChoice() const {
 }
 
 float WorldEditor::listTop() const { return m_tab == Tab::PROPS ? 250.0f : m_tab == Tab::RACES ? 174.0f : 212.0f; }
-std::size_t WorldEditor::rowsShown() const { return m_tab == Tab::PROPS ? 13 : m_tab == Tab::LIGHTS ? 14 : m_tab == Tab::ROADS ? 7 : m_tab == Tab::ZONES ? 14 : 22; }
+std::size_t WorldEditor::rowsShown() const { return m_tab == Tab::PROPS ? 13 : m_tab == Tab::LIGHTS ? 14 : m_tab == Tab::ROADS ? 6 : m_tab == Tab::ZONES ? 14 : 22; }
 
 void WorldEditor::scroll(int rows) {
     const std::size_t count = listNames().size(), shown = rowsShown();
@@ -205,22 +215,33 @@ std::vector<WorldEditor::Control> WorldEditor::controls() const {
     }
     if (m_tab == Tab::ROADS && m_selection.road) {
         const WorldRoad& road = m_document.world().roads[*m_selection.road];
-        float y = 404;
+        float y = 378;
         const auto add = [&](int id, const std::string& label, Kind kind, bool is_on = false) {
             all.push_back({id, {INSET, y, INNER, 38}, kind == Kind::CHOICE ? choice(label) : label, kind, is_on});
             y += 38 + GAP;
         };
         add(ROAD_WIDTH, langText("world.width", {{"metres", std::format("{:g}", road.width)}}), Kind::CHOICE);
-        add(ROAD_COLOR, langText("world.color", {{"color", colorName(ROAD_COLORS, road.color)}}), Kind::CHOICE);
-        add(ROAD_MIDDLE, langText("world.middle", {{"kind", langText(MIDDLE_KEYS[static_cast<int>(road.middle)])}}), Kind::CHOICE);
-        add(ROAD_LINE_COLOR, langText("world.line_color", {{"color", colorName(LINE_COLORS, road.line_color)}}), Kind::CHOICE);
         const auto addTwo = [&](int first, const std::string& label, bool is_on, int second, const std::string& other, bool other_is_on) {
             all.push_back({first, part(y, 38, 0, 2), label, Kind::BUTTON, is_on});
             all.push_back({second, part(y, 38, 1, 2), other, Kind::BUTTON, other_is_on});
             y += 38 + GAP;
         };
-        addTwo(ROAD_EDGES, langText("world.edge_lines", {{"on", langText(onOff(road.has_edge_lines))}}), road.has_edge_lines, ROAD_LOOP, langText("world.loop", {{"on", langText(onOff(road.is_loop))}}), road.is_loop);
-        addTwo(ROAD_RACE, langText("world.race", {{"on", langText(onOff(road.is_race))}}), road.is_race, INSERT_POINT, langText("world.insert_point"), false);
+        const bool is_painted = lookOf(road) == RoadLook::PAINTED;
+        add(ROAD_LOOK, langText("world.look", {{"kind", langText(infoOf(lookOf(road)).name_key)}}), Kind::CHOICE);
+        if (is_painted) {
+            add(ROAD_COLOR, langText("world.color", {{"color", colorName(ROAD_COLORS, road.color)}}), Kind::CHOICE);
+            add(ROAD_MIDDLE, langText("world.middle", {{"kind", langText(MIDDLE_KEYS[static_cast<int>(road.middle)])}}), Kind::CHOICE);
+            add(ROAD_LINE_COLOR, langText("world.line_color", {{"color", colorName(LINE_COLORS, road.line_color)}}), Kind::CHOICE);
+            addTwo(ROAD_EDGES, langText("world.edge_lines", {{"on", langText(onOff(road.has_edge_lines))}}), road.has_edge_lines, INSERT_POINT, langText("world.insert_point"), false);
+        } else {
+            add(INSERT_POINT, langText("world.insert_point"), Kind::BUTTON);
+        }
+        const bool is_hooked = road.start_hook || road.end_hook;
+        if (is_hooked) {
+            add(ROAD_STRAIGHT, langText("world.straight", {{"metres", std::format("{:g}", (road.start_hook ? road.start_hook : road.end_hook)->straight)}}), Kind::CHOICE);
+        }
+        addTwo(HOOK_ENDS, langText(is_hooked ? "world.free_ends" : "world.hook_ends"), is_hooked, SNAP, langText("world.snap", {{"on", langText(onOff(m_snaps))}}), m_snaps);
+        addTwo(ROAD_RACE, langText("world.race", {{"on", langText(onOff(road.is_race))}}), road.is_race, ROAD_LOOP, langText("world.loop", {{"on", langText(onOff(road.is_loop))}}), road.is_loop);
     } else if (m_tab == Tab::ZONES && m_selection.zones.size() == 1) {
         const WorldZone& zone = m_document.world().zones[*m_selection.zones.begin()];
         const auto row = [](int number) { return SDL_FRect{INSET, 596 + static_cast<float>(number) * (38 + GAP), INNER, 38}; };
@@ -305,6 +326,20 @@ void WorldEditor::press(int id, int direction) {
             }
             break;
         case ROAD_WIDTH: changeRoad([&](WorldRoad& road) { road.width = std::clamp(road.width + static_cast<float>(direction), WorldRoad::NARROWEST, WorldRoad::WIDEST); }); break;
+        case ROAD_LOOK: changeRoad([&](WorldRoad& road) { useLook(road, nextLook(lookOf(road), direction)); }); break;
+        case ROAD_STRAIGHT:
+            changeRoad([&](WorldRoad& road) {
+                constexpr float STEP = 5;
+                const float straight = std::clamp((road.start_hook ? road.start_hook : road.end_hook).value_or(RoadHook()).straight + static_cast<float>(direction) * STEP, RoadHook::SHORTEST, RoadHook::LONGEST);
+                for (std::optional<RoadHook>* const hook : {&road.start_hook, &road.end_hook}) {
+                    if (*hook) {
+                        (*hook)->straight = straight;
+                    }
+                }
+            });
+            break;
+        case HOOK_ENDS: hookEnds(); break;
+        case SNAP: m_snaps = !m_snaps; break;
         case ROAD_COLOR: changeRoad([&](WorldRoad& road) { road.color = nextColor(ROAD_COLORS, road.color, direction); }); break;
         case ROAD_LINE_COLOR: changeRoad([&](WorldRoad& road) { road.line_color = nextColor(LINE_COLORS, road.line_color, direction); }); break;
         case ROAD_MIDDLE:
@@ -316,7 +351,7 @@ void WorldEditor::press(int id, int direction) {
             changeRoad([](WorldRoad& road) { road.is_race = !road.is_race; });
             if (m_selection.road) {
                 const WorldRoad& road = m_document.world().roads[*m_selection.road];
-                const bool is_too_short = road.is_race && !trackOf(road, shapeRoad(m_drawing.assets.world, road));
+                const bool is_too_short = road.is_race && !trackOf(road, shapeRoad(m_drawing.assets.world, road, ownLaidRoads()));
                 m_message = is_too_short ? langText("world.too_short", {{"metres", std::format("{:g}", SHORTEST_RACE)}}) : "";
             }
             break;
@@ -526,13 +561,13 @@ void WorldEditor::drawHelp(OverlayPainter& painter) const {
     } else if (m_is_flying) {
         all = {key("W A S D", "world.key.fly"), key("E / Q", "world.key.up_down"), key("SHIFT", "world.key.faster"), key("WHEEL", "world.key.speed"), key("F", "world.key.stop_flying")};
     } else if (m_operation) {
-        all = {key("X Y Z", "world.key.axis"), key("0 - 9", "world.key.number"), key("CTRL", "world.key.snap"), key("LEFT CLICK", "world.key.confirm"), key("RIGHT CLICK", "world.key.cancel")};
+        all = {key("X Y Z", "world.key.axis"), key("0 - 9", "world.key.number"), key("CTRL", "world.key.snap"), key("ALT", "world.key.no_hook"), key("LEFT CLICK", "world.key.confirm"), key("RIGHT CLICK", "world.key.cancel")};
     } else if (m_in_hand) {
         all = {key("LEFT CLICK", "world.key.place"), key("SHIFT", "world.key.more"), key("ALT + WHEEL", "world.key.turn"), key("RIGHT CLICK", "world.key.stop")};
     } else if (m_new_zone) {
         all = {key("LEFT CLICK", "world.key.place"), key("RIGHT CLICK", "world.key.stop")};
     } else if (m_draws_road) {
-        all = {key("LEFT CLICK", "world.key.add_point"), key("CTRL + Z", "world.key.undo"), key("RIGHT CLICK", "world.key.stop")};
+        all = {key("LEFT CLICK", m_hook ? "world.key.hook" : "world.key.add_point"), key("ALT", "world.key.no_hook"), key("CTRL + Z", "world.key.undo"), key("RIGHT CLICK", "world.key.stop")};
     } else {
         all = {key("F", "world.key.fly"), key("MIDDLE", "world.key.orbit"), key("SHIFT + MIDDLE", "world.key.pan"), key("WHEEL", "world.key.zoom"), key("LEFT CLICK", "world.key.select"), key("SHIFT", "world.key.add"),
                key("G", "world.key.move"), key("R", "world.key.turn"), key("S", "world.key.scale"), key("SHIFT + D", "world.key.copy"), key("X", "world.key.delete"), key("CTRL + Z", "world.key.undo"),

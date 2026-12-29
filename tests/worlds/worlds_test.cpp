@@ -62,7 +62,8 @@ void testFile() {
                                     "{\"props\": [{\"model\": \"base:model_crate\", \"place\": [0, 0]}]}", "{\"props\": [{\"model\": \"base:model_crate\", \"place\": [0, 0, 1e30]}]}",
                                     "{\"props\": [{\"model\": \"base:model_crate\", \"place\": [0, 0, 0], \"scale\": [0, 1, 1]}]}", "{\"roads\": [{\"points\": []}]}",
                                     "{\"roads\": [{\"name\": \"A\", \"points\": [[1, 2]]}]}", "{\"roads\": [{\"name\": \"A\", \"points\": [], \"width\": 500}]}",
-                                    "{\"roads\": [{\"name\": \"A\", \"points\": [], \"color\": \"red\"}]}", "{\"roads\": [{\"name\": \"A\", \"points\": [], \"middle\": \"no\"}]}", "{\"objects\": [{\"model\": \"base:model_crate\"}]}",
+                                    "{\"roads\": [{\"name\": \"A\", \"points\": [], \"color\": \"red\"}]}", "{\"roads\": [{\"name\": \"A\", \"points\": [], \"middle\": \"no\"}]}",
+                                    "{\"roads\": [{\"name\": \"A\", \"points\": [], \"look\": \"lava\"}]}", "{\"roads\": [{\"name\": \"A\", \"points\": [], \"start_hook\": {\"straight\": 900}}]}", "{\"objects\": [{\"model\": \"base:model_crate\"}]}",
                                     "{\"objects\": [{\"model\": \"a:model_b\", \"shape\": \"ball\"}]}", "{\"objects\": [{\"model\": \"a:model_b\", \"size\": [1, 2, 0]}]}"}) {
         problems.clear();
         const std::optional<WorldFile> left = readWorld(wrong, problems);
@@ -196,7 +197,7 @@ void testRoads() {
     AddedWorlds added = addWorlds(map, tracks, std::vector<ModWorld>{{"my_world", file, 1, {}}});
     expect(added.roads.size() == 1 && tracks.size() == 1 && !added.cells_before.empty(), "a road is added, with a track");
     const RoadMesh& mesh = added.roads.front();
-    expect(mesh.road_indices > 0 && mesh.indices.size() > mesh.road_indices && mesh.colors.size() == mesh.vertices.size() * 4 && mesh.picture.pixels.size() == static_cast<std::size_t>(mesh.picture.width) * mesh.picture.height * 4,
+    expect(mesh.parts.size() >= 2 && std::ranges::count_if(mesh.parts, &RoadMesh::Part::is_road) == 1 && mesh.colors.size() == mesh.vertices.size() * 4,
            "and something to draw");
     expect(std::ranges::all_of(mesh.vertices, [](const Vertex& vertex) { return std::isfinite(vertex.position.z) && vertex.normal.z > 0; }), "seen from above");
     const RideTuning tuning = made_up::makeRideTuning();

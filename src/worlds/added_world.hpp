@@ -40,6 +40,7 @@ struct PlacedProp {
 struct AddedWorlds {
     std::uint32_t checksum = 0;  // of all that was added; 0: nothing
     std::vector<RoadMesh> roads;
+    std::vector<LaidRoad> laid;  // the same roads
     std::vector<PlacedProp> props;
     std::optional<std::size_t> kinds_before;  // so many the map had
     std::map<std::size_t, WorldCell> cells_before;  // those that were changed

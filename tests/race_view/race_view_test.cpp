@@ -151,10 +151,10 @@ WorldMap makeGorge(bool has_wall, bool has_roof, const Rock& rock = {}) {
             cell.ground_groups.clear();
         }
         const auto first = static_cast<std::uint32_t>(cell.ground_triangles.size());
-        const auto add_slab = [&](std::int16_t left, std::int16_t right, float z) {
+        const auto add_slab = [&](float left, float right, float z) {
             const auto corner = static_cast<std::uint32_t>(cell.ground_corners.size());
-            const auto height = static_cast<std::int16_t>(z * 8);
-            for (const auto& [x, y] : {std::pair<std::int16_t, std::int16_t>{left, -256}, {left, 256}, {right, 256}, {right, -256}}) {
+            const float height = std::trunc(z * 8);
+            for (const auto& [x, y] : {std::pair<float, float>{left, -256}, {left, 256}, {right, 256}, {right, -256}}) {
                 cell.ground_corners.push_back({x, y, height, {128, 128, 128}});
             }
             cell.ground_triangles.push_back({corner, corner + 1, corner + 2});
@@ -448,7 +448,7 @@ void testLookRound() {
         const auto eye_at = [&](float rise) {
             for (WorldCell& cell : slope.cells) {
                 for (std::size_t i = 0; cell.exists && i < 2 && i < cell.ground_corners.size(); i++) {  // the slab's far edge
-                    cell.ground_corners[i].z = static_cast<std::int16_t>(rise * 63.5f * 8);
+                    cell.ground_corners[i].z = std::trunc(rise * 63.5f * 8);
                 }
             }
             Looking beside{slope};

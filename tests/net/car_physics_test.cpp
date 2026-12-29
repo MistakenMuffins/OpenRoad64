@@ -52,8 +52,8 @@ WorldMap groundLike(const WorldMap& map, Height height, Surface surface = Surfac
             cell.middle = {(static_cast<float>(x) - 9.5f) * 250, (static_cast<float>(y) - 9.5f) * 250, 0};
             for (int i = 0; i <= STRIPS; i++) {
                 const float at = cell.middle.x - 125 + static_cast<float>(i) * 5;
-                const auto z = static_cast<std::int16_t>(std::lround(height(at) * 8));
-                const auto corner_x = static_cast<std::int16_t>(-500 + i * 20);
+                const auto z = static_cast<float>(std::lround(height(at) * 8));
+                const auto corner_x = static_cast<float>(-500 + i * 20);
                 cell.ground_corners.push_back({corner_x, -500, z});
                 cell.ground_corners.push_back({corner_x, 500, z});
             }
