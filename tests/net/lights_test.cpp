@@ -15,6 +15,7 @@
 #include "game/race/race_step.hpp"
 #include "game/race/racer_info.hpp"
 #include "game/things/motion.hpp"
+#include "game/things/moving_object.hpp"
 #include "game/things/taken_things.hpp"
 #include "net/world_parts.hpp"
 
@@ -22,7 +23,7 @@ namespace {
 
 constexpr int RATE = 25;
 constexpr std::uint32_t FIRST_LAMP = 300;  // its number, any thing beside the road
-constexpr std::uint32_t FLASHING = 30;     // vehicles, and as many lamps
+constexpr std::uint32_t FLASHING = 30;     // vehicles, as many lamps, and later objects too
 constexpr LightKinds HEAD = lightBit(LightKind::HEAD), RED = lightBit(LightKind::RED);
 
 void testRules() {
@@ -108,17 +109,23 @@ void testTakenThing(const Content& content, const WorldMap& map) {
     check(world.signals.rulesOf(0).lit(0) == (HEAD | RED), "also when it is put back");
 }
 
-// Each one keeps on, and off, for 2 to 4 steps. At 25 steps a second that is 3 to 6 flashes.
-std::uint32_t stepsEach(std::uint32_t n) { return 2 + n % 3; }
+// Each one keeps on, and off, for 1 to 3 steps. At 25 steps a second that is 4 to 12 flashes.
+std::uint32_t stepsEach(std::uint32_t n) { return 1 + n % 3; }
 bool isLit(std::uint32_t n, std::uint32_t step) { return step / stepsEach(n) % 2 == 1; }
 
-void flash(World& world) {
+void flash(World& world, bool with_objects) {
     std::uint32_t n = 0;
     for (auto [id, vehicle] : world.vehicles) {
         vehicle.lights.set(ALL_LAMPS, isLit(n++, world.step));
     }
     for (n = 0; n < FLASHING; n++) {
         world.signals.setAt(FIRST_LAMP + n, ALL_LAMPS, isLit(n, world.step));
+    }
+    n = 0;
+    for (auto [id, object] : world.objects) {
+        if (with_objects) {
+            object.lights.set(ALL_LAMPS, isLit(n++, world.step));
+        }
     }
 }
 
@@ -129,7 +136,7 @@ struct Watched {
         std::uint32_t steps = 0;
         int changes = 0;
     };
-    std::vector<One> lights = std::vector<One>(2 * FLASHING);
+    std::vector<One> lights = std::vector<One>(3 * FLASHING);
     int changes = 0, wrong = 0;
 
     void look(std::uint32_t n, bool is_lit) {
@@ -152,12 +159,16 @@ struct Watched {
         for (n = 0; n < FLASHING; n++) {
             look(FLASHING + n, world.signals.rulesOf(FIRST_LAMP + n).on != 0);
         }
+        n = 2 * FLASHING;
+        for (const auto [id, object] : world.objects) {
+            look(n++, object.lights.on != 0);
+        }
     }
 };
 
 void testFlashing(const Assets& assets, const Content& content, const BadNetworkSettings& network, const char* name) {
     std::printf("Flashing, with %s:\n", name);
-    enum { NOTHING, VEHICLES_STAND, FLASH } doing = NOTHING;
+    enum { NOTHING, THINGS_STAND, FLASH, FLASH_OBJECTS_TOO } doing = NOTHING;
     HostSettings settings = raceSettings(2);
     settings.map = &assets.world;
     settings.content = content;
@@ -168,10 +179,11 @@ void testFlashing(const Assets& assets, const Content& content, const BadNetwork
             const Vec3f middle = positionOf(*world.riders.find(world.race.order[0].rider));
             for (std::uint32_t n = 0; n < FLASHING; n++) {
                 addFreeCar(world, 0, {middle.x + 40, middle.y + 8 * static_cast<float>(n), middle.z + 1}, 0);
+                addObject(world, 0, {middle.x + 60, middle.y + 8 * static_cast<float>(n), middle.z}, 0);
             }
         }
-        if (doing == FLASH) {
-            flash(world);
+        if (doing >= FLASH) {
+            flash(world, doing == FLASH_OBJECTS_TOO);
         }
     };
     settings.make_scripts = makeTestScripts(plan);
@@ -184,7 +196,7 @@ void testFlashing(const Assets& assets, const Content& content, const BadNetwork
         session.idle(10);
         return static_cast<double>(session.host().traffic()[0].bytes - before) / (10 * RATE);
     };
-    doing = VEHICLES_STAND;
+    doing = THINGS_STAND;
     session.idle(5);
     const double usual = bytesInTenSeconds();
     doing = FLASH;
@@ -193,6 +205,8 @@ void testFlashing(const Assets& assets, const Content& content, const BadNetwork
     check(flashing - usual < 700, std::format("it takes {:.0f} bytes a step", flashing - usual));
 
     // Meanwhile Ann presses her button now and then.
+    doing = FLASH_OBJECTS_TOO;
+    session.idle(1);
     Watched shown, newest;
     std::uint32_t last = 0;
     bool is_held = false, was_held = false, wants_on = session.clients()[0]->rider()->has_lights;
@@ -217,7 +231,7 @@ void testFlashing(const Assets& assets, const Content& content, const BadNetwork
     });
     check(presses > 60 && late == 0, std::format("Ann presses her button {} times, and it answers at once: {} steps wrong", presses, late));
     std::printf("      %d of %d flashes would be too long or short if the newest news were shown\n", newest.wrong, newest.changes);
-    check(shown.changes > 60 * RATE * 2 * static_cast<int>(FLASHING) / 4, std::format("{} changes were seen", shown.changes));
+    check(shown.changes > 60 * RATE * 3 * static_cast<int>(FLASHING) / 3, std::format("{} changes were seen", shown.changes));
     check(shown.wrong * 50 < shown.changes, std::format("{} of them came a step or more too early or too late", shown.wrong));
     doing = NOTHING;  // else the host is always a change ahead
     session.checkAgreement();

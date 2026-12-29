@@ -1635,6 +1635,7 @@ Lights stay off until a mod switches them on. To have them at night:
 
 It only switches when it gets dark or light. Every player has a button for the lights of his own bike, `H` or pressing the left stick
 unless he has chosen another one. A mod that calls `rider.setLights` in every step would undo that at once. The computer's riders never switch theirs by themselves.
+Whoever joins the race later stays dark here until the next evening, unless the mod switches theirs too.
 
 To try them without a mod, press F4 in a race: it switches all of them on or off, but for the signals and for whatever has been switched by itself.
 
@@ -1665,7 +1666,8 @@ The windows of buildings can only be switched all at once.
 
 This is fast enough to flash. Each change is one step long at least, and online everybody sees each of them for as many steps as on the
 host's PC, some moments later; only now and then a bad connection cuts one short. What is switched to what it is already costs nothing online. `race.things` goes through the whole
-world, so call it once as above, not in every step. Everything begins anew with the next race.
+world, so call it once as above, not in every step. What single ones were told, and the signals, end with the race; the three
+switches for all vehicles, street lamps and windows stay as they are.
 
 ## Signals
 

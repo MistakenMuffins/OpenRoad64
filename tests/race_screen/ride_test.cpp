@@ -3522,7 +3522,7 @@ void testSingleLights(Drawing& drawing, const std::string& folder) {
     RaceChoices choices = choose(track_id.c_str(), 1);
     choices.computer_riders.count = 0;
     choices.sun_height = -24;
-    const FakeGamepad pad;
+    std::optional<FakeGamepad> pad(std::in_place);
     Hands ride(drawing, choices, folder);
     ride.settings.has_sunlight = ride.settings.has_shadows = true;
     drawing.renderer->setSettings(renderSettings(ride.settings));
@@ -3538,9 +3538,9 @@ void testSingleLights(Drawing& drawing, const std::string& folder) {
     ride.key(SDL_SCANCODE_H, false);
     ride.go(3);
     look("bike_on");
-    ride.button(pad.id, SDL_GAMEPAD_BUTTON_LEFT_STICK, true);
+    ride.button(pad->id, SDL_GAMEPAD_BUTTON_LEFT_STICK, true);
     ride.go(0.2);
-    ride.button(pad.id, SDL_GAMEPAD_BUTTON_LEFT_STICK, false);
+    ride.button(pad->id, SDL_GAMEPAD_BUTTON_LEFT_STICK, false);
     ride.go(0.2);
     expect(!ride.rider().has_lights, "pressing the gamepad's stick switches them back");
     look("bike_pad");
@@ -3590,14 +3590,15 @@ void testSingleLights(Drawing& drawing, const std::string& folder) {
     ride.go(0.05);
     look("lamp_off");
 
+    pad.reset();  // else the second player rides with it, and the first one has all keys
     choices.player_count = 2;
     Hands both(drawing, choices, folder);
     both.waitForStart();
     both.key(SDL_SCANCODE_U, true);
     both.go(0.2);
     both.key(SDL_SCANCODE_U, false);
-    const World& shared = both.world();
-    expect(shared.riders.find(both.race.ownRiders()[1])->has_lights != shared.riders.find(both.race.ownRiders()[0])->has_lights, "in a split screen each has his own button");
+    const auto hasLights = [&](std::size_t player) { return both.world().riders.find(both.race.ownRiders()[player])->has_lights; };
+    expect(hasLights(1) && !hasLights(0), "in a split screen each has his own button");
     savePicture(both.look(1280, 720), folder + "/single_split.ppm");
 }
 

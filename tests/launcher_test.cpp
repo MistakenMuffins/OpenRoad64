@@ -1167,6 +1167,16 @@ void testControls(Launcher& launcher, SDL_Window* window, const std::function<vo
     pressKey(launcher, SDLK_7);
     check(!menu.isListening() && controls.players[2].keys[N64_Z] == SDL_SCANCODE_7, "but a free one");
 
+    // Ours, which the N64 had no button for.
+    clickIn(menu.backRect());
+    openPlayer(launcher, window, 0);
+    clickControl(LIGHTS_INPUT, KEY);
+    pressKey(launcher, SDLK_G);
+    check(controls.players[0].keys[LIGHTS_INPUT] == SDL_SCANCODE_G, "the button for the lights can be changed too");
+    clickControl(LIGHTS_INPUT, GAMEPAD);
+    savePage("tab_controls_lights");
+    pressKey(launcher, SDLK_ESCAPE);
+
     // Buttons of the second player.
     const auto pad_before = controls.players[0].pad;
     openPlayer(launcher, window, 1);

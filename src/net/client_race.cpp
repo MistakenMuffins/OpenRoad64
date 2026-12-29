@@ -399,14 +399,15 @@ void ClientRace::showLights() {
         return;
     }
     const std::uint32_t shown = m_light_delay.show(m_shown, m_step);
-    // Who has done nothing yet isn't in the host's list.
-    const auto buttonsIn = [this](std::uint32_t step, RiderId id) {
-        const OwnStep& own = ownStep(step);
-        return own.step == step && id.index < own.assumed.size() ? own.assumed[id.index].buttons : RideButtons();
+    // Who has done nothing yet isn't in the host's list. After a stall some steps are missing: what was held on then isn't pressed again.
+    const auto isPressedIn = [this](std::uint32_t step, RiderId id) {
+        const OwnStep &before = ownStep(step - 1), &now = ownStep(step);
+        const auto buttonsOf = [id](const OwnStep& own) { return id.index < own.assumed.size() ? own.assumed[id.index].buttons : RideButtons(); };
+        return before.step == step - 1 && now.step == step && isPressed(RideButton::LIGHTS, buttonsOf(before), buttonsOf(now));
     };
     for (auto [id, rider] : m_shown.riders) {
         for (std::uint32_t step = shown + 1; step <= m_step && isOwn(rider) && rider.control == RiderControl::PLAYER; step++) {
-            if (isPressed(RideButton::LIGHTS, buttonsIn(step - 1, id), buttonsIn(step, id))) {
+            if (isPressedIn(step, id)) {
                 rider.has_lights = !rider.has_lights;
             }
         }
@@ -462,7 +463,7 @@ void ClientRace::catchUp(double now) {
         // what the clock learns from: without any it would stay behind for ever.
         m_step = m_confirmed_step;
         m_is_assumed_right = false;
-        ownStep(m_step) = {m_step, now, m_step * static_cast<double>(stepSeconds()) - now, std::vector<RiderInput>(m_players.size()), {}};
+        ownStep(m_step) = {m_step, now, m_step * static_cast<double>(stepSeconds()) - now, std::vector<RiderInput>(m_players.size()), m_confirmed_inputs};
     }
     if (!m_is_assumed_right) {
         rerun();
