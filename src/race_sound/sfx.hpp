@@ -25,6 +25,7 @@
 #include "audio/sound_lists.hpp"
 #include "audio/sound_player.hpp"
 #include "game/core/enum_array.hpp"
+#include "game/physics/ride.hpp"
 #include "game/world.hpp"
 
 // What each rider has one sound of at a time.
@@ -64,8 +65,7 @@ struct VehicleSfx {
     SoundId skid = NO_SOUND;
     float crash_time = -1;  // on RaceSfx::clock
     float throttle = 0;     // follows the pedal: an engine takes a moment
-    bool was_free = false;  // a step ago, with this velocity
-    Vec3f velocity;
+    bool was_free = false;  // a step ago
 };
 
 // Whose sound it is: the sound moves with them.
@@ -112,8 +112,11 @@ bool RR_sfxRoll(RaceSfx& sfx, const Rider& rider);
 bool RR_sfxScrape(RaceSfx& sfx, const Rider& rider);
 void RR_sfxSiren(RaceSfx& sfx, const Rider& rider);
 bool RR_sfxTraffic(RaceSfx& sfx, VehicleId id, const Vehicle& vehicle);
-// The same for a free one: engine, siren, tires and crashes.
+// The same for a free one: engine, siren and tires.
 void sfxFreeCar(RaceSfx& sfx, VehicleId id, const Vehicle& vehicle);
+// A free one hits something, another vehicle or the ground: VEHICLE_HIT_THING, VEHICLES_CRASH or VEHICLE_LANDS. What a rider hits is
+// heard by RR_sfxCrash, as in the traffic.
+void sfxVehicleCrash(RaceSfx& sfx, const RideEvent& event);
 // Of any vehicle, as long as it honks.
 void sfxHorn(RaceSfx& sfx, VehicleId id, const Vehicle& vehicle);
 void stopVehicle(RaceSfx& sfx, VehicleSfx& sounds);

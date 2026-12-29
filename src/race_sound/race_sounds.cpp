@@ -98,6 +98,10 @@ void RaceSounds::tellTraffic(VehicleId id, const Vehicle& vehicle) {
 }
 
 void RaceSounds::tellEvent(const RideEvent& event) {
+    if (event.kind == RideEventKind::VEHICLE_HIT_THING || event.kind == RideEventKind::VEHICLES_CRASH || event.kind == RideEventKind::VEHICLE_LANDS) {
+        sfxVehicleCrash(m_sfx, event);
+        return;
+    }
     const Rider* const rider = m_sfx.world->riders.find(event.rider);
     const Rider* const other = m_sfx.world->riders.find(event.other);
     if (rider == nullptr || event.is_silent) {

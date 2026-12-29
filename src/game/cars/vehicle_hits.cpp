@@ -17,8 +17,8 @@ constexpr RideEventKind HITS[] = {
 };
 
 // The strength of a crash between two vehicles is metres a second. Scripts hear it on the scale of all the others, impulses: so much a
-// bike has at that speed.
-constexpr float IMPULSE_PER_SPEED = 75;
+// bike feels that loses as much speed (measured, with its rider).
+constexpr float IMPULSE_PER_SPEED = 220;
 
 bool isSamePair(const VehicleHit& a, const VehicleHit& b) { return a.vehicle == b.vehicle && a.rider == b.rider && a.other_vehicle == b.other_vehicle; }
 

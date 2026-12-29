@@ -26,7 +26,14 @@ const Assets& madeUpAssets() {
         Assets assets;
         assets.world = madeUpMap();
         assets.world.zones.push_back({textId("base:gate"), {made_up::ROAD_X, -1700, -5}, 60, 40});
-        assets.world.object_kinds[FIRST_CAR] = {.model = textId("base:model_taxi"), .width_cm = 450, .depth_cm = 180, .height_cm = 140};
+        // No vehicle is without a size: isWhole() would refuse it.
+        for (const VehicleModel& vehicle : vehicleModels(assets.world)) {
+            ObjectKind& kind = assets.world.object_kinds[static_cast<std::size_t>(vehicle.object_kind)];
+            kind.width_cm = 450;
+            kind.depth_cm = 180;
+            kind.height_cm = 140;
+        }
+        assets.world.object_kinds[FIRST_CAR].model = textId("base:model_taxi");
         assets.ride_tuning = made_up::makeRideTuning();
         assets.riders = made_up::makeRiders();
         assets.bike_tunings.add(SPORT_BIKE, made_up::makeBike(false));

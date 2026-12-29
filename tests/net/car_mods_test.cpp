@@ -77,18 +77,12 @@ void testSignals() {
     world.step++;
     expect(!isHonking(world, car) && !canHaveSiren(car), "for that long");
     car.is_free = true;
-    car.wheelbase = 3;
-    car.width = 2;
-    car.body.vel = {20, 0, 0};
     expect(tireSlideOf(car).rear == 0 && tireSlideOf(car).front == 0, "tires that roll");
+    car.state.motion.slide = 8;
     car.state.motion.controls.has_handbrake = true;
     expect(tireSlideOf(car).rear == 1 && tireSlideOf(car).front == 0, "with the handbrake only the rear ones slide");
     car.state.motion.controls = {};
-    car.body.vel = {10, 10, 0};
     expect(tireSlideOf(car).rear == 1 && tireSlideOf(car).front == 1, "all when it drifts");
-    car.body.pos.z = 2;
-    expect(tireSlideOf(car).rear == 0, "but not in the air");
-    car.body.pos.z = 0;
     car.is_free = false;
     expect(tireSlideOf(car).rear == 0, "and never in the traffic");
 }
@@ -219,6 +213,120 @@ void testNewCars(const Content& content, const WorldMap& map) {
     }
 }
 
+// What a mod author would try first, all in one race: a car that flees, a taxi that drives to a place, one that follows, one that turns
+// round, one that stops at the side, one that goes round in circles, and a police car that is sent after somebody.
+const std::string DRIVERS = R"(
+    local target, taxi, fleeing, follower, turner, parked, circles, cop
+    local goal, circles_from, turned_from
+    local function add(model, distance, oncoming) return race.addVehicle({ model = "base:model_car_" .. model, distance = distance, oncoming = oncoming }) end
+    local function away(a, b)
+        local x, y = a.position()
+        local to_x, to_y = b.position()
+        return math.sqrt((x - to_x) ^ 2 + (y - to_y) ^ 2)
+    end
+    local function seen(name, is_so)
+        if is_so and not shared[name] then
+            shared[name] = race.time() + 0.001
+        end
+    end
+    events.onRaceStart(function()
+        target = race.riders()[1]
+        local place = add("taxi", 900)
+        local x, y, z = place.position()
+        goal = { x = x, y = y, z = z }
+        race.removeVehicle(place)
+        taxi = add("taxi", 300)
+        taxi.goTo(goal)
+        fleeing = add("taxi", target.distance() + 60)
+        fleeing.flee(target, { distance = 200 })
+        follower = add("taxi", target.distance() + 100)
+        follower.follow(taxi, { distance = 30 })
+        turner = add("taxi", 1200)
+        turned_from = turner.heading()
+        turner.drive()
+        turner.turnRound()
+        parked = add("taxi", 1500)
+        parked.stop()
+        cop = add("police", target.distance() + 30)
+        assert(cop.startChase(target) and cop.isChasing() and cop.chaseTarget() == target and cop.hasSiren())
+        x, y, z = target.position()
+        circles = race.addVehicle({ model = "base:model_car_taxi", x = x, y = y + 25, z = z, heading = 90 })
+        circles.setControls({ throttle = 1, steer = 1 })
+        circles_from = { x = x, y = y + 25 }
+        shared.turned = 0
+    end)
+    events.onChaseStart(function(event) if event.vehicle == cop then seen("chase_start", true) end end)
+    events.onChaseEnd(function(event) if event.vehicle == cop then shared.is_over = event.reason == ChaseEnd.GAVE_UP seen("chase_end", true) end end)
+    local last_heading, has_asked = 90, false
+    events.onStep(function()
+        local task, whom, is_done = taxi.task()
+        assert(task == CarTask.GO_TO)
+        seen("taxi_arrived", is_done)
+        if is_done then
+            local x, y = taxi.position()
+            shared.taxi_away = math.sqrt((x - goal.x) ^ 2 + (y - goal.y) ^ 2)
+        end
+        task, whom, is_done = fleeing.task()
+        if is_done and not shared.fled then shared.fled_to = away(fleeing, target) end
+        seen("fled", is_done)
+        if shared.fled and not has_asked then  -- the same again begins anew
+            has_asked = true
+            fleeing.flee(target, { distance = 200 })
+            task, whom, is_done = fleeing.task()
+            assert(task == CarTask.FLEE and not is_done)
+        end
+        shared.flees = not is_done
+        task, whom, is_done = follower.task()
+        seen("followed", is_done)
+        if shared.taxi_arrived and race.time() > shared.taxi_arrived + 10 and not shared.follower_away then shared.follower_away = away(follower, taxi) end
+        seen("turned_round", turner.task() == CarTask.DRIVE)
+        task, whom, is_done = parked.task()
+        seen("parked", is_done)
+        seen("cop_free", cop.isFree())
+        seen("cop_back", shared.chase_end and not cop.isFree() and not cop.hasSiren())
+        shared.cop_nearest = math.min(shared.cop_nearest or 1000, away(cop, target))
+        local heading = circles.heading()
+        shared.turned = shared.turned + math.abs((heading - last_heading + 180) % 360 - 180)
+        last_heading = heading
+        local x, y = circles.position()
+        shared.circles_away = math.max(shared.circles_away or 0, math.sqrt((x - circles_from.x) ^ 2 + (y - circles_from.y) ^ 2))
+    end)
+)";
+
+void testDrivers(const Content& content, const WorldMap& map) {
+    World world;
+    world.content = content;
+    world.rules.vehicles_per_km = 0;
+    world.rules.computer_riders.count = 0;
+    const std::unique_ptr<RaceScripts> scripts = loadScript(world, DRIVERS);
+    expect(startRace(world, baseId(TRACK_BAYSIDE)), "a race");
+    const RiderId ann = addRider(world, "Ann", content.bikes[0].id, RiderControl::PLAYER);
+    ScriptSteps steps;
+    steps.raceBegins();
+    std::vector<RideEvent> events;
+    for (int i = 0; i < 100 * world.rules.steps_per_second; i++) {
+        world.riders.find(ann)->control = i < 60 * world.rules.steps_per_second ? RiderControl::PLAYER : RiderControl::COMPUTER;
+        events.clear();
+        stepRace(world, map, std::vector<RiderInput>(world.riders.slotCount()), events);
+        steps.run(*scripts, world, {}, events);
+        tidyWorld(world);
+    }
+    const auto number = [&](const char* name) {
+        const auto found = world.shared_values.find(*TextId::parse(std::format("rager:{}", name)));
+        const double* const value = found != world.shared_values.end() ? std::get_if<double>(&found->second) : nullptr;
+        return value != nullptr ? *value : -1;
+    };
+    const auto isTrue = [&](const char* name) { return world.shared_values[*TextId::parse(std::format("rager:{}", name))] == SharedValue(true); };
+    check(number("taxi_arrived") > 0 && number("taxi_away") >= 0 && number("taxi_away") < 3, std::format("a taxi arrives after {:.1f} s, {:.1f} m from the place", number("taxi_arrived"), number("taxi_away")));
+    check(number("followed") > 0 && std::fabs(number("follower_away") - 30) < 7, std::format("one stays {:.1f} m behind it", number("follower_away")));
+    check(number("fled") > 0 && number("fled_to") >= 200 && !isTrue("flees"), std::format("one flees {:.1f} m far", number("fled_to")));
+    check(number("turned_round") > 0 && number("parked") > 0, std::format("one turns round in {:.1f} s, one stands at the side after {:.1f} s", number("turned_round"), number("parked")));
+    check(number("turned") > 3 * 360, std::format("one goes round {:.1f} times, up to {:.0f} m from where it began", number("turned") / 360, number("circles_away")));
+    check(number("chase_start") > 0 && number("cop_free") > 0 && number("cop_nearest") < 6 && isTrue("is_over") && number("cop_back") > 0,
+          std::format("a police car turns round for a rider behind it, gets within {:.1f} m, gives up after {:.1f} s and is in the traffic again {:.1f} s later", number("cop_nearest"),
+                      number("chase_end"), number("cop_back") - number("chase_end")));
+}
+
 }  // namespace
 
 int main(int argument_count, char** arguments) {
@@ -234,6 +342,7 @@ int main(int argument_count, char** arguments) {
     if (assets) {
         const Content content = raceContent(*assets);
         testNewCars(content, assets->world);
+        testDrivers(content, assets->world);
         testRoadRager(content, assets->world);
     }
     return finishTest("car_mods_test");

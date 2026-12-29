@@ -1,8 +1,7 @@
 // The sounds that the original's traffic doesn't have, as it never slides, reverses or crashes: those of free cars, and the horn. All
 // with sounds of the original.
 #include <algorithm>
-#include <array>
-#include <cmath>
+#include <utility>
 
 #include "game/cars/car_signals.hpp"
 #include "game/cars/car_tires.hpp"
@@ -11,8 +10,7 @@
 
 namespace {
 
-// So many times a second it may crash loudly.
-constexpr float CRASH_GAP = 0.4f;
+constexpr float CRASH_GAP = 0.4f;  // seconds between two crashes of the same car, as between those of a bike
 
 // Goes on, or begins again once it has ended.
 void keepGoing(RaceSfx& sfx, SoundId& handle, const Sfx& wanted) {
@@ -45,28 +43,6 @@ Sfx engineSound(VehicleSfx& sounds, VehicleId id, const Vehicle& vehicle, float 
     return {{engineOf(vehicle)}, volume * loud, IMPORTANCE_PLAYER, id, 0, LOWEST + by_speed * PITCH_OF_SPEED + sounds.throttle * PITCH_OF_THROTTLE};
 }
 
-// By how much its speed has changed within one step, which no engine and no brakes can do. So it is right whatever it has hit, and
-// however the physics tell of it.
-void tellCrash(RaceSfx& sfx, VehicleSfx& sounds, VehicleId id, const Vehicle& vehicle, float volume) {
-    constexpr float PEDALS = 30;                     // metres a second each second
-    constexpr float LEAST = 1.5f, HARD = 5, HARDEST = 12;  // metres a second
-    constexpr float LANDS = 3;
-    const float usual = PEDALS * sfx.world->rules.stepSeconds();
-    const Vec3f change = RR_vec3Sub(vehicle.body.vel, sounds.velocity);
-    const float hit = RR_vec2Length(RR_vec3ToVec2(change)) - usual;
-    const float fall = change.z - usual;
-    if (sfx.clock - sounds.crash_time < CRASH_GAP || (hit < LEAST && fall < LANDS)) {
-        return;
-    }
-    sounds.crash_time = sfx.clock;
-    if (hit < LEAST) {
-        play(sfx, {pick(sfx, SoundList::LAND), volume * RR_clampF(fall / HARDEST, 0.5f, 1), IMPORTANCE_OTHERS, id});
-        return;
-    }
-    const SoundNumber sound = hit < HARD ? SOUND_CRASH_1 : hit < HARDEST ? SOUND_CRASH_2 : SOUND_CRASH_3;
-    play(sfx, {one(sfx, sound), volume * RR_clampF(hit / HARD, 0.6f, 1), IMPORTANCE_OTHERS, id});
-}
-
 // The original's cars honk once as they pass a player. These are those horns.
 SoundNumber hornOf(const Vehicle& vehicle) {
     switch (vehicle.kind) {
@@ -87,15 +63,10 @@ void sfxFreeCar(RaceSfx& sfx, VehicleId id, const Vehicle& vehicle) {
     sounds.frame = sfx.frame;
     const Rider* const listener = listenerNear(sfx, vehicle.body.pos);
     const float volume = volumeByDistance(sfx, vehicle.body.pos);
-    const bool was_free = sounds.was_free;
-    if (!was_free) {
+    if (!std::exchange(sounds.was_free, true)) {
         stop(sfx, sounds.handle);  // that may have been its siren
         sounds.sound.reset();
-        sounds.was_free = true;
-    } else if (volume > VOLUME_LEAST) {
-        tellCrash(sfx, sounds, id, vehicle, volume);
     }
-    sounds.velocity = vehicle.body.vel;
     const float passing = listener != nullptr ? passingPitch(*listener, vehicle) : 0;
     Sfx engine = engineSound(sounds, id, vehicle, volume, sfx.world->rules.stepSeconds());
     engine.pitch += passing;
@@ -103,6 +74,30 @@ void sfxFreeCar(RaceSfx& sfx, VehicleId id, const Vehicle& vehicle) {
     const TireSlide slide = tireSlideOf(vehicle);
     keepOrStop(sfx, sounds.skid, true, {{SOUND_SKID}, volume * std::max(slide.front, slide.rear) * SKID_VOLUME, IMPORTANCE_OTHERS, id, 0, passing});
     keepOrStop(sfx, sounds.siren, wantsSiren(vehicle), {{sirenOf(vehicle)}, sirenVolume(vehicle, volume), IMPORTANCE_PLAYER, id, 0, passing});
+}
+
+void sfxVehicleCrash(RaceSfx& sfx, const RideEvent& event) {
+    constexpr float LEAST = 1.5f, HARD = 5, HARDEST = 12;  // metres a second
+    constexpr float LANDS = 3;
+    const Vehicle* const vehicle = sfx.world->vehicles.find(event.vehicle);
+    const auto sounds = sfx.vehicles.find(RaceSfx::keyOf(event.vehicle));
+    const bool has_landed = event.kind == RideEventKind::VEHICLE_LANDS;
+    if (vehicle == nullptr || sounds == sfx.vehicles.end() || event.strength < (has_landed ? LANDS : LEAST) || sfx.clock - sounds->second.crash_time < CRASH_GAP) {
+        return;
+    }
+    sounds->second.crash_time = sfx.clock;
+    // Each of two free cars may tell of the same crash.
+    if (const auto other = sfx.vehicles.find(RaceSfx::keyOf(event.other_vehicle)); event.other_vehicle && other != sfx.vehicles.end()) {
+        other->second.crash_time = sfx.clock;
+    }
+    const float volume = volumeByDistance(sfx, vehicle->body.pos);
+    if (has_landed) {
+        const PickedSound sound = vehicle->obj[0].now.surface != Surface::WATER ? pick(sfx, SoundList::LAND) : one(sfx, SOUND_WATER_LAND);
+        play(sfx, {sound, volume * RR_clampF(event.strength / HARDEST, 0.5f, 1), IMPORTANCE_OTHERS, event.vehicle});
+        return;
+    }
+    const SoundNumber sound = event.strength < HARD ? SOUND_CRASH_1 : event.strength < HARDEST ? SOUND_CRASH_2 : SOUND_CRASH_3;
+    play(sfx, {one(sfx, sound), volume * RR_clampF(event.strength / HARD, 0.6f, 1), IMPORTANCE_OTHERS, event.vehicle});
 }
 
 // It is played again and again. The last one is heard to its end, so that a short one is a horn too.

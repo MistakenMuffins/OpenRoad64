@@ -9,8 +9,8 @@
 #include "game/cars/car_driver.hpp"
 #include "game/cars/car_signals.hpp"
 #include "game/cars/free_cars.hpp"
-#include "game/traffic/spawn.hpp"
 #include "game/core/angles.hpp"
+#include "game/traffic/spawn.hpp"
 #include "game/traffic/traffic.hpp"
 #include "mods/lua_things.hpp"
 
@@ -214,6 +214,10 @@ int beginTask(ScriptState& state, std::uint64_t key, const Args& args, CarTask t
         fail("{}: a vehicle can't be its own target", args.call().text());
     }
     takeOver(*state.world, car);
+    // These two stay done, whatever their target does. So the same one again begins anew, as with a rider; giveTask() would let it be.
+    if ((task == CarTask::FLEE || task == CarTask::GO_TO) && car.state.way.is_done) {
+        giveTask(*state.world, car, CarTask::NONE);
+    }
     giveTask(*state.world, car, task, aim, distance);
     return 0;
 }

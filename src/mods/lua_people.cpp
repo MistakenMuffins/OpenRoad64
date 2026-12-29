@@ -6,7 +6,6 @@
 #include <utility>
 #include <vector>
 
-#include "game/core/angles.hpp"
 #include "game/people/people.hpp"
 #include "game/people/spawn.hpp"
 #include "game/race/road_place.hpp"

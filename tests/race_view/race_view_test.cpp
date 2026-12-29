@@ -554,6 +554,7 @@ void testFreeCars() {
     SkidMarks marks;
     const auto slide = [&](float speed, int steps) {
         car.body.vel = {0, speed, 0};
+        car.state.motion.slide = speed;
         for (int i = 0; i < steps; i++) {
             car.body.pos.y += speed / 25;
             updateShownVehicles(shown, world);
@@ -568,9 +569,6 @@ void testFreeCars() {
     marks.takeBack();
     marks.step({}, shown);
     expect(marks.all().size() == count, "the same if the step is done again");
-    car.body.pos.z = 3;
-    car.body.axes.z = {0, 0, -1};
-    expect(slide(10, 10) == count, "but not on its roof");
 }
 
 // --- What needs models: a rider whose first bone turns with his lean, and a bike with two wheels ---

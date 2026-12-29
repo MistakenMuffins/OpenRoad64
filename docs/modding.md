@@ -652,9 +652,9 @@ To send them after somebody take `rider.startChase`.
 | `car_chase_seconds`, `car_speed` | How long a police car chases, and how fast it then goes on, in metres a second |
 
 A police car chases the first rider in the race once they have caught up with it. With `vehicle.startChase` it goes after another
-one, and with `vehicle.endChase` after nobody. It drives as the traffic does, along the road, and brakes where roads cross. If it is
-oncoming, or that rider stays behind it, it turns round: it is a free car then until the chase is over, and goes back to the traffic by
-itself. `vehicle.chase` is only the task, for every vehicle: without a time and without the events of the police, see the next chapter.
+one, and with `vehicle.endChase` after nobody. It has its siren on from then on. It drives as the traffic does, along the road, and brakes where roads cross. If it is
+oncoming, or that rider stays behind it for 5 seconds, it turns round: it is a free car then until the chase is over, and goes back to
+the traffic by itself. `vehicle.chase` is only the task, for every vehicle: without a time and without the events of the police, see the next chapter.
 
 ## Free cars
 
@@ -695,34 +695,41 @@ those that are far behind leave. There is no limit for how many are free, but ea
 
 | `vehicle.setOrders` | |
 |---|---|
-| `offset` | Metres to the right of the middle of the road, as it sees it itself: less than 0 is the lane of those who come towards it |
-| `speed` | So fast, in metres a second, where the road allows it |
-| `most_speed` | Never faster than that. The rest it decides itself |
+| `offset` | Metres to the right of the middle of the road, as it sees it itself: less than 0 is the lane of those who come towards it. Not for `stop` and `giveBack`, and not on the last metres of `goTo` |
+| `speed` | So fast, in metres a second, where the road allows it. Usually about 30, and as fast as it can in `chase` and `flee`. Not for `follow` and `stop` |
+| `most_speed` | Never faster than that, in every task. The rest it decides itself |
 | `minds_others = false` | It brakes for no other vehicle and drives round none |
 | `minds_riders` | `true`: it brakes for riders and people who stand or are slow in its way, and waits. `false`: it doesn't. Usually the original's traffic doesn't: `race.setTrafficMindsRiders` changes that for all at once, but for those who chase or flee |
 
+`offset`, `speed` and `most_speed` can be taken back with `false`. For `minds_others` and `minds_riders` that is a choice like `true`;
+only `vehicle.clearOrders()` makes `minds_riders` as usual again. None of them count under `setControls`.
+
 | Task | What it does | Done when | And then |
 |---|---|---|---|
-| `drive` | Drives along the roads in its lane | Never | |
-| `follow` | Stays `distance` metres behind that one | It is at that distance now | It stays there; it can become `false` again |
-| `chase` | Drives to them, also off the road, and rams them | It is with them now | It goes on; it can become `false` again |
-| `flee` | Drives away from them | They are `distance` metres apart | It goes on along the road |
-| `goTo` | Drives there, also off the road | It stands there | It stays there |
-| `turnRound` | Turns on the road, forwards and backwards if it has to | | It does what it did before, in the other direction |
-| `stop` | Stops at the side of the road | It stands | It stays there |
+| `drive` | Drives along the roads in its lane, takes any way where they cross, and turns round where one ends | Never | |
+| `follow` | Stays `distance` metres behind that one, 15 without it, from middle to middle | It is at that distance now, give or take a few metres | It stays with them; it can become `false` again |
+| `chase` | Drives to them, also off the road, and rams them. If they come from behind it waits for them | It touches them now, or nearly | It goes on; it can become `false` again. At a place it stands |
+| `flee` | Drives away from them by road, 250 metres without `distance`. If they are ahead it turns round | They are that far apart | It goes on along the road at its usual speed, also if they come near again |
+| `goTo` | Drives there by road, and the last metres off it if nothing is in between | It stands there, within 3 metres, or as near as the road goes | It stays there, also if whom it went to moves on |
+| `turnRound` | Turns on the road, forwards and backwards if it has to | | It does what it did before, in the other direction. So it is never seen as done |
+| `stop` | Stops at the right side of the road, or beside it if there is room, but not on a junction | It stands | It stays there |
 | `giveBack` | Drives back to a lane of the race's road | It is there | It is one of the traffic again, and no longer free |
 
 `vehicle.task()` gives them as `CarTask.DRIVE`, `FOLLOW`, `CHASE`, `FLEE`, `GO_TO`, `TURN_ROUND`, `STOP`, `REJOIN` (after
-`giveBack`) and `NONE`: then it brakes and stands, wherever it is. If the target leaves the race, it goes on with `drive`.
+`giveBack`) and `NONE`: then it brakes and stands, wherever it is. If the target leaves the race it goes on with `drive`. `follow`,
+`chase` and `flee` also end like that if a rider is out or a person is knocked down. The same task may be given again in each step. Once
+`flee` or `goTo` is done, that begins it anew.
 
 | `vehicle.setControls` | |
 |---|---|
-| `steer` | From -1, left, to 1, right |
+| `steer` | From -1, left, to 1, right. At 1 the front wheels turn as far as the tires hold: the faster it drives, the wider the circle |
 | `throttle`, `brake` | From 0 to 1 |
 | `reverse = true` | The throttle drives it backwards |
 | `handbrake = true` | On the rear wheels only: they slide |
 
-What you don't name is 0 or `false`. They stay so until you change them, and go before every task. Only `vehicle.giveBack` ends them too.
+What you don't name is 0 or `false`. They stay so until you change them, and go before every task: one that you give meanwhile begins
+after `vehicle.setControls(nil)`. `vehicle.giveBack` and `vehicle.clearOrders` end them too. Nobody looks at the road then, and a hill can be too
+steep for a little throttle.
 
 ### Cars of your own
 
@@ -751,14 +758,14 @@ another one. Of two vehicles that crash there are two events, one for each of th
 | `rider` | Whose bike or body it was, or `nil` |
 | `other_vehicle` | The other vehicle, or `nil` |
 | `kind` | `RideEvent.HIT_VEHICLE` for a bike, `RIDER_HIT_VEHICLE` for a rider's body, `VEHICLES_CRASH` for another vehicle, `BLOW_ON_THING` for a blow with the fist or a weapon |
-| `strength` | How hard. A scratch has less than 100, and at 1500 it is a bad crash |
+| `strength` | How hard: about 220 for each metre a second that the bike loses, or in a crash of two vehicles this one. A scratch has less than 100, and 5000 is a bad crash |
 | `x`, `y`, `z` | Where |
 
 ### Horn, siren and other sounds
 
 Every vehicle can honk, those of the traffic too. It is the horn that they have in the original as they pass a player, over and over as
-long as you say. Sirens are only there for police cars and ambulances. Usually a police car has it on in a chase, in the traffic or as
-a task, and one in eight ambulances always. A police car under `setControls` has it off. A sound or an effect of your own moves with a car too:
+long as you say. Sirens are only there for police cars and ambulances. Usually a police car has it on in a chase, that of the police or
+the task, and one in eight ambulances always. A police car under `setControls` has it off. A sound or an effect of your own moves with a car too:
 `sound.play("my_mod:sound_music", { vehicle = taxi, loop = true })`.
 
 ## Hats, plates and other attachments
