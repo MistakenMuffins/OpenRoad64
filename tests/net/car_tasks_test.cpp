@@ -9,6 +9,7 @@
 #include <format>
 #include <limits>
 #include <mutex>
+#include <optional>
 #include <thread>
 
 #include "../assets/read_file.hpp"
@@ -349,12 +350,15 @@ void testGetsPast(const Setting& setting) {
         bool has_hit = false;
         float farthest = 0;
         const Vec2f from = posOf(*world.vehicles.find(id));
-        const Vec2f stood_at = posOf(*world.vehicles.find(standing));
+        std::optional<Vec2f> stood_at;  // it first has to stop
         runWhile(world, setting.map, 40, [&] {
             const Vehicle& car = *world.vehicles.find(id);
             // The physics pushes two cars apart before anybody could see them touch, but the one that stood there moves.
             const Vehicle& other = *world.vehicles.find(standing);
-            has_hit = has_hit || isTouching(car, other) || RR_vec2Distance(posOf(other), stood_at) > 0.3f;
+            has_hit = has_hit || isTouching(car, other) || (stood_at && RR_vec2Distance(posOf(other), *stood_at) > 0.3f);
+            if (!stood_at && RR_vec3Length(other.body.vel) < 0.05f) {
+                stood_at = posOf(other);
+            }
             farthest = RR_maxF(farthest, RR_vec2Distance(posOf(car), from));
             return true;
         });

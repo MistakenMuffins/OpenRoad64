@@ -25,6 +25,13 @@ float throttleFor(const CarSelf& self, float missing, float wanted, bool is_back
     return RR_clampF(last.throttle + MORE * self.seconds(), usual, 1);
 }
 
+// How hard its weight pulls it on, driving that way.
+float downhillPull(const CarSelf& self, float way) {
+    constexpr float ROLLS = 1;  // metres a second and second: less than that only makes up for what slows it down by itself
+    const float pull = -way * self.ride.tuning().gravity * self.car.body.axes_next.x.z;
+    return pull > ROLLS ? pull : 0;
+}
+
 float leastRadius(const CarSelf& self) { return turnRadius(self.car, self.tuning, 0); }
 
 }  // namespace
@@ -75,7 +82,8 @@ float slowness(const CarSelf& self) {
 void setSpeed(const CarSelf& self, float wanted, CarControls& controls) {
 
     wanted = limited(self, wanted);
-    const float too_fast = RR_minF(0.4f, wanted * 0.2f);  // before it brakes
+    const float hill = downhillPull(self, 1);
+    const float too_fast = hill > 0 ? 0 : RR_minF(0.4f, wanted * 0.2f);  // before it brakes
     const float speed = self.speed();
     const float missing = wanted - speed;
     if (wanted < 0.2f || speed < -0.5f) {
@@ -84,8 +92,7 @@ void setSpeed(const CarSelf& self, float wanted, CarControls& controls) {
         controls.throttle = throttleFor(self, missing, wanted, false);
     } else {
         // Downhill it also has to hold against its weight.
-        const float hill = -self.ride.tuning().gravity * self.car.body.axes_next.x.z;
-        controls.brake = RR_clampF((RR_maxF(hill, 0) + (-missing - too_fast) / BRAKE_SECONDS) / self.tuning.braking, 0, 1);
+        controls.brake = RR_clampF((hill + (-missing - too_fast) / BRAKE_SECONDS) / self.tuning.braking, 0, 1);
     }
 }
 
@@ -97,10 +104,10 @@ void setSpeedBack(const CarSelf& self, float wanted, CarControls& controls) {
         return;
     }
     controls.reverses = true;
-    const float too_fast = speed - wanted - RR_minF(0.5f, wanted * 0.5f);
+    const float hill = downhillPull(self, -1);
+    const float too_fast = speed - wanted - (hill > 0 ? 0 : RR_minF(0.5f, wanted * 0.5f));
     if (too_fast > 0) {
-        const float hill = self.ride.tuning().gravity * self.car.body.axes_next.x.z;
-        controls.brake = RR_clampF(0.4f + (RR_maxF(hill, 0) + too_fast / BRAKE_SECONDS) / self.tuning.braking, 0, 1);
+        controls.brake = RR_clampF((hill + too_fast / BRAKE_SECONDS) / self.tuning.braking, 0, 1);
     } else {
         controls.throttle = throttleFor(self, wanted - speed, wanted, true);
     }
