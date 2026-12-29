@@ -16,7 +16,7 @@
 #include "game/world.hpp"
 #include "net/bytes.hpp"
 
-enum class PartKind : std::uint8_t { RACE, OBJECTS, RIDER, VALUE, VEHICLE, PERSON, SIGNALS, CUES, OBJECT, PUSH_FIELDS, TAKEN_THINGS };
+enum class PartKind : std::uint8_t { RACE, OBJECTS, RIDER, VALUE, VEHICLE, PERSON, SIGNALS, CUES, OBJECT, TAKEN_THINGS };
 
 struct PartKey {
     PartKind kind = PartKind::RACE;

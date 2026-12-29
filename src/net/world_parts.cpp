@@ -35,7 +35,6 @@ template <> constexpr int COUNT_OF<GameMode> = GAME_MODE_COUNT;
 template <> constexpr int COUNT_OF<Gang> = GANG_COUNT;
 template <> constexpr int COUNT_OF<Handling> = HANDLING_COUNT;
 template <> constexpr int COUNT_OF<MindsRiders> = MINDS_RIDERS_COUNT;
-template <> constexpr int COUNT_OF<ObjectMotion> = OBJECT_MOTION_COUNT;
 template <> constexpr int COUNT_OF<PersonState> = PERSON_STATE_COUNT + 1;
 template <> constexpr int COUNT_OF<PickupKind> = PICKUP_KIND_COUNT + 1;
 template <> constexpr int COUNT_OF<PoliceDuty> = POLICE_DUTY_COUNT;
@@ -478,24 +477,14 @@ void listMembers(Data& data, T& cues) {
 }
 template <typename Data, Is<MovingObject> T>
 void listMembers(Data& data, T& object) {
-    auto& [kind, number, scale, motion, is_solid, pos, pos_next, turn, turn_next, vel, spin, goal, speed, stays_on_ground, turns_to_goal, leave_step, animation, animation_step] = object;
-    data(kind, number, scale, motion, is_solid, pos, pos_next, turn, turn_next, vel, spin, goal, speed, stays_on_ground, turns_to_goal, leave_step, animation, animation_step);
-}
-template <typename Data, Is<PushField> T>
-void listMembers(Data& data, T& field) {
-    auto& [number, pos, object, radius, height, pull, lift, around, push, fades, on_riders, on_vehicles, on_people, on_objects, leave_step] = field;
-    data(number, pos, object, radius, height, pull, lift, around, push, fades, on_riders, on_vehicles, on_people, on_objects, leave_step);
-}
-template <typename Data, Is<PushFields> T>
-void listMembers(Data& data, T& fields) {
-    auto& [last_number, all] = fields;
-    data(last_number, all);
+    auto& [kind, number, scale, is_solid, is_loose, pos, pos_next, turn, turn_next, vel, spin, animation, animation_step] = object;
+    data(kind, number, scale, is_solid, is_loose, pos, pos_next, turn, turn_next, vel, spin, animation, animation_step);
 }
 // The part RACE. Riders, vehicles, people, objects, signals, cues and shared values are parts of their own; the content is the same on every PC, and a
 // request is only for the host.
 template <typename Data, Is<World> T>
 void listMembers(Data& data, T& world) {
-    auto& [content, track, rules, bugs, is_running, step, phase_seconds, phase_steps, time_speed, riders, vehicles, people, race, placed_objects, objects, push_fields, taken_things, sky, road_lights, signals, cues, shared_values,
+    auto& [content, track, rules, bugs, is_running, step, phase_seconds, phase_steps, time_speed, riders, vehicles, people, race, placed_objects, objects, taken_things, sky, road_lights, signals, cues, shared_values,
            request, random] = world;
     data(track, rules, bugs, is_running, step, phase_seconds, phase_steps, time_speed, race, sky, road_lights, random);
 }
@@ -928,7 +917,6 @@ WorldParts partsOf(const World& world) {
     parts[{PartKind::OBJECTS}] = bytesOf(world.placed_objects);
     parts[{PartKind::SIGNALS}] = bytesOf(world.signals);
     parts[{PartKind::CUES}] = bytesOf(world.cues);
-    parts[{PartKind::PUSH_FIELDS}] = bytesOf(world.push_fields);
     parts[{PartKind::TAKEN_THINGS}] = bytesOf(world.taken_things);
     for (const auto [id, rider] : world.riders) {
         parts[{PartKind::RIDER, id.index}] = entryPart(id, rider);
@@ -954,7 +942,6 @@ Bytes partOf(const World& world, const PartKey& key) {
         case PartKind::OBJECTS: return bytesOf(world.placed_objects);
         case PartKind::SIGNALS: return bytesOf(world.signals);
         case PartKind::CUES: return bytesOf(world.cues);
-        case PartKind::PUSH_FIELDS: return bytesOf(world.push_fields);
         case PartKind::TAKEN_THINGS: return bytesOf(world.taken_things);
         case PartKind::RIDER: return entryPart(world.riders, key.slot);
         case PartKind::VEHICLE: return entryPart(world.vehicles, key.slot);
@@ -988,11 +975,6 @@ bool setPart(World& world, const PartKey& key, const Bytes& part) {
         case PartKind::CUES: {
             PartReader reader(part);
             reader(world.cues);
-            return reader.isFinished();
-        }
-        case PartKind::PUSH_FIELDS: {
-            PartReader reader(part);
-            reader(world.push_fields);
             return reader.isFinished();
         }
         case PartKind::TAKEN_THINGS: {
@@ -1076,9 +1058,6 @@ bool isWhole(const World& world, const WorldMap& map) {
         if (!isWhole(object, map)) {
             return false;
         }
-    }
-    if (!isWhole(world.push_fields)) {
-        return false;
     }
     // Each once and in order, which whoever looks for one counts on.
     const std::vector<std::uint32_t>& taken = world.taken_things;

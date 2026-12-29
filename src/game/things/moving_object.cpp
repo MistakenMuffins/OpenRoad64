@@ -20,41 +20,16 @@ ObjectId addObject(World& world, int kind, const Vec3f& pos, float heading) {
 
 void removeObject(World& world, ObjectId id) { world.objects.remove(id); }
 
-void sendObject(MovingObject& object, const Vec3f& goal, float speed) {
-    object.motion = ObjectMotion::GOES;
-    object.goal = goal;
-    object.speed = speed;
-}
-
-namespace {
-
-void goOn(MovingObject& object, float seconds) {
-    const Vec3f way = RR_vec3Sub(object.goal, object.pos);
-    const float left = RR_vec3Length(way), step = object.speed * seconds;
-    if (left <= step) {
-        object.pos_next = object.goal;
-        object.vel = {};
-        object.motion = ObjectMotion::STANDS;
-        return;
-    }
-    object.vel = RR_vec3Scale(way, object.speed / left);
-    object.pos_next = RR_vec3Add(object.pos, RR_vec3Scale(object.vel, seconds));
-}
-
-}  // namespace
-
 void moveObjects(Ride& ride) {
     World& world = ride.world;
+    const float seconds = world.rules.stepSeconds();
     for (const ObjectId id : byAge(world.objects)) {
         MovingObject& object = *world.objects.find(id);
-        if (object.leave_step != 0 && world.step >= object.leave_step) {
-            removeObject(world, id);
-            continue;
-        }
         object.pos = object.pos_next;
         object.turn = object.turn_next;
-        if (object.motion == ObjectMotion::GOES) {
-            goOn(object, world.rules.stepSeconds());
+        object.pos_next = RR_vec3Add(object.pos, RR_vec3Scale(object.vel, seconds));
+        if (const float speed = RR_vec3Length(object.spin); speed > 0) {
+            object.turn_next = RR_quatNormalize(RR_quatMul(RR_quatFromAxisAngle(RR_vec3Scale(object.spin, 1 / speed), speed * seconds), object.turn));
         }
     }
 }
@@ -70,6 +45,6 @@ bool isWhole(const MovingObject& object, const WorldMap& map) {
         return length > 0.9f && length < 1.1f;
     };
     return object.kind >= 0 && object.kind < static_cast<int>(map.object_kinds.size()) && object.number >= 0 && object.scale >= SMALLEST && object.scale <= LARGEST &&
-           isUpTo(object.pos, FARTHEST) && isUpTo(object.pos_next, FARTHEST) && isUpTo(object.goal, FARTHEST) && isUpTo(object.vel, FASTEST) && isUpTo(object.spin, FASTEST) &&
-           object.speed >= 0 && object.speed <= FASTEST && isTurn(object.turn) && isTurn(object.turn_next);
+           isUpTo(object.pos, FARTHEST) && isUpTo(object.pos_next, FARTHEST) && isUpTo(object.vel, FASTEST) && isUpTo(object.spin, FASTEST) &&
+           isTurn(object.turn) && isTurn(object.turn_next);
 }

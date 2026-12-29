@@ -4,7 +4,6 @@
 
 #include "game/core/float_mode.hpp"
 #include "game/things/moving_object.hpp"
-#include "game/things/push_field.hpp"
 #include "game/people/people.hpp"
 #include "game/people/spawn.hpp"
 #include "game/physics/bike_step.hpp"
@@ -62,7 +61,6 @@ void stepRace(World& world, const WorldMap& map, std::span<const RiderInput> inp
     moveSun(world.sky, world.rules.stepSeconds());
     beginRaceStep(ride);
     collideAndPush(ride);
-    pushAll(ride);
     const RiderInput nothing;
     for (auto [id, rider] : world.riders) {
         const RiderInput& input = id.index < inputs.size() ? inputs[id.index] : nothing;

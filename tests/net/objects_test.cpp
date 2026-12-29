@@ -10,7 +10,6 @@
 #include "assets/asset_names.hpp"
 #include "assets/assets.hpp"
 #include "game/things/moving_object.hpp"
-#include "game/things/push_field.hpp"
 #include "game/race/race_content.hpp"
 #include "game/race/race_step.hpp"
 #include "net/world_parts.hpp"
@@ -37,21 +36,16 @@ void run(World& world, const WorldMap& map, float seconds) {
     }
 }
 
-void testOnItsWay(const Content& content, const WorldMap& map) {
+void testMoves(const Content& content, const WorldMap& map) {
     World world = emptyRace(content, baseId(TRACK_BAYSIDE));
     const Vec2f start = content.tracks.find(world.track)->path->nodes[10].pos;
-    const Vec3f place = {start.x, start.y, 0}, goal = {start.x + 20, start.y, 0};
-    const ObjectId cow = addObject(world, COW, place, 0);
-    const ObjectId other = addObject(world, COW, goal, 1);
-    sendObject(*world.objects.find(cow), goal, 2);
-    world.objects.find(other)->leave_step = 3 * RATE;
+    const ObjectId cow = addObject(world, COW, {start.x, start.y, 0}, 0);
+    world.objects.find(cow)->vel = {2, 0, 0};
+    world.objects.find(cow)->spin = {0, 0, 1};
     world.taken_things = {7, 300};
-    addPushField(world.push_fields, {.pos = {}, .object = cow, .radius = 5, .height = 3, .pull = 10, .push = {}});
     run(world, map, 5);
-    const MovingObject& object = *world.objects.find(cow);
-    const float gone = object.pos_next.x - place.x;
-    check(std::fabs(gone - 10) < 0.5f, std::format("a cow that goes 2 m a second is {:.1f} m further after 5 s", static_cast<double>(gone)));
-    check(world.objects.find(other) == nullptr, "one that has its time is gone after it");
+    const float gone = world.objects.find(cow)->pos_next.x - start.x;
+    check(std::fabs(gone - 10) < 0.1f, std::format("a cow with 2 m a second is {:.1f} m further after 5 s", static_cast<double>(gone)));
     expect(isWhole(world, map), "another PC would take this race");
 
     World copy = emptyRace(content, world.track);
@@ -64,10 +58,8 @@ void testOnItsWay(const Content& content, const WorldMap& map) {
     run(world, map, 10);
     run(copy, map, 10);
     expect(partsOf(copy) == partsOf(world), "which goes on the same");
-    check(world.objects.find(cow)->motion == ObjectMotion::STANDS && std::fabs(world.objects.find(cow)->pos.x - goal.x) < 0.01f, "the cow stands where it was sent");
     removeObject(world, cow);
-    run(world, map, 0.1f);
-    expect(world.push_fields.all.empty(), "a field goes with its object");
+    expect(world.objects.size() == 0 && isWhole(world, map), "and it can be taken away");
 }
 
 }  // namespace
@@ -82,7 +74,7 @@ int main(int argument_count, char** arguments) {
     expect(assets.has_value(), "the ROM gives its assets");
     if (assets) {
         const Content content = raceContent(*assets);
-        testOnItsWay(content, assets->world);
+        testMoves(content, assets->world);
     }
     return finishTest("objects_test");
 }
