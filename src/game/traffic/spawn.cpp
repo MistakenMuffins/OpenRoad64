@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "game/cars/beside_road.hpp"
 #include "game/core/angles.hpp"
 #include "game/core/numbers.hpp"
 #include "game/race/near_cells.hpp"
@@ -160,8 +161,9 @@ void RR_trafficSpawn(Ride& ride, float dist, int& police_cars) {
     if (dist > ride.path.path_length - FINISH_GAP || spawnedVehicles(world) >= mostVehicles(world) || world.content.vehicles.size() <= POLICE_CAR) {
         return;
     }
+    constexpr float ROOM = 12;  // metres to a free car, which may stand anywhere
     const std::optional<TrackSpot> spot = RR_roadSpotFind(ride.path, dist);
-    if (!spot) {
+    if (!spot || isFreeCarOn(world, ride.path, {.dist = dist, .half_length = ROOM})) {
         return;
     }
     const bool is_police = RR_rand01(world.random) < world.race.police_car_share;
@@ -195,8 +197,11 @@ void planTraffic(Ride& ride) {
 void spawnTraffic(Ride& ride, float leader_dist) {
     constexpr float AHEAD = 350;
     const World& world = ride.world;
-    int police_cars = static_cast<int>(
-        std::ranges::count_if(world.race.traffic, [&](VehicleId id) { return world.vehicles.find(id)->kind == VehicleKind::POLICE_CAR; }));
+    // A free one only counts as one that chases if it does.
+    int police_cars = static_cast<int>(std::ranges::count_if(world.race.traffic, [&](VehicleId id) {
+        const Vehicle& car = *world.vehicles.find(id);
+        return car.kind == VehicleKind::POLICE_CAR && (!car.is_free || car.chase == CarChase::CHOSEN);
+    }));
     RR_eventRepeat(ride.world.race.vehicle_plan, leader_dist, [&] { RR_trafficSpawn(ride, AHEAD + leader_dist, police_cars); });
 }
 
@@ -250,7 +255,8 @@ void leaveFarTraffic(Ride& ride) {
     const std::vector<VehicleId> traffic = ride.world.race.traffic;
     for (const VehicleId id : traffic) {
         const Vehicle& vehicle = *ride.world.vehicles.find(id);
-        if (!vehicle.is_kept && !vehicle.is_free && !near.has(vehicle.body.pos_next)) {
+        const bool stays = vehicle.is_kept || (vehicle.is_free && vehicle.orders.task != CarTask::REJOIN);
+        if (!stays && !near.has(vehicle.body.pos_next)) {
             removeVehicle(ride.world, id);
         }
     }

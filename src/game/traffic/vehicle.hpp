@@ -95,8 +95,9 @@ struct Vehicle {
 
     // --- By a mod's word (game/cars) ---
     CarOrders orders;
+    SirenChoice siren = SirenChoice::USUAL;  // hasSiren() in traffic.hpp
     // Taken over from the traffic: it has a real car's physics and drives anywhere. Its place on the path is then where it is beside the
-    // race's road, however far away, and `mode`, `chase` and the speeds above don't count.
+    // race's road, however far away, and `mode` and the speeds above don't count: they wait for the day when it is given back.
     bool is_free = false;
     CarState state;
 };

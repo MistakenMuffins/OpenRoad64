@@ -2,8 +2,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
+#include "game/cars/beside_road.hpp"
 #include "game/cars/free_cars.hpp"
+#include "game/cars/room_ahead.hpp"
 #include "game/core/angles.hpp"
 #include "game/core/numbers.hpp"
 #include "game/race/racer_info.hpp"
@@ -21,6 +24,13 @@ const PathNode& nodeAt(const TrackPath& path, int number) { return path.nodes[st
 constexpr float leftOf(const Vehicle& car, float room = 0) { return car.offset - (car.width * 0.5f + room); }
 constexpr float rightOf(const Vehicle& car, float room = 0) { return car.offset + (car.width * 0.5f + room); }
 
+bool hasExtraLane(const PathNode& node) { return (node.lanes & RoadNode::EXTRA_LANE) != 0; }
+
+// So far to the sides the middle of a vehicle may be.
+constexpr float roomFor(const Vehicle& car) { return car.width * 0.5f + 0.5f; }
+float rightEdge(const PathNode& node, const Vehicle& car) { return roadWidth(node.right_width) - roomFor(car); }
+float leftEdge(const PathNode& node, const Vehicle& car) { return -roadWidth(node.left_width) + roomFor(car); }
+
 // One vehicle in one step.
 class Drive {
 public:
@@ -35,16 +45,26 @@ public:
 
     void run() {
         takeLastStep();
+        const bool minds_others = m_car.orders.minds_others;
         m_car.target_speed = wishedSpeed();
         if (m_car.dir > 0) {
             m_left_limit = -5.5f;
             m_right_limit = 5.5f;
-            mindThoseAhead();
+            if (minds_others) {
+                mindThoseAhead();
+            }
             chase();
-        } else {
+        } else if (minds_others) {
             mindThoseBefore();
         }
+        if (minds_others) {
+            mindFreeCars();
+        }
+        if (mindsRiders(m_ride.world, m_car)) {
+            m_car.target_speed = RR_minF(m_car.target_speed, speedForRiders(m_ride.world, m_path, m_car, m_car.accel));
+        }
         mindRoadEnds();
+        m_car.target_speed = withinOrder(m_car.target_speed);
         changeSpeed();
         if (m_body.speed > 0) {
             moveOn();
@@ -74,7 +94,11 @@ private:
         m_car.mode = m_car.new_mode;
     }
 
-    float wishedSpeed() const {
+    float withinOrder(float speed) const { return m_car.orders.most_speed > 0 ? RR_minF(speed, m_car.orders.most_speed) : speed; }
+
+    float wishedSpeed() const { return withinOrder(m_car.orders.speed > 0 ? m_car.orders.speed : usualSpeed()); }
+
+    float usualSpeed() const {
         switch (m_car.mode) {
             case DriveMode::EDGE: return EDGE_SPEED * m_car.speed_scale;
             case DriveMode::OVERTAKE: return m_ride.world.rules.police.car_speed * m_car.speed_scale;
@@ -108,6 +132,9 @@ private:
         const float brake_dist = brakeDist();
         for (int i = m_car.order - 1; i >= 0; i--) {
             Vehicle& ahead = other(i);
+            if (ahead.is_free) {
+                continue;  // mindFreeCars()
+            }
             const float gap = ahead.dist - m_car.dist;
             const auto is_within = [&](float dist, float room) { return gap < dist + m_car.length * 0.5f + ahead.length * 0.5f + room; };
             const auto is_touching = [&](float room) { return gap < m_car.length * 0.5f + ahead.length * 0.5f + room; };
@@ -145,6 +172,9 @@ private:
         const float brake_dist = brakeDist();
         for (int i = m_car.order + 1; i < static_cast<int>(m_traffic.size()); i++) {
             Vehicle& before = other(i);
+            if (before.is_free) {
+                continue;
+            }
             const float gap = m_car.dist - before.dist;
             const bool is_near = gap < brake_dist + m_car.length * 0.5f + before.length * 0.5f + 2.0f;
             if (is_near && !(rightOf(before, 0.5f) < leftOf(m_car, 0.5f)) && !(leftOf(before, 0.5f) > rightOf(m_car, 0.5f))) {
@@ -164,6 +194,61 @@ private:
         }
         endChase(m_car, rider != nullptr && rider->info.busted ? ChaseEnd::CAUGHT : ChaseEnd::LOST);
         return nullptr;
+    }
+
+    // Not from the original, whose vehicles all drive along the road: a free one can stand across it, or come towards this one in its own
+    // lane. This one brakes in time for it, by as much as it has to. Nothing here changes the free car.
+    void mindFreeCars() {
+        for (const VehicleId id : m_traffic) {
+            const Vehicle& free = *m_ride.world.vehicles.find(id);
+            if (free.is_free && free.state.beside.is_at_road) {
+                mindFreeCar(free, free.state.beside);
+            }
+        }
+    }
+
+    // On bridges the original's traffic often drives on the ground below them: it is put there.
+    bool isOnSameLevel(const CarBeside& beside) {
+        if (!m_height) {
+            m_height = m_body.pos.z - roadHeight(m_path, m_ride.ground, m_car.node, RR_clampF(m_car.t, 0, 1));
+        }
+        return std::fabs(*m_height - beside.height) < OTHER_LEVEL;
+    }
+
+    void mindFreeCar(const Vehicle& free, const CarBeside& beside) {
+        constexpr float KEEPS = 2;             // metres before it
+        constexpr float KEEPS_BESIDE = 0.5f;
+        constexpr float LOOKS_AHEAD = 1.5f;    // seconds: so long it may go on to the side as it does now
+        constexpr float CREEPS = 4;            // metres a second: who doesn't drive can't get to the side either
+        const float gap = gapAlong(m_path, m_car.dist, free.dist) * m_car.dir;
+        const float room = gap - m_car.length * 0.5f - beside.half_length - KEEPS;
+        const float speed = m_car.dir * beside.along_speed;
+        if (!(gap > 0) || room > 2 * brakeDist() + 5 * RR_maxF(-speed, 0) || !isOnSameLevel(beside)) {
+            return;
+        }
+        if (m_car.mode == DriveMode::OVERTAKE && room < 2 * brakeDist()) {
+            const float side = m_car.width * 0.5f + beside.half_width + 1.0f;
+            if (free.offset < m_car.offset) {
+                m_left_limit = RR_maxF(m_left_limit, free.offset + side);
+            } else {
+                m_right_limit = RR_minF(m_right_limit, free.offset - side);
+            }
+        }
+        const float closing = m_body.speed - speed;
+        const float seconds = closing > 1 ? RR_clampF(room / closing, 0, LOOKS_AHEAD) : room > 0 ? LOOKS_AHEAD : 0;
+        const float then = free.offset + beside.side_speed * seconds;
+        const float reach = m_car.width * 0.5f + beside.half_width + KEEPS_BESIDE;
+        if (RR_minF(free.offset, then) - reach > m_car.offset || RR_maxF(free.offset, then) + reach < m_car.offset) {
+            return;
+        }
+        float most = speedWithRoom(room, speed, m_car.accel);
+        if (m_car.mode == DriveMode::OVERTAKE && room > 0) {
+            most = RR_maxF(most, CREEPS);
+        }
+        m_car.target_speed = RR_minF(m_car.target_speed, most);
+        if (room < 1 - KEEPS && closing > 0) {
+            m_body.speed = RR_maxF(m_body.speed - closing * 0.5f, 0);  // its half of shareSpeeds()
+        }
     }
 
     // A police car is after the first one in the race, until it is 30 metres ahead of them. When its time is up it goes on
@@ -283,36 +368,16 @@ private:
     }
 
     float wishedOffset(const PathNode& node, float offset) {
-        const float left_width = roadWidth(node.left_width);
-        const float right_width = roadWidth(node.right_width);
-        const bool has_extra_lane = (node.lanes & RoadNode::EXTRA_LANE) != 0;
-        const int lanes = lanesLeft(node.lanes) + lanesRight(node.lanes) + (has_extra_lane ? 1 : 0);
-        const float lane_width = (left_width + right_width) / static_cast<float>(lanes);
-        const float room = m_car.width * 0.5f + 0.5f;
-        const float right_edge = right_width - room;
-        const float left_edge = -left_width + room;
-        float wished = m_car.offset;
-        switch (m_car.mode) {
-            case DriveMode::LANE:
-                m_car.lane_side = m_car.dir > 0 ? 1.0f : -1.0f;
-                wished = lane_width * m_car.lane_side;
-                if (has_extra_lane) {
-                    wished += lane_width * 0.5f * m_car.dir;
-                }
-                wished -= lane_width * 0.5f * m_car.dir;
-                break;
-            case DriveMode::OVERTAKE:
-                wished = (m_left_limit + m_right_limit - 1.5f + static_cast<float>(m_car.number % 3) * 1.5f) * 0.1f + offset * 0.5f;
-                if (wished > right_edge) {
-                    wished = right_edge;
-                } else if (wished < left_edge) {
-                    wished = left_edge;
-                }
-                break;
-            case DriveMode::MIDDLE: wished = 0; break;
-            case DriveMode::EDGE: wished = m_car.dir > 0 ? right_edge : left_edge; break;
+        if (m_car.mode == DriveMode::LANE) {
+            m_car.lane_side = m_car.dir > 0 ? 1.0f : -1.0f;
         }
-        return wished;
+        if (m_car.mode != DriveMode::OVERTAKE || m_car.orders.has_offset) {
+            return usualOffset(node, m_car, m_car.mode);
+        }
+        const float wished = (m_left_limit + m_right_limit - 1.5f + static_cast<float>(m_car.number % 3) * 1.5f) * 0.1f + offset * 0.5f;
+        const float right_edge = rightEdge(node, m_car);
+        const float left_edge = leftEdge(node, m_car);
+        return wished > right_edge ? right_edge : wished < left_edge ? left_edge : wished;
     }
 
     // Gives how far it turns there.
@@ -342,41 +407,36 @@ private:
     RacerInfo m_place;
     float m_left_limit = -8;  // the room between the others
     float m_right_limit = 8;
+    std::optional<float> m_height;  // above the race's road, once somebody has asked
 };
 
 }  // namespace
 
-bool startChase(const World& world, Vehicle& car, RiderId rider) {
-    const Rider* const wanted = world.riders.find(rider);
-    if (car.kind != VehicleKind::POLICE_CAR || !(car.dir > 0) || wanted == nullptr || !wanted->info.racing || !(world.rules.police.car_chase_seconds > 0)) {
-        return false;
-    }
-    car.chase = CarChase::CHOSEN;
-    car.chased = rider;
-    car.chase_time = world.rules.police.car_chase_seconds;
-    return true;
+float laneWidth(const PathNode& node) {
+    const int lanes = lanesLeft(node.lanes) + lanesRight(node.lanes) + (hasExtraLane(node) ? 1 : 0);
+    return (roadWidth(node.left_width) + roadWidth(node.right_width)) / static_cast<float>(lanes);
 }
 
-void endChase(Vehicle& car, ChaseEnd how) {
-    if (car.kind != VehicleKind::POLICE_CAR) {
-        return;
+float usualOffset(const PathNode& node, const Vehicle& car, DriveMode mode) {
+    if (car.orders.has_offset) {
+        // Not through the houses beside the road: nothing else would stop it.
+        const float left = leftEdge(node, car) - innerShoulder(node.left_shoulder);
+        const float right = rightEdge(node, car) + innerShoulder(node.right_shoulder);
+        return left < right ? RR_clampF(car.orders.offset * car.dir, left, right) : 0;
     }
-    car.chase = CarChase::NOBODY;
-    car.chased = {};
-    car.last_end = how;
-    if (car.new_mode == DriveMode::OVERTAKE) {
-        car.new_mode = DriveMode::LANE;
+    if (mode == DriveMode::EDGE) {
+        return car.dir > 0 ? rightEdge(node, car) : leftEdge(node, car);
     }
-}
-
-RiderId chasedBy(const World& world, const Vehicle& car) {
-    const RaceState& race = world.race;
-    const auto front = static_cast<std::size_t>(race.front);
-    if (car.chase != CarChase::USUAL) {
-        return car.chase == CarChase::CHOSEN ? car.chased : RiderId();
+    if (mode == DriveMode::MIDDLE) {
+        return 0;
     }
-    const bool is_after_first = car.kind == VehicleKind::POLICE_CAR && car.chase_time > 0 && car.new_mode == DriveMode::OVERTAKE && front < race.order.size();
-    return is_after_first ? race.order[front].rider : RiderId();
+    const float lane_width = laneWidth(node);
+    float wished = lane_width * (car.dir > 0 ? 1.0f : -1.0f);
+    if (hasExtraLane(node)) {
+        wished += lane_width * 0.5f * car.dir;
+    }
+    wished -= lane_width * 0.5f * car.dir;
+    return wished;
 }
 
 void RR_trafficFollowGround(const Ride& ride, Vehicle& car) {
@@ -430,9 +490,15 @@ void RR_trafficUpdate(Ride& ride, Vehicle& car) {
     if (!car.is_driving) {
         return;
     }
+    // Either of these can change which of the two it is.
+    if (car.is_free) {
+        stepFreeChase(ride.world, car, ride.length.seconds);
+    } else if (!ride.path.nodes.empty()) {
+        turnToChased(ride.world, ride.path, car, ride.length.seconds);
+    }
     if (car.is_free) {
         stepFreeCar(ride, car);
-    } else {
+    } else if (!ride.path.nodes.empty()) {
         Drive(ride, car).run();
     }
 }
@@ -461,9 +527,6 @@ void RR_trafficSort(World& world) {
 // From RR_raceUpdate in the decomp's src/race/race_frame.c.
 void moveTraffic(Ride& ride) {
     World& world = ride.world;
-    if (ride.path.nodes.empty()) {
-        return;
-    }
     for (const VehicleId id : byAge(world.vehicles)) {
         Vehicle& vehicle = *world.vehicles.find(id);
         RR_trafficUpdate(ride, vehicle);

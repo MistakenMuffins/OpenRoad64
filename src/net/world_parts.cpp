@@ -30,6 +30,7 @@ template <> constexpr int COUNT_OF<FrictionKind> = static_cast<int>(FRICTION_KIN
 template <> constexpr int COUNT_OF<GameMode> = GAME_MODE_COUNT;
 template <> constexpr int COUNT_OF<Gang> = GANG_COUNT;
 template <> constexpr int COUNT_OF<Handling> = HANDLING_COUNT;
+template <> constexpr int COUNT_OF<MindsRiders> = MINDS_RIDERS_COUNT;
 template <> constexpr int COUNT_OF<PersonState> = PERSON_STATE_COUNT + 1;
 template <> constexpr int COUNT_OF<PickupKind> = PICKUP_KIND_COUNT + 1;
 template <> constexpr int COUNT_OF<PoliceDuty> = POLICE_DUTY_COUNT;
@@ -338,8 +339,8 @@ void listMembers(Data& data, T& controls) {
 }
 template <typename Data, Is<CarOrders> T>
 void listMembers(Data& data, T& orders) {
-    auto& [has_offset, offset, speed, most_speed, minds_others, task, aim, distance, task_step, has_controls, controls] = orders;
-    data(has_offset, offset, speed, most_speed, minds_others, task, aim, distance, task_step, has_controls, controls);
+    auto& [has_offset, offset, speed, most_speed, minds_others, minds_riders, task, aim, distance, task_step, has_controls, controls] = orders;
+    data(has_offset, offset, speed, most_speed, minds_others, minds_riders, task, aim, distance, task_step, has_controls, controls);
 }
 template <typename Data, Is<CarMotion> T>
 void listMembers(Data& data, T& motion) {
@@ -351,19 +352,29 @@ void listMembers(Data& data, T& way) {
     auto& [is_done] = way;
     data(is_done);
 }
+template <typename Data, Is<CarBeside> T>
+void listMembers(Data& data, T& beside) {
+    auto& [is_at_road, is_on_road, height, along_speed, side_speed, half_length, half_width] = beside;
+    data(is_at_road, is_on_road, height, along_speed, side_speed, half_length, half_width);
+}
+template <typename Data, Is<CarDuty> T>
+void listMembers(Data& data, T& duty) {
+    auto& [is_chasing, goes_back, waited] = duty;
+    data(is_chasing, goes_back, waited);
+}
 template <typename Data, Is<CarState> T>
 void listMembers(Data& data, T& state) {
-    auto& [motion, way] = state;
-    data(motion, way);
+    auto& [motion, way, beside, duty] = state;
+    data(motion, way, beside, duty);
 }
 template <typename Data, Is<Vehicle> T>
 void listMembers(Data& data, T& vehicle) {
     auto& [object_kind, kind, number, is_driving, off_world, is_kept, dir, offset, lane_side, node, t, node_length, node_dist, dist, order,
            wheelbase, height, width, length, mode, new_mode, speed_scale, target_speed, accel, chase_time, chase, chased, last_end, body, obj, ground_normal, level_side,
-           pass_dist_sq, orders, is_free, state] = vehicle;
+           pass_dist_sq, orders, siren, is_free, state] = vehicle;
     data(object_kind, kind, number, is_driving, off_world, is_kept, dir, offset, lane_side, node, t, node_length, node_dist, dist, order,
          wheelbase, height, width, length, mode, new_mode, speed_scale, target_speed, accel, chase_time, chase, chased, last_end, body, obj, ground_normal, level_side,
-         pass_dist_sq, orders, is_free, state);
+         pass_dist_sq, orders, siren, is_free, state);
 }
 template <typename Data, Is<Person> T>
 void listMembers(Data& data, T& person) {
@@ -399,9 +410,9 @@ void listMembers(Data& data, T& police) {
 template <typename Data, Is<RaceRules> T>
 void listMembers(Data& data, T& rules) {
     auto& [mode, level, catches_up, steps_per_second, handling, has_n64_jumps, wheelie_steps, everybodys_power, has_own_randoms,
-           computer_riders, vehicles_per_km, people_per_km, police, has_bananas, sun_height, day_minutes, weather] = rules;
+           computer_riders, vehicles_per_km, people_per_km, police, traffic_minds_riders, has_bananas, sun_height, day_minutes, weather] = rules;
     data(mode, level, catches_up, steps_per_second, handling, has_n64_jumps, wheelie_steps, everybodys_power, has_own_randoms,
-         computer_riders.count, computer_riders.skill, vehicles_per_km, people_per_km, police, has_bananas, sun_height, day_minutes, weather);
+         computer_riders.count, computer_riders.skill, vehicles_per_km, people_per_km, police, traffic_minds_riders, has_bananas, sun_height, day_minutes, weather);
 }
 template <typename Data, Is<PlacedObject> T>
 void listMembers(Data& data, T& object) {

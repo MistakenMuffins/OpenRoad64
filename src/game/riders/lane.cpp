@@ -2,6 +2,7 @@
 
 #include <cmath>
 
+#include "game/cars/beside_road.hpp"
 #include "game/core/numbers.hpp"
 #include "game/riders/cpu_attack.hpp"
 #include "game/riders/ordered_target.hpp"
@@ -339,6 +340,9 @@ public:
         }
         for (; left > 0 && m_in_way < MOST; left--) {
             const Vehicle& vehicle = vehicle_at(left - 1);
+            if (vehicle.is_free) {
+                continue;  // avoidFreeCars()
+            }
             const float closing_speed = 0 < vehicle.dir ? speed - vehicle.body.speed : speed + vehicle.body.speed;
             if (closing_speed <= 0) {
                 continue;
@@ -368,6 +372,57 @@ public:
             cut(strip, width_scale * KEEP_CLEAR, width_scale * KEEP_CLEAR);
             m_in_way++;
         }
+    }
+
+    // Not from the original: those that a mod has taken over. They get as much room as the others, but they may come from the side, stand
+    // across the road or turn on it: what counts is where they will be when the two meet.
+    void avoidFreeCars(float offset) {
+        const World& world = m_self.ride.world;
+        for (const VehicleId id : world.race.traffic) {
+            const Vehicle& car = *world.vehicles.find(id);
+            if (car.is_free && car.state.beside.is_on_road) {
+                avoidFreeCar(car, car.state.beside, offset);
+            }
+        }
+    }
+
+    void avoidFreeCar(const Vehicle& car, const CarBeside& beside, float offset) {
+        constexpr float AHEAD = 2.25f;  // seconds, all of these, and as in avoidVehicles()
+        constexpr float BEHIND = -0.25f;
+        constexpr float NOW = 0.25f;
+        constexpr float SHOWS_OFF = 0.75f;
+        constexpr float KEEP_CLEAR = 1.8f;
+        constexpr float GOES_ON = 1.5f;  // so long it may keep its direction
+        const float speed = m_self.rider.machine.body.speed;
+        const float closing_speed = speed - beside.along_speed;
+        const float gap = gapAlong(m_path, m_self.dist(), car.dist);
+        const bool is_beside = std::fabs(gap) < beside.half_length;
+        if (closing_speed <= 0 && !is_beside) {
+            return;
+        }
+        // As for the others, its whole length counts, not half of it.
+        const float length = 2 * beside.half_length;
+        float time = is_beside || std::fabs(gap) < length ? 0 : (0 < gap ? gap - length : gap + length) / closing_speed;
+        if (AHEAD < time || time < BEHIND) {
+            return;
+        }
+        time = time < NOW ? 0 : time;
+        int node = 0;
+        float t = 0;
+        placeAt(time * speed + m_self.dist(), node, t);
+        const float middle = offsetOf(RR_bezier2Point(m_path.nodeCurve(node), t), node, t) + car.offset + beside.side_speed * RR_minF(time, GOES_ON);
+        const float width_scale = 1.0f - RR_clampF((time - 1.0f) / 1.25f, 0, 1);
+        const float room = width_scale * (beside.half_width + car.width * 0.5f + BIKE_ROOM);
+        const Vec2f strip = {middle - room, middle + room};
+        if (isIgnored(car)) {
+            m_last_strip = strip;
+            if (time < SHOWS_OFF && strip.x <= offset && offset <= strip.y) {
+                m_self.cpu.flip_buttons.set(RideButton::WHEELIE, true);
+            }
+            return;
+        }
+        cut(strip, width_scale * KEEP_CLEAR, width_scale * KEEP_CLEAR);
+        m_has_free_car = true;
     }
 
     // Up to 10 things that they reach within a second and a half. The later that is, the less room they leave.
@@ -419,7 +474,7 @@ public:
     // `may_leave_road`: they have a place to go to, and it soon passes by.
     float choose(float offset, float wanted, bool may_leave_road) {
         constexpr float HURRY = 2;  // harder than this they get there more often, but crash far more often too
-        if (m_in_way == 0) {
+        if (m_in_way == 0 && !m_has_free_car) {
             m_self.cpu.steer_stiffness = m_self.drive.steer_stiffness;
             if (may_leave_road) {
                 m_self.cpu.steer_stiffness *= HURRY;
@@ -465,6 +520,7 @@ private:
     float m_left = 0;  // the road's edges
     float m_right = 0;
     int m_in_way = 0;
+    bool m_has_free_car = false;
 };
 
 }  // namespace
@@ -480,6 +536,7 @@ float RR_cpuAvoidTraffic(CpuRider& self, float offset, float wanted, bool may_le
     WayThrough way(self);
     way.findRoad();
     way.avoidVehicles(offset);
+    way.avoidFreeCars(offset);
     way.avoidObstacles();
     return way.choose(offset, wanted, may_leave_road);
 }
