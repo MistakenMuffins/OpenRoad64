@@ -32,12 +32,17 @@ float RR_cpuEasyRadius(const CpuRider& self) {
     return top_speed * top_speed / (lowerGrip(bike) * gravity_scale * self.ride.tuning().gravity);
 }
 
-void gripWith(const Ride& ride, Bike& bike, float grip_bonus, float slide_bonus) {
-    const Friction& tire = ride.tuning().friction[ride.level().tire];
+void gripWith(const World& world, Bike& bike, float grip_bonus, float slide_bonus) {
+    const RideTuning& tuning = world.content.ride_tuning;
+    const Friction& tire = tuning.friction[tuning.levels[world.rules.level].tire];
     for (BikeWheel& wheel : bike.wheel) {
-        wheel.grip_friction = (grip_bonus + 1.0f) * tire.grip;
-        wheel.slide_friction = (slide_bonus + 1.0f) * tire.slide;
+        wheel.grip_friction = (grip_bonus + 1.0f) * tire.grip * bike.values.grip;
+        wheel.slide_friction = (slide_bonus + 1.0f) * tire.slide * bike.values.grip;
     }
+}
+void gripAsComputer(const World& world, Bike& bike, const DriveStyle& drive) {
+    gripWith(world, bike, drive.grip_bonus, drive.slide_bonus);
+    bike.grip = drive.corner_grip * lowerGrip(bike);
 }
 
 }  // namespace
@@ -105,8 +110,7 @@ void RR_cpuReset(CpuRider& self) {
     forgetLately(self.rider.deeds);
     cpu.taunt_time = self.ride.world.race.clock + self.fight.taunt_delay * 0.3f;
     cpu.taunt_time += RR_randF(self.ride.randomOf(bike.racer), self.fight.taunt_delay);
-    gripWith(self.ride, bike, self.drive.grip_bonus, self.drive.slide_bonus);
-    bike.grip = self.drive.corner_grip * lowerGrip(bike);
+    gripAsComputer(self.ride.world, bike, self.drive);
 }
 
 void takeOver(CpuRider& self) {
@@ -126,8 +130,16 @@ void giveBack(Ride& ride, Rider& rider) {
     TaskState state;
     state.rounds_back = rider.orders.task_state.rounds_back;
     rider.orders.task_state = state;
-    gripWith(ride, rider.machine, 0, 0);
-    rider.machine.grip = lowerGrip(rider.machine);
+    refreshGrip(ride.world, rider);
+}
+
+void refreshGrip(const World& world, Rider& rider) {
+    if (rider.control == RiderControl::COMPUTER) {
+        gripAsComputer(world, rider.machine, driveStyleOf(world, rider));
+    } else {
+        gripWith(world, rider.machine, 0, 0);
+        rider.machine.grip = lowerGrip(rider.machine);
+    }
 }
 
 void RR_cpuWaitControls(const World& world, const Rider& rider, RideControls& controls) {

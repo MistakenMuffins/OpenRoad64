@@ -9,6 +9,7 @@
 #include "mods/lua_console.hpp"
 #include "mods/lua_police.hpp"
 #include "mods/lua_vehicles.hpp"
+#include "mods/mod_saves.hpp"
 #include "mods/race_scripts.hpp"
 
 namespace {
@@ -51,6 +52,15 @@ int runAndDescribe(lua_State* lua) {
 
 class LuaScripts final : public RaceScripts {
 public:
+    LuaScripts() = default;
+    LuaScripts(const LuaScripts&) = delete;
+    LuaScripts& operator=(const LuaScripts&) = delete;
+    ~LuaScripts() override {
+        if (m_has_run) {
+            writeModSaves(true);
+        }
+    }
+
     bool load(const std::vector<Mod>& mods, World& world, std::string& error) override {
         m_state = std::make_unique<ScriptState>();
         m_state->loading = mods;
@@ -96,6 +106,7 @@ public:
             m_state->world = &world;
             forgetOldRiders(*m_state);
         }
+        m_has_run = true;
         send(world, RaceEvent::RACE_START, {});
     }
     void onStep(World& world) override {
@@ -106,6 +117,7 @@ public:
             forgetOldRiders(*m_state);
         }
         send(world, RaceEvent::STEP, {});
+        writeModSaves(false);
     }
     void onHit(World& world, RiderId attacker, RiderId victim) override { send(world, RaceEvent::HIT, {attacker, victim}); }
     void onBlow(World& world, const RideEvent& blow) override { sendRideEvent(world, RaceEvent::BLOW, blow); }
@@ -245,6 +257,7 @@ private:
 #endif
 
     std::unique_ptr<ScriptState> m_state;
+    bool m_has_run = false;  // not only to fill the content
 };
 
 }  // namespace

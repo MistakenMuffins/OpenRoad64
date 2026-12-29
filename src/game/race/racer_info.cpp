@@ -109,7 +109,7 @@ float RR_racerInfoDist(const Ride& ride, Rider& rider) {
         int& rounds_back = rider.orders.task_state.rounds_back;
         if (rounds_back > 0) {
             rounds_back--;
-        } else if (mode.scores_laps) {
+        } else if (mode.scores_laps && !rider.is_beside_race) {
             rider.score++;
         }
         dist = info.node_dist + RR_clampF(info.t, 0, 1) * info.node_length;
@@ -120,7 +120,7 @@ float RR_racerInfoDist(const Ride& ride, Rider& rider) {
 const TrackPos* firstInOrder(const World& world) {
     for (const TrackPos& place : world.race.order) {
         const Rider* const rider = world.riders.find(place.rider);
-        if (rider == nullptr || rider->police.duty == PoliceDuty::NONE) {
+        if (rider == nullptr || (rider->police.duty == PoliceDuty::NONE && !rider->is_beside_race)) {
             return &place;
         }
     }
@@ -164,7 +164,7 @@ void RR_racerFollowPath(Ride& ride, Rider& rider) {
 bool RR_racerTrackUpdate(Ride& ride, Rider& rider) {
     RacerInfo& info = rider.info;
     PathPos& path = rider.path;
-    if (!info.racing && !info.is_cop) {
+    if (!info.racing && !info.is_cop && !rider.is_beside_race) {
         return true;
     }
     const bool was_off_path = path.off_since >= 0;

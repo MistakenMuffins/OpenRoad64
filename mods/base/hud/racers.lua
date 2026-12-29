@@ -15,7 +15,7 @@ end
 function racers.countAtLarge(race)
     local count = 0
     for _, rider in ipairs(race.riders()) do
-        if not rider.isPolice() and racers.isInRace(rider) then
+        if not (rider.isPolice() or rider.isBesideRace()) and racers.isInRace(rider) then
             count = count + 1
         end
     end
@@ -34,7 +34,7 @@ end
 function racers.count(race)
     local count = 0
     for _, rider in ipairs(race.riders()) do
-        if not rider.isPolice() then
+        if not (rider.isPolice() or rider.isBesideRace()) then
             count = count + 1
         end
     end

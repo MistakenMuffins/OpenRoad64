@@ -28,6 +28,9 @@ void setLastHitter(Rider& victim, RiderId hitter) {
     victim.body.blame.last_hitter = hitter;
 }
 
+// What mods make of it.
+float damageScale(const Rider& attacker, const Rider& victim) { return attacker.machine.values.damage_dealt * victim.machine.values.damage_taken; }
+
 // --- Events ---
 
 RideEvent blowEvent(RideEventKind kind, const Rider& attacker, const Rider& victim, const Vec3f& place, float strength) {
@@ -62,8 +65,10 @@ void RR_racerRamRider(Ride& ride, Rider& attacker, Rider& victim, float impulse)
     if (!body.on_bike || !(body.health > 0)) {
         return;
     }
-    if (impulse < body.max_health) {
-        body.health -= impulse * impulse * HEALTH_PER_IMPULSE_SQ;
+    const float scale = damageScale(attacker, victim);
+    if (impulse < body.max_health || scale < 1) {
+        const float damage = impulse < body.max_health ? impulse * impulse * HEALTH_PER_IMPULSE_SQ : body.max_health;
+        body.health -= damage * scale;
         if (body.health < 0) {
             body.health = 0;
         }
@@ -134,6 +139,7 @@ void RR_attackHitRacer(Ride& ride, Rider& attacker, Rider& victim, float damage)
     if (move.blinds) {
         daze(body.blind_time, RideEventKind::BLINDED);
     }
+    damage *= damageScale(attacker, victim);
     if (damage < body.max_health) {
         body.health -= damage;
         if (body.health < 0) {

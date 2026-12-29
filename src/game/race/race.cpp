@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <limits>
+#include <utility>
 
 #include "game/core/angles.hpp"
 #include "game/core/numbers.hpp"
@@ -12,7 +13,9 @@
 #include "game/race/pickups.hpp"
 #include "game/race/police.hpp"
 #include "game/race/racer_info.hpp"
+#include "game/race/road_place.hpp"
 #include "game/race/rules.hpp"
+#include "game/race/score.hpp"
 #include "game/race/spawn_plan.hpp"
 #include "game/riders/cpu_rider.hpp"
 #include "game/traffic/spawn.hpp"
@@ -23,6 +26,7 @@ namespace {
 constexpr int RIDERS_PER_ROW = 3;
 constexpr float COUNTDOWN_STEP = 0.85f;  // seconds
 constexpr float CIRCUIT_GAP = 0.23f;     // part of a round
+constexpr float SEARCH_ABOVE = 2;        // metres above the place that a mod gives, from where the ground is looked for
 
 bool isPlayer(const Rider& rider) { return rider.control == RiderControl::PLAYER; }
 
@@ -60,7 +64,7 @@ void resetStanding(const Ride& ride, Rider& rider) {
     const bool is_cop = isSomebodys(rider) ? modeRules(ride.world).player_is_cop : rider.info.is_cop;
     rider.info = {};
     rider.info.is_cop = is_cop;
-    rider.info.racing = !is_cop;
+    rider.info.racing = !is_cop && !rider.is_beside_race;
     rider.path = {};
     rider.score = 0;
     rider.people_hit = 0;
@@ -73,6 +77,7 @@ void resetStanding(const Ride& ride, Rider& rider) {
     rider.cpu = {};
     rider.is_active = !is_cop || isSomebodys(rider);  // the computer's police comes later
     rider.police = {};
+    rider.wish = StateOrder::NONE;
     RR_racerInfoReset(ride.path, rider.info);
 }
 
@@ -87,6 +92,23 @@ void placeRider(Ride& ride, Rider& rider, const Vec2f& pos, float heading, float
         CpuRider self(ride, rider);
         RR_cpuInit(self);
     }
+}
+
+// Where a mod wants them. They count as being beside the nearest place of the track. False if they join as everybody does.
+bool placeWhereWished(Ride& ride, Rider& rider) {
+    const JoinPlace wished = std::exchange(rider.join_place, {});
+    const Vec2f pos = RR_vec3ToVec2(wished.pos);
+    const std::optional<RoadPlace> beside = wished.is_set ? findRoadPlace(ride.path, pos) : std::nullopt;
+    if (!beside) {
+        return false;
+    }
+    rider.info.has_reached_path = true;
+    RR_racerInfoMove(ride.path, rider.info, beside->node, beside->t);
+    placeRider(ride, rider, pos, wished.heading, wished.speed, wished.pos.z + SEARCH_ABOVE);
+    rider.path.seg = RR_pathSegOfNode(beside->node);
+    rider.path.road_offset = beside->offset;
+    trackPosOf(ride.world, rider).dist = RR_racerInfoDist(ride, rider);
+    return true;
 }
 
 }  // namespace
@@ -165,7 +187,7 @@ void RR_raceGridSetup(Ride& ride) {
     if (modeRules(world).is_tag && !world.race.order.empty()) {
         const auto number = static_cast<std::size_t>(RR_randI(world.random, static_cast<int>(world.race.order.size())));
         Rider* it = world.riders.find(world.race.order[number].rider);
-        if (it->info.is_cop && racersLeft(world) > 0) {
+        if (!it->info.racing && racersLeft(world) > 0) {
             it = nullptr;  // the original has no police there; once more, among those who race
             int left = RR_randI(world.random, racersLeft(world));
             for (auto [id, rider] : world.riders) {
@@ -194,7 +216,9 @@ void RR_raceGridSetup(Ride& ride) {
             offset = RR_vec2Rotate(offset, ride.path.start_place.heading);
             grid = gridPlaceAt(ride.path, offset);
         }
-        placeRider(ride, rider, grid.place, grid.heading, 0);
+        if (!placeWhereWished(ride, rider)) {
+            placeRider(ride, rider, grid.place, grid.heading, 0);
+        }
         rider.machine.engine_off = true;
     }
     placeFirstPeople(ride);
@@ -237,6 +261,15 @@ void joinRace(Ride& ride, Rider& rider, RiderId id) {
         rider.machine.engine_off = true;
         rider.controls_filter = ControlsFilter::NONE;
         return;
+    }
+    if (rider.join_place.is_set) {
+        const bool is_waiting = race.phase == RacePhase::COUNTDOWN;
+        rider.info.lap = last != nullptr && !rider.is_beside_race ? last->info.lap : 0;
+        rider.machine.engine_off = is_waiting;
+        rider.controls_filter = is_waiting ? ControlsFilter::AT_START : ControlsFilter::NONE;
+        if (placeWhereWished(ride, rider)) {
+            return;
+        }
     }
     if (race.phase == RacePhase::COUNTDOWN || last == nullptr) {
         const bool is_waiting = race.phase == RacePhase::COUNTDOWN;
@@ -320,6 +353,12 @@ void beginRaceStep(Ride& ride) {
             RR_raceFinish(ride);
         }
     }
+    for (auto [id, rider] : world.riders) {
+        if (rider.wish == StateOrder::BUST) {
+            rider.wish = StateOrder::NONE;
+            bustByMod(ride, rider);
+        }
+    }
     if (race.phase != RacePhase::OVER) {
         RR_raceTick(ride);
     }
@@ -401,7 +440,7 @@ private:
     int count() const { return static_cast<int>(m_race.order.size()); }
     // Of the first who isn't the police, also if they have finished.
     float firstRacerDist() {
-        const auto first = std::ranges::find_if(m_race.order, [&](const TrackPos& place) { return !at(place).info.is_cop; });
+        const auto first = std::ranges::find_if(m_race.order, [&](const TrackPos& place) { return !at(place).info.is_cop && !at(place).is_beside_race; });
         return first != m_race.order.end() ? first->dist : -NO_GAP;
     }
 
@@ -476,7 +515,8 @@ private:
             rider.place = static_cast<std::uint32_t>(finished - cheaters) + 1;
             if (info.racing) {
                 finished++;
-                if (m_race.is_over || (distAt(i) >= m_finish && info.lap > lapsAfterFirst(m_ride.path, m_world.rules.mode))) {
+                const bool has_wish = rider.wish == StateOrder::FINISH;
+                if (has_wish || m_race.is_over || (distAt(i) >= m_finish && info.lap > lapsAfterFirst(m_ride.path, m_world.rules.mode))) {
                     finish(i, rider);
                 }
             } else if (distAt(i) >= m_finish) {
@@ -512,6 +552,7 @@ private:
         RacerInfo& info = rider.info;
         info.finished = true;
         info.racing = false;
+        const bool is_wished = std::exchange(rider.wish, StateOrder::NONE) == StateOrder::FINISH;
         rider.finish_step = m_world.step;
         rider.controls_filter = ControlsFilter::ROLL_OUT;
         rider.machine.engine_off = true;
@@ -522,7 +563,7 @@ private:
         if (rider.finish_pose >= 0 && !is_dazed && startFromGroup(m_world, rider, m_ride.randomOf(rider.machine.racer), RIDER_FINISHES, FINISHES, GestureUse::FINISH)) {
             rider.finish_pose = -1;
         }
-        info.race_time += wholePart(finishTime(number) * 100.0f);
+        info.race_time += wholePart((is_wished ? m_race.time : finishTime(number)) * 100.0f);
         const RideEvent event{.kind = RideEventKind::FINISH, .rider = rider.machine.racer, .place = rider.machine.body.pos, .velocity = rider.machine.body.vel};
         m_ride.send(event);
         if (rider.machine.tumbling && rider.place <= QUALIFYING_PLACES) {
@@ -602,7 +643,7 @@ private:
         }
         for (int i = 0; i < count(); i++) {
             const int other = (m_race.leader + i) % count();
-            if (at(other).info.is_cop) {
+            if (at(other).info.is_cop || at(other).is_beside_race) {
                 continue;  // perhaps not even out yet. The original has none in such a race
             }
             if (!(wayRound(m_race.leader, other) < large_gap)) {
@@ -624,7 +665,7 @@ private:
             }
         }
         for (const auto [id, rider] : m_world.riders) {
-            if (!isPlayer(rider) && !rider.info.is_cop && !rider.info.busted && numbers.size() < LEAST && is_in_race(id)) {
+            if (!isPlayer(rider) && !rider.info.is_cop && !rider.is_beside_race && !rider.info.busted && numbers.size() < LEAST && is_in_race(id)) {
                 numbers.push_back(rider.order);
             }
         }

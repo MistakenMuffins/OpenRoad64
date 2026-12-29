@@ -13,7 +13,7 @@ void RR_riderReset(RiderBody& rider);
 void RR_bikeRiderGetOn(Ride& ride, Rider& rider);
 
 // The forces on him for this step, if he is off the bike; on it, RR_bikeForces does that.
-void RR_riderGravityDrag(const Ride& ride, RiderBody& rider);
+void RR_riderGravityDrag(const Ride& ride, RiderBody& rider, float gravity_by_mods = 1);
 // What pushed him on his bike also pushes the bike.
 void RR_riderImpulsesToBike(const RiderBody& rider, Bike& bike);
 // Moves him by one step, after his bike. He comes off it if both move too differently, if his health is 0,

@@ -45,6 +45,7 @@ public:
 
     std::size_t count() const { return m_values.size(); }
     bool isNil(std::size_t number = 0) const { return number >= m_values.size() || m_values[number].isNil(); }
+    UiValue value(std::size_t number) const { return isNil(number) ? UiValue() : m_values[number]; }  // as it is
     std::string text(std::size_t number = 0) const;
     bool boolean(std::size_t number = 0) const;
     double number(std::size_t number = 0) const;
@@ -65,6 +66,7 @@ private:
 
 enum class UiUse {
     QUESTION,  // changes nothing: works at any time
+    CHANGE,    // changes something, but works at any time too: also in an event of ui.lua
     COMMAND,   // only when the player does something in a menu, never while a picture is made
 };
 

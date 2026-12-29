@@ -11,6 +11,12 @@
 
 constexpr int BIG_GAME_SAVE_VERSION = 1;
 
+// What a mod keeps in its drawer: `key` is "my_mod:wins". Null if there is nothing.
+const Json* keptValue(const BigGame& game, const TextId& key);
+constexpr std::size_t MOST_KEPT = 100;  // values of one mod
+// Nothing takes it away. False if the drawer is full.
+bool keepValue(BigGame& game, const TextId& key, const std::optional<Json>& value);
+
 Json saveOf(const BigGame& game);
 // Files from strangers are safe too: what makes no sense is put right, or it is no saved game. `error` then says why.
 std::optional<BigGame> gameOf(const Json& save, const BigGameSettings& settings, std::string& error);

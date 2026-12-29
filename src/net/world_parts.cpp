@@ -41,6 +41,7 @@ template <> constexpr int COUNT_OF<PoliceDuty> = POLICE_DUTY_COUNT;
 template <> constexpr int COUNT_OF<PowerUp> = POWER_UP_COUNT;
 template <> constexpr int COUNT_OF<RaceLevel> = static_cast<int>(RACE_LEVEL_COUNT);
 template <> constexpr int COUNT_OF<RacePhase> = 3;
+template <> constexpr int COUNT_OF<StateOrder> = STATE_ORDER_COUNT;
 template <> constexpr int COUNT_OF<RideTask> = RIDE_TASK_COUNT;
 template <> constexpr int COUNT_OF<RiderControl> = RIDER_CONTROL_COUNT;
 template <> constexpr int COUNT_OF<RiderState> = 2;
@@ -191,9 +192,14 @@ void listMembers(Data& data, T& wheel) {
          torque, prev_pos, pos, pos_next, arm, arm_next, vel, vel_next, speed_next, force, normal_axis, side_axis, sliding_fract,
          slide_timer, slide_side_drag, grip_side_drag, jam_timer, jammed);
 }
+template <typename Data, Is<RiderValues> T>
+void listMembers(Data& data, T& values) {
+    auto& [grip, power, top_speed, gravity, damage_taken, damage_dealt] = values;
+    data(grip, power, top_speed, gravity, damage_taken, damage_dealt);
+}
 template <typename Data, Is<Bike> T>
 void listMembers(Data& data, T& bike) {
-    auto& [racer, params, speed_scale, gravity_scale, air_gravity_scale, grip, blame, forward_axis, normal_axis, side_axis, level_side,
+    auto& [racer, values, params, speed_scale, gravity_scale, air_gravity_scale, grip, blame, forward_axis, normal_axis, side_axis, level_side,
            wheel_force, state, new_state, body, wheel, gear, rpm, desired_rpm, avg_rpm, engine_off, start_timer, brake_timer, auto_shift,
            desired_roll, safe_angle, safe_center, max_turn_angle, turn_angle, lean_spring_fract, drag_factor, terrain_pitch, bank_angle,
            sin_bank_angle, cos_bank_angle, sin_slip_angle, cos_slip_angle, obj, depth, prev_surface, on_top, top, vehicle_under, off_world, water_depth,
@@ -201,7 +207,7 @@ void listMembers(Data& data, T& bike) {
            rear_sus_travel, wheelie_timer, crash_timer, crash_anim_timer, airborne_timer, ground_timer, slide_timer, extend_crash,
            tumbling, rider_on, on_side, hit_hard, hop_step, spin_angles, health, max_health, speed_factor, odometer, weapon_count, speedometer,
            anim_lean, slide_anim, stick_pitch, draw_pos, draw_rear_pos] = bike;
-    data(racer, params, speed_scale, gravity_scale, air_gravity_scale, grip, blame, forward_axis, normal_axis, side_axis, level_side,
+    data(racer, values, params, speed_scale, gravity_scale, air_gravity_scale, grip, blame, forward_axis, normal_axis, side_axis, level_side,
          wheel_force, state, new_state, body, wheel, gear, rpm, desired_rpm, avg_rpm, engine_off, start_timer, brake_timer, auto_shift,
          desired_roll, safe_angle, safe_center, max_turn_angle, turn_angle, lean_spring_fract, drag_factor, terrain_pitch, bank_angle,
          sin_bank_angle, cos_bank_angle, sin_slip_angle, cos_slip_angle, obj, depth, prev_surface, on_top, top, vehicle_under, off_world, water_depth,
@@ -323,12 +329,17 @@ void listMembers(Data& data, T& gesture) {
     auto& [kind, start_step, use] = gesture;
     data(kind, start_step, use);
 }
+template <typename Data, Is<JoinPlace> T>
+void listMembers(Data& data, T& place) {
+    auto& [is_set, pos, heading, speed] = place;
+    data(is_set, pos, heading, speed);
+}
 template <typename Data, Is<Rider> T>
 void listMembers(Data& data, T& rider) {
     auto& [name, bike, figure, attachments, gesture, has_lights, control, player, finish_step, place, finish_pose, is_out, score, score_place, people_hit, rivals_downed, police_knocked_out, order, is_active, machine, body, buttons_before, mod_buttons, mod_buttons_before,
-           controls_filter, info, police, path, gang, first_weapon, first_weapons, deeds, random, character, cpu, orders] = rider;
+           controls_filter, info, police, path, gang, first_weapon, first_weapons, deeds, random, character, cpu, orders, is_beside_race, join_place, wish] = rider;
     data(name, bike, figure, attachments, gesture, has_lights, control, player, finish_step, place, finish_pose, is_out, score, score_place, people_hit, rivals_downed, police_knocked_out, order, is_active, machine, body, buttons_before, mod_buttons, mod_buttons_before,
-         controls_filter, info, police, path, gang, first_weapon, first_weapons, deeds, random, character, cpu, orders);
+         controls_filter, info, police, path, gang, first_weapon, first_weapons, deeds, random, character, cpu, orders, is_beside_race, join_place, wish);
 }
 
 template <typename Data, Is<TrackPos> T>
@@ -845,6 +856,15 @@ bool isWhole(const PoliceState& police) {
     return police.patrol_speed >= 0 && police.patrol_speed <= FASTEST_ORDER && std::abs(police.call_dist) <= FARTHEST_ORDER;
 }
 
+bool isWhole(const RiderValues& values) {
+    return std::ranges::all_of(RIDER_VALUES, [&](const RiderValueRange& range) { return values.*range.member >= range.least && values.*range.member <= range.most; });
+}
+
+bool isWhole(const JoinPlace& place) {
+    const auto is_near = [](float number) { return std::abs(number) <= FARTHEST_ORDER; };
+    return is_near(place.pos.x) && is_near(place.pos.y) && is_near(place.pos.z) && std::isfinite(place.heading) && place.speed >= 0 && place.speed <= FASTEST_ORDER;
+}
+
 bool isWhole(const Rider& rider, const World& world, const TrackPath& path, const WorldMap& map) {
     constexpr int MOST_LAPS = 100000;
     constexpr int MOST_SKINS = 67;
@@ -860,7 +880,7 @@ bool isWhole(const Rider& rider, const World& world, const TrackPath& path, cons
            is_node(rider.info.node) && is_node(rider.path.node) && isWithin(rider.path.seg, 0, std::max(path.segCount() - 1, 0)) &&
            isWithin(rider.info.lap, -1, MOST_LAPS) && isWithin(rider.finish_pose, -1, 5) && isWithin(rider.figure.skin, 0, MOST_SKINS) &&
            isWithin(rider.order, 0, std::max(static_cast<int>(world.race.order.size()) - 1, 0)) &&
-           rider.cpu.next_obstacle <= world.race.obstacles.size() && rider.cpu.number >= 0 && isWhole(rider.orders) && isWhole(rider.police) &&
+           rider.cpu.next_obstacle <= world.race.obstacles.size() && rider.cpu.number >= 0 && isWhole(rider.orders) && isWhole(rider.police) && isWhole(bike.values) && isWhole(rider.join_place) &&
            (rider.orders.task_state.aim_node == -1 || is_node(rider.orders.task_state.aim_node));
 }
 

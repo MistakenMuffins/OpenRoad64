@@ -94,7 +94,7 @@ void collideAndPush(Ride& ride) {
             RR_racerCatchUp(ride, rider);
         }
         RR_bikeForces(ride, rider.machine);
-        RR_riderGravityDrag(ride, rider.body);
+        RR_riderGravityDrag(ride, rider.body, rider.machine.values.gravity);
     }
 }
 

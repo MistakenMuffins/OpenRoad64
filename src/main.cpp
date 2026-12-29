@@ -20,6 +20,7 @@
 #include "game/race/race_content.hpp"
 #include "launcher/launcher.hpp"
 #include "mods/mod_content.hpp"
+#include "mods/mod_saves.hpp"
 #include "program/crash_message.hpp"
 #include "program/drawing.hpp"
 #include "program/game_sound.hpp"
@@ -459,6 +460,8 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv) {
     const std::string language_problem = loadLanguages(folder + "lang");
     useLanguage(loadSettings(settings_path).language);  // before anything can fail with a message
 
+    useModSaveFolder(folder_path / "saves");
+
     SDL_SetAppMetadata("Open Road 64", nullptr, nullptr);
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
         return fail(langText("startup.failed"));
@@ -486,6 +489,8 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv) {
         logScreen(window, renderer);
         runLauncher(launcher, window, renderer, folder_path, settings_path);
     }
+
+    writeModSaves(true);
 
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);
