@@ -249,7 +249,7 @@ CameraPlace RaceView::pathPlace(float part_of_step) const {
 // Only straight ahead: in a turn the camera also swings to the side, and all the rain would lean over with it.
 Vec3f RaceView::rideSpeed(float part_of_step) const { return RR_vec3Scale(aheadOf(place(part_of_step)), m_progress.pace); }
 
-CameraPlace RaceView::shownPlace(float part_of_step) const { return m_free_look.placeFor(place(part_of_step)); }
+CameraPlace RaceView::shownPlace(float part_of_step) const { return own_place ? *own_place : m_free_look.placeFor(place(part_of_step)); }
 
 CameraPlace RaceView::place(float part_of_step) const {
     CameraPlace shown = pathPlace(part_of_step);
@@ -298,6 +298,8 @@ void RaceShow::step(const World& world, std::span<const RiderCorrection> correct
     updateShownVehicles(vehicles, world);
     m_people_before = people;
     updateShownPeople(people, world);
+    m_objects_before = objects;
+    updateShownObjects(objects, world);
     stepMarks();
     noteWorld(world);
 }
@@ -307,6 +309,7 @@ void RaceShow::redo(const World& world, float part_of_step, std::span<const Ride
     redoShownRiders(riders, m_riders_before, world, part_of_step, corrections);
     redoShownVehicles(vehicles, m_vehicles_before, world, part_of_step);
     redoShownPeople(people, m_people_before, world, part_of_step);
+    redoShownObjects(objects, m_objects_before, world, part_of_step);
     stepMarks();
     noteWorld(world);
 }
@@ -350,12 +353,14 @@ void RaceShow::tell(std::span<const RideEvent> events, std::span<const RaceView>
 }
 
 RaceShow::Models RaceShow::find(const TextId& id) const {
-    if (id.mod() == "base" || m_mod_models == nullptr) {
-        return {m_assets.models.find(id), m_uploaded.model(id)};
+    if (id.mod() != "base" && m_mod_models != nullptr) {
+        const auto model = m_mod_models->models.find(id);
+        const auto uploaded = m_mod_models->uploaded.find(id);
+        if (model != m_mod_models->models.end() && uploaded != m_mod_models->uploaded.end()) {
+            return {&model->second, uploaded->second};
+        }
     }
-    const auto model = m_mod_models->models.find(id);
-    const auto uploaded = m_mod_models->uploaded.find(id);
-    return model != m_mod_models->models.end() && uploaded != m_mod_models->uploaded.end() ? Models{&model->second, uploaded->second} : Models{};
+    return {m_assets.models.find(id), m_uploaded.model(id)};  // those of a mod's world.json are there too
 }
 
 void RaceShow::findIgnoring(const Content& content) {
@@ -623,6 +628,36 @@ void RaceShow::addPeople(RaceView& view, float part_of_step, const RaceLook& loo
     }
 }
 
+// As what stands beside the road, so that nothing changes when a mod takes a thing from there and moves it.
+void RaceShow::addObjects(RaceView& view, float part_of_step, const RaceLook& look) const {
+    for (const ShownObject& object : objects) {
+        const TextId& id = m_assets.world.object_kinds[static_cast<std::size_t>(object.kind)].model;
+        const Models models = find(id);
+        if (models.model == nullptr) {
+            continue;
+        }
+        const ThingPlace shown = object.placeAt(part_of_step);
+        const int phase = static_cast<int>(object.id.index % StandingParts::PHASES);
+        const double seconds = object.animation_before + (object.animation_now - object.animation_before) * static_cast<double>(part_of_step);
+        const std::string_view animation = std::string_view(object.animation.text()).substr(object.animation.empty() ? 0 : object.animation.mod().size() + 1);
+        Instance& instance = view.m_scene.instances.emplace_back();
+        instance.model = models.uploaded;
+        instance.first_pose = animation.empty() ? addMovingPoses(view.m_scene, *models.model, look.parts, phase) : addAnimatedPoses(view.m_scene, *models.model, animation, seconds, look.parts, phase);
+        instance.position = preciseOf(shown.place);
+        instance.rotation = shown.rotation;
+        instance.scale = {object.scale, object.scale, object.scale};
+        instance.has_one_shade = true;
+        const bool shines = m_road_lights.street_lamps && look.darkness > 0;
+        if (const std::vector<ObjectLight>* const lights = shines || m_signals_on != 0 ? findLights(id, m_lamps, m_assets.object_lights) : nullptr) {
+            const LitThing thing = {instance.position, shown.rotation, models.model->lowest.z, instance.scale};
+            if (shines) {
+                addLights(view.m_scene.lights, *lights, thing, look.darkness, false);
+            }
+            addSignals(view.m_scene.lights, *lights, thing, look.darkness, m_signals_on);
+        }
+    }
+}
+
 void RaceShow::addMarks(RaceView& view, float part_of_step, const RaceLook& look) const {
     const Vec3f& target = view.m_shown.target;
     const ModelId rear = m_uploaded.model(baseId(MODEL_SKID_MARK_REAR));
@@ -652,7 +687,7 @@ Sprite RaceShow::spriteAt(SpriteNumber number, const Vec3f& place, float scale) 
     return sprite;
 }
 
-void RaceShow::addSprites(RaceView& view, std::span<const Particle> from_weapons) const {
+void RaceShow::addSprites(RaceView& view, std::span<const Particle> from_weapons, const RaceLook& look) const {
     constexpr float SHRINK = 0.98f;
     std::vector<Sprite>& sprites = view.m_scene.sprites;
     // As in the original every view shows them all, and distance doesn't make them smaller: in split screen a crash far
@@ -662,8 +697,8 @@ void RaceShow::addSprites(RaceView& view, std::span<const Particle> from_weapons
             sprites.push_back(spriteOf(particle, m_assets, m_uploaded, m_effect_kinds));
         }
     }
-    m_effects.addTo(sprites, m_assets, m_uploaded);
-    m_own_effects.addTo(sprites, m_assets, m_uploaded);
+    m_effects.addTo(sprites, m_assets, m_uploaded, look.daylight);
+    m_own_effects.addTo(sprites, m_assets, m_uploaded, look.daylight);
     // Things to pick up glow in changing colours.
     const auto glow = [this](double times_a_second) { return static_cast<float>(std::fmod(m_seconds * times_a_second, 1.0)); };
     for (const PickupPlace& pickup : m_pickups) {
@@ -730,6 +765,49 @@ void RaceShow::setSky(RaceView& view, std::span<const RaceView> views, const Ori
     view.m_sky = sky;
 }
 
+std::optional<Effects::Source> RaceShow::sourceOf(const Cue& cue, float part_of_step) const {
+    if (cue.object) {
+        const auto object = std::ranges::find(objects, cue.object, &ShownObject::id);
+        if (object == objects.end()) {
+            return std::nullopt;
+        }
+        const ThingPlace shown = object->placeAt(part_of_step);
+        return Effects::Source{shown.place, shown.rotation, object->velocity};
+    }
+    if (cue.vehicle) {
+        const auto vehicle = std::ranges::find(vehicles, cue.vehicle, &ShownVehicle::id);
+        if (vehicle == vehicles.end()) {
+            return std::nullopt;
+        }
+        const ThingPlace shown = vehicle->placeAt(part_of_step);
+        return Effects::Source{shown.place, shown.rotation, vehicle->velocity};
+    }
+    const auto rider = std::ranges::find(riders, cue.rider, &ShownRider::id);
+    if (rider == riders.end()) {
+        return std::nullopt;
+    }
+    const RiderSight& state = m_states[static_cast<std::size_t>(rider - riders.begin())];
+    return Effects::Source{state.bike_middle, state.bike_rotation, state.velocity};
+}
+
+void RaceShow::addParticle(const NewParticle& particle, TextureId texture, float shape) {
+    const auto colorOf = [](const DrawColor& color) { return Rgba{color.red, color.green, color.blue, color.alpha}; };
+    EffectKind kind;
+    kind.picture = particle.picture;
+    kind.texture = texture;
+    kind.shape = shape;
+    kind.life = {particle.life, particle.life};
+    kind.size = particle.size;
+    kind.end_size = particle.end_size;
+    kind.color = colorOf(particle.color);
+    kind.end_color = colorOf(particle.end_color);
+    kind.gravity = particle.gravity;
+    kind.drag = particle.drag;
+    kind.bounce = particle.bounce;
+    kind.ignores_light = particle.ignores_light;
+    m_own_effects.add(std::move(kind), particle.place, particle.velocity, -particle.turn, -particle.spin);
+}
+
 void RaceShow::draw(float part_of_step, float seconds, const RaceLook& look, std::span<RaceView> views) {
     std::erase_if(m_figures, [&](const auto& entry) {
         return std::ranges::none_of(riders, [&](const ShownRider& rider) { return rider.id.index == entry.first; });
@@ -741,6 +819,7 @@ void RaceShow::draw(float part_of_step, float seconds, const RaceLook& look, std
         view.m_scene.instances.clear();
         view.m_scene.poses.clear();
         view.m_scene.sprites.clear();
+        view.m_scene.triangles.clear();
         view.m_scene.lights.clear();
         view_count = std::max(view_count, view.part.count);
     }
@@ -758,22 +837,7 @@ void RaceShow::draw(float part_of_step, float seconds, const RaceLook& look, std
     m_particles.move({m_assets.world, m_surfaces}, seconds);
     std::vector<Vec3f> eyes;
     std::ranges::transform(views, std::back_inserter(eyes), [](const RaceView& view) { return view.m_shown.eye; });
-    const auto source_of = [this, part_of_step](const Cue& cue) -> std::optional<Effects::Source> {
-        if (cue.vehicle) {
-            const auto vehicle = std::ranges::find(vehicles, cue.vehicle, &ShownVehicle::id);
-            if (vehicle == vehicles.end()) {
-                return std::nullopt;
-            }
-            const ThingPlace shown = vehicle->placeAt(part_of_step);
-            return Effects::Source{shown.place, shown.rotation, vehicle->velocity};
-        }
-        const auto rider = std::ranges::find(riders, cue.rider, &ShownRider::id);
-        if (rider == riders.end()) {
-            return std::nullopt;
-        }
-        const RiderSight& state = m_states[static_cast<std::size_t>(rider - riders.begin())];
-        return Effects::Source{state.bike_middle, state.bike_rotation, state.velocity};
-    };
+    const auto source_of = [this, part_of_step](const Cue& cue) { return sourceOf(cue, part_of_step); };
     m_effects.move({m_assets.world, m_surfaces}, seconds, eyes, source_of);
     m_own_effects.move({m_assets.world, m_surfaces}, seconds, eyes, source_of);
     std::vector<Particle> from_weapons;
@@ -788,8 +852,9 @@ void RaceShow::draw(float part_of_step, float seconds, const RaceLook& look, std
         }
         addVehicles(view, part_of_step, look);
         addPeople(view, part_of_step, look);
+        addObjects(view, part_of_step, look);
         addMarks(view, part_of_step, look);
-        addSprites(view, from_weapons);
+        addSprites(view, from_weapons, look);
         markIgnoring(view.m_scene.instances);
         addFogClouds(view, seconds, look.fog_clouds);
     }

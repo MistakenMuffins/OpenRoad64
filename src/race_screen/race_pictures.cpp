@@ -69,8 +69,15 @@ std::optional<DrawKnowledge::Size> RacePictures::pictureSize(const TextId& pictu
     if (found != nullptr) {
         return Size{static_cast<float>(found->width), static_cast<float>(found->height)};
     }
-    const HudPicture* const added = newPicture(picture);
-    return added != nullptr ? std::optional(Size{added->width, added->height}) : std::nullopt;
+    if (const HudPicture* const added = newPicture(picture)) {
+        return Size{added->width, added->height};
+    }
+    const ModModels::Picture* const own = m_mods_own != nullptr ? m_mods_own->picture(picture) : nullptr;
+    return own != nullptr ? std::optional(Size{own->width, own->height}) : std::nullopt;
+}
+
+bool RacePictures::hasModel(const TextId& model) const {
+    return m_drawing.assets.models.find(model) != nullptr || (m_mods_own != nullptr && m_mods_own->hasModel(model));
 }
 
 TextureId RacePictures::texture(const TextId& picture) const {
@@ -78,5 +85,9 @@ TextureId RacePictures::texture(const TextId& picture) const {
         return found->texture;
     }
     const TextureId sprite = m_drawing.uploaded.sprite(picture);
-    return sprite ? sprite : m_drawing.uploaded.texture(picture);
+    if (const TextureId found = sprite ? sprite : m_drawing.uploaded.texture(picture)) {
+        return found;
+    }
+    const ModModels::Picture* const own = m_mods_own != nullptr ? m_mods_own->picture(picture) : nullptr;
+    return own != nullptr ? own->texture : TextureId();
 }

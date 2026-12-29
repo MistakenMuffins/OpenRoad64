@@ -192,6 +192,9 @@ void SceneDrawer::placeScenes(std::span<const Scene* const> scenes, FrameMemory&
             found->second.sprite_count = static_cast<std::uint32_t>(scene->sprites.size());
             instance_count += found->second.instance_count;
             sprite_count += found->second.sprite_count;
+            found->second.first_corner = static_cast<std::uint32_t>(sprite_count);
+            found->second.triangle_count = static_cast<std::uint32_t>(scene->triangles.size());
+            sprite_count += 3 * scene->triangles.size();
         }
     }
     const auto instances = memory.allocate<GpuInstance>(instance_count);
@@ -221,6 +224,9 @@ void SceneDrawer::placeScenes(std::span<const Scene* const> scenes, FrameMemory&
             GpuSprite out = {};
             placeSprite(scene->sprites[i], out);
             sprites.data[placed.first_sprite + i] = out;
+        }
+        for (std::uint32_t i = 0; i < placed.triangle_count; i++) {
+            placeTriangle(scene->triangles[i], &sprites.data[placed.first_corner + 3 * i]);
         }
     }
     const auto bones = memory.allocate<GpuBone>(m_bones.size());
@@ -361,6 +367,20 @@ void SceneDrawer::placeSprite(const Sprite& sprite, GpuSprite& out) const {
     out.flags |= m_textures.drawModeOf(sprite.texture) == DrawMode::CUT_OUT ? SPRITE_CUT_OUT : 0;
 }
 
+void SceneDrawer::placeTriangle(const Triangle& triangle, GpuSprite* out) const {
+    for (const Triangle::Corner& corner : triangle.corners) {
+        GpuSprite placed = {};
+        setPlace(placed, corner.position);
+        placed.color = packColor(corner.color);
+        placed.width = corner.u;
+        placed.height = corner.v;
+        placed.texture = m_textures.numberOf(triangle.texture);
+        placed.flags = SPRITE_TRIANGLE | (triangle.in_fog ? SPRITE_IN_FOG : 0);
+        placed.flags |= m_textures.drawModeOf(triangle.texture) == DrawMode::CUT_OUT ? SPRITE_CUT_OUT : 0;
+        *out++ = placed;
+    }
+}
+
 // --- Views ---
 
 void SceneDrawer::collectInstances(const PlacedScene& scene, const GpuView& view, const Vec3d& eye, float detail_distance) {
@@ -454,6 +474,32 @@ void SceneDrawer::collectSprites(const PlacedScene& scene, const Scene& source, 
         m_see_through_keys.push_back(std::uint64_t(farthestFirst(sorted_by)) << 32 | m_sorted.size());
         const bool is_grid = sprite.catches_light && sprite.stands_along && view.light_count > 0;
         m_sorted.push_back({scene.first_sprite + i, nullptr, 0, is_grid ? FOG_GRID_CORNERS : 4});
+    }
+}
+
+void SceneDrawer::collectTriangles(const PlacedScene& scene, const Scene& source, const GpuView& view, const Vec3d& eye) {
+    const float side_x = std::sqrt(view.zoom_x * view.zoom_x + 1);
+    const float side_y = std::sqrt(view.zoom_y * view.zoom_y + 1);
+    const auto [right, up, ahead] = axesOf(view);
+    for (std::uint32_t i = 0; i < scene.triangle_count; i++) {
+        std::array<Vec3f, 3> corners;
+        Vec3f middle;
+        for (std::size_t c = 0; c < corners.size(); c++) {
+            const Vec3d& place = source.triangles[i].corners[c].position;
+            corners[c] = {static_cast<float>(place.x - eye.x), static_cast<float>(place.y - eye.y), static_cast<float>(place.z - eye.z)};
+            middle = {middle.x + corners[c].x / 3, middle.y + corners[c].y / 3, middle.z + corners[c].z / 3};
+        }
+        float radius = 0;
+        for (const Vec3f& corner : corners) {
+            radius = std::max(radius, std::hypot(corner.x - middle.x, corner.y - middle.y, corner.z - middle.z));
+        }
+        const float distance = dot(middle, ahead);
+        if (distance + radius < view.near_limit || distance - radius > view.far_limit ||
+            std::abs(dot(middle, right)) * view.zoom_x - distance > radius * side_x || std::abs(dot(middle, up)) * view.zoom_y - distance > radius * side_y) {
+            continue;
+        }
+        m_see_through_keys.push_back(std::uint64_t(farthestFirst(distance)) << 32 | m_sorted.size());
+        m_sorted.push_back({scene.first_corner + 3 * i, nullptr, 0, 3});
     }
 }
 
@@ -731,6 +777,7 @@ SceneDrawer::ViewDraws SceneDrawer::prepareView(const View& view, const PixelRec
             const PlacedScene& placed = m_scenes.at(shown);
             collectInstances(placed, out, eye, std::max(settings.detail_distance, 0.0f));
             collectSprites(placed, *shown, out, eye);
+            collectTriangles(placed, *shown, out, eye);
         }
     }
     ViewDraws draws = arrange(out, PipelineKind::SOLID, PipelineKind::CUT_OUT, memory);

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "core/text_id.hpp"
@@ -62,6 +63,12 @@ struct PartMotion {
     std::vector<Quat> rotations;  // as many
 };
 
+// One of the animations in a mod's file, for things that are told which to show.
+struct NamedMotion {
+    std::string name;  // as in the file, but made safe: "Walk Cycle" is "walk_cycle"
+    std::vector<PartMotion> motions;
+};
+
 // One that turns around its own origin, such as the blades of a windmill.
 struct PartTurn {
     int bone = 0;
@@ -75,6 +82,7 @@ struct Model {
     // Only models of mods have these, and only one level of detail.
     std::vector<PartMotion> motions;
     std::vector<PartTurn> turns;
+    std::vector<NamedMotion> animations;  // all in the file that have a name. `motions` has what always runs
     // In degrees from its x: where the front is, if it is known. A mod's model that replaces one of the game's looks the same way.
     std::optional<float> front;
 

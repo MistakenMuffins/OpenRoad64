@@ -1,5 +1,5 @@
-// The vehicles and the people at the road as a picture shows them, between two steps of the race. As rider_sight.hpp, with
-// far less to know.
+// The vehicles and the people at the road, and the objects of mods, as a picture shows them, between two steps of the race. As
+// rider_sight.hpp, with far less to know.
 #pragma once
 
 #include <array>
@@ -52,10 +52,21 @@ struct ShownPerson : ShownThing {
     float animAt(float part) const;
 };
 
+struct ShownObject : ShownThing {  // its place is that of its foot
+    ObjectId id;
+    int kind = 0;  // in WorldMap::object_kinds: its model
+    float scale = 1;
+    Vec3f velocity;
+    TextId animation;  // empty: the one that always runs
+    double animation_before = 0, animation_now = 0;  // seconds since it began
+};
+
 // Moves on by one step: what was now becomes before.
 void updateShownVehicles(std::vector<ShownVehicle>& vehicles, const World& world);
 void updateShownPeople(std::vector<ShownPerson>& people, const World& world);
+void updateShownObjects(std::vector<ShownObject>& objects, const World& world);
 // The last step was done again. `before`: as they were before the update for that step. `part`: of the last picture, from
 // which they glide on.
 void redoShownVehicles(std::vector<ShownVehicle>& vehicles, std::span<const ShownVehicle> before, const World& world, float part);
 void redoShownPeople(std::vector<ShownPerson>& people, std::span<const ShownPerson> before, const World& world, float part);
+void redoShownObjects(std::vector<ShownObject>& objects, std::span<const ShownObject> before, const World& world, float part);

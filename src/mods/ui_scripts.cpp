@@ -115,7 +115,7 @@ public:
     Cues takeCues() override {
         // What has a place in a race goes with it.
         std::erase_if(m_state->own_cues.all, [world = m_state->world](const Cue& cue) {
-            return world == nullptr ? cue.has_place || cue.rider : cue.rider && world->riders.find(cue.rider) == nullptr;
+            return world == nullptr ? cue.has_place || cue.rider || cue.vehicle || cue.object : cue.rider && world->riders.find(cue.rider) == nullptr;
         });
         Cues cues = m_state->own_cues;
         std::erase_if(m_state->own_cues.all, [](const Cue& cue) { return !cue.lasts; });
@@ -157,7 +157,8 @@ public:
     }
 
     void raceStarted() override {
-        std::erase_if(m_state->own_cues.all, [](const Cue& cue) { return cue.has_place || cue.rider; });
+        m_state->particles.clear();
+        std::erase_if(m_state->own_cues.all, [](const Cue& cue) { return cue.has_place || cue.rider || cue.vehicle || cue.object; });
         sendToAll(RaceEvent::RACE_START, [] { return 0; });
     }
 
@@ -187,10 +188,7 @@ public:
             }
             bool is_costly = false;
             DrawList drawn = draw(*piece.mod, piece.function, view, &is_costly);
-            if (is_costly && ++piece.costly_errors == MAX_COSTLY_ERRORS) {
-                piece.is_off = true;
-                LOG_ERROR("lua", "{} used too much time or memory {} times: it is off until the mods are loaded again", piece.id, MAX_COSTLY_ERRORS);
-            }
+            noteCost(piece, is_costly);
             move(drawn, piece.x, piece.y);
             all.insert(all.end(), std::make_move_iterator(drawn.begin()), std::make_move_iterator(drawn.end()));
         }
@@ -204,6 +202,46 @@ public:
         }
         return names;
     }
+
+    // --- In the world ---
+
+    bool hasWorldDrawings() const override { return !m_state->world_pieces.empty(); }
+
+    WorldDrawList drawWorld(const UiView& view, WorldEye& eye, const PicturePlaces& places) override {
+        WorldDrawList all;
+        if (isBusy(*m_state)) {
+            return all;
+        }
+        m_state->places = &places;
+        for (HudPiece& piece : m_state->world_pieces) {
+            if (piece.is_off) {
+                continue;
+            }
+            WorldDrawList drawn;
+            WorldEye wanted = eye;
+            m_state->world_drawing = &drawn;
+            m_state->things_drawn = 0;
+            m_state->eye = &wanted;
+            bool is_costly = false;
+            piece.function.push();
+            viewForLua(*m_state, *piece.mod, view).push();
+            const bool is_fine = runScript(*m_state, *piece.mod, Moment::SHOWING, 1, 0, &is_costly);
+            m_state->world_drawing = nullptr;
+            m_state->eye = nullptr;
+            noteCost(piece, is_costly);
+            if (is_fine) {
+                eye = wanted;
+                append(all.sprites, drawn.sprites);
+                append(all.models, drawn.models);
+                append(all.lines, drawn.lines);
+                append(all.triangles, drawn.triangles);
+            }
+        }
+        m_state->places = nullptr;
+        return all;
+    }
+
+    std::vector<NewParticle> takeParticles() override { return std::exchange(m_state->particles, {}); }
 
     void changeOptions(const std::map<TextId, OptionValue>& values) override {
         for (auto& [name, option] : m_state->options) {
@@ -297,6 +335,18 @@ public:
     std::string takeMessage() override { return std::exchange(m_state->message, {}); }
 
 private:
+    static void noteCost(HudPiece& piece, bool is_costly) {
+        if (is_costly && ++piece.costly_errors == MAX_COSTLY_ERRORS) {
+            piece.is_off = true;
+            LOG_ERROR("lua", "{} used too much time or memory {} times: it is off until the mods are loaded again", piece.id, MAX_COSTLY_ERRORS);
+        }
+    }
+
+    template <typename T>
+    static void append(std::vector<T>& all, std::vector<T>& more) {
+        all.insert(all.end(), std::make_move_iterator(more.begin()), std::make_move_iterator(more.end()));
+    }
+
     // `pushArguments` puts them on Lua's stack, anew for each mod so that none sees what another did to them.
     template <typename Push>
     void sendToAll(RaceEvent event, const Push& pushArguments) {
@@ -333,6 +383,7 @@ private:
         ScriptMod& mod = addScriptMod(state, source.info.id, source.info.kind);
         addUiFunctions(state, mod);
         const auto hud = state.hud;
+        const auto world_pieces = state.world_pieces;
         const auto menus = state.menus;
         const auto row_changes = state.row_changes;
         const auto handlers = state.handlers;
@@ -341,6 +392,7 @@ private:
             logScriptError(state, mod, *error);
             problems.push_back(error->text);
             state.hud = hud;
+            state.world_pieces = world_pieces;
             state.menus = menus;
             state.row_changes = row_changes;
             state.handlers = handlers;

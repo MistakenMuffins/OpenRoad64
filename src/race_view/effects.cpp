@@ -256,7 +256,16 @@ void Effects::launch(const Emitter& emitter, const Source& source, int count) {
         }
         const bool is_other_way = RR_rand01(m_random) < 0.5f;
         const float spin = pick(kind.spin) * RADIANS;
-        m_all.push_back({&kind, place, velocity, 0, pick(kind.life), emitter.cue.size, spin != 0 ? RR_randF(m_random, 2 * std::numbers::pi_v<float>) : 0, is_other_way ? -spin : spin});
+        m_all.push_back({&kind, place, velocity, 0, pick(kind.life), emitter.cue.size, spin != 0 ? RR_randF(m_random, 2 * std::numbers::pi_v<float>) : 0, is_other_way ? -spin : spin, nullptr});
+    }
+}
+
+void Effects::add(EffectKind kind, const Vec3f& place, const Vec3f& velocity, float turn, float spin) {
+    if (count() < MOST_PIECES) {
+        const float life = kind.life.least;
+        auto own_kind = std::make_shared<const EffectKind>(std::move(kind));
+        const EffectKind* const same = own_kind.get();
+        m_all.push_back({same, place, velocity, 0, life, 1, turn, spin, std::move(own_kind)});
     }
 }
 
@@ -285,7 +294,7 @@ void Effects::move(const Ground& ground, float seconds, std::span<const Vec3f> e
         Emitter& emitter = entry.second;
         const EffectKind& kind = *emitter.kind;
         Source source = {emitter.cue.place, {}, {}};
-        if (emitter.cue.rider || emitter.cue.vehicle) {
+        if (emitter.cue.rider || emitter.cue.vehicle || emitter.cue.object) {
             const std::optional<Source> mover = source_of(emitter.cue);
             if (!mover) {
                 return !emitter.cue.lasts;
@@ -332,12 +341,16 @@ Sprite spriteOf(const EffectKind& kind, const Vec3f& place, float t, float scale
     return sprite;
 }
 
-void Effects::addTo(std::vector<Sprite>& sprites, const Assets& assets, const UploadedAssets& uploaded) const {
+void Effects::addTo(std::vector<Sprite>& sprites, const Assets& assets, const UploadedAssets& uploaded, const Rgba& daylight) const {
     for (const Particle& particle : m_of_game.all()) {
         sprites.push_back(spriteOf(particle, assets, uploaded, m_kinds));
     }
     for (const Piece& piece : m_all) {
         sprites.push_back(spriteOf(*piece.kind, piece.place, piece.age / piece.life, piece.size, assets, uploaded));
-        sprites.back().turn = piece.turn;
+        Sprite& sprite = sprites.back();
+        sprite.turn = piece.turn;
+        if (!piece.kind->ignores_light) {
+            sprite.color = {sprite.color.red * daylight.red, sprite.color.green * daylight.green, sprite.color.blue * daylight.blue, sprite.color.alpha};
+        }
     }
 }

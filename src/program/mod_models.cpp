@@ -98,6 +98,64 @@ bool haveEffects(std::span<const Mod> mods) {
     });
 }
 
+std::optional<ModModels::Picture> ModModels::addPicture(std::span<const Mod> mods, const TextId& id, std::string& problem) {
+    const ModAsset asset = findModAsset(mods, id);
+    if (asset.mod == nullptr || !asset.path.ends_with(".png")) {
+        problem = "its picture " + id.text() + " is missing or no .png";
+        return std::nullopt;
+    }
+    const std::string& file = asset.mod->files.at(asset.path);
+    const std::span<const std::uint8_t> png(reinterpret_cast<const std::uint8_t*>(file.data()), file.size());
+    if (!isSafePng(png, "picture " + id.text(), problem)) {
+        return std::nullopt;
+    }
+    std::optional<GlbPixels> pixels = readModPng(png);
+    if (!pixels) {
+        problem = "its picture " + id.text() + " is damaged";
+        return std::nullopt;
+    }
+    const std::size_t bytes = std::max(pixels->rgba.size(), LEAST_PICTURE_BYTES);
+    if (bytes > MAX_BYTES - m_bytes) {
+        problem = "the mods' models and pictures are too large together";
+        return std::nullopt;
+    }
+    m_bytes += bytes;
+    Texture texture;
+    texture.width = pixels->width;
+    texture.height = pixels->height;
+    texture.draw_mode = DrawMode::SEE_THROUGH;
+    texture.repeats = false;
+    texture.pixels = std::move(pixels->rgba);
+    const TextureId uploaded = m_textures.emplace_back(m_renderer.addTexture(texture, id.text()));
+    return Picture{uploaded, static_cast<float>(texture.width), static_cast<float>(texture.height)};
+}
+
+const ModModels::Picture* ModModels::picture(const TextId& id) {
+    const auto known = m_drawn_pictures.find(id);
+    if (known != m_drawn_pictures.end()) {
+        return known->second ? &*known->second : nullptr;
+    }
+    std::string problem;
+    std::optional<Picture>& added = m_drawn_pictures[id];
+    if (findModAsset(m_drawn_mods, id).mod != nullptr) {  // else the script's own error says that there is none
+        added = addPicture(m_drawn_mods, id, problem);
+        if (!added) {
+            LOG_ERROR("mods", "{}", problem);
+        }
+    }
+    return added ? &*added : nullptr;
+}
+
+bool ModModels::hasModel(const TextId& id) {
+    if (!m_models.models.contains(id) && m_looked_for.insert(id).second) {
+        if (const ModAsset asset = findModAsset(m_drawn_mods, id); asset.mod != nullptr && asset.path.ends_with(".glb")) {
+            const std::optional<WorldModel> object = objectOf(*asset.mod, id);
+            add({id, asset.mod->info.id + "/" + asset.path, asset.mod->files.at(asset.path), object ? object->turns : std::vector<ModelTurn>()});
+        }
+    }
+    return m_models.models.contains(id);
+}
+
 void ModModels::addEffects(std::span<const Mod> mods) {
     std::map<TextId, std::pair<TextureId, float>> pictures;
     std::map<TextId, std::string> refusals;  // so that each is looked at only once
@@ -109,32 +167,14 @@ void ModModels::addEffects(std::span<const Mod> mods) {
             std::tie(kind.texture, kind.shape) = found->second;
             return;
         }
-        const ModAsset asset = findModAsset(mods, kind.picture);
-        const std::string* const file = asset.mod != nullptr && asset.path.ends_with(".png") ? &asset.mod->files.at(asset.path) : nullptr;
-        const std::span<const std::uint8_t> png = file != nullptr ? std::span(reinterpret_cast<const std::uint8_t*>(file->data()), file->size()) : std::span<const std::uint8_t>();
         std::string& refused = refusals[kind.picture];
-        if (file == nullptr && refused.empty()) {
-            refused = "its picture " + kind.picture.text() + " is missing or no .png";
-        }
-        std::optional<GlbPixels> pixels = refused.empty() && isSafePng(png, "picture " + kind.picture.text(), refused) ? readModPng(png) : std::nullopt;
-        if (!pixels) {
-            refused = refused.empty() ? "its picture " + kind.picture.text() + " is damaged" : refused;
+        const std::optional<Picture> picture = refused.empty() ? addPicture(mods, kind.picture, refused) : std::nullopt;
+        if (!picture) {
             problem = refused;
             return;
         }
-        if (std::max(pixels->rgba.size(), LEAST_PICTURE_BYTES) > MAX_BYTES - m_bytes) {
-            problem = refused = "the mods' models and pictures are too large together";
-            return;
-        }
-        m_bytes += std::max(pixels->rgba.size(), LEAST_PICTURE_BYTES);
-        Texture texture;
-        texture.width = pixels->width;
-        texture.height = pixels->height;
-        texture.draw_mode = DrawMode::SEE_THROUGH;
-        texture.repeats = false;
-        texture.pixels = std::move(pixels->rgba);
-        kind.texture = m_textures.emplace_back(m_renderer.addTexture(texture, kind.picture.text()));
-        kind.shape = static_cast<float>(texture.height) / static_cast<float>(texture.width);
+        kind.texture = picture->texture;
+        kind.shape = picture->height / picture->width;
         pictures[kind.picture] = {kind.texture, kind.shape};
     };
     for (const Mod& mod : mods) {

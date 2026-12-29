@@ -51,6 +51,7 @@
 #include "game/race/rules.hpp"
 #include "game/race/score.hpp"
 #include "game/race/track_path.hpp"
+#include "game/things/moving_object.hpp"
 #include "game/traffic/spawn.hpp"
 #include "mods/race_scripts.hpp"
 #include "program/object_files.hpp"
@@ -815,6 +816,120 @@ void testScriptPictures(Drawing& drawing, const std::string& folder) {
         Hands ride(drawing, choose("base:track_milk_run", players), folder, 60, mods);
         ride.go(6);
         ride.picture(std::format("script_{}", players));
+    }
+}
+
+// What scripts draw into the world, an object that moves, and things that are taken away. To look at.
+void testWorldDrawing(Drawing& drawing, const std::string& folder) {
+    const fs::path mods = modsWith(folder, "drawer", R"(
+        local x0, y0, z0, dx, dy
+        world.addDrawing("drawer:spiral", function(view)
+            local x, y, z, to_x, to_y = draw.camera()
+            if view.seconds < 2.5 then return end
+            if not x0 then
+                local length = math.sqrt((to_x - x) ^ 2 + (to_y - y) ^ 2)
+                x0, y0, z0, dx, dy = x, y, z, (to_x - x) / length, (to_y - y) / length
+            end
+            local function at(ahead, left, up) return x0 + dx * ahead - dy * left, y0 + dy * ahead + dx * left, z0 + up end
+            for i = 1, 600 do
+                local angle, radius = i * 0.2 + view.seconds, 0.5 + i / 150
+                local px, py, pz = at(25 + radius * math.cos(angle), radius * math.sin(angle), i / 100 - 3)
+                draw.sprite("base:sprite_smoke_puff_1", px, py, pz, { width = 0.5, color = color(1, i / 600, 0.2, 0.8) })
+            end
+            for ahead = 20, 400, 20 do
+                for side = -1, 1, 2 do
+                    local ax, ay, az = at(ahead, side * (6 + ahead / 5), -5)
+                    draw.line(ax, ay, az, ax, ay, az + 12, { width = 0.4, color = side == 1 and Color.RED or color(0, 0.4, 1) })
+                end
+            end
+            if view.seconds > 4 then
+                local cx, cy, cz = at(-15, 0, 25)
+                local tx, ty, tz = at(25, 0, 0)
+                draw.setCamera(cx, cy, cz, tx, ty, tz)
+            end
+            local mx, my, mz = at(14, 4, -2.3)
+            draw.model("base:model_car_taxi", mx, my, mz, { heading = 45 })
+            local sx, sy, sz = at(14, 1.5, 0)
+            local width, height = draw.pictureSize("drawer:sprite_dot")
+            assert(width == 8 and height == 16)
+            draw.sprite("drawer:sprite_dot", sx, sy, sz, { width = 0.5, turn = 30 })
+            sx, sy, sz = at(14, 0, 1)
+            draw.model("drawer:model_box", sx, sy, sz, { heading = 90, scale = 2, color = color(1, 1, 1, 0.7) })
+            local ax, ay, az = at(16, -3, -2)
+            local bx, by, bz = at(16, -6, -2)
+            draw.triangles({ { ax, ay, az, color = Color.RED }, { bx, by, bz, color = color(0, 1, 0) }, { ax, ay, az + 3, color = color(0, 0, 1, 0.2) } })
+            particles.add({ x = mx, y = my, z = mz + 3, velocity = { z = 4 }, life = 1, size = 0.2, end_size = 1, gravity = 2 })
+        end)
+    )");
+    // Its own picture and model, which nothing but the drawing asks for.
+    const fs::path own = mods / "mods/drawer";
+    fs::create_directories(own / "sprites");
+    fs::create_directories(own / "models");
+    SDL_Surface* const dot = SDL_CreateSurface(8, 16, SDL_PIXELFORMAT_RGBA32);
+    SDL_FillSurfaceRect(dot, nullptr, SDL_MapSurfaceRGBA(dot, 255, 0, 255, 255));
+    expect(SDL_SavePNG(dot, (own / "sprites/sprite_dot.png").string().c_str()), "a picture for the mod");
+    SDL_DestroySurface(dot);
+    std::ofstream(own / "models/model_box.glb", std::ios::binary) << movingGlb({{"body", -1, {}, 1}}, "");
+    for (const auto& [track, players] : {std::pair("milk_run", 1), {"milk_run", 2}, {"rush_hour", 1}}) {
+        Hands ride(drawing, choose((std::string("base:track_") + track).c_str(), players), folder, 60, mods);
+        ride.go(3);
+        ride.picture(std::format("world_drawing_{}_{}", track, players));
+        ride.go(1.5);  // now the script has the camera
+        ride.picture(std::format("own_camera_{}_{}", track, players));
+    }
+    Hands ride(drawing, choose("base:track_milk_run", 1), folder, 60, mods);
+    const std::size_t standing = ride.race.world().content.things->standing.size();
+    ride.go(1);
+    ride.picture("things_there");
+    ride.race.stage = [standing](World& world) {
+        if (world.taken_things.empty()) {
+            for (std::uint32_t i = 0; i < standing; i++) {
+                world.taken_things.push_back(i);
+            }
+        }
+    };
+    ride.go(0.2);
+    ride.picture("things_taken");
+    ride.race.stage = [](World& world) { world.taken_things.clear(); };
+    ride.go(0.2);
+    ride.picture("things_back");
+
+    // An object goes past, as high as a rider.
+    ObjectId id;
+    ride.race.stage = [&](World& world) {
+        if (!id) {
+            const Rider& rider = *world.riders.find(ride.race.ownRiders()[0]);
+            const auto& kinds = drawing.assets.world.object_kinds;
+            const auto kind = std::ranges::find(kinds, std::string("base:model_car_taxi"), [](const auto& object) { return object.model.text(); });
+            const Vec3f ahead = RR_quatRotate(rider.body.body.quat, {8, 3, 0});
+            id = addObject(world, kind != kinds.end() ? static_cast<int>(kind - kinds.begin()) : 0, RR_vec3Add(rider.body.body.pos, ahead), 0);
+            MovingObject& object = *world.objects.find(id);
+            object.scale = 0.5f;
+            object.is_solid = false;
+            object.vel = {0, 0, 1};
+        }
+    };
+    ride.go(1);
+    ride.picture("object");
+    expect(ride.race.world().objects.find(id) != nullptr, "the object is in the race");
+}
+
+// How long the CPU works for a race with so many sprites of a script.
+void testDrawingCost(Drawing& drawing, const std::string& folder) {
+    for (const int count : {0, 1000, 5000}) {
+        const fs::path mods = modsWith(folder, std::format("many_{}", count), std::format(R"(
+            world.addDrawing("many_{0}:all", function()
+                for i = 1, {0} do draw.sprite("base:sprite_smoke_puff_1", i % 100, i // 100, 20) end
+            end)
+        )", count));
+        Hands ride(drawing, choose("base:track_milk_run"), folder, 60, mods);
+        ride.go(1);
+        constexpr int PICTURES = 300;
+        const Uint64 before = SDL_GetTicksNS();
+        for (int i = 0; i < PICTURES; i++) {
+            ride.screen.moveOn(ride.now());
+        }
+        std::printf("      moving on with %d sprites takes %.3f ms\n", count, static_cast<double>(SDL_GetTicksNS() - before) / 1e6 / PICTURES);
     }
 }
 
@@ -5672,6 +5787,13 @@ int main(int argc, char** argv) {
             testSignals(*drawing, folder);
             stopWatchdog();
             expect(log.problems() == 0, "nothing in the log");
+            return finishTest("ride_test");
+        }
+        if (part == "world_drawing") {
+            testWorldDrawing(*drawing, folder);
+            testDrawingCost(*drawing, folder);
+            stopWatchdog();
+            expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
             return finishTest("ride_test");
         }
         if (part == "arrows") {

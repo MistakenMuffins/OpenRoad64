@@ -2,6 +2,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <filesystem>
 #include <future>
@@ -224,16 +225,24 @@ RenderSettings renderSettings(const Settings& settings) {
     return result;
 }
 
-std::vector<Instance> worldInstances(const Drawing& drawing, ShownArea area, StandingParts* parts) {
+std::vector<Instance> worldInstances(const Drawing& drawing, ShownArea area, StandingParts* parts, std::vector<std::size_t>* standing) {
     if (parts != nullptr) {
         parts->clear();
     }
+    if (standing != nullptr) {
+        standing->clear();
+    }
+    // As roadThings() in race_content.cpp counts them.
+    const auto isStanding = [](const SceneryItem& item) { return item.is_here && !item.faces_camera; };
     constexpr float BRIGHTNESS = 5 / 255.0f;  // the original adds this to the ground's colours
     std::vector<Instance> instances;
     const std::vector<WorldCell>& cells = drawing.assets.world.cells;
     for (std::size_t number = 0; number < cells.size(); number++) {
         const WorldCell& cell = cells[number];
         if (!isShown(cell, area)) {
+            if (standing != nullptr) {
+                standing->resize(standing->size() + static_cast<std::size_t>(std::ranges::count_if(cell.scenery, isStanding)), SIZE_MAX);
+            }
             continue;
         }
         if (drawing.uploaded.cells[number]) {
@@ -253,6 +262,9 @@ std::vector<Instance> worldInstances(const Drawing& drawing, ShownArea area, Sta
                 thing.scale = item.scale;
                 if (const Model* const model = parts != nullptr ? drawing.assets.models.find(item.model) : nullptr) {
                     parts->add(instances.size(), *model, thing.position);
+                }
+                if (standing != nullptr && isStanding(item)) {
+                    standing->push_back(instances.size());
                 }
                 instances.push_back(thing);
             }

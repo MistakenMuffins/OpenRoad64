@@ -63,17 +63,6 @@ std::int64_t packColor(const DrawColor& color) {
     return packed;
 }
 
-DrawColor toColor(const CallName& call, const sol::object& value) {
-    value.push();
-    const std::int64_t packed = lua_isinteger(value.lua_state(), -1) ? lua_tointeger(value.lua_state(), -1) : 0;
-    lua_pop(value.lua_state(), 1);
-    if (packed >> 32 != COLOR_MARK) {
-        fail("{} needs a colour such as color(1, 0.5, 0), got {}", call.text(), describe(value));
-    }
-    const auto part = [packed](int shift) { return static_cast<float>(packed >> shift & 0xFF) / 255; };
-    return {part(24), part(16), part(8), part(0)};
-}
-
 int makeColor(ScriptState&, const Args& args) {
     if (args.count() != 3 && args.count() != 4) {
         fail("color takes red, green, blue and maybe how solid it is, each from 0 to 1, got {} values", args.count());
@@ -184,17 +173,6 @@ int drawBox(ScriptState& state, const Args& args) {
     return 0;
 }
 
-DrawKnowledge::Size sizeOf(const UiState& state, const CallName& call, const TextId& picture) {
-    if (!state.knowledge->hasPictures()) {
-        fail("{}: the pictures come from the ROM and aren't ready yet; ask draw.hasPictures() first", call.text());
-    }
-    const std::optional<DrawKnowledge::Size> size = state.knowledge->pictureSize(picture);
-    if (!size) {
-        fail("{}: there is no picture '{}'", call.text(), picture.text());
-    }
-    return *size;
-}
-
 int drawHasPictures(ScriptState& state, const Args& args) {
     args.expectCount(0);
     return giveBack(args, uiOf(state).knowledge->hasPictures());
@@ -277,6 +255,9 @@ DrawnCorner toCorner(const CallName& call, const sol::object& given, const DrawC
 }
 
 int drawTriangles(ScriptState& state, const Args& args) {
+    if (uiOf(state).world_drawing != nullptr) {
+        return drawWorldTriangles(uiOf(state), args);
+    }
     expectCount(args, 1, 2);
     if (args[0].get_type() != sol::type::table) {
         fail("{} needs a list of corners, got {}", args.call().text(), describe(args[0]));
@@ -336,21 +317,6 @@ int drawClip(ScriptState& state, const Args& args) {
 }
 
 // --- hud ---
-
-void expectSetUp(const ScriptState& state, const CallName& call) {
-    if (state.moment != Moment::LOADING && state.moment != Moment::INPUT) {
-        fail("{} only works while ui.lua loads, or when the player does something in a menu", call.text());
-    }
-}
-
-// The ID of something new, which has to begin with the mod's own.
-std::string newId(const ScriptState& state, const Args& args) {
-    const TextId id = toId(args.call(), "an ID", args[0]);
-    if (id.mod() != state.mod->id) {
-        fail("{}: the ID must begin with this mod's own, '{}:', got '{}'", args.call().text(), state.mod->id, id.text());
-    }
-    return id.text();
-}
 
 HudPiece& pieceAt(UiState& state, const Args& args) {
     const std::string id = toText(args.call(), "the ID of a piece", args[0]);
@@ -782,11 +748,49 @@ UiArgs UiArgs::field(const std::string& name) const {
     return {m_function + ": " + name, {fields != nullptr && found != fields->end() ? found->second : UiValue()}};
 }
 
+// --- For ui_drawing.cpp ---
+
+DrawColor toColor(const CallName& call, const sol::object& value) {
+    value.push();
+    const std::int64_t packed = lua_isinteger(value.lua_state(), -1) ? lua_tointeger(value.lua_state(), -1) : 0;
+    lua_pop(value.lua_state(), 1);
+    if (packed >> 32 != COLOR_MARK) {
+        fail("{} needs a colour such as color(1, 0.5, 0), got {}", call.text(), describe(value));
+    }
+    const auto part = [packed](int shift) { return static_cast<float>(packed >> shift & 0xFF) / 255; };
+    return {part(24), part(16), part(8), part(0)};
+}
+
+DrawKnowledge::Size sizeOf(const UiState& state, const CallName& call, const TextId& picture) {
+    if (!state.knowledge->hasPictures()) {
+        fail("{}: the pictures come from the ROM and aren't ready yet; ask draw.hasPictures() first", call.text());
+    }
+    const std::optional<DrawKnowledge::Size> size = state.knowledge->pictureSize(picture);
+    if (!size) {
+        fail("{}: there is no picture '{}'", call.text(), picture.text());
+    }
+    return *size;
+}
+
+void expectSetUp(const ScriptState& state, const CallName& call) {
+    if (state.moment != Moment::LOADING && state.moment != Moment::INPUT) {
+        fail("{} only works while ui.lua loads, or when the player does something in a menu", call.text());
+    }
+}
+
+std::string newId(const ScriptState& state, const Args& args) {
+    const TextId id = toId(args.call(), "an ID", args[0]);
+    if (id.mod() != state.mod->id) {
+        fail("{}: the ID must begin with this mod's own, '{}:', got '{}'", args.call().text(), state.mod->id, id.text());
+    }
+    return id.text();
+}
+
 // --- For ui_scripts.cpp ---
 
 void addUiFunctions(UiState& state, ScriptMod& mod) {
     sol::state_view lua = state.sandbox.lua();
-    addModules(state, mod, {UI_FUNCTIONS});
+    addModules(state, mod, {UI_FUNCTIONS, worldDrawingFunctions()});
     addProgramFunctions(state, mod);
     addEnum<RowType>(lua, mod.globals);
     addEnum<MenuLook>(lua, mod.globals);

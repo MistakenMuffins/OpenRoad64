@@ -16,6 +16,10 @@ const Shown* findShown(std::span<const Shown> things, decltype(Shown::id) id) {
     return found != things.end() && found->id == id ? &*found : nullptr;
 }
 
+template <class Thing>
+ThingPlace placeOf(const Thing& thing) { return {thing.body.pos, thing.body.quat}; }
+ThingPlace placeOf(const MovingObject& object) { return {object.pos, object.turn}; }
+
 // `note` fills in what only this kind of thing has; it gets how it was shown last, if it was.
 template <class Shown, class Thing, class Note>
 void updateShown(std::vector<Shown>& things, const SlotList<Thing>& list, float step_seconds, Note note) {
@@ -23,7 +27,7 @@ void updateShown(std::vector<Shown>& things, const SlotList<Thing>& list, float 
     for (const auto [id, thing] : list) {
         Shown& shown = things.emplace_back();
         shown.id = id;
-        shown.now = {thing.body.pos, thing.body.quat};
+        shown.now = placeOf(thing);
         shown.before = shown.now;
         const Shown* const known = findShown(std::span(last), id);
         if (known != nullptr && RR_vec3Distance(known->now.place, shown.now.place) <= FASTEST_SHOWN * step_seconds) {
@@ -130,4 +134,24 @@ void redoShownVehicles(std::vector<ShownVehicle>& vehicles, std::span<const Show
 
 void redoShownPeople(std::vector<ShownPerson>& people, std::span<const ShownPerson> before, const World& world, float part) {
     redoShown(people, before, part, [&] { updateShownPeople(people, world); });
+}
+
+// --- Objects of mods ---
+
+void updateShownObjects(std::vector<ShownObject>& objects, const World& world) {
+    const float step_seconds = world.rules.stepSeconds();
+    updateShown(objects, world.objects, step_seconds, [&](ShownObject& shown, const MovingObject& object, const ShownObject*) {
+        shown.kind = object.kind;
+        shown.scale = object.scale;
+        shown.velocity = object.vel;
+        shown.animation = object.animation;
+        // An online guest may hear of a movement a little before it begins.
+        const std::uint32_t steps = world.step > object.animation_step ? world.step - object.animation_step : 0;
+        shown.animation_now = static_cast<double>(steps) * static_cast<double>(step_seconds);
+        shown.animation_before = std::max(shown.animation_now - static_cast<double>(step_seconds), 0.0);
+    });
+}
+
+void redoShownObjects(std::vector<ShownObject>& objects, std::span<const ShownObject> before, const World& world, float part) {
+    redoShown(objects, before, part, [&] { updateShownObjects(objects, world); });
 }

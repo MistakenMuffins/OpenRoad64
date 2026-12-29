@@ -70,10 +70,11 @@ RaceScreen::RaceScreen(Drawing& drawing, RaceDriver& driver, GameUi& ui, Setting
     }
     m_input.setDevices(assignDevices(m_choices, m_controls, connectedGamepads()));
     drawing.renderer->setSettings(renderSettings(settings));
+    ui.enterRace(m_pictures);  // loads the mods, if nobody has yet
     const std::vector<Mod> mods = withOwnVisuals(driver.mods(), ui.ownMods());
     sound.useMods(mods, GameSound::NOT_OF_UI);
     m_has_effects = haveEffects(mods);
-    ui.enterRace(m_pictures);
+    std::ranges::copy_if(mods, std::back_inserter(m_drawn_mods), [](const Mod& mod) { return mod.files.contains("ui.lua"); });
     setActions();
     openWindows(window);
     begin();
@@ -99,7 +100,9 @@ void RaceScreen::placeAround() {
     if (track != nullptr && track->path) {
         area = m_drawing.assets.world.areaAt(track->path->start_place.x, track->path->start_place.y);
     }
-    m_around.instances = worldInstances(m_drawing, area, &m_standing_parts);
+    std::vector<std::size_t> places;
+    m_around.instances = worldInstances(m_drawing, area, &m_standing_parts, &places);
+    m_taken.begin(std::move(places));
     m_standing_lights.clear();
     std::uint32_t number = 0;
     if (world.content.things) {
@@ -186,11 +189,13 @@ void RaceScreen::begin() {
     m_weather.begin(m_driver.world().sky);
     const Attachments& attachments = m_driver.world().content.attachments;
     const Gestures& gestures = m_driver.world().content.gestures;
-    if (!m_mod_models && (attachments.kinds.size() > 0 || gestures.kinds.size() > 0 || m_has_effects)) {
+    if (!m_mod_models && (attachments.kinds.size() > 0 || gestures.kinds.size() > 0 || m_has_effects || !m_drawn_mods.empty())) {
         const std::vector<Mod> mods = withOwnVisuals(m_driver.mods(), m_ui.ownMods());
         m_mod_models.emplace(*m_drawing.renderer, mods, attachments);
         m_mod_models->addGestures(mods, gestures, m_drawing.assets);
         m_mod_models->addEffects(mods);
+        m_mod_models->drawsFrom(std::exchange(m_drawn_mods, {}));
+        m_pictures.useModsOwn(&*m_mod_models);
     }
     m_show.emplace(m_drawing.assets, m_drawing.uploaded, m_mod_models ? &m_mod_models->models() : nullptr, m_mod_models ? &m_mod_models->effects() : nullptr);
     placeAround();
@@ -508,8 +513,66 @@ std::optional<Vec3f> RaceScreen::shownPlace(VehicleId id) const {
     return vehicle != m_show->vehicles.end() ? std::optional(vehicle->placeAt(m_part_of_step).place) : std::nullopt;
 }
 
+std::optional<Vec3f> RaceScreen::shownPlace(PersonId id) const {
+    const auto person = std::ranges::find(m_show->people, id, &ShownPerson::id);
+    return person != m_show->people.end() ? std::optional(person->placeAt(m_part_of_step).place) : std::nullopt;
+}
+
+std::optional<Vec3f> RaceScreen::shownPlace(ObjectId id) const {
+    const auto object = std::ranges::find(m_show->objects, id, &ShownObject::id);
+    return object != m_show->objects.end() ? std::optional(object->placeAt(m_part_of_step).place) : std::nullopt;
+}
+
 CueSounds::Places RaceScreen::shownPlaces() const {
-    return {[this](RiderId id) { return shownPlace(id); }, [this](VehicleId id) { return shownPlace(id); }};
+    return {[this](RiderId id) { return shownPlace(id); }, [this](VehicleId id) { return shownPlace(id); }, [this](ObjectId id) { return shownPlace(id); }};
+}
+
+std::vector<WorldDrawList> RaceScreen::drawWorld() {
+    std::vector<WorldDrawList> drawn(m_views.size());
+    for (RaceView& view : m_views) {
+        view.own_place.reset();
+    }
+    UiScripts& scripts = m_ui.scripts();
+    if (!scripts.hasWorldDrawings()) {
+        return drawn;
+    }
+    scripts.setRace(&m_driver.world(), m_driver.ownRiders());
+    const PicturePlaces places = {[this](RiderId id) { return shownPlace(id); }, [this](PersonId id) { return shownPlace(id); },
+                                  [this](VehicleId id) { return shownPlace(id); }, [this](ObjectId id) { return shownPlace(id); }};
+    for (std::size_t i = 0; i < m_views.size(); i++) {
+        RaceView& view = m_views[i];
+        if (m_driver.world().riders.find(view.rider) == nullptr) {
+            continue;
+        }
+        const ScreenPart& part = view.part;
+        const float width = m_windows[static_cast<std::size_t>(part.window)]->width();
+        UiView shown;
+        shown.width = (part.right - part.left) * width * VIEW_HEIGHT / ((part.bottom - part.top) * SCREEN_HEIGHT);
+        shown.pixel = 1 / (part.bottom - part.top);
+        shown.players = static_cast<int>(std::ranges::count(m_views, part.window, [](const RaceView& other) { return other.part.window; }));
+        shown.column = part.left > 0 ? 1 : 0;
+        shown.row = part.top > 0 ? 1 : 0;
+        shown.seconds = m_around.seconds;
+        shown.rider = view.rider;
+        CameraPlace camera = view.shownPlace(m_part_of_step);
+        const WorldEye before = {camera.eye, camera.target};
+        WorldEye eye = before;
+        drawn[i] = scripts.drawWorld(shown, eye, places);
+        if (RR_vec3Distance(eye.eye, before.eye) > 0 || RR_vec3Distance(eye.target, before.target) > 0) {
+            const Vec3f ahead = RR_vec3Sub(eye.target, eye.eye);
+            const bool looks_down = std::hypot(ahead.x, ahead.y) < 0.001f * std::abs(ahead.z);
+            view.own_place = CameraPlace{eye.eye, eye.target, looks_down ? Vec3f{1, 0, 0} : Vec3f{0, 0, 1}, camera.middle};
+        }
+    }
+    return drawn;
+}
+
+void RaceScreen::addParticles() {
+    for (const NewParticle& particle : m_ui.scripts().takeParticles()) {
+        const std::optional<DrawKnowledge::Size> size = particle.picture.empty() ? std::nullopt : m_pictures.pictureSize(particle.picture);
+        const TextureId texture = size ? m_pictures.texture(particle.picture) : TextureId();
+        m_show->addParticle(particle, texture, size && size->width > 0 ? size->height / size->width : 1);
+    }
 }
 
 void RaceScreen::hear(Uint64 now_ns) {
@@ -593,8 +656,16 @@ void RaceScreen::moveOn(Uint64 now_ns) {
     showSky(std::max(seconds, sky_seconds));
     look.fog_clouds = m_weather.fogClouds(m_around);
     look.darkness = darknessOf(m_around.sunlight);
+    const Rgba &direct = m_around.sunlight.direct, &around = m_around.sunlight.around;
+    look.daylight = {std::min(direct.red + around.red, 1.0f), std::min(direct.green + around.green, 1.0f), std::min(direct.blue + around.blue, 1.0f), 1};
+    m_taken.update(m_around, m_driver.world().taken_things);
     showStandingLights(look.darkness);
+    const std::vector<WorldDrawList> drawn = drawWorld();
+    addParticles();
     m_show->draw(m_part_of_step, seconds, look, m_views);
+    for (std::size_t i = 0; i < m_views.size(); i++) {
+        m_show->addDrawing(m_views[i], drawn[i], look, [this](const TextId& picture) { return m_pictures.texture(picture); });
+    }
     hear(now_ns);
     const bool shows_cursor = showsPauseButton() || (m_replay_bar && m_replay_bar->isShown(now_ns));
     if (!m_menu && !m_debug && !shows_cursor && SDL_CursorVisible()) {
@@ -609,6 +680,9 @@ void RaceScreen::showStandingLights(float darkness) {
     m_around.window_light = darkness;
     const bool has_street_lamps = world.road_lights.street_lamps && darkness > 0;
     for (const StandingLights& thing : m_standing_lights) {
+        if (m_taken.has(thing.number)) {
+            continue;
+        }
         if (has_street_lamps) {
             addLights(m_around.lights, thing.lights.at(m_around.seconds), thing.thing, darkness, false);
         }

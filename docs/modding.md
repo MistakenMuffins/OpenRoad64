@@ -118,7 +118,7 @@ are only good in the race that you got them in, so don't keep them for the next 
 | `race.pickups()` | Race | What lies on the road to be picked up: a list of `{ kind, x, y, z }`, `kind` a `Pickup` such as `Pickup.REPAIR`, `DOUBLE_DAMAGE`, `QUAD_DAMAGE` or a weapon like `Pickup.CHAIN` |
 | `race.addPickup(kind, x, y, z)` | Race | One more, in metres. The original has them a metre above the ground |
 | `race.clearPickups()` | Race | Takes all of them away |
-| `sound.play(id, { rider =, vehicle =, at =, volume =, pitch =, range =, loop = })` | Race | Plays a sound for everybody and returns its number, see [Sounds, music and effects](#sounds-music-and-effects) |
+| `sound.play(id, { rider =, vehicle =, object =, at =, volume =, pitch =, range =, loop = })` | Race | Plays a sound for everybody and returns its number, see [Sounds, music and effects](#sounds-music-and-effects) |
 | `sound.stop(number)` | Race | Also one that has ended: then nothing happens. So it is with the next two |
 | `sound.setVolume(number, volume)` | Race | While it goes on. Only for those with `loop = true` |
 | `sound.setPitch(number, semitones)` | Race | The same |
@@ -126,7 +126,7 @@ are only good in the race that you got them in, so don't keep them for the next 
 | `music.playUsual()` | Race | Back to all songs in turn |
 | `music.song()` | Only `ui.lua` | The ID of the song that this player hears, or `nil` |
 | `music.next()` | Only `ui.lua` | Goes on to the next one |
-| `effects.play(id, { rider =, vehicle =, at =, position =, size =, loop = })` | Race | Shows an effect to everybody and returns its number |
+| `effects.play(id, { rider =, vehicle =, object =, at =, position =, size =, loop = })` | Race | Shows an effect to everybody and returns its number |
 | `effects.stop(number)` | Race | What flies already still ends as it would have |
 | `race.setEverybodysPower(kind)` | Race | A `PowerUp` for all riders, until it is changed |
 | `race.everybodysPower()` | Race | `PowerUp.QUAD_DAMAGE` in `GameMode.TAG` |
@@ -975,15 +975,16 @@ stereo, headphones, 5.1 and 7.1, and makes it quieter with the distance:
 |---|---|
 | `rider` | It comes from there, wherever he rides. The player's own rider is always heard from the front |
 | `vehicle` | The same for a car or truck |
-| `at` | `{ x =, y =, z = }` in metres: it stays there. Only one of these three |
+| `object` | The same for one of the objects that mods put into the race |
+| `at` | `{ x =, y =, z = }` in metres: it stays there. Only one of these four |
 | none of them | It comes from the front and is as loud everywhere, such as a voice that announces something. Only then a stereo file is heard in stereo |
 | `volume` | From 0 to 1, which is the usual one |
 | `pitch` | Semitones up or down, from -48 to 48 |
 | `range` | In metres, up to 10000: from there on nothing is heard. Usually 130 |
-| `loop` | `true`: over and over until `sound.stop(number)`, the end of the race, or its rider or vehicle leaves |
+| `loop` | `true`: over and over until `sound.stop(number)`, the end of the race, or its rider, vehicle or object leaves |
 
 In `main.lua` everybody in the race hears it, online too, and it is in replays. In `ui.lua` only the player on this PC does, and it
-works in the menus too; whatever has a `rider`, `vehicle` or `at` belongs to the race: while that is paused it waits, and is heard after it.
+works in the menus too; whatever has a `rider`, `vehicle`, `object` or `at` belongs to the race: while that is paused it waits, and is heard after it.
 
 A file is `sounds/sound_siren.ogg` for `my_mod:sound_siren`, and `songs/song_night_ride.ogg` for `my_mod:song_night_ride`. Both can be
 `.ogg` (Vorbis, not Opus) or `.wav`, with one channel or two. A sound lasts at most 5 minutes and a song 30. The game's own work
@@ -1012,8 +1013,8 @@ of the riders' voices `base:sport_man_light_cries`: with `sport` or `cruiser`, `
 
 ### Effects
 
-An effect is many small pictures that fly around: smoke, fire, sparks. `effects.play` needs a `rider`, a `vehicle` or a place `at`. With a rider
-`position` moves it: `x` metres ahead of the middle of his bike, `y` to its left and `z` up. With a vehicle the same from its middle on the ground. `size = 2` makes the pictures twice as
+An effect is many small pictures that fly around: smoke, fire, sparks. `effects.play` needs a `rider`, a `vehicle`, an `object` or a place `at`. With a rider
+`position` moves it: `x` metres ahead of the middle of his bike, `y` to its left and `z` up. With a vehicle the same from its middle on the ground, with an object from its foot. `size = 2` makes the pictures twice as
 large, and with `loop = true` it goes on until `effects.stop(number)`. `my_mod:effect_fire` is the file `effects/effect_fire.json`:
 
     {
@@ -1382,6 +1383,44 @@ Pieces are not drawn while a menu covers their window. Nothing is ever drawn out
 | `settings.hasNewGraphics()` | Always | Whether the player wants Open Road 64's new pictures instead of the original's. `draw.picture` follows that by itself |
 
 *Drawing*: only in a piece of the HUD, or in the `draw` of a menu.
+
+### Drawing in the world
+
+A function of `world.addDrawing` runs for every picture and every player's view, and draws at places in the race, in metres. What it
+draws is there for this one picture. A ring of flames around the leader, and a red line up from them:
+
+    world.addDrawing("my_mod:ring", function(view)
+        for _, rider in ipairs(race.riders()) do
+            local x, y, z = draw.placeOf(rider)
+            if x and rider.place() == 1 then
+                for i = 1, 40 do
+                    local angle = i / 40 * 2 * math.pi + view.seconds
+                    draw.sprite("my_mod:sprite_flame", x + 3 * math.cos(angle), y + 3 * math.sin(angle), z + 1, { width = 0.5 })
+                end
+                draw.line(x, y, z + 2, x, y, z + 40, { width = 0.2, color = Color.RED })
+            end
+        end
+    end)
+
+`view` is as in the HUD. x goes east, y north and z up. Whatever stands in front hides it, the fog covers it, and at night it is
+darker, unless you say otherwise. Everything goes through the player's own graphics settings, the N64 look too.
+
+| Function | When | What |
+|---|---|---|
+| `world.addDrawing(id, function(view) end, { order = })` | Loading, menu | The ID begins with your mod's. A higher `order` runs later. It runs behind a menu too, and in replays |
+| `world.removeDrawing(id)` | Loading, menu | |
+| `draw.sprite(id, x, y, z, { width =, height =, turn =, color =, ignore_lighting =, fog = })` | World | A picture that always faces the camera, with its middle there: one of the game's, or `sprites/sprite_flame.png` of your mod. `width` is 1 without it, and `height` follows from the picture. `turn` in degrees, clockwise. `ignore_lighting = true`: as bright at night. `fog = false`: the fog doesn't cover it |
+| `draw.model(id, x, y, z, { heading =, pitch =, roll =, scale =, color =, ignore_lighting = })` | World | Any model: `base:model_car_taxi`, or `models/model_ghost.glb` of your mod. The angles are in degrees: `heading` to the left from the east, `pitch` up, `roll` to the right. `color` is multiplied with its own, and an `alpha` below 1 makes it see-through. `scale` from 0.01 to 100 |
+| `draw.line(x1, y1, z1, x2, y2, z2, { width =, color =, ignore_lighting =, fog = })` | World | `width` in metres, 0.05 without it |
+| `draw.triangles(corners, { color =, picture =, ignore_lighting =, fog = })` | World | As in the HUD, but with three numbers for each corner: `{ x, y, z, color =, u =, v = }`. Seen from both sides |
+| `draw.camera()` | World | Six values: where the view's camera is, and a point that it looks at |
+| `draw.setCamera(x, y, z, to_x, to_y, to_z)` | World | Puts the camera there for this one picture, looking at the second place. Call it in every picture for as long as you want it; after that the player has their own again |
+| `draw.placeOf(thing)` | World | Where a rider (the middle of the bike), person, vehicle or object is in this picture: three values, or `nil` if they aren't in it. `position()` is where they were in the race's last step, 25 times a second, so what you draw there would jerk |
+| `particles.add({ x =, y =, z =, velocity = { x =, y =, z = }, picture =, life =, size =, end_size =, color =, end_color =, gravity =, drag =, bounce =, turn =, spin =, ignore_lighting = })` | Race | One picture that flies on by itself, until its `life` in seconds is over (1 without it). `size` is its width in metres, 0.5 without it. Without a `picture` it is the game's puff of smoke. `gravity` in metres a second, each second; `drag`, `bounce` and the rest as in the file of an effect. `spin` in degrees a second |
+
+*World*: only in a function of `world.addDrawing`. In one view each function may draw 20000 things, a triangle counting as one, and
+20000 particles fly at the same time. All of this is only for the player on this PC. For something that everybody sees, use `effects.play` in
+`main.lua`.
 
 ### Menus
 

@@ -317,7 +317,7 @@ void testCues() {
     expectInRace("music.play('base:sound_cow_1')", "there is no song");
     expectInRace("sound.play('base:sound_cow_1', { volume = 2 })", "sound.play: volume must be from 0 to 1");
     expectInRace("sound.play('base:sound_cow_1', { rider = 3 })", "sound.play: rider needs a rider, got number 3");
-    expectInRace("sound.play('base:sound_cow_1', { rider = race.riders()[1], at = {} })", "only one of `at`, `rider` and `vehicle`");
+    expectInRace("sound.play('base:sound_cow_1', { rider = race.riders()[1], at = {} })", "only one of `at`, `rider`, `vehicle` and `object`");
     expectInRace("sound.play('base:sound_cow_1', { lop = true })", "sound.play has no option 'lop'");
     expectInRace("effects.play('base:effect_sparks', {})", "effects.play needs a place");
     expectInRace("effects.play('base:effect_sparks', { at = {}, position = {} })", "goes with `rider`");

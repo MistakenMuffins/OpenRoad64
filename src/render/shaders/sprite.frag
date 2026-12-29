@@ -7,6 +7,7 @@ layout(location = 0) in vec2 in_uv;
 layout(location = 1) flat in uint in_sprite;
 layout(location = 2) in vec3 in_fog_light;
 layout(location = 3) in float in_above;
+layout(location = 4) in vec4 in_color;
 
 layout(location = 0) out vec4 out_color;
 
@@ -20,7 +21,8 @@ void main() {
         const float sharp = clamp((texel.a - 0.5) / max(fwidth(texel.a), 1e-4) + 0.5, 0.0, 1.0);
         texel.a = view.texture_filter == FILTER_N64 ? texel.a : sharp;
     }
-    vec4 color = colorPicture(texel, unpackUnorm4x8(sprite.color), unpackUnorm4x8(sprite.second_color), sprite.flags & 3u);
+    const vec4 own_color = (sprite.flags & SPRITE_TRIANGLE) != 0u ? in_color : unpackUnorm4x8(sprite.color);
+    vec4 color = colorPicture(texel, own_color, unpackUnorm4x8(sprite.second_color), sprite.flags & 3u);
     if ((sprite.flags & SPRITE_IGNORES_LIGHT) == 0u) {
         color.rgb *= unpackUnorm4x8(view.tint).rgb;
     }

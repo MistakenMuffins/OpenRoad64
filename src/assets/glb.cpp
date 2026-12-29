@@ -937,7 +937,27 @@ private:
         return RR_vec3Distance(a.position, b.position) < CLOSE && std::abs(along) > SAME_WAY;
     }
 
-    // All animations of the file go on at the same time, each over and over.
+    // "Walk Cycle" is "walk_cycle". Empty if nothing is left of it.
+    static std::string safeName(const std::string* name) {
+        std::string safe;
+        for (const char c : name != nullptr ? std::string_view(*name) : std::string_view()) {
+            const char lower = c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+            safe += (lower >= 'a' && lower <= 'z') || (lower >= '0' && lower <= '9') ? lower : '_';
+        }
+        return safe.substr(0, MAX_NAME_LENGTH);
+    }
+
+    bool isAtRest(const PartMotion& motion) const {
+        const Bone& rest = m_level.bones[static_cast<std::size_t>(motion.bone)];
+        for (std::size_t i = 0; i < motion.positions.size(); i++) {
+            if (!isSame({motion.positions[i], motion.rotations[i]}, {rest.position, rest.rotation})) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // Those that always run go on at the same time, each over and over: of several that move the same bone, the first one.
     void readMotions() {
         std::set<int> has_one;
         for (const Json& animation : listOf(m_json, "animations")) {
@@ -945,7 +965,7 @@ private:
             std::map<int, PartMotion> motions;  // by bone
             for (const Channel& channel : movement.channels) {
                 const int bone = m_nodes[channel.node].bone;
-                if (movement.seconds > 0 && !m_level.bones[static_cast<std::size_t>(bone)].is_wheel && has_one.insert(bone).second) {
+                if (movement.seconds > 0 && !m_level.bones[static_cast<std::size_t>(bone)].is_wheel) {
                     motions[bone] = {bone, movement.seconds, {}, {}};
                 }
             }
@@ -971,14 +991,19 @@ private:
                     motion.rotations.push_back(from_parent.rotation);
                 }
             }
+            NamedMotion named = {safeName(member(animation, "name").as<std::string>()), {}};
             for (auto& [bone, motion] : motions) {
-                const Bone& rest = m_level.bones[static_cast<std::size_t>(bone)];
-                for (std::size_t i = 0; i < motion.positions.size(); i++) {
-                    if (!isSame({motion.positions[i], motion.rotations[i]}, {rest.position, rest.rotation})) {
-                        m_out.model.motions.push_back(std::move(motion));
-                        break;
-                    }
+                const bool always_runs = has_one.insert(bone).second;
+                if (isAtRest(motion)) {
+                    continue;
                 }
+                if (always_runs) {
+                    m_out.model.motions.push_back(motion);
+                }
+                named.motions.push_back(std::move(motion));
+            }
+            if (!named.name.empty()) {
+                m_out.model.animations.push_back(std::move(named));
             }
         }
     }

@@ -4,7 +4,7 @@
 //     sounds.tell(cues, hearing);          // what is wanted now, as often as one likes
 //     sounds.follow(listeners, places);    // in each picture
 //
-// Each has its place in the world and moves with its rider or vehicle, so the mixer finds the right speakers. Those of a player's own
+// Each has its place in the world and moves with its rider, vehicle or object, so the mixer finds the right speakers. Those of a player's own
 // rider come from the front, as all others of his do; so does what has no place at all.
 #pragma once
 
@@ -17,6 +17,7 @@
 
 #include "audio/sound_player.hpp"
 #include "game/cues.hpp"
+#include "game/object_id.hpp"
 #include "game/rider_id.hpp"
 #include "game/vehicle_id.hpp"
 
@@ -26,6 +27,7 @@ public:
     struct Places {
         std::function<std::optional<Vec3f>(RiderId)> rider;
         std::function<std::optional<Vec3f>(VehicleId)> vehicle;
+        std::function<std::optional<Vec3f>(ObjectId)> object = nullptr;
     };
     struct Hearing {
         std::uint32_t step = 0;            // of the race; the cues have been told in one of these
@@ -47,6 +49,7 @@ private:
         SoundId id = NO_SOUND;
         RiderId rider;
         VehicleId vehicle;
+        ObjectId object;
         float volume = 1, pitch = 0;
         bool lasts = false;
     };

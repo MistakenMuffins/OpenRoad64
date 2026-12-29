@@ -36,6 +36,7 @@
 #include "race_window.hpp"
 #include "replay_bar.hpp"
 #include "settings/race_choices.hpp"
+#include "taken_from_view.hpp"
 
 // What the end of a race needs of the program. While the crashes are watched there is no RaceScreen for the race itself, so what the
 // next one has to know is here.
@@ -143,6 +144,11 @@ private:
     bool isStopped() const { return (((m_menu && !m_shows_end) || isDebugWithKeys()) && m_driver.canStop()) || (m_replay != nullptr && m_replay->isPaused()); }
     std::optional<Vec3f> shownPlace(RiderId id) const;  // of a rider's bike, in the picture
     std::optional<Vec3f> shownPlace(VehicleId id) const;
+    std::optional<Vec3f> shownPlace(PersonId id) const;
+    std::optional<Vec3f> shownPlace(ObjectId id) const;
+    // What scripts draw into the world, for each view. They may move its camera, so this comes before m_show->draw.
+    std::vector<WorldDrawList> drawWorld();
+    void addParticles();  // of scripts
     CueSounds::Places shownPlaces() const;
     void hear(Uint64 now_ns);  // the music, from where the players listen, and from where the sounds come
     void drawOver(RaceWindow& window, std::size_t number, OverlayPainter& painter);
@@ -165,6 +171,7 @@ private:
     std::vector<SDL_JoystickID> m_shaken;  // gamepads that may still rumble
     std::optional<ModModels> m_mod_models;  // from the first race here that has some; the mods stay the same
     bool m_has_effects = false;             // the mods do
+    std::vector<Mod> m_drawn_mods;          // those with a ui.lua, until m_mod_models has them
     std::optional<RaceShow> m_show;
     std::vector<RaceView> m_views;  // by player
     // Whoever is wrecked or busted online, or has come too late, watches the others.
@@ -176,6 +183,7 @@ private:
     std::vector<Watch> m_watches;  // by player
     Scene m_around;                 // the world that stands around the race
     StandingParts m_standing_parts;  // of it
+    TakenFromView m_taken;           // from it, by mods
     PartClock m_part_clock;
     struct StandingLights {
         RunningLights lights;

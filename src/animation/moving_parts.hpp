@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <span>
+#include <string_view>
 #include <vector>
 
 #include "assets/model.hpp"
@@ -30,6 +31,9 @@ struct PartClock {
 void moveParts(std::span<BonePose> poses, const Model& model, const PartClock& clock, int phase = 0);
 // Returns Instance::first_pose: at rest for a model without such parts.
 std::uint32_t addMovingPoses(Scene& scene, const Model& model, const PartClock& clock, int phase = 0);
+// The same for one that shows the animation called `name` in its file, `seconds` after that began: over and over. Its other
+// animations stand still then. Without such an animation as addMovingPoses().
+std::uint32_t addAnimatedPoses(Scene& scene, const Model& model, std::string_view name, double seconds, const PartClock& clock, int phase = 0);
 
 // What stands in the world, where many things have the same model.
 class StandingParts {
