@@ -82,7 +82,7 @@ public:
         for (RoadBlock& block : m_blocks) {
             block.is_on_road = is_on_road(block);
         }
-        std::ranges::sort(m_blocks, {}, [](const RoadBlock& block) { return std::pair(!block.is_on_road, block.from); });
+        std::ranges::stable_sort(m_blocks, {}, [](const RoadBlock& block) { return std::pair(!block.is_on_road, block.from); });
         return std::move(m_blocks);
     }
 

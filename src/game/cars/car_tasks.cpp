@@ -165,8 +165,20 @@ private:
         constexpr float SPEED = 13;
         const CarSpot& here = road.here();
         const float away = RR_vec2Distance(here.middle, m_self.pos());
-        const CarSpot spot = road.spotAt(RR_clampF(away * 0.6f, 12, 50));
-        return straightTo(spot.at(spot.lane), RR_minF(freeSpeed(usualSpeed()), SPEED));
+        const float nearest = RR_clampF(away * 0.6f, 12, 50);
+        const CarSpot spot = road.spotAt(nearest);
+        Vec2f to = spot.at(spot.lane);
+        // Where a wall is in between, to a place further on that has none before it.
+        constexpr float FARTHEST = 60, STEP = 12;  // metres
+        for (float ahead = nearest; ahead <= FARTHEST; ahead += STEP) {
+            const CarSpot further = road.spotAt(ahead);
+            const Vec2f place = further.at(further.lane);
+            if (isClearLine(m_ride, m_self.car.body.pos_next, place, halfWidth())) {
+                to = place;
+                break;
+            }
+        }
+        return straightTo(to, RR_minF(freeSpeed(usualSpeed()), SPEED));
     }
 
     // --- Across country ---
