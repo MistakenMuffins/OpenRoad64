@@ -14,6 +14,7 @@ enum class PipelineKind {
     BACKGROUND,
     FALLING,      // rain and snow
     BEAM,         // lamps, in the air
+    HALO,         // of lamps far away, on the finished picture
     SHADOW_SOLID,    // models in the shadow map, which has only depth
     SHADOW_CUT_OUT,
     FINISH,       // brings the views to the window's size

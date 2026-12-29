@@ -203,8 +203,15 @@ struct Light {
     float glow_around = 0;        // how bright that is at least, from wherever one looks, from 0 to 1
     LightPool pool;
     Vec3f pool_along = {1, 0, 0};  // the way that the puddle is long, on that ground
+    // Far away a lamp has a halo, which is never smaller than a few pixels of the N64. Near the camera there is none: the glow is
+    // seen there. All lamps in view have theirs, up to MOST_HALOS.
+    float halo = 0;           // its size: 1 is usual, 0 none
+    float halo_strength = 1;  // from 0 to 1
+    bool halo_around = false;  // seen from everywhere, not only by whoever looks into the lamp
+    bool halo_always = false;  // from near too, to show how large it is
 };
 constexpr std::size_t MOST_LIGHTS = 64;
+constexpr std::size_t MOST_HALOS = 512;
 
 // All windows of a drawing that can shine, by their textures, as the shaders read them. Renderer::windowTable makes one.
 using WindowTable = std::vector<std::uint32_t>;

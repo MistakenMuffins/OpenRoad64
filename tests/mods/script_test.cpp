@@ -428,6 +428,16 @@ void testContent() {
     expectWhileLoading("content.changeBike('other:x', { mass = 5 })", "there is no 'other:x'");
     expectWhileLoading("content.bike('base:x')", "there is no 'base:x'");
     expectWhileLoading("for i = 1, 5000 do content.addBike('test_mod:b' .. i, { name_key = 'x' }) end assert(#content.bikes() == 5001)", "");
+
+    const std::string add = "content.addLight('base:starter', LightKind.BLINKER, { position = { x = 1 }, ";
+    const TestRace lit(add + "halo = 3 })" + add + "glow = 0 })" + add + "glow = 0, halo = 1 })" + add + "glow = 2 })");
+    expectText(lit.error, "", "lights load");
+    std::vector<float> halos;
+    for (const auto& [id, lights] : lit.world.content.object_lights) {
+        std::ranges::transform(lights, std::back_inserter(halos), &ObjectLight::halo);
+    }
+    expect(halos == std::vector<float>{3, 0, 1, 1}, "addLight with a halo of its own, or the usual one if it glows");
+    expectWhileLoading(add + "halo = 7 })", "should be from 0 to 6");
 }
 
 void testAnimations() {

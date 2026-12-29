@@ -4,6 +4,7 @@
 #include <cmath>
 #include <format>
 #include <map>
+#include <span>
 #include <utility>
 
 #include "assets/model_places.hpp"
@@ -26,7 +27,7 @@ constexpr const char* SHOWN_BIKES[] = {"base:bike_dumoto_500", "base:bike_dumoto
 constexpr std::size_t MOST_OF_OTHERS = 1;  // of the cruisers and of the police's, whatever their names
 
 constexpr float PANEL_WIDTH = 440;
-constexpr float INSET = 24, BUTTON_TOP = 80, BUTTON_HEIGHT = 42, BUTTON_GAP = 5;
+constexpr float INSET = 24, BUTTON_TOP = 80, BUTTON_HEIGHT = 36, BUTTON_GAP = 4;
 constexpr float DRAG_BEGINS = 8;  // layout units: less is a click
 constexpr float SPIN = 0.35f;     // radians a second
 constexpr float USUAL_DISTANCE = 3.6f, NEAREST = 0.7f, FARTHEST = 9;
@@ -34,7 +35,7 @@ constexpr const char* GROUP_KEYS[] = {"editor.bikes", "editor.vehicles", "editor
 static_assert(std::size(GROUP_KEYS) == ObjectEditor::GROUP_COUNT);
 // In the order of LightKind.
 constexpr const char* KIND_KEYS[] = {"editor.head", "editor.tail", "editor.street", "editor.lantern", "editor.glow", "editor.red", "editor.amber", "editor.green",
-                                     "editor.crossing_left", "editor.crossing_right", "editor.warning", "editor.arrow"};
+                                     "editor.crossing_left", "editor.crossing_right", "editor.warning", "editor.arrow", "editor.blinker"};
 static_assert(std::size(KIND_KEYS) == LIGHT_KIND_COUNT);
 // The first one is that of the light's kind.
 constexpr std::pair<const char*, LightColor> COLORS[] = {
@@ -46,6 +47,7 @@ constexpr float LOWEST_PITCH = 0.02f, HIGHEST_PITCH = 1.3f;
 constexpr float VIEW_ANGLE = 40;
 constexpr std::size_t MOST_OF_A_KIND = 10;
 constexpr float SIZES[] = {0, 0.25f, 0.5f, 0.75f, 1, 1.5f, 2, 3, 4, 6, 8, 12, 16, 20};  // of a glow
+constexpr float HALO_SIZES[] = {0, 0.5f, 0.75f, 1, 1.5f, 2, 3, 4, LARGEST_HALO};
 constexpr float SNAPS = 0.035f;  // metres: so near to the middle of the thing it is meant to be in the middle
 
 constexpr TextStyle TITLE = {32, 5.5f, 0, CREAM};
@@ -61,6 +63,15 @@ std::string nameOf(const TextId& id) {
 
 // Half the height of what the camera sees a metre ahead, in metres.
 float halfViewHeight() { return std::tan(VIEW_ANGLE * PI / 360); }
+
+// The size after this one in such a list, or before it. At its end it stays.
+float nextOf(std::span<const float> sizes, float size, int direction) {
+    const auto next = direction > 0 ? std::ranges::upper_bound(sizes, size) : std::ranges::lower_bound(sizes, size);
+    if (direction > 0 ? next == sizes.end() : next == sizes.begin()) {
+        return size;
+    }
+    return direction > 0 ? *next : *(next - 1);
+}
 
 Vec3d precise(const Vec3f& place) { return {place.x, place.y, place.z}; }
 
@@ -212,6 +223,7 @@ void ObjectEditor::nowShown() {
     m_looked_at = {};
     m_distance = USUAL_DISTANCE;
     m_glow = lamps().empty() ? 1 : lamps().front().glow;
+    m_halo = lamps().empty() ? 1 : lamps().front().halo;
     m_turn = front();
     if (isBuilding()) {
         const auto found = m_drawing.assets.windows.find(shown().id);
@@ -232,6 +244,7 @@ void ObjectEditor::press(int button, int direction) {
         case BUTTON_TURN: changeTurn(direction); break;
         case BUTTON_WINDOW: beginMarking(); break;
         case BUTTON_SIZE: changeSize(direction); break;
+        case BUTTON_HALO: changeHalo(direction); break;
         case BUTTON_PAIRS: m_in_pairs = !m_in_pairs; break;
         case BUTTON_INSIDE:
             m_is_inside = !m_is_inside;
@@ -363,6 +376,7 @@ void ObjectEditor::pickUpAt(SDL_FPoint mouse) {
     m_before_pick = before;
     m_drawing.assets.object_lights[shown().id] = std::move(all);
     m_glow = light.glow;
+    m_halo = light.halo;
     m_turn = light.turn;
     m_color = light.color;
     m_depth = RR_vec3Distance(eyeFromObject(), light.position) - usualDepth(hitsOf(*shown().model, eyeFromObject(), rayThrough(mouse)));
@@ -390,23 +404,34 @@ void ObjectEditor::takeOffAt(SDL_FPoint mouse) {
 
 // Of the light in the hand. With an empty hand of all that are on the thing, and on a building always of its windows.
 void ObjectEditor::changeSize(int direction) {
-    const auto* const next = direction > 0 ? std::ranges::upper_bound(SIZES, m_glow) : std::ranges::lower_bound(SIZES, m_glow);
-    if (direction > 0 ? next != std::end(SIZES) : next != std::begin(SIZES)) {
-        m_glow = direction > 0 ? *next : *(next - 1);
-    }
+    m_glow = nextOf(SIZES, m_glow, direction);
     if (m_marks || isBuilding()) {
         for (const TextId& picture : pictures()) {
             if (const auto found = m_drawing.assets.windows.find(picture); found != m_drawing.assets.windows.end()) {
                 changeWindows(picture, {found->second.windows, m_glow});
             }
         }
-    } else if (!m_placing && !lamps().empty()) {
-        std::vector<ObjectLight> all(lamps().begin(), lamps().end());
-        for (ObjectLight& light : all) {
-            light.glow = m_glow;
-        }
-        setLamps(std::move(all));
+    } else {
+        changeAll(&ObjectLight::glow, m_glow);
     }
+}
+
+void ObjectEditor::changeHalo(int direction) {
+    m_halo = nextOf(HALO_SIZES, m_halo, direction);
+    if (!isBuilding()) {
+        changeAll(&ObjectLight::halo, m_halo);
+    }
+}
+
+void ObjectEditor::changeAll(float ObjectLight::* value, float to) {
+    if (m_placing || lamps().empty()) {
+        return;
+    }
+    std::vector<ObjectLight> all(lamps().begin(), lamps().end());
+    for (ObjectLight& light : all) {
+        light.*value = to;
+    }
+    setLamps(std::move(all));
 }
 
 void ObjectEditor::changeKind(int direction) {
@@ -425,7 +450,7 @@ void ObjectEditor::changeTurn(int direction) { m_turn = std::remainder(m_turn + 
 
 float ObjectEditor::front() const { return isBuilding() ? 0 : frontOf(shown().id, *shown().model); }
 
-std::vector<ObjectLight> ObjectEditor::ownLamps() const { return usualLights(m_group == BIKES ? bikeModel(shown().id) : shown().id, *shown().model); }
+std::vector<ObjectLight> ObjectEditor::ownLamps() const { return usualLights(m_group == BIKES ? bikeModel(shown().id) : shown().id, *shown().model, m_drawing.assets.textures); }
 
 // To the side of the thing: y, or x for one whose front is along y.
 float Vec3f::*ObjectEditor::sideways() const { return std::abs(front()) == 90 ? &Vec3f::x : &Vec3f::y; }
@@ -464,7 +489,7 @@ std::vector<ObjectLight> ObjectEditor::lampsAtPointer() const {
     const Vec3f eye = eyeFromObject();
     const Vec3f ray = rayThrough(m_pointer);
     const std::vector<ModelHit> hits = hitsOf(*shown().model, eye, ray);
-    ObjectLight light = {*m_placing, RR_vec3Add(eye, RR_vec3Scale(ray, usualDepth(hits) + m_depth)), m_glow, m_turn, m_color};
+    ObjectLight light = {*m_placing, RR_vec3Add(eye, RR_vec3Scale(ray, usualDepth(hits) + m_depth)), m_glow, m_turn, m_color, m_halo};
     const std::optional<ObjectLight> twin = twinOf(light);
     if (!twin && !hits.empty()) {
         light.position.*sideways() = (shown().model->lowest.*sideways() + shown().model->highest.*sideways()) / 2;
@@ -824,7 +849,7 @@ void ObjectEditor::act(MenuAction action) {
         case MenuAction::DOWN: m_button = (m_button + 1) % BUTTON_COUNT; break;
         case MenuAction::LEFT:
         case MenuAction::RIGHT: {
-            const bool has_choices = m_button == BUTTON_GROUP || m_button == BUTTON_KIND || m_button == BUTTON_SIZE || m_button == BUTTON_COLOR || m_button == BUTTON_TURN;
+            const bool has_choices = m_button == BUTTON_GROUP || m_button == BUTTON_KIND || m_button == BUTTON_SIZE || m_button == BUTTON_HALO || m_button == BUTTON_COLOR || m_button == BUTTON_TURN;
             const int button = m_button;
             press(has_choices ? button : BUTTON_OBJECT, action == MenuAction::LEFT ? -1 : 1);
             m_button = button;
@@ -872,6 +897,18 @@ void ObjectEditor::buildScene() {
     for (const ObjectLight& lamp : lampsAtPointer()) {
         m_scene.lights.push_back(lightOf(lamp, lit, 1, true));  // also by day, or one wouldn't see it
     }
+    // From so near there are none in a race. While one chooses their size they are here instead of the glow, which would hide them.
+    if (m_button == BUTTON_HALO) {
+        for (Light& light : m_scene.lights) {
+            light.halo_always = true;
+            light.glow = 0;
+        }
+    }
+    const std::size_t others = m_scene.lights.size();
+    addBlinkers(m_scene.lights, lamps(), lit, strength);
+    for (Light& light : std::span(m_scene.lights).subspan(others)) {
+        light.halo_always = true;  // those of the game have no glow, so one wouldn't find them
+    }
     m_scene.windows = m_drawing.windows;
     m_scene.window_light = m_marks ? 1 : strength;
     if (const auto marked = windowAtPointer()) {
@@ -895,6 +932,7 @@ std::string ObjectEditor::labelOf(int button) const {
         case BUTTON_PLACE: return langText("editor.place");
         case BUTTON_WINDOW: return langText("editor.window");
         case BUTTON_SIZE: return choice(langText("editor.size", {{"size", std::format("{}", m_glow)}}));
+        case BUTTON_HALO: return choice(langText("editor.halo", {{"size", std::format("{}", m_halo)}}));
         case BUTTON_COLOR: {
             const auto* const found = std::ranges::find(COLORS, m_color, &std::pair<const char*, LightColor>::second);
             return choice(langText("editor.color", {{"color", langText(found != std::end(COLORS) ? found->first : "editor.color.own")}}));

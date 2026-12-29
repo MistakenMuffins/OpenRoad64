@@ -25,9 +25,10 @@ enum class LightKind : std::uint8_t {
     CROSSING_RIGHT,
     WARNING,         // on barricades, amber
     ARROW,           // the arrows on trailers at side roads, amber
+    BLINKER,  // as on the police: a glow that blinks by itself, day and night. No signal: nobody has to switch it
 };
-constexpr int LIGHT_KIND_COUNT = 12;
-constexpr bool isSignal(LightKind kind) { return kind >= LightKind::RED; }
+constexpr int LIGHT_KIND_COUNT = 13;
+constexpr bool isSignal(LightKind kind) { return kind >= LightKind::RED && kind <= LightKind::ARROW; }
 
 struct LightColor {
     std::uint8_t red = 0, green = 0, blue = 0;
@@ -42,7 +43,11 @@ struct ObjectLight {
     float glow = 1;  // how large its glow is: 1 is usual for its kind, 0 none
     float turn = 0;  // degrees to the left: a head lamp then shines that way instead of ahead
     LightColor color = {};  // instead of that of its kind
+    float halo = 1;  // how large its halo is, which is seen from far away: 1 is usual, 0 none
 };
+constexpr float LARGEST_HALO = 6;  // times the usual one
+// For files and scripts that don't say it: what shall not glow has no halo either.
+constexpr float usualHalo(float glow) { return glow > 0 ? 1.0f : 0.0f; }
 constexpr float LARGEST_GLOW = 20;  // times the usual one
 constexpr std::size_t MOST_OBJECT_LIGHTS = 16;  // on one thing
 

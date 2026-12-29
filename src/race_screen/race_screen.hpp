@@ -193,7 +193,6 @@ private:
         RunningLights lights;
         LitThing thing;  // that they are on
         std::uint32_t number = 0;  // see RoadThings
-        bool has_signals = false;
     };
     std::vector<StandingLights> m_standing_lights;
     WeatherShow m_weather;

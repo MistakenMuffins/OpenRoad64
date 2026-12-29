@@ -1107,13 +1107,20 @@ int contentAddLight(ScriptState& state, const Args& args) {
     const TextId thing = toId(args.call(), "the ID of a bike or a model", args[0]);
     ObjectLight light;
     light.kind = toEnum<LightKind>(args.call(), args[1]);
-    const Options options(args, 2, {"position", "glow", "turn", "color"});
+    const Options options(args, 2, {"position", "glow", "turn", "color", "halo"});
     constexpr float FARTHEST = 50;  // metres
     readVector(options, "position", FARTHEST, light.position);
     if (options.has("glow")) {
         light.glow = toFloat(options.placeOf("glow"), "a number from 0 to 20", options.get("glow"));
         if (!(light.glow >= 0 && light.glow <= LARGEST_GLOW)) {
             fail("{}: should be from 0 to {}", options.placeOf("glow").text(), LARGEST_GLOW);
+        }
+    }
+    light.halo = usualHalo(light.glow);
+    if (options.has("halo")) {
+        light.halo = toFloat(options.placeOf("halo"), "a number from 0 to 6", options.get("halo"));
+        if (!(light.halo >= 0 && light.halo <= LARGEST_HALO)) {
+            fail("{}: should be from 0 to {}", options.placeOf("halo").text(), LARGEST_HALO);
         }
     }
     if (options.has("turn")) {

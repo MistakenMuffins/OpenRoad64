@@ -693,6 +693,76 @@ void SceneDrawer::setLamps(GpuView& out, const View& view, const PixelRect& rect
     out.tiles_y = static_cast<float>(LAMP_TILES_DOWN) / static_cast<float>(rect.height());
 }
 
+std::uint32_t SceneDrawer::setHalos(GpuView& out, const View& view, const PixelRect& rect, std::uint32_t depth_picture, FrameMemory& memory) {
+    constexpr float BEGINS = 20, IS_FULL = 70;       // metres from the camera
+    constexpr float ENDS = 2500, GOES_FROM = 0.6f;   // where there is no fog, and the part of that from which on it gets weaker
+    constexpr float RADIUS = 6.5f, LEAST_RADIUS = 4;  // in the N64's pixels, where it is full and very far away
+    constexpr float SHRINKS = 0.35f;                 // much less than the lamp does, which is 1
+    constexpr float LEAST_NEARER = 0.4f, NEARER = 0.006f;  // metres, and of the distance: far away models are simpler
+    const auto smooth = [](float from, float to, float at) {
+        const float part = std::clamp((at - from) / (to - from), 0.0f, 1.0f);
+        return part * part * (3 - 2 * part);
+    };
+    const auto [right, up, ahead] = axesOf(out);
+    const float farthest = std::min(out.far_limit, ENDS);
+    m_halos.clear();
+    for (const Scene* const shown : {view.scene, view.only_here}) {
+        if (shown == nullptr) {
+            continue;
+        }
+        for (const Light& light : shown->lights) {
+            if (light.halo <= 0 || light.halo_strength <= 0) {
+                continue;
+            }
+            const Vec3f from_eye = {static_cast<float>(light.position.x - view.camera.eye.x), static_cast<float>(light.position.y - view.camera.eye.y),
+                                    static_cast<float>(light.position.z - view.camera.eye.z)};
+            const float distance = dot(from_eye, ahead);
+            if (distance <= (light.halo_always ? out.near_limit : BEGINS) || distance >= farthest) {
+                continue;
+            }
+            const float radius = light.halo * std::max(RADIUS * std::pow(std::max(distance / IS_FULL, 1.0f), -SHRINKS), LEAST_RADIUS);
+            if (std::abs(dot(from_eye, right)) * out.zoom_x / distance > 1 + radius * out.row_x || std::abs(dot(from_eye, up)) * out.zoom_y / distance > 1 + radius * out.row_y) {
+                continue;
+            }
+            const float fog = std::clamp(out.fog_full - out.fog_near / distance, 0.0f, 1.0f);
+            float strength = light.halo_strength * (1 - fog * fog) * (1 - smooth(GOES_FROM, 1, distance / farthest));  // light comes through more fog than the things do
+            if (!light.halo_always) {
+                // Not before the lamp's own glow has become small.
+                const float glow = light.glow * out.zoom_y / distance / (radius * out.row_y);
+                strength *= smooth(BEGINS, IS_FULL, distance) * (1 - smooth(0.3f, 1, glow));
+            }
+            if (!light.halo_around) {
+                const Vec3f to = normalized(light.direction, {1, 0, 0});
+                strength *= smooth(-0.1f, 0.6f, -dot(to, from_eye) / std::sqrt(dot(from_eye, from_eye)));
+            }
+            if (strength < 1 / 255.0f) {
+                continue;
+            }
+            GpuHalo halo = {};
+            setPlace(halo, light.position);
+            halo.color = packColor(light.color);
+            halo.strength = strength;
+            halo.radius = radius;
+            halo.nearer = std::min(std::clamp(light.glow, LEAST_NEARER, 1.0f) + distance * NEARER, distance / 2);
+            m_halos.emplace_back(distance, halo);
+        }
+    }
+    if (m_halos.size() > MOST_HALOS) {
+        std::ranges::nth_element(m_halos, m_halos.begin() + MOST_HALOS, {}, &std::pair<float, GpuHalo>::first);
+        m_halos.resize(MOST_HALOS);
+    }
+    if (m_halos.empty()) {
+        return 0;
+    }
+    const auto halos = memory.allocate<GpuHalo>(m_halos.size());
+    std::ranges::transform(m_halos, halos.data, &std::pair<float, GpuHalo>::second);
+    out.halos = halos.address;
+    out.depth_picture = depth_picture;
+    out.picture_left = static_cast<float>(rect.left), out.picture_top = static_cast<float>(rect.top);
+    out.picture_width = static_cast<float>(rect.width()), out.picture_height = static_cast<float>(rect.height());
+    return static_cast<std::uint32_t>(m_halos.size());
+}
+
 SceneDrawer::ViewDraws SceneDrawer::prepareShadows(const View& view, const RenderSettings& settings, FrameMemory& memory) {
     GpuView out = startView();
     const Vec3f to_light = normalized(view.scene->sunlight.to_light, {0, 0, 1});
@@ -727,7 +797,7 @@ SceneDrawer::ViewDraws SceneDrawer::prepareShadows(const View& view, const Rende
 }
 
 SceneDrawer::ViewDraws SceneDrawer::prepareView(const View& view, const PixelRect& rect, const PixelRect& picture,
-                                                const RenderSettings& settings, FrameMemory& memory, const ViewDraws* shadows,
+                                                const RenderSettings& settings, FrameMemory& memory, std::uint32_t depth_picture, const ViewDraws* shadows,
                                                 std::uint32_t shadow_map) {
     const Camera& camera = view.camera;
     const Scene& scene = *view.scene;
@@ -756,6 +826,7 @@ SceneDrawer::ViewDraws SceneDrawer::prepareView(const View& view, const PixelRec
     setLight(out, scene, settings);
     setWeather(out, view);
     setLamps(out, view, rect, memory);
+    const std::uint32_t halos = settings.has_halos ? setHalos(out, view, rect, depth_picture, memory) : 0;
     if (scene.windows != nullptr && !scene.windows->empty() && scene.window_light > 0) {
         const auto windows = memory.allocate<std::uint32_t>(scene.windows->size());
         std::ranges::copy(*scene.windows, windows.data);
@@ -783,6 +854,7 @@ SceneDrawer::ViewDraws SceneDrawer::prepareView(const View& view, const PixelRec
     ViewDraws draws = arrange(out, PipelineKind::SOLID, PipelineKind::CUT_OUT, memory);
     draws.falling = out.rain_count + out.snow_count;
     draws.lights = out.light_count;
+    draws.halos = halos;
     return draws;
 }
 

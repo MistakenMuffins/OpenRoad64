@@ -31,6 +31,7 @@
 #include "game/core/random.hpp"
 #include "mods/world_draw_list.hpp"
 #include "object_lights.hpp"
+#include "running_lights.hpp"
 #include "effects.hpp"
 #include "particles.hpp"
 #include "race_camera.hpp"
@@ -58,6 +59,7 @@ SpriteNumber pickupSprite(PickupKind kind);
 struct RaceLook {
     OriginalBugs bugs = OriginalBugs::defaults(BugScope::LOOK_ONLY);
     float detail_distance = 1;  // as in RenderSettings
+    double seconds = 0;  // Scene::seconds of what stands around
     bool has_flat_shadows = true;  // the original's, without RenderSettings::has_shadows
     float mark_distance = 65;   // how far away skid marks are seen, in metres
     FogCloudLook fog_clouds;
@@ -201,11 +203,15 @@ private:
     // What hangs on a bike or rider that was just put into the scene. `poses`: where the bones of its best level begin there.
     void addAttachments(RaceView& view, const ShownRider& rider, AttachTo on, const TextId& wearer, const Model& model, const Instance& instance,
                         std::uint32_t poses, const RaceLook& look);
+    // Those of a bike or a model. A bike is called otherwise than its model.
+    const RunningLights& lightsOn(const TextId& id, const TextId& model_id, const Model& model);
+    // What shines now on something that moves. `lamps`: they are switched on.
+    void addLightsOf(RaceView& view, const RunningLights& lights, const LitThing& thing, bool lamps, bool brakes, const RaceLook& look) const;
     void addLamps(RaceView& view, const ShownRider& rider, const RiderSight& state, const Model& model, const RaceLook& look);
     const Quat& frontAhead(int object_kind);
     void addVehicles(RaceView& view, float part_of_step, const RaceLook& look);
     void addPeople(RaceView& view, float part_of_step, const RaceLook& look) const;
-    void addObjects(RaceView& view, float part_of_step, const RaceLook& look) const;
+    void addObjects(RaceView& view, float part_of_step, const RaceLook& look);
     void addMarks(RaceView& view, float part_of_step, const RaceLook& look) const;
     // Where the one is that an effect goes with, in the picture.
     std::optional<Effects::Source> sourceOf(const Cue& cue, float part_of_step) const;
@@ -242,7 +248,7 @@ private:
     ObjectLights m_lamps;        // the race's
     std::vector<AddedVehicle> m_added_vehicles;  // the same
     std::map<int, Quat> m_fronts_ahead;  // of vehicles, by their object kind
-    ObjectLights m_usual_lights;  // of the bikes that needed them so far
+    std::map<TextId, RunningLights> m_lights_on;  // on the bikes and models that were seen so far
     RoadLights m_road_lights;
     std::uint16_t m_signals_on = 0;  // the switches for all things
     std::optional<std::vector<ModelId>> m_ignore_light;  // those models; nothing: not looked for yet

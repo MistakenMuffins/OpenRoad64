@@ -55,7 +55,7 @@ constexpr const char* GROUPS[] = {"speed", "brakes", "handling", "shape", "rider
 constexpr std::pair<const char*, LightKind> LIGHT_NAMES[] = {
     {"head", LightKind::HEAD}, {"tail", LightKind::TAIL}, {"street", LightKind::STREET}, {"lantern", LightKind::LANTERN}, {"glow", LightKind::GLOW},
     {"signal_red", LightKind::RED}, {"signal_amber", LightKind::AMBER}, {"signal_green", LightKind::GREEN}, {"crossing_left", LightKind::CROSSING_LEFT}, {"crossing_right", LightKind::CROSSING_RIGHT},
-    {"warning", LightKind::WARNING}, {"arrow", LightKind::ARROW}};
+    {"warning", LightKind::WARNING}, {"arrow", LightKind::ARROW}, {"blinker", LightKind::BLINKER}};
 
 // --- Writing ---
 
@@ -82,11 +82,15 @@ Json lampsToJson(std::span<const ObjectLight> lamps) {
         for (const ObjectLight& lamp : lamps) {
             if (lamp.kind == kind) {
                 Json::List numbers = {toJson(rounded(lamp.position.x)), toJson(rounded(lamp.position.y)), toJson(rounded(lamp.position.z))};
-                if (lamp.glow != 1 || lamp.turn != 0) {
+                const bool has_own_halo = lamp.halo != usualHalo(lamp.glow);
+                if (lamp.glow != 1 || lamp.turn != 0 || has_own_halo) {
                     numbers.push_back(toJson(lamp.glow));
                 }
-                if (lamp.turn != 0) {
+                if (lamp.turn != 0 || has_own_halo) {
                     numbers.push_back(toJson(lamp.turn));
+                }
+                if (has_own_halo) {
+                    numbers.push_back(toJson(lamp.halo));
                 }
                 if (!lamp.color.isUsual()) {
                     numbers.push_back(Json{colorText(lamp.color)});
@@ -330,11 +334,12 @@ std::vector<ObjectLight> readLamps(const Fields& lights, std::span<const ObjectL
                     place.push_back(*number);
                 }
             }
-            const bool has_glow = (place.size() == 4 || place.size() == 5) && place[3] >= 0 && place[3] <= LARGEST_GLOW;
-            if ((place.size() == 3 || has_glow) && count == place.size() && color) {
-                lamps.push_back({kind, {place[0], place[1], place[2]}, has_glow ? place[3] : 1, place.size() == 5 ? place[4] : 0, *color});
+            const float glow = place.size() > 3 ? place[3] : 1, turn = place.size() > 4 ? place[4] : 0, halo = place.size() > 5 ? place[5] : usualHalo(glow);
+            const bool is_right = place.size() >= 3 && place.size() <= 6 && glow >= 0 && glow <= LARGEST_GLOW && halo >= 0 && halo <= LARGEST_HALO;
+            if (is_right && count == place.size() && color) {
+                lamps.push_back({kind, {place[0], place[1], place[2]}, glow, turn, *color, halo});
             } else {
-                lights.tell(name, "has a light that isn't three numbers of metres, and maybe the size of its glow, its turn in degrees, and a colour such as \"#ff2020\"");
+                lights.tell(name, "has a light that isn't three numbers of metres, and maybe the size of its glow, its turn in degrees, the size of its halo, and a colour such as \"#ff2020\"");
             }
         }
     }
@@ -543,7 +548,7 @@ void useBikeFiles(Assets& assets, const std::string& folder) {
         const TextId model_id = bikeModel(id);
         Model* const model = assets.models.find(model_id);
         std::vector<ObjectLight>& lights = assets.object_lights[id];
-        lights = model != nullptr ? usualLights(model_id, *model) : std::vector<ObjectLight>();
+        lights = model != nullptr ? usualLights(model_id, *model, assets.textures) : std::vector<ObjectLight>();
         if (const std::optional<Json> json = readOrWrite(folder + "/" + objectFileName(id), bikeToJson(tuning, model, lights))) {
             readBike(*json, objectFileName(id), tuning, model, lights);
             readIgnoresLight(*json, id, assets.ignore_light);
@@ -558,7 +563,7 @@ void useWorldObjectFiles(Assets& assets, const std::string& folder) {
         const auto kind = std::ranges::find_if(assets.world.object_kinds, is_this);
         const bool is_vehicle = sort == ObjectSort::VEHICLE;
         std::vector<ObjectLight>& lights = assets.object_lights[id];
-        lights = usualLights(id, model);
+        lights = usualLights(id, model, assets.textures);
         if (const std::optional<Json> json = readOrWrite(folder + "/" + objectFileName(id), objectToJson(is_vehicle ? &*kind : nullptr, model, lights))) {
             const Fields file(&*json, objectFileName(id));
             if (is_vehicle) {

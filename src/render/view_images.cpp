@@ -17,6 +17,7 @@ ViewImagePool::~ViewImagePool() {
         m_gpu.destroy(entry.images.color);
         m_gpu.destroy(entry.images.color_samples);
         m_gpu.destroy(entry.images.depth);
+        m_gpu.destroy(entry.images.depth_samples);
     }
 }
 
@@ -37,14 +38,21 @@ ViewImages ViewImagePool::get(std::uint32_t width, std::uint32_t height, VkSampl
                                                     .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT},
                                                    name + " samples");
         }
-        made.depth = m_gpu.createImage({.width = width, .height = height, .format = DEPTH_FORMAT, .samples = samples,
-                                        .usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT},
+        made.depth = m_gpu.createImage({.width = width, .height = height, .format = DEPTH_FORMAT,
+                                        .usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT},
                                        name + " depth");
+        if (samples != VK_SAMPLE_COUNT_1_BIT) {
+            made.depth_samples = m_gpu.createImage({.width = width, .height = height, .format = DEPTH_FORMAT, .samples = samples,
+                                                    .usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT},
+                                                   name + " depth samples");
+        }
         made.texture = m_textures.addView(made.color.view, width, height);
+        made.depth_texture = m_textures.addView(made.depth.view, width, height);
     } catch (...) {
         m_gpu.destroy(made.color);
         m_gpu.destroy(made.color_samples);
         m_gpu.destroy(made.depth);
+        m_gpu.destroy(made.depth_samples);
         throw;
     }
     return m_entries.emplace_back(made).images;
@@ -61,9 +69,11 @@ void ViewImagePool::freeUnused() {
 
 void ViewImagePool::free(const ViewImages& images) {
     m_textures.removeView(images.texture);
+    m_textures.removeView(images.depth_texture);
     m_gpu.retire([&gpu = m_gpu, images] {
         gpu.destroy(images.color);
         gpu.destroy(images.color_samples);
         gpu.destroy(images.depth);
+        gpu.destroy(images.depth_samples);
     });
 }

@@ -222,6 +222,7 @@ RenderSettings renderSettings(const Settings& settings) {
     result.detail_distance = DETAIL_DISTANCES[settings.detail_distance];
     result.has_sunlight = settings.has_sunlight;
     result.has_shadows = settings.has_shadows;
+    result.has_halos = settings.has_halos;
     return result;
 }
 

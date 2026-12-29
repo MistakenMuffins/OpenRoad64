@@ -5,7 +5,7 @@ if(NOT TARGET render)
 endif()
 add_library(race_view STATIC
     daylight.cpp effects.cpp figures.cpp fog_clouds.cpp free_look.cpp object_lights.cpp particles.cpp race_camera.cpp race_view.cpp rider_sight.cpp
-    running_lights.cpp shown_things.cpp skid_marks.cpp weather_show.cpp world_drawing.cpp)
+    blinkers.cpp running_lights.cpp shown_things.cpp skid_marks.cpp weather_show.cpp world_drawing.cpp)
 target_include_directories(race_view PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
 target_link_libraries(race_view PUBLIC animation assets core game render)
 if(MSVC)

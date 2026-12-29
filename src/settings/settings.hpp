@@ -41,6 +41,7 @@ struct Settings {
     int detail_distance = 0;      // 0 as on the N64, then further
     bool has_sunlight = true;     // false: as on the N64, the same light from everywhere
     bool has_shadows = true;      // of everything, made of blocks; false: only the original's, flat ones of bikes and riders
+    bool has_halos = true;        // around lamps far away, and the blinkers of the police
     // These two have no row in the menu yet: its Graphics tab is full.
     bool smooth_distance = true;  // smaller pictures of textures for far away, so they don't shimmer
     int anisotropy = 16;          // keeps those sharp on the road; 1 is off

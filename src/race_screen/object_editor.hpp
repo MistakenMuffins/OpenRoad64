@@ -21,7 +21,7 @@
 
 class ObjectEditor {
 public:
-    enum Button : int { BUTTON_GROUP, BUTTON_OBJECT, BUTTON_KIND, BUTTON_PLACE, BUTTON_WINDOW, BUTTON_SIZE, BUTTON_COLOR, BUTTON_TURN, BUTTON_PAIRS, BUTTON_INSIDE, BUTTON_CLEAR, BUTTON_IGNORE, BUTTON_DARK, BUTTON_BACK, BUTTON_COUNT };
+    enum Button : int { BUTTON_GROUP, BUTTON_OBJECT, BUTTON_KIND, BUTTON_PLACE, BUTTON_WINDOW, BUTTON_SIZE, BUTTON_HALO, BUTTON_COLOR, BUTTON_TURN, BUTTON_PAIRS, BUTTON_INSIDE, BUTTON_CLEAR, BUTTON_IGNORE, BUTTON_DARK, BUTTON_BACK, BUTTON_COUNT };
 
     // All have to stay. The lamps are changed in the drawing's assets too, so that the next race has them.
     ObjectEditor(Drawing& drawing, const Settings& settings, std::string object_folder, SDL_Window* window);
@@ -87,6 +87,8 @@ private:
     std::optional<std::size_t> lampAt(SDL_FPoint mouse) const;
     void setLamps(std::vector<ObjectLight> lamps);
     void changeSize(int direction);
+    void changeHalo(int direction);
+    void changeAll(float ObjectLight::* value, float to);  // of the lights that are on the thing
     void changeKind(int direction);
     void changeColor(int direction);
     void changeTurn(int direction);
@@ -145,6 +147,7 @@ private:
     std::optional<std::vector<ObjectLight>> m_before_pick;  // all lights, before one of them was picked up
     LightKind m_kind = LightKind::HEAD;  // of the next light
     float m_glow = 1;           // of the light in the hand, or of the next one
+    float m_halo = 1;           // the same
     float m_turn = 0;           // the same: which way it shines, in degrees to the left of the model's x axis
     LightColor m_color;         // the same
     bool m_in_pairs = false;

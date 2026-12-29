@@ -134,7 +134,7 @@ void RaceScreen::addStandingLights(std::uint32_t number, const TextId& model, co
     if (const std::vector<ObjectLight>* const lights = findLights(model, m_driver.world().content.object_lights, m_drawing.assets.object_lights)) {
         const Model* const shape = m_drawing.assets.models.find(model);
         if (!lights->empty() && shape != nullptr) {
-            m_standing_lights.push_back({RunningLights(*lights, *shape, m_drawing.assets.textures), {{place.x, place.y, place.z}, rotation, shape->lowest.z, scale}, number, std::ranges::any_of(*lights, isSignal, &ObjectLight::kind)});
+            m_standing_lights.push_back({RunningLights(*lights, *shape, m_drawing.assets.textures), {{place.x, place.y, place.z}, rotation, shape->lowest.z, scale}, number});
         }
     }
 }
@@ -676,6 +676,7 @@ void RaceScreen::moveOn(Uint64 now_ns) {
     showSky(std::max(seconds, sky_seconds));
     look.fog_clouds = m_weather.fogClouds(m_around);
     look.darkness = darknessOf(m_around.sunlight);
+    look.seconds = m_around.seconds;
     const Rgba &direct = m_around.sunlight.direct, &around = m_around.sunlight.around;
     look.daylight = {std::min(direct.red + around.red, 1.0f), std::min(direct.green + around.green, 1.0f), std::min(direct.blue + around.blue, 1.0f), 1};
     m_taken.update(m_around, m_driver.world().taken_things);
@@ -707,8 +708,11 @@ void RaceScreen::showStandingLights(float darkness) {
         if (has_street_lamps) {
             addLights(m_around.lights, thing.lights.at(m_around.seconds), thing.thing, darkness, false);
         }
-        if (thing.has_signals) {
+        if (thing.lights.hasSignals()) {
             addSignals(m_around.lights, thing.lights.at(m_around.seconds), thing.thing, darkness, world.signals.onAt(thing.number));
+        }
+        if (thing.lights.hasBlinkers()) {
+            addBlinkers(m_around.lights, thing.lights.at(m_around.seconds), thing.thing, darkness);
         }
     }
 }

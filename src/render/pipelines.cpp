@@ -42,6 +42,12 @@ constexpr std::uint32_t BEAM_VERT[] = {
 constexpr std::uint32_t BEAM_FRAG[] = {
 #include "beam.frag.inc"
 };
+constexpr std::uint32_t HALO_VERT[] = {
+#include "halo.vert.inc"
+};
+constexpr std::uint32_t HALO_FRAG[] = {
+#include "halo.frag.inc"
+};
 constexpr std::uint32_t FINISH_VERT[] = {
 #include "finish.vert.inc"
 };
@@ -104,6 +110,8 @@ Shape shapeOf(PipelineKind kind, bool is_smooth) {
             return {.name = "rain and snow", .vertex = FALLING_VERT, .fragment = FALLING_FRAG, .alpha_use = ALPHA_SEE_THROUGH, .tests_depth = true, .is_mixed = true};
         case PipelineKind::BEAM:
             return {.name = "beams", .vertex = BEAM_VERT, .fragment = BEAM_FRAG, .alpha_use = ALPHA_SEE_THROUGH, .tests_depth = true, .is_mixed = true, .is_added = true};
+        case PipelineKind::HALO:
+            return {.name = "halos", .vertex = HALO_VERT, .fragment = HALO_FRAG, .is_mixed = true, .is_added = true};
         case PipelineKind::SHADOW_SOLID:
             return {.name = "shadows of solid models", .vertex = MODEL_VERT, .fragment = SHADOW_FRAG, .tests_depth = true, .writes_depth = true, .is_shadow = true};
         case PipelineKind::SHADOW_CUT_OUT:
@@ -198,7 +206,7 @@ VkPipeline Pipelines::get(PipelineKind kind, VkFormat format, VkSampleCountFlagB
 VkPipeline Pipelines::make(const Key& key) {
     const bool is_smooth = key.samples != VK_SAMPLE_COUNT_1_BIT;
     const Shape shape = shapeOf(key.kind, is_smooth);
-    const bool is_in_view = key.kind != PipelineKind::FINISH && key.kind != PipelineKind::OVERLAY;
+    const bool is_in_view = key.kind != PipelineKind::FINISH && key.kind != PipelineKind::OVERLAY && key.kind != PipelineKind::HALO;
 
     struct Constants {
         float nearer;

@@ -447,7 +447,7 @@ and not `onRaceEnd` and `onRide`.
 | `content.animations()` | Always* | A list of the IDs of all that mods have added |
 | `content.addToGroup(group, id, { weight =, seat =, min_speed =, max_speed = })` | Loading | Puts an animation into a group, of which one is picked by chance. The options can be left out |
 | `content.setPlace(model, place, { from =, position =, turn = })` | Loading | Adds a place to one bike or rider, or moves one |
-| `content.addLight(id, kind, { position = { x =, y =, z = }, glow =, turn =, color = { red =, green =, blue = } })` | Loading | A light on a bike, `base:bike_dumoto_500`, or on everything with a model, `base:model_car_taxi`. `kind`: `LightKind.HEAD`, `TAIL`, `STREET`, `LANTERN` or `GLOW`, which only glows and lights nothing, or one of the signals. `glow`: how large the glow is, 1 is usual, 0 none and 20 the most. `turn`: so many degrees further to the left it shines, 0 is usual. `color`: each from 0 to 1, such as `{ red = 1 }`; without it the light has the colour of its kind. In metres from the model's middle, at most 50: `x` ahead, `y` to the left, `z` up. At most 16 for each thing. The first one takes the place of all that the thing has by itself. See "Lights and the folder objects" |
+| `content.addLight(id, kind, { position = { x =, y =, z = }, glow =, turn =, halo =, color = { red =, green =, blue = } })` | Loading | A light on a bike, `base:bike_dumoto_500`, or on everything with a model, `base:model_car_taxi`. `kind`: `LightKind.HEAD`, `TAIL`, `STREET`, `LANTERN` or `GLOW`, which only glows and lights nothing, `BLINKER`, a police light that blinks by day too, or one of the signals. `glow`: how large the glow is, 1 is usual, 0 none and 20 the most. `turn`: so many degrees further to the left it shines, 0 is usual. `halo`: how large the round shine is that makes it stand out from far away, 1 is usual, 0 none and 6 the most; without it a light whose `glow` is 0 has none. `color`: each from 0 to 1, such as `{ red = 1 }`; without it the light has the colour of its kind. In metres from the model's middle, at most 50: `x` ahead, `y` to the left, `z` up. At most 16 for each thing. The first one takes the place of all that the thing has by itself. See "Lights and the folder objects" |
 | `content.removeLights(id)` | Loading | It has none then |
 | `content.ignoreLighting(id)` | Loading | A bike or a model, also one of your own, that always keeps its full colours: no sun, night, lamps or shadows change it. Things to pick up are so already |
 | `events.onRaceStart(function() end)` | Loading | When a race begins. Also in `ui.lua` |
@@ -1601,13 +1601,32 @@ Bikes also have all of their tuning, vehicles their size and a `scale` of their 
 keeps the thing in its full colours day and night. A change counts from the next start on.
 Online everybody needs the same files, except for lights and bones, which are only looks.
 
-A light is `[x, y, z]`, or `[x, y, z, 2]` with a glow twice as large as usual, or `[x, y, z, 2, 90]` if it is also turned 90 degrees to the left.
+A light is `[x, y, z]`, or `[x, y, z, 2]` with a glow twice as large as usual, or `[x, y, z, 2, 90]` if it is also turned 90 degrees to the left,
+or `[x, y, z, 2, 90, 3]` if its halo is three times as large as usual too. See "Halos".
 A colour of its own comes last, as in `[x, y, z, "#ff2020"]` or `[x, y, z, 2, "#30ff60"]`.
 `lights` has a list for each kind: `head`, `tail`, `street`, `lantern`, `glow`, `signal_red`, `signal_amber`, `signal_green`, `crossing_left`,
-`crossing_right`, `warning` and `arrow`. One thing can have 16 lights, and the glow is from 0 to 20.
+`crossing_right`, `warning`, `arrow` and `blinker`. One thing can have 16 lights, and the glow is from 0 to 20.
 The pictures on the walls of buildings have files too, such as `texture_b_apartment_2s_05.json`: `windows` has the left, top, right and
 bottom of each window in the picture's pixels, and `glow` says how far the light goes around them. All walls with that picture
 have these windows.
+
+### Halos
+
+From 20 metres on a lit lamp gets a soft round halo in its colour, which is full at 70 metres. It never gets smaller than a few
+pixels, so that the lamp can be seen from far away; fog and whatever stands before the lamp hide it. By day it is faint.
+Each light has its own: 0 is none, 1 the usual one, and up to 6 a larger one. A file that says nothing about it means the
+usual one, or none for a light whose glow is 0. "Halo far away" in the Object Editor changes it. Players can switch all halos
+off with "Light halos" in the graphics settings; then a mod's are gone as well.
+
+A `blinker` is one of the lights on top of a police car. It shines day and night, whatever `race.setVehicleLights` says. The game
+finds those of the original in the animated pictures of the police and the ambulance, and also in those of a mod's own models:
+a spot that goes on and off gets one, in its colour and its rhythm. As the picture shows the lamp itself, these have no glow, only a halo.
+One that you place somewhere else is on for half a second and off for half a second, and those with another colour than the
+first one shine in between. `content.addLight` takes the place of all lights that the thing had, so add the blinkers again
+if a police car should keep them:
+
+    content.addLight("base:model_car_police", LightKind.BLINKER, { position = { x = -0.14, y = 0.47, z = 1.9 }, glow = 0, halo = 1, color = { red = 1 } })
+    content.addLight("base:model_car_police", LightKind.BLINKER, { position = { x = -0.15, y = -0.7, z = 1.83 }, glow = 0, halo = 1, color = { blue = 1 } })
 
 The easiest way to place lights is "Object Editor" in the main menu: choose a thing, choose "Head lamp" and click on "Place this light", then on the thing. "Mark a window" marks one with two clicks, on a building or on anything else. "Color" gives the next light a colour of its own, such as a red "Only a glow" for the top of a tower.
 

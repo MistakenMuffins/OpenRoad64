@@ -2,9 +2,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 #include "assets/asset_names.hpp"
 #include "assets/model_places.hpp"
+#include "blinkers.hpp"
 #include "game/core/angles.hpp"
 #include "game/core/quat.hpp"
 
@@ -168,11 +170,10 @@ float frontOf(const TextId& id, const Model& model) {
     return findVehicle(id) != nullptr && is_sideways ? 90.0f : 0.0f;
 }
 
-std::vector<ObjectLight> usualLights(const TextId& id, const Model& model) {
+namespace {
+
+std::vector<ObjectLight> usualLamps(const TextId& id, const Model& model) {
     std::vector<ObjectLight> lights;
-    if (model.levels.empty()) {
-        return lights;
-    }
     if (const VehicleLights* const vehicle = findVehicle(id)) {
         const float front = frontOf(id, model);
         const float scale = std::max(model.highest.x - model.lowest.x, model.highest.y - model.lowest.y) / vehicle->length;
@@ -208,6 +209,18 @@ std::vector<ObjectLight> usualLights(const TextId& id, const Model& model) {
     return lights;
 }
 
+}  // namespace
+
+std::vector<ObjectLight> usualLights(const TextId& id, const Model& model, const ContentList<Texture>& textures) {
+    if (model.levels.empty()) {
+        return {};
+    }
+    std::vector<ObjectLight> lights = usualLamps(id, model);
+    std::ranges::transform(findBlinkers(model, textures), std::back_inserter(lights), &Blinker::light);
+    lights.resize(std::min(lights.size(), MOST_OBJECT_LIGHTS));
+    return lights;
+}
+
 const std::vector<ObjectLight>* findLights(const TextId& id, const ObjectLights& from_mods, const ObjectLights& from_files) {
     for (const ObjectLights* const lights : {&from_mods, &from_files}) {
         if (const auto found = lights->find(id); found != lights->end()) {
@@ -226,6 +239,8 @@ Light lightOf(const ObjectLight& light, const LitThing& thing, float strength, b
     const Vec3f ahead = toWorld({light.kind == TAIL ? -1.0f : 1.0f, 0, 0});
     shown.pool_along = ahead;
     const float above_floor = (light.position.z - thing.floor) * scale.z;
+    shown.halo = light.halo;
+    shown.halo_strength = strength;
     switch (light.kind) {
         case HEAD:
             shown.direction = toWorld({0.9703f, 0, -0.2419f});  // 14 degrees down, so that the beam ends on the road
@@ -245,6 +260,7 @@ Light lightOf(const ObjectLight& light, const LitThing& thing, float strength, b
             shown.reach = brakes ? 8.0f : 5.5f;
             shown.angle = 55;
             shown.glow = brakes ? 0.3f : 0.2f;
+            shown.halo_strength = (brakes ? 1.0f : 0.7f) * strength;
             shown.pool = brakes ? LightPool{.ahead = 2.2f, .half_width = 1.7f, .half_length = 2.2f, .strength = 0x90 / 255.0f * strength}
                                 : LightPool{.ahead = 1.6f, .half_width = 1.2f, .half_length = 1.6f, .strength = 0x48 / 255.0f * strength};
             break;
@@ -260,16 +276,20 @@ Light lightOf(const ObjectLight& light, const LitThing& thing, float strength, b
             shown.beam_length = height;
             shown.beam = 0.16f * strength;
             shown.glow = is_street ? 0.6f : 0.5f;
+            shown.halo_strength = 0.8f * strength;  // there are many of them
+            shown.halo_around = true;
             shown.pool.half_width = shown.pool.half_length = is_street ? 12.0f : 9.0f;
             shown.pool.strength = 0x50 / 255.0f * strength;
             break;
         }
         case GLOW:
+        case BLINKER:
             shown.direction = toWorld({0, 0, -1});
-            shown.color = LANTERN_COLOR;
+            shown.color = light.kind == BLINKER ? SIGNAL_RED : LANTERN_COLOR;
             shown.brightness = 0;
             shown.glow = 0.5f;
             shown.glow_around = strength;
+            shown.halo_around = true;
             break;
         case RED:
         case AMBER:
@@ -297,7 +317,7 @@ Light lightOf(const ObjectLight& light, const LitThing& thing, float strength, b
 
 void addLights(std::vector<Light>& to, std::span<const ObjectLight> lights, const LitThing& thing, float strength, bool brakes) {
     for (const ObjectLight& light : lights) {
-        if (isSignal(light.kind)) {
+        if (isSignal(light.kind) || light.kind == BLINKER) {
             continue;
         }
         to.push_back(lightOf(light, thing, strength, brakes));
@@ -312,6 +332,15 @@ void addSignals(std::vector<Light>& to, std::span<const ObjectLight> lights, con
         if (isSignal(light.kind) && (on & signalBit(light.kind)) != 0) {
             to.push_back(lightOf(light, thing, std::max(darkness, BY_DAY), false));
             to.back().pool.strength *= darkness;
+        }
+    }
+}
+
+void addBlinkers(std::vector<Light>& to, std::span<const ObjectLight> lights, const LitThing& thing, float darkness) {
+    constexpr float BY_DAY = 0.8f;
+    for (const ObjectLight& light : lights) {
+        if (light.kind == BLINKER) {
+            to.push_back(lightOf(light, thing, std::lerp(BY_DAY, 1.0f, darkness), false));
         }
     }
 }

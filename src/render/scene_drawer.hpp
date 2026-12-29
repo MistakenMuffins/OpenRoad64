@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <map>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "gpu_types.hpp"
@@ -44,13 +45,15 @@ public:
         std::vector<Run> see_through;  // the farthest first
         std::uint32_t falling = 0;     // drops and flakes
         std::uint32_t lights = 0;      // of which the beams and glows are seen
+        std::uint32_t halos = 0;
         std::uint64_t instances = 0;
         std::uint64_t triangles = 0;
     };
     // What this view sees. `picture_height` is that of the picture the view is a part of.
+    // `depth_picture`: the number of the texture that will have the picture's depth, for the halos.
     // `shadows`: from prepareShadows() for the same view, and the map that they are drawn to; nothing without shadows.
     ViewDraws prepareView(const View& view, const PixelRect& rect, const PixelRect& picture, const RenderSettings& settings,
-                          FrameMemory& memory, const ViewDraws* shadows = nullptr, std::uint32_t shadow_map = 0);
+                          FrameMemory& memory, std::uint32_t depth_picture, const ViewDraws* shadows = nullptr, std::uint32_t shadow_map = 0);
     // What the sun sees around a view.
     ViewDraws prepareShadows(const View& view, const RenderSettings& settings, FrameMemory& memory);
 
@@ -93,6 +96,8 @@ private:
     void setWeather(GpuView& out, const View& view) const;
     // The lamps nearest to the camera, for all that they light and for their beams. `rect`: see prepareView().
     void setLamps(GpuView& out, const View& view, const PixelRect& rect, FrameMemory& memory);
+    // Returns how many there are.
+    std::uint32_t setHalos(GpuView& out, const View& view, const PixelRect& rect, std::uint32_t depth_picture, FrameMemory& memory);
     // For the shadow map, whose middle is `middle`. `eye` is the player's camera: his levels of detail throw the shadows.
     void collectCasters(const PlacedScene& scene, const GpuView& sun, const Vec3d& middle, const Vec3d& eye, float detail_distance);
     void addSeen(std::uint32_t instance, const ModelLevel& level);
@@ -127,5 +132,6 @@ private:
     std::vector<VkDrawIndexedIndirectCommand> m_commands;
     std::vector<GpuLight> m_lamps;
     LampTiles m_lamp_tiles;
+    std::vector<std::pair<float, GpuHalo>> m_halos;  // with their distances
     std::vector<std::uint32_t> m_drawn;               // for GpuView::drawn
 };
