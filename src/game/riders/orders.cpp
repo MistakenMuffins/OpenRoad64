@@ -2,6 +2,7 @@
 
 #include <cmath>
 
+#include "game/cars/free_cars.hpp"
 #include "game/world.hpp"
 
 namespace {
@@ -27,8 +28,6 @@ const Body* bodyOf(const World& world, const Aim& aim) {
     return nullptr;
 }
 
-bool hasLeft(const World& world, const Aim& aim) { return aim.kind != AimKind::NOTHING && aim.kind != AimKind::PLACE && bodyOf(world, aim) == nullptr; }
-
 // Whoever goes for them has done it, or can't any more: people never get up again, and who is out doesn't come back.
 bool isOver(const World& world, const Aim& target) {
     if (target.kind == AimKind::PERSON) {
@@ -43,9 +42,10 @@ bool isSame(const Aim& a, const Aim& b) {
     return a.kind == b.kind && a.rider == b.rider && a.person == b.person && a.vehicle == b.vehicle && RR_vec3DistanceSq(a.place, b.place) == 0;
 }
 
-bool isWhole(const Aim& aim) { return isWithin(aim.place.x, FARTHEST_ORDER) && isWithin(aim.place.y, FARTHEST_ORDER) && isWithin(aim.place.z, FARTHEST_ORDER); }
-
 }  // namespace
+
+bool hasLeft(const World& world, const Aim& aim) { return aim.kind != AimKind::NOTHING && aim.kind != AimKind::PLACE && bodyOf(world, aim) == nullptr; }
+bool isWhole(const Aim& aim) { return isWithin(aim.place.x, FARTHEST_ORDER) && isWithin(aim.place.y, FARTHEST_ORDER) && isWithin(aim.place.z, FARTHEST_ORDER); }
 
 bool isThere(const World& world, const Aim& aim) {
     if (aim.kind == AimKind::RIDER) {
@@ -148,6 +148,7 @@ void tidyOrders(World& world) {
             orders.task_state.next_aim = {};
         }
     }
+    tidyCarOrders(world);
 }
 
 namespace {

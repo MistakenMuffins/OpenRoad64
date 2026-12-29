@@ -5,6 +5,7 @@
 #include <cmath>
 #include <type_traits>
 
+#include "game/cars/free_cars.hpp"
 #include "game/race/track_path.hpp"
 #include "game/race/live_changes.hpp"
 #include "game/race/spawn_plan.hpp"
@@ -18,6 +19,7 @@ template <> constexpr int COUNT_OF<AimKind> = AIM_KIND_COUNT;
 template <> constexpr int COUNT_OF<AttackMove> = ATTACK_MOVE_COUNT;
 template <> constexpr int COUNT_OF<BikeState> = 14;
 template <> constexpr int COUNT_OF<CarChase> = CAR_CHASE_COUNT;
+template <> constexpr int COUNT_OF<CarTask> = CAR_TASK_COUNT;
 template <> constexpr int COUNT_OF<ChaseEnd> = CHASE_END_COUNT;
 template <> constexpr int COUNT_OF<ControlsFilter> = 5;
 template <> constexpr int COUNT_OF<GestureUse> = GESTURE_USE_COUNT;
@@ -329,14 +331,39 @@ void listMembers(Data& data, T& model) {
     auto& [object_kind, kind, height, width, length, speed_scale] = model;
     data(object_kind, kind, height, width, length, speed_scale);
 }
+template <typename Data, Is<CarControls> T>
+void listMembers(Data& data, T& controls) {
+    auto& [steer, throttle, brake, reverses, has_handbrake] = controls;
+    data(steer, throttle, brake, reverses, has_handbrake);
+}
+template <typename Data, Is<CarOrders> T>
+void listMembers(Data& data, T& orders) {
+    auto& [has_offset, offset, speed, most_speed, minds_others, task, aim, distance, task_step, has_controls, controls] = orders;
+    data(has_offset, offset, speed, most_speed, minds_others, task, aim, distance, task_step, has_controls, controls);
+}
+template <typename Data, Is<CarMotion> T>
+void listMembers(Data& data, T& motion) {
+    auto& [controls, steer_angle] = motion;
+    data(controls, steer_angle);
+}
+template <typename Data, Is<CarWay> T>
+void listMembers(Data& data, T& way) {
+    auto& [is_done] = way;
+    data(is_done);
+}
+template <typename Data, Is<CarState> T>
+void listMembers(Data& data, T& state) {
+    auto& [motion, way] = state;
+    data(motion, way);
+}
 template <typename Data, Is<Vehicle> T>
 void listMembers(Data& data, T& vehicle) {
     auto& [object_kind, kind, number, is_driving, off_world, is_kept, dir, offset, lane_side, node, t, node_length, node_dist, dist, order,
            wheelbase, height, width, length, mode, new_mode, speed_scale, target_speed, accel, chase_time, chase, chased, last_end, body, obj, ground_normal, level_side,
-           pass_dist_sq] = vehicle;
+           pass_dist_sq, orders, is_free, state] = vehicle;
     data(object_kind, kind, number, is_driving, off_world, is_kept, dir, offset, lane_side, node, t, node_length, node_dist, dist, order,
          wheelbase, height, width, length, mode, new_mode, speed_scale, target_speed, accel, chase_time, chase, chased, last_end, body, obj, ground_normal, level_side,
-         pass_dist_sq);
+         pass_dist_sq, orders, is_free, state);
 }
 template <typename Data, Is<Person> T>
 void listMembers(Data& data, T& person) {
@@ -804,7 +831,7 @@ bool isWhole(const Vehicle& vehicle, const TrackPath& path, const WorldMap& map)
     const auto has_ground = [&](const GroundPoint& point) { return isFound(point.now.triangle, map) && isFound(point.before.triangle, map); };
     return isWithin(vehicle.object_kind, 0, static_cast<int>(map.object_kinds.size()) - 1) && vehicle.kind >= VehicleKind::CAR &&
            isWithin(vehicle.node, 0, std::max(path.lastCurve(), 0)) && vehicle.node % 2 == 0 && vehicle.number >= 0 &&
-           vehicle.body.params.sphere_count == 0 && std::ranges::all_of(vehicle.obj, has_ground);
+           vehicle.body.params.sphere_count == 0 && std::ranges::all_of(vehicle.obj, has_ground) && isWhole(vehicle.orders) && isWhole(vehicle.state);
 }
 
 bool isWhole(const Person& person, const WorldMap& map) {

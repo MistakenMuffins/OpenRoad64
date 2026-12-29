@@ -252,6 +252,9 @@ are only good in the race that you got them in, so don't keep them for the next 
 | `vehicle.isPolice()` | Race | |
 | `vehicle.isOncoming()` | Race | Whether it drives against the race |
 | `vehicle.isInRace()` | Race | `false` once it has left, as they do when they are far behind all players. Then every other function of it is an error |
+| `vehicle.takeOver()` | Race | Takes it out of the traffic: it is free, and drives on along the road. See "Free cars" |
+| `vehicle.giveBack()` | Race | It goes back to its lane and is one of the traffic again |
+| `vehicle.isFree()` | Race | |
 | `vehicle.startChase(rider)` | Race | Only for police cars: the car is after that one now. Gives whether it is: not if it is oncoming, or the rider is out of the race |
 | `vehicle.endChase()` | Race | Only for police cars: it only drives along, whoever passes |
 | `vehicle.isChasing()` | Race | |

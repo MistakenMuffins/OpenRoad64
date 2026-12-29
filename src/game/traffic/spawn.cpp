@@ -115,7 +115,9 @@ VehicleId enter(World& world, Vehicle& car) {
 int mostVehicles(const World& world) { return 20 * std::max(playerCount(world), 1); }
 
 int spawnedVehicles(const World& world) {
-    return static_cast<int>(std::ranges::count_if(world.race.traffic, [&](VehicleId id) { return !world.vehicles.find(id)->is_kept; }));
+    return static_cast<int>(std::ranges::count_if(world.race.traffic, [&](VehicleId id) { const Vehicle& car = *world.vehicles.find(id);
+        return !car.is_kept && !car.is_free;
+    }));
 }
 
 }  // namespace
@@ -217,6 +219,23 @@ VehicleId addVehicle(World& world, const TrackPath& path, int model, float dist,
     return enter(world, car);
 }
 
+VehicleId addVehicleAt(World& world, int model, const Vec3f& pos, float heading) {
+    const std::vector<VehicleModel>& models = world.content.vehicles;
+    if (model < 0 || model >= static_cast<int>(models.size())) {
+        return {};
+    }
+    Vehicle car;
+    car.number = world.race.vehicles_spawned++;
+    car.body.params = vehicleBody();
+    setModel(car, models[static_cast<std::size_t>(model)]);
+    RR_trafficPlaceAt(car, RR_vec3ToVec2(pos), {consoleCos(heading), consoleSin(heading)}, world.content.ride_tuning.gravity);
+    Body& body = car.body;
+    body.pos.z = body.pos_next.z = pos.z;
+    body.vel = body.vel_next = {};
+    body.speed = body.speed_next = 0;
+    return enter(world, car);
+}
+
 void removeVehicle(World& world, VehicleId id) {
     if (world.vehicles.remove(id)) {
         RR_trafficSort(world);
@@ -231,7 +250,7 @@ void leaveFarTraffic(Ride& ride) {
     const std::vector<VehicleId> traffic = ride.world.race.traffic;
     for (const VehicleId id : traffic) {
         const Vehicle& vehicle = *ride.world.vehicles.find(id);
-        if (!vehicle.is_kept && !near.has(vehicle.body.pos_next)) {
+        if (!vehicle.is_kept && !vehicle.is_free && !near.has(vehicle.body.pos_next)) {
             removeVehicle(ride.world, id);
         }
     }

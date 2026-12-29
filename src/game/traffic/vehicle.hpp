@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdint>
 
+#include "game/cars/car_state.hpp"
 #include "game/physics/body.hpp"
 #include "game/physics/ground.hpp"
 #include "game/race/standing.hpp"
@@ -91,4 +92,11 @@ struct Vehicle {
     Vec3f level_side = {0, 1, 0};      // to its left, level
     // It is heard when it passes the first player nearer than this (squared). Below 0: it isn't.
     float pass_dist_sq = -100;
+
+    // --- By a mod's word (game/cars) ---
+    CarOrders orders;
+    // Taken over from the traffic: it has a real car's physics and drives anywhere. Its place on the path is then where it is beside the
+    // race's road, however far away, and `mode`, `chase` and the speeds above don't count.
+    bool is_free = false;
+    CarState state;
 };

@@ -108,6 +108,9 @@ constexpr float FARTHEST_ORDER = 1e6f;  // metres
 
 // Whether that one is there and can be reached now: a rider who is in the race, a person who isn't knocked down.
 bool isThere(const World& world, const Aim& aim);
+// It is one that isn't in the race any more.
+bool hasLeft(const World& world, const Aim& aim);
+bool isWhole(const Aim& aim);  // no numbers that a script couldn't have set
 // Where it is now. Nowhere special if it isn't there.
 Vec3f placeOf(const World& world, const Aim& aim);
 Vec3f speedOf(const World& world, const Aim& aim);  // metres a second

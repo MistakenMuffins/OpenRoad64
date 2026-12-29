@@ -3,6 +3,10 @@ add_library(game STATIC
     attachments.cpp
     cues.cpp
     gestures.cpp
+    cars/car_driver.cpp
+    cars/car_physics.cpp
+    cars/car_tuning.cpp
+    cars/free_cars.cpp
     core/angles.cpp
     core/quat.cpp
     core/vec.cpp

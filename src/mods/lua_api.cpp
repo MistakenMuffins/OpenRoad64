@@ -32,6 +32,7 @@
 #include "mods/lua_talk.hpp"
 #include "mods/lua_tasks.hpp"
 #include "mods/lua_things.hpp"
+#include "mods/lua_vehicles.hpp"
 #include "mods/mod_files.hpp"
 #include "mods/mod_lang.hpp"
 
@@ -2027,7 +2028,7 @@ ScriptMod& addScriptMod(ScriptState& state, const std::string& id, ModKind kind)
     mod.kind = kind;
     mod.memory = &state.sandbox.addMemory(MAX_SCRIPT_MEMORY);
     mod.globals = state.sandbox.makeGlobals();
-    addModules(state, mod, {GAME_FUNCTIONS, playFunctions(), orderFunctions(), taskFunctions(), policeFunctions(), peopleFunctions()});
+    addModules(state, mod, {GAME_FUNCTIONS, playFunctions(), orderFunctions(), taskFunctions(), policeFunctions(), peopleFunctions(), vehicleFunctions()});
     mod.globals.raw_set("shared", makeShared(state));
     mod.globals.raw_set("options", makeOptions(state));
     sol::state_view lua = state.sandbox.lua();

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "game/cars/free_cars.hpp"
 #include "game/core/angles.hpp"
 #include "game/core/numbers.hpp"
 #include "game/race/racer_info.hpp"
@@ -426,7 +427,12 @@ void RR_trafficFollowGround(const Ride& ride, Vehicle& car) {
 
 // Left out: the sound of its engine, as a player's PC knows by itself how each vehicle drives.
 void RR_trafficUpdate(Ride& ride, Vehicle& car) {
-    if (car.is_driving) {
+    if (!car.is_driving) {
+        return;
+    }
+    if (car.is_free) {
+        stepFreeCar(ride, car);
+    } else {
         Drive(ride, car).run();
     }
 }

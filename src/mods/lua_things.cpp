@@ -4,7 +4,7 @@
 #include <cmath>
 
 #include "mods/lua_people.hpp"
-#include "mods/lua_police.hpp"
+#include "mods/lua_vehicles.hpp"
 
 namespace {
 
@@ -108,6 +108,14 @@ Aim aimFromLua(const ScriptState& state, const CallName& call, const sol::object
         fail("{} needs a rider, a person, a vehicle or a place like {{ x = 1, y = 2, z = 3 }}, got {}", call.text(), describe(given));
     }
     return aim;
+}
+
+RiderId toRider(const ScriptState& state, const CallName& call, const sol::object& given) {
+    const Aim aim = aimFromLua(state, call, given);
+    if (aim.kind != AimKind::RIDER) {
+        fail("{} needs a rider, got {}", call.text(), describe(given));
+    }
+    return aim.rider;
 }
 
 sol::object aimForLua(ScriptState& state, const Aim& aim) {
