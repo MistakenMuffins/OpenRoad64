@@ -80,6 +80,22 @@ bool brakesNow(const Vehicle& vehicle) {
     return controls.brake > 0 || controls.has_handbrake;
 }
 
+// What somebody sits in is corrected with them. It turns about its rear end, as RiderCorrection::bike_place is of that.
+template <typename Shown>
+void correct(std::vector<Shown>& all, const World& world, decltype(Shown::id) Seat::* sits_in, std::span<const RiderCorrection> corrections) {
+    for (const RiderCorrection& by : corrections) {
+        const Rider* const rider = world.riders.find(by.id);
+        const auto shown = rider != nullptr && rider->seat.*sits_in ? std::ranges::find(all, rider->seat.*sits_in, &Shown::id) : all.end();
+        if (shown == all.end()) {
+            continue;
+        }
+        ThingPlace& now = shown->now;
+        const Vec3f& rear = rider->machine.draw_rear_pos;
+        const Vec3f to_foot = RR_vec3Sub(now.place, rear);
+        now = {RR_vec3Add(RR_vec3Add(rear, by.bike_place), RR_quatRotate(by.bike_turn, to_foot)), RR_quatMul(by.bike_turn, now.rotation)};
+    }
+}
+
 void updateTracks(ShownVehicle& shown, const Vehicle& vehicle, const ShownVehicle* known) {
     constexpr float LEAST_FOR_MARK = 0.5f;
     shown.has_tracks = vehicle.is_free;
@@ -101,7 +117,7 @@ void updateTracks(ShownVehicle& shown, const Vehicle& vehicle, const ShownVehicl
 
 }  // namespace
 
-void updateShownVehicles(std::vector<ShownVehicle>& vehicles, const World& world) {
+void updateShownVehicles(std::vector<ShownVehicle>& vehicles, const World& world, std::span<const RiderCorrection> corrections) {
     updateShown(vehicles, world.vehicles, world.rules.stepSeconds(), [&world](ShownVehicle& shown, const Vehicle& vehicle, const ShownVehicle* known) {
         constexpr float STANDS = 0.5f, BRAKES = 1.5f;  // metres a second, and that each second
         shown.speed = vehicle.body.speed;
@@ -112,6 +128,7 @@ void updateShownVehicles(std::vector<ShownVehicle>& vehicles, const World& world
         shown.velocity = vehicle.body.vel;
         updateTracks(shown, vehicle, known);
     });
+    correct(vehicles, world, &Seat::vehicle, corrections);
 }
 
 void updateShownPeople(std::vector<ShownPerson>& people, const World& world) {
@@ -130,8 +147,9 @@ void updateShownPeople(std::vector<ShownPerson>& people, const World& world) {
     });
 }
 
-void redoShownVehicles(std::vector<ShownVehicle>& vehicles, std::span<const ShownVehicle> before, const World& world, float part) {
-    redoShown(vehicles, before, part, [&] { updateShownVehicles(vehicles, world); });
+void redoShownVehicles(std::vector<ShownVehicle>& vehicles, std::span<const ShownVehicle> before, const World& world, float part,
+                       std::span<const RiderCorrection> corrections) {
+    redoShown(vehicles, before, part, [&] { updateShownVehicles(vehicles, world, corrections); });
 }
 
 void redoShownPeople(std::vector<ShownPerson>& people, std::span<const ShownPerson> before, const World& world, float part) {
@@ -140,7 +158,7 @@ void redoShownPeople(std::vector<ShownPerson>& people, std::span<const ShownPers
 
 // --- Objects of mods ---
 
-void updateShownObjects(std::vector<ShownObject>& objects, const World& world) {
+void updateShownObjects(std::vector<ShownObject>& objects, const World& world, std::span<const RiderCorrection> corrections) {
     const float step_seconds = world.rules.stepSeconds();
     updateShown(objects, world.objects, step_seconds, [&](ShownObject& shown, const MovingObject& object, const ShownObject*) {
         shown.kind = object.kind;
@@ -152,8 +170,10 @@ void updateShownObjects(std::vector<ShownObject>& objects, const World& world) {
         shown.animation_now = static_cast<double>(steps) * static_cast<double>(step_seconds);
         shown.animation_before = std::max(shown.animation_now - static_cast<double>(step_seconds), 0.0);
     });
+    correct(objects, world, &Seat::object, corrections);
 }
 
-void redoShownObjects(std::vector<ShownObject>& objects, std::span<const ShownObject> before, const World& world, float part) {
-    redoShown(objects, before, part, [&] { updateShownObjects(objects, world); });
+void redoShownObjects(std::vector<ShownObject>& objects, std::span<const ShownObject> before, const World& world, float part,
+                      std::span<const RiderCorrection> corrections) {
+    redoShown(objects, before, part, [&] { updateShownObjects(objects, world, corrections); });
 }

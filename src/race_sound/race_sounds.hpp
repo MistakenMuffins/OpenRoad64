@@ -36,6 +36,8 @@ public:
     struct Places {
         std::function<std::optional<Vec3f>(RiderId)> rider;
         std::function<std::optional<Vec3f>(VehicleId)> vehicle;
+        // Whether a listener sits in it: then it is heard from the front, as their own bike is.
+        std::function<bool(VehicleId)> is_own_vehicle = nullptr;
     };
     void follow(const Places& places);
 

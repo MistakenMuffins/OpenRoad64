@@ -10,6 +10,7 @@
 #include "debug/watchdog.hpp"
 #include "game/physics/collisions.hpp"
 #include "game/race/track_path.hpp"
+#include "game/things/seats.hpp"
 #include "menu/menu_style.hpp"
 #include "race_view/daylight.hpp"
 
@@ -391,8 +392,9 @@ void RaceScreen::feel(const std::vector<RideEvent>& events) {
         const bool is_daze = event.kind == RideEventKind::STUNNED || event.kind == RideEventKind::BLINDED;
         const bool is_blow = is_daze || event.kind == RideEventKind::BLOW || event.kind == RideEventKind::BIKE_KICKED || event.kind == RideEventKind::WHEEL_JAMMED;
         const bool is_person = event.kind == RideEventKind::HIT_PERSON;
-        const auto view = std::ranges::find(m_views, event.rider, &RaceView::rider);
-        if ((is_hit && event.strength >= HARD_HIT) || is_blow || is_person || event.kind == RideEventKind::CRASH) {
+        const bool is_crash = (event.kind == RideEventKind::VEHICLE_HIT_THING || event.kind == RideEventKind::VEHICLES_CRASH) && event.strength * IMPULSE_PER_SPEED >= HARD_HIT;
+        const auto view = is_crash ? viewIn(event.vehicle, {}) : std::ranges::find(std::as_const(m_views), event.rider, &RaceView::rider);
+        if (is_crash || (is_hit && event.strength >= HARD_HIT) || is_blow || is_person || event.kind == RideEventKind::CRASH) {
             if (view == m_views.end()) {
                 continue;
             }
@@ -528,7 +530,15 @@ std::optional<Vec3f> RaceScreen::shownPlace(ObjectId id) const {
 }
 
 CueSounds::Places RaceScreen::shownPlaces() const {
-    return {[this](RiderId id) { return shownPlace(id); }, [this](VehicleId id) { return shownPlace(id); }, [this](ObjectId id) { return shownPlace(id); }};
+    return {[this](RiderId id) { return shownPlace(id); }, [this](VehicleId id) { return shownPlace(id); }, [this](ObjectId id) { return shownPlace(id); },
+            [this](VehicleId vehicle, ObjectId object) { return viewIn(vehicle, object) != m_views.end(); }};
+}
+
+std::vector<RaceView>::const_iterator RaceScreen::viewIn(VehicleId vehicle, ObjectId object) const {
+    return std::ranges::find_if(m_views, [&](const RaceView& view) {
+        const Rider* const rider = m_driver.world().riders.find(view.rider);
+        return rider != nullptr && isSeated(*rider) && rider->seat.vehicle == vehicle && rider->seat.object == object;
+    });
 }
 
 std::vector<WorldDrawList> RaceScreen::drawWorld() {
@@ -611,7 +621,7 @@ void RaceScreen::hear(Uint64 now_ns) {
     m_sound.ownCues().follow(own_riders, places);
     m_race_cues.follow(own_riders, places);
     m_sound.chooseSong(!own_cues.song.empty() ? own_cues.song : m_driver.world().cues.song);
-    m_race_sounds.follow({places.rider, places.vehicle});
+    m_race_sounds.follow({places.rider, places.vehicle, [&places](VehicleId id) { return places.is_own(id, {}); }});
     m_sound.update(m_settings, now_ns);
 }
 

@@ -48,7 +48,7 @@ CameraAngles anglesFor(const RaceCamera& camera, const RiderSight& rider, float 
 float headingTo(const Vec3f& from, const Vec3f& to) { return RR_atan2Fast(to.y - from.y, to.x - from.x); }
 
 float RR_cameraModeFollow(const RiderSight& rider) {
-    if (rider.speed > 5) {
+    if (rider.speed > 5 && !rider.backs_up) {
         return RR_atan2Fast(rider.velocity.y, rider.velocity.x) - rider.bike_euler.x * YAW_PER_LEAN;
     }
     return rider.bike_euler.z - rider.bike_euler.x * YAW_PER_LEAN;
@@ -215,6 +215,7 @@ void RR_cameraUpdateDirs(RaceCamera& camera, const CameraSight& sight) {
     const float rate = rateFor(camera.mode == CameraMode::AUTO ? FOLLOW_RATE_AUTO : FOLLOW_RATE, sight.frames);
     camera.eye_rotation = RR_quatSlerp(rate, camera.eye_rotation, RR_eulerToQuat(wanted.eye));
     camera.look_rotation = RR_quatSlerp(rate, camera.look_rotation, RR_eulerToQuat(wanted.look));
+    camera.reach += (sight.watched.camera_reach - camera.reach) * rateFor(FOLLOW_RATE, sight.frames);
     camera.eye_direction = RR_quatRotate(camera.eye_rotation, AHEAD);
     camera.look_direction = RR_quatRotate(camera.look_rotation, AHEAD);
 }
@@ -227,12 +228,13 @@ CameraPlace RR_cameraUpdate(RaceCamera& camera, const CameraSight& sight, const 
     CameraPlace place;
     place.target = shows_fallen ? shown.body_place : shown.bike_middle;
     place.middle = place.target;
-    const float distance = std::min(camera.distance.back * camera.zoom, MOST_BACK);
+    const float reach = camera.reach * camera.zoom;
+    const float distance = std::min(camera.distance.back * camera.zoom, MOST_BACK) + reach;
     place.eye = EyePlacer(camera, ground, place.target, camera.eye_direction, distance, sight.frames).place(bugs);
 
     // It looks ahead of the bike, less far the more the eye was raised.
     place.eye.z += camera.raise;
-    const float ahead = RR_maxF(1, camera.distance.ahead - camera.raise);
+    const float ahead = RR_maxF(1, camera.distance.ahead + camera.reach * 0.5f - camera.raise);
     place.target.x += camera.look_direction.x * ahead * camera.zoom;
     place.target.y += camera.look_direction.y * ahead * camera.zoom;
     place.target.z += camera.look_direction.z * ahead * camera.zoom;
@@ -248,6 +250,7 @@ void putCameraBehind(RaceCamera& camera, const RiderSight& rider, float heading)
     camera.mode = CameraMode::FOLLOW;
     camera.raise = 0;
     camera.back_scale = 1;
+    camera.reach = rider.camera_reach;
 }
 
 void putCameraAtStart(RaceCamera& camera, const RiderSight& rider) {

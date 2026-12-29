@@ -61,6 +61,11 @@ struct RiderSight {
 
     WheelTrack rear, front;
 
+    // In a vehicle or an object: then neither the bike nor the rider is drawn.
+    bool is_seated = false;
+    float camera_reach = 0;  // how many metres further away the camera has to be than from a bike
+    bool backs_up = false;   // slowly backwards: the camera doesn't turn round for that
+
     // For the camera.
     bool is_on_bike = true;
     bool is_finished = false;

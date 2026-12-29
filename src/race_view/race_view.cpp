@@ -295,11 +295,11 @@ void RaceShow::step(const World& world, std::span<const RiderCorrection> correct
     m_riders_before = riders;
     updateShownRiders(riders, world, corrections);
     m_vehicles_before = vehicles;
-    updateShownVehicles(vehicles, world);
+    updateShownVehicles(vehicles, world, corrections);
     m_people_before = people;
     updateShownPeople(people, world);
     m_objects_before = objects;
-    updateShownObjects(objects, world);
+    updateShownObjects(objects, world, corrections);
     stepMarks(world.cues);
     noteWorld(world);
 }
@@ -307,9 +307,9 @@ void RaceShow::step(const World& world, std::span<const RiderCorrection> correct
 void RaceShow::redo(const World& world, float part_of_step, std::span<const RiderCorrection> corrections) {
     m_marks.takeBack();
     redoShownRiders(riders, m_riders_before, world, part_of_step, corrections);
-    redoShownVehicles(vehicles, m_vehicles_before, world, part_of_step);
+    redoShownVehicles(vehicles, m_vehicles_before, world, part_of_step, corrections);
     redoShownPeople(people, m_people_before, world, part_of_step);
-    redoShownObjects(objects, m_objects_before, world, part_of_step);
+    redoShownObjects(objects, m_objects_before, world, part_of_step, corrections);
     stepMarks(world.cues);
     noteWorld(world);
 }
@@ -425,6 +425,9 @@ void RaceShow::pose(Figure& figure, const RiderSight& state, float seconds, cons
 }
 
 void RaceShow::addRider(RaceView& view, const ShownRider& rider, const RiderSight& state, const Figure& figure, const RaceLook& look) {
+    if (state.is_seated) {
+        return;
+    }
     Scene& scene = view.m_scene;
     const Vec3f& eye = view.m_shown.eye;
     const Levels levels = levelsOf(view, eye, state, look.detail_distance);
@@ -444,7 +447,7 @@ void RaceShow::addRider(RaceView& view, const ShownRider& rider, const RiderSigh
         instance.first_pose = firstPoseOf(model, first_pose, instance.level);
     };
 
-    if (const Models bike = find(bikeModel(rider.bike)); bike.model != nullptr) {
+    if (const Models bike = find(bikeModel(rider.bike)); bike.model != nullptr && !state.is_seated) {
         const std::uint32_t first_pose = addWheelPoses(scene, *bike.model, figure.wheels, look.bugs);
         moveParts(std::span(scene.poses).subspan(first_pose), *bike.model, look.parts);
         Instance& instance = add(bike, state.bike_place, state.bike_rotation, lightOf(state.bike_color));

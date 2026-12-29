@@ -5,6 +5,7 @@
 
 #include "game/physics/collisions.hpp"
 #include "game/race/rules.hpp"
+#include "game/things/seats.hpp"
 
 namespace {
 
@@ -70,7 +71,7 @@ void RaceSounds::updateLasting(bool has_moved) {
     m_sfx.phase_seconds += world.rules.stepSeconds();
     if (has_moved) {
         for (const auto [id, rider] : world.riders) {
-            if (rider.is_active) {
+            if (isOutside(rider)) {
                 RR_bikeSoundsUpdate(m_sfx, rider);
             }
         }
@@ -201,6 +202,10 @@ void RaceSounds::follow(const Places& places) {
             }
             place = places.rider(*rider);
         } else if (const VehicleId* const vehicle = std::get_if<VehicleId>(&playing.source)) {
+            if (places.is_own_vehicle && places.is_own_vehicle(*vehicle)) {
+                m_sfx.player->setPlace(playing.id, std::nullopt);
+                continue;
+            }
             place = places.vehicle(*vehicle);
         }
         if (place) {

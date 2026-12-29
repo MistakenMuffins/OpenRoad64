@@ -4,7 +4,8 @@
 //     ride_pictures [jump] ROM FOLDER NAME FIRST COUNT EVERY [RIDER]    a sheet of COUNT pictures, one after each EVERY steps
 //
 // With fight=WEAPON instead of jump, a number from 1 on (see weapon.hpp), the player rides beside the others and strikes all the
-// time with that weapon; with fight=0 he kicks. The number can be followed by more views: fight=5x4.
+// time with that weapon; with fight=0 he kicks. With sit=MODEL he sits in a vehicle or, if the game has none of that model, in an object
+// that flies along the road: sit=base:model_blimp@60 with the camera 60 m away. The number can be followed by more views: fight=5x4.
 //
 // Everybody follows the road with roadInput(); the player, rider 0, leaves it on purpose after 12 seconds. With jump they ride
 // on Bumps N Jumps instead, on the bikes of level 1, and he stays on the road. The race is always the same one, so the log
@@ -20,9 +21,13 @@
 #include "../render/render_test_tools.hpp"
 #include "../road_input.hpp"
 #include "assets/asset_names.hpp"
+#include "game/cars/free_cars.hpp"
 #include "game/race/race_content.hpp"
 #include "game/race/race_step.hpp"
 #include "game/riders/figure.hpp"
+#include "game/things/motion.hpp"
+#include "game/things/moving_object.hpp"
+#include "game/things/seats.hpp"
 #include "race_view/race_view.hpp"
 
 namespace {
@@ -36,7 +41,7 @@ class ScriptedRace {
 public:
     static constexpr int NO_FIGHT = -1;
 
-    ScriptedRace(const Assets& assets, bool jumps, int fight) : m_map(assets.world), m_inputs(RIDERS), m_jumps(jumps), m_fight(fight) {
+    ScriptedRace(const Assets& assets, bool jumps, int fight, const std::string& seat) : m_map(assets.world), m_inputs(RIDERS), m_jumps(jumps), m_fight(fight), m_seat(seat.substr(0, seat.find('@'))), m_camera_distance(seat.find('@') != std::string::npos ? std::strtof(seat.c_str() + seat.find('@') + 1, nullptr) : 0) {
         world.content = raceContent(assets);
         world.rules.level = jumps ? RaceLevel::LEVEL_1 : RaceLevel::LEVEL_3;
         world.random.seed = 64;
@@ -61,6 +66,9 @@ public:
         if (m_fight != NO_FIGHT) {
             fight();
         }
+        if (!m_seat.empty()) {
+            sit();
+        }
         events.clear();
         stepRace(world, m_map, m_inputs, events);
     }
@@ -69,6 +77,31 @@ public:
     std::vector<RideEvent> events;
 
 private:
+    void sit() {
+        constexpr float HEIGHT = 25, SPEED = 25;  // metres over the road, and a second
+        Rider& player = *world.riders.find({0, 1});
+        const Body& bike = player.machine.body;
+        if (world.step == 8 * static_cast<std::uint32_t>(world.rules.steps_per_second)) {
+            const auto kind = static_cast<int>(std::ranges::find(m_map.object_kinds, *TextId::parse(m_seat), &ObjectKind::model) - m_map.object_kinds.begin());
+            const auto model = std::ranges::find(world.content.vehicles, kind, &VehicleModel::object_kind);
+            const Vec3f place = RR_vec3Add(bike.pos, RR_vec3Scale(bike.axes.x, 30));
+            Seat seat;
+            seat.camera_distance = m_camera_distance;
+            if (model != world.content.vehicles.end()) {
+                seat.vehicle = addFreeCar(world, static_cast<int>(model - world.content.vehicles.begin()), place, bike.euler.z);
+            } else {
+                seat.object = addObject(world, kind, {place.x, place.y, place.z + HEIGHT}, bike.euler.z);
+            }
+            sitIn(world, player, seat);
+            const Vec3f size = seatSize(world, seat);
+            std::printf("%s: %.1f x %.1f x %.1f m\n", m_seat.c_str(), size.x, size.y, size.z);
+        }
+        if (MovingObject* const craft = world.objects.find(player.seat.object)) {
+            const float heading = headingOf(*craft) - static_cast<float>(m_inputs[0].steer) / 80 * world.rules.stepSeconds();
+            setRotation(world, *craft, {.heading = heading, .pitch = -0.1f});
+            setVelocity(world, *craft, {std::cos(heading) * SPEED, std::sin(heading) * SPEED, 0});
+        }
+    }
     void fight() {
         constexpr int HOLD = 12, PAUSE = 30;  // steps
         Rider& player = *world.riders.find({0, 1});
@@ -115,6 +148,8 @@ private:
     std::vector<RiderInput> m_inputs;
     bool m_jumps;
     int m_fight;
+    std::string m_seat;
+    float m_camera_distance;
 };
 
 const char* nameOf(RideEventKind kind) {
@@ -176,11 +211,13 @@ int main(int argc, char** argv) {
         fight = std::atoi(kind.c_str() + 6);
         players = kind.find('x') != std::string::npos ? std::atoi(kind.c_str() + kind.find('x') + 1) : 1;
     }
-    argc -= jumps || fights ? 1 : 0;
-    argv += jumps || fights ? 1 : 0;
+    const std::string seat = kind.starts_with("sit=") ? kind.substr(4) : "";
+    const int options = jumps || fights || !seat.empty() ? 1 : 0;
+    argc -= options;
+    argv += options;
     const auto argument = [&](int i, int otherwise) { return argc > i ? std::atoi(argv[i]) : otherwise; };
     if (argc < 3 || (std::string(argv[2]) != "log" && argc < 4)) {
-        std::puts("ride_pictures [jump|fight=WEAPON] ROM log | ROM FOLDER NAME FIRST COUNT EVERY [RIDER]");
+        std::puts("ride_pictures [jump|fight=WEAPON|sit=MODEL] ROM log | ROM FOLDER NAME FIRST COUNT EVERY [RIDER]");
         return 1;
     }
     LogWatch log;
@@ -188,7 +225,7 @@ int main(int argc, char** argv) {
     if (!assets) {
         return 1;
     }
-    ScriptedRace race(*assets, jumps, fight);
+    ScriptedRace race(*assets, jumps, fight, seat);
     if (std::string(argv[2]) == "log") {
         writeLog(race);
         return 0;

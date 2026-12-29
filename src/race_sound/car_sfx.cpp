@@ -70,7 +70,7 @@ void sfxFreeCar(RaceSfx& sfx, VehicleId id, const Vehicle& vehicle) {
     const float passing = listener != nullptr ? passingPitch(*listener, vehicle) : 0;
     Sfx engine = engineSound(sounds, id, vehicle, volume, sfx.world->rules.stepSeconds());
     engine.pitch += passing;
-    keepOrStop(sfx, sounds.handle, true, engine);
+    keepOrStop(sfx, sounds.handle, !vehicle.signals.is_engine_silent, engine);
     const TireSlide slide = tireSlideOf(vehicle);
     keepOrStop(sfx, sounds.skid, true, {{SOUND_SKID}, volume * std::max(slide.front, slide.rear) * SKID_VOLUME, IMPORTANCE_OTHERS, id, 0, passing});
     keepOrStop(sfx, sounds.siren, wantsSiren(vehicle), {{sirenOf(vehicle)}, sirenVolume(vehicle, volume), IMPORTANCE_PLAYER, id, 0, passing});

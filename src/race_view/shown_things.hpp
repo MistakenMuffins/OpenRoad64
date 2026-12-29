@@ -63,11 +63,14 @@ struct ShownObject : ShownThing {  // its place is that of its foot
 };
 
 // Moves on by one step: what was now becomes before.
-void updateShownVehicles(std::vector<ShownVehicle>& vehicles, const World& world);
+// One that somebody sits in is corrected with them.
+void updateShownVehicles(std::vector<ShownVehicle>& vehicles, const World& world, std::span<const RiderCorrection> corrections = {});
 void updateShownPeople(std::vector<ShownPerson>& people, const World& world);
-void updateShownObjects(std::vector<ShownObject>& objects, const World& world);
+void updateShownObjects(std::vector<ShownObject>& objects, const World& world, std::span<const RiderCorrection> corrections = {});
 // The last step was done again. `before`: as they were before the update for that step. `part`: of the last picture, from
 // which they glide on.
-void redoShownVehicles(std::vector<ShownVehicle>& vehicles, std::span<const ShownVehicle> before, const World& world, float part);
+void redoShownVehicles(std::vector<ShownVehicle>& vehicles, std::span<const ShownVehicle> before, const World& world, float part,
+                       std::span<const RiderCorrection> corrections = {});
 void redoShownPeople(std::vector<ShownPerson>& people, std::span<const ShownPerson> before, const World& world, float part);
-void redoShownObjects(std::vector<ShownObject>& objects, std::span<const ShownObject> before, const World& world, float part);
+void redoShownObjects(std::vector<ShownObject>& objects, std::span<const ShownObject> before, const World& world, float part,
+                      std::span<const RiderCorrection> corrections = {});

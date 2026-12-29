@@ -48,6 +48,7 @@ struct RaceCamera {
     // Keeping the eye above the ground.
     float raise = 0;
     float back_scale = 1;
+    float reach = 0;  // further away than the distances say: RiderSight::camera_reach, but not all at once
     // Chosen by the player.
     float pitch = NORMAL_PITCH;  // of the eye above the bike, in radians
     float pitch_change = 0;      // of the direction looked in

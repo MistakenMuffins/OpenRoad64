@@ -9,6 +9,8 @@ namespace {
 
 constexpr int LATE_SECONDS = 1;  // online: what is older when it is first heard of isn't played any more
 
+bool isOwn(const CueSounds::Places& places, VehicleId vehicle, ObjectId object) { return places.is_own && places.is_own(vehicle, object); }
+
 }  // namespace
 
 void CueSounds::begin() {
@@ -43,6 +45,9 @@ void CueSounds::start(const Cue& cue, const Hearing& hearing) {
     std::optional<Vec3f> place;
     if (!findPlace(cue, hearing, place)) {
         return;
+    }
+    if (isOwn(hearing.places, cue.vehicle, cue.object)) {
+        place.reset();
     }
     PlayOptions options;
     options.volume = cue.volume * VOLUME_NORMAL;
@@ -111,13 +116,13 @@ void CueSounds::follow(std::span<const RiderId> listeners, const Places& places)
     for (const auto& [number, playing] : m_playing) {
         if (playing.vehicle) {
             if (const std::optional<Vec3f> place = places.vehicle(playing.vehicle)) {
-                m_player.setPlace(playing.id, place);
+                m_player.setPlace(playing.id, isOwn(places, playing.vehicle, {}) ? std::nullopt : place);
             }
             continue;
         }
         if (playing.object) {
             if (const std::optional<Vec3f> place = places.object ? places.object(playing.object) : std::nullopt) {
-                m_player.setPlace(playing.id, place);
+                m_player.setPlace(playing.id, isOwn(places, {}, playing.object) ? std::nullopt : place);
             }
             continue;
         }

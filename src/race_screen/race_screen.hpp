@@ -150,6 +150,7 @@ private:
     std::vector<WorldDrawList> drawWorld();
     void addParticles();  // of scripts
     CueSounds::Places shownPlaces() const;
+    std::vector<RaceView>::const_iterator viewIn(VehicleId vehicle, ObjectId object) const;  // of the player who sits in it
     void hear(Uint64 now_ns);  // the music, from where the players listen, and from where the sounds come
     void drawOver(RaceWindow& window, std::size_t number, OverlayPainter& painter);
     void drawHud(std::size_t window, float width, OverlayPainter& painter);

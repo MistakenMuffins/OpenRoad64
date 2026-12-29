@@ -585,7 +585,7 @@ bool RR_sfxTraffic(RaceSfx& sfx, VehicleId id, const Vehicle& vehicle) {
         const bool is_heavy = vehicle.kind == VehicleKind::TRUCK || vehicle.kind == VehicleKind::AMBULANCE;
         volume = is_heavy ? volume * by_speed : volume * by_speed * 0.85f;
     }
-    if (volume < VOLUME_LEAST) {
+    if (volume < VOLUME_LEAST || (vehicle.signals.is_engine_silent && !has_siren)) {
         stop(sfx, sounds.handle);
         return false;
     }

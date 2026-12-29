@@ -28,6 +28,8 @@ public:
         std::function<std::optional<Vec3f>(RiderId)> rider;
         std::function<std::optional<Vec3f>(VehicleId)> vehicle;
         std::function<std::optional<Vec3f>(ObjectId)> object = nullptr;
+        // Whether a player of this PC sits in one of the two: then it is heard from the front.
+        std::function<bool(VehicleId, ObjectId)> is_own = nullptr;
     };
     struct Hearing {
         std::uint32_t step = 0;            // of the race; the cues have been told in one of these
