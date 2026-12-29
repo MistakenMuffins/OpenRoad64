@@ -19,6 +19,7 @@ struct CarHit {
     Vec3f normal;  // towards the car
     int object_kind = -1;
     VehicleId vehicle = {};
+    ObjectId object = {};
 };
 
 // A shape seen from above, with a bottom and a top.
@@ -33,6 +34,8 @@ struct Solid {
     bool has_top = true;    // a car can stand on it
     float hardness = 1;     // less for a young tree, which only slows it down
     int object_kind = -1;
+    ObjectId object = {};   // of a mod, and how fast that moves
+    Vec3f vel;
     // Around all of it, for a quick look.
     Vec2f middle;
     float reach = 0;
@@ -51,9 +54,10 @@ public:
     bool touches(const CarBody& car) const;
 
 private:
-    void addSquare(const WorldCell& cell, const CellSquare& square, const std::vector<ObjectKind>& kinds);
+    void addSquare(const World& world, const WorldCell& cell, const CellSquare& square, const std::vector<ObjectKind>& kinds);
     void addWall(const Wall& wall);
     void addPost(const Post& post, int kind, const void* source);
+    void addObjects(const Ride& ride);
     void add(Solid solid);
 
     Vec2f m_place;
@@ -61,10 +65,15 @@ private:
     std::vector<Solid> m_solids;
 };
 
+// Whether a solid object that moves by itself is so near: it wakes a car that rests.
+bool isObjectComing(const Ride& ride, const Vec3f& place, float reach);
+
 // The other vehicles near a car.
 class NearCars {
 public:
     NearCars(Ride& ride, const Vehicle& self, float reach);
+    // Near something else that moves after all vehicles: a loose object.
+    NearCars(Ride& ride, const Vec3f& place, float speed, float reach);
     // As above, `seconds` after the beginning of the step. One of the traffic stays as it is; a free one feels the push too, and moves
     // by it in its next step.
     float collide(CarBody& car, float seconds, CarHit& hardest);
@@ -82,6 +91,7 @@ private:
         Vec3f from;              // where it was at the beginning of this step
         Vec3f way;               // and how far it goes in all of it
     };
+    void find(Ride& ride, const Vehicle* self, const Vec3f& place, float speed, float reach);
     Solid solidAt(const Near& near, float seconds) const;
 
     std::vector<Near> m_cars;

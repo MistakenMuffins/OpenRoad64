@@ -16,6 +16,8 @@ bool comesBack(const Vehicle& car);
 // A new free one that stands anywhere in the world. `model` is a number in Content::vehicles, `heading` in radians. None if there is no
 // such model.
 VehicleId addFreeCar(World& world, int model, const Vec3f& pos, float heading);
+// After it was put somewhere else. This looks through the whole path; from then on each step only looks around there.
+void findPlaceOnPath(const World& world, Vehicle& car);
 
 // --- Every step, from RR_trafficUpdate ---
 

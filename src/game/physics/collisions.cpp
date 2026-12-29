@@ -18,6 +18,9 @@
 #include "game/race/grudges.hpp"
 #include "game/race/score.hpp"
 #include "game/race/spawn_plan.hpp"
+#include "game/things/loose_object.hpp"
+#include "game/things/object_shape.hpp"
+#include "game/things/taken_things.hpp"
 #include "game/traffic/traffic.hpp"
 
 namespace {
@@ -104,12 +107,14 @@ struct Thing {
     int object_kind = -1;
     VehicleId vehicle = {};
     bool rings = false;  // a blow on it can be heard: in the original only on boxes and triangles
+    ObjectId object = {};
 };
 
 RideEvent touchEvent(RideEventKind kind, const Body& body, RiderId rider, const Thing& thing, const Touch& touch) {
     RideEvent event = touchEvent(kind, body, rider, RiderId(), touch);
     event.object_kind = thing.object_kind;
     event.vehicle = thing.vehicle;
+    event.object = thing.object;
     return event;
 }
 
@@ -184,6 +189,9 @@ void collideWithPost(Ride& ride, const SquareGrid::Square& square, int object_ki
 }
 
 void collideWithScenery(Ride& ride, const SquareGrid::Square& square, const SceneryItem& item) {
+    if (isTaken(ride.world, item)) {
+        return;
+    }
     const ObjectKind& kind = ride.ground.map.object_kinds[item.kind];
     if (kind.is_box) {
         collideWithBox(ride, square, item.kind, boxOf(kind, item.position, item.rotation, item.scale));
@@ -250,9 +258,9 @@ private:
 };
 
 // Whether something at that place, which is in the world itself, can touch somebody in the square.
-bool isNearSquare(const StaticSquares& grid, const SquareGrid::Square& square, const Vec3f& place) {
-    const auto is_near = [](float position, float corner) {
-        return !(position + OBJECT_REACH < corner) && !(position - OBJECT_REACH > corner + STATIC_SQUARE_SIZE);
+bool isNearSquare(const StaticSquares& grid, const SquareGrid::Square& square, const Vec3f& place, float reach = OBJECT_REACH) {
+    const auto is_near = [reach](float position, float corner) {
+        return !(position + reach < corner) && !(position - reach > corner + STATIC_SQUARE_SIZE);
     };
     return grid.cellOf(square).exists && is_near(place.x, grid.cornerOf(square.x)) && is_near(place.y, grid.cornerOf(square.y));
 }
@@ -300,7 +308,69 @@ void RR_collidePlacedRun(Ride& ride, const StaticSquares& grid) {
     }
 }
 
-// Each square's scenery and then its walls, and at the end the signs.
+// --- Objects of mods ---
+
+// Seen from the object as long as this lives: its movement is taken off the body's, so it stands still.
+class FromObject {
+public:
+    FromObject(Body& body, const MovingObject& object) : m_body(body), m_step(RR_vec3Sub(object.pos_next, object.pos)), m_vel(object.vel) { move(RR_vec3Negate(m_step), RR_vec3Negate(m_vel)); }
+    ~FromObject() { move(m_step, m_vel); }
+    FromObject(const FromObject&) = delete;
+    FromObject& operator=(const FromObject&) = delete;
+
+private:
+    void move(const Vec3f& step, const Vec3f& vel) {
+        m_body.step = RR_vec3Add(m_body.step, step);
+        m_body.pos_next = RR_vec3Add(m_body.pos_next, step);
+        m_body.vel = RR_vec3Add(m_body.vel, vel);
+        m_body.vel_next = RR_vec3Add(m_body.vel_next, vel);
+        m_body.spheres_ready = false;
+    }
+
+    Body& m_body;
+    Vec3f m_step, m_vel;
+};
+
+// A loose one takes only a part of the speed, the less the lighter it is, and gets as much itself.
+template <class Test>
+Touch hitObject(MovingObject& object, const ObjectKind& kind, Body& body, Test test) {
+    const Vec3f impulse = body.impulse, ang_impulse = body.ang_impulse;
+    Touch touch;
+    {
+        const FromObject seen(body, object);
+        touch = test();
+    }
+    if (object.is_loose && touch.impulse > 0) {
+        const float mass = massOf(kind, object);
+        const float share = mass / (mass + body.params.mass);
+        body.impulse = RR_vec3Lerp(impulse, body.impulse, share);
+        body.ang_impulse = RR_vec3Lerp(ang_impulse, body.ang_impulse, share);
+        touch.impulse *= share;
+        pushLoose(kind, object, touch.place, RR_vec3Scale(touch.normal, -touch.impulse));
+    }
+    return touch;
+}
+
+void collideWithObject(Ride& ride, const StaticSquares& grid, ObjectId id) {
+    constexpr float BIKE_REACH = 4;  // metres
+    MovingObject& object = *ride.world.objects.find(id);
+    const ObjectKind& kind = ride.ground.map.object_kinds[static_cast<std::size_t>(object.kind)];
+    if (!canBeHit(object, kind)) {
+        return;
+    }
+    const float reach = RR_maxF(reachOf(kind, object) + BIKE_REACH, OBJECT_REACH) + RR_vec3Distance(object.pos, object.pos_next);
+    const Wall box = boxOf(kind, object, object.pos);
+    const Post post = postOf(kind, object, object.pos);
+    for (const SquareGrid::Square& square : grid.squares()) {
+        if (isNearSquare(grid, square, object.pos, reach)) {
+            collideSquare(ride, square, {.object_kind = object.kind, .rings = kind.is_box, .object = id},
+                          [&](Bike& bike) { return hitObject(object, kind, bike.body, [&] { return kind.is_box ? RR_bikeHitBox(ride, bike, box) : RR_bikeHitPost(bike, post); }); },
+                          [&](Body& body) { return hitObject(object, kind, body, [&] { return kind.is_box ? RR_bodyHitBox(ride, body, box) : RR_bodyHitPost(body, post); }); });
+        }
+    }
+}
+
+// Each square's scenery and then its walls, then the signs and at the end what mods have put there.
 void RR_collideStaticRun(Ride& ride, const StaticSquares& grid) {
     for (const SquareGrid::Square& square : grid.squares()) {
         const WorldCell& cell = grid.cellOf(square);
@@ -316,6 +386,9 @@ void RR_collideStaticRun(Ride& ride, const StaticSquares& grid) {
         }
     }
     RR_collidePlacedRun(ride, grid);
+    for (const ObjectId id : byAge(ride.world.objects)) {
+        collideWithObject(ride, grid, id);
+    }
     touchPickups(ride, grid);
 }
 

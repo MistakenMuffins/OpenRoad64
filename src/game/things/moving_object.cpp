@@ -5,9 +5,37 @@
 #include <vector>
 
 #include "assets/world_map.hpp"
+#include "game/core/numbers.hpp"
+#include "game/physics/ground.hpp"
 #include "game/physics/ride.hpp"
 #include "game/race/spawn_plan.hpp"
+#include "game/things/loose_object.hpp"
 #include "game/world.hpp"
+
+namespace {
+
+constexpr float EDGE = 10000;  // metres: behind that nobody can be, and nothing goes on
+
+void putOnGround(const Ride& ride, MovingObject& object) {
+    GroundPoint point;
+    point.x = object.pos_next.x * GROUND_UNITS_PER_METRE;
+    point.y = object.pos_next.y * GROUND_UNITS_PER_METRE;
+    point.z = object.pos_next.z * GROUND_UNITS_PER_METRE;
+    if (RR_objUpdateGround(ride.ground, point)) {
+        object.pos_next.z = point.z / GROUND_UNITS_PER_METRE;
+    }
+    object.needs_ground = false;
+}
+
+// Exactly as its speed and its spin say.
+void moveOn(MovingObject& object, float seconds) {
+    object.pos_next = RR_vec3Add(object.pos, RR_vec3Scale(object.vel, seconds));
+    if (const float speed = RR_vec3Length(object.spin); speed > 0) {
+        object.turn_next = RR_quatNormalize(RR_quatMul(RR_quatFromAxisAngle(RR_vec3Scale(object.spin, 1 / speed), speed * seconds), object.turn));
+    }
+}
+
+}  // namespace
 
 ObjectId addObject(World& world, int kind, const Vec3f& pos, float heading) {
     MovingObject object;
@@ -25,12 +53,18 @@ void moveObjects(Ride& ride) {
     const float seconds = world.rules.stepSeconds();
     for (const ObjectId id : byAge(world.objects)) {
         MovingObject& object = *world.objects.find(id);
+        if (object.needs_ground) {
+            putOnGround(ride, object);
+        }
         object.pos = object.pos_next;
         object.turn = object.turn_next;
-        object.pos_next = RR_vec3Add(object.pos, RR_vec3Scale(object.vel, seconds));
-        if (const float speed = RR_vec3Length(object.spin); speed > 0) {
-            object.turn_next = RR_quatNormalize(RR_quatMul(RR_quatFromAxisAngle(RR_vec3Scale(object.spin, 1 / speed), speed * seconds), object.turn));
+        if (object.is_loose) {
+            moveLoose(ride, id, object);
+        } else {
+            moveOn(object, seconds);
         }
+        Vec3f& next = object.pos_next;
+        next = {RR_clampF(next.x, -EDGE, EDGE), RR_clampF(next.y, -EDGE, EDGE), RR_clampF(next.z, -EDGE, EDGE)};
     }
 }
 
@@ -46,5 +80,5 @@ bool isWhole(const MovingObject& object, const WorldMap& map) {
     };
     return object.kind >= 0 && object.kind < static_cast<int>(map.object_kinds.size()) && object.number >= 0 && object.scale >= SMALLEST && object.scale <= LARGEST &&
            isUpTo(object.pos, FARTHEST) && isUpTo(object.pos_next, FARTHEST) && isUpTo(object.vel, FASTEST) && isUpTo(object.spin, FASTEST) &&
-           isTurn(object.turn) && isTurn(object.turn_next);
+           isTurn(object.turn) && isTurn(object.turn_next) && object.still_seconds >= 0 && object.still_seconds <= FARTHEST;
 }

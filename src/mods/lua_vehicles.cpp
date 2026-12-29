@@ -12,6 +12,7 @@
 #include "game/core/angles.hpp"
 #include "game/traffic/spawn.hpp"
 #include "game/traffic/traffic.hpp"
+#include "mods/lua_motion.hpp"
 #include "mods/lua_things.hpp"
 
 namespace {
@@ -47,14 +48,7 @@ int readVehicle(ScriptState& state, std::uint64_t key, const Args& args, const R
     return giveBack(args, read(vehicleOf(raceFor(state, args.call()), key, args)));
 }
 
-int vehiclePosition(ScriptState& state, std::uint64_t key, const Args& args) {
-    args.expectCount(0);
-    const Vec3f& place = vehicleOf(raceFor(state, args.call()), key, args).body.pos;
-    giveBack(args, place.x);
-    giveBack(args, place.y);
-    giveBack(args, place.z);
-    return 3;
-}
+const Vehicle& vehicleToRead(ScriptState& state, std::uint64_t key, const Args& args) { return vehicleOf(raceFor(state, args.call()), key, args); }
 int vehicleSpeed(ScriptState& state, std::uint64_t key, const Args& args) {
     return readVehicle(state, key, args, [](const Vehicle& vehicle) { return vehicle.body.speed; });
 }
@@ -72,13 +66,6 @@ int vehicleModel(ScriptState& state, std::uint64_t key, const Args& args) {
     const World& world = raceFor(state, args.call());
     const TextId* const model = modelOf(world, vehicleOf(world, key, args).object_kind);
     return model != nullptr ? giveBack(args, model->text()) : giveBack(args, sol::lua_nil);
-}
-// Degrees from 0 to 360, as race.things gives them.
-int vehicleHeading(ScriptState& state, std::uint64_t key, const Args& args) {
-    return readVehicle(state, key, args, [](const Vehicle& vehicle) {
-        const float heading = std::atan2(vehicle.body.axes.x.y, vehicle.body.axes.x.x) * 180 / PI;
-        return heading < 0 ? heading + 360 : heading;
-    });
 }
 int vehicleKind(ScriptState& state, std::uint64_t key, const Args& args) {
     return readVehicle(state, key, args, [](const Vehicle& vehicle) { return enumToText(vehicle.kind); });
@@ -125,6 +112,13 @@ Vehicle& vehicleToChange(ScriptState& state, std::uint64_t key, const Args& args
     vehicleOf(world, key, args);
     return *world.vehicles.find(idOf<Vehicle>(key));
 }
+int vehicleSetPosition(ScriptState& state, std::uint64_t key, const Args& args) {
+    if (const TrackPath* const path = racePathOf(raceFor(state, args.call()))) {
+        state.sandbox.useSteps(path->nodeCount() / 2);  // far away it looks for its place on the road
+    }
+    return changeMotion<vehicleToChange, changePosition<Vehicle>>(state, key, args);
+}
+
 int vehicleTakeOver(ScriptState& state, std::uint64_t key, const Args& args) {
     args.expectCount(0);
     takeOver(*state.world, vehicleToChange(state, key, args));
@@ -314,7 +308,14 @@ int vehicleSetSiren(ScriptState& state, std::uint64_t key, const Args& args) {
 int vehicleHasSiren(ScriptState& state, std::uint64_t key, const Args& args) { return readVehicle(state, key, args, wantsSiren); }
 
 constexpr ThingFunction VEHICLE_FUNCTIONS[] = {
-    {"position", vehiclePosition},
+    {"position", readMotion<vehicleToRead, givePosition<Vehicle>>},
+    {"setPosition", vehicleSetPosition},
+    {"velocity", readMotion<vehicleToRead, giveVelocity<Vehicle>>},
+    {"setVelocity", changeMotion<vehicleToChange, changeVelocity<Vehicle>>},
+    {"heading", readMotion<vehicleToRead, giveHeading<Vehicle>>},
+    {"setHeading", changeMotion<vehicleToChange, changeHeading<Vehicle>>},
+    {"spin", readMotion<vehicleToRead, giveSpin<Vehicle>>},
+    {"setSpin", changeMotion<vehicleToChange, changeSpin<Vehicle>>},
     {"speed", vehicleSpeed},
     {"distance", vehicleDistance},
     {"model", vehicleModel},
@@ -329,7 +330,6 @@ constexpr ThingFunction VEHICLE_FUNCTIONS[] = {
     {"takeOver", vehicleTakeOver},
     {"giveBack", vehicleGiveBack},
     {"isFree", vehicleIsFree},
-    {"heading", vehicleHeading},
     {"setOrders", vehicleSetOrders},
     {"orders", vehicleOrders},
     {"clearOrders", vehicleClearOrders},

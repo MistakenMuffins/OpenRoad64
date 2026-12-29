@@ -13,6 +13,8 @@ struct Ride;
 struct World;
 struct WorldMap;
 
+constexpr std::uint32_t NO_THING = 0xffffffff;
+
 struct MovingObject {
     int kind = 0;    // in WorldMap::object_kinds
     int number = 0;  // how many came before it in this race
@@ -22,10 +24,14 @@ struct MovingObject {
     // its way: that is up to the mod.
     bool is_loose = false;
 
+    bool needs_ground = false;  // its first step puts it on the ground, wherever that is
+    std::uint32_t taken_thing = NO_THING;  // what it was before a mod took it, in RoadThings::standing: see taken_things.hpp
+
     Vec3f pos, pos_next;  // of its foot, in metres
     Quat turn, turn_next;
     Vec3f vel;   // metres a second
     Vec3f spin;  // radians a second, along the axis that it turns about
+    float still_seconds = 0;  // for so long a loose one has lain still. Then it rests, until something moves it
 
     // Of its model, from its file. Empty: the one that always runs, if there is one.
     TextId animation;

@@ -85,6 +85,11 @@ add_library(game STATIC
     riders/way_drive.cpp
     riders/way_turn.cpp
     riders/clear_line.cpp
+    things/loose_object.cpp
+    things/motion.cpp
+    things/object_hits.cpp
+    things/object_shape.cpp
+    things/taken_things.cpp
     traffic/police_cars.cpp
     traffic/spawn.cpp
     traffic/traffic.cpp

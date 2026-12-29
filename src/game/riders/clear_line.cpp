@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "game/core/numbers.hpp"
+#include "game/things/taken_things.hpp"
 
 namespace {
 
@@ -48,7 +49,8 @@ bool stopsAt(const Wall& wall, const Line& line, float ground, float half_width)
 }
 
 // Of the square of the map that the piece ends in: the pieces are much shorter than a square.
-bool isSquareClear(const WorldMap& map, const Line& piece, float ground, float half_width) {
+bool isSquareClear(const Ride& ride, const Line& piece, float ground, float half_width) {
+    const WorldMap& map = ride.ground.map;
     constexpr int SQUARES = WorldCell::SQUARES;
     const int half = map.width * map.cell_size >> 1;
     const int square_size = map.cell_size / SQUARES;
@@ -71,7 +73,7 @@ bool isSquareClear(const WorldMap& map, const Line& piece, float ground, float h
     }
     for (std::uint32_t i = 0; i < things.scenery.count; i++) {
         const SceneryItem& item = cell.scenery[cell.scenery_numbers[things.scenery.first + i]];
-        if (std::fabs(item.position.z - ground) < 4 && RR_vec2SegmentDistance(piece.from, piece.to, RR_vec3ToVec2(item.position)) < item.radius + half_width) {
+        if (std::fabs(item.position.z - ground) < 4 && RR_vec2SegmentDistance(piece.from, piece.to, RR_vec3ToVec2(item.position)) < item.radius + half_width && !isTaken(ride.world, item)) {
             return false;
         }
     }
@@ -110,7 +112,7 @@ bool isClearLine(const Ride& ride, const Vec3f& from, const Vec2f& to, float hal
             return false;
         }
         const float ground = point.z / GROUND_UNITS_PER_METRE;
-        if ((i > 0 && std::fabs(ground - height) > PIECE * STEEPEST) || !isSquareClear(ride.ground.map, piece, ground, half_width)) {
+        if ((i > 0 && std::fabs(ground - height) > PIECE * STEEPEST) || !isSquareClear(ride, piece, ground, half_width)) {
             return false;
         }
         height = ground;

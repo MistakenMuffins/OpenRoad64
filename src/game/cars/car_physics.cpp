@@ -41,7 +41,7 @@ public:
             putOnGround();
         }
         NearCars cars(m_ride, m_car, m_reach);
-        const bool was_pushed = takePushes();
+        const bool was_pushed = takePushes() || isObjectComing(m_ride, m_body.middle, m_reach);
         if (rests(cars, was_pushed)) {
             m_body.vel = {};
             m_body.spin = {};
@@ -195,6 +195,10 @@ private:
         Body& body = m_car.body;
         m_body.leaveIn(body);
         RR_bodyStepDelta(body);
+        constexpr float NO_DRIVE = 1000;  // metres a second: a script has put it under the ground, which lifts it out
+        if (RR_vec3Length(body.step) * m_ride.length.rate > NO_DRIVE) {
+            arriveAtOnce();
+        }
         body.vel = RR_vec3Scale(body.step, m_ride.length.rate);
         body.speed = RR_vec3Length(body.vel);
         body.ang_vel = body.ang_vel_next;
@@ -228,7 +232,7 @@ private:
         const VehicleId own = ownId();
         const auto send = [&](RideEventKind kind, const CarHit& hit) {
             m_ride.send({.kind = kind, .place = hit.place, .velocity = m_car.body.vel, .normal = hit.normal, .strength = hit.strength,
-                         .object_kind = hit.object_kind, .vehicle = own, .other_vehicle = hit.vehicle});
+                         .object_kind = hit.object_kind, .vehicle = own, .other_vehicle = hit.vehicle, .object = hit.object});
         };
         const WheelReport& wheels = m_wheels.report();
         if (m_thing_hit.strength > HIT) {

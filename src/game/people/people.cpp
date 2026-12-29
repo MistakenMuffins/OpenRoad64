@@ -270,6 +270,11 @@ void RR_propUpdate(Ride& ride, Person& person) {
     if (person.isUpright()) {
         body.at_rest = person.state == PersonState::STANDING;
     }
+    if (body.no_rest) {  // only if a mod has thrown them or put them somewhere: they don't come to rest at the top of their way
+        constexpr float SLIDES = 1;  // metres a second
+        body.at_rest = body.at_rest && person.state != PersonState::AIR;
+        body.no_rest = person.state == PersonState::AIR || (person.state == PersonState::DOWN && body.speed > SLIDES);
+    }
 
     RR_bodyPredictLinear(body, ride.length);
     RR_bodyPredictAngular(body, ride.length);

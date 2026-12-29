@@ -26,6 +26,7 @@
 #include "game/riders/pick.hpp"
 #include "mods/lua_enum.hpp"
 #include "mods/lua_orders.hpp"
+#include "mods/lua_objects.hpp"
 #include "mods/lua_people.hpp"
 #include "mods/lua_play.hpp"
 #include "mods/lua_police.hpp"
@@ -223,54 +224,12 @@ int raceSetWindowLights(ScriptState& state, const Args& args) {
     return 0;
 }
 
-std::size_t thingCount(const World& world) { return world.content.things ? world.content.things->standing.size() + world.placed_objects.size() : 0; }
-
-// What stands beside the roads and has that model, each with the number that race.setSignal knows it by.
-int raceThings(ScriptState& state, const Args& args) {
-    constexpr int THINGS_PER_STEP = 20;  // looked through as fast as that
-    const World& world = raceFor(state, args.call());
-    const TextId wanted = args.id("a model's ID");
-    sol::table list = state.sandbox.lua().create_table();
-    state.sandbox.useSteps(static_cast<int>(thingCount(world)) / THINGS_PER_STEP);
-    std::uint32_t number = 0;
-    const auto addIfWanted = [&](const TextId& model, const Vec3f& place, const Quat& rotation) {
-        if (model == wanted) {
-            const Vec3f ahead = RR_quatRotate(rotation, {1, 0, 0});
-            const float heading = std::atan2(ahead.y, ahead.x) * 180 / PI;
-            state.sandbox.useSteps(STEPS_PER_ADDED);
-            list.add(state.sandbox.lua().create_table_with("number", number, "model", model.text(), "x", place.x, "y", place.y, "z", place.z, "heading", heading < 0 ? heading + 360 : heading));
-        }
-        number++;
-    };
-    if (world.content.things) {
-        for (const StandingThing& thing : world.content.things->standing) {
-            addIfWanted(thing.model, thing.position, thing.rotation);
-        }
-        for (const PlacedObject& object : world.placed_objects) {
-            addIfWanted(world.content.things->placed_models[static_cast<std::size_t>(object.kind)], object.position, object.rotation);
-        }
-    }
-    return giveBack(args, list);
-}
-
 LightKind toSignal(const CallName& call, const sol::object& given) {
     const auto kind = toEnum<LightKind>(call, given);
     if (!isSignal(kind)) {
         fail("{} is for signals such as LightKind.RED, got {}", call.text(), describe(given));
     }
     return kind;
-}
-// One of those that race.things gave.
-std::uint32_t toThing(const CallName& call, const World& world, const sol::object& given) {
-    const sol::object number = given.get_type() == sol::type::table ? given.as<sol::table>().raw_get<sol::object>("number") : given;
-    if (given.get_type() != sol::type::table || number.get_type() != sol::type::number) {
-        fail("{} needs a thing from race.things, got {}", call.text(), describe(given));
-    }
-    const double value = number.as<double>();
-    if (!(value >= 0 && value < static_cast<double>(thingCount(world)))) {
-        fail("{}: there is no thing with the number {}", call.text(), value);
-    }
-    return static_cast<std::uint32_t>(value);
 }
 int raceSetSignal(ScriptState& state, const Args& args) {
     World& world = raceToChange(state, args.call());
@@ -1190,9 +1149,11 @@ int addHandler(ScriptState& state, const Args& args, RaceEvent event) {
     if (state.moment != Moment::LOADING && !state.mod->is_console) {
         fail("{} only works while the mod loads, not inside another event", args.call().text());
     }
-    const sol::object function = args.only();
+    const bool has_options = (event == RaceEvent::ZONE_ENTER || event == RaceEvent::ZONE_LEAVE) && args.count() == 2;
+    const sol::object function = has_options ? args[0] : args.only();
     expectFunction(args.call(), function);
-    state.handlers[static_cast<std::size_t>(event)].push_back({state.mod, function});
+    const bool wants_all = has_options && Options(args, 1, {"all"}).isOn("all");
+    state.handlers[static_cast<std::size_t>(event)].push_back({state.mod, function, wants_all});
     return 0;
 }
 
@@ -1740,7 +1701,6 @@ constexpr GameFunction GAME_FUNCTIONS[] = {
     {"race", "setStreetLights", raceSetStreetLights},
     {"race", "windowLights", raceWindowLights},
     {"race", "setWindowLights", raceSetWindowLights},
-    {"race", "things", raceThings},
     {"race", "setSignal", raceSetSignal},
     {"race", "signal", raceSignal},
     {"race", "pickups", racePickups},
@@ -2027,7 +1987,7 @@ ScriptMod& addScriptMod(ScriptState& state, const std::string& id, ModKind kind)
     mod.kind = kind;
     mod.memory = &state.sandbox.addMemory(MAX_SCRIPT_MEMORY);
     mod.globals = state.sandbox.makeGlobals();
-    addModules(state, mod, {GAME_FUNCTIONS, playFunctions(), orderFunctions(), taskFunctions(), policeFunctions(), peopleFunctions(), vehicleFunctions()});
+    addModules(state, mod, {GAME_FUNCTIONS, playFunctions(), orderFunctions(), taskFunctions(), policeFunctions(), peopleFunctions(), vehicleFunctions(), objectFunctions()});
     mod.globals.raw_set("shared", makeShared(state));
     mod.globals.raw_set("options", makeOptions(state));
     sol::state_view lua = state.sandbox.lua();
@@ -2103,7 +2063,7 @@ sol::object riderForLua(ScriptState& state, RiderId id) {
     // a script first asks for them, as most are never used.
     const sol::object missing = sol::make_object(lua, sol::as_function([&state, key](sol::table functions, const sol::object& name) -> sol::object {
         const std::string wanted = name.get_type() == sol::type::string ? name.as<std::string>() : "";
-        for (const std::span<const RiderFunction> functions_of : {std::span<const RiderFunction>(RIDER_FUNCTIONS), orderRiderFunctions(), taskRiderFunctions(), policeRiderFunctions(), peopleRiderFunctions(), vehicleRiderFunctions()}) {
+        for (const std::span<const RiderFunction> functions_of : {std::span<const RiderFunction>(RIDER_FUNCTIONS), orderRiderFunctions(), taskRiderFunctions(), policeRiderFunctions(), peopleRiderFunctions(), vehicleRiderFunctions(), motionRiderFunctions()}) {
             for (const RiderFunction& function : functions_of) {
                 if (wanted != function.name) {
                     continue;
@@ -2152,6 +2112,9 @@ sol::table rideEventForLua(ScriptState& state, const RideEvent& event) {
     if (event.other_vehicle) {
         table.raw_set("other_vehicle", vehicleForLua(state, event.other_vehicle));
     }
+    if (event.object) {
+        table.raw_set("object", objectForLua(state, event.object));
+    }
     if (event.person) {
         table.raw_set("person", personForLua(state, event.person));
     }
@@ -2172,6 +2135,7 @@ sol::table ridersForLua(ScriptState& state, std::span<const RiderId> ids) {
 
 void forgetOldRiders(ScriptState& state) {
     forgetOldThings(state.people, [&state](std::uint64_t key) { return state.world->people.find(idOf<Person>(key)) != nullptr; });
+    forgetOldThings(state.objects, [&state](std::uint64_t key) { return state.world->objects.find(idOf<MovingObject>(key)) != nullptr; });
     forgetOldThings(state.vehicles, [&state](std::uint64_t key) { return state.world->vehicles.find(idOf<Vehicle>(key)) != nullptr; });
     std::erase_if(state.riders, [&state](const auto& entry) {
         const bool has_left = state.world->riders.find(fromKey(entry.first)) == nullptr;

@@ -28,8 +28,8 @@ constexpr std::size_t MAX_SCRIPT_LOG = 4096;    // of one line
 constexpr const char* CONSOLE_NAME = "console";
 
 // What scripts can react to. The names for Lua are in lua_api.cpp.
-enum class RaceEvent { RACE_START, STEP, HIT, BLOW, PICKUP, FINISH, ZONE_ENTER, ZONE_LEAVE, RIDE, RACE_END, PERSON_HIT, POLICE_SIGHT, CHASE_START, CHASE_END, VEHICLE_HIT };
-constexpr std::size_t RACE_EVENT_COUNT = 15;
+enum class RaceEvent { RACE_START, STEP, HIT, BLOW, PICKUP, FINISH, ZONE_ENTER, ZONE_LEAVE, RIDE, RACE_END, PERSON_HIT, POLICE_SIGHT, CHASE_START, CHASE_END, VEHICLE_HIT, OBJECT_HIT };
+constexpr std::size_t RACE_EVENT_COUNT = 16;
 
 // One mod's part of the Lua state, or the console's.
 struct ScriptMod {
@@ -57,6 +57,7 @@ enum class Moment {
 struct EventHandler {
     ScriptMod* mod;
     sol::object function;
+    bool wants_all = false;  // of zones: also hears of vehicles, people and objects
 };
 
 // What ui.lua's functions for sounds and music need of the program.
@@ -71,7 +72,7 @@ struct KnownOption {
     bool is_personal = false;
 };
 
-// The tables of all people or vehicles that a script has asked for: see lua_things.hpp.
+// The tables of all people, vehicles or objects that a script has asked for: see lua_things.hpp.
 struct LuaThings {
     std::unordered_map<std::uint64_t, sol::table> tables;
     std::unordered_map<const void*, std::uint64_t> keys;
@@ -93,7 +94,7 @@ struct ScriptState {
     std::unordered_map<const void*, RiderId> rider_tables;  // whose each of those in `riders` is
     std::vector<ScriptMod*> callers;                       // while a mod runs that others have called: those, the first one first
     ScriptMod* stopped_in = nullptr;                       // the time was up in that one, which was called by the one that ran
-    LuaThings people, vehicles;
+    LuaThings people, vehicles, objects;
     bool is_ui = false;                                    // these are the mods' ui.lua
     std::vector<RiderId> own_riders;                       // of this PC's players; only ui.lua knows them
     // Set for the time of each call:

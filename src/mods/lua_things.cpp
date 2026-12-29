@@ -7,6 +7,7 @@
 #include "game/cars/beside_road.hpp"
 #include "game/core/angles.hpp"
 #include "game/race/road_place.hpp"
+#include "mods/lua_motion.hpp"
 #include "mods/lua_people.hpp"
 #include "mods/lua_vehicles.hpp"
 
@@ -96,6 +97,14 @@ Aim aimFromLua(const ScriptState& state, const CallName& call, const sol::object
         if (world.vehicles.find(aim.vehicle) == nullptr) {
             fail("{}: this vehicle is no longer in the race", call.text());
         }
+    } else if (const std::uint64_t key = thingFromLua(state.objects, given)) {
+        // Where it is now: nobody follows an object.
+        const MovingObject* const object = world.objects.find(idOf<MovingObject>(key));
+        if (object == nullptr) {
+            fail("{}: this object is no longer in the race", call.text());
+        }
+        aim.kind = AimKind::PLACE;
+        aim.place = object->pos;
     } else if (given.get_type() == sol::type::table && !given.as<sol::table>()[sol::metatable_key].valid()) {
         const Options options(call, given, {"x", "y", "z"});
         aim.kind = AimKind::PLACE;
@@ -172,6 +181,31 @@ float readCoordinate(const Options& options, const char* name) {
     return options.number(name, -FARTHEST_ORDER, FARTHEST_ORDER);
 }
 
+int giveVector(const Args& args, const Vec3f& vec) {
+    giveBack(args, vec.x);
+    giveBack(args, vec.y);
+    giveBack(args, vec.z);
+    return 3;
+}
+Vec3f readVector(const Args& args, float most, float most_z) {
+    args.expectCount(3);
+    const auto read = [&](int number, float farthest) {
+        const float value = toFloat(args.call(), "three numbers", args[number]);
+        if (!(std::fabs(value) <= farthest)) {
+            fail("{}: {} must be from {} to {}, got {}", args.call().text(), "xyz"[number], -farthest, farthest, value);
+        }
+        return value;
+    };
+    const float x = read(0, most), y = read(1, most);
+    return {x, y, read(2, most_z)};
+}
+float readHeading(const Args& args) {
+    const float degrees = args.number("a number of degrees");
+    if (!(std::fabs(degrees) <= MOST_DEGREES)) {
+        fail("{} must be from {} to {} degrees, got {}", args.call().text(), -MOST_DEGREES, MOST_DEGREES, degrees);
+    }
+    return toRadians(degrees);
+}
 float toRadians(float degrees) { return degrees * PI / 180; }
 
 float toMetres(const CallName& call, const sol::object& given) {

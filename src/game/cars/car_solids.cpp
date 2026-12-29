@@ -5,6 +5,8 @@
 
 #include "game/core/numbers.hpp"
 #include "game/physics/static_things.hpp"
+#include "game/things/object_shape.hpp"
+#include "game/things/taken_things.hpp"
 
 namespace {
 
@@ -304,9 +306,9 @@ float pushApart(CarBody& car, const Moving& other, const SolidTouch& touch, floa
     return hardest;
 }
 
-void note(CarHit& hardest, float strength, const SolidTouch& touch, int object_kind, VehicleId vehicle) {
+void note(CarHit& hardest, float strength, const SolidTouch& touch, int object_kind, VehicleId vehicle, ObjectId object = {}) {
     if (strength > hardest.strength) {
-        hardest = {strength, touch.places[0], touch.normal, object_kind, vehicle};
+        hardest = {strength, touch.places[0], touch.normal, object_kind, vehicle, object};
     }
 }
 
@@ -432,7 +434,7 @@ NearSolids::NearSolids(const Ride& ride, const Vec3f& place, float reach) : m_pl
         for (int y = from_y; y <= to_y; y++) {
             const WorldCell& cell = map.cell(x / WorldCell::SQUARES, y / WorldCell::SQUARES);
             if (cell.exists) {
-                addSquare(cell, cell.square(x % WorldCell::SQUARES, y % WorldCell::SQUARES), map.object_kinds);
+                addSquare(ride.world, cell, cell.square(x % WorldCell::SQUARES, y % WorldCell::SQUARES), map.object_kinds);
             }
         }
     }
@@ -449,11 +451,51 @@ NearSolids::NearSolids(const Ride& ride, const Vec3f& place, float reach) : m_pl
             addPost(postOf(kind, object), object.kind, nullptr);
         }
     }
+    addObjects(ride);
 }
 
-void NearSolids::addSquare(const WorldCell& cell, const CellSquare& square, const std::vector<ObjectKind>& kinds) {
+// Loose ones aren't in the way: they are pushed aside (things/loose_object.cpp).
+void NearSolids::addObjects(const Ride& ride) {
+    for (const auto [id, object] : ride.world.objects) {
+        const ObjectKind& kind = ride.ground.map.object_kinds[static_cast<std::size_t>(object.kind)];
+        if (object.is_loose || !canBeHit(object, kind)) {
+            continue;
+        }
+        Solid solid;
+        if (kind.is_box) {
+            solid = solidOf(boxOf(kind, object, object.pos_next));
+        } else {
+            const Post post = postOf(kind, object, object.pos_next);
+            solid.corners[0] = RR_vec3ToVec2(post.place);
+            solid.corner_count = 1;
+            solid.radius = post.radius;
+            solid.bottom = post.place.z;
+            solid.height = post.height;
+        }
+        solid.object_kind = object.kind;
+        solid.object = id;
+        solid.vel = object.vel;
+        add(solid);
+    }
+}
+
+bool isObjectComing(const Ride& ride, const Vec3f& place, float reach) {
+    constexpr float STANDS = 0.2f;  // metres a second
+    for (const auto [id, object] : ride.world.objects) {
+        const ObjectKind& kind = ride.ground.map.object_kinds[static_cast<std::size_t>(object.kind)];
+        if (!object.is_loose && canBeHit(object, kind) && RR_vec3Length(object.vel) > STANDS && RR_vec3Distance(object.pos_next, place) < reach + reachOf(kind, object)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void NearSolids::addSquare(const World& world, const WorldCell& cell, const CellSquare& square, const std::vector<ObjectKind>& kinds) {
     for (std::uint32_t i = 0; i < square.scenery.count; i++) {
         const SceneryItem& item = cell.scenery[cell.scenery_numbers[square.scenery.first + i]];
+        if (isTaken(world, item)) {
+            continue;
+        }
         const ObjectKind& kind = kinds[static_cast<std::size_t>(item.kind)];
         if (kind.is_box) {
             Solid solid = solidOf(boxOf(kind, item.position, item.rotation, item.scale));
@@ -532,7 +574,7 @@ float NearSolids::collide(CarBody& car, CarHit& hardest) const {
         if (!touch) {
             continue;
         }
-        note(hardest, pushApart(car, {}, *touch, solid.hardness), *touch, solid.object_kind, {});
+        note(hardest, pushApart(car, {.body = nullptr, .vel = solid.vel}, *touch, solid.hardness), *touch, solid.object_kind, {}, solid.object);
         if (solid.hardness == 1) {
             shift(car, *touch);
             deepest = RR_maxF(deepest, touch->depth);
@@ -549,18 +591,23 @@ bool NearSolids::touches(const CarBody& car) const {
 // --- The other vehicles ---
 
 NearCars::NearCars(Ride& ride, const Vehicle& self, float reach) : m_step_seconds(ride.length.seconds) {
-    const Body& own = self.body;
+    find(ride, &self, self.body.pos_next, self.body.speed_next, reach);
+}
+
+NearCars::NearCars(Ride& ride, const Vec3f& place, float speed, float reach) : m_step_seconds(ride.length.seconds) { find(ride, nullptr, place, speed, reach); }
+
+void NearCars::find(Ride& ride, const Vehicle* self, const Vec3f& place, float speed, float reach) {
     for (auto [id, other] : ride.world.vehicles) {
-        if (&other == &self || !other.is_driving) {
+        if (&other == self || !other.is_driving) {
             continue;
         }
         const Body& body = other.body;
-        const float apart = reach + (other.length + other.width) * 0.5f + (body.speed_next + own.speed_next) * m_step_seconds;
-        if (RR_vec3DistanceSq(body.pos_next, own.pos_next) > apart * apart) {
+        const float apart = reach + (other.length + other.width) * 0.5f + (body.speed_next + speed) * m_step_seconds;
+        if (RR_vec3DistanceSq(body.pos_next, place) > apart * apart) {
             continue;
         }
         // They move one after the other, the oldest first (moveTraffic). Whoever has moved is at the end of this step already.
-        const bool has_moved = other.number < self.number;
+        const bool has_moved = self == nullptr || other.number < self->number;
         Near near = {.id = id, .vehicle = &other, .has_moved = has_moved, .body = CarBody(other, tuningOf(other)), .from = {}, .way = {}};
         if (other.is_free) {
             near.body.vel = RR_vec3Add(near.body.vel, RR_vec3Scale(body.impulse, near.body.inverse_mass));

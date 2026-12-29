@@ -7,6 +7,8 @@
 #include "debug/log.hpp"
 #include "mods/lua_api.hpp"
 #include "mods/lua_console.hpp"
+#include "mods/lua_objects.hpp"
+#include "mods/lua_people.hpp"
 #include "mods/lua_police.hpp"
 #include "mods/lua_vehicles.hpp"
 #include "mods/race_scripts.hpp"
@@ -99,9 +101,9 @@ public:
         send(world, RaceEvent::RACE_START, {});
     }
     void onStep(World& world) override {
-        // People and vehicles come and go all the time.
+        // People, vehicles and objects come and go all the time.
         constexpr std::size_t FEW = 200;
-        if (m_state != nullptr && m_state->people.tables.size() + m_state->vehicles.tables.size() > (world.people.size() + world.vehicles.size()) * 2 + FEW) {
+        if (m_state != nullptr && m_state->people.tables.size() + m_state->vehicles.tables.size() + m_state->objects.tables.size() > (world.people.size() + world.vehicles.size() + world.objects.size()) * 2 + FEW) {
             m_state->world = &world;
             forgetOldRiders(*m_state);
         }
@@ -117,12 +119,23 @@ public:
             return 1;
         });
     }
+    void onObjectHit(World& world, const ObjectHit& hit) override {
+        send(world, RaceEvent::OBJECT_HIT, [&](lua_State* lua) {
+            objectHitForLua(*m_state, hit).push(lua);
+            return 1;
+        });
+    }
+    bool watchesAllInZones() const override {
+        constexpr RaceEvent EVENTS[] = {RaceEvent::ZONE_ENTER, RaceEvent::ZONE_LEAVE};
+        return m_state != nullptr && std::ranges::any_of(EVENTS, [this](RaceEvent event) { return std::ranges::any_of(m_state->handlers[static_cast<std::size_t>(event)], &EventHandler::wants_all); });
+    }
     void onFinish(World& world, RiderId rider) override { send(world, RaceEvent::FINISH, {rider}); }
     void onZone(World& world, const Zone& zone, const ZoneEvent& event) override {
         send(world, event.enters ? RaceEvent::ZONE_ENTER : RaceEvent::ZONE_LEAVE, [&](lua_State* lua) {
-            m_state->sandbox.lua().create_table_with("zone", zone.id.text(), "rider", riderForLua(*m_state, event.rider)).push(lua);
+            m_state->sandbox.lua().create_table_with("zone", zone.id.text(), "rider", riderForLua(*m_state, event.rider), "vehicle", vehicleForLua(*m_state, event.vehicle), "person",
+                                                     personForLua(*m_state, event.person), "object", objectForLua(*m_state, event.object)).push(lua);
             return 1;
-        });
+        }, !event.rider);
     }
 
     void onPolice(World& world, const PoliceEvent& event) override {
@@ -201,16 +214,16 @@ private:
         });
     }
 
-    // `pushArguments` puts them on Lua's stack and returns how many there are.
+    // `pushArguments` puts them on Lua's stack and returns how many there are. `is_only_for_all`: only for handlers with EventHandler::wants_all.
     template <typename Push>
         requires std::is_invocable_r_v<int, Push, lua_State*>
-    void send(World& world, RaceEvent event, const Push& pushArguments) {
+    void send(World& world, RaceEvent event, const Push& pushArguments, bool is_only_for_all = false) {
         if (m_state == nullptr) {
             return;
         }
         lua_State* const lua = m_state->sandbox.lua().lua_state();
         for (const EventHandler& handler : m_state->handlers[static_cast<std::size_t>(event)]) {
-            if (handler.mod->is_off) {
+            if (handler.mod->is_off || (is_only_for_all && !handler.wants_all)) {
                 continue;
             }
             enter(world, *handler.mod, Moment::RACE);

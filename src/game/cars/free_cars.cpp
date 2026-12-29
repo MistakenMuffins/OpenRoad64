@@ -228,15 +228,17 @@ VehicleId addFreeCar(World& world, int model, const Vec3f& pos, float heading) {
     const VehicleId id = addVehicleAt(world, model, pos, heading);
     if (Vehicle* const car = world.vehicles.find(id)) {
         car->is_free = true;
-        // Its place on the path is looked for over all of it once, and then from there on.
-        const TrackKind* const track = world.content.tracks.find(world.track);
-        if (track != nullptr && track->path && !track->path->nodes.empty()) {
-            const WayPlace place = nearestPlace(*track->path, RR_vec3ToVec2(pos));
-            car->node = place.node;
-            car->t = place.t;
-        }
+        findPlaceOnPath(world, *car);
     }
     return id;
+}
+
+void findPlaceOnPath(const World& world, Vehicle& car) {
+    if (const TrackPath* const path = racePathOf(world)) {
+        const WayPlace place = nearestPlace(*path, RR_vec3ToVec2(car.body.pos_next));
+        car.node = place.node;
+        car.t = place.t;
+    }
 }
 
 void stepFreeCar(Ride& ride, Vehicle& car) {

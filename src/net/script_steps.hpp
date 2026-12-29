@@ -14,6 +14,7 @@
 #include "game/cars/vehicle_hits.hpp"
 #include "game/physics/ride.hpp"
 #include "game/race/police_watch.hpp"
+#include "game/things/object_hits.hpp"
 #include "game/world.hpp"
 #include "game/zones.hpp"
 #include "mods/race_scripts.hpp"
@@ -29,6 +30,7 @@ private:
     ZoneWatch m_zones;
     PoliceWatch m_police;
     VehicleHits m_vehicle_hits;
+    ObjectHits m_object_hits;
 };
 
 // Whether world.request can be fulfilled. One for a track that isn't there is taken back.

@@ -822,6 +822,7 @@ void testGuide() {
     const std::string guide(std::istreambuf_iterator<char>(file), {});
     TestRace race("");
     race.world.vehicles.put({0, 1}, Vehicle{});
+    race.world.content.things = std::make_shared<const RoadThings>(RoadThings{{}, {*TextId::parse("my_mod:cow")}});
     std::set<std::string> listed;
     // What only ui.lua has is in a chapter of its own; ui_test looks at that.
     const std::size_t chapter = guide.find("## Every function");
@@ -829,7 +830,7 @@ void testGuide() {
     for (std::size_t at = guide.find("\n| `", chapter); at < chapter_end; at = guide.find("\n| `", at + 1)) {
         std::string name = guide.substr(at + 4, guide.find_first_of("(` =", at + 4) - at - 4);
         listed.insert(name);
-        const std::string code = name.starts_with("rider.") ? "race.riders()[1]" + name.substr(5) : name.starts_with("person.") ? "race.addPerson({ x = 0, y = 0 })" + name.substr(6) : name.starts_with("vehicle.") ? "race.vehicles()[1]" + name.substr(7) : name;
+        const std::string code = name.starts_with("rider.") ? "race.riders()[1]" + name.substr(5) : name.starts_with("person.") ? "race.addPerson({ x = 0, y = 0 })" + name.substr(6) : name.starts_with("vehicle.") ? "race.vehicles()[1]" + name.substr(7) : name.starts_with("object.") ? "race.addObject({ model = 'my_mod:cow', x = 0, y = 0 })" + name.substr(6) : name;
         if (name.starts_with("shared.")) {
             continue;
         }
@@ -840,14 +841,14 @@ void testGuide() {
     }
     std::printf("      %d names in the guide's table\n", static_cast<int>(listed.size()));
     // Every list of functions in the code: ORDER_RIDER_FUNCTIONS has a rider's, PERSON_FUNCTIONS a person's, all others modules'.
-    for (const char* file : {"api", "orders", "people", "play", "police", "tasks", "vehicles"}) {
+    for (const char* file : {"api", "objects", "orders", "people", "play", "police", "tasks", "vehicles"}) {
         std::ifstream source(std::format("{}/../src/mods/lua_{}.cpp", OR64_MODS_DIR, file));
         const std::string code(std::istreambuf_iterator<char>(source), {});
         expect(!code.empty(), "the code of the functions is there");
         constexpr std::string_view LIST = "_FUNCTIONS[] = {";
         for (std::size_t list = code.find(LIST); list != std::string::npos; list = code.find(LIST, list + 1)) {
             const std::string_view kind = std::string_view(code).substr(0, list);
-            const std::string owner = kind.ends_with("RIDER") ? "rider." : kind.ends_with("PERSON") ? "person." : kind.ends_with("VEHICLE") ? "vehicle." : "";
+            const std::string owner = kind.ends_with("RIDER") ? "rider." : kind.ends_with("PERSON") ? "person." : kind.ends_with("VEHICLE") ? "vehicle." : kind.ends_with("OBJECT") ? "object." : "";
             const std::size_t end = code.find("\n};", list);
             for (std::size_t at = code.find("{\"", list); at < end; at = code.find("{\"", at + 1)) {
                 std::string name = code.substr(at + 2, code.find('"', at + 2) - at - 2);

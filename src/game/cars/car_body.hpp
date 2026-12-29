@@ -11,6 +11,8 @@
 // How large it is, in metres. x is to its front, y to its left and z up; 0 is on the ground below its middle.
 struct CarShape {
     explicit CarShape(const Vehicle& car);
+    // A box: of something else that moves like this (things/loose_object.cpp).
+    CarShape(float half_the_length, float half_the_width, float whole_height);
 
     float half_length = 0, half_width = 0, height = 0;
     float axle = 0;   // from the middle to each of the two
@@ -24,6 +26,8 @@ struct CarShape {
 class CarBody {
 public:
     CarBody(const Vehicle& car, const CarTuning& tuning);
+    // With its weight in the middle. `foot_vel` is the speed of its foot.
+    CarBody(const CarShape& box, float weight, const Vec3f& foot, const Quat& turn, const Vec3f& foot_vel, const Vec3f& turns);
     // Back into Vehicle::body, as where and how fast it is at the end of the step.
     void leaveIn(Body& body) const;
 
@@ -55,6 +59,8 @@ public:
     Vec3f spin;  // radians a second, along the axis that it turns about
 
 private:
+    void findInertia();
+
     Vec3f m_inverse_inertia;  // about its own axes
 };
 
