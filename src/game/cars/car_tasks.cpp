@@ -476,6 +476,7 @@ private:
     // At the right side: off the road, if the shoulder is wide enough.
     CarControls pullOver() {
         constexpr float NEAR = 0.7f;
+        constexpr float LONGEST = 10;  // seconds that it looks for a better place
         if (!m_self.hasRoad()) {
             return stop();
         }
@@ -485,8 +486,9 @@ private:
         const auto edge_of = [&](const CarSpot& spot) { return RR_maxF(spot.right + RR_minF(spot.right_side, 2 * halfWidth() + 0.3f) - halfWidth(), spot.right - halfWidth()); };
         const float own = here.offsetOf(m_self.pos());
         const bool looks_along = RR_vec2Dot(m_self.front(), here.along) > 0.98f;
-        // Something may stand there: then beside that.
-        const bool is_there = std::fabs(own - edge_of(here)) < NEAR || (own > here.right * 0.4f && m_way.wait_time > 1);
+        // Something may stand there, or it is too steep: then beside that.
+        const bool is_enough = m_way.wait_time > 1 || m_way.move_time > LONGEST * slowness(m_self);
+        const bool is_there = std::fabs(own - edge_of(here)) < NEAR || (own > here.right * 0.4f && is_enough);
         if (is_there && looks_along && !here.is_junction) {
             return stop();
         }

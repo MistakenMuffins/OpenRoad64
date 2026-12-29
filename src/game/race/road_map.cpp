@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "game/core/numbers.hpp"
+#include "game/race/road_blocks.hpp"
 
 namespace {
 
@@ -29,12 +30,16 @@ RoadSides sidesOf(const RoadNode& node) {
 
 }  // namespace
 
-RoadMap::RoadMap(std::span<const RoadNetwork* const> networks) {
+RoadMap::RoadMap(std::span<const RoadNetwork* const> networks, const WorldMap* world) {
     for (const RoadNetwork* const network : networks) {
         add(*network);
     }
     findSharpExits();
     buildSquares();
+    m_blocks.resize(m_curves.size());
+    for (int i = 0; world != nullptr && i < curveCount(); i++) {
+        m_blocks[static_cast<std::size_t>(i)] = blocksOn(*world, *this, i);
+    }
 }
 
 void RoadMap::add(const RoadNetwork& network) {

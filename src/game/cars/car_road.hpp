@@ -12,9 +12,18 @@ struct CarSpot : RoadSpot {
     float lane = 0;  // from the middle of the road to the middle of its lane, to the right
 };
 
+// A part of the way ahead that is on one curve.
+struct CarPiece {
+    int curve = NO_CURVE;
+    bool is_against = false;
+    float t = 0;     // where on the curve it begins
+    float dist = 0;  // metres to there
+};
+
 class CarRoad {
 public:
     static constexpr float SPACE = 6;  // metres between two spots, or a little less
+    static constexpr std::size_t MOST_SPOTS = 64;
 
     // Along its road from where it is, and on along the next ones that it has chosen.
     CarRoad(const CarSelf& self, float metres);
@@ -22,6 +31,8 @@ public:
     CarRoad(const Vec2f& from, const Vec2f& to, float metres);
 
     std::span<const CarSpot> spots() const { return {m_spots.data(), m_count}; }
+    // The curves that it goes along; none across country.
+    std::span<const CarPiece> pieces() const { return {m_pieces.data(), m_piece_count}; }
     const CarSpot& here() const { return m_spots[0]; }
     float length() const { return m_spots[m_count - 1].dist; }
     // The road stops there, and no other one goes on.
@@ -32,8 +43,10 @@ public:
     const CarSpot& nearestTo(const Vec2f& pos) const;
 
 private:
-    std::array<CarSpot, 64> m_spots;
+    std::array<CarSpot, MOST_SPOTS> m_spots;
     std::size_t m_count = 0;
+    std::array<CarPiece, 48> m_pieces;
+    std::size_t m_piece_count = 0;
     float m_widest_gap = 0;  // between two spots in a row
     bool m_has_end = false;
 };
