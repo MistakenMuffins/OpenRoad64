@@ -1652,7 +1652,8 @@ the log says so and the end stays as it would be without the hook. A loop has no
 each other.
 
 In the editor an end snaps to a road that is near the mouse, and a green mark shows where; hold Alt to place it freely, or switch
-"Snap" off. "Hook the ends" does it for a road that is there already.
+"Snap" off. "Hook the ends" does it for a road that is there already. Beside another junction it keeps far enough away from
+that one, and when a whole road is moved, the ends that are hooked onto it go with it.
 
 The original's ground stays as it is: the road lies over it, its sides have the picture of the ground beside them and go down
 into it, and riders are on the road wherever there is one. Walls and things that stand in its way stay there. Online everybody needs the same worlds and models, which they

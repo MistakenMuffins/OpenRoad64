@@ -136,6 +136,19 @@ Vec3f RoadEdge::pointAt(float along) const {
     return line.front();
 }
 
+float RoadEdge::nearestTo(const Vec3f& place) const {
+    float nearest = 0, least = 1e9f, before = 0;
+    for (std::size_t i = 1; i < line.size(); i++) {
+        const float part = nearestPart(line[i - 1], line[i], place), length = flatLength(line[i - 1], line[i]);
+        if (const float away = farFrom(RR_vec3Lerp(line[i - 1], line[i], part), place); away < least) {
+            least = away;
+            nearest = before + part * length;
+        }
+        before += length;
+    }
+    return nearest;
+}
+
 std::optional<RoadEdge> edgeOfGame(const WorldMap& map, const Vec3f& place, float reach) {
     const std::vector<Side> all = sidesAround(map, place, reach);
     const Side* nearest = nullptr;

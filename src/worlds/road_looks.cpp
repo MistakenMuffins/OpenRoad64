@@ -8,23 +8,25 @@ namespace {
 
 using enum MiddleLine;
 
+constexpr float ONE_PIXEL = 1.5f / 128, TWO_PIXELS = 2.0f / 128;  // edge lines so wide, beside the first pixel
+
 // In the order of RoadLook.
 constexpr std::array<RoadLookInfo, ROAD_LOOK_COUNT> LOOKS = {{
-    {"", PLAIN_ASPHALT, 12, false, NONE, false},
-    {"world.look.painted", PLAIN_ASPHALT, 12, false, NONE, false},
-    {"world.look.two_lanes", TEXTURE_RD_2LANE2YL_WL_532, 12.5f, true, DOUBLE, true},
-    {"world.look.two_lanes_dashed", TEXTURE_RD_2LANEDYL_WL_758, 12, true, DASHED, true},
-    {"world.look.three_lanes", TEXTURE_RD_3LANE_2YL_1DL_704, 21, true, DOUBLE, false},
-    {"world.look.turn_lane", TEXTURE_RD_3LANE_MIDTRNLANE_868, 21, true, DOUBLE, false},
-    {"world.look.four_lanes", TEXTURE_RD_4LANE_2YL_WL_590, 23.5f, true, DOUBLE, true},
-    {"world.look.street", TEXTURE_RD_2LANE2YL_635, 10.5f, false, DOUBLE, true},
-    {"world.look.street_dashed", TEXTURE_RD_2LANEDYL_757, 12, false, DASHED, true},
-    {"world.look.four_lane_street", TEXTURE_RD_4LANE_2YL_467, 24, false, DOUBLE, true},
-    {"world.look.five_lane_street", TEXTURE_RD_5LANE_MIDTRNLANE_130, 24, false, DOUBLE, false},
-    {"world.look.six_lane_street", TEXTURE_RD_6LANE_2YL_84, 35.5f, false, DOUBLE, true},
-    {"world.look.dirt", TEXTURE_DR_2LANEDIRT_708, 10.5f, false, NONE, false},
-    {"world.look.plain", PLAIN_ASPHALT, 12, false, NONE, true},
-    {"world.look.plain_edge_lines", EDGE_LINES, 12, true, NONE, true},
+    {"", PLAIN_ASPHALT, 12, 0, NONE, false},
+    {"world.look.painted", PLAIN_ASPHALT, 12, 0, NONE, false},
+    {"world.look.two_lanes", TEXTURE_RD_2LANE2YL_WL_532, 12.5f, TWO_PIXELS, DOUBLE, true},
+    {"world.look.two_lanes_dashed", TEXTURE_RD_2LANEDYL_WL_758, 12, TWO_PIXELS, DASHED, true},
+    {"world.look.three_lanes", TEXTURE_RD_3LANE_2YL_1DL_704, 21, ONE_PIXEL, DOUBLE, false},
+    {"world.look.turn_lane", TEXTURE_RD_3LANE_MIDTRNLANE_868, 21, ONE_PIXEL, DOUBLE, false},
+    {"world.look.four_lanes", TEXTURE_RD_4LANE_2YL_WL_590, 23.5f, ONE_PIXEL, DOUBLE, true},
+    {"world.look.street", TEXTURE_RD_2LANE2YL_635, 10.5f, 0, DOUBLE, true},
+    {"world.look.street_dashed", TEXTURE_RD_2LANEDYL_757, 12, 0, DASHED, true},
+    {"world.look.four_lane_street", TEXTURE_RD_4LANE_2YL_467, 24, 0, DOUBLE, true},
+    {"world.look.five_lane_street", TEXTURE_RD_5LANE_MIDTRNLANE_130, 24, 0, DOUBLE, false},
+    {"world.look.six_lane_street", TEXTURE_RD_6LANE_2YL_84, 35.5f, 0, DOUBLE, true},
+    {"world.look.dirt", TEXTURE_DR_2LANEDIRT_708, 10.5f, 0, NONE, false},
+    {"world.look.plain", PLAIN_ASPHALT, 12, 0, NONE, true},
+    {"world.look.plain_edge_lines", EDGE_LINES, 12, TWO_PIXELS, NONE, true},
 }};
 
 // How the names of the game's pictures begin. The first one that fits counts.
@@ -68,7 +70,7 @@ RoadLook lookOf(const WorldRoad& road) {
     float least = 1e9f;
     for (std::size_t i = 0; i < LOOKS.size(); i++) {
         const float off = std::fabs(LOOKS[i].width - road.width);
-        if (LOOKS[i].is_automatic && LOOKS[i].middle == middle && LOOKS[i].has_edge_lines == road.has_edge_lines && off < least) {
+        if (LOOKS[i].is_automatic && LOOKS[i].middle == middle && (LOOKS[i].edge_line > 0) == road.has_edge_lines && off < least) {
             least = off;
             nearest = static_cast<RoadLook>(i);
         }

@@ -26,6 +26,7 @@ struct RoadEdge {
     float length() const;
     // At `along` metres from the line's beginning. Before and behind the line it goes straight on.
     Vec3f pointAt(float along) const;
+    float nearestTo(const Vec3f& place) const;  // so far along the line
 };
 
 // The nearest one of the game's own roads, not farther away than `reach`.

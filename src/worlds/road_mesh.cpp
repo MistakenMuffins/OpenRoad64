@@ -44,6 +44,7 @@ using Light = std::array<std::uint8_t, 3>;
 constexpr Light ROAD_LIGHT = {198, 198, 195};  // what the corners of nearly all of the game's roads have
 constexpr float ABOVE_OLD_ROAD = 0.02f;        // metres: enough at any distance, as the depths are that fine
 constexpr float LINE_ABOVE_ROAD = 0.015f;
+constexpr float FIRST_U = 0.004f, LAST_U = 0.992f;  // across the picture, as the game's own roads, or the other edge would show
 
 Vec2f flat(const Vec3f& place) { return {place.x, place.y}; }
 
@@ -123,7 +124,6 @@ private:
     }
 
     Indices addLaneRow(const RoadRow& row, float lift = 0) {
-        constexpr float FIRST_U = 0.004f, LAST_U = 0.992f;  // as the game's own, or the other edge would show
         const float width = RR_vec2Distance(flat(row.across.front()), flat(row.across.back()));
         Indices numbers;
         for (const Vec3f& place : row.across) {
@@ -160,7 +160,7 @@ private:
             const float ahead = RR_vec2Dot(way, mouth.out), left = RR_vec2Dot(way, to_left);
             // Of a dirt road the inner part of its picture, as there is none without its edges.
             const float u = is_dirt ? std::clamp(0.5f - left / (m_shape.half_width * 2), 0.2f, 0.8f) : -left / PLAIN_PICTURE_WIDTH;
-            return add({place.x, place.y, place.z + lift}, u, -ahead / ROAD_PICTURE_LENGTH, lightAt(is_start ? ahead - mouth.depth : m_shape.length + mouth.depth - ahead));
+            return add({place.x, place.y, place.z + lift}, u, -ahead / ROAD_PICTURE_LENGTH, lightInMouth(mouth, flat(place), is_start));
         };
         const auto addRow = [&](const std::vector<Vec3f>& row, float lift) {
             Indices numbers;
@@ -194,50 +194,81 @@ private:
         addEdgeLine(mouth, indices, mouth.right_line, false, is_start);
     }
 
-    // The strip along a round corner, just above these triangles.
+    // The strip along a round corner, cut along these triangles and just above them. It begins as the old road's edge line and
+    // ends as the new one's.
     void addEdgeLine(const RoadMouth& mouth, const Indices& below, const std::vector<std::array<Vec2f, 2>>& line, bool is_left, bool is_start) {
         const float scale = infoOf(RoadLook::TWO_LANES).width;  // metres that the picture is wide
-        Indices indices, before;
+        const float usual = (infoOf(RoadLook::PLAIN_WITH_EDGES).edge_line - FIRST_U) * scale;
+        const float edge_line = infoOf(m_look).edge_line, from_edge = is_left == is_start ? edge_line - FIRST_U : LAST_U - (1 - edge_line);
+        const float further_in = from_edge * m_shape.half_width * 2 - usual;  // where the road itself begins
+        std::vector<std::array<StripCorner, 2>> strip;
         float dist = 0;
         for (std::size_t i = 0; i < line.size(); i++) {
             const auto& [outer, inner] = line[i];
             dist += i > 0 ? RR_vec2Distance(line[i - 1][0], outer) : 0;
-            const float ahead = RR_vec2Dot(RR_vec2Sub(outer, mouth.place), mouth.out);
-            const Light light = lightAt(is_start ? ahead - mouth.depth : m_shape.length + mouth.depth - ahead);
-            const float inside = RR_vec2Distance(outer, inner) / scale;
-            const auto addSide = [&](const Vec2f& place, float u) {
-                return add({place.x, place.y, heightOn(below, place) + LINE_ABOVE_ROAD}, is_left ? u : 1 - u, -dist / ROAD_PICTURE_LENGTH, light);
+            const Vec2f in = RR_vec2Sub(inner, outer);
+            const float width = RR_vec2Length(in), shift = further_in * static_cast<float>(i) / static_cast<float>(line.size() - 1) / width;
+            const auto corner = [&](float part, float u) {
+                return StripCorner{{outer.x + in.x * (part + shift), outer.y + in.y * (part + shift)}, is_left ? u : 1 - u, -dist / ROAD_PICTURE_LENGTH};
             };
-            Indices numbers = {addSide(outer, 0.004f), addSide(inner, inside)};
-            if (!is_left) {
-                std::swap(numbers[0], numbers[1]);
+            strip.push_back({corner(0, FIRST_U), corner(1, FIRST_U + width / scale)});
+        }
+        Indices indices;
+        for (std::size_t i = 0; i + 1 < strip.size(); i++) {
+            const std::vector<StripCorner> piece = {strip[i][0], strip[i][1], strip[i + 1][1], strip[i + 1][0]};
+            for (std::size_t j = 0; j + 2 < below.size(); j += 3) {
+                addCut(piece, {below[j], below[j + 1], below[j + 2]}, mouth, is_start, indices);
             }
-            if (!before.empty()) {
-                join(before, numbers, indices);
-            }
-            before = std::move(numbers);
         }
         addPart(indices, baseId(EDGE_LINES), true);
     }
 
-    // In the world. On the triangle that the place is on, or on the one whose edge is nearest.
-    float heightOn(const Indices& indices, const Vec2f& place) const {
-        const Vec2f at = {place.x - m_mesh.origin.x, place.y - m_mesh.origin.y};
-        float best = -1e9f, height = 0;
-        for (std::size_t i = 0; i + 2 < indices.size(); i += 3) {
-            const Vec3f &a = m_mesh.vertices[indices[i]].position, &b = m_mesh.vertices[indices[i + 1]].position, &c = m_mesh.vertices[indices[i + 2]].position;
-            const auto areaOf = [](const Vec2f& p, const Vec2f& q, const Vec2f& r) { return (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x); };
-            const float area = areaOf(flat(a), flat(b), flat(c));
-            if (area < 0.01f) {
-                continue;
+    struct StripCorner {
+        Vec2f place;
+        float u, v;
+    };
+    // What of a piece of the strip lies on this triangle.
+    void addCut(std::vector<StripCorner> piece, const std::array<std::uint32_t, 3>& triangle, const RoadMouth& mouth, bool is_start, Indices& indices) {
+        std::array<Vec3f, 3> corners;
+        std::ranges::transform(triangle, corners.begin(), [&](std::uint32_t number) { return RR_vec3Add(m_mesh.vertices[number].position, m_mesh.origin); });
+        const auto areaOf = [](const Vec2f& a, const Vec2f& b, const Vec2f& c) { return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x); };
+        const float area = areaOf(flat(corners[0]), flat(corners[1]), flat(corners[2]));
+        if (area < 0.001f) {
+            return;
+        }
+        for (std::size_t side = 0; side < 3; side++) {
+            const Vec2f from = flat(corners[side]), to = flat(corners[(side + 1) % 3]);
+            std::vector<StripCorner> inside;
+            for (std::size_t i = 0; i < piece.size(); i++) {
+                const StripCorner &a = piece[i], &b = piece[(i + 1) % piece.size()];
+                const float in_a = areaOf(from, to, a.place), in_b = areaOf(from, to, b.place);
+                if (in_a >= 0) {
+                    inside.push_back(a);
+                }
+                if ((in_a >= 0) != (in_b >= 0)) {
+                    const float part = in_a / (in_a - in_b);
+                    inside.push_back({{a.place.x + (b.place.x - a.place.x) * part, a.place.y + (b.place.y - a.place.y) * part}, a.u + (b.u - a.u) * part, a.v + (b.v - a.v) * part});
+                }
             }
-            const float by_a = areaOf(flat(b), flat(c), at) / area, by_b = areaOf(flat(c), flat(a), at) / area, by_c = 1 - by_a - by_b;
-            if (const float inside = std::min({by_a, by_b, by_c}); inside > best) {
-                best = inside;
-                height = a.z * by_a + b.z * by_b + c.z * by_c;
+            piece = std::move(inside);
+            if (piece.size() < 3) {
+                return;
             }
         }
-        return m_mesh.origin.z + height;
+        Indices numbers;
+        for (const StripCorner& corner : piece) {
+            const float by_1 = areaOf(flat(corners[2]), flat(corners[0]), corner.place) / area, by_2 = areaOf(flat(corners[0]), flat(corners[1]), corner.place) / area;
+            const float height = corners[0].z + (corners[1].z - corners[0].z) * by_1 + (corners[2].z - corners[0].z) * by_2;
+            numbers.push_back(add({corner.place.x, corner.place.y, height + LINE_ABOVE_ROAD}, corner.u, corner.v, lightInMouth(mouth, corner.place, is_start)));
+        }
+        const bool is_clockwise = areaOf(piece[0].place, piece[1].place, piece[2].place) + areaOf(piece[0].place, piece[piece.size() - 2].place, piece.back().place) < 0;
+        for (std::size_t i = 1; i + 1 < numbers.size(); i++) {
+            indices.insert(indices.end(), {numbers[0], numbers[is_clockwise ? i + 1 : i], numbers[is_clockwise ? i : i + 1]});
+        }
+    }
+    Light lightInMouth(const RoadMouth& mouth, const Vec2f& place, bool is_start) const {
+        const float ahead = RR_vec2Dot(RR_vec2Sub(place, mouth.place), mouth.out);
+        return lightAt(is_start ? ahead - mouth.depth : m_shape.length + mouth.depth - ahead);
     }
 
     // The ground that a piece of a bank ends in.
@@ -316,14 +347,23 @@ private:
         return RR_vec3Cross(RR_vec3Sub(m_mesh.vertices[b].position, corner), RR_vec3Sub(m_mesh.vertices[c].position, corner));
     }
 
+    // Of all but the banks. Where the lanes and a mouth meet, both have the same ones, or one would see the seam.
     void finishNormals() {
+        const auto keyOf = [&](std::uint32_t corner) {
+            const Vec3f& place = m_mesh.vertices[corner].position;
+            return std::array{place.x, place.y, place.z};
+        };
+        std::map<std::array<float, 3>, Vec3f> sums;
         for (std::size_t i = 0; i + 2 < m_mesh.indices.size(); i += 3) {
             const std::uint32_t* const corners = &m_mesh.indices[i];
             const Vec3f normal = normalOf(corners[0], corners[1], corners[2]);
-            for (std::size_t j = 0; j < 3; j++) {
-                Vec3f& sum = m_mesh.vertices[corners[j]].normal;
-                sum = corners[j] >= m_with_normals ? RR_vec3Add(sum, normal) : sum;
+            for (std::size_t j = 0; j < 3 && corners[0] >= m_with_normals; j++) {
+                Vec3f& sum = sums[keyOf(corners[j])];
+                sum = RR_vec3Add(sum, normal);
             }
+        }
+        for (std::size_t i = m_with_normals; i < m_mesh.vertices.size(); i++) {
+            m_mesh.vertices[i].normal = sums[keyOf(static_cast<std::uint32_t>(i))];
         }
         for (Vertex& vertex : m_mesh.vertices) {
             RR_vec3Normalize(vertex.normal);

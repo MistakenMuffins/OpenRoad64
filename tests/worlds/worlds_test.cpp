@@ -254,6 +254,13 @@ void testEdit() {
     EditSelection point = {.props = {}, .road = 0, .points = {1}, .zones = {}};
     moveSelected(world, point, {30, 0, 5}, flat);
     expect(world.roads[0].points[1].position.x == 60 && world.roads[0].points[1].position.z == 10 && world.roads[0].points[1].lift == 5, "a road's point stays on the ground, and the road above it");
+    WorldFile hooked = world;
+    hooked.roads.push_back(hooked.roads[0]);
+    hooked.roads[1].name = "Hooked";
+    hooked.roads[1].start_hook = RoadHook{hooked.roads[0].name};
+    const Vec3f at_hook = hooked.roads[1].points.front().position, at_end = hooked.roads[1].points.back().position;
+    moveSelected(hooked, {.props = {}, .road = 0, .points = {}, .zones = {}}, {300, 0, 0}, flat);
+    expect(hooked.roads[1].points.front().position.x == at_hook.x + 300 && hooked.roads[1].points.back().position.x == at_end.x && hooked.roads[1].start_hook, "a road's end goes with the road that it is hooked onto");
     EditSelection copied = {.props = {1}, .road = {}, .points = {}, .zones = {}};
     expect(copySelected(world, copied) && world.props.size() == 3 && copied.props == std::set<std::size_t>{2}, "a copy is selected");
     deleteSelected(world, copied);

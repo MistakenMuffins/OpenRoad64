@@ -19,6 +19,7 @@ public:
     const RoadEdge& edge() const { return m_edge; }
     const Vec2f& place() const { return m_place; }  // in the middle of its beginning
     const Vec2f& out() const { return m_out; }      // the road's way there, 1 long
+    float reach() const { return m_reach; }         // so far its beginning goes to both sides
     float depth() const { return m_depth; }         // so far out the road itself begins
     Vec2f end() const { return {m_place.x + m_out.x * m_depth, m_place.y + m_out.y * m_depth}; }
 

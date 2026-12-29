@@ -9,7 +9,7 @@ struct RoadLookInfo {
     const char* name_key;  // for the editor
     TextureNumber picture;
     float width;           // as most of the game's roads of this kind
-    bool has_edge_lines;
+    float edge_line;       // the middle of its edge line, as a part of the picture from its left side; 0: it has none
     MiddleLine middle;
     bool is_automatic;     // chosen by width and lines
 };

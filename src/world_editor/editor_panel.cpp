@@ -346,7 +346,13 @@ void WorldEditor::press(int id, int direction) {
             changeRoad([&](WorldRoad& road) { road.middle = static_cast<MiddleLine>((static_cast<int>(road.middle) + (direction < 0 ? MIDDLE_LINE_COUNT - 1 : 1)) % MIDDLE_LINE_COUNT); });
             break;
         case ROAD_EDGES: changeRoad([](WorldRoad& road) { road.has_edge_lines = !road.has_edge_lines; }); break;
-        case ROAD_LOOP: changeRoad([](WorldRoad& road) { road.is_loop = !road.is_loop; }); break;
+        case ROAD_LOOP: 
+            changeRoad([](WorldRoad& road) {
+                road.is_loop = !road.is_loop;
+                road.start_hook.reset();  // a loop has no ends
+                road.end_hook.reset();
+            });
+            break;
         case ROAD_RACE:
             changeRoad([](WorldRoad& road) { road.is_race = !road.is_race; });
             if (m_selection.road) {

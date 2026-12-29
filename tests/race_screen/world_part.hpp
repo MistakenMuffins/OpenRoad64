@@ -320,6 +320,17 @@ inline void testWorldEditor(Drawing& drawing, const Settings& settings, const st
         expect(!roads[0].start_hook, "and with Alt it lets go");
         hands.press(WorldEditor::UNDO);
         expect(roads[0].start_hook.has_value(), "undo");
+        if (plan) {
+            const float apart = plan->reach() * 1.3f;
+            hands.press(WorldEditor::NEW_ROAD);
+            hands.click(hands.seenAt({hooked_at.x + plan->out().y * apart, hooked_at.y - plan->out().x * apart, hooked_at.z}));
+            expect(roads.size() == 2 && roads[1].start_hook && RR_vec3Distance(roads[1].points[0].position, hooked_at) > plan->reach() * 1.9f, "another road beside it doesn't cut its lines");
+            hands.click({1200, 300}, SDL_BUTTON_RIGHT);
+            hands.press(WorldEditor::UNDO);
+            hands.press(WorldEditor::UNDO);
+            hands.press(WorldEditor::LIST_ROW);
+            expect(roads.size() == 1 && editor.selection().road == std::size_t(0), "and it is gone again");
+        }
         hands.press(WorldEditor::ROAD_RACE);
         expect(roads[0].is_race && editor.message().empty(), "for races");
         const RoadLook look = roads[0].look;

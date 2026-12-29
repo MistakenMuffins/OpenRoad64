@@ -538,7 +538,7 @@ RoadShape shapeRoad(const WorldMap& map, const WorldRoad& road, std::span<const 
         return found ? std::optional(found->height) : std::nullopt;
     };
     const auto makeMouth = [&](const MouthPlan& plan, const std::vector<std::array<float, 2>>& heights) {
-        RoadMouth mouth = mouthOf(plan, heights, ground, infoOf(lookOf(road)).has_edge_lines);
+        RoadMouth mouth = mouthOf(plan, heights, ground, infoOf(lookOf(road)).edge_line > 0);
         for (RoadRow& row : mouth.rows) {
             const float longest = std::max(plan.depth() * 0.8f, 3.0f);  // in the round corner there isn't more room
             row.left = sideOf(map, RR_vec3ToVec2(row.across.front()), row.left_out, row.across.front().z, longest);

@@ -51,6 +51,19 @@ void letGo(WorldRoad& road, const std::set<std::size_t>& points) {
     }
 }
 
+// The ends of other roads that are hooked onto this one go with it.
+template <typename Move>
+void moveHookedOnto(WorldFile& world, const std::string& name, const Move& move) {
+    for (WorldRoad& road : world.roads) {
+        if (road.start_hook && road.start_hook->road == name && !road.points.empty()) {
+            move(road.points.front());
+        }
+        if (road.end_hook && road.end_hook->road == name && !road.points.empty()) {
+            move(road.points.back());
+        }
+    }
+}
+
 template <typename Change>
 void changePlaces(WorldFile& world, const EditSelection& selection, const GroundHeight& ground, const Change& change) {
     for (const std::size_t number : selection.props) {
@@ -66,6 +79,9 @@ void changePlaces(WorldFile& world, const EditSelection& selection, const Ground
     }
     if (selection.road) {
         letGo(world.roads[*selection.road], points);
+        if (selection.points.empty()) {
+            moveHookedOnto(world, world.roads[*selection.road].name, [&](RoadPoint& point) { putPoint(point, within(change(point.position)), ground); });
+        }
     }
 }
 

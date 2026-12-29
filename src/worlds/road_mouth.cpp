@@ -164,7 +164,7 @@ RoadMouth mouthOf(const MouthPlan& plan, const std::vector<std::array<float, 2>>
             over.push_back(onOldRoad(across, in));
         }
     }
-    if (edge.is_end || !has_edge_lines || !infoOf(edge.look).has_edge_lines) {
+    if (edge.is_end || !has_edge_lines || infoOf(edge.look).edge_line == 0) {
         return mouth;
     }
     for (const bool is_left : {true, false}) {

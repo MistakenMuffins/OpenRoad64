@@ -12,15 +12,48 @@ constexpr float ON_ROAD = 30, BESIDE_ROAD = 8;  // metres to the edge: from the 
 bool isEnd(const WorldRoad& road, std::size_t point) { return !road.is_loop && (point == 0 || point + 1 == road.points.size()); }
 
 // Whether the road is hooked onto the other one, or onto one that is.
-bool leansOn(const std::vector<WorldRoad>& roads, const WorldRoad& road, const std::string& other, std::size_t deepest) {
-    const auto goesThere = [&](const std::optional<RoadHook>& hook) {
-        if (!hook || hook->road.empty() || deepest == 0) {
-            return false;
+bool leansOn(const std::vector<WorldRoad>& roads, const WorldRoad& road, const std::string& other) {
+    std::vector<const WorldRoad*> found = {&road};
+    for (std::size_t i = 0; i < found.size(); i++) {
+        for (const std::optional<RoadHook>* const hook : {&found[i]->start_hook, &found[i]->end_hook}) {
+            if (!*hook || (*hook)->road.empty()) {
+                continue;
+            }
+            if ((*hook)->road == other) {
+                return true;
+            }
+            const auto next = std::ranges::find(roads, (*hook)->road, &WorldRoad::name);
+            if (next != roads.end() && std::ranges::find(found, &*next) == found.end()) {
+                found.push_back(&*next);
+            }
         }
-        const auto next = std::ranges::find(roads, hook->road, &WorldRoad::name);
-        return hook->road == other || (next != roads.end() && leansOn(roads, *next, other, deepest - 1));
-    };
-    return goesThere(road.start_hook) || goesThere(road.end_hook);
+    }
+    return false;
+}
+
+// Where another road leaves the same edge, both would cut each other's lines: then beside it, on the side where the mouse is.
+std::optional<MouthPlan> mouthBeside(const WorldMap& map, const std::vector<LaidRoad>& others, std::size_t own, const RoadEdge& edge, float half_width) {
+    constexpr float SAME_EDGE = 1, GAP = 0.5f;  // metres
+    std::optional<MouthPlan> plan = possibleMouth(map, edge, half_width);
+    for (const bool is_moved : {false, true}) {
+        for (const LaidRoad& road : others) {
+            for (const std::optional<RoadMouth>* const mouth : {&road.shape->start_mouth, &road.shape->end_mouth}) {
+                if (!plan || !*mouth || road.number == own) {
+                    continue;
+                }
+                RoadEdge beside = plan->edge();
+                const std::vector<Vec3f>& begin = (*mouth)->rows.front().across;
+                const float left = beside.nearestTo(begin.front()), right = beside.nearestTo(begin.back());
+                const bool is_same = std::max(RR_vec3Distance(beside.pointAt(left), begin.front()), RR_vec3Distance(beside.pointAt(right), begin.back())) < SAME_EDGE;
+                if (!is_same || beside.at + plan->reach() <= left || beside.at - plan->reach() >= right) {
+                    continue;
+                }
+                beside.at = beside.at < (left + right) / 2 ? left - plan->reach() - GAP : right + plan->reach() + GAP;
+                plan = is_moved || beside.is_end ? std::nullopt : possibleMouth(map, beside, half_width);
+            }
+        }
+    }
+    return plan;
 }
 
 }  // namespace
@@ -38,6 +71,7 @@ std::optional<WorldEditor::HookSpot> WorldEditor::hookNear(const Vec3f& place, s
     }
     const std::vector<WorldRoad>& roads = m_document.world().roads;
     const WorldRoad& road = roads[*m_selection.road];
+    const std::vector<LaidRoad> own = ownLaidRoads();
     std::optional<HookSpot> best;
     float least = 1e9f;
     const auto take = [&](const std::optional<RoadEdge>& edge, const std::string& name) {
@@ -47,13 +81,13 @@ std::optional<WorldEditor::HookSpot> WorldEditor::hookNear(const Vec3f& place, s
         }
         // A new road will be as wide as the one that it leaves.
         const float width = road.points.size() < 2 && !road.start_hook ? std::clamp(edge->width, WorldRoad::NARROWEST, WorldRoad::WIDEST) : road.width;
-        if (const std::optional<MouthPlan> plan = possibleMouth(m_drawing.assets.world, *edge, width / 2)) {
+        if (const std::optional<MouthPlan> plan = mouthBeside(m_drawing.assets.world, own, *m_selection.road, *edge, width / 2)) {
             least = away;
             best = {*plan, name};
         }
     };
-    for (const LaidRoad& laid : ownLaidRoads()) {
-        if (laid.number != *m_selection.road && laid.number < roads.size() && !leansOn(roads, roads[laid.number], road.name, roads.size())) {
+    for (const LaidRoad& laid : own) {
+        if (laid.number != *m_selection.road && laid.number < roads.size() && !leansOn(roads, roads[laid.number], road.name)) {
             take(edgeOfRoad(laid, place, reach.value_or(m_pointed.road == laid.number ? ON_ROAD : BESIDE_ROAD)), laid.name);
         }
     }
@@ -197,10 +231,10 @@ void WorldEditor::addHookMark(LineDrawer& lines) const {
     constexpr int STEPS = 8;
     constexpr float ABOVE = 0.3f, HEAD = 4;  // metres
     const MouthPlan& plan = m_hook->plan;
-    const float height = plan.edge().pointAt(plan.edge().at).z + ABOVE;
-    const auto at = [&](const Vec2f& place) { return m_camera.onScreen({place.x, place.y, height}); };
-    const auto draw = [&](const Vec2f& from, const Vec2f& to) {
-        const std::optional<SDL_FPoint> a = at(from), b = at(to);
+    const auto draw = [&](Vec3f from, Vec3f to) {
+        from.z += ABOVE;
+        to.z += ABOVE;
+        const std::optional<SDL_FPoint> a = m_camera.onScreen(from), b = m_camera.onScreen(to);
         if (a && b) {
             lines.line(*a, *b, 9, DARK);
             lines.line(*a, *b, 5, MARK);
@@ -208,11 +242,15 @@ void WorldEditor::addHookMark(LineDrawer& lines) const {
     };
     for (int i = 0; i < STEPS; i++) {
         const float now = static_cast<float>(i) / STEPS, next = static_cast<float>(i + 1) / STEPS;
-        draw(plan.corner(now, true), plan.corner(next, true));
-        draw(plan.corner(now, false), plan.corner(next, false));
-        draw(RR_vec3ToVec2(plan.onEdge(now)), RR_vec3ToVec2(plan.onEdge(next)));
+        for (const bool is_left : {true, false}) {
+            const Vec2f a = plan.corner(now, is_left), b = plan.corner(next, is_left);
+            const float height = plan.onEdge(is_left ? 0.0f : 1.0f).z;
+            draw({a.x, a.y, height}, {b.x, b.y, height});
+        }
+        draw(plan.onEdge(now), plan.onEdge(next));
     }
-    const auto from = [&](float out, float left) { return Vec2f{plan.place().x + plan.out().x * out - plan.out().y * left, plan.place().y + plan.out().y * out + plan.out().x * left}; };
+    const float middle = plan.edge().pointAt(plan.edge().at).z;
+    const auto from = [&](float out, float left) { return Vec3f{plan.place().x + plan.out().x * out - plan.out().y * left, plan.place().y + plan.out().y * out + plan.out().x * left, middle}; };
     const float tip = std::max(RoadHook::USUAL, plan.depth() + HEAD);
     draw(from(0, 0), from(tip, 0));
     draw(from(tip - HEAD, HEAD * 0.6f), from(tip, 0));
