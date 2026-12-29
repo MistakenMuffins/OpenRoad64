@@ -238,7 +238,9 @@ private:
         const float closing = m_body.speed - speed;
         const float seconds = closing > 1 ? RR_clampF(room / closing, 0, LOOKS_AHEAD) : room > 0 ? LOOKS_AHEAD : 0;
         const float then = free.offset + beside.side_speed * seconds;
-        const float reach = m_car.width * 0.5f + beside.half_width + KEEPS_BESIDE;
+        // Who overtakes is drawn back to the middle of the road, and in bends to their outer side: the faster, the more room that needs.
+        const float drifts = m_car.mode == DriveMode::OVERTAKE ? RR_clampF(m_body.speed / LANE_SPEED, 0, 1) : 0;
+        const float reach = m_car.width * 0.5f + beside.half_width + KEEPS_BESIDE + drifts;
         if (RR_minF(free.offset, then) - reach > m_car.offset || RR_maxF(free.offset, then) + reach < m_car.offset) {
             return;
         }

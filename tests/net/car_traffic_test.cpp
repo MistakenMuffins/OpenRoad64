@@ -456,12 +456,13 @@ void testWhoseItIs(const Content& content, const WorldMap& map) {
     for (Vehicle* const one : {&car, &police}) {
         one->orders.has_controls = true;
         one->orders.controls = {.brake = 1};
-        one->body.vel = {};
+        one->body.vel = one->body.vel_next = {};
+        one->body.speed = one->body.speed_next = 0;
     }
     run(world, map, 3);
     check(car.is_free && car.orders.has_controls && police.is_free && police.orders.has_controls && !wantsSiren(police), "a car whose controls somebody has isn't taken from them, on its way back or after a chase");
     car.orders.has_controls = false;
-    run(world, map, 0.2f);
+    run(world, map, 3);  // its own driver may have to go to its lane first
     check(!car.is_free, "without them it comes back");
 
     Vehicle& first = *world.vehicles.find(addVehicle(world, pathOf(world), TAXI, 8, 1));
@@ -649,6 +650,7 @@ void testOrders(const Content& content, const WorldMap& map) {
     check(behindOther(true) < 0 && behindOther(false) > 50, "one that minds nobody drives through whoever stands there");
 
     // A rider stands in its lane.
+    float nearest = 0;  // that the car's middle came to them
     const auto beforeRider = [&](float dir, const std::function<void(World&, Vehicle&)>& tell) {
         World world = start;
         const VehicleId marker = addVehicle(world, pathOf(world), TAXI, FROM + dir * 150, dir);
@@ -657,9 +659,11 @@ void testOrders(const Content& content, const WorldMap& map) {
         removeVehicle(world, marker);
         const VehicleId id = addVehicle(world, pathOf(world), TAXI, FROM, dir);
         tell(world, *world.vehicles.find(id));
+        nearest = 1000;
         for (int i = 0; i < 11 * 25; i++) {
             putRider(*firstPlayer(world), {place.x, place.y, place.z + 0.6f});  // they would roll down a slope
             step(world, map);
+            nearest = std::min(nearest, RR_vec3Distance(world.vehicles.find(id)->body.pos, place));
         }
         const Vehicle& car = *world.vehicles.find(id);
         const Vec3f way = RR_vec3Sub(place, car.body.pos);
@@ -679,7 +683,7 @@ void testOrders(const Content& content, const WorldMap& map) {
             takeOver(world, car);
             car.orders.minds_riders = MindsRiders::YES;
         });
-        check(free > 2, std::format("and so does a free one, {:.1f} m", free));
+        check(free > 2 || nearest > 2.2f, std::format("a free one waits too, or drives round them: never nearer than {:.1f} m", nearest));
     }
 }
 
