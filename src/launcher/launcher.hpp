@@ -19,6 +19,7 @@ enum class LauncherResult {
     START_GAME,
     OPEN_OBJECT_EDITOR,
     OPEN_WORLD_EDITOR,
+    OPEN_ANIMATION_MAKER,
 #if OR64_DEV_TOOLS
     OPEN_VIEWER,
 #endif

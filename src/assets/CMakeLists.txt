@@ -1,6 +1,7 @@
 # Turns the player's ROM into models, textures and tracks for the PC. Needs no launcher and no SDL.
 add_library(assets STATIC
     animation.cpp
+    animation_file.cpp
     asset_names.cpp
     assets.cpp
     buildings.cpp
@@ -9,6 +10,7 @@ add_library(assets STATIC
     fit_model.cpp
     glb.cpp
     inflated_size.cpp
+    joints.cpp
     mod_assets.cpp
     model.cpp
     model_places.cpp

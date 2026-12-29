@@ -58,7 +58,9 @@ art, and the lettering is drawn by our own code. Players bring their own ROM; it
 | `src/game/` | The race itself: physics, riders, traffic, rules (see `docs/physics.md`). Draws nothing and knows no device |
 | `src/big_game/` | The Big Game's rules, settings and saved games |
 | `src/race_sound/` | What is heard of a race, and when (see `docs/sound.md`) |
-| `src/animation/` | Which pose riders, weapons and wheels have |
+| `src/animation/` | Which pose riders, weapons and wheels have, and what the files of the Animation Maker make of them |
+| `src/movements/` | What the Animation Maker does with its files: keys, undo, and saving into a mod |
+| `src/animation_maker/` | The Animation Maker: its window, handles, panel and timeline |
 | `src/race_screen/` | A race in its windows: the players' controls, the steps, what is written over the picture, the pause menu, the debug panel (F3) and the Object Editor |
 | `src/race_view/` | What the pictures of a race show: cameras, riders and traffic, daylight, weather, lamps, particles |
 | `src/net/` | Races over the network: host, clients, prediction (see `docs/online.md`) |

@@ -2,14 +2,12 @@
 
 #include <algorithm>
 #include <cmath>
-#include <fstream>
-#include <iterator>
 #include <system_error>
 
-#include "core/json.hpp"
 #include "debug/log.hpp"
 #include "game/core/angles.hpp"
 #include "mods/mod.hpp"
+#include "mods/mod_folders.hpp"
 
 namespace fs = std::filesystem;
 
@@ -58,25 +56,6 @@ void changePlaces(WorldFile& world, const EditSelection& selection, const Ground
 }
 
 std::size_t countOf(const WorldFile& world, const EditSelection& selection) { return selection.props.size() + selection.zones.size() + pointsOf(world, selection).size(); }
-
-std::string readText(const fs::path& path) {
-    std::ifstream file(path, std::ios::binary);
-    return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
-}
-
-// First beside it, so that a full disk doesn't cost what was there.
-bool writeText(const fs::path& path, const std::string& text) {
-    fs::path unfinished = path;
-    unfinished += ".new";
-    std::ofstream file(unfinished, std::ios::binary);
-    file << text;
-    file.close();
-    std::error_code error;
-    if (file) {
-        fs::rename(unfinished, path, error);
-    }
-    return file && !error;
-}
 
 }  // namespace
 
@@ -217,44 +196,16 @@ WorldDocument::WorldDocument(fs::path mods) : m_folder(std::move(mods)) {
 }
 
 void WorldDocument::findMods() {
-    std::vector<fs::path> folders;
     std::error_code error;
-    for (fs::directory_iterator entry(m_folder, error); !error && entry != fs::directory_iterator(); entry.increment(error)) {
-        if (entry->symlink_status(error).type() == fs::file_type::directory) {
-            folders.push_back(entry->path());
+    for (const ModFolder& mod : writableMods(m_folder, FIRST_MOD)) {
+        m_mods.push_back({mod.id, mod.folder, mod.is_new, fs::exists(mod.folder / WORLD_FILE, error)});
+    }
+    std::vector<std::string> problems;
+    for (Mod& mod : hasPackedMods(m_folder) ? readMods(m_folder, problems) : std::vector<Mod>()) {
+        if (const auto world = mod.files.find(WORLD_FILE); mod.is_packed && mod.info.kind == ModKind::GAMEPLAY && world != mod.files.end()) {
+            m_mods.insert(m_mods.end() - 1, {mod.info.id, m_folder / mod.place, false, true, std::move(world->second)});  // before the new one
         }
     }
-    std::ranges::sort(folders);
-    std::set<std::string> taken;
-    for (const fs::path& folder : folders) {
-        std::string problem;
-        const std::optional<Json> json = parseJson(readText(folder / "mod.json"), problem);
-        const Json* const id = json ? json->find("id") : nullptr;
-        const Json* const kind = json ? json->find("kind") : nullptr;
-        if (id == nullptr || id->as<std::string>() == nullptr) {
-            continue;
-        }
-        taken.insert(*id->as<std::string>());
-        const bool is_gameplay = kind == nullptr || kind->as<std::string>() == nullptr || *kind->as<std::string>() == "gameplay";
-        if (is_gameplay && *id->as<std::string>() != "base") {
-            m_mods.push_back({*id->as<std::string>(), folder, false, fs::exists(folder / WORLD_FILE, error)});
-        }
-    }
-    if (std::ranges::any_of(fs::directory_iterator(m_folder, error), [](const fs::directory_entry& entry) { return entry.path().extension() == PACKED_MOD_ENDING; })) {
-        std::vector<std::string> problems;
-        for (Mod& mod : readMods(m_folder, problems)) {
-            taken.insert(mod.info.id);
-            if (const auto world = mod.files.find(WORLD_FILE); mod.is_packed && mod.info.kind == ModKind::GAMEPLAY && world != mod.files.end()) {
-                m_mods.push_back({mod.info.id, m_folder / mod.place, false, true, std::move(world->second)});
-            }
-        }
-    }
-    // The next free name.
-    std::string name = FIRST_MOD;
-    for (int number = 2; taken.contains(name) || fs::exists(m_folder / name, error); number++) {
-        name = std::string(FIRST_MOD) + "_" + std::to_string(number);
-    }
-    m_mods.push_back({name, m_folder / name, true});
 }
 
 void WorldDocument::open() {
@@ -266,7 +217,7 @@ void WorldDocument::open() {
     m_revision++;
     if (m_mods[m_mod].has_world) {
         std::vector<std::string> problems;
-        std::optional<WorldFile> world = readWorld(isLocked() ? *m_mods[m_mod].packed_world : readText(m_mods[m_mod].folder / WORLD_FILE), problems);
+        std::optional<WorldFile> world = readWorld(isLocked() ? *m_mods[m_mod].packed_world : readModFile(m_mods[m_mod].folder / WORLD_FILE), problems);
         m_is_unreadable = !world;
         m_world = std::move(world).value_or(WorldFile());
         for (const std::string& problem : problems) {
@@ -287,14 +238,8 @@ bool WorldDocument::save() {
         return false;
     }
     Place& place = m_mods[m_mod];
-    std::error_code error;
-    if (place.is_new) {
-        fs::create_directories(place.folder, error);
-        const Json description = {Json::Object{{"id", Json{place.id}}, {"version", Json{1.0}}, {"name", Json{place.id}}, {"kind", Json{std::string("gameplay")}}}};
-        if (error || !writeText(place.folder / "mod.json", writeJson(description))) {
-            LOG_ERROR("worlds", "can't write the mod {}: {}", place.id, error.message());
-            return false;
-        }
+    if (place.is_new && !makeMod({place.id, place.folder, true})) {
+        return false;
     }
     const std::string text = writeWorld(m_world);
     std::vector<std::string> problems;
@@ -302,7 +247,7 @@ bool WorldDocument::save() {
         LOG_ERROR("worlds", "{}/{} isn't written, as it couldn't be read again: {}", place.id, WORLD_FILE, problems.empty() ? "" : problems.front());
         return false;
     }
-    if (!writeText(place.folder / WORLD_FILE, text)) {
+    if (!writeModFile(place.folder / WORLD_FILE, text)) {
         LOG_ERROR("worlds", "can't write {}/{}", place.id, WORLD_FILE);
         return false;
     }

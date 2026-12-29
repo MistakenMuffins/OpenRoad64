@@ -145,6 +145,7 @@ public:
         convertTracks();
         convertAnimations(RIDER_ANIMS_FILE, 0, RIDER_BONE_COUNT);
         convertAnimations(WEAPON_ANIMS_FILE, WEAPON_ANIMS, WEAPON_BONE_COUNT);
+        findAllJoints();
         convertTunings();
         for (const auto& [id, model] : m_assets.models) {
             m_assets.model_boxes.emplace(id, ModelBox{model.lowest, model.highest});
@@ -376,6 +377,14 @@ private:
                 });
             }
         });
+    }
+
+    void findAllJoints() {
+        for (const auto& [kind, body] : {std::pair{FigureKind::SPORT, MODEL_RIDER_SPORT_MAN}, {FigureKind::CRUISER, MODEL_RIDER_CRUISER_MAN}, {FigureKind::FOOT, MODEL_PEDESTRIAN}}) {
+            if (const Model* const model = m_assets.models.find(baseId(body))) {
+                m_assets.joints[static_cast<std::size_t>(kind)] = findJoints(kind, *model, m_assets.animations);
+            }
+        }
     }
 
     void convertTunings() {

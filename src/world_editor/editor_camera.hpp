@@ -32,6 +32,11 @@ public:
     Vec3f focus() const;  // the point that it goes around
     float distance() const { return m_distance; }
 
+    // For something small: it goes nearer to it.
+    void useCloseUp() {
+        m_near_limit = 0.05f;
+        m_nearest = 0.4f;
+    }
     // The heading in radians from x to y, the pitch above 0 up.
     void lookFrom(const Vec3f& focus, float distance, float heading, float pitch);
     void frame(const Vec3f& focus, float size);        // so near that a thing of this size, in metres, fills most of the picture
@@ -53,4 +58,5 @@ private:
     SDL_FRect m_area = {0, 0, 1920, 1080};
     Vec3f m_eye;
     float m_heading = 0, m_pitch = -0.4f, m_distance = 40;
+    float m_near_limit = 0.3f, m_nearest = 2;  // metres
 };

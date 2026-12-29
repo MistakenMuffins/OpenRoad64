@@ -5,6 +5,7 @@
 
 #include <cstdint>
 
+#include "game/gestures.hpp"
 #include "game/physics/rider_body.hpp"  // SeatKind, FallPose, Weapon and AttackMove
 
 struct RiderLook {
@@ -43,8 +44,8 @@ struct RiderLook {
     // What a mod lets him do
     static constexpr int NO_GESTURE = -1;
     int gesture = NO_GESTURE;  // its number in Content::gestures
-    float gesture_time = 0;
-    bool gesture_stays = false;     // at its end
+    float gesture_time = 0;  // since it began, however often it has repeated
+    GestureEnd gesture_end = GestureEnd::STOPS;
     bool gesture_hides_attack = false;
 
     // Off the bike

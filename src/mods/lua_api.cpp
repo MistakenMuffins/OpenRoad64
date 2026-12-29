@@ -9,6 +9,7 @@
 #include <optional>
 #include <variant>
 
+#include "assets/animation_file.hpp"
 #include "assets/asset_names.hpp"
 #include "assets/glb.hpp"
 #include "assets/mod_assets.hpp"
@@ -989,19 +990,19 @@ int contentAddAttachment(ScriptState& state, const Args& args) {
     return 0;
 }
 
-// How many seconds it takes. Stops the script if there is no such file or something is wrong with it.
-float expectAnimation(ScriptState& state, const CallName& call, const TextId& animation) {
+// How long it takes, and what comes then. Stops the script if there is no such file or something is wrong with it.
+MovementLength expectAnimation(ScriptState& state, const CallName& call, const TextId& animation) {
     const ModAsset asset = findModAsset(state.loading, animation);
-    if (asset.mod == nullptr || !asset.path.starts_with("anims/") || !asset.path.ends_with(".glb")) {
-        fail("{}: there is no file {}.glb in {}", call.text(), assetPath(animation), animation.mod());
+    if (asset.mod == nullptr || !isMovementFile(asset.path)) {
+        fail("{}: there is no file {}.glb or .json in {}", call.text(), assetPath(animation), animation.mod());
     }
     state.sandbox.useSteps(STEPS_PER_ADDED + static_cast<std::int64_t>(asset.mod->files.at(asset.path).size()) / BYTES_PER_READ_STEP);
     std::string problem;
-    const std::optional<Animation> read = readGlbAnimation(asset.mod->files.at(asset.path), {nullptr, RIDER_BONE_NAMES}, "", problem);
+    const std::optional<MovementLength> read = checkMovement(asset.path, asset.mod->files.at(asset.path), problem);
     if (!read) {
         fail("{}: {}/{}: {}", call.text(), asset.mod->info.id, asset.path, problem);
     }
-    return read->seconds;
+    return *read;
 }
 
 int contentAddAnimation(ScriptState& state, const Args& args) {
@@ -1011,11 +1012,13 @@ int contentAddAnimation(ScriptState& state, const Args& args) {
     const Options options(args, 1, {"animation", "cruiser"});
     GestureKind kind;
     kind.animation = toId(options.placeOf("animation"), "an animation's ID", options.get("animation"));
-    kind.seconds = expectAnimation(state, options.placeOf("animation"), kind.animation);
+    const MovementLength length = expectAnimation(state, options.placeOf("animation"), kind.animation);
+    kind.seconds = length.seconds;
+    kind.end = length.end;
     if (options.has("cruiser")) {
         kind.on_cruiser = toId(options.placeOf("cruiser"), "an animation's ID", options.get("cruiser"));
         // Both take as long as the longer one, so that the race goes the same way on every bike.
-        kind.seconds = std::max(kind.seconds, expectAnimation(state, options.placeOf("cruiser"), kind.on_cruiser));
+        kind.seconds = std::max(kind.seconds, expectAnimation(state, options.placeOf("cruiser"), kind.on_cruiser).seconds);
     }
     state.sandbox.useSteps(STEPS_PER_ADDED);
     if (!content.gestures.kinds.add(id, std::move(kind))) {

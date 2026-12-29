@@ -17,8 +17,8 @@
 
 struct Replacement {
     TextId original, own;
-    std::string name;  // for the log: "my_mod/models/model_taxi.glb"
-    std::shared_ptr<const std::string> glb;
+    std::string name;  // for the log: "my_mod/models/model_taxi.glb", which also tells what kind of file it is
+    std::shared_ptr<const std::string> file;  // what is in it
     std::optional<WorldModel> object;  // what the mod's world.json says about it: lights, and parts that turn
 };
 // Each of the game's things once, as the last mod wants it.
@@ -40,7 +40,6 @@ private:
     };
     std::vector<Replacement> m_all;
     std::map<TextId, Original> m_models;
-    std::map<TextId, Animation> m_animations;
     std::map<TextId, std::vector<ObjectLight>> m_lights;
     std::vector<TextId> m_ignoring;  // that didn't ignore the light before
     std::unique_ptr<ModModels> m_own;

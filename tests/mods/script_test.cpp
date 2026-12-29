@@ -466,7 +466,7 @@ void testAnimations() {
 
     const auto expectWrong = [&](const std::string& script, const std::string& wanted) { expectText(race(script).error, wanted, script.substr(0, 110).c_str()); };
     expectWrong("content.addAnimation('test_mod:x', { animation = 'test_mod:anim_none' })",
-                "test_mod/main.lua:1: content.addAnimation: animation: there is no file anims/anim_none.glb in test_mod");
+                "test_mod/main.lua:1: content.addAnimation: animation: there is no file anims/anim_none.glb or .json in test_mod");
     expectWrong("content.addToGroup('base:nothing', 'test_mod:fist')", "test_mod/main.lua:1: content.addToGroup: the game has no group 'base:nothing'");
     expectWrong("content.addToGroup('base:rider_taunts', 'test_mod:fist')", "test_mod/main.lua:1: content.addToGroup: there is no animation 'test_mod:fist'");
     expect(!race("content.addAnimation('test_mod:x', { animation = 'test_mod:anim_box' })").error.empty(), "a file without his bones is refused");

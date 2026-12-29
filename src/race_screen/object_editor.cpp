@@ -72,7 +72,8 @@ ObjectEditor::ObjectEditor(Drawing& drawing, const Settings& settings, std::stri
       m_folder(std::move(object_folder)),
       m_letters(*drawing.renderer),
       m_pictures(drawing, settings),
-      m_window(*drawing.renderer, m_letters, m_pictures, {.title = "Open Road 64", .place = std::nullopt, .vsync = settings.vsync}, window) {
+      m_window(*drawing.renderer, m_letters, m_pictures, {.title = "Open Road 64", .place = std::nullopt, .vsync = settings.vsync}, window),
+      m_floor(*drawing.renderer) {
     const Content content = raceContent(drawing.assets);
     std::size_t cruisers = 0, police = 0;
     for (const auto& [id, kind] : content.bikes) {
@@ -99,7 +100,6 @@ ObjectEditor::ObjectEditor(Drawing& drawing, const Settings& settings, std::stri
         return;
     }
     addBuildings();
-    buildFloor();
     // Night is only seen with the sunlight on, whatever the player has.
     RenderSettings shown = renderSettings(settings);
     shown.has_sunlight = true;
@@ -112,8 +112,6 @@ ObjectEditor::~ObjectEditor() {
     for (const EditedObject& building : m_objects[BUILDINGS]) {
         m_drawing.renderer->remove(building.uploaded);
     }
-    m_drawing.renderer->remove(m_floor);
-    m_drawing.renderer->remove(m_floor_picture);
 }
 
 // Those with windows come first.
@@ -138,29 +136,6 @@ void ObjectEditor::addBuildings() {
         }
         m_objects[BUILDINGS].push_back({building.texture, std::move(name), &building.model, uploaded});
     }
-}
-
-// Asphalt with a line across it now and then, on which one sees how far the light goes.
-void ObjectEditor::buildFloor() {
-    constexpr int SIZE = 64;
-    constexpr float HALF = 400, TILE = 4;  // metres
-    Texture picture;
-    picture.width = picture.height = SIZE;
-    std::uint32_t noise = 1;
-    for (int i = 0; i < SIZE * SIZE; i++) {
-        noise = noise * 1664525u + 1013904223u;
-        const bool is_line = i / SIZE == 0 || i % SIZE == 0;
-        const auto gray = static_cast<std::uint8_t>((is_line ? 120 : 84) + (noise >> 28));
-        picture.pixels.insert(picture.pixels.end(), {gray, gray, gray, 255});
-    }
-    m_floor_picture = m_drawing.renderer->addTexture(picture, "editor floor");
-    Mesh mesh;
-    for (const auto& [x, y] : {std::pair{-HALF, -HALF}, {HALF, -HALF}, {HALF, HALF}, {-HALF, HALF}}) {
-        mesh.vertices.push_back({{x, y, 0}, {0, 0, 1}, x / TILE, y / TILE});
-    }
-    mesh.indices = {0, 1, 2, 0, 2, 3};
-    mesh.parts = {{0, 6, {m_floor_picture, PartPicture::OWN}}};
-    m_floor = m_drawing.renderer->addMesh(mesh, "editor floor");
 }
 
 // --- The bike and its lamps ---
@@ -854,9 +829,7 @@ void ObjectEditor::buildScene() {
     m_scene.fog.is_on = false;  // a large building is far away
     m_scene.sunlight = sunlightAt(m_is_dark ? NIGHT : DAY);
     m_scene.background.panorama.strips = m_drawing.uploaded.sky;
-    Instance floor;
-    floor.model = m_floor;
-    m_scene.instances.push_back(floor);
+    m_scene.instances.push_back(m_floor.instance());
     const Vec3d place = precise(standsAt());
     Instance thing;
     thing.model = shown().uploaded;

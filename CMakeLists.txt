@@ -33,10 +33,12 @@ add_subdirectory(src/online)
 add_subdirectory(src/menu)
 add_subdirectory(src/launcher)
 add_subdirectory(src/race_screen)
+add_subdirectory(src/movements)
 add_subdirectory(src/world_editor)
+add_subdirectory(src/animation_maker)
 
 add_executable(OpenRoad64 src/main.cpp)
-target_link_libraries(OpenRoad64 PRIVATE launcher race_screen world_editor)
+target_link_libraries(OpenRoad64 PRIVATE launcher race_screen world_editor animation_maker)
 set_target_properties(OpenRoad64 PROPERTIES WIN32_EXECUTABLE ON)
 if(OR64_DEV_TOOLS)
     add_subdirectory(src/viewer)
@@ -63,7 +65,7 @@ target_compile_definitions(menu_test PRIVATE LANG_FOLDER="${CMAKE_CURRENT_SOURCE
 
 # Rides whole races. Only on a desktop that nobody looks at: it opens windows.
 add_executable(ride_test tests/race_screen/ride_test.cpp)
-target_link_libraries(ride_test PRIVATE race_screen world_editor)
+target_link_libraries(ride_test PRIVATE race_screen world_editor animation_maker)
 target_compile_definitions(ride_test PRIVATE PORT_FOLDER="${CMAKE_CURRENT_SOURCE_DIR}")
 
 # The pages for mods in the settings, with pictures of them. It needs no ROM and shows no window.

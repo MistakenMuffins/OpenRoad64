@@ -20,7 +20,8 @@ bool isOver(const World& world, const Rider& rider) {
         return true;
     }
     const GestureKind* const kind = world.content.gestures.kinds.find(gesture.kind);
-    return kind == nullptr || (gesture.use != GestureUse::FINISH && !is_shaking && gestureSeconds(world, rider) >= kind->seconds);
+    const bool goes_on = kind != nullptr && (gesture.use == GestureUse::FINISH || (gesture.use == GestureUse::PLAIN && kind->end != GestureEnd::STOPS));
+    return kind == nullptr || (!goes_on && !is_shaking && gestureSeconds(world, rider) >= kind->seconds);
 }
 
 }  // namespace

@@ -245,11 +245,6 @@ std::vector<WorldEditor::Control> WorldEditor::controls() const {
     return all;
 }
 
-const WorldEditor::Control* WorldEditor::controlAt(const std::vector<Control>& controls, SDL_FPoint mouse) const {
-    const auto found = std::ranges::find_if(controls, [&](const Control& control) { return SDL_PointInRectFloat(&mouse, &control.rect); });
-    return found != controls.end() ? &*found : nullptr;
-}
-
 // --- Using them ---
 
 void WorldEditor::search(bool on) {
@@ -414,20 +409,7 @@ void WorldEditor::moveFocus(int across, int down) {
             return;
         }
     }
-    const auto middleOfRect = [](const SDL_FRect& rect) { return SDL_FPoint{rect.x + rect.w / 2, rect.y + rect.h / 2}; };
-    const SDL_FPoint from = middleOfRect(now->rect);
-    const Control* nearest = nullptr;
-    float least = 1e9f;
-    for (const Control& other : all) {
-        const SDL_FPoint to = middleOfRect(other.rect);
-        const float ahead = across != 0 ? (to.x - from.x) * static_cast<float>(across) : (to.y - from.y) * static_cast<float>(down);
-        const float aside = std::abs(across != 0 ? to.y - from.y : to.x - from.x);
-        if (ahead > 2 && (across == 0 || aside < 4) && ahead * 10 + aside < least) {
-            least = ahead * 10 + aside;
-            nearest = &other;
-        }
-    }
-    m_focus = nearest != nullptr ? nearest->id : m_focus;
+    m_focus = controlBeside(all, *now, across, down).id;
 }
 
 // --- Drawing ---
@@ -525,36 +507,7 @@ void WorldEditor::drawPanel(OverlayPainter& painter) {
         painter.box({INSET + INNER - 7, listTop() + static_cast<float>(m_scroll) * each, 5, static_cast<float>(rowsShown()) * each}, DIM);
     }
     for (const Control& control : controls()) {
-        const bool is_focused = control.id == m_focus;
-        const SDL_FRect& rect = control.rect;
-        switch (control.kind) {
-            case Control::Kind::SLIDER: {
-                painter.box({rect.x, rect.y + 24, rect.w, 14}, is_focused ? BUTTON_POINTED : BUTTON);
-                painter.box({rect.x, rect.y + 24, rect.w * control.value, 14}, ORANGE);
-                painter.box({rect.x + (rect.w - 8) * control.value, rect.y + 20, 8, 22}, CREAM);
-                painter.text(control.label, rect.x, rect.y, SMALL);
-                break;
-            }
-            case Control::Kind::ROW:
-                if (control.is_on || is_focused) {
-                    painter.box(rect, control.is_on ? CREAM : BUTTON_POINTED);
-                }
-                {
-                    TextStyle style = SMALL;
-                    style.color = control.is_on ? ON_CREAM : CREAM;
-                    painter.textInside(control.label, {rect.x + 10, rect.y, rect.w - 20, rect.h}, style, false);
-                }
-                break;
-            case Control::Kind::TEXT: {
-                painter.box(rect, control.is_on || is_focused ? BUTTON_POINTED : BUTTON);
-                TextStyle style = SMALL;
-                const bool is_empty = control.label.empty() && !control.is_on;
-                style.color = is_empty ? DIM : CREAM;
-                painter.textInside(is_empty ? langText("world.search") : control.label + (control.is_on ? "_" : ""), {rect.x + 12, rect.y, rect.w - 24, rect.h}, style, false);
-                break;
-            }
-            default: painter.choiceButton(control.label, rect, control.is_on ? ButtonLook::CHOSEN : is_focused ? ButtonLook::POINTED : ButtonLook::PLAIN); break;
-        }
+        drawControl(painter, control, control.id == m_focus, langText("world.search"));
     }
     float y = 890;
     y += painter.lines(selectionText(), INSET, y, INNER, 22, SMALL) + 4;
@@ -565,9 +518,8 @@ void WorldEditor::drawPanel(OverlayPainter& painter) {
 
 void WorldEditor::drawHelp(OverlayPainter& painter) const {
     const SDL_FRect& area = m_camera.area();
-    using Hints = std::vector<Hint>;
     const auto key = [](std::string name, const char* what) { return Hint{{std::move(name)}, langText(what)}; };
-    Hints all;
+    std::vector<Hint> all;
     if (m_uses_gamepad) {
         all = {key("A", m_operation ? "world.key.confirm" : isBusy() ? "world.key.place" : "world.key.select"), key("X", "world.key.press"), key("Y", m_operation ? "world.key.axis" : "world.key.move"),
                  key("B", isBusy() ? "world.key.cancel" : "world.key.leave"), key("LB / RB", "world.key.pages"), key("LT / RT", "world.key.up_down"), key("D-PAD", "world.key.panel")};
@@ -586,25 +538,7 @@ void WorldEditor::drawHelp(OverlayPainter& painter) const {
                key("G", "world.key.move"), key("R", "world.key.turn"), key("S", "world.key.scale"), key("SHIFT + D", "world.key.copy"), key("X", "world.key.delete"), key("CTRL + Z", "world.key.undo"),
                  key("A / ALT + A", "world.key.all"), key("NUM . 1 3 7", "world.key.views")};
     }
-    // As many rows as they need.
-    const float width = area.w - 32;
-    std::vector<Hints> rows(1);
-    float x = 0;
-    for (const Hint& hint : all) {
-        if (x > 0 && x + hintWidth(hint) > width) {
-            rows.emplace_back();
-            x = 0;
-        }
-        x += hintWidth(hint);
-        rows.back().push_back(hint);
-    }
-    const float height = 40 * static_cast<float>(rows.size()) + 8;
-    painter.box({area.x, SCREEN_HEIGHT - height, area.w, height}, {PLATE_DARK.r, PLATE_DARK.g, PLATE_DARK.b, 0.75f});
-    float y = SCREEN_HEIGHT - height + 4;
-    for (const Hints& hints : rows) {
-        painter.hintLine(hints, {area.x + 16, y, width, 40});
-        y += 40;
-    }
+    drawKeyHints(painter, all, area);
     if (m_operation || m_is_flying) {
         std::string text = m_is_flying ? langText("world.speed", {{"speed", std::format("{:g}", m_speed)}}) : m_operation->typed;
         painter.text(text, area.x + 24, 24, TITLE);

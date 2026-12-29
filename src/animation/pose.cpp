@@ -1,14 +1,13 @@
 #include "pose.hpp"
 
+#include <algorithm>
 #include <cmath>
 
+#include "assets/joints.hpp"
 #include "game/core/quat.hpp"
 #include "game/core/vec.hpp"
 
 namespace {
-
-// The bone on the other side of the body.
-constexpr int MIRROR_BONES[RIDER_BONE_COUNT] = {0, 3, 4, 1, 2, 5, 6, 9, 10, 7, 8};
 
 enum class Body { RIDER, WEAPON };
 
@@ -32,11 +31,11 @@ Place placeIn(float place, AnimEnd end) {
 // place but for rounding.
 template <typename Key>
 std::size_t keyBefore(const std::vector<Key>& keys, float time) {
-    std::size_t key = 0;
-    while (key + 2 < keys.size() && time > keys[key + 1].time) {
-        key++;
+    if (keys.size() < 3) {
+        return 0;
     }
-    return key;
+    const auto after = std::ranges::lower_bound(keys.begin() + 1, keys.end() - 1, time, {}, &Key::time);  // a mod's animation may have thousands
+    return static_cast<std::size_t>(after - keys.begin()) - 1;
 }
 
 Quat rotationAt(const std::vector<RotationKey>& keys, float part) {
@@ -76,8 +75,8 @@ template <typename Use>
 void poseBones(const Animation& animation, float place, AnimEnd end, Body body, std::span<BonePose> bones, Use use) {
     const auto [part, is_mirrored] = placeIn(place, end);
     for (std::size_t i = 0; i < bones.size(); i++) {
-        const bool changes_side = is_mirrored && body == Body::RIDER && i < std::size(MIRROR_BONES);
-        const std::size_t number = changes_side ? static_cast<std::size_t>(MIRROR_BONES[i]) : i;
+        const bool changes_side = is_mirrored && body == Body::RIDER && i < OTHER_SIDE.size();
+        const std::size_t number = changes_side ? static_cast<std::size_t>(OTHER_SIDE[i]) : i;
         if (number >= animation.tracks.size()) {
             continue;
         }

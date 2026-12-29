@@ -593,8 +593,8 @@ void listMembers(Data& data, T& kind) {
 }
 template <typename Data, Is<GestureKind> T>
 void listMembers(Data& data, T& kind) {
-    auto& [animation, on_cruiser, seconds] = kind;
-    data(animation, on_cruiser, seconds);
+    auto& [animation, on_cruiser, seconds, end] = kind;
+    data(animation, on_cruiser, seconds, end);
 }
 template <typename Data, Is<GestureMember> T>
 void listMembers(Data& data, T& member) {

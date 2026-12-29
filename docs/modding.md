@@ -31,7 +31,7 @@ and `mods/example_signals` makes traffic lights and railroad crossings work.
 4. The newest file in the folder `logs`, beside the program, has your line "everybody has a chain". Mistakes stand there too, with the
    file, the line and the reason. Look there first whenever nothing happens, see [When something is wrong](#when-something-is-wrong).
 
-The program reads the files of all mods when it starts, and again when you leave the World Editor. So start it again after each change: a new
+The program reads the files of all mods when it starts, and again when you leave the World Editor or the Animation Maker. So start it again after each change: a new
 race, or switching the mod off and on, isn't enough.
 
 ## mod.json
@@ -443,7 +443,7 @@ and not `onRaceEnd` and `onRide`.
 | `content.addAttachment(id, { model =, on =, place =, position =, turn =, scale =, for_everybody = })` | Loading | Something to wear, or for a bike; see "Hats, plates and other attachments". `model`, `on` and `place` are needed |
 | `content.attachment(id)` | Always* | A copy of `model`, `on`, `place`, `scale` and `for_everybody` |
 | `content.attachments()` | Always* | A list of all IDs |
-| `content.addAnimation(id, { animation =, cruiser = })` | Loading | A new movement for riders, see [New animations](#new-animations). `cruiser`: another file for riders on cruisers |
+| `content.addAnimation(id, { animation =, cruiser = })` | Loading | A new movement for riders, from a `.glb` or a `.json` in `anims`, see [New animations](#new-animations). `cruiser`: another file for riders on cruisers |
 | `content.animations()` | Always* | A list of the IDs of all that mods have added |
 | `content.addToGroup(group, id, { weight =, seat =, min_speed =, max_speed = })` | Loading | Puts an animation into a group, of which one is picked by chance. The options can be left out |
 | `content.setPlace(model, place, { from =, position =, turn = })` | Loading | Adds a place to one bike or rider, or moves one |
@@ -1324,7 +1324,7 @@ in `world.json`; without `lights` it keeps those of the original. Only a gamepla
 The menus have finer models of bikes and riders, such as `base:model_bike_dumoto_500_menu`. Your bike is in the menus too;
 replace that one as well if you have a finer one yourself.
 
-The file for `my_mod:anim_wheelie` is `anims/anim_wheelie.glb`, made as in [New animations](#new-animations). All of its bones
+The file for `my_mod:anim_wheelie` is `anims/anim_wheelie.glb` or `anims/anim_wheelie.json`, made as in [New animations](#new-animations). All of its bones
 count, and the game decides how fast it plays. The animations of weapons can't be replaced.
 
 ### New animations
@@ -1359,6 +1359,45 @@ Any other name makes a group of your own, for `rider.playFrom("my_mod:joy")`; ot
 | `weight` | How often it comes: 1 if it isn't there, as often as each of the original's. At most 1000 |
 | `seat` | `SeatKind.SPORT` or `SeatKind.CRUISER`: only on such bikes |
 | `min_speed`, `max_speed` | Only at such a speed, in metres a second |
+
+### The Animation Maker
+
+"Animation Maker" in the main menu makes such movements without Blender. Choose a part of the body with a click or in the list, turn it
+with the rings (`R`, then `X`, `Y` or `Z` and a number, as in Blender), go on along the timeline and turn it again: each turn makes a key,
+and between the keys it goes on smoothly. The torso takes the whole body with it and can be moved too (`G`). "Start from" begins with one of the
+game's own animations, on top of which your turns come. "Ride along" shows it as a race does. "Save" writes `anims/anim_<name>.json` into the
+mod that you choose, or into a new one, `my_animations`, and the lines for `content.addAnimation` and `content.addToGroup` into its `main.lua`. If that has lines of
+yours, it stays as it is, and "Copy the mod's lines" gives them to you to paste. If it has an `anims/anim_<name>.glb`, that one would be
+used instead, so the name has to be another one. Everything works with the mouse, the keys and a gamepad.
+
+People on foot only have the movements of the game. So one that is made for them takes the place of one of those: of the one that it starts from, or else
+of how they walk. "Save" then adds it to `replaces` in the `mod.json`.
+
+The file can be written by hand too:
+
+    {
+        "for": "sport",
+        "seconds": 1.2,
+        "end": "stops",
+        "from": "base:anim_rider_sport_taunt",
+        "mirrored": true,
+        "keys": [
+            { "at": 0, "bones": { "head": [0, 0, 0] } },
+            { "at": 0.5, "move": [0, 0, 0.05], "bones": { "head": [0, 10, 30], "torso": [0, 0, 5] } }
+        ]
+    }
+
+| Entry | What |
+|---|---|
+| `for` | Who it was made with: `sport`, `cruiser` or `foot`. The other kind of rider can play it too. `sport` if it isn't there |
+| `seconds` | How long it takes, from 0.1 to 60. Needed |
+| `end` | `stops`: he goes on as usual. `stays`: he stays as he is then. `repeats`: it begins again. Both last until a script stops it with `rider.stopAnimation()`, or he falls, is stunned or blinded, or strikes. In the game's group of taunts every one stops. `stops` if it isn't there |
+| `from` | One of the game's animations of riders or people. Only its name is in the file: what it does comes from the player's own ROM. It is stretched to `seconds` |
+| `mirrored` | `true`: left and right of that one are swapped |
+| `keys` | At most 1000, each later than the one before. `at` is in seconds. `bones` has degrees around `x`, `y` and `z` for each bone that it turns, from how he sits or from what `from` does: `x` is ahead, `y` left and `z` up. A bone turns around its joint, and what hangs on it goes along. `move` shifts the whole body, in metres, at most 2 |
+
+Bones without a key go on with what he does anyway, unless `from` moves them. Before a bone's first key and behind its last one it is as in that key; in one that repeats
+it goes on from the last to the first. A file with a mistake isn't used, and the log says what is wrong.
 
 ### An example without a file
 
@@ -2041,6 +2080,7 @@ the player gets a small one of the program's own.
 | `game.openSettings()` | Menu | Also without a race |
 | `game.openObjectEditor()` | Menu | The Object Editor. Only without a race |
 | `game.openWorldEditor()` | Menu | The World Editor, which writes a mod's [world.json](#worldjson). Only without a race |
+| `game.openAnimationMaker()` | Menu | The Animation Maker, which writes the files in a mod's `anims`, see [The Animation Maker](#the-animation-maker). Only without a race |
 | `game.openDebug()` | Menu, in a race | The debug panel of a race, which F3 opens too. The race stands still until the player lets it go on |
 | `game.watchCrashes()` | Menu, in a race | In `base:race_end`: the best crashes of the race that is over, and then back to its end |
 | `game.isBigGame()` | Race | Whether this race belongs to the Big Game. Only in menus and the HUD, as all of `game`: in `main.lua` it is `race.isBigGame()` |

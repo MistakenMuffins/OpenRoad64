@@ -150,9 +150,10 @@ void addGesture(const AnimationSet& animations, const RiderLook& look, RiderPose
     if (gesture.tracks.empty() || !(gesture.seconds > 0)) {
         return;
     }
-    const float left = look.gesture_stays ? FADE : gesture.seconds - look.gesture_time;
+    const float left = look.gesture_end != GestureEnd::STOPS ? FADE : gesture.seconds - look.gesture_time;
     const float weight = std::clamp(std::min(look.gesture_time, left) / FADE, 0.0f, 1.0f);
-    const float place = std::clamp(look.gesture_time / gesture.seconds, 0.0f, 1.0f);
+    const float time = look.gesture_end == GestureEnd::REPEATS ? std::fmod(look.gesture_time, gesture.seconds) : look.gesture_time;
+    const float place = std::clamp(time / gesture.seconds, 0.0f, 1.0f);
     std::array<BonePose, RIDER_BONE_COUNT> moved = pose.bones;
     RR_animPoseBlend(gesture, place, weight, moved);
     for (std::size_t i = 0; i < moved.size() && i < gesture.moves.size(); i++) {

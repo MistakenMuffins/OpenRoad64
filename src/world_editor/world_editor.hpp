@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "editor_camera.hpp"
+#include "editor_controls.hpp"
 #include "glow_outline.hpp"
 #include "menu/menu_input.hpp"
 #include "race_lines.hpp"
@@ -40,16 +41,7 @@ public:
         WORLD, SAVE, BACK,
         LIST_ROW
     };
-    struct Control {
-        enum class Kind { BUTTON, CHOICE, SLIDER, ROW, TEXT };  // CHOICE: its left quarter goes back
-
-        int id = 0;
-        SDL_FRect rect = {};
-        std::string label;
-        Kind kind = Kind::BUTTON;
-        bool is_on = false;
-        float value = 0;  // of a slider, from 0 to 1
-    };
+    using Control = EditorControl;
 
     // The drawing and the settings have to stay. `mods`: the folder with all of them.
     WorldEditor(Drawing& drawing, const Settings& settings, const std::filesystem::path& mods, SDL_Window* window);
@@ -181,7 +173,6 @@ private:
     std::vector<std::size_t> shownKinds() const;  // those that the search finds
     void addEditButtons(std::vector<Control>& to) const;
     void search(bool on);
-    const Control* controlAt(const std::vector<Control>& controls, SDL_FPoint mouse) const;
     const PropKind* previewed() const;  // the prop in the list that the mouse is on, or the chosen one
     std::optional<View> previewOf(float width);
     void drawPanel(OverlayPainter& painter);

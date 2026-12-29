@@ -6,6 +6,7 @@
 // Mods add theirs to the same lists, as "my_mod:model_chopper". Sounds and songs are apart: see sound.hpp.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -19,6 +20,7 @@
 #include "font.hpp"
 #include "game/object_lights.hpp"
 #include "game/riders/styles.hpp"
+#include "joints.hpp"
 #include "model.hpp"
 #include "ride_tuning.hpp"
 #include "rom_data.hpp"
@@ -37,6 +39,8 @@ struct Assets {
     WorldMap world;  // the original has only this one; all its tracks are in it
     ContentList<Track> tracks;
     ContentList<Animation> animations;  // of riders, pedestrians and weapons
+    std::map<TextId, Animation> replaced_animations;  // the ROM's own, while a mod's are in their place
+    std::array<Joints, FIGURE_KIND_COUNT> joints{};  // by FigureKind, as the ROM has them
     ContentList<BikeTuning> bike_tunings;  // by bike: "base:bike_dumoto_500"
     ContentList<BikeStats> bike_stats;     // the same
     // Not from the ROM: these three come from the files in objects, see program/object_files.hpp.

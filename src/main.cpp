@@ -14,6 +14,7 @@
 #include <string>
 #include <string_view>
 
+#include "animation_maker/animation_maker.hpp"
 #include "core/lang.hpp"
 #include "debug/log.hpp"
 #include "debug/watchdog.hpp"
@@ -401,6 +402,17 @@ bool openChosen(Launcher& launcher, SDL_Window* window, SDL_Renderer*& renderer,
     if (launcher.result() == LauncherResult::OPEN_WORLD_EDITOR) {
         launcher.reopen();
         if (!runEditorInWindow(launcher, window, renderer, drawing, [&](Drawing& with) { return showWorldEditor(launcher, window, folder, with); })) {
+            return false;
+        }
+    }
+    if (launcher.result() == LauncherResult::OPEN_ANIMATION_MAKER) {
+        launcher.reopen();
+        if (!runEditorInWindow(launcher, window, renderer, drawing, [&](Drawing& with) {
+                useReplacements(with, {});  // one starts from the game's own movements
+                const RaceEnd end = runAnimationMaker(with, launcher.settings(), folder / "mods", window);
+                launcher.ui().readModsAgain();
+                return end;
+            })) {
             return false;
         }
     }

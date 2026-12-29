@@ -1152,14 +1152,13 @@ void WorldEditor::handleMouse(const SDL_Event& event) {
             m_pointed = pointedAt(mouse);
             return;
         }
-        constexpr float BACK_PART = 0.25f;  // of a choice's width: a click there goes back
         const std::vector<Control> all = controls();
         const Control* const control = controlAt(all, mouse);
         search(control != nullptr && control->id == SEARCH);
         if (control != nullptr) {
             m_focus = control->id;
             const bool was_in_hand = m_in_hand.has_value();
-            press(control->id, control->kind == Control::Kind::CHOICE && mouse.x < control->rect.x + control->rect.w * BACK_PART ? -1 : 1);
+            press(control->id, directionAt(*control, mouse));
             if (control->kind == Control::Kind::SLIDER) {
                 m_slider = control->id;
                 slide(control->id, (mouse.x - control->rect.x) / control->rect.w);
@@ -1334,34 +1333,6 @@ void WorldEditor::buildScene() {
 }
 
 namespace {
-
-// Thick lines in one go.
-class LineDrawer {
-public:
-    void line(SDL_FPoint a, SDL_FPoint b, float width, const DrawColor& color) {
-        const float length = apart(a, b);
-        if (length < 0.01f) {
-            return;
-        }
-        const SDL_FPoint aside = {-(b.y - a.y) / length * width / 2, (b.x - a.x) / length * width / 2};
-        quad({a.x + aside.x, a.y + aside.y}, {b.x + aside.x, b.y + aside.y}, {b.x - aside.x, b.y - aside.y}, {a.x - aside.x, a.y - aside.y}, color);
-    }
-    void diamond(SDL_FPoint at, float size, const DrawColor& color) { quad({at.x, at.y - size}, {at.x + size, at.y}, {at.x, at.y + size}, {at.x - size, at.y}, color); }
-    void paint(MenuPainter& painter) const {
-        if (!m_shapes.corners.empty()) {
-            painter.triangles(m_shapes);
-        }
-    }
-
-    void quad(SDL_FPoint a, SDL_FPoint b, SDL_FPoint c, SDL_FPoint d, const DrawColor& color) {
-        for (const SDL_FPoint& corner : {a, b, c, a, c, d}) {
-            m_shapes.corners.push_back({corner.x, corner.y, 0, 0, color});
-        }
-    }
-
-private:
-    DrawnTriangles m_shapes;
-};
 
 constexpr DrawColor DARK = {0.05f, 0.03f, 0.02f, 0.8f};
 constexpr Rgba ZONE = {0.75f, 0.45f, 1, 1};

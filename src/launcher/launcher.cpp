@@ -98,6 +98,7 @@ Launcher::Launcher(SDL_Window* window, SDL_Renderer* renderer, std::string setti
     m_ui.setOpenSettings([this] { m_settings_menu.open(m_input.deviceInUse()); });
     m_ui.setOpenObjectEditor([this] { m_result = LauncherResult::OPEN_OBJECT_EDITOR; });
     m_ui.setOpenWorldEditor([this] { m_result = LauncherResult::OPEN_WORLD_EDITOR; });
+    m_ui.setOpenAnimationMaker([this] { m_result = LauncherResult::OPEN_ANIMATION_MAKER; });
     if (m_settings.language != currentLanguage()) {
         useLanguage(m_settings.language);
     }
