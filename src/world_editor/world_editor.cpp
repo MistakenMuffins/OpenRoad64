@@ -166,7 +166,7 @@ void WorldEditor::loadLists() {
             // What is a lamp in the original stays one, whatever somebody does to its lights in the Object Editor.
             const bool is_of_base = kind.model.mod() == "base";
             const auto own = m_drawing.assets.object_lights.find(kind.model);
-            const std::vector<ObjectLight> lights = is_of_base ? usualLights(kind.model, *model) : own != m_drawing.assets.object_lights.end() ? own->second : std::vector<ObjectLight>();
+            const std::vector<ObjectLight> lights = is_of_base ? usualLights(kind.model, *model, m_drawing.assets.textures) : own != m_drawing.assets.object_lights.end() ? own->second : std::vector<ObjectLight>();
             m_kinds.push_back({kind.model, nameOf(kind.model), is_of_base ? static_cast<int>(kind.group) : GROUP_OF_MODS,
                                kind.group != ObjectGroup::VEHICLES && std::ranges::any_of(lights, isLampLight)});
         }
