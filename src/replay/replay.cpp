@@ -8,6 +8,8 @@
 namespace {
 
 constexpr int SECONDS_PER_WHOLE = 10;
+constexpr int SECONDS_KEPT = 30 * 60;
+constexpr int SECONDS_OVER = 60;  // so many more come together before they go
 
 bool isImpact(const RideEvent& event) {
     switch (event.kind) {
@@ -32,6 +34,7 @@ void ReplayRecorder::beginStep(const World& before, std::span<const RiderInput> 
     if (m_is_taken) {
         return;
     }
+    forgetOldest();
     if (m_replay.steps.empty()) {
         m_replay.track = before.track;
         m_replay.mode = before.rules.mode;
@@ -51,6 +54,26 @@ void ReplayRecorder::beginStep(const World& before, std::span<const RiderInput> 
     }
     m_steps_since_whole++;
     step.inputs.assign(inputs.begin(), inputs.end());
+}
+
+// Up to a step with the whole World, as a replay can only begin with one.
+void ReplayRecorder::forgetOldest() {
+    std::vector<ReplayStep>& steps = m_replay.steps;
+    const auto rate = static_cast<std::size_t>(m_replay.steps_per_second);
+    if (steps.size() <= (SECONDS_KEPT + SECONDS_OVER) * rate) {
+        return;
+    }
+    const auto first = std::ranges::find(steps.begin() + static_cast<std::ptrdiff_t>(steps.size() - SECONDS_KEPT * rate), steps.end(), true, &ReplayStep::is_whole);
+    const auto gone = static_cast<std::uint32_t>(first - steps.begin());
+    steps.erase(steps.begin(), first);
+    const auto shift = [&](auto& moments) {
+        std::erase_if(moments, [&](const auto& moment) { return moment.step < gone; });
+        for (auto& moment : moments) {
+            moment.step -= gone;
+        }
+    };
+    shift(m_replay.crashes);
+    shift(m_impacts);
 }
 
 void ReplayRecorder::endStep(std::span<const RideEvent> events) {

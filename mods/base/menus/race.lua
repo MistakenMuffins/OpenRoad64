@@ -6,6 +6,9 @@ local weather = require("menus/weather")
 local nextOf, entryOf, levelText = choices.nextOf, choices.entryOf, choices.levelText
 
 local MODES = choices.MODES
+local MODE_HELP = {
+    [GameMode.PED_HUNT] = "race.mode.ped_hunt.help", [GameMode.COP] = "race.mode.cop.help", [GameMode.FREE_ROAM] = "race.mode.free_roam.help",
+}
 
 -- false is automatic.
 local LEVELS = { false, RaceLevel.LEVEL_1, RaceLevel.LEVEL_2, RaceLevel.LEVEL_3, RaceLevel.LEVEL_4, RaceLevel.LEVEL_5, RaceLevel.SCOOTER, RaceLevel.INSANITY }
@@ -63,6 +66,7 @@ end
 local function addRace(rows)
     local race = setup.race()
     local track = entryOf(setup.tracks(), race.track)
+    local has_racers = race.mode ~= GameMode.FREE_ROAM  -- the computer's, and the police
     table.insert(rows, {
         kind = Row.CHOICE, key = "track", label_key = "race.track", value_key = track.name_key,
         help = langText(track.is_circuit and "race.track.circuit" or "race.track.help", { km = choices.kilometres(track) }),
@@ -70,7 +74,7 @@ local function addRace(rows)
     })
     table.insert(rows, {
         kind = Row.CHOICE, key = "mode", label_key = "race.mode", value_key = MODES[race.mode],
-        help_key = race.mode == GameMode.PED_HUNT and "race.mode.ped_hunt.help" or race.mode == GameMode.COP and "race.mode.cop.help" or track.is_circuit and "race.mode.help" or "race.mode.no_laps",
+        help_key = MODE_HELP[race.mode] or track.is_circuit and "race.mode.help" or "race.mode.no_laps",
         on_change = function(direction) setup.setMode(nextOf(track.is_circuit and choices.CIRCUIT_MODES or choices.ROAD_MODES, race.mode, direction)) end,
     })
     local level = levelText(race.level)
@@ -101,7 +105,7 @@ local function addRace(rows)
         on_change = function() setup.setHandling(race.handling == Handling.QUICK and Handling.ORIGINAL or Handling.QUICK) end,
     })
     table.insert(rows, {
-        kind = Row.CHOICE, key = "computer_riders", label_key = "race.computer_riders", value = computerRidersText(race), help_key = "race.computer_riders.help",
+        kind = Row.CHOICE, key = "computer_riders", label_key = "race.computer_riders", value = computerRidersText(race), help_key = "race.computer_riders.help", is_enabled = has_racers,
         on_change = function(direction) setup.setComputerRiders(nextOf(COMPUTER_RIDERS, race.computer_riders, direction)) end,
     })
     table.insert(rows, {
@@ -119,7 +123,7 @@ local function addRace(rows)
         on_change = function(direction) setup.setPeople(nextOf(PEOPLE, not race.is_people_automatic and race.people_per_km, direction) or nil) end,
     })
     table.insert(rows, {
-        kind = Row.CHOICE, key = "police", label_key = "race.police", help_key = "race.police.help", value = policeText(race),
+        kind = Row.CHOICE, key = "police", label_key = "race.police", help_key = "race.police.help", value = policeText(race), is_enabled = has_racers,
         on_change = function(direction) choices.setPolice(nextOf(POLICE, not race.is_police_automatic and race.police_riders, direction) or nil) end,
     })
     weather.addRows(rows)

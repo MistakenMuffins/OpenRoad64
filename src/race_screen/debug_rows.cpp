@@ -38,7 +38,8 @@ constexpr std::pair<Weapon, const char*> WEAPONS[] = {
 
 // In the order of GameMode.
 constexpr const char* MODE_KEYS[] = {"race.mode.thrash",   "race.mode.one_lap",    "race.mode.three_laps", "race.mode.seven_laps",
-                                     "race.mode.ped_hunt", "race.mode.deathmatch", "race.mode.tag",        "race.mode.cop"};
+                                     "race.mode.ped_hunt", "race.mode.deathmatch", "race.mode.tag",        "race.mode.cop",
+                                     "race.mode.free_roam"};
 static_assert(std::size(MODE_KEYS) == GAME_MODE_COUNT);
 
 constexpr float VEHICLE_AHEAD = 200, PERSON_AHEAD = 100, POLICE_AHEAD = 100;  // metres
@@ -328,7 +329,7 @@ std::vector<MenuRow> DebugRows::raceRows() {
     }
     const bool is_circuit = isCircuitTrack(world(), m_next.track);
     for (int i = 0; i < GAME_MODE_COUNT; i++) {
-        if (isCircuit(static_cast<GameMode>(i)) == is_circuit) {
+        if (fitsTrack(static_cast<GameMode>(i), is_circuit)) {
             mode = static_cast<GameMode>(i) == m_next.mode ? static_cast<int>(modes.size()) : mode;
             mode_ids.push_back(static_cast<GameMode>(i));
             modes.push_back(langText(MODE_KEYS[i]));
@@ -356,7 +357,7 @@ std::vector<MenuRow> DebugRows::raceRows() {
     if (!m_next.big_game) {
         rows.push_back(choice("race.track", "debug.next.help", std::move(tracks), track, [=, this](int chosen) {
             m_next.track = track_ids[static_cast<std::size_t>(chosen)];
-            if (isCircuit(m_next.mode) != isCircuitTrack(world(), m_next.track)) {
+            if (!fitsTrack(m_next.mode, isCircuitTrack(world(), m_next.track))) {
                 m_next.mode = is_circuit ? GameMode::THRASH : GameMode::THREE_LAPS;
             }
         }));

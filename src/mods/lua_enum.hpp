@@ -50,7 +50,7 @@ struct EnumNames<GameMode> {
     static constexpr std::pair<const char*, GameMode> VALUES[] = {
         {"THRASH", GameMode::THRASH},         {"ONE_LAP", GameMode::ONE_LAP},       {"THREE_LAPS", GameMode::THREE_LAPS},
         {"SEVEN_LAPS", GameMode::SEVEN_LAPS}, {"PED_HUNT", GameMode::PED_HUNT},     {"DEATHMATCH", GameMode::DEATHMATCH},
-        {"TAG", GameMode::TAG},               {"COP", GameMode::COP}};
+        {"TAG", GameMode::TAG},               {"COP", GameMode::COP},               {"FREE_ROAM", GameMode::FREE_ROAM}};
 };
 
 template <>

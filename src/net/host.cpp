@@ -8,6 +8,7 @@
 
 #include "game/race/police.hpp"
 #include "game/race/race_step.hpp"
+#include "game/race/rules.hpp"
 #include "game/race/track_path.hpp"
 #include "game/riders/pick.hpp"
 #include "net/game_search.hpp"
@@ -506,7 +507,8 @@ void Host::admitClient(Client& client, ByteReader& reader) {
     for (Player& player : client.players) {
         LOG_INFO("net", "{} joined", player.wish.name);
         // In a race that is over nobody can join any more.
-        if (m_settings.late_players_ride && m_world.riders.find(player.rider) == nullptr && m_world.is_running && m_world.race.phase != RacePhase::OVER) {
+        const bool may_ride = m_settings.late_players_ride || modeRules(m_world).roams;  // a free roam has no next race to wait for
+        if (may_ride && m_world.riders.find(player.rider) == nullptr && m_world.is_running && m_world.race.phase != RacePhase::OVER) {
             placeRider(player, RiderControl::PLAYER);
         }
     }

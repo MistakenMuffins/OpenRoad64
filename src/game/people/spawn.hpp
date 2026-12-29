@@ -25,6 +25,8 @@ void leaveFarPeople(Ride& ride);
 // One more with their feet at that place, turned to `heading`. They stay there (Person::is_kept) until they fall off the
 // world or are removed. Nobody, if there is no such skin. Takes no random numbers. May be called before the race begins.
 PersonId addPerson(World& world, const Vec3f& place, float heading, int skin);
+// The same for somebody whom a free roam brings (race/roam.hpp): they leave again. Takes a random number.
+PersonId addRoamingPerson(World& world, const Vec3f& place, float heading);
 // Puts them on the ground in the next step, however far above or below it they are. Without ground there they leave the race.
 void putOnGround(Person& person);
 // Nothing happens if they are gone already.

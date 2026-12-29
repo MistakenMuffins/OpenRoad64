@@ -10,6 +10,7 @@
 #include "game/physics/rider_step.hpp"
 #include "game/race/approach.hpp"
 #include "game/race/racer_info.hpp"
+#include "game/race/roam.hpp"
 #include "game/race/rules.hpp"
 #include "game/riders/cpu_rider.hpp"
 #include "game/things/seats.hpp"
@@ -39,7 +40,7 @@ bool needsRoad(const Ride& ride, const Rider& rider) {
     const Bike& bike = rider.machine;
     const bool is_player = rider.control == RiderControl::PLAYER;
     float off_path_time = 0;
-    if (rider.path.off_since > 0 && (!is_player || (playerCount(world) >= 2 && !isCircuit(world.rules.mode)))) {
+    if (!modeRules(world).roams && rider.path.off_since > 0 && (!is_player || (playerCount(world) >= 2 && !isCircuit(world.rules.mode)))) {
         off_path_time = world.race.time - rider.path.off_since;
     }
     return rider.wish == StateOrder::PUT_BACK || (bike.crash_timer > MOST_CRASHED && !bike.extend_crash) || bike.airborne_timer > MOST_IN_AIR ||
@@ -101,7 +102,11 @@ void RR_racerCheckRespawn(Ride& ride, Rider& rider) {
     if (!needsRoad(ride, rider)) {
         return;
     }
-    if (rider.info.busted) {
+    if (modeRules(ride.world).roams) {
+        if (rider.is_active && putBackOnNearestRoad(ride, rider) && rider.wish == StateOrder::PUT_BACK) {
+            rider.wish = StateOrder::NONE;
+        }
+    } else if (rider.info.busted) {
         endRaceBusted(ride, rider);
     } else if (bike.health < 0) {
         leaveRaceWrecked(ride, rider);
@@ -354,7 +359,7 @@ void RR_racerCatchUp(Ride& ride, Rider& rider) {
     constexpr float COST = 19;
     const World& world = ride.world;
     // Players who are the police aren't brought to those whom they chase.
-    if (!world.rules.catches_up || isCircuit(world.rules.mode) || modeRules(world).player_is_cop) {
+    if (!world.rules.catches_up || isCircuit(world.rules.mode) || modeRules(world).player_is_cop || modeRules(world).roams) {
         return;
     }
     if (isOnApproach(ride, rider)) {
@@ -431,8 +436,8 @@ void RR_racerRubberBand(const Ride& ride, Rider& rider) {
     Bike& bike = rider.machine;
     const float rolling = 1.0f - ride.tuning().surfaces[bike.obj[BikePoint::REAR_WHEEL].now.surface].roll_drag;
     const Rider* const player = firstPlayer(world);
-    if (ridesBackward(rider.orders)) {
-        // The further they get, the further they are behind: that is no reason to help them.
+    if (ridesBackward(rider.orders) || modeRules(world).roams) {
+        // The further they get, the further they are behind: that is no reason to help them. And who only roams isn't behind anybody.
         setScales(ride, bike, rolling);
         return;
     }

@@ -28,7 +28,7 @@ bool isBehind(const World& world, const TrackPath& path, const Vehicle& car, con
 Aim aimAt(RiderId rider) { return {.kind = AimKind::RIDER, .rider = rider}; }
 
 void chaseFreely(const World& world, Vehicle& car) {
-    const bool goes_back = !car.is_free || car.state.duty.goes_back || car.orders.task == CarTask::REJOIN;
+    const bool goes_back = !car.is_free || car.is_roaming || car.state.duty.goes_back || car.orders.task == CarTask::REJOIN;
     if (!car.is_free) {
         const float chase_time = car.chase_time;
         const RiderId chased = car.chased;

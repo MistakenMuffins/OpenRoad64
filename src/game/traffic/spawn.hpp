@@ -23,6 +23,10 @@ void leaveFarTraffic(Ride& ride);
 // The end of a vehicle. Nothing happens if it is gone already.
 void removeVehicle(World& world, VehicleId id);
 
+// One of the traffic of a free roam (race/roam.hpp): a free car that drives along the roads from there. Takes random numbers. None, if the
+// world has no models.
+VehicleId addRoamingVehicle(Ride& ride, const Vec3f& pos, const Vec2f& along);
+
 // How many kinds addVehicle() knows by their numbers: first those of Content::vehicles, then those of Content::added_vehicles.
 int vehicleKindCount(const Content& content);
 // One more, that far along the track, which stays there (Vehicle::is_kept). `dir` is 1 with the race and -1 against it. None, if the track has no path or there is no such model.

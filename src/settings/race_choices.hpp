@@ -94,7 +94,7 @@ std::string levelLabel(RaceLevel level);
 
 // How many vehicles for each kilometre the original has in such a race. For one player that is what it chooses at first of
 // 0, 1.5, 5 and 9; several have the only number that they can choose besides none, which is less with more views. Its
-// circuits have none. Online counts as two players, as every PC has few views to draw.
+// circuits have none. Online counts as two players, as every PC has few views to draw. A free roam is ours and has some of both.
 float originalVehicles(const RaceChoices& choices);
 // The same for the people at the road: 1 for one player, who can choose 0, 1, 2.5 and 3. Several have none, but for a ped
 // hunt: 6, as with the N64's Expansion Pak (2 without).

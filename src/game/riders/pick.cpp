@@ -5,6 +5,7 @@
 
 #include "game/core/float_mode.hpp"
 #include "game/core/numbers.hpp"
+#include "game/race/rules.hpp"
 
 namespace {
 
@@ -232,6 +233,9 @@ RiderId addPoliceRider(World& world, const TextId& profile) {
 RiderId addComputerRacer(World& world) { return addLeastUsed(world, false); }
 
 void addComputerRiders(World& world, const RiderGroups* groups) {
+    if (modeRules(world).roams) {
+        return;  // they only know the way along a track
+    }
     constexpr float SKILL_RANGE = 0.5f;  // some are so much better, and some so much worse
     const ComputerRiders& wished = world.rules.computer_riders;
     const int police = std::clamp(world.rules.police.most_riders, 0, MOST_POLICE_RIDERS);

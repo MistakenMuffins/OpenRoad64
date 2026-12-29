@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "game/race/rules.hpp"
 #include "game/race/track_path.hpp"
 
 namespace {
@@ -11,6 +12,9 @@ namespace {
 void placeSigns(World& world, const TrackPath& path) {
     const auto kind_of = [](SignKind sign) { return sign == SignKind::START ? 0xC3 : sign == SignKind::FINISH ? 0xC2 : 0xBB; };
     for (const TrackSign& sign : path.signs) {
+        if (modeRules(world).roams && sign.kind != SignKind::START) {
+            continue;  // no road is closed, and there is no finish
+        }
         world.placed_objects.push_back({kind_of(sign.kind), sign.position, sign.rotation});
     }
 }

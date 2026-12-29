@@ -15,10 +15,11 @@ choices.MODES = {
     [GameMode.TAG] = "race.mode.tag",
     [GameMode.DEATHMATCH] = "race.mode.deathmatch",
     [GameMode.COP] = "race.mode.cop",
+    [GameMode.FREE_ROAM] = "race.mode.free_roam",
 }
--- What fits a road to a finish, and what fits a circuit.
-choices.ROAD_MODES = { GameMode.THRASH, GameMode.PED_HUNT, GameMode.COP }
-choices.CIRCUIT_MODES = { GameMode.ONE_LAP, GameMode.THREE_LAPS, GameMode.SEVEN_LAPS, GameMode.TAG, GameMode.DEATHMATCH }
+-- What fits a road to a finish, and what fits a circuit. A free roam can begin on any.
+choices.ROAD_MODES = { GameMode.THRASH, GameMode.PED_HUNT, GameMode.COP, GameMode.FREE_ROAM }
+choices.CIRCUIT_MODES = { GameMode.ONE_LAP, GameMode.THREE_LAPS, GameMode.SEVEN_LAPS, GameMode.TAG, GameMode.DEATHMATCH, GameMode.FREE_ROAM }
 choices.LAP_MODES = { GameMode.ONE_LAP, GameMode.THREE_LAPS, GameMode.SEVEN_LAPS }
 
 choices.SKILLS = { 0, 25, 50, 75, 100 }

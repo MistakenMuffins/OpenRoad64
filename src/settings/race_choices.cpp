@@ -95,6 +95,9 @@ static bool isRaceForOne(const RaceChoices& choices) {
 }
 
 float originalVehicles(const RaceChoices& choices) {
+    if (choices.mode == GameMode::FREE_ROAM) {
+        return 5;
+    }
     if (choices.mode != GameMode::THRASH && choices.mode != GameMode::COP) {
         return 0;
     }
@@ -103,6 +106,9 @@ float originalVehicles(const RaceChoices& choices) {
 }
 
 float originalPeople(const RaceChoices& choices) {
+    if (choices.mode == GameMode::FREE_ROAM) {
+        return 2.5f;
+    }
     if (choices.mode == GameMode::PED_HUNT) {
         return 6;
     }
@@ -133,6 +139,11 @@ RaceRules rulesOf(const RaceChoices& choices) {
     rules.has_bananas = !choices.big_game || choices.big_game->has_bananas;
     if (choices.mode == GameMode::COP) {
         rules.computer_riders.count = std::max(rules.computer_riders.count, 1);  // without anybody to chase it would be over at once
+    }
+    if (choices.mode == GameMode::FREE_ROAM) {
+        rules.computer_riders.count = 0;  // these and the police only know the way along a track
+        rules.police.most_riders = 0;
+        rules.police.per_km = 0;
     }
     return rules;
 }

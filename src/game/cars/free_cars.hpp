@@ -9,7 +9,8 @@
 void takeOver(const World& world, Vehicle& car);
 // It is one of the traffic again, with all that the traffic knows of it: at once if it is where one of the traffic would be, and looks
 // along the road. Else it is on its way there (CarTask::REJOIN) and stays free until then. If no player is near it leaves the race
-// meanwhile, as the others do. Its controls are over with it; the single decisions in CarOrders stay.
+// meanwhile, as the others do. Its controls are over with it; the single decisions in CarOrders stay. In a free roam the traffic is free too,
+// so there it just drives on (Vehicle::is_roaming).
 void giveBack(const World& world, Vehicle& car);
 // Whether it is on its way back. Not while somebody else has its controls: then it is theirs until they let go of them.
 bool comesBack(const Vehicle& car);

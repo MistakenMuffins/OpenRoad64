@@ -2,7 +2,8 @@
 // World as it was at the start and what everybody pressed in each step. What else changed the race, such as a script, the
 // host or the debug panel, is in it as the parts of the World that it changed.
 //
-// Now and then there is the whole World as well, so that one can jump to any moment without all the steps before it.
+// Now and then there is the whole World as well, so that one can jump to any moment without all the steps before it. Of a ride that goes
+// on and on only the last half hour is kept.
 //
 //     ReplayRecorder recorder;
 //     recorder.beginStep(world, inputs, {}, false);  // before each step
@@ -64,6 +65,7 @@ private:
         RideEventKind kind;
         float strength;
     };
+    void forgetOldest();
     void rateCrashes();
 
     Replay m_replay;

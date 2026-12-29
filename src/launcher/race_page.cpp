@@ -207,7 +207,7 @@ void RacePage::handleEvent(const SDL_Event& event) {
 void RacePage::chooseTrack(std::size_t number) {
     m_track = number;
     m_choices.track = track().id;
-    if (isCircuit(m_choices.mode) != track().is_circuit) {
+    if (!fitsTrack(m_choices.mode, track().is_circuit)) {
         chooseMode(track().is_circuit ? GameMode::THREE_LAPS : GameMode::THRASH);
     }
 }
@@ -311,7 +311,7 @@ void RacePage::addSetupFunctions() {
     command("setTrack", [this](const UiArgs& args) { chooseTrack(choiceArg(args, 0, m_tracks, "track")); });
     command("setMode", [this](const UiArgs& args) {
         const GameMode mode = enumArg<GameMode>(args, "GameMode");
-        if (isCircuit(mode) != track().is_circuit) {
+        if (!fitsTrack(mode, track().is_circuit)) {
             args.fail(track().is_circuit ? "this doesn't work on a circuit" : "this only works on a circuit");
         }
         chooseMode(mode);

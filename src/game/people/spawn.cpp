@@ -122,8 +122,8 @@ void spawnPeople(Ride& ride, float leader_dist) {
 
 void leaveFarPeople(Ride& ride) {
     SlotList<Person>& people = ride.world.people;
-    if (ride.path.nodes.empty() || people.empty()) {
-        return;
+    if (ride.path.nodes.empty() || people.empty() || modeRules(ride.world).roams) {
+        return;  // leaveFarRoaming()
     }
     const NearCells near(ride);
     for (const auto [id, person] : people) {
@@ -146,6 +146,12 @@ PersonId addPerson(World& world, const Vec3f& place, float heading, int skin) {
     person.body.euler.z = RR_angleWrap(heading);
     person.body.quat = RR_eulerToQuat(person.body.euler);
     return putNumbered(world.people, person);
+}
+
+PersonId addRoamingPerson(World& world, const Vec3f& place, float heading) {
+    const PersonId id = addPerson(world, place, heading, RR_randI(world.random, PERSON_SKIN_COUNT) + FIRST_PERSON_SKIN);
+    world.people.find(id)->is_kept = false;
+    return id;
 }
 
 // As if they came back from where there is none: then RR_propKeepOnGround doesn't ask how deep it is.

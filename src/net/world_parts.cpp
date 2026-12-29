@@ -419,10 +419,10 @@ template <typename Data, Is<Vehicle> T>
 void listMembers(Data& data, T& vehicle) {
     auto& [object_kind, kind, added, number, is_driving, off_world, is_kept, dir, offset, lane_side, node, t, node_length, node_dist, dist, order,
            wheelbase, height, width, length, mass, mode, new_mode, speed_scale, target_speed, accel, chase_time, chase, chased, last_end, body, obj, ground_normal, level_side,
-           pass_dist_sq, orders, values, is_free, state, signals] = vehicle;
+           pass_dist_sq, orders, values, is_free, is_roaming, state, signals] = vehicle;
     data(object_kind, kind, added, number, is_driving, off_world, is_kept, dir, offset, lane_side, node, t, node_length, node_dist, dist, order,
          wheelbase, height, width, length, mass, mode, new_mode, speed_scale, target_speed, accel, chase_time, chase, chased, last_end, body, obj, ground_normal, level_side,
-         pass_dist_sq, orders, values, is_free, state, signals);
+         pass_dist_sq, orders, values, is_free, is_roaming, state, signals);
 }
 template <typename Data, Is<Person> T>
 void listMembers(Data& data, T& person) {

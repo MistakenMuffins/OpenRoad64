@@ -109,10 +109,24 @@ A vehicle follows the road by itself and never minds a bike; nothing that hits i
   40, by that number (`DriveStyle::ignored_traffic`). So it must be given out as in the original.
 - How fast a vehicle changes its lane and turns goes by steps, as in the original.
 
+## Free roam
+
+`GameMode::FREE_ROAM` is no race (`ModeRules::roams`, `src/game/race/roam.hpp`): after the start everybody rides where they like, on any
+road of the world, until they leave. The original has nothing like it, and in no other mode a line of it runs.
+
+- Cars are free ones (below) that drive along the roads (`Vehicle::is_roaming`), as the original's traffic only knows a race's path. They
+  and the people come 280 to 480 metres from the player whom they are for, never nearer to another one, and leave 600 metres from
+  everybody. `vehicles_per_km` and `people_per_km` count for each kilometre of road within 480 metres, up to 20 of each for a player.
+- Nobody is wrecked, busted or put back for being far away. Whoever crashes, sinks or falls out of the world goes on in the nearest free
+  lane, the way they rode.
+- There are no computer riders and no police: they only know the way along a track.
+- All pickups of the world lie there. One that was taken comes back when nobody is near.
+- Whoever joins later comes near another player. The bike of a player who isn't heard from stands still.
+
 ## Free cars
 
 A mod can take a vehicle over from the traffic. Then it has real physics (`src/game/cars`, all our own); without a mod no line of that
-runs. `CarControls` go in, whoever presses them, and `moveCar` moves it a step:
+runs, but in a free roam. `CarControls` go in, whoever presses them, and `moveCar` moves it a step:
 
 - It moves in parts of about 1/120 of a second, so that 17, 25 and 60 steps a second give nearly the same.
 - `car_wheels`: four springs carry it, and each axle pushes against sliding as far as its load and the ground let it. Leaning in bends,

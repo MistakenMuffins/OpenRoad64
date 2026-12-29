@@ -14,6 +14,7 @@
 #include "game/race/put_back.hpp"
 #include "game/race/race.hpp"
 #include "game/race/racer_info.hpp"
+#include "game/race/roam.hpp"
 #include "game/race/rules.hpp"
 #include "game/riders/cpu_drive.hpp"
 #include "game/things/seats.hpp"
@@ -77,6 +78,9 @@ void stepRace(World& world, const WorldMap& map, std::span<const RiderInput> inp
     leaveFarPeople(ride);
     moveTraffic(ride);
     leaveFarTraffic(ride);
+    if (modeRules(world).roams) {
+        leaveFarRoaming(ride);
+    }
     moveObjects(ride);
     goAlongAll(ride);
     stepPolice(ride);
@@ -111,9 +115,17 @@ void driveRider(Ride& ride, Rider& rider, const RiderInput& input) {
         return;
     }
     const bool is_in_race = !rider.info.finished && !rider.info.cop_finished;
+    const bool roams = modeRules(ride.world).roams;
     if (rider.control == RiderControl::COMPUTER) {
         if (!is_in_race) {
             RR_racerRunControls(ride, rider);
+            return;
+        }
+        if (roams && isSomebodys(rider) && !hasOwnWay(rider.orders) && !rider.orders.has_controls) {
+            // The player isn't heard from. The computer would ride along the track, so the bike stands until they are back.
+            RideControls controls;
+            RR_racerNoControls(controls);
+            applyControls(ride, rider, controls);
             return;
         }
         CpuRider self(ride, rider);
@@ -131,7 +143,9 @@ void driveRider(Ride& ride, Rider& rider, const RiderInput& input) {
     if (rider.cpu.is_ready || hasOwnWay(rider.orders)) {
         giveBack(ride, rider);
     }
-    if (is_in_race) {
+    if (roams) {
+        followNearestRoad(ride, rider);
+    } else if (is_in_race) {
         RR_racerFollowPath(ride, rider);
     }
     applyControls(ride, rider, RR_racerPlayerControls(rider, input));

@@ -67,6 +67,7 @@ add_library(game STATIC
     race/road_blocks.cpp
     race/road_map.cpp
     race/road_place.cpp
+    race/roam.cpp
     race/roads.cpp
     race/score.cpp
     race/approach.cpp

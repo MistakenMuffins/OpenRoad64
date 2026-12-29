@@ -32,6 +32,7 @@ struct ModeRules {
     bool has_repairs = true;    // among the pickups that come during the race
     bool always_spawns_pickups = false;  // also for a single player
     Weapon first_weapon = Weapon::NONE;  // NONE: the level's
+    bool roams = false;         // no race at all: after the start they ride where they like, on any road of the world. See roam.hpp
 };
 constexpr std::array<ModeRules, GAME_MODE_COUNT> MODE_RULES = {{
     {.mode = GameMode::THRASH},
@@ -45,6 +46,7 @@ constexpr std::array<ModeRules, GAME_MODE_COUNT> MODE_RULES = {{
     {.mode = GameMode::TAG, .is_circuit = true, .has_finish = false, .has_score = true, .goal_score = 3, .is_tag = true,
      .keeps_health = false, .has_repairs = false, .first_weapon = Weapon::HAMMER},
     {.mode = GameMode::COP, .has_score = true, .player_is_cop = true, .has_repairs = false, .always_spawns_pickups = true},
+    {.mode = GameMode::FREE_ROAM, .has_finish = false, .keeps_health = false, .has_repairs = false, .roams = true},
 }};
 constexpr const ModeRules& modeRules(GameMode mode) { return MODE_RULES[static_cast<std::size_t>(mode)]; }
 inline const ModeRules& modeRules(const World& world) { return modeRules(world.rules.mode); }
@@ -59,6 +61,8 @@ static_assert([] {
 
 constexpr bool hasFinish(GameMode mode) { return modeRules(mode).has_finish; }
 constexpr bool isCircuit(GameMode mode) { return modeRules(mode).is_circuit; }
+// Free roam can begin on any track; the others are for circuits, or for roads.
+constexpr bool fitsTrack(GameMode mode, bool is_circuit_track) { return modeRules(mode).roams || isCircuit(mode) == is_circuit_track; }
 constexpr bool hasScore(GameMode mode) { return modeRules(mode).has_score; }
 // After the first.
 inline int lapsAfterFirst(const TrackPath& path, GameMode mode) {

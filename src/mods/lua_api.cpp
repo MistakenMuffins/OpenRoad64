@@ -342,7 +342,7 @@ int raceLaps(ScriptState& state, const Args& args) {
 int raceIsCircuit(ScriptState& state, const Args& args) {
     args.expectCount(0);
     const TrackPath* const path = racePathOf(raceFor(state, args.call()));
-    return giveBack(args, path != nullptr && path->start != 0);
+    return giveBack(args, path != nullptr && path->start != 0 && !modeRules(*state.world).roams);
 }
 
 // 3, 2, 1, and 0 for a while after the start.
@@ -1503,7 +1503,7 @@ int riderScore(const World&, const Rider& rider, const Args& args) { return give
 int riderPeopleHit(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.people_hit); }
 // The race counts places from its first step on; before that, as they stand on the grid.
 int riderPlace(const World& world, const Rider& rider, const Args& args) {
-    if (rider.is_beside_race) {
+    if (rider.is_beside_race || modeRules(world).roams) {
         return giveBack(args, sol::lua_nil);
     }
     return rider.place != 0           ? giveBack(args, rider.place)
@@ -1535,8 +1535,11 @@ int riderRpm(const World&, const Rider& rider, const Args& args) { return giveBa
 int riderMaxRpm(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.machine.params.max_rpm); }
 int riderGear(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.machine.gear); }
 
-// Along the track since the start, laps included. Nothing if the race doesn't know it yet.
+// Along the track since the start, laps included. Nothing if the race doesn't know it yet, or in a free roam, which has no track.
 std::optional<float> distanceOf(const World& world, const Rider& rider) {
+    if (modeRules(world).roams) {
+        return std::nullopt;
+    }
     const auto found = std::ranges::find(world.race.order, rider.machine.racer, &TrackPos::rider);
     return found != world.race.order.end() ? std::optional(found->dist) : std::nullopt;
 }

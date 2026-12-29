@@ -10,25 +10,27 @@ local thrash = {}
 
 -- --- The kind of race ---
 
-local RACING, PED_HUNT, LAPS, TAG, DEATHMATCH = "thrash.racing", "thrash.ped_hunt", "thrash.laps", "thrash.tag", "thrash.deathmatch"
+local RACING, PED_HUNT, LAPS, TAG, DEATHMATCH, FREE_ROAM = "thrash.racing", "thrash.ped_hunt", "thrash.laps", "thrash.tag", "thrash.deathmatch", "thrash.free_roam"
 local TYPE_HELP = {
     [RACING] = "thrash.racing.help", [PED_HUNT] = "thrash.ped_hunt.help", [LAPS] = "thrash.laps.help", [TAG] = "thrash.tag.help", [DEATHMATCH] = "thrash.deathmatch.help",
+    [FREE_ROAM] = "thrash.free_roam.help",
 }
-local TYPES = { RACING, PED_HUNT, LAPS, TAG, DEATHMATCH }
+local TYPES = { RACING, PED_HUNT, LAPS, TAG, DEATHMATCH, FREE_ROAM }
 local FIRST_MODE = {
     [RACING] = GameMode.THRASH, [PED_HUNT] = GameMode.PED_HUNT, [LAPS] = GameMode.THREE_LAPS, [TAG] = GameMode.TAG, [DEATHMATCH] = GameMode.DEATHMATCH,
+    [FREE_ROAM] = GameMode.FREE_ROAM,
 }
 -- Racing in another way. The level goes with it: scooters have one of their own, and so have players who are the police.
 local NORMAL, SCOOTERS, COP_MODE = "thrash.normal", "thrash.scooters", "thrash.cop_mode"
 local STYLE_LEVELS = { [NORMAL] = RaceLevel.LEVEL_1, [SCOOTERS] = RaceLevel.SCOOTER, [COP_MODE] = RaceLevel.COP }
 local STYLE_HELP = { [NORMAL] = "thrash.style.help", [SCOOTERS] = "thrash.style.help", [COP_MODE] = "thrash.cop_mode.help" }
-local IS_ON_ROADS = { [RACING] = true, [PED_HUNT] = true }  -- the others are for the arenas
+local IS_ON_ROADS = { [RACING] = true, [PED_HUNT] = true, [FREE_ROAM] = true }  -- the others are for the arenas
 
 local function typeOf(race)
     if race.mode == GameMode.COP then
         return RACING
     end
-    for _, kind in ipairs({ RACING, PED_HUNT, TAG, DEATHMATCH }) do
+    for _, kind in ipairs({ RACING, PED_HUNT, TAG, DEATHMATCH, FREE_ROAM }) do
         if race.mode == FIRST_MODE[kind] then
             return kind
         end
@@ -54,10 +56,10 @@ local function modeFor(kind, level)
 end
 
 local function tracksFor(kind, level)
-    if IS_ON_ROADS[kind] then
+    if IS_ON_ROADS[kind] and kind ~= FREE_ROAM then
         return setup.tracksOf(level)
     end
-    local arenas = {}
+    local arenas = kind == FREE_ROAM and setup.tracksOf(level) or {}  -- a free roam begins anywhere
     for _, track in ipairs(setup.tracks()) do
         if track.is_circuit then
             table.insert(arenas, track.id)
@@ -194,8 +196,10 @@ local function addOptions(rows)
         local text = amountText(race.computer_skill, SKILL_KEYS, "thrash.skill.percent")
         table.insert(rows, optionRow("skill", choices.SKILLS, race.computer_skill, text, setup.setComputerSkill))
     end
-    addOpponents(rows, race)
-    if typeOf(race) == RACING then
+    if typeOf(race) ~= FREE_ROAM then
+        addOpponents(rows, race)
+    end
+    if typeOf(race) == RACING or typeOf(race) == FREE_ROAM then
         addWhatComes(rows, race)
     end
     table.insert(rows, { kind = Row.ACTION, key = "more", label_key = "thrash.more", size = OPTION_SIZE, indent = 4, on_use = function() menu.open("base:race") end })
@@ -233,13 +237,16 @@ function thrash.drawTrack(view, race)
         drawArena(ARENA_PICTURES[track.id], original.left(view) + 190, 125)
     end
     local kind = typeOf(race)
-    local line = IS_ON_ROADS[kind] and langText("thrash.length", { km = choices.kilometres(track) })
+    local line = kind == FREE_ROAM and langText("thrash.free_roam.goal") or IS_ON_ROADS[kind] and langText("thrash.length", { km = choices.kilometres(track) })
         or langText(kind == LAPS and choices.MODES[race.mode] or kind == TAG and "thrash.tag.goal" or "thrash.deathmatch.goal")
     original.text(view, langText(kind), 40, 33, { size = 8, color = original.GREEN })
     original.box(view, 40, 175, 148, 38)
     original.text(view, langText(track.name_key), 44, 178, { width = 141 })
     original.text(view, line, 44, 194, { width = 141 })
 end
+
+-- What a track is called: in a free roam only the place where it begins.
+local function raceKey(kind) return kind == FREE_ROAM and "thrash.free_roam.start" or "thrash.race" end
 
 local function levelValue(race) return race.level:match("%d+$") or choices.levelText(race.level) end
 
@@ -250,13 +257,17 @@ function thrash.addRaceInfo(rows, race)
         table.insert(rows, { kind = Row.INFO, key = key, label = label_key and langText(label_key) or value, value = label_key and value or nil })
     end
     show("level", "race.level", levelValue(race))
-    show("race", "thrash.race", placeOf(tracksFor(kind, race.level), race.track) or "")
-    show("opponents", nil, amountText(race.computer_riders, RIDER_KEYS, "thrash.opponents.number"))
+    show("race", raceKey(kind), placeOf(tracksFor(kind, race.level), race.track) or "")
+    if kind ~= FREE_ROAM then
+        show("opponents", nil, amountText(race.computer_riders, RIDER_KEYS, "thrash.opponents.number"))
+    end
     if race.computer_riders > 0 then
         show("skill", nil, amountText(race.computer_skill, SKILL_KEYS, "thrash.skill.percent"))
     end
     if IS_ON_ROADS[kind] then
-        show("police", nil, amountText(race.police_riders, POLICE_KEYS, "thrash.police.number"))
+        if kind ~= FREE_ROAM then
+            show("police", nil, amountText(race.police_riders, POLICE_KEYS, "thrash.police.number"))
+        end
         show("traffic", nil, amountText(race.vehicles_per_km, TRAFFIC_KEYS, "thrash.traffic.number"))
         show("people", nil, amountText(race.people_per_km, PEOPLE_KEYS, "thrash.people.number"))
     end
@@ -281,7 +292,7 @@ menu.add("base:thrash", {
                 on_change = function(direction) chooseRace(kind, nextOf(levelsFor(kind), race.level, direction)) end,
             },
             {
-                kind = Row.CHOICE, key = "race", label_key = "thrash.race", value = placeOf(tracks, race.track) or 1,
+                kind = Row.CHOICE, key = "race", label_key = raceKey(kind), value = placeOf(tracks, race.track) or 1,
                 on_change = function(direction) setup.setTrack(nextOf(tracks, race.track, direction)) end,
             },
         }

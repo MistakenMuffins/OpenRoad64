@@ -223,8 +223,8 @@ struct RaceRequest {
 enum class Handling : std::uint8_t { ORIGINAL, QUICK };
 constexpr int HANDLING_COUNT = 2;
 
-enum class GameMode : std::uint8_t { THRASH, ONE_LAP, THREE_LAPS, SEVEN_LAPS, PED_HUNT, DEATHMATCH, TAG, COP };
-constexpr int GAME_MODE_COUNT = 8;
+enum class GameMode : std::uint8_t { THRASH, ONE_LAP, THREE_LAPS, SEVEN_LAPS, PED_HUNT, DEATHMATCH, TAG, COP, FREE_ROAM };
+constexpr int GAME_MODE_COUNT = 9;
 
 // Whom the computer brings to a race. The original's single races: 4, 7 or 10 of them ("few", "some", "lots").
 struct ComputerRiders {

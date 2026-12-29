@@ -41,16 +41,19 @@ PickupKind anyKind(World& world) {
 
 }  // namespace
 
+bool isPickupUseful(const World& world, PickupKind kind) {
+    // Here everybodys_power is what the original's cheats are, but not what the mode TAG adds.
+    const PowerUp power = world.rules.everybodys_power;
+    return !((kind == PickupKind::DOUBLE_DAMAGE && power != PowerUp::NONE) || (kind == PickupKind::QUAD_DAMAGE && power == PowerUp::QUAD_DAMAGE) ||
+             (kind == PickupKind::BANANA && !world.rules.has_bananas));
+}
+
 void RR_pickupsPlace(Ride& ride) {
     World& world = ride.world;
     RaceState& race = world.race;
     race.pickups.clear();
     for (const PickupPlace& place : ride.ground.map.pickup_places) {
-        // Here everybodys_power is what the original's cheats are, but not what the mode TAG adds.
-        const PowerUp power = world.rules.everybodys_power;
-        const bool is_useless = (place.kind == PickupKind::DOUBLE_DAMAGE && power != PowerUp::NONE) || (place.kind == PickupKind::QUAD_DAMAGE && power == PowerUp::QUAD_DAMAGE) ||
-                                (place.kind == PickupKind::BANANA && !world.rules.has_bananas);
-        if (!is_useless && isNearTrack(ride.path, {place.position.x, place.position.y})) {
+        if (isPickupUseful(world, place.kind) && (modeRules(world).roams || isNearTrack(ride.path, {place.position.x, place.position.y}))) {
             race.pickups.push_back(place);
         }
     }

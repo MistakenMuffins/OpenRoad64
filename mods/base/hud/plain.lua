@@ -29,6 +29,9 @@ function pieces.lap(view)
 end
 
 function pieces.time(view)
+    if view.race.mode() == GameMode.FREE_ROAM then
+        return
+    end
     local scale = scaleOf(view)
     local text = view.race.timeText(view.rider.time())
     draw.text(text, view.width - MARGIN * scale, MARGIN * scale, { size = 9 * scale, color = Color.CREAM, align = Align.RIGHT })

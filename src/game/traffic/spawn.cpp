@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "game/cars/beside_road.hpp"
+#include "game/cars/car_driver.hpp"
 #include "game/cars/free_cars.hpp"
 #include "game/core/angles.hpp"
 #include "game/core/numbers.hpp"
@@ -201,6 +202,22 @@ void RR_trafficSpawn(Ride& ride, float dist, int& police_cars) {
     police_cars++;
 }
 
+VehicleId addRoamingVehicle(Ride& ride, const Vec3f& pos, const Vec2f& along) {
+    World& world = ride.world;
+    if (world.content.vehicles.size() <= POLICE_CAR) {
+        return {};
+    }
+    Vehicle car = RR_trafficInit(ride, world.race.vehicles_spawned++, false);
+    RR_trafficPlaceAt(car, RR_vec3ToVec2(pos), along, ride.tuning().gravity);
+    car.body.pos.z = car.body.pos_next.z = pos.z;
+    car.is_free = true;
+    car.is_roaming = true;
+    car.state.motion.needs_ground = true;
+    findPlaceOnPath(world, car);
+    giveTask(world, car, CarTask::DRIVE);
+    return enter(world, car);
+}
+
 float policeCarShare(const RaceRules& rules) {
     const float police = rules.police.per_km * rules.police.car_share;
     return police > 0 ? police / (rules.vehicles_per_km + police) : 0;
@@ -269,8 +286,8 @@ void removeVehicle(World& world, VehicleId id) {
 }
 
 void leaveFarTraffic(Ride& ride) {
-    if (ride.path.nodes.empty() || ride.world.vehicles.empty()) {
-        return;
+    if (ride.path.nodes.empty() || ride.world.vehicles.empty() || modeRules(ride.world).roams) {
+        return;  // leaveFarRoaming()
     }
     const NearCells near(ride);
     const std::vector<VehicleId> traffic = ride.world.race.traffic;

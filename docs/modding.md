@@ -139,11 +139,11 @@ and not `onRaceEnd` and `onRide`.
 | `race.time()` | Race | Seconds since the start |
 | `race.clock()` | Race | Seconds, but it runs from the countdown on |
 | `race.countdown()` | Race | 3, 2, 1, then 0 for a moment after the start, else `nil` |
-| `race.mode()` | Race | `GameMode.THRASH`, `ONE_LAP`, `THREE_LAPS`, `SEVEN_LAPS`, `PED_HUNT`, `DEATHMATCH`, `TAG` or `COP` |
+| `race.mode()` | Race | `GameMode.THRASH`, `ONE_LAP`, `THREE_LAPS`, `SEVEN_LAPS`, `PED_HUNT`, `DEATHMATCH`, `TAG`, `COP` or `FREE_ROAM`. See "Free roam" |
 | `race.isBigGame()` | Race | Whether this race belongs to the Big Game |
 | `race.level()` | Race | `RaceLevel.LEVEL_1` to `LEVEL_5`, `SCOOTER`, `INSANITY` or `COP` |
 | `race.laps()` | Race | How many the race has; 1 where the track isn't a circuit, and in `GameMode.DEATHMATCH` and `TAG`, which go round and round without a finish |
-| `race.isCircuit()` | Race | |
+| `race.isCircuit()` | Race | Always `false` in `GameMode.FREE_ROAM` |
 | `race.timeText(seconds)` | Always | `"1:23.45"` |
 | `race.step()` | Race | Steps since the race began |
 | `race.stepsPerSecond()` | Race | How many steps a second has: 17, 20, 25, 30, 40, 50 or 60, the same for the whole race. The host chooses it |
@@ -217,7 +217,7 @@ and not `onRaceEnd` and `onRide`.
 | `rider.score()` | Race | |
 | `rider.addScore(amount)` | Race | Less than 0 takes score away; it stops at 0 |
 | `rider.peopleHit()` | Race | How many people on foot they have knocked down or run over in this race |
-| `rider.place()` | Race | From 1, or `nil` as long as there is none |
+| `rider.place()` | Race | From 1, or `nil` as long as there is none, and always in `GameMode.FREE_ROAM` |
 | `rider.lap()` | Race | The lap he is in, from 1. Always 1 in `GameMode.TAG` and `GameMode.DEATHMATCH`, which have no finish |
 | `rider.laps()` | Race | The same as `race.laps()` |
 | `rider.time()` | Race | Seconds since the start; they stop for him when he has finished or is out |
@@ -241,7 +241,7 @@ and not `onRaceEnd` and `onRide`.
 | `rider.rpm()` | Race | The engine's, as the needle shows it. At full speed a little more than `maxRpm()` |
 | `rider.maxRpm()` | Race | |
 | `rider.gear()` | Race | |
-| `rider.distance()` | Race | Metres along the track since the start, all laps together, but in `GameMode.DEATHMATCH` and `TAG` only those of this round. 0 once he is wrecked or busted; `nil` if unknown |
+| `rider.distance()` | Race | Metres along the track since the start, all laps together, but in `GameMode.DEATHMATCH` and `TAG` only those of this round. 0 once he is wrecked or busted; `nil` if unknown, and in `GameMode.FREE_ROAM` |
 | `rider.distanceLeft()` | Race | Metres to the finish, or `nil` where there is none. For whoever is wrecked or busted it is the whole race |
 | `rider.metresBehindLeader()` | Race | Behind the first player who is still in the race, or behind the first rider if no player is. Less than 0: ahead of that one. `nil` if unknown, as for a rider added in this step |
 | `rider.nearest()` | Race | Two values: the rider nearest to him on the track, and how many metres that one is ahead (less than 0: behind). `nil` if there is none |
@@ -343,7 +343,7 @@ and not `onRaceEnd` and `onRide`.
 | `vehicle.isInRace()` | Race | `false` once it has left, as those of the traffic do when they are far from all players. Then every other function of it is an error |
 | `vehicle.takeOver()` | Race | Takes it out of the traffic: it is free, and drives on along the road. See "Free cars" |
 | `vehicle.giveBack()` | Race | It goes back to its lane and is one of the traffic again |
-| `vehicle.isFree()` | Race | |
+| `vehicle.isFree()` | Race | Whether a script has taken it over. `false` for the traffic of a free roam |
 | `vehicle.setOrders({ offset =, speed =, most_speed =, minds_others =, minds_riders = })` | Race | Where on the road it drives, how fast, and whether it brakes for other cars and for riders. For the traffic and for free cars, see "Free cars". Changes only what you name; `false` takes `offset`, `speed` and `most_speed` back, and is a choice like `true` for the other two |
 | `vehicle.orders()` | Race | A copy of what is ordered now: `minds_others`, and if they are set `minds_riders`, `offset`, `speed`, `most_speed` and `controls` |
 | `vehicle.clearOrders()` | Race | Takes back everything that mods have told it, also a task and `setControls`. A free one stays free and drives along the road |
@@ -2070,7 +2070,7 @@ somebody plays the Big Game: ask `big_game.player()` first.
 | `setup.physicsChoices()` | Always | A list of `{ steps_per_second, has_n64_jumps }` |
 | `setup.race()` | Always | `{ track, mode, level, is_level_automatic, steps_per_second, has_n64_jumps, handling, computer_riders, computer_skill, vehicles_per_km, people_per_km, police_riders, police_per_km, sun_height, day_minutes, weather, is_people_automatic, is_traffic_automatic, is_police_automatic }` of the next race |
 | `setup.setTrack(id)` | Menu | If the mode doesn't fit the track, it becomes `GameMode.THREE_LAPS` on a circuit and `GameMode.THRASH` on a road |
-| `setup.setMode(mode)` | Menu | A `GameMode`. Laps, Tag and Deathmatch need a circuit, and a road only has `THRASH`, `PED_HUNT` and `COP`. With `COP` all players get the police's sports bike, and their own again with another mode |
+| `setup.setMode(mode)` | Menu | A `GameMode`. Laps, Tag and Deathmatch need a circuit, and a road only has `THRASH`, `PED_HUNT` and `COP`; `FREE_ROAM` goes with any track. With `COP` all players get the police's sports bike, and their own again with another mode |
 | `setup.setLevel(level)` | Menu | A `RaceLevel`, or `nil` for the one that fits the fastest bike. `COP` only with `GameMode.COP` |
 | `setup.setPhysics(steps_per_second, has_n64_jumps)` | Menu | One of `setup.physicsChoices()` |
 | `setup.setHandling(handling)` | Menu | `Handling.ORIGINAL` or `Handling.QUICK` |

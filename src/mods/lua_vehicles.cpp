@@ -143,7 +143,7 @@ int vehicleGiveBack(ScriptState& state, std::uint64_t key, const Args& args) {
     return 0;
 }
 int vehicleIsFree(ScriptState& state, std::uint64_t key, const Args& args) {
-    return readVehicle(state, key, args, [](const Vehicle& vehicle) { return vehicle.is_free; });
+    return readVehicle(state, key, args, [](const Vehicle& vehicle) { return vehicle.is_free && !vehicle.is_roaming; });
 }
 
 int vehicleSetValues(ScriptState& state, std::uint64_t key, const Args& args) {

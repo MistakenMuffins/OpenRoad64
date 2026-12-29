@@ -6,6 +6,8 @@
 
 // Everything that lies near the track, at the start of a race.
 void RR_pickupsPlace(Ride& ride);
+// False for one that would change nothing under this race's rules, or that they don't want.
+bool isPickupUseful(const World& world, PickupKind kind);
 // Plans more of them for the race: in the original only for several players and for the mode COP.
 void planPickups(Ride& ride);
 // Puts out those that are due, by how far the leading player is.

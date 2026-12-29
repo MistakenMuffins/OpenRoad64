@@ -14,6 +14,7 @@
 #include "game/race/police.hpp"
 #include "game/race/racer_info.hpp"
 #include "game/race/road_place.hpp"
+#include "game/race/roam.hpp"
 #include "game/race/rules.hpp"
 #include "game/race/score.hpp"
 #include "game/race/spawn_plan.hpp"
@@ -224,6 +225,9 @@ void RR_raceGridSetup(Ride& ride) {
         rider.machine.engine_off = true;
     }
     placeFirstPeople(ride);
+    if (modeRules(world).roams) {
+        fillRoads(ride);
+    }
 }
 
 namespace {
@@ -238,6 +242,18 @@ const Rider* lastRacing(const World& world) {
         }
     }
     return nullptr;
+}
+
+// A free roam has no last one: near somebody who rides there already.
+std::optional<RoamPlace> joinPlaceInRoam(const Ride& ride, RiderId id) {
+    for (const TrackPos& place : ride.world.race.order) {
+        const Rider* const other = ride.world.riders.find(place.rider);
+        if (other != nullptr && place.rider != id && other->is_active && isPlayer(*other)) {
+            const Vec2f to_left = other->path.normal_ahead;
+            return freeLaneNear(ride, id, other->machine.body.pos, {to_left.y, -to_left.x});
+        }
+    }
+    return std::nullopt;
 }
 
 // The original has nothing like this.
@@ -273,7 +289,14 @@ void joinRace(Ride& ride, Rider& rider, RiderId id) {
             return;
         }
     }
-    if (race.phase == RacePhase::COUNTDOWN || last == nullptr) {
+    if (modeRules(world).roams && race.phase != RacePhase::COUNTDOWN) {
+        if (const std::optional<RoamPlace> place = joinPlaceInRoam(ride, id)) {
+            rider.controls_filter = ControlsFilter::NONE;
+            placeRider(ride, rider, RR_vec3ToVec2(place->pos), place->heading, SLOWEST, place->pos.z + SEARCH_ABOVE);
+            return;
+        }
+    }
+    if (race.phase == RacePhase::COUNTDOWN || last == nullptr || modeRules(world).roams) {
         const bool is_waiting = race.phase == RacePhase::COUNTDOWN;
         const GridPlace grid = gridPlace(ride.path, is_waiting ? number : 0);
         placeRider(ride, rider, grid.place, grid.heading, 0);
@@ -392,6 +415,9 @@ void RR_raceStart(Ride& ride) {
         rider.controls_filter = ControlsFilter::NONE;
         rider.machine.engine_off = false;
     }
+    if (modeRules(ride.world).roams) {
+        return;  // they come around each player: spawnRoaming()
+    }
     planPolice(ride);
     planPeople(ride);
     planPickups(ride);
@@ -419,6 +445,10 @@ public:
 
     void run() {
         RR_trafficSort(m_world);
+        if (modeRules(m_world).roams) {
+            spawnRoaming(m_ride);  // nobody has a place or a distance
+            return;
+        }
         if (hasScore(m_world.rules.mode) && !m_race.is_over) {
             sortByScore();
         }
@@ -733,6 +763,9 @@ bool RR_raceIsOver(const Ride& ride) {
     const World& world = ride.world;
     const RaceState& race = world.race;
     const ModeRules& mode = modeRules(world);
+    if (mode.roams) {
+        return false;  // it lasts until they leave it
+    }
     if (mode.player_is_cop) {
         return racersLeft(world) == 0 || finishedCount(world) > 0 || areAllCopsOut(world);
     }

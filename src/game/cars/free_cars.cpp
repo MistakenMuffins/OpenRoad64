@@ -9,6 +9,7 @@
 #include "game/cars/car_driver.hpp"
 #include "game/cars/car_physics.hpp"
 #include "game/cars/room_ahead.hpp"
+#include "game/race/rules.hpp"
 #include "game/riders/way.hpp"
 #include "game/things/seats.hpp"
 #include "game/traffic/spawn.hpp"
@@ -189,7 +190,7 @@ void comeBackUnseen(const World& world, const TrackPath& path, Vehicle& car) {
 }  // namespace
 
 void takeOver(const World& world, Vehicle& car) {
-    const bool is_on_way_back = car.is_free && (car.state.duty.goes_back || car.orders.task == CarTask::REJOIN);
+    const bool is_on_way_back = car.is_free && (car.is_roaming || car.state.duty.goes_back || car.orders.task == CarTask::REJOIN);
     if (car.is_free && !is_on_way_back) {
         return;
     }
@@ -198,6 +199,7 @@ void takeOver(const World& world, Vehicle& car) {
     }
     if (is_on_way_back) {
         car.state.duty = {};
+        car.is_roaming = false;
     } else {
         car.is_free = true;
         car.state = {};
@@ -218,6 +220,11 @@ void giveBack(const World& world, Vehicle& car) {
     car.state.duty = {};
     car.orders.has_controls = false;  // with them it would never get to its lane
     car.orders.controls = {};
+    if (modeRules(world).roams) {
+        car.is_roaming = true;  // there the traffic drives on all roads
+        giveTask(world, car, CarTask::DRIVE);
+        return;
+    }
     giveTask(world, car, CarTask::REJOIN);
     if (const TrackPath* const path = racePathOf(world)) {
         comeBack(world, *path, car);

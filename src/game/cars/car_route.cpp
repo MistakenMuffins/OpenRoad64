@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "game/core/numbers.hpp"
+#include "game/race/rules.hpp"
 #include "game/riders/way.hpp"
 
 namespace {
@@ -76,8 +77,8 @@ void fillWay(CarSelf& self, const Choose& choose) {
     }
 }
 
-int anyWay(const CarSelf& self, const Junction& junction) {
-    // The race's first.
+// The one that the race takes, if it comes through there.
+int raceWay(const CarSelf& self, const Junction& junction) {
     int best = NO_END;
     int best_away = 0;
     for (const int way : junction.ways) {
@@ -89,8 +90,12 @@ int anyWay(const CarSelf& self, const Junction& junction) {
             best_away = away;
         }
     }
-    if (best != NO_END) {
-        return best;
+    return best;
+}
+
+int anyWay(const CarSelf& self, const Junction& junction) {
+    if (const int way = modeRules(self.ride.world).roams ? NO_END : raceWay(self, junction); way != NO_END) {
+        return way;
     }
     // Mixed up well, so that several cars don't all go the same way.
     std::uint32_t mixed = static_cast<std::uint32_t>(self.car.number) * 2654435761U + static_cast<std::uint32_t>(junction.end) * 40503U;
