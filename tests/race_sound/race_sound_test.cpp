@@ -370,6 +370,91 @@ void testCuesInPause() {
     expect(player.named.size() == 2, "and never if the race is left");
 }
 
+// They come from their car, wherever it is in the picture.
+void testCuesOfVehicles() {
+    NotedPlayer player;
+    CueSounds sounds(player, true);
+    Cues cues;
+    const VehicleId taxi = {2, 1};
+    addCue(cues, {.what = *TextId::parse("mod:sound_music"), .vehicle = taxi, .lasts = true}, 0);
+    Vec3f place = {5, 0, 0};
+    const CueSounds::Places places = {[](RiderId) { return std::nullopt; }, [&](VehicleId id) { return id == taxi ? std::optional(place) : std::nullopt; }};
+    sounds.tell(cues, {.listeners = {}, .places = places});
+    place.x = 9;
+    sounds.follow({}, places);
+    expect(player.heard.size() == 1 && player.heard[0].options.place && player.heard[0].options.place->x == 5 && player.heard[0].place->x == 9, "a mod's sound moves with a vehicle");
+}
+
+void testFreeCars() {
+    Race race;
+    race.world.rules.steps_per_second = 25;
+    race.listeners = {race.addRider(0, RiderControl::PLAYER)};
+    race.step();
+    const VehicleId id = race.addCar(20);
+    Vehicle& car = *race.world.vehicles.find(id);
+    car.is_free = true;
+    car.wheelbase = 3;
+    car.body.speed = 0;
+    race.step();
+    race.step();
+    race.step();
+    const Heard* engine = race.player.last(SOUND_CAR_ENGINE_1);
+    expect(engine != nullptr && engine->is_playing && engine->place, "a free car's engine is heard while it stands, from its place");
+    const float idle_pitch = engine->options.pitch, idle_volume = engine->options.volume;
+    const auto accelerate = [&](int steps) {
+        for (int i = 0; i < steps; i++) {
+            car.body.speed = car.body.vel.x += 0.4f;
+            race.step();
+        }
+    };
+    car.state.motion.controls.throttle = 1;
+    accelerate(30);
+    engine = race.player.last(SOUND_CAR_ENGINE_1);
+    expect(engine->options.volume > idle_volume * 1.5f && engine->options.pitch > idle_pitch + 3 && race.player.count(SOUND_CAR_ENGINE_1) == 1, "on the throttle it is louder and higher");
+    expect(!race.player.isHeard(SOUND_SKID) && race.player.count(SOUND_CRASH_1) + race.player.count(SOUND_CRASH_2) == 0, "without a crash or a slide");
+    car.state.motion.controls.has_handbrake = true;
+    race.step();
+    expect(race.player.isHeard(SOUND_SKID), "its tires are heard with the handbrake");
+    car.state.motion.controls = {};
+    race.step();
+    expect(!race.player.isHeard(SOUND_SKID), "and only then");
+    car.body.vel = {};
+    race.step();
+    car.body.vel.x = 12;
+    race.step();
+    expect(race.player.count(SOUND_CRASH_2) + race.player.count(SOUND_CRASH_3) == 1, "whatever stops it at once is a crash, heard once");
+
+    race.step();
+    car.signals.honk_until = race.world.step + 2;
+    race.step();
+    expect(race.player.isHeard(SOUND_CAR_PASS_2) && race.player.last(SOUND_CAR_PASS_2)->place, "it honks");
+    race.step();
+    const int honked = race.player.count(SOUND_CAR_PASS_2);
+    race.player.stopEffects(0);
+    race.step();
+    expect(race.player.count(SOUND_CAR_PASS_2) == honked, "until the time is over");
+
+    car.kind = VehicleKind::POLICE_CAR;
+    race.step();
+    expect(!race.player.isHeard(SOUND_POLICE_CAR_SIREN), "a free police car has no siren on");
+    car.orders.task = CarTask::CHASE;
+    race.step();
+    expect(race.player.isHeard(SOUND_POLICE_CAR_SIREN) && race.player.isHeard(SOUND_CAR_ENGINE_1), "but in a chase, beside its engine");
+    car.signals.siren = SirenChoice::OFF;
+    race.step();
+    expect(!race.player.isHeard(SOUND_POLICE_CAR_SIREN), "unless a mod switches it off");
+    car.signals.siren = SirenChoice::ON;
+    car.is_free = false;
+    car.body.speed = 0;
+    race.step();
+    expect(race.player.playing() == 2 && race.player.isHeard(SOUND_POLICE_CAR_SIREN), "in the traffic it is there again instead of the engine");
+    race.world.vehicles.remove(id);
+    race.step();
+    race.step();
+    race.step();
+    expect(race.player.playing() == 1, "and all of it ends when it leaves");
+}
+
 }  // namespace
 
 int main() {
@@ -379,6 +464,8 @@ int main() {
     testSplitScreen();
     testBugs();
     testVehicles();
+    testFreeCars();
+    testCuesOfVehicles();
     testEnd();
     testPeopleAndPolice();
     testNewRace();

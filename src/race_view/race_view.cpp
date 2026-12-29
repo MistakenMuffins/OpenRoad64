@@ -339,6 +339,14 @@ void RaceShow::tell(std::span<const RideEvent> events, std::span<const RaceView>
     }
     const auto is_player = [this](RiderId id) { return std::ranges::find(m_players, id) != m_players.end(); };
     m_particles.tell(events, is_player, eyes, bugs, m_step_seconds);
+    constexpr float SMOKES = 0.9f;
+    for (const ShownVehicle& vehicle : vehicles) {
+        for (std::size_t i = 0; vehicle.has_tracks && i < CAR_WHEELS; i++) {
+            if (vehicle.wheels[i].leaves_mark && (i < 2 ? vehicle.slide.rear : vehicle.slide.front) >= SMOKES) {
+                m_particles.addSliding(vehicle.wheels[i].place, vehicle.velocity, eyes, bugs, m_step_seconds);
+            }
+        }
+    }
 }
 
 RaceShow::Models RaceShow::find(const TextId& id) const {
@@ -750,8 +758,16 @@ void RaceShow::draw(float part_of_step, float seconds, const RaceLook& look, std
     m_particles.move({m_assets.world, m_surfaces}, seconds);
     std::vector<Vec3f> eyes;
     std::ranges::transform(views, std::back_inserter(eyes), [](const RaceView& view) { return view.m_shown.eye; });
-    const auto source_of = [this](RiderId id) -> std::optional<Effects::Source> {
-        const auto rider = std::ranges::find(riders, id, &ShownRider::id);
+    const auto source_of = [this, part_of_step](const Cue& cue) -> std::optional<Effects::Source> {
+        if (cue.vehicle) {
+            const auto vehicle = std::ranges::find(vehicles, cue.vehicle, &ShownVehicle::id);
+            if (vehicle == vehicles.end()) {
+                return std::nullopt;
+            }
+            const ThingPlace shown = vehicle->placeAt(part_of_step);
+            return Effects::Source{shown.place, shown.rotation, vehicle->velocity};
+        }
+        const auto rider = std::ranges::find(riders, cue.rider, &ShownRider::id);
         if (rider == riders.end()) {
             return std::nullopt;
         }

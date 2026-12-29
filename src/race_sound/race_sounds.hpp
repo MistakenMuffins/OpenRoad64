@@ -47,6 +47,7 @@ public:
 private:
     void tellEvent(const RideEvent& event);
     void tellFight(const RideEvent& event, const Rider& rider, const Rider* other);
+    void tellTraffic(VehicleId id, const Vehicle& vehicle);
     void updateLasting(bool has_moved);
     void endRace();
 

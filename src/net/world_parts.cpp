@@ -372,14 +372,19 @@ void listMembers(Data& data, T& state) {
     auto& [motion, way, beside, duty] = state;
     data(motion, way, beside, duty);
 }
+template <typename Data, Is<CarSignals> T>
+void listMembers(Data& data, T& signals) {
+    auto& [siren, honk_until] = signals;
+    data(siren, honk_until);
+}
 template <typename Data, Is<Vehicle> T>
 void listMembers(Data& data, T& vehicle) {
     auto& [object_kind, kind, number, is_driving, off_world, is_kept, dir, offset, lane_side, node, t, node_length, node_dist, dist, order,
            wheelbase, height, width, length, mode, new_mode, speed_scale, target_speed, accel, chase_time, chase, chased, last_end, body, obj, ground_normal, level_side,
-           pass_dist_sq, orders, siren, is_free, state] = vehicle;
+           pass_dist_sq, orders, is_free, state, signals] = vehicle;
     data(object_kind, kind, number, is_driving, off_world, is_kept, dir, offset, lane_side, node, t, node_length, node_dist, dist, order,
          wheelbase, height, width, length, mode, new_mode, speed_scale, target_speed, accel, chase_time, chase, chased, last_end, body, obj, ground_normal, level_side,
-         pass_dist_sq, orders, siren, is_free, state);
+         pass_dist_sq, orders, is_free, state, signals);
 }
 template <typename Data, Is<Person> T>
 void listMembers(Data& data, T& person) {
@@ -451,8 +456,8 @@ void listMembers(Data& data, T& signals) {
 }
 template <typename Data, Is<Cue> T>
 void listMembers(Data& data, T& cue) {
-    auto& [number, kind, what, rider, has_place, place, volume, pitch, range, size, lasts, start_step] = cue;
-    data(number, kind, what, rider, has_place, place, volume, pitch, range, size, lasts, start_step);
+    auto& [number, kind, what, rider, vehicle, has_place, place, volume, pitch, range, size, lasts, start_step] = cue;
+    data(number, kind, what, rider, vehicle, has_place, place, volume, pitch, range, size, lasts, start_step);
 }
 template <typename Data, Is<StoppedCue> T>
 void listMembers(Data& data, T& stopped) {

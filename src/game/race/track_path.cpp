@@ -565,6 +565,15 @@ int RR_pathNodePrev(const TrackPath& path, int node) {
     return node == 0 ? path.start - 2 : node - 2;
 }
 
+int lapAt(const TrackPath& path, float dist) {
+    if (path.start == 0 || !(path.lap_length > 0) || !(dist > path.path_length)) {
+        return 0;
+    }
+    return static_cast<int>(std::ceil((dist - path.path_length) / path.lap_length));
+}
+
+float distInLap(const TrackPath& path, float dist) { return dist - static_cast<float>(lapAt(path, dist)) * path.lap_length; }
+
 void RR_pathPlaceAt(const TrackPath& path, float dist, int from, int& node, float& t) {
     float length = RR_bezier2LengthRough(path.nodeCurve(from));
     float sum = 0;

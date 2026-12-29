@@ -4,29 +4,32 @@
 #include <cmath>
 #include <limits>
 
+#include "game/cars/car_signals.hpp"
 #include "game/core/numbers.hpp"
 #include "game/race/police.hpp"
-#include "game/traffic/traffic.hpp"
 #include "race_sound/engine_sfx.hpp"
+#include "race_sound/sfx_tools.hpp"
 
 namespace {
-
-constexpr float MIDDLE_VOLUME = 128;      // of what isn't at any place
-constexpr float STATISTICS_VOLUME = 166.4f;
-constexpr float CARD_VOLUME = 242;        // the end of the race
-constexpr int EVERYBODYS_VOICE = 0;       // a man's on a sports bike: that of everybody beside the road
-
-// --- How loud ---
-
-struct Loudness {
-    float volume = 0;
-    int importance = IMPORTANCE_OTHERS;
-};
 
 // From their body, as in the original.
 float distanceTo(const Rider& listener, const Vec3f& place) { return RR_vec2Distance(RR_vec3ToVec2(listener.body.body.pos), RR_vec3ToVec2(place)); }
 
-// Who hears what comes from there. In the original always the first player.
+std::optional<Vec3f> placeOf(const RaceSfx& sfx, const SfxSource& source) {
+    if (const RiderId* const id = std::get_if<RiderId>(&source)) {
+        const Rider* const rider = sfx.isListener(*id) ? nullptr : sfx.world->riders.find(*id);
+        return rider != nullptr ? std::optional(rider->machine.body.pos) : std::nullopt;
+    }
+    const VehicleId* const id = std::get_if<VehicleId>(&source);
+    const Vehicle* const vehicle = id != nullptr ? sfx.world->vehicles.find(*id) : nullptr;
+    return vehicle != nullptr ? std::optional(vehicle->body.pos) : std::nullopt;
+}
+
+}  // namespace
+
+// --- For all files of these sounds: sfx_tools.hpp ---
+
+// In the original always the first player.
 const Rider* listenerNear(const RaceSfx& sfx, const Vec3f& place) {
     const Rider* nearest = nullptr;
     for (const RiderId id : sfx.listeners) {
@@ -47,38 +50,6 @@ float volumeByDistance(const RaceSfx& sfx, const Vec3f& place) {
     constexpr float MOST = 255;
     const Rider* const listener = listenerNear(sfx, place);
     return listener != nullptr ? RR_clampF((1 - distanceTo(*listener, place) * (1 / HEARING_RANGE)) * OTHERS_VOLUME, 0, MOST) : 0;
-}
-
-Loudness loudnessBy(const RaceSfx& sfx, bool is_players, const Vec3f& place) {
-    constexpr float PLAYERS_VOLUME = 140.8f;
-    return is_players ? Loudness{PLAYERS_VOLUME, IMPORTANCE_PLAYER} : Loudness{volumeByDistance(sfx, place), IMPORTANCE_OTHERS};
-}
-
-// RR_riderSoundVolume and RR_bikeSoundVolume: a rider's body and their bike can be far apart.
-Loudness riderLoudness(const RaceSfx& sfx, const Rider& rider) { return loudnessBy(sfx, sfx.isListener(rider.machine.racer), rider.body.body.pos); }
-Loudness bikeLoudness(const RaceSfx& sfx, const Rider& rider) { return loudnessBy(sfx, sfx.isListener(rider.machine.racer), rider.machine.body.pos); }
-// RR_riderRiderSoundVolume, RR_riderBikeSoundVolume and RR_bikeBikeSoundVolume: it counts where the first one is.
-bool isListeners(const RaceSfx& sfx, const Rider& a, const Rider& b) { return sfx.isListener(a.machine.racer) || sfx.isListener(b.machine.racer); }
-
-// --- Playing ---
-
-struct Sfx {
-    PickedSound sound;
-    float volume = 0;
-    int importance = IMPORTANCE_PLAYER;
-    SfxSource source = {};  // nobody: from the middle
-    float delay = 0;
-    float pitch = 0;
-};
-
-std::optional<Vec3f> placeOf(const RaceSfx& sfx, const SfxSource& source) {
-    if (const RiderId* const id = std::get_if<RiderId>(&source)) {
-        const Rider* const rider = sfx.isListener(*id) ? nullptr : sfx.world->riders.find(*id);
-        return rider != nullptr ? std::optional(rider->machine.body.pos) : std::nullopt;
-    }
-    const VehicleId* const id = std::get_if<VehicleId>(&source);
-    const Vehicle* const vehicle = id != nullptr ? sfx.world->vehicles.find(*id) : nullptr;
-    return vehicle != nullptr ? std::optional(vehicle->body.pos) : std::nullopt;
 }
 
 // RR_soundPlay, RR_soundPlayFreq, RR_soundPlayLater and RR_soundPlayLaterFreq.
@@ -106,17 +77,71 @@ PickedSound pick(RaceSfx& sfx, SoundList list) { return sfx.picker.pick(list, sf
 // Of a sound that has no others beside it.
 PickedSound one(RaceSfx& sfx, SoundNumber sound) { return sfx.picker.vary(sound, sfx.varies); }
 
-// Even and odd frames pick between two.
-SoundNumber byFrame(const RaceSfx& sfx, SoundNumber even, SoundNumber odd) { return (sfx.frame & 1) != 0 ? odd : even; }
-
-bool isPlaying(const RaceSfx& sfx, const SfxSlot& slot) { return slot.handle != NO_SOUND && sfx.player->isPlaying(slot.handle); }
-
 void stop(RaceSfx& sfx, SoundId& handle) {
     if (handle != NO_SOUND) {
         sfx.player->stop(handle);
         handle = NO_SOUND;
     }
 }
+
+// Higher as it comes, lower as it goes.
+float passingPitch(const Rider& listener, const Vehicle& vehicle) {
+    constexpr float OF_SPEED_OF_SOUND = 0.0029585799f;  // 1 / 338
+    constexpr float MOST_PITCH = 11.99f;
+    const Body& bike = listener.machine.body;
+    const Vec2f speed = RR_vec2Sub(RR_vec3ToVec2(vehicle.body.vel), RR_vec3ToVec2(bike.vel));
+    const Vec2f way = RR_vec2Sub(RR_vec3ToVec2(vehicle.body.pos), RR_vec3ToVec2(bike.pos));
+    const float distance = RR_vec2Length(way);
+    const float leaving = distance > 0 ? RR_vec2Dot(way, speed) / distance : 0;
+    return RR_clampF(leaving * -4 * OF_SPEED_OF_SOUND, -MOST_PITCH, MOST_PITCH);
+}
+
+SoundNumber engineOf(const Vehicle& vehicle) {
+    constexpr SoundNumber ENGINES[] = {SOUND_CAR_ENGINE_1, SOUND_CAR_ENGINE_2, SOUND_CAR_ENGINE_3};
+    switch (vehicle.kind) {
+        case VehicleKind::PICKUP_TRUCK:
+        case VehicleKind::AMBULANCE: return SOUND_PICKUP_ENGINE;
+        case VehicleKind::TRUCK: return SOUND_TRUCK_ENGINE;
+        case VehicleKind::POLICE_CAR: return SOUND_CAR_ENGINE_1;
+        case VehicleKind::CAR: break;
+    }
+    return ENGINES[static_cast<unsigned>(vehicle.number) % 3];
+}
+
+float sirenVolume(const Vehicle& vehicle, float volume) { return vehicle.kind == VehicleKind::POLICE_CAR ? (volume - 24.64f) * 1.3f : volume; }
+SoundNumber sirenOf(const Vehicle& vehicle) { return vehicle.kind == VehicleKind::POLICE_CAR ? SOUND_POLICE_CAR_SIREN : SOUND_AMBULANCE_SIREN; }
+
+namespace {
+
+constexpr float MIDDLE_VOLUME = 128;      // of what isn't at any place
+constexpr float STATISTICS_VOLUME = 166.4f;
+constexpr float CARD_VOLUME = 242;        // the end of the race
+constexpr int EVERYBODYS_VOICE = 0;       // a man's on a sports bike: that of everybody beside the road
+
+// --- How loud ---
+
+struct Loudness {
+    float volume = 0;
+    int importance = IMPORTANCE_OTHERS;
+};
+
+Loudness loudnessBy(const RaceSfx& sfx, bool is_players, const Vec3f& place) {
+    constexpr float PLAYERS_VOLUME = 140.8f;
+    return is_players ? Loudness{PLAYERS_VOLUME, IMPORTANCE_PLAYER} : Loudness{volumeByDistance(sfx, place), IMPORTANCE_OTHERS};
+}
+
+// RR_riderSoundVolume and RR_bikeSoundVolume: a rider's body and their bike can be far apart.
+Loudness riderLoudness(const RaceSfx& sfx, const Rider& rider) { return loudnessBy(sfx, sfx.isListener(rider.machine.racer), rider.body.body.pos); }
+Loudness bikeLoudness(const RaceSfx& sfx, const Rider& rider) { return loudnessBy(sfx, sfx.isListener(rider.machine.racer), rider.machine.body.pos); }
+// RR_riderRiderSoundVolume, RR_riderBikeSoundVolume and RR_bikeBikeSoundVolume: it counts where the first one is.
+bool isListeners(const RaceSfx& sfx, const Rider& a, const Rider& b) { return sfx.isListener(a.machine.racer) || sfx.isListener(b.machine.racer); }
+
+// --- Playing ---
+
+// Even and odd frames pick between two.
+SoundNumber byFrame(const RaceSfx& sfx, SoundNumber even, SoundNumber odd) { return (sfx.frame & 1) != 0 ? odd : even; }
+
+bool isPlaying(const RaceSfx& sfx, const SfxSlot& slot) { return slot.handle != NO_SOUND && sfx.player->isPlaying(slot.handle); }
 
 // Goes on with another volume, or is started again when it has ended.
 void keepPlaying(RaceSfx& sfx, SfxSlot& slot, const Sfx& wanted) {
@@ -540,9 +565,7 @@ void RR_bikeSoundsUpdate(RaceSfx& sfx, const Rider& rider) {
 // --- Vehicles ---
 
 bool RR_sfxTraffic(RaceSfx& sfx, VehicleId id, const Vehicle& vehicle) {
-    constexpr float FULL_SPEED = 30;                 // metres a second
-    constexpr float OF_SPEED_OF_SOUND = 0.0029585799f;  // 1 / 338
-    constexpr float MOST_PITCH = 11.99f;
+    constexpr float FULL_SPEED = 30;  // metres a second
     const Rider* const listener = listenerNear(sfx, vehicle.body.pos);
     VehicleSfx& sounds = sfx.vehicles[RaceSfx::keyOf(id)];
     sounds.frame = sfx.frame;
@@ -552,53 +575,23 @@ bool RR_sfxTraffic(RaceSfx& sfx, VehicleId id, const Vehicle& vehicle) {
         return false;
     }
 
-    // Its engine, or a siren.
-    const float by_speed = RR_clampF(vehicle.body.speed / FULL_SPEED, 0, 1);
-    SoundNumber sound = SOUND_CAR_ENGINE_1;
-    switch (vehicle.kind) {
-        case VehicleKind::CAR: {
-            constexpr SoundNumber ENGINES[] = {SOUND_CAR_ENGINE_1, SOUND_CAR_ENGINE_2, SOUND_CAR_ENGINE_3};
-            sound = ENGINES[static_cast<unsigned>(vehicle.number) % 3];
-            volume = volume * by_speed * 0.85f;
-            break;
-        }
-        case VehicleKind::PICKUP_TRUCK:
-            sound = SOUND_PICKUP_ENGINE;
-            volume = volume * by_speed * 0.85f;
-            break;
-        case VehicleKind::TRUCK:
-            sound = SOUND_TRUCK_ENGINE;
-            volume = volume * by_speed;
-            break;
-        case VehicleKind::POLICE_CAR:
-            if (hasSiren(vehicle)) {
-                sound = SOUND_POLICE_CAR_SIREN;
-                volume = (volume - 24.64f) * 1.3f;
-            } else {
-                volume = volume * by_speed * 0.85f;
-            }
-            break;
-        case VehicleKind::AMBULANCE:
-            if (vehicle.number % 8 == 0) {
-                sound = SOUND_AMBULANCE_SIREN;
-            } else {
-                sound = SOUND_PICKUP_ENGINE;
-                volume = volume * by_speed;
-            }
-            break;
+    // Its engine, or a siren instead of it.
+    const bool has_siren = wantsSiren(vehicle);
+    const SoundNumber sound = has_siren ? sirenOf(vehicle) : engineOf(vehicle);
+    if (has_siren) {
+        volume = sirenVolume(vehicle, volume);
+    } else {
+        const float by_speed = RR_clampF(vehicle.body.speed / FULL_SPEED, 0, 1);
+        const bool is_heavy = vehicle.kind == VehicleKind::TRUCK || vehicle.kind == VehicleKind::AMBULANCE;
+        volume = is_heavy ? volume * by_speed : volume * by_speed * 0.85f;
     }
     if (volume < VOLUME_LEAST) {
         stop(sfx, sounds.handle);
         return false;
     }
 
-    // Higher as it comes, lower as it goes.
-    const Body& bike = listener->machine.body;
-    const Vec2f speed = RR_vec2Sub(RR_vec3ToVec2(vehicle.body.vel), RR_vec3ToVec2(bike.vel));
-    const Vec2f way = RR_vec2Sub(RR_vec3ToVec2(vehicle.body.pos), RR_vec3ToVec2(bike.pos));
-    const float distance = RR_vec2Length(way);
-    const float leaving = distance > 0 ? RR_vec2Dot(way, speed) / distance : 0;
-    const float pitch = RR_clampF(leaving * -4 * OF_SPEED_OF_SOUND, -MOST_PITCH, MOST_PITCH);
+    const float pitch = passingPitch(*listener, vehicle);
+    const Vec2f way = RR_vec2Sub(RR_vec3ToVec2(vehicle.body.pos), RR_vec3ToVec2(listener->machine.body.pos));
 
     // Coming near: once a sound of its own, for every other vehicle a little lower.
     if (!sounds.has_passed && RR_vec2Dot(way, way) < vehicle.pass_dist_sq) {

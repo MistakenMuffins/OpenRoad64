@@ -21,16 +21,6 @@
 
 namespace {
 
-// On a circuit the way goes on after the end of the first round. The original has no police there.
-int lapAt(const TrackPath& path, float dist) {
-    if (path.start == 0 || !(path.lap_length > 0) || !(dist > path.path_length)) {
-        return 0;
-    }
-    return static_cast<int>(std::ceil((dist - path.path_length) / path.lap_length));
-}
-
-float distInLap(const TrackPath& path, float dist) { return dist - static_cast<float>(lapAt(path, dist)) * path.lap_length; }
-
 // In their lane, instead of at the roadside.
 struct Riding {
     float speed = 0;

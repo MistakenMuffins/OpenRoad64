@@ -12,6 +12,7 @@
 #include "game/core/vec.hpp"
 
 struct Rider;
+struct Vehicle;
 struct World;
 
 enum class CueKind : std::uint8_t { SOUND, EFFECT };
@@ -21,9 +22,10 @@ struct Cue {
     std::uint32_t number = 0;  // no other one of the race has the same, and later ones have higher ones. 0: none
     CueKind kind = CueKind::SOUND;
     TextId what;               // "my_mod:sound_horn", "base:crash_sounds", "my_mod:effect_fire"
-    Id<Rider> rider = {};      // it moves with them; nobody: it stays where it is
+    Id<Rider> rider = {};      // it moves with them
+    Id<Vehicle> vehicle = {};  // or with this one; neither: it stays where it is
     bool has_place = false;
-    Vec3f place = {};          // metres: in the world, or from the middle of the rider's bike ahead, to the left and up
+    Vec3f place = {};          // metres: in the world, or from the middle of the rider's bike, or of the vehicle on the ground, ahead, to the left and up
     float volume = 1;          // of a sound, 0 to 1
     float pitch = 0;           // semitones
     float range = 0;           // metres to where nothing is heard of it; 0: as usual
@@ -49,5 +51,5 @@ constexpr float CUE_SECONDS = 2;            // so long one that doesn't last is 
 std::uint32_t addCue(Cues& cues, Cue cue, std::uint32_t step);
 Cue* findCue(Cues& cues, std::uint32_t number);
 void stopCue(Cues& cues, std::uint32_t number, std::uint32_t step);
-// In each step: takes out what everybody has heard, and what belonged to riders who have left.
+// In each step: takes out what everybody has heard, and what belonged to riders and vehicles that have left.
 void stepCues(World& world);

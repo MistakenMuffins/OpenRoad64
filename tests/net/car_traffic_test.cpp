@@ -24,6 +24,7 @@
 #include "assets/assets.hpp"
 #include "game/cars/beside_road.hpp"
 #include "game/cars/car_driver.hpp"
+#include "game/cars/car_signals.hpp"
 #include "game/cars/free_cars.hpp"
 #include "game/core/angles.hpp"
 #include "game/core/float_mode.hpp"
@@ -458,7 +459,7 @@ void testWhoseItIs(const Content& content, const WorldMap& map) {
         one->body.vel = {};
     }
     run(world, map, 3);
-    check(car.is_free && car.orders.has_controls && police.is_free && police.orders.has_controls && !hasSiren(police), "a car whose controls somebody has isn't taken from them, on its way back or after a chase");
+    check(car.is_free && car.orders.has_controls && police.is_free && police.orders.has_controls && !wantsSiren(police), "a car whose controls somebody has isn't taken from them, on its way back or after a chase");
     car.orders.has_controls = false;
     run(world, map, 0.2f);
     check(!car.is_free, "without them it comes back");
@@ -575,7 +576,7 @@ void testHostile(const Content& content, const WorldMap& map) {
             car.chase = static_cast<CarChase>(RR_randI(random, CAR_CHASE_COUNT));
             car.chased = {static_cast<std::uint32_t>(RR_randI(random, 12)), 1};
             car.chase_time = RR_randF(random, 5);
-            car.siren = static_cast<SirenChoice>(RR_randI(random, 3));
+            car.signals.siren = static_cast<SirenChoice>(RR_randI(random, 3));
             car.orders.task = static_cast<CarTask>(RR_randI(random, 4));
             car.orders.minds_riders = static_cast<MindsRiders>(RR_randI(random, MINDS_RIDERS_COUNT));
             car.state.duty = {.is_chasing = RR_randI(random, 2) == 0, .goes_back = RR_randI(random, 2) == 0, .waited = RR_randF(random, 10)};
@@ -713,21 +714,21 @@ struct PoliceCarRace {
     }
     // One chase, which has ended like that.
     bool wasOneChase(ChaseEnd end) const { return events.size() == 2 && events[0].kind == PoliceEventKind::CHASE_START && events[1].kind == PoliceEventKind::CHASE_END && events[1].end == end; }
-    bool isTraffic() { return !car().is_free && car().mode == DriveMode::LANE && !hasSiren(car()) && !chasedBy(world, car()); }
+    bool isTraffic() { return !car().is_free && car().mode == DriveMode::LANE && !wantsSiren(car()) && !chasedBy(world, car()); }
 };
 
 void testPoliceCars(const Content& content, const WorldMap& map) {
     const auto begin = [&](float dist, float dir) {
         PoliceCarRace race(content, map, dist, dir);
         race.run(1);
-        expect(!hasSiren(race.car()) && startChase(race.world, race.car(), race.player), "a police car can be sent after somebody");
+        expect(!wantsSiren(race.car()) && startChase(race.world, race.car(), race.player), "a police car can be sent after somebody");
         return race;
     };
     {
         PoliceCarRace race = begin(900, -1);
         const bool is_free = race.car().is_free;
         race.run(2);
-        check(is_free && race.car().is_free && hasSiren(race.car()) && race.car().orders.task == CarTask::CHASE && chasedBy(race.world, race.car()) == race.player, "one that comes the other way is taken over for it, with its siren");
+        check(is_free && race.car().is_free && wantsSiren(race.car()) && race.car().orders.task == CarTask::CHASE && chasedBy(race.world, race.car()) == race.player, "one that comes the other way is taken over for it, with its siren");
         race.run(8);
         check(race.isTraffic() && race.wasOneChase(ChaseEnd::GAVE_UP), "after its time it gives up and is one of the traffic again");
     }
@@ -735,7 +736,7 @@ void testPoliceCars(const Content& content, const WorldMap& map) {
         PoliceCarRace race = begin(500, 1);
         const bool was_free = race.car().is_free;
         race.run(6);
-        check(!was_free && race.car().is_free && hasSiren(race.car()), "one that drives along turns round for a rider who stays behind it, a little later");
+        check(!was_free && race.car().is_free && wantsSiren(race.car()), "one that drives along turns round for a rider who stays behind it, a little later");
         endChase(race.car());
         race.run(3);
         check(race.isTraffic() && race.wasOneChase(ChaseEnd::CALLED_OFF), "called off it goes back");
@@ -763,7 +764,7 @@ void testPoliceCars(const Content& content, const WorldMap& map) {
         race.run(1);
         takeOver(race.world, race.car());
         race.run(3);
-        check(race.car().is_free && race.car().orders.task == CarTask::DRIVE && !hasSiren(race.car()) && race.wasOneChase(ChaseEnd::CALLED_OFF), "one that a mod takes over then is the mod's");
+        check(race.car().is_free && race.car().orders.task == CarTask::DRIVE && !wantsSiren(race.car()) && race.wasOneChase(ChaseEnd::CALLED_OFF), "one that a mod takes over then is the mod's");
         startChase(race.world, race.car(), race.player);
         race.run(9);
         check(race.car().is_free && race.car().orders.task == CarTask::DRIVE && race.events.size() == 4 && race.events.back().end == ChaseEnd::GAVE_UP, "and stays free after another chase");
@@ -781,10 +782,10 @@ void testPoliceCars(const Content& content, const WorldMap& map) {
         race.car().chase_time = 60;
         race.car().body.speed = 0;  // it can't drive on so near to the start
         race.run(0.4f);
-        const bool has_chased = hasSiren(race.car()) && race.events.size() == 1;
+        const bool has_chased = wantsSiren(race.car()) && race.events.size() == 1;
         takeOver(race.world, race.car());
         race.run(0.2f);
-        check(has_chased && race.wasOneChase(ChaseEnd::CALLED_OFF) && !hasSiren(race.car()), "taking over a usual one ends its chase");
+        check(has_chased && race.wasOneChase(ChaseEnd::CALLED_OFF) && !wantsSiren(race.car()), "taking over a usual one ends its chase");
         race.car().body.vel = {};
         giveBack(race.world, race.car());
         const bool was_at_once = !race.car().is_free;
@@ -793,11 +794,11 @@ void testPoliceCars(const Content& content, const WorldMap& map) {
     }
     {
         PoliceCarRace race(content, map, 300, 1);
-        race.car().siren = SirenChoice::ON;
-        const bool is_on = hasSiren(race.car());
-        race.car().siren = SirenChoice::OFF;
+        race.car().signals.siren = SirenChoice::ON;
+        const bool is_on = wantsSiren(race.car());
+        race.car().signals.siren = SirenChoice::OFF;
         race.car().mode = DriveMode::OVERTAKE;
-        check(is_on && !hasSiren(race.car()), "a siren can be switched");
+        check(is_on && !wantsSiren(race.car()), "a siren can be switched");
     }
 }
 

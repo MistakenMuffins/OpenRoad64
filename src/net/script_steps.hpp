@@ -11,6 +11,7 @@
 #include <span>
 #include <vector>
 
+#include "game/cars/vehicle_hits.hpp"
 #include "game/physics/ride.hpp"
 #include "game/race/police_watch.hpp"
 #include "game/world.hpp"
@@ -27,6 +28,7 @@ private:
     bool m_is_new_race = false;  // the scripts haven't heard of it yet
     ZoneWatch m_zones;
     PoliceWatch m_police;
+    VehicleHits m_vehicle_hits;
 };
 
 // Whether world.request can be fulfilled. One for a track that isn't there is taken back.

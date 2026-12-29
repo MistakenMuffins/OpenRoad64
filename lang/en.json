@@ -561,7 +561,7 @@
     "debug.tab.riders": "Riders",
     "debug.tab.race": "Race",
     "debug.numbers.speed": "{pictures} pictures a second, {steps} steps a second, step {step}",
-    "debug.numbers.count": "{riders} riders, {vehicles} vehicles, {people} people",
+    "debug.numbers.count": "{riders} riders, {vehicles} vehicles ({free} free), {people} people",
     "debug.numbers.rider": "At {x}, {y}, {z} with {mph} mph",
     "debug.seconds": "{n} s",
     "debug.time.morning": "Morning",

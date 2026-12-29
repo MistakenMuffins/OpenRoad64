@@ -8,6 +8,7 @@
 #include "mods/lua_api.hpp"
 #include "mods/lua_console.hpp"
 #include "mods/lua_police.hpp"
+#include "mods/lua_vehicles.hpp"
 #include "mods/race_scripts.hpp"
 
 namespace {
@@ -110,6 +111,12 @@ public:
     void onBlow(World& world, const RideEvent& blow) override { sendRideEvent(world, RaceEvent::BLOW, blow); }
     void onPickup(World& world, const RideEvent& pickup) override { sendRideEvent(world, RaceEvent::PICKUP, pickup); }
     void onPersonHit(World& world, const RideEvent& hit) override { sendRideEvent(world, RaceEvent::PERSON_HIT, hit); }
+    void onVehicleHit(World& world, const VehicleHit& hit) override {
+        send(world, RaceEvent::VEHICLE_HIT, [&](lua_State* lua) {
+            vehicleHitForLua(*m_state, hit).push(lua);
+            return 1;
+        });
+    }
     void onFinish(World& world, RiderId rider) override { send(world, RaceEvent::FINISH, {rider}); }
     void onZone(World& world, const Zone& zone, const ZoneEvent& event) override {
         send(world, event.enters ? RaceEvent::ZONE_ENTER : RaceEvent::ZONE_LEAVE, [&](lua_State* lua) {

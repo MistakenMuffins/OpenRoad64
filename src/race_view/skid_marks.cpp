@@ -2,17 +2,28 @@
 
 #include <algorithm>
 
-void SkidMarks::step(std::span<const ShownRider> riders) {
+void SkidMarks::step(std::span<const ShownRider> riders, std::span<const ShownVehicle> vehicles) {
     m_step++;
     m_trails_before = m_trails;
     for (const ShownRider& rider : riders) {
-        Trails& trails = m_trails[rider.id.index];
+        Trails& trails = m_trails.of_riders[rider.id.index];
         if (rider.jumped) {
             trails = {};
             continue;
         }
         step(trails[0], rider.before.rear, rider.now.rear, true);
         step(trails[1], rider.before.front, rider.now.front, false);
+    }
+    // As wide as those of a bike's rear wheel.
+    for (const ShownVehicle& vehicle : vehicles) {
+        if (!vehicle.has_tracks || vehicle.jumped) {
+            m_trails.of_vehicles.erase(vehicle.id.index);
+            continue;
+        }
+        auto& trails = m_trails.of_vehicles[vehicle.id.index];
+        for (std::size_t i = 0; i < trails.size(); i++) {
+            step(trails[i], vehicle.wheels_before[i], vehicle.wheels[i], true);
+        }
     }
 }
 
@@ -64,6 +75,6 @@ void SkidMarks::step(Trail& trail, const WheelTrack& before, const WheelTrack& w
 
 void SkidMarks::clear() {
     m_marks.clear();
-    m_trails.clear();
-    m_trails_before.clear();
+    m_trails = {};
+    m_trails_before = {};
 }

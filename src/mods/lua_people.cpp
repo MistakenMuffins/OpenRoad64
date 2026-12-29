@@ -18,18 +18,6 @@ namespace {
 
 constexpr int PEOPLE_PER_STEP = 10;     // looked through as fast as one of Lua's steps
 constexpr int STEPS_PER_PERSON = 1000;  // to add one: it takes memory outside of Lua too
-constexpr float FARTHEST_FROM_ROAD = 100;  // metres: further away nobody is beside it
-
-// Null if the track has none.
-const TrackPath* pathOf(const World& world) {
-    const TrackKind* const track = world.content.tracks.find(world.track);
-    return track != nullptr && track->path != nullptr && track->path->nodeCount() >= 3 ? track->path.get() : nullptr;
-}
-
-// Degrees as in race.things: 0 is along x, and it grows to the left.
-float toRadians(float degrees) { return degrees * PI / 180; }
-constexpr float MOST_DEGREES = 3600;
-
 // --- Somebody at the road ---
 
 const Person& personOf(const ScriptState& state, std::uint64_t key, const Args& args) {
@@ -77,7 +65,7 @@ int personLook(ScriptState& state, std::uint64_t key, const Args& args) {
 int personDistance(ScriptState& state, std::uint64_t key, const Args& args) {
     args.expectCount(0);
     const Vec2f pos = RR_vec3ToVec2(personOf(state, key, args).body.pos);
-    const TrackPath* const path = pathOf(*state.world);
+    const TrackPath* const path = roadPathOf(*state.world);
     if (path != nullptr) {
         state.sandbox.useSteps(path->nodeCount() / 2);
     }
@@ -182,14 +170,6 @@ int racePeople(ScriptState& state, const Args& args) {
     return giveBack(args, list);
 }
 
-float toMetres(const CallName& call, const sol::object& given) {
-    const float metres = toFloat(call, "a number of metres", given);
-    if (!(metres >= 0 && metres <= FARTHEST_ORDER)) {
-        fail("{} must be from 0 to {} metres, got {}", call.text(), FARTHEST_ORDER, metres);
-    }
-    return metres;
-}
-
 // The nearest first.
 int racePeopleNear(ScriptState& state, const Args& args) {
     const World& world = raceFor(state, args.call());
@@ -217,13 +197,7 @@ int raceAddPerson(ScriptState& state, const Args& args) {
     World& world = raceToChange(state, args.call());
     args.expectCount(1);
     const Options options(args, 0, {"x", "y", "z", "heading", "look", "walks", "runs", "stays"});
-    const auto coordinate = [&](const char* name) {
-        if (!options.has(name)) {
-            fail("{} needs a number, got nil", options.placeOf(name).text());
-        }
-        return options.number(name, -FARTHEST_ORDER, FARTHEST_ORDER, 0);
-    };
-    const Vec3f place = {coordinate("x"), coordinate("y"), options.number("z", -FARTHEST_ORDER, FARTHEST_ORDER, 0)};
+    const Vec3f place = {readCoordinate(options, "x"), readCoordinate(options, "y"), options.number("z", -FARTHEST_ORDER, FARTHEST_ORDER, 0)};
     const float heading = toRadians(options.number("heading", -MOST_DEGREES, MOST_DEGREES, 0));
     const int skin = options.has("look") ? toSkin(options.placeOf("look"), options.get("look")) : FIRST_PERSON_SKIN + world.race.people_spawned % PERSON_SKIN_COUNT;
     const bool walks = options.isOn("walks");
@@ -289,7 +263,6 @@ int riderTarget(ScriptState& state, const Rider& rider, const Args& args) {
 // Whoever stands on the road or its shoulders ahead of them, where they can get to; how many metres ahead, and how many to the right.
 int riderNearestPerson(ScriptState& state, const Rider& rider, const Args& args) {
     constexpr float USUAL_AHEAD = 100;
-    constexpr float ARM = 1;  // so far beyond the shoulder a blow still reaches
     const World& world = *state.world;
     args.expectAtMost(1);
     float ahead = USUAL_AHEAD;
@@ -297,42 +270,21 @@ int riderNearestPerson(ScriptState& state, const Rider& rider, const Args& args)
         const Options options(args, 0, {"ahead"});
         ahead = options.has("ahead") ? toMetres(options.placeOf("ahead"), options.get("ahead")) : ahead;
     }
-    const TrackPath* const path = pathOf(world);
     countSearch(state, world);
-    if (path == nullptr) {
-        return giveBack(args, sol::lua_nil);
-    }
-    const Vec2f own = RR_vec3ToVec2(rider.machine.body.pos);
-    const float own_dist = std::clamp(rider.info.t, 0.0f, 1.0f) * rider.info.node_length;
+    SearchAhead search(world, rider, ahead);
     PersonId nearest;
-    float nearest_ahead = ahead, to_right = 0;
-    int looked_up = 0;
     for (const auto [id, person] : world.people) {
-        const Vec2f pos = RR_vec3ToVec2(person.body.pos);
-        // The road is never shorter than the straight way.
-        if (!person.isUpright() || RR_vec2DistanceSq(pos, own) > (nearest_ahead + FARTHEST_FROM_ROAD) * (nearest_ahead + FARTHEST_FROM_ROAD)) {
-            continue;
+        if (person.isUpright() && search.isNearer(RR_vec3ToVec2(person.body.pos))) {
+            nearest = id;
         }
-        looked_up++;
-        const std::optional<RoadPlace> place = findRoadPlace(*path, pos, rider.info.node, own_dist + nearest_ahead);
-        if (!place || place->dist < own_dist || place->dist - own_dist > nearest_ahead) {
-            continue;
-        }
-        const PathNode& road = path->nodes[static_cast<std::size_t>(place->node)];
-        if (place->offset < -roadWidth(road.left_width) - innerShoulder(road.left_shoulder) - ARM || place->offset > roadWidth(road.right_width) + innerShoulder(road.right_shoulder) + ARM) {
-            continue;
-        }
-        nearest = id;
-        nearest_ahead = place->dist - own_dist;
-        to_right = place->offset - rider.path.road_offset;
     }
-    state.sandbox.useSteps(looked_up);
+    state.sandbox.useSteps(search.lookedUp());
     if (!nearest) {
         return giveBack(args, sol::lua_nil);
     }
     giveBack(args, personForLua(state, nearest));
-    giveBack(args, nearest_ahead);
-    giveBack(args, to_right);
+    giveBack(args, search.ahead());
+    giveBack(args, search.toRight());
     return 3;
 }
 

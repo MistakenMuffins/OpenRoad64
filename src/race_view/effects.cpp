@@ -285,12 +285,12 @@ void Effects::move(const Ground& ground, float seconds, std::span<const Vec3f> e
         Emitter& emitter = entry.second;
         const EffectKind& kind = *emitter.kind;
         Source source = {emitter.cue.place, {}, {}};
-        if (emitter.cue.rider) {
-            const std::optional<Source> rider = source_of(emitter.cue.rider);
-            if (!rider) {
+        if (emitter.cue.rider || emitter.cue.vehicle) {
+            const std::optional<Source> mover = source_of(emitter.cue);
+            if (!mover) {
                 return !emitter.cue.lasts;
             }
-            source = *rider;
+            source = *mover;
             source.place = RR_vec3Add(source.place, RR_quatRotate(source.rotation, emitter.cue.place));
         }
         const bool is_near = std::ranges::any_of(eyes, [&](const Vec3f& eye) { return RR_vec3DistanceSq(eye, source.place) < SEEN_FROM * SEEN_FROM; });

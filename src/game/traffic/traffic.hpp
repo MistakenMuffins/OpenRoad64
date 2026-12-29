@@ -25,9 +25,6 @@ void endChase(Vehicle& car, ChaseEnd how = ChaseEnd::CALLED_OFF);
 // Whom it is after now. Nobody, if it only drives.
 RiderId chasedBy(const World& world, const Vehicle& car);
 
-// Whether its siren is on: a police car's as it chases, and that of some ambulances. A mod can switch it, for any vehicle.
-bool hasSiren(const Vehicle& car);
-
 // --- Parts of it ---
 
 // Of the original's: all lanes of a road are as wide.

@@ -53,10 +53,19 @@ struct SfxSlot {
 };
 
 struct VehicleSfx {
-    SoundId handle = NO_SOUND;
+    SoundId handle = NO_SOUND;  // its engine, or in the traffic its siren
     std::optional<SoundNumber> sound;
     bool has_passed = false;  // that is heard once
     std::uint32_t frame = 0;  // the last one in which the vehicle was there
+
+    // Only what mods do needs these: a horn, and what a free one has besides its engine.
+    SoundId horn = NO_SOUND;
+    SoundId siren = NO_SOUND;
+    SoundId skid = NO_SOUND;
+    float crash_time = -1;  // on RaceSfx::clock
+    float throttle = 0;     // follows the pedal: an engine takes a moment
+    bool was_free = false;  // a step ago, with this velocity
+    Vec3f velocity;
 };
 
 // Whose sound it is: the sound moves with them.
@@ -103,6 +112,11 @@ bool RR_sfxRoll(RaceSfx& sfx, const Rider& rider);
 bool RR_sfxScrape(RaceSfx& sfx, const Rider& rider);
 void RR_sfxSiren(RaceSfx& sfx, const Rider& rider);
 bool RR_sfxTraffic(RaceSfx& sfx, VehicleId id, const Vehicle& vehicle);
+// The same for a free one: engine, siren, tires and crashes.
+void sfxFreeCar(RaceSfx& sfx, VehicleId id, const Vehicle& vehicle);
+// Of any vehicle, as long as it honks.
+void sfxHorn(RaceSfx& sfx, VehicleId id, const Vehicle& vehicle);
+void stopVehicle(RaceSfx& sfx, VehicleSfx& sounds);
 // All of a rider's, once in each step.
 void RR_bikeSoundsUpdate(RaceSfx& sfx, const Rider& rider);
 // The second half of that: stops what nobody has asked for since the step before the last.

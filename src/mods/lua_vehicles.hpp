@@ -4,9 +4,13 @@
 
 #include <span>
 
+#include "game/cars/vehicle_hits.hpp"
 #include "mods/lua_api.hpp"
 
 std::span<const GameFunction> vehicleFunctions();
+std::span<const RiderFunction> vehicleRiderFunctions();
 
 // The vehicle as scripts see it, or nil for none.
 sol::object vehicleForLua(ScriptState& state, VehicleId id);
+// What events.onVehicleHit gives.
+sol::table vehicleHitForLua(ScriptState& state, const VehicleHit& hit);

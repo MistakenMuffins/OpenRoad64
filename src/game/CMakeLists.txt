@@ -15,11 +15,14 @@ add_library(game STATIC
     cars/car_turn.cpp
     cars/car_physics.cpp
     cars/car_solids.cpp
+    cars/car_signals.cpp
+    cars/car_tires.cpp
     cars/car_tuning.cpp
     cars/car_upright.cpp
     cars/car_wheels.cpp
     cars/free_cars.cpp
     cars/room_ahead.cpp
+    cars/vehicle_hits.cpp
     core/angles.cpp
     core/quat.cpp
     core/vec.cpp

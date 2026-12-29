@@ -102,17 +102,6 @@ RiderId chasedBy(const World& world, const Vehicle& car) {
     return is_after_first ? race.order[front].rider : RiderId();
 }
 
-bool hasSiren(const Vehicle& car) {
-    constexpr int AMBULANCES = 8;  // one in so many
-    if (car.siren != SirenChoice::USUAL) {
-        return car.siren == SirenChoice::ON;
-    }
-    if (car.kind == VehicleKind::AMBULANCE) {
-        return car.number % AMBULANCES == 0;
-    }
-    return car.kind == VehicleKind::POLICE_CAR && (car.is_free ? car.chase == CarChase::CHOSEN : car.mode == DriveMode::OVERTAKE);
-}
-
 // Whoever only comes from behind is waited for, as the original's cars do: they mostly are faster. Who stands there, or turns round,
 // isn't.
 void turnToChased(const World& world, const TrackPath& path, Vehicle& car, float seconds) {

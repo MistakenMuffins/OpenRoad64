@@ -13,6 +13,8 @@
 #include <thread>
 
 #include "game/core/angles.hpp"
+#include "game/cues.hpp"
+#include "game/traffic/spawn.hpp"
 #include "mods/mod_lang.hpp"
 
 namespace {
@@ -175,6 +177,112 @@ void testTasks() {
            "without orders whoever rides against the race still finds the way back to it");
 }
 
+// Two taxis and a police car, of which the second taxi stands beside the first. What they do then is for free_cars_test.
+void testVehicles() {
+    std::puts("vehicles:");
+    const auto runInRace = [](const std::string& code, World* after = nullptr) {
+        TestRace race("events.onStep(function() local all, riders = race.vehicles(), race.riders() local car, other, cop = all[1], all[2], all[3] " + code + "\nend)");
+        World& world = race.world;
+        auto things = std::make_shared<RoadThings>();
+        things->placed_models = {*TextId::parse("base:model_car_taxi"), *TextId::parse("base:model_car_police")};
+        world.content.things = things;
+        world.content.vehicles = {{.object_kind = 0}, {.object_kind = 1, .kind = VehicleKind::POLICE_CAR}};
+        for (const int model : {0, 0, 1}) {
+            addVehicleAt(world, model, {10.0f * static_cast<float>(world.vehicles.size()), 0, 0}, 0);
+        }
+        race.scripts->onStep(world);
+        std::string log;
+        for (const std::string& line : g_log) {
+            log += line;
+        }
+        if (after != nullptr) {
+            *after = world;
+        }
+        return race.error + log;
+    };
+    const auto expectOf = [&](const std::string& code, const std::string& wanted) { expectText(runInRace(code), wanted, code.substr(0, 110).c_str()); };
+    expectOf("assert(car.model() == 'base:model_car_taxi' and car.heading() == 0 and not car.isFree() and car.task() == CarTask.NONE)", "");
+    expectOf("car.takeOver() assert(car.isFree() and car.task() == CarTask.DRIVE) car:giveBack() assert(car.isFree() and car.task() == CarTask.REJOIN)", "");
+    expectOf("car.setControls({ throttle = 1 }) car.giveBack() assert(car.orders().controls == nil and car.task() == CarTask.REJOIN) car.takeOver() assert(car.task() == CarTask.DRIVE)", "");
+    expectOf("car.takeOver() car.giveBack() car.setControls({ throttle = 1 }) car.setControls(nil) assert(car.task() == CarTask.DRIVE) car.chase(other) car.takeOver() assert(car.task() == CarTask.CHASE)", "");
+    World world;
+    expectText(runInRace("car.setOrders({ offset = -3, speed = 20, most_speed = 30, minds_others = false }) assert(not car.isFree()) local o = car.orders()"
+                         "assert(o.offset == -3 and o.speed == 20 and o.most_speed == 30 and o.minds_others == false and o.controls == nil) car.setOrders({ speed = false })"
+                         "assert(car.orders().speed == nil and car.orders().offset == -3)", &world), "", "orders for one of the traffic");
+    const CarOrders& orders = (*world.vehicles.begin()).value.orders;
+    expect(orders.has_offset && orders.offset == -3 && orders.speed == 0 && orders.most_speed == 30 && !orders.minds_others, "the World has them");
+    expectOf("car.setOrders({ offset = 1 }) car.clearOrders() assert(car.orders().offset == nil and not car.isFree()) car.chase(other) car.clearOrders() assert(car.isFree() and car.task() == CarTask.DRIVE)", "");
+    expectOf("car.setOrders({ ofset = 1 })", "vehicle.setOrders has no option 'ofset'");
+    expectOf("car.setOrders({ speed = -1 })", "vehicle.setOrders: speed must be from");
+    expectOf("car.setOrders({ speed = 0/0 })", "vehicle.setOrders: speed");
+    expectOf("car.setOrders({ minds_others = 1 })", "vehicle.setOrders: minds_others needs true or false, got number 1");
+    expectOf("car.setOrders()", "vehicle.setOrders takes 1 value, got 0");
+
+    expectOf("car.chase(riders[1]) local task, whom, is_done = car.task() assert(car.isFree() and task == CarTask.CHASE and whom == riders[1] and is_done == false)", "");
+    expectOf("car:follow(other, { distance = 30 }) assert(car.task() == CarTask.FOLLOW) car.flee(riders[2]) assert(car.task() == CarTask.FLEE) car.drive() assert(car.task() == CarTask.DRIVE)"
+             "car.turnRound() assert(car.task() == CarTask.TURN_ROUND) car.stop() assert(car.task() == CarTask.STOP) car.endTask() assert(car.isFree() and car.task() == CarTask.NONE)", "");
+    expectOf("car.goTo({ x = 1, y = 2, z = 3 }) local task, place = car.task() assert(task == CarTask.GO_TO and place.x == 1 and place.y == 2 and place.z == 3)", "");
+    expectOf("car.goTo(race.addPerson({ x = 5, y = 5 })) assert(car.task() == CarTask.GO_TO) other.endTask() assert(not other.isFree())", "");
+    expectOf("car:chase(car)", "vehicle.chase: a vehicle can't be its own target");
+    expectOf("car.chase()", "vehicle.chase takes 1 value, got 0");
+    expectOf("car.chase('Axle')", "vehicle.chase needs a rider, a person, a vehicle or a place");
+    expectOf("car.chase(other, { distance = 3 })", "vehicle.chase takes 1 value, got 2");
+    expectOf("car.follow(other, { distance = 0 })", "vehicle.follow: distance must be more than 0");
+    expectOf("car.follow(other, { distance = 1e9 })", "vehicle.follow: distance must be at most");
+    expectOf("car.drive(5)", "vehicle.drive takes 0 values, got 1");
+    expect(runInRace("pcall(car.chase, car) assert(not car.isFree())").empty(), "a mistake takes nothing over");
+
+    expectText(runInRace("car.setControls({ steer = -0.5, throttle = 1, reverse = true, handbrake = true }) local c = car.orders().controls assert(car.isFree() and c.steer == -0.5 and c.throttle == 1 and"
+                         " c.brake == 0 and c.reverse and c.handbrake) other.setControls(nil) assert(not other.isFree())", &world), "", "controls");
+    const Vehicle& driven = (*world.vehicles.begin()).value;
+    expect(driven.orders.has_controls && driven.orders.controls.steer == -0.5f && driven.orders.controls.reverses && driven.orders.controls.has_handbrake, "the World has them");
+    expectOf("car.setControls({ throttle = 1 }) car.setControls(nil) assert(car.orders().controls == nil and car.isFree())", "");
+    expectOf("car.setControls({ steer = 2 })", "vehicle.setControls: steer must be from -1 to 1, got 2");
+    expectOf("car.setControls({ brakes = 1 })", "vehicle.setControls has no option 'brakes'");
+    expectOf("car.setControls()", "vehicle.setControls takes 1 value, got 0");
+
+    expectOf("car.honk() assert(car.isHonking()) car.honk(0) assert(not car.isHonking()) car:honk(3) assert(car.isHonking() and not car.isFree())", "");
+    expectOf("car.honk(-1)", "vehicle.honk needs from 0 to 1e+05 seconds, got -1");
+    expectOf("car.honk('loud')", "vehicle.honk needs a number of seconds, got 'loud'");
+    expectOf("assert(cop.isPolice() and not cop.hasSiren()) cop.setSiren(true) assert(cop.hasSiren()) cop.setSiren(false) cop.chase(riders[1]) assert(not cop.hasSiren()) cop.setSiren(nil) assert(cop.hasSiren())", "");
+    expectOf("car.setSiren(true)", "vehicle.setSiren only works for police cars and ambulances");
+    expectOf("cop.setSiren('on')", "vehicle.setSiren needs true, false or nil, got 'on'");
+    expectOf("cop.setSiren()", "vehicle.setSiren takes 1 value, got 0");
+
+    expectOf("local near = race.vehiclesNear({ x = 11, y = 0 }, 15) assert(#near == 3 and near[1] == other and near[2] == cop and near[3] == car) assert(#race.vehiclesNear(car, 12) == 1)", "");
+    expectOf("race.vehiclesNear(car, -1)", "race.vehiclesNear must be from 0 to");
+    expectOf("race.vehiclesNear(car)", "race.vehiclesNear takes 2 values, got 1");
+    expectOf("local models = race.vehicleModels() assert(#models == 2 and models[2] == 'base:model_car_police')", "");
+    expectOf("local new = race.addVehicle({ model = 'base:model_car_police', x = 5, y = 6, z = 7, heading = -90 }) local x, y, z = new.position() assert(#race.vehicles() == 4 and x == 5 and y == 6 and z == 7)"
+             "assert(new.isFree() and new.isPolice() and new.task() == CarTask.NONE and math.abs(new.heading() - 270) < 0.1)", "");
+    expectOf("local new = race.addVehicle({ model = 'base:model_car_taxi', distance = 50, oncoming = true }) assert(not new.isFree() and new.isOncoming())", "");
+    expectOf("assert(race.addVehicle({ model = 'base:model_car_taxi', distance = 1e6 }) == nil and #race.vehicles() == 3)", "");
+    expectOf("race.addVehicle({ x = 5, y = 6 })", "race.addVehicle: model needs a model's ID, got nil");
+    expectOf("race.addVehicle({ model = 'base:model_cow', x = 5, y = 6 })", "race.addVehicle: model: there is no vehicle 'base:model_cow'");
+    expectOf("race.addVehicle({ model = 'base:model_car_taxi', x = 5 })", "race.addVehicle: y needs a number, got nil");
+    expectOf("race.addVehicle({ model = 'base:model_car_taxi', x = 5, distance = 3 })", "race.addVehicle: either `distance` or `x`, not both");
+    expectOf("race.addVehicle({ model = 'base:model_car_taxi', x = 5, y = 1, oncoming = true })", "race.addVehicle: oncoming goes with `distance`");
+    expectOf("for i = 1, 1e6 do race.addVehicle({ model = 'base:model_car_taxi', x = 5, y = 6 }) end", "ran too long");
+    expectOf("race.removeVehicle(car) assert(#race.vehicles() == 2 and not car.isInRace()) car.honk()", "vehicle.honk: this vehicle is no longer in the race");
+    expectOf("race.removeVehicle(riders[1])", "race.removeVehicle needs a vehicle, got");
+    expectOf("assert(riders[1].nearestVehicle({ ahead = 0 }) == nil)", "");
+    expectOf("riders[1].nearestVehicle({ behind = 5 })", "rider.nearestVehicle has no option 'behind'");
+    expectOf("riders[1].nearestVehicle({ ahead = -5 })", "rider.nearestVehicle: ahead must be from 0 to");
+    expectText(runInRace("sound.play('base:sound_cow_1', { vehicle = car, loop = true }) effects.play('base:effect_sparks', { vehicle = other, position = { z = 1 } })", &world), "", "sounds and effects of a vehicle");
+    expect(world.cues.all.size() == 2 && world.cues.all[0].vehicle == (*world.vehicles.begin()).id, "move with it");
+    world.vehicles.remove(world.cues.all[0].vehicle);
+    stepCues(world);
+    expect(world.cues.all.size() == 1, "and end when it leaves");
+    expectOf("sound.play('base:sound_cow_1', { vehicle = riders[1] })", "sound.play: vehicle needs a vehicle, got");
+
+    TestRace hits("events.onVehicleHit(function(event) shared.told = string.format('%s %s %s %s %.0f %.0f', event.kind, event.rider and event.rider.name(), event.vehicle.kind(), event.other_vehicle ~= nil, event.strength, event.x) end)");
+    const VehicleId car = hits.world.vehicles.add({}), other = hits.world.vehicles.add({});
+    hits.scripts->onVehicleHit(hits.world, {.vehicle = car, .rider = hits.axle, .strength = 500, .place = {7, 8, 9}});
+    expect(sharedValue(hits, "test_mod:told") == SharedValue(std::string("RideEvent.HIT_VEHICLE Axle VehicleKind.CAR false 500 7")), "onVehicleHit");
+    hits.scripts->onVehicleHit(hits.world, {.vehicle = car, .other_vehicle = other, .strength = 20});
+    expect(sharedValue(hits, "test_mod:told") == SharedValue(std::string("RideEvent.HIT_VEHICLE nil VehicleKind.CAR true 20 0")), "by another vehicle");
+}
+
 void testSky() {
     std::puts("sky and enums:");
     expectInRace("sky.changeSun({ height = 10 }) assert(sky.sunHeight() == 10)", "");
@@ -209,7 +317,7 @@ void testCues() {
     expectInRace("music.play('base:sound_cow_1')", "there is no song");
     expectInRace("sound.play('base:sound_cow_1', { volume = 2 })", "sound.play: volume must be from 0 to 1");
     expectInRace("sound.play('base:sound_cow_1', { rider = 3 })", "sound.play: rider needs a rider, got number 3");
-    expectInRace("sound.play('base:sound_cow_1', { rider = race.riders()[1], at = {} })", "either `at` or `rider`");
+    expectInRace("sound.play('base:sound_cow_1', { rider = race.riders()[1], at = {} })", "only one of `at`, `rider` and `vehicle`");
     expectInRace("sound.play('base:sound_cow_1', { lop = true })", "sound.play has no option 'lop'");
     expectInRace("effects.play('base:effect_sparks', {})", "effects.play needs a place");
     expectInRace("effects.play('base:effect_sparks', { at = {}, position = {} })", "goes with `rider`");
@@ -732,7 +840,7 @@ void testGuide() {
     }
     std::printf("      %d names in the guide's table\n", static_cast<int>(listed.size()));
     // Every list of functions in the code: ORDER_RIDER_FUNCTIONS has a rider's, PERSON_FUNCTIONS a person's, all others modules'.
-    for (const char* file : {"api", "orders", "people", "play", "police", "tasks"}) {
+    for (const char* file : {"api", "orders", "people", "play", "police", "tasks", "vehicles"}) {
         std::ifstream source(std::format("{}/../src/mods/lua_{}.cpp", OR64_MODS_DIR, file));
         const std::string code(std::istreambuf_iterator<char>(source), {});
         expect(!code.empty(), "the code of the functions is there");
@@ -857,6 +965,7 @@ int main() {
     testRace();
     testRider();
     testTasks();
+    testVehicles();
     testSky();
     testCues();
     testSignals();

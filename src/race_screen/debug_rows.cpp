@@ -376,9 +376,13 @@ std::vector<MenuRow> DebugRows::raceRows() {
 std::vector<std::string> DebugRows::numbers(int frame_rate) const {
     constexpr float MPH = 2.23694f;  // for a metre a second
     const World& now = world();
+    int free_cars = 0;
+    for (const auto [id, vehicle] : now.vehicles) {
+        free_cars += vehicle.is_free ? 1 : 0;
+    }
     std::vector<std::string> lines = {
         langText("debug.numbers.speed", {{"pictures", std::to_string(frame_rate)}, {"steps", std::to_string(now.rules.steps_per_second)}, {"step", std::to_string(now.step)}}),
-        langText("debug.numbers.count", {{"riders", std::to_string(now.riders.size())}, {"vehicles", std::to_string(now.vehicles.size())}, {"people", std::to_string(now.people.size())}}),
+        langText("debug.numbers.count", {{"riders", std::to_string(now.riders.size())}, {"vehicles", std::to_string(now.vehicles.size())}, {"free", std::to_string(free_cars)}, {"people", std::to_string(now.people.size())}}),
     };
     if (const Rider* const rider = now.riders.find(shownRider())) {
         const auto& place = rider->machine.body.pos;

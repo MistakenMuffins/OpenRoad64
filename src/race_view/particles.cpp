@@ -134,6 +134,14 @@ void Particles::addTireSmoke(const RideEvent& event, const OriginalBugs& bugs) {
     }
 }
 
+void Particles::addSliding(const Vec3f& place, const Vec3f& velocity, std::span<const Vec3f> eyes, const OriginalBugs& bugs, float step_seconds) {
+    constexpr float PER_SECOND = 8;
+    const bool is_seen = std::ranges::any_of(eyes, [&](const Vec3f& eye) { return RR_vec3DistanceSq(eye, place) < SEEN_FROM * SEEN_FROM; });
+    if (is_seen && RR_rand01(m_random) < PER_SECOND * step_seconds) {
+        launch({ParticleKind::SMOKE, 1, place, RR_vec3Scale(velocity, KEPT_SPEED), {0, 0, 1}, 1, 1, 2, 0.4f, 0.3f}, bugs);
+    }
+}
+
 // Some of the ground, thrown up by a wheel or by somebody who slides over it.
 void Particles::addSpray(const RideEvent& event, const OriginalBugs& bugs) {
     const Vec3f slide = alongGround(event);

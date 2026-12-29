@@ -11,6 +11,7 @@
 #include <span>
 
 #include "rider_sight.hpp"
+#include "shown_things.hpp"
 
 struct SkidMark {
     Vec3f place;
@@ -24,7 +25,7 @@ class SkidMarks {
 public:
     static constexpr std::size_t MOST = 50'000;  // 36 km; then the oldest go
 
-    void step(std::span<const ShownRider> riders);
+    void step(std::span<const ShownRider> riders, std::span<const ShownVehicle> vehicles = {});
     void takeBack();  // the last step, once
     const std::deque<SkidMark>& all() const { return m_marks; }
     // Pictures come between two steps: a mark doesn't show before the wheel gets there.
@@ -41,6 +42,10 @@ private:
 
     std::uint32_t m_step = 0;
     std::deque<SkidMark> m_marks;
-    std::map<std::uint32_t, Trails> m_trails;  // by RiderId::index
-    std::map<std::uint32_t, Trails> m_trails_before;  // the last step
+    struct AllTrails {
+        std::map<std::uint32_t, Trails> of_riders;                             // by RiderId::index
+        std::map<std::uint32_t, std::array<Trail, CAR_WHEELS>> of_vehicles;  // by VehicleId::index
+    };
+    AllTrails m_trails;
+    AllTrails m_trails_before;  // the last step
 };

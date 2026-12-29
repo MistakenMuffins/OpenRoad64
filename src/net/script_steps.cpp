@@ -14,6 +14,7 @@ void ScriptSteps::run(RaceScripts& scripts, World& world, const std::vector<Zone
         m_is_new_race = false;
         m_zones.startRace();
         m_police.startRace();
+        m_vehicle_hits.startRace();
         scripts.onRaceStart(world);
     }
     for (const RideEvent& event : events) {
@@ -33,6 +34,12 @@ void ScriptSteps::run(RaceScripts& scripts, World& world, const std::vector<Zone
             scripts.onBlow(world, event);
         } else if (event.kind == RideEventKind::PICKED_UP) {
             scripts.onPickup(world, event);
+        }
+    }
+    for (const VehicleHit& hit : m_vehicle_hits.step(world, events)) {
+        // A script may have removed it, or the other one.
+        if (world.vehicles.find(hit.vehicle) != nullptr && (world.riders.find(hit.rider) != nullptr || world.vehicles.find(hit.other_vehicle) != nullptr)) {
+            scripts.onVehicleHit(world, hit);
         }
     }
     for (const ZoneEvent& event : m_zones.step(world, zones)) {

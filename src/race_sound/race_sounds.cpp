@@ -57,7 +57,8 @@ void RaceSounds::updateLasting(bool has_moved) {
         for (const auto [id, vehicle] : world.vehicles) {
             // One that has only just come drives, and is heard, from the next step on.
             if (m_is_first || m_sfx.vehicles.contains(RaceSfx::keyOf(id))) {
-                RR_sfxTraffic(m_sfx, id, vehicle);
+                vehicle.is_free ? sfxFreeCar(m_sfx, id, vehicle) : tellTraffic(id, vehicle);
+                sfxHorn(m_sfx, id, vehicle);
             } else {
                 m_sfx.vehicles[RaceSfx::keyOf(id)].frame = m_sfx.frame;
             }
@@ -83,9 +84,17 @@ void RaceSounds::updateLasting(bool has_moved) {
         if (entry.second.frame + 1 >= m_sfx.frame) {
             return false;
         }
-        m_sfx.player->stop(entry.second.handle);
+        stopVehicle(m_sfx, entry.second);
         return true;
     });
+}
+
+void RaceSounds::tellTraffic(VehicleId id, const Vehicle& vehicle) {
+    VehicleSfx& sounds = m_sfx.vehicles[RaceSfx::keyOf(id)];
+    if (std::exchange(sounds.was_free, false)) {
+        stopVehicle(m_sfx, sounds);
+    }
+    RR_sfxTraffic(m_sfx, id, vehicle);
 }
 
 void RaceSounds::tellEvent(const RideEvent& event) {

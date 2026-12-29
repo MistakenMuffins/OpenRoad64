@@ -40,14 +40,14 @@ struct EffectKind {
     float seconds = 0;     // that is, unless it is asked for with loop = true
     Range life = {1, 1};   // seconds of each picture
     Range speed;           // metres a second
-    Vec3f direction = {0, 0, 1};  // ahead, to the left, up; as its rider or the world
+    Vec3f direction = {0, 0, 1};  // ahead, to the left, up; as its rider, its vehicle or the world
     float spread = 180;    // degrees away from it: 180 is everywhere
     float area = 0;        // metres around the place where they begin
     float size = 0.5f, end_size = 0.5f;  // metres
     Rgba color, end_color;
     float gravity = 0;     // metres a second, each second
     float drag = 0;        // how much of its speed it loses in a second: 0 to 1
-    float keeps_speed = 0; // how much of its rider's speed it has: 0 to 1
+    float keeps_speed = 0; // how much of its rider's or vehicle's speed it has: 0 to 1
     Range spin;            // degrees a second, to either side
     std::optional<float> bounce;  // how much of its speed it springs back from the ground with; nothing: it goes through
     bool ignores_light = false;   // the night doesn't make it darker
@@ -73,7 +73,7 @@ public:
         Quat rotation;
         Vec3f velocity;
     };
-    using SourceOf = std::function<std::optional<Source>(RiderId)>;  // nothing: not in the picture
+    using SourceOf = std::function<std::optional<Source>(const Cue&)>;  // of its rider or its vehicle; nothing: not in the picture
     void move(const Ground& ground, float seconds, std::span<const Vec3f> eyes, const SourceOf& source_of);
     void addTo(std::vector<Sprite>& sprites, const Assets& assets, const UploadedAssets& uploaded) const;
     std::size_t count() const { return m_all.size() + m_of_game.all().size(); }

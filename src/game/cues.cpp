@@ -32,6 +32,7 @@ void stepCues(World& world) {
     const auto steps = static_cast<std::uint32_t>(CUE_SECONDS * static_cast<float>(world.rules.steps_per_second));
     std::erase_if(world.cues.stopped, [&](const StoppedCue& stopped) { return world.step - stopped.step > steps; });
     std::erase_if(world.cues.all, [&](const Cue& cue) {
-        return (!cue.lasts && world.step - cue.start_step > steps) || (cue.rider && world.riders.find(cue.rider) == nullptr);
+        return (!cue.lasts && world.step - cue.start_step > steps) || (cue.rider && world.riders.find(cue.rider) == nullptr) ||
+               (cue.vehicle && world.vehicles.find(cue.vehicle) == nullptr);
     });
 }

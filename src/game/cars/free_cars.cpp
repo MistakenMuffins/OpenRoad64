@@ -145,7 +145,8 @@ void giveBack(const World& world, Vehicle& car) {
         endChase(car);
     }
     car.state.duty = {};
-    car.orders.has_controls = false;
+    car.orders.has_controls = false;  // with them it would never get to its lane
+    car.orders.controls = {};
     giveTask(world, car, CarTask::REJOIN);
     if (const TrackPath* const path = pathOf(world)) {
         comeBack(world, *path, car);
@@ -208,6 +209,5 @@ bool isWhole(const CarOrders& orders) {
 }
 
 bool isWhole(const CarState& state) {
-    return isWhole(state.motion.controls) && isWhole(state.motion) && isWhole(state.beside) &&
-           isUpTo(state.duty.waited, 1e6f);
+    return isWhole(state.motion.controls) && isWhole(state.motion) && isWhole(state.beside) && isUpTo(state.duty.waited, 1e6f);
 }

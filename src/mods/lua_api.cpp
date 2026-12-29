@@ -352,11 +352,6 @@ int raceLevelOf(ScriptState& state, const Args& args) {
     return giveBack(args, enumToText(raceFor(state, args.call()).rules.level));
 }
 
-const TrackPath* pathOf(const World& world) {
-    const TrackKind* const track = world.content.tracks.find(world.track);
-    return track != nullptr ? track->path.get() : nullptr;
-}
-
 int lapCount(const World& world) {
     const TrackPath* const path = pathOf(world);
     return path != nullptr ? lapsAfterFirst(*path, world.rules.mode) + 1 : 1;
@@ -2051,6 +2046,7 @@ ScriptMod& addScriptMod(ScriptState& state, const std::string& id, ModKind kind)
     addEnum<RideTask>(lua, mod.globals);
     addEnum<PersonState>(lua, mod.globals);
     addEnum<VehicleKind>(lua, mod.globals);
+    addEnum<CarTask>(lua, mod.globals);
     addEnum<PoliceDuty>(lua, mod.globals);
     addEnum<ChaseEnd>(lua, mod.globals);
     return mod;
@@ -2103,7 +2099,7 @@ sol::object riderForLua(ScriptState& state, RiderId id) {
     // a script first asks for them, as most are never used.
     const sol::object missing = sol::make_object(lua, sol::as_function([&state, key](sol::table functions, const sol::object& name) -> sol::object {
         const std::string wanted = name.get_type() == sol::type::string ? name.as<std::string>() : "";
-        for (const std::span<const RiderFunction> functions_of : {std::span<const RiderFunction>(RIDER_FUNCTIONS), orderRiderFunctions(), taskRiderFunctions(), policeRiderFunctions(), peopleRiderFunctions()}) {
+        for (const std::span<const RiderFunction> functions_of : {std::span<const RiderFunction>(RIDER_FUNCTIONS), orderRiderFunctions(), taskRiderFunctions(), policeRiderFunctions(), peopleRiderFunctions(), vehicleRiderFunctions()}) {
             for (const RiderFunction& function : functions_of) {
                 if (wanted != function.name) {
                     continue;
@@ -2147,7 +2143,10 @@ sol::table rideEventForLua(ScriptState& state, const RideEvent& event) {
         table.raw_set("move", enumToText(event.move), "knocks_out", event.knocks_out);
     }
     if (event.vehicle) {
-        table.raw_set("is_vehicle", true);
+        table.raw_set("is_vehicle", true, "vehicle", vehicleForLua(state, event.vehicle));
+    }
+    if (event.other_vehicle) {
+        table.raw_set("other_vehicle", vehicleForLua(state, event.other_vehicle));
     }
     if (event.person) {
         table.raw_set("person", personForLua(state, event.person));

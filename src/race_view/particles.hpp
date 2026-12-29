@@ -40,6 +40,8 @@ public:
     // `is_player`: the original makes fewer for the others. `eyes`: of all views; what is far from them isn't made.
     void tell(std::span<const RideEvent> events, const std::function<bool(RiderId)>& is_player, std::span<const Vec3f> eyes, const OriginalBugs& bugs,
               float step_seconds);
+    // The same smoke from a tire that slides, for each step of it.
+    void addSliding(const Vec3f& place, const Vec3f& velocity, std::span<const Vec3f> eyes, const OriginalBugs& bugs, float step_seconds);
     void add(const Particle& particle) { m_all.push_back(particle); }
     void move(const Ground& ground, float seconds);
     const std::vector<Particle>& all() const { return m_all; }
