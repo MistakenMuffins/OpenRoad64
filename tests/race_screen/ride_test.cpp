@@ -4652,7 +4652,7 @@ void testOnlineSplit(Drawing& drawing, const std::string& folder) {
     };
     expect(!isWatching(), "who rides watches nobody");
     race.is_wrecked = true;
-    go(2);
+    go(0.5);
     expect(!isWatching(), "whoever is wrecked sees it");
     go(4);
     expect(isWatching() && isShown(langText("race.watching", {{"name", race.world().riders.find(race.ownRiders()[1])->name}}).c_str()), "and then watches the other player");

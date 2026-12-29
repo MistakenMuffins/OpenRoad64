@@ -19,7 +19,7 @@
 #include "net/transport.hpp"
 
 constexpr std::uint32_t PACKET_MARK = 0x34365252;  // "RR64"
-constexpr std::uint16_t PROTOCOL_VERSION = 43;
+constexpr std::uint16_t PROTOCOL_VERSION = 44;
 constexpr std::size_t MAX_PACKET = 1200;       // fits every normal network without being split on the way
 constexpr std::size_t PACKET_OVERHEAD = 28;    // IP and UDP headers, counted in TrafficCount
 constexpr std::size_t MAX_PIECE = 1024;        // of a reliable message in one packet

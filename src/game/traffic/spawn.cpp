@@ -318,7 +318,8 @@ void spawnPlanned(Ride& ride, float leader_dist, int police_cars) {
 
 VehiclePlan vehiclePlan(const World& world, const TrackPath& path) {
     const RaceState& race = world.race;
-    if (!world.rules.has_planned_vehicles || !race.is_set_up) {
+    // In a free roam they come around each player instead, wherever he is.
+    if (!world.rules.has_planned_vehicles || !race.is_set_up || modeRules(world).roams) {
         return {};
     }
     if (race.phase != RacePhase::COUNTDOWN) {

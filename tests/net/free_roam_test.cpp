@@ -34,6 +34,7 @@ World newRoam(const Content& content, const TextId& track, int players, float ve
     world.content = content;
     world.rules.mode = GameMode::FREE_ROAM;
     world.rules.steps_per_second = 25;
+    world.rules.has_planned_vehicles = true;  // as in all races of the port
     world.rules.vehicles_per_km = vehicles_per_km;
     world.rules.people_per_km = people_per_km;
     startRace(world, track);
@@ -84,6 +85,8 @@ void testRide(const Content& content, const WorldMap& map, const TextId& track) 
     std::vector<Vec2f> before(world.riders.slotCount() + PLAYERS);
     int known_cars = 0, known_people = 0;
     const auto start = std::chrono::steady_clock::now();
+    step(world, map, roamInput);
+    expect(plannedVehicles(world, *content.tracks.find(track)->path, map).empty(), "no car is planned on the track of the start");
     for (int i = 0; i < SECONDS * 25; i++) {
         for (const auto [id, rider] : world.riders) {
             before[id.index] = placeOf(rider);
@@ -236,10 +239,13 @@ void testScripts(const Content& content, const WorldMap& map) {
         giveBack(world, *world.vehicles.find(id));
         check(world.vehicles.find(id)->is_roaming, "given back, it is one of the traffic again");
     }
-    for (int i = 0; i < 90 * 25; i++) {
+    int far_steps = 0;  // it may well drive along with him for a while
+    for (int i = 0; i < 600 * 25 && far_steps < 25 && world.vehicles.find(id) != nullptr; i++) {
         step(world, map, roamInput);
+        const Vehicle* const now = world.vehicles.find(id);
+        far_steps += now != nullptr && RR_vec2Distance(RR_vec3ToVec2(now->body.pos), placeOf(*world.riders.find(world.riders.idAt(0)))) > 750 ? 1 : 0;
     }
-    check(world.vehicles.find(id) == nullptr, "and leaves when nobody is near");
+    check(world.vehicles.find(id) == nullptr && far_steps < 25, "and leaves when nobody is near");
     const TrackPath& path = *content.tracks.find(world.track)->path;
     const VehicleId own = addVehicle(world, path, 0, 200, 1);
     takeOver(world, *world.vehicles.find(own));
