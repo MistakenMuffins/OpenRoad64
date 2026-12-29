@@ -323,6 +323,14 @@ void testCues() {
     expectInRace("effects.play('base:effect_sparks', {})", "effects.play needs a place");
     expectInRace("effects.play('base:effect_sparks', { at = {}, position = {} })", "goes with `rider`");
     expectInRace("effects.play('base:sound_cow_1', { at = {} })", "there is no effect");
+    {
+        TestRace race("");
+        expectText(runScriptLine(*race.scripts, race.world, "sound.play('base:sound_cow_1', { at = race.riders()[1] }) sound.play('base:sound_cow_1', { at = race.addPerson({ x = 50, y = 60 }) })"), "",
+                   "a rider or a person as the place");
+        const std::vector<Cue>& cues = race.world.cues.all;
+        const std::string first = runScriptLine(*race.scripts, race.world, "(race.riders()[1].position())");
+        expect(cues.size() == 2 && std::abs(cues[0].place.x - std::stof(first)) < 0.01f && cues[1].place.x == 50 && cues[1].place.y == 60, "then it is where that one is");
+    }
     expectInRace("music.next()", "only works in ui.lua");
     expectInRace("marks.add({ x = 1, y = 2, heading = 90, size = 2, front = true }) marks.stop(marks.start({ rider = race.riders()[1], front = false }))", "");
     expectInRace("marks.add({ x = 1 })", "marks.add: y needs a number, got nil");
@@ -822,6 +830,19 @@ void testConsole() {
     expectText(runScriptLine(*makeLuaScripts(), world, "1"), "no mods are loaded", "a line before anything is loaded");
 }
 
+// The time stops for whoever has finished or is out, not for police and riders beside the race, who never race.
+void testRiderTime() {
+    TestRace race("");
+    race.world.race.phase = RacePhase::RACING;
+    race.world.race.time = 12;
+    Rider& rider = *race.world.riders.find(race.axle);
+    rider.info.racing = false;
+    expectText(runScriptLine(*race.scripts, race.world, "race.riders()[1].time()"), "12", "it runs on for one who doesn't race");
+    rider.info.finished = true;
+    rider.info.race_time = 1050;
+    expectText(runScriptLine(*race.scripts, race.world, "race.riders()[1].time()"), "10.5", "and stops at the finish");
+}
+
 // Every function in the guide's table is there, and the other way round.
 void testGuide() {
     std::ifstream file(OR64_MODDING_GUIDE);
@@ -829,6 +850,9 @@ void testGuide() {
     TestRace race("");
     race.world.vehicles.put({0, 1}, Vehicle{});
     race.world.content.things = std::make_shared<const RoadThings>(RoadThings{{}, {*TextId::parse("my_mod:cow")}});
+    // The first example of "Mods that work together" as it is printed.
+    const std::size_t example = guide.find("    local waiting, arrives");
+    TestRace taxi(guide.substr(example, guide.find("\n\n", example) - example));
     std::set<std::string> listed;
     // What only ui.lua has is in a chapter of its own; ui_test looks at that.
     const std::size_t chapter = guide.find("## Every function");
@@ -1058,6 +1082,7 @@ int main() {
     testBroken();
 #if OR64_DEV_TOOLS
     testConsole();
+    testRiderTime();
     testGuide();
 #endif
     testRiderValues();

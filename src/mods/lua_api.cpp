@@ -1507,9 +1507,9 @@ int riderPlace(const World& world, const Rider& rider, const Args& args) {
 }
 int riderLap(const World& world, const Rider& rider, const Args& args) { return giveBack(args, std::min(rider.info.lap + 1, lapCount(world))); }
 int riderLaps(const World& world, const Rider&, const Args& args) { return giveBack(args, lapCount(world)); }
-// The race's clock, which stops for him when he has finished or is out.
+// The race's clock, which stops for him when he has finished or is out. It runs on for police and riders beside the race.
 int riderTime(const World& world, const Rider& rider, const Args& args) {
-    const bool is_done = !rider.info.racing && world.race.phase != RacePhase::COUNTDOWN;
+    const bool is_done = rider.info.finished || rider.info.wrecked || rider.info.busted;
     return giveBack(args, is_done ? static_cast<double>(rider.info.race_time) / 100 : static_cast<double>(world.race.time));
 }
 int riderIsRacing(const World&, const Rider& rider, const Args& args) { return giveBack(args, rider.info.racing); }

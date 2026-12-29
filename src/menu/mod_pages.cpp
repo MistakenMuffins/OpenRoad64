@@ -332,6 +332,9 @@ std::string ModPages::whoElseUses(const std::string& name, SDL_Scancode key, con
     for (int player = 0; player < MAX_SCREEN_PLAYERS; player++) {
         const PlayerControls& controls = m_settings.controls.players[static_cast<std::size_t>(player)];
         for (int input = 0; input < N64_INPUT_COUNT; input++) {
+            if (input >= N64_DPAD_UP && input <= N64_DPAD_RIGHT) {
+                continue;  // nothing in a race reads them
+            }
             const auto number = static_cast<std::size_t>(input);
             if ((key != SDL_SCANCODE_UNKNOWN && controls.keys[number] == key) || (player == m_player && pad.exists() && padsInUse(controls)[number] == pad)) {
                 add(player, inputLabel(input));

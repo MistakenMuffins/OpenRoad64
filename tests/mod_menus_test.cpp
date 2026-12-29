@@ -192,6 +192,10 @@ void testButtons(Hands& hands) {
     hands.choose("Horn");
     hands.key(SDLK_F1);
     check(hands.menu.isListening(), "F1 is for the settings");
+    hands.key(SDLK_1);
+    check(hands.value("Horn") == "1" && hands.menu.row(hands.menu.findRow("Horn")).help.find(langText("settings.mods.buttons.twice", {{"others", ""}})) == std::string::npos,
+          "1 is the N64's D-pad, which does nothing in a race");
+    hands.choose("Horn");
     hands.key(SDLK_J);
     check(!hands.menu.isListening() && hands.value("Horn") == "J", "another key");
     hands.click(hands.menu.controlRect(hands.menu.findRow("Horn"), 1));

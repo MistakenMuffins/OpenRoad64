@@ -10,6 +10,7 @@
 #include "assets/heard_names.hpp"
 #include "game/core/angles.hpp"
 #include "game/cues.hpp"
+#include "game/riders/orders.hpp"
 #include "mods/lua_args.hpp"
 #include "mods/lua_things.hpp"
 
@@ -57,7 +58,10 @@ void readCommon(const ScriptState& state, const Args& args, const Options& optio
     }
     if (options.has("at")) {
         cue.has_place = true;
-        cue.place = readPlace(options, "at");
+        // A rider, a person, a vehicle or an object is a place too. Only those have a metatable.
+        const sol::object at = options.get("at");
+        const bool is_thing = at.get_type() == sol::type::table && at.as<sol::table>()[sol::metatable_key].valid();
+        cue.place = is_thing ? placeOf(*state.world, aimFromLua(state, options.placeOf("at"), at)) : readPlace(options, "at");
     }
     if (options.has("rider")) {
         cue.rider = riderFromLua(state, options.get("rider"));
