@@ -59,6 +59,7 @@ struct BikeKind {
 };
 
 struct TrackPath;  // race/track_path.hpp
+class RoadMap;     // race/road_map.hpp
 
 struct TrackKind {
     std::string name_key;
@@ -71,6 +72,7 @@ using SharedValue = std::variant<bool, double, std::string>;
 struct Content {
     ContentList<BikeKind> bikes;
     ContentList<TrackKind> tracks;
+    std::shared_ptr<const RoadMap> road_map;  // all roads of the world, for free cars. Null: they know of none
     RideTuning ride_tuning;
     RiderTables riders;
     std::vector<VehicleModel> vehicles;  // in the original's order, from which it picks by chance

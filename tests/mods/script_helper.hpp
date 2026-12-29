@@ -65,6 +65,7 @@ inline Content scriptContent() {
     bike.name_key = "bike";
     content.bikes.add(*TextId::parse("base:starter"), bike);
     content.riders = madeUpContent().riders;
+    content.road_map = madeUpContent().road_map;
     for (const auto& [id, profile] : madeUpContent().riders.profiles) {
         content.riders.profiles.find(id)->bike = *TextId::parse("base:starter");
     }

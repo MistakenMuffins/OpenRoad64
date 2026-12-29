@@ -7,7 +7,6 @@
 
 namespace {
 
-constexpr float HALF_WIDTH = 0.9f;    // of a bike, with some room
 constexpr float LOW = 0.4f;           // metres above the ground: a bike rides over what is lower ...
 constexpr float HIGH = 2;             // ... and under what is higher
 
@@ -36,20 +35,20 @@ float distanceBetween(const Line& a, const Line& b) {
 
 bool isInHeight(float bottom, float top, float ground) { return bottom < ground + HIGH && top > ground + LOW; }
 
-bool stopsAt(const Wall& wall, const Line& line, float ground) {
+bool stopsAt(const Wall& wall, const Line& line, float ground, float half_width) {
     const Vec2f a = RR_vec3ToVec2(wall.a);
     const Vec2f b = RR_vec3ToVec2(wall.b);
     if (wall.kind == WallKind::TRIANGLE) {
         const Vec2f c = RR_vec3ToVec2(wall.c);
         const float bottom = std::min({wall.a.z, wall.b.z, wall.c.z});
         const float top = std::max({wall.a.z, wall.b.z, wall.c.z});
-        return isInHeight(bottom, top, ground) && std::min({distanceBetween(line, {a, b}), distanceBetween(line, {b, c}), distanceBetween(line, {c, a})}) < HALF_WIDTH;
+        return isInHeight(bottom, top, ground) && std::min({distanceBetween(line, {a, b}), distanceBetween(line, {b, c}), distanceBetween(line, {c, a})}) < half_width;
     }
-    return isInHeight(RR_minF(wall.a.z, wall.b.z), RR_maxF(wall.a.z, wall.b.z) + wall.height, ground) && distanceBetween(line, {a, b}) < HALF_WIDTH + wall.thickness;
+    return isInHeight(RR_minF(wall.a.z, wall.b.z), RR_maxF(wall.a.z, wall.b.z) + wall.height, ground) && distanceBetween(line, {a, b}) < half_width + wall.thickness;
 }
 
 // Of the square of the map that the piece ends in: the pieces are much shorter than a square.
-bool isSquareClear(const WorldMap& map, const Line& piece, float ground) {
+bool isSquareClear(const WorldMap& map, const Line& piece, float ground, float half_width) {
     constexpr int SQUARES = WorldCell::SQUARES;
     const int half = map.width * map.cell_size >> 1;
     const int square_size = map.cell_size / SQUARES;
@@ -66,13 +65,13 @@ bool isSquareClear(const WorldMap& map, const Line& piece, float ground) {
     }
     const CellSquare& things = cell.square(x % SQUARES, y % SQUARES);
     for (std::uint32_t i = 0; i < things.walls.count; i++) {
-        if (stopsAt(cell.walls[cell.wall_numbers[things.walls.first + i]], piece, ground)) {
+        if (stopsAt(cell.walls[cell.wall_numbers[things.walls.first + i]], piece, ground, half_width)) {
             return false;
         }
     }
     for (std::uint32_t i = 0; i < things.scenery.count; i++) {
         const SceneryItem& item = cell.scenery[cell.scenery_numbers[things.scenery.first + i]];
-        if (std::fabs(item.position.z - ground) < 4 && RR_vec2SegmentDistance(piece.from, piece.to, RR_vec3ToVec2(item.position)) < item.radius + HALF_WIDTH) {
+        if (std::fabs(item.position.z - ground) < 4 && RR_vec2SegmentDistance(piece.from, piece.to, RR_vec3ToVec2(item.position)) < item.radius + half_width) {
             return false;
         }
     }
@@ -86,7 +85,7 @@ bool isForBikes(Surface surface) {
 
 }  // namespace
 
-bool isClearLine(const Ride& ride, const Vec3f& from, const Vec2f& to) {
+bool isClearLine(const Ride& ride, const Vec3f& from, const Vec2f& to, float half_width) {
     constexpr float PIECE = 2;        // metres
     constexpr float STEEPEST = 0.5f;  // up or down for each metre
     constexpr float ABOVE = 1.5f;     // from so high above the last piece it looks down for the next
@@ -111,7 +110,7 @@ bool isClearLine(const Ride& ride, const Vec3f& from, const Vec2f& to) {
             return false;
         }
         const float ground = point.z / GROUND_UNITS_PER_METRE;
-        if ((i > 0 && std::fabs(ground - height) > PIECE * STEEPEST) || !isSquareClear(ride.ground.map, piece, ground)) {
+        if ((i > 0 && std::fabs(ground - height) > PIECE * STEEPEST) || !isSquareClear(ride.ground.map, piece, ground, half_width)) {
             return false;
         }
         height = ground;

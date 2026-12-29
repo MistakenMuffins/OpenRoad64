@@ -4,6 +4,13 @@ add_library(game STATIC
     cues.cpp
     gestures.cpp
     cars/car_driver.cpp
+    cars/car_others.cpp
+    cars/car_road.cpp
+    cars/car_route.cpp
+    cars/car_steering.cpp
+    cars/car_stuck.cpp
+    cars/car_tasks.cpp
+    cars/car_turn.cpp
     cars/car_physics.cpp
     cars/car_tuning.cpp
     cars/free_cars.cpp
@@ -44,6 +51,7 @@ add_library(game STATIC
     race/race_content.cpp
     race/race_step.cpp
     race/racer_info.cpp
+    race/road_map.cpp
     race/road_place.cpp
     race/roads.cpp
     race/score.cpp

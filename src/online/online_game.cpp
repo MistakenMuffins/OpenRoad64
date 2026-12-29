@@ -109,6 +109,7 @@ void OnlineGame::connect(std::unique_ptr<Transport> transport, Address host, con
         useWorldsOf(mods);
         content.tracks = m_data.content.tracks;
         content.things = m_data.content.things;
+        content.road_map = m_data.content.road_map;
         content.added_world = m_data.content.added_world;
     };
     m_client = std::make_unique<Client>(std::move(transport), host, std::move(settings));
