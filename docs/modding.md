@@ -1,6 +1,6 @@
 # Making mods
 
-A mod is a folder in `mods/`. It can add bikes and tracks, change existing ones, and react to what
+A mod is a folder in `mods/`, beside the program. It can add bikes and tracks, change existing ones, and react to what
 happens in a race. The base game is a mod too (`mods/base`), so it has nothing that yours can't use.
 `mods/example_fast_fists` is a small finished mod to copy from, `mods/example_gap` one that adds to the HUD and the menus,
 and `mods/example_signals` makes traffic lights and railroad crossings work.
@@ -8,7 +8,31 @@ and `mods/example_signals` makes traffic lights and railroad crossings work.
     mods/my_mod/
         mod.json          what it is
         main.lua          runs when the mod loads (optional)
+        ui.lua            what a player sees: HUD, menus and drawings (optional)
         lang/en.json      its words, one file per language (optional)
+
+## Your first mod in five minutes
+
+1. Make the folder `mods/my_mod`, beside the others there, and put two text files into it. `mod.json`:
+
+        { "id": "my_mod", "version": 1, "name": "My Mod", "needs": ["base"] }
+
+   and `main.lua`:
+
+        events.onRaceStart(function()
+            for _, rider in ipairs(race.riders()) do
+                rider.giveWeapon(Weapon.CHAIN)
+            end
+            log("everybody has a chain")
+        end)
+
+2. Start the program. Settings, Mods lists "My Mod": it is on, and if something is wrong with it, it says what.
+3. Start a race: everybody has a chain in his hand.
+4. The newest file in the folder `logs`, beside the program, has your line "everybody has a chain". Mistakes stand there too, with the
+   file, the line and the reason. Look there first whenever nothing happens, see [When something is wrong](#when-something-is-wrong).
+
+The program reads the files of all mods when it starts, and again when you leave the World Editor. So start it again after each change: a new
+race, or switching the mod off and on, isn't enough.
 
 ## mod.json
 
@@ -26,7 +50,7 @@ and `mods/example_signals` makes traffic lights and railroad crossings work.
 | `version` | A whole number from 1. Raise it with every release |
 | `name` | What players see |
 | `kind` | `gameplay` (the default) changes the race, so every player in it needs the mod. `visual` is only for this player: it can look at the race but not change it |
-| `needs` | Mods that must load before yours, such as one whose bikes you change. Optional |
+| `needs` | Mods that must load before yours, such as one whose bikes you change. A gameplay mod can only need gameplay mods. Optional |
 | `works_with` | Mods that load before yours if they are there, for one that adds something to them but also goes without. Optional |
 | `replaces` | Your models, animations, sounds, songs and effects in the place of the game's: `{ "base:model_car_taxi": "my_mod:model_taxi" }`, see [Replacing the game's own](#replacing-the-games-own). Optional |
 | `sound_groups` | Sounds that you add to groups, of which one is heard by chance, see [Groups of sounds](#groups-of-sounds). Optional |
@@ -34,8 +58,8 @@ and `mods/example_signals` makes traffic lights and railroad crossings work.
 | `options` | What players can set, see "Options". Optional |
 | `inputs` | Keys and buttons for your mod, see "Controls". Only for gameplay mods. Optional |
 
-`base` always loads first, then what a mod needs or works with, otherwise in the order of the player's list. If two mods replace
-the same thing, the last one wins.
+`base` always loads first, then what a mod needs or works with, otherwise in the order of the player's list. If mods name each other in
+`works_with`, in a circle, that list decides among them. If two mods replace the same thing, the last one wins.
 
 Files can be `.lua`, `.json`, `.txt`, `.md`, `.png`, `.jpg`, `.ogg`, `.wav` and `.glb`. Names of files
 and folders have only small letters, digits, `_` and `-`. Text is saved as UTF-8. Other files and
@@ -84,6 +108,10 @@ are never needed, and everybody keeps his own.
 events you want. The functions you give to `events` run during a race, on this PC if nobody else is in it, and online on the host only; the other
 players are told the result. Each function works only at its time, and says so otherwise.
 
+`main.lua` loads anew for each race, but not when the player restarts one. So set what belongs to one race in `events.onRaceStart`. `ui.lua`
+loads when the program starts, and again when other mods are in use, as after joining somebody. The other files of your mod, such as
+`require("ai/chase")`, load with whichever of the two asks for them.
+
 ## Every function
 
 *Loading*: while `main.lua` runs. *Race*: inside an event; in `ui.lua`, whenever there is a race. What changes the race, or
@@ -91,9 +119,16 @@ draws random numbers, only works in `main.lua`. Riders, people, vehicles
 and objects are only good in the race that you got them in, so don't keep them for the next one. A dot and a colon both work:
 `rider.addDamage(20)` and `rider:addDamage(20)`.
 
+Where a function takes a place, that is `{ x =, y =, z = }`, or a rider, a person, a vehicle or an object: then it is where that one is. The
+distances of `race.vehiclesNear`, `race.peopleNear`, `race.objectsNear` and `race.thingsNear` are straight ones, height included, to the middle
+of a vehicle and to the foot of anything else: a long truck beside you may be 8 metres away.
+
+In `ui.lua` there are only these events: `onRaceStart`, `onRaceEnd`, `onRide`, and `on` for those of other mods. `main.lua` has all others,
+and not `onRaceEnd` and `onRide`.
+
 | Function | When | What |
 |---|---|---|
-| `race.addRider({ name =, bike =, control =, profile =, x =, y =, z =, heading =, speed =, in_race = })` | Race | Adds a rider and returns them: at the back, or where you say, see [Riders beside the race](#riders-beside-the-race). Without `bike` it gets the first bike there is, without `control` it is `RiderControl.COMPUTER`. `profile` is one of `content.riders()`: its name, bike, clothes and way of riding, but for what you name yourself |
+| `race.addRider({ name =, bike =, control =, profile =, x =, y =, z =, heading =, speed =, in_race = })` | Race | Adds a rider and returns them: at the back, or where you say, see [Riders beside the race](#riders-beside-the-race). Without `bike` it gets the first bike there is, without `control` it is `RiderControl.COMPUTER`. `profile` is one of `content.riders()`: its name, bike, clothes and way of riding, but for what you name yourself. A name has 1 to 64 bytes |
 | `race.riders()` | Race | A list of all riders |
 | `race.track()` | Race | The track's ID |
 | `race.isRunning()` | Always | `false` while loading, and in `ui.lua` whenever there is no race |
@@ -209,13 +244,13 @@ and objects are only good in the race that you got them in, so don't keep them f
 | `rider.distanceLeft()` | Race | Metres to the finish, or `nil` where there is none |
 | `rider.metresBehindLeader()` | Race | Behind the first player who is still in the race |
 | `rider.nearest()` | Race | Two values: the rider nearest to him on the track, and how many metres that one is ahead (less than 0: behind). `nil` if there is none |
-| `rider.sign()` | Race | Two values: which way to go, such as `Turn.LEFT_SHARP`, and `true` if that is only the way back to the track. `nil` if there is no sign now |
+| `rider.sign()` | Race | Two values: which way to go, `Turn.STRAIGHT`, `LEFT`, `LEFT_SHARP`, `RIGHT`, `RIGHT_SHARP` or `BACK`, and `true` if that is only the way back to the track. `nil` if there is no sign now |
 | `rider.isPressed("my_mod:horn")` | Race | Whether he holds this button of a mod, see "Controls". Never of a computer rider. For your own mod's `"horn"` is enough |
 | `rider.wasPressed("my_mod:horn")` | Race | The same, but only in the step in which he began to press it |
 | `rider.controls()` | Race | What a player holds in this step: `{ steer =, pitch =, throttle =, buttons = }`, as `rider.setControls` takes them, so `steer` is from -1 to 1 and not only pressed or not. `nil` for a computer rider |
-| `rider.enter(thing, { camera_distance =, camera_height = })` | Race | They sit in that vehicle or object from now on. `false` if that isn't possible. See "Driving and flying" |
+| `rider.enter(thing, { camera_distance =, camera_height = })` | Race | They sit in that vehicle or object from now on. The first from 1 to 500, the second from 0 to 500. `false` if that isn't possible. See "Driving and flying" |
 | `rider.leave({ x =, y =, z =, heading =, speed = })` | Race | They are on their bike again, with the next step. `false` if they sit in nothing |
-| `rider.seat()` | Race | Two values: the vehicle or object that they sit in, and `true` if it is a vehicle that they drive. `nil` if they are on their bike, and once they were told to leave |
+| `rider.seat()` | Race | Three values: the vehicle or object that they sit in, `true` if it is a vehicle that they drive, and `true` if it is a vehicle at all. `nil` if they are on their bike, and once they were told to leave |
 | `rider.waterDepth()` | Race | Grows while his bike is in water; above 0.15 it sinks |
 | `rider.setLights(on)` | Race | The lights of their bike. They only shine when it is dark. Off, unless a mod switches them on |
 | `rider.hasLights()` | Race | |
@@ -230,12 +265,12 @@ and objects are only good in the race that you got them in, so don't keep them f
 | `rider.chase(target)` | Race | They go after that one as fast as they can, and hit a rider |
 | `rider.overtake(target, { distance = 10 })` | Race | They pass that one, until they are so many metres ahead |
 | `rider.flee(target, { distance = 250 })` | Race | They ride away from that one, until they are so many metres apart |
-| `rider.goTo(target)` | Race | They ride to a place, `{ x =, y =, z = }`, or to somebody, and stay there |
+| `rider.goTo(target)` | Race | They ride to a place, or to where somebody or an object is, and stay there |
 | `rider.turnRound()` | Race | They turn on the road and do what they did in the other direction |
 | `rider.stop()` | Race | They stop at the right side of the road and stay there |
 | `rider.patrol({ speed = 25, backward = true })` | Race | They ride calmly along the road. Both options can be left out |
 | `rider.endTask()` | Race | They go back to the race, in its direction |
-| `rider.task()` | Race | Three values: a `RideTask`, such as `RideTask.CHASE`, or `RideTask.NONE`; to whom or where, or `nil`; and whether they have done it |
+| `rider.task()` | Race | Three values: `RideTask.FOLLOW`, `CHASE`, `OVERTAKE`, `FLEE`, `GO_TO`, `TURN_ROUND`, `STOP`, `PATROL` or `NONE`; to whom or where, or `nil`; and whether they have done it |
 | `rider.isBackward()` | Race | Whether they ride against the race, or are about to turn round for that |
 | `rider.setTarget(who)` | Race | Whom a computer rider goes for: a rider, a person, a vehicle or a place `{ x =, y =, z = }`. `false`: nobody, `nil`: their own choice again. See "Whom they go for" |
 | `rider.target()` | Race | Two values: whom they are after now, and `true` if a mod wants it so. The first is `false` if it is nobody on the mod's wish, and `nil` if they want to hit nobody themselves |
@@ -243,7 +278,7 @@ and objects are only good in the race that you got them in, so don't keep them f
 | `rider.nearestPerson({ ahead = 100 })` | Race | The next person on their feet on the road ahead or its shoulders, so many metres away at most. Ahead is where the race goes. Three values: the person, how many metres ahead, and how many to the right (less than 0: to the left). `nil` if there is nobody. For players too |
 | `rider.nearestVehicle({ ahead = 100 })` | Race | The same for the next car or truck, also a free one that is on the road |
 | `race.people()` | Race | A list of everybody on foot, also those who lie there |
-| `race.peopleNear(place, metres)` | Race | A list of those who are so near to a place, a rider, a vehicle or another person, the nearest first |
+| `race.peopleNear(place, metres)` | Race | A list of those who are so near to a place, the nearest first |
 | `race.addPerson({ x =, y =, z =, heading =, look =, walks =, runs =, stays = })` | Race | Puts somebody on the ground there and returns them. See "People at the road" |
 | `person.position()` | Race | `x, y, z` in metres |
 | `person.setPosition(x, y, z)` | Race | Puts them there at once. In the air they fall |
@@ -270,15 +305,15 @@ and objects are only good in the race that you got them in, so don't keep them f
 | `race.policeRules()` | Race | `{ most_riders, per_km, ahead, back_after, chase_seconds, most_cars, car_share, car_chase_seconds, car_speed }` of this race |
 | `race.setPoliceRules({ ... })` | Race | Changes them in the middle of the race; what you leave out stays. See "Police" |
 | `race.vehicles()` | Race | A list of all cars and trucks, those of the traffic and free ones |
-| `race.vehiclesNear(place, metres)` | Race | A list of those that are so near to a place, a rider, a person or another vehicle, the nearest first |
+| `race.vehiclesNear(place, metres)` | Race | A list of those that are so near to a place, the nearest first |
 | `race.vehicleModels()` | Race | A list of the models that `race.addVehicle` knows, such as `base:model_car_taxi`, and of what mods have added with `content.addVehicle` |
 | `race.addVehicle({ model =, x =, y =, z =, heading =, distance =, oncoming = })` | Race | One more car or truck. Returns it, or `nil` if `distance` is behind the end of the track. See "Free cars" |
 | `race.removeVehicle(vehicle)` | Race | It is gone at once |
 | `content.addVehicle(id, { model =, like =, length =, width =, height =, mass =, front = })` | Loading | A new kind of vehicle that looks like any model, for `race.addVehicle`. See "Vehicles of any model" |
 | `race.groundAt(x, y, z)` | Race | Gives two values: how high the ground is there, in metres, and what it is, such as `Surface.ROAD`. Without `z` it is the highest ground, such as the bridge; with `z` the highest that isn't more than a metre above that, such as the road below the bridge, or the lowest if all of it is higher. `nil` where no ground is. See "Asking about the world" |
-| `race.trackPoint(distance, side)` | Race | Gives `x, y, z, heading`: the place so many metres along the track and so many to the right of the middle of the road, less than 0 to the left, and where the race goes there, in degrees. Without `side` it is the middle. `nil` behind the end of the track; on a circuit it goes on into the next lap |
+| `race.trackPoint(distance, side)` | Race | Gives `x, y, z, heading`: the place so many metres along the track and so many to the right of the middle of the road, less than 0 to the left, and where the race goes there, in degrees. Without `side` it is the middle. `nil` behind the end of the track; on a circuit it goes on into the next lap. The distance counts from 0, less is an error. How wide the road is can't be asked: go to the side with `race.groundAt` until the surface is no road |
 | `race.trackPlace(x, y)` | Race | The other way round. Gives `distance, side` of the place on the track that is nearest, also from far away |
-| `race.isWayFree(from, to)` | Race | Whether nothing stands on the straight line between two places, riders, people or vehicles. If something does it gives `false, x, y, z`, the nearest place where it is. See "Asking about the world" |
+| `race.isWayFree(from, to)` | Race | Whether nothing stands on the straight line between two places. If something does it gives `false, x, y, z`, the nearest place where it is. See "Asking about the world" |
 | `race.setTrafficMindsRiders(on)` | Race | Whether all cars brake for riders and people in their way. The original's don't |
 | `rider.startChase(other)` | Race | Only for the computer's police: from now on they are after that one and nobody else. Gives whether they do: not if they have crashed or aren't out, or if the other one is out of the race |
 | `rider.endChase()` | Race | Only for the computer's police: they are after nobody any more. Whoever patrols goes back to it, the others stop at the roadside |
@@ -288,7 +323,7 @@ and objects are only good in the race that you got them in, so don't keep them f
 | `rider.setSiren(on)` | Race | Only for the police, players too: `true` or `false`, and with `nil` it is as usual again |
 | `rider.hasSiren()` | Race | |
 | `vehicle.position()` | Race | Three values, in metres |
-| `vehicle.setPosition(x, y, z)` | Race | Puts it there at once. Like the other three that set its motion, this takes a car out of the traffic by itself, see "Free cars" |
+| `vehicle.setPosition(x, y, z)` | Race | Puts it there at once. Like `setVelocity`, `setHeading`, `setRotation` and `setSpin`, this takes a car out of the traffic by itself, see "Free cars" |
 | `vehicle.velocity()` | Race | As for riders, like the next five |
 | `vehicle.setVelocity(x, y, z)` | Race | |
 | `vehicle.heading()` | Race | |
@@ -314,7 +349,7 @@ and objects are only good in the race that you got them in, so don't keep them f
 | `vehicle.follow(target, { distance = 15 })` | Race | It drives behind a rider, a person or another vehicle |
 | `vehicle.chase(target)` | Race | It goes after that one as fast as it can, and rams them |
 | `vehicle.flee(target, { distance = 250 })` | Race | It drives away from that one, until they are so many metres apart |
-| `vehicle.goTo(target)` | Race | It drives to a place, `{ x =, y =, z = }`, or to somebody, and stops there |
+| `vehicle.goTo(target)` | Race | It drives to a place, or to where somebody or an object is, and stops there |
 | `vehicle.turnRound()` | Race | It turns on the road, and then goes on with what it did |
 | `vehicle.stop()` | Race | It stops at the side of the road and stays there |
 | `vehicle.endTask()` | Race | It brakes and stands where it is. For one of the traffic nothing happens |
@@ -346,7 +381,7 @@ and objects are only good in the race that you got them in, so don't keep them f
 | `race.addObject({ model =, x =, y =, z =, heading =, scale =, solid =, loose = })` | Race | Puts a model of the game or of a mod into the world and returns the object. See "Moving things yourself" |
 | `race.removeObject(object)` | Race | It is gone at once |
 | `race.objects()` | Race | A list of all objects, of every mod |
-| `race.objectsNear(place, metres)` | Race | A list of those that are so near to a place, a rider, a person, a vehicle or another object, the nearest first |
+| `race.objectsNear(place, metres)` | Race | A list of those that are so near to a place, the nearest first |
 | `object.position()` | Race | Three values, in metres: where its foot is |
 | `object.setPosition(x, y, z)` | Race | |
 | `object.velocity()` | Race | As for riders, like the next five |
@@ -367,7 +402,7 @@ and objects are only good in the race that you got them in, so don't keep them f
 | `object.gravity()` | Race | |
 | `object.setGravity(times)` | Race | For a loose one, from -10 to 10: 1 is as usual, 0 lets it hover |
 | `object.setScale(scale)` | Race | From 0.01 to 100 times as large as its model, also for whoever runs into it |
-| `object.setAnimation(id)` | Race | The animation of its model that it plays from now on, such as `"my_mod:walk"`. `nil`: the one that the model always plays |
+| `object.setAnimation(id)` | Race | The animation that it plays from now on, over and over. `"my_mod:walk"` is the one called `walk` in the model's own file; begin each name with your mod's. `nil`: the first one, which the model always plays |
 | `object.putBack()` | Race | For one from `race.takeThing`: it is gone, and the thing stands in its old place again. `false` if it never stood there |
 | `race.addZone({ name =, x =, y =, z =, radius =, height = })` | Race | One more zone for this race, as in a [world.json](#zones). `x`, `y` and `z` are the middle of its floor. At most 500 of all scripts |
 | `race.removeZone(name)` | Race | Takes away all zones of scripts with that name, and says whether there was one. Those of a world.json stay |
@@ -379,42 +414,42 @@ and objects are only good in the race that you got them in, so don't keep them f
 | `sky.weather()` | Race | All parts, each from 0 to 1: `sky.weather().rain` |
 | `content.addBike(id, { name_key =, like =, mass =, max_torque =, max_rpm =, max_braking_torque = })` | Loading | The ID begins with your mod's: `my_mod:chopper`. `name_key` is needed. A bike has over a hundred values that fit together, so a new one is a copy of the bike in `like` (without it, of the first one) in how it looks and rides, but for what you name: `mass` in kg, torques in Nm |
 | `content.changeBike(id, { ... })` | Loading | Changes any mod's bike; what you leave out stays |
-| `content.bike(id)` | Always | A copy of its values: `content.bike("base:bike_dumoto_500").mass` |
-| `content.bikes()` | Always | A list of all IDs |
-| `content.addTrack(id, { name_key =, like = })` | Loading | A track that goes the same way as the one in `like`. Ways of your own come later |
+| `content.bike(id)` | Always* | A copy of its values: `content.bike("base:bike_dumoto_500").mass` |
+| `content.bikes()` | Always* | A list of all IDs |
+| `content.addTrack(id, { name_key =, like = })` | Loading | A track that goes the same way as the one in `like`. For a way of your own draw a road with `"race": true`, see [Roads](#roads) |
 | `content.changeTrack(id, { ... })` | Loading | |
-| `content.track(id)` | Always | `name_key`, and `length` in metres |
-| `content.tracks()` | Always | |
+| `content.track(id)` | Always* | `name_key`, and `length` in metres |
+| `content.tracks()` | Always* | |
 | `content.addRider(id, { name =, second_name =, like =, level =, gang =, bike =, weapon =, drive_style =, fight_style =, pace_style = })` | Loading | Somebody whom the computer can bring to a race; see "The computer's riders". `name` is needed |
 | `content.changeRider(id, { ... })` | Loading | |
-| `content.rider(id)` | Always | A copy of these values |
-| `content.riders()` | Always | A list of all IDs |
+| `content.rider(id)` | Always* | A copy of these values |
+| `content.riders()` | Always* | A list of all IDs |
 | `content.addDriveStyle(id, { like =, ... })` | Loading | How somebody steers and brakes |
 | `content.changeDriveStyle(id, { ... })` | Loading | |
-| `content.driveStyle(id)` | Always | A copy of its values |
-| `content.driveStyles()` | Always | |
+| `content.driveStyle(id)` | Always* | A copy of its values |
+| `content.driveStyles()` | Always* | |
 | `content.addFightStyle(id, { like =, ... })` | Loading | Whom somebody wants to hit, and how often |
 | `content.changeFightStyle(id, { ... })` | Loading | |
-| `content.fightStyle(id)` | Always | A copy of its values |
-| `content.fightStyles()` | Always | |
+| `content.fightStyle(id)` | Always* | A copy of its values |
+| `content.fightStyles()` | Always* | |
 | `content.addPaceStyle(id, { like =, ... })` | Loading | How fast somebody rides, and how they keep to the players |
 | `content.changePaceStyle(id, { ... })` | Loading | |
-| `content.paceStyle(id)` | Always | A copy of its values |
-| `content.paceStyles()` | Always | |
+| `content.paceStyle(id)` | Always* | A copy of its values |
+| `content.paceStyles()` | Always* | |
 | `content.addAttachment(id, { model =, on =, place =, position =, turn =, scale =, for_everybody = })` | Loading | Something to wear, or for a bike; see "Hats, plates and other attachments". `model`, `on` and `place` are needed |
-| `content.attachment(id)` | Always | A copy of `model`, `on`, `place`, `scale` and `for_everybody` |
-| `content.attachments()` | Always | A list of all IDs |
+| `content.attachment(id)` | Always* | A copy of `model`, `on`, `place`, `scale` and `for_everybody` |
+| `content.attachments()` | Always* | A list of all IDs |
 | `content.addAnimation(id, { animation =, cruiser = })` | Loading | A new movement for riders, see [New animations](#new-animations). `cruiser`: another file for riders on cruisers |
-| `content.animations()` | Always | A list of the IDs of all that mods have added |
+| `content.animations()` | Always* | A list of the IDs of all that mods have added |
 | `content.addToGroup(group, id, { weight =, seat =, min_speed =, max_speed = })` | Loading | Puts an animation into a group, of which one is picked by chance. The options can be left out |
 | `content.setPlace(model, place, { from =, position =, turn = })` | Loading | Adds a place to one bike or rider, or moves one |
-| `content.addLight(id, kind, { position = { x =, y =, z = }, glow =, turn =, color = { red =, green =, blue = } })` | Loading | A light on a bike, `base:bike_dumoto_500`, or on everything with a model, `base:model_car_taxi`. `kind`: `LightKind.HEAD`, `TAIL`, `STREET`, `LANTERN` or `GLOW`, which only glows and lights nothing, or one of the signals. `glow`: how large the glow is, 1 is usual and 0 none. `turn`: so many degrees further to the left it shines, 0 is usual. `color`: each from 0 to 1, such as `{ red = 1 }`; without it the light has the colour of its kind. In metres from the model's middle: `x` ahead, `y` to the left, `z` up. The first one takes the place of all that the thing has by itself. See "Lights and the folder objects" |
+| `content.addLight(id, kind, { position = { x =, y =, z = }, glow =, turn =, color = { red =, green =, blue = } })` | Loading | A light on a bike, `base:bike_dumoto_500`, or on everything with a model, `base:model_car_taxi`. `kind`: `LightKind.HEAD`, `TAIL`, `STREET`, `LANTERN` or `GLOW`, which only glows and lights nothing, or one of the signals. `glow`: how large the glow is, 1 is usual, 0 none and 20 the most. `turn`: so many degrees further to the left it shines, 0 is usual. `color`: each from 0 to 1, such as `{ red = 1 }`; without it the light has the colour of its kind. In metres from the model's middle, at most 50: `x` ahead, `y` to the left, `z` up. At most 16 for each thing. The first one takes the place of all that the thing has by itself. See "Lights and the folder objects" |
 | `content.removeLights(id)` | Loading | It has none then |
 | `content.ignoreLighting(id)` | Loading | A bike or a model, also one of your own, that always keeps its full colours: no sun, night, lamps or shadows change it. Things to pick up are so already |
 | `events.onRaceStart(function() end)` | Loading | When a race begins. Also in `ui.lua` |
-| `events.onRaceEnd(function() end)` | Loading, only `ui.lua` | When a race is over, just before it is left for the pages after it: the last chance to ask about it. Not if the player leaves before |
+| `events.onRaceEnd(function() end)` | Loading, only `ui.lua` | When a race is over, just before it is left for the pages after it: the last chance to ask about it. Not if the player leaves before, and nothing else tells of that: keep up to date what you want to save |
 | `events.onStep(function() end)` | Loading | In every step of the race, so keep it short |
-| `events.onHit(function(attacker, victim) end)` | Loading | When `attacker` makes `victim` crash. `attacker` can be `nil` |
+| `events.onHit(function(attacker, victim) end)` | Loading | When `attacker` makes `victim` crash. A crash that is nobody else's fault doesn't come here: for that look in each step whether `rider.isOnBike()` has become `false` while `rider.seat()` is `nil`, or in `ui.lua` take `events.onRide` |
 | `events.onBlow(function(blow) end)` | Loading | A punch, a kick or a weapon lands, see below |
 | `events.onPickup(function(event) end)` | Loading | `event.rider` has picked up `event.pickup` |
 | `events.onPersonHit(function(event) end)` | Loading | `event.person` is run over or knocked down, once each. See "People at the road" |
@@ -433,8 +468,10 @@ and objects are only good in the race that you got them in, so don't keep them f
 | `random.float(max)` | Race | From 0 to `max` |
 | `log(...)` | Always | A line in the log. `print` is the same |
 | `print(...)` | Always | |
-| `langText(key, { name = value })` | Loading | The words for a key, in this player's language. Not in events, see below |
+| `langText(key, { name = value })` | `main.lua`: Loading. `ui.lua`: Always | The words for a key, in this player's language, with at most 8 values. See [Words](#words) |
 | `require(file)` | Always | Runs another file of your mod once and returns what it returned: `require("ai/chase")` for `ai/chase.lua` |
+
+*Always\**: in `ui.lua` only during a race. For menus there are `setup.bikes()` and `setup.tracks()`.
 
 Choices such as the gang are always written with their name, `Gang.COPS`. A misspelt one is an
 error, and so is a misspelt function or option.
@@ -449,9 +486,11 @@ error, and so is a misspelt function or option.
 
 `blow.kind` is `RideEvent.BLOW` for one that hits the rider, `BIKE_KICKED` for a kick at the bike and `WHEEL_JAMMED` for a weapon
 that gets into the front wheel. `blow.rider` was hit and `blow.other` did it. `blow.weapon` is what with, `Weapon.HANDS` also for
-kicks, and `blow.move` how: `AttackMove.PUNCH`, `BACKHAND`, `KICK`, `WEAPON` and so on. The names that end in `_TAP` are for a button
-that was only tapped, those in `_BACK` for a blow across to the other side. `blow.strength` is the health that it took, or for a bike
-how hard the push was. `blow.knocks_out` says whether he has none left. `blow.x`, `y` and `z` are where it landed.
+kicks, and `blow.move` how: `AttackMove.PUNCH`, `BACKHAND`, `KICK`, `PUNCH_TAP`, `BACKHAND_TAP`, `KICK_TAP`, `WEAPON`, `WEAPON_BACK`,
+`WHEEL_JAM`, `NUNCHAKU`, `NUNCHAKU_BACK`, `CHAIN`, `CHAIN_BACK`, `CATTLE_PROD`, `CATTLE_PROD_BACK`, `TAZER`, `TAZER_BACK`, `MACE_SPRAY` or
+`MACE_SPRAY_BACK`. The names that end in `_TAP` are for a button that was only tapped, those in `_BACK` for a blow across to the other side.
+`blow.strength` is the health that it took, or for a bike how hard the push was. `blow.knocks_out` says whether he has none left. `blow.x`, `y`
+and `z` are where it landed.
 
 ## The computer's riders
 
@@ -586,7 +625,7 @@ With an `offset` in their orders they ride there and not to the target, but they
 ## Tasks for the computer's riders
 
     events.onHit(function(attacker, victim)
-        if attacker and attacker.control() == RiderControl.COMPUTER then
+        if attacker.control() == RiderControl.COMPUTER then
             attacker.flee(victim, { distance = 300 })
         end
     end)
@@ -664,8 +703,8 @@ Whoever is away from it for more than 4 seconds is put back on it, but nobody wh
 
 `x` and `y` are needed in `race.addPerson`. They come to the ground there by themselves; `z` only decides which one, where a road
 crosses another. `heading` is in degrees, 0 along `x` and 90 along `y`. With `walks` or `runs` they set out that way, with `stays` they
-don't move, and else they stand and walk about as the others do. Without `look` everybody gets another one. Those whom a mod
-adds stay for the whole race, but for the ones that fall off the world.
+don't move, and with none of these they stand and walk about as the others do; only one of the three goes. Without `look` everybody gets another
+one. Those whom a mod adds stay for the whole race, but for the ones that fall off the world.
 
 `event.kind` is `RideEvent.PERSON_RUN_OVER`, `PERSON_KNOCKED_DOWN` (a blow, with `event.weapon`) or
 `PERSON_HIT_BY_VEHICLE`. `event.rider` did it, and is `nil` for a vehicle. `event.strength` is how hard, for a blow the health it took, and `event.x`, `y`
@@ -821,13 +860,14 @@ steep for a little throttle.
 | `model` | One of `race.vehicleModels()`: the cars and trucks of the game, and what `content.addVehicle` has added |
 | `x`, `y`, `z` | Where, in metres. It is free and stands there until you tell it something. It comes to the ground by itself; `z` only decides which one, where a road crosses another |
 | `heading` | Where it looks, in degrees: 0 is along x, 90 along y |
-| `distance` | Instead of a place: so many metres along the track, in its lane and as one of the traffic. It stays in the race, however far away the players are. On a circuit it goes on into the next lap |
+| `distance` | Instead of a place: so many metres along the track, in its lane and as one of the traffic. It stays in the race, however far away the players are. On a circuit it goes on into the next lap. Tag and Deathmatch are ridden on circuits too, so it works there |
 | `oncoming = true` | With `distance`: it comes towards the race |
 
 ### Vehicles of any model
 
 `content.addVehicle` makes a vehicle out of any model of the game or of a mod, while `main.lua` loads. After that it is a car like all
-others: each function for vehicles works with it, and all players see the same. The game's own traffic never picks one.
+others: each function for vehicles works with it, and all players see the same. The game's own traffic never picks one: to see some on the road,
+put them there in `events.onRaceStart`, one every so many metres with `distance`.
 
     content.addVehicle("my_mod:vehicle_engine", { model = "base:model_train_engine" })
     content.addVehicle("my_mod:vehicle_boxcar", { model = "base:model_train_boxcar" })
@@ -843,7 +883,7 @@ others: each function for vehicles works with it, and all players see the same. 
 | `content.addVehicle` | |
 |---|---|
 | `model` | The game's, such as `base:model_train_engine`, `_boxcar`, `_tanker`, `_flatbed` and `_caboose`, or a `.glb` file of yours, see "Your own models" |
-| `like` | How it drives: one of the game's vehicles such as `base:model_truck_logs`, or one added before. Cars are quick, trucks slow, and one like a police car has a siren and counts as police. Without it, it is like the first car of the game |
+| `like` | How it drives: one of the game's vehicles, or one added before. `log(table.concat(race.vehicleModels(), " "))` in an event lists them, such as `base:model_car_corvette`, `_car_police`, `_car_ranger` (a pickup), `base:model_ambulance` and `base:model_truck_logs`. Cars are quick, trucks slow, and one like a police car has a siren and counts as police. Without it, it is like the first car of the game |
 | `length`, `width`, `height` | In metres, from 0.3 to 100: how large it is for whoever runs into it. Without them it is as large as its model |
 | `mass` | In kilograms, from 50 to 200000. Without it, it is as heavy for its size as `like` |
 | `front` | Where the front of the model is, in degrees: 0 along x, 90 along y. A `.glb` file looks at you in Blender's front view. Without it the game's models look along their longer side; if one drives backwards, it needs 180 |
@@ -862,8 +902,9 @@ others: each function for vehicles works with it, and all players see the same. 
     local height, surface = race.groundAt(x, y, z)
     local is_free = race.isWayFree({ x = x, y = y, z = z + 40 }, race.riders()[1])
 
-`surface` is a `Surface`: `ROAD`, `DIRT_ROAD`, `SHOULDER_DIRT`, `SHOULDER_GRASS`, `SHOULDER_ROCK`, `DIRT`, `GRASS`, `ROCK`, `WATER`,
-`BUILDING`, `FENCE_BRICK`, `FENCE_METAL`, `FENCE_WOOD`, `TREES` or `NONE`.
+The ground is what bikes ride on: a thing, an object or a vehicle that stands there doesn't count, but the map's own bridges and roofs do.
+`surface` is a `Surface`: `ROAD`, `DIRT_ROAD`, `SHOULDER_DIRT`, `SHOULDER_GRASS`, `SHOULDER_ROCK`, `DIRT`, `GRASS`, `ROCK`, `WATER`, `BUILDING`,
+`FENCE_BRICK`, `FENCE_METAL`, `FENCE_WOOD`, `TREES` or `NONE`.
 
 For `race.isWayFree` the ground, walls, buildings and all large things that never move are in the way, but no trees, posts, riders, people or
 vehicles. For a rider, a person or a vehicle the line begins or ends a metre above their place, for `{ x =, y =, z = }` exactly there. A line through half
@@ -913,7 +954,10 @@ car within 6 metres and leaves it again, and another one is the horn. Both are i
 
 A vehicle drives by itself with what its driver holds: steering, throttle, `RideButton.BRAKE`, which also drives backwards once it stands,
 and `RideButton.WHEELIE` for the handbrake. The first one who gets in is the driver, all others only sit in it. An object does nothing by itself:
-your script reads `rider.controls()` and buttons of your own, and moves it. This is a whole helicopter, with "up" and "down" as two more `inputs`:
+your script reads `rider.controls()` and buttons of your own, and moves it. This is a whole helicopter, with "up", "down" and "fly", which gets in and
+out, as three more `inputs`. Its model is the file `models/model_helicopter.glb` of the mod, see [Your own models](#your-own-models):
+
+    local MODEL = "my_mod:model_helicopter"
 
     local helicopter
     events.onRaceStart(function()
@@ -955,7 +999,10 @@ your script reads `rider.controls()` and buttons of your own, and moves it. This
 
 - `loose = true` makes it hit the ground, buildings, riders and cars. What a hit does to its speed is in `velocity()`, and
   `events.onObjectHit` tells who ran into it. Without `loose` it goes through everything. `object.setGravity(0)` lets it hover.
-- `rider.enter` gives `false` if the rider is out of the race or their bike is wrecked. Who sits in another thing changes over.
+- `rider.enter` gives `false` if the rider is out of the race, busted or their bike is wrecked, or if the thing is gone. Before the start and
+  behind the finish it works, but a car keeps its brake on. Who sits in another thing changes over.
+- Getting in takes a car out of the traffic. When its driver leaves it stands where it is, free, until you tell it something:
+  `vehicle.giveBack()` sends it on its way.
 - A model has to be built facing forward, or it flies sideways, as the game's blimp does.
 - `camera_distance` is how far away the usual camera is, `camera_height` how high above the thing's foot it looks, both in metres. Without
   them they fit its size: that of a vehicle, and of an object what others run into. The blimp of the game is far larger than that, so it
@@ -970,7 +1017,8 @@ your script reads `rider.controls()` and buttons of your own, and moves it. This
   speed. `rider.setPosition` and the other three that set a motion move it. However far or high they go, nobody puts them back on the road.
 - `rider.leave()` puts them on their bike beside the thing, toward the middle of the road, as fast and as high as it is. You can name another place, a
   `heading` in degrees and a `speed` of up to 100 metres a second. They also leave if they fall, are busted or put back on the
-  road, if the thing is removed, and if a player leaves the race: then the computer rides on by bike. A car stands then until you tell it something.
+  road, if the thing is removed, and if a player leaves the race: then the computer rides on by bike.
+- To know who gets in and out, however that comes, compare `rider.seat()` with that of the step before.
 - An engine sound: `sound.play("my_mod:sound_rotor", { object = helicopter, loop = true })` goes along, and whoever sits in it hears it from the front.
   A vehicle has its own, until `vehicle.setEngineSound(false)`.
 
@@ -1094,7 +1142,9 @@ the bike is wrecked. Nobody takes them away: that is up to you, with `race.remov
 
 What you save is still there when the program starts again. It can be a number, a text, `true` or `false`, or a table of these, with
 names or as a list, and tables in it. Riders and the like can't be saved, but their names can. `save.get` gives a copy: after you
-have changed it, save it again. Each mod has its own, 256 KB altogether.
+have changed it, save it again. Each mod has its own, 256 KB altogether. A name has up to 100 bytes, and at most 8 tables can be in one another.
+`save.set` only keeps it in memory; the file is written every few seconds if something has changed, and at the end of a race and of the program.
+So saving at once whatever changes costs next to nothing, also in a piece of the HUD.
 
 In `main.lua` it only works in events, and is that of the PC on which the race runs: online the host's. `ui.lua` has the same one
 on its own PC, so there it is the player's. The file is `saves/mod_my_mod.json` beside the program. If it is damaged, the mod
@@ -1173,6 +1223,7 @@ The file for `my_mod:model_hat` is `models/model_hat.glb`. Its name must begin w
 1. Make it as large as it really is: 1 unit is 1 metre. Put the point that touches the place at the origin, such as the
    middle of the brim's opening for a hat.
 2. Its front must look at you when you press Numpad 1 (front view). For a plate, that is the side with the letters.
+   If a program of yours writes the file: in it +Z is ahead, +X to the left and +Y up, as glTF has it.
 3. Give it materials with a base color or an image. The image must be a PNG, not a JPEG, of at
    most 1024 x 1024.
 4. File > Export > glTF 2.0, format "glTF Binary (.glb)". In the settings leave the images on
@@ -1201,7 +1252,7 @@ A model can have parts that move, wherever it is used. There are two ways:
 |---|---|
 | `part` | The object's name in Blender |
 | `axis` | What it turns around: x is ahead, y to the left, z up. `[1, 0, 0]` if it isn't there, right for a windmill that looks ahead |
-| `speed` | Degrees a second, 90 if it isn't there. Less than 0 turns it the other way |
+| `speed` | Degrees a second, 90 if it isn't there. Less than 0 turns it the other way. A script can't change it: for a rotor that stops, make two animations and choose with `object.setAnimation` |
 | `wind` | `true`: slower when there is no wind |
 
 What one crashes into doesn't move with them.
@@ -1239,7 +1290,9 @@ count, and the game decides how fast it plays. The animations of weapons can't b
 A new movement for riders, such as a raised fist, is a file in the folder `anims` whose name begins with `anim_`. In it are
 objects or bones with the names of a rider's from the table above, and one animation of at most 60 seconds. Those that keep
 still in it go on with what the rider does anyway: animate only an arm, and he still leans into the turns. It begins and
-ends softly by itself. The bones' rest pose has to be how a rider sits on his bike: only how they move from there counts.
+ends softly by itself. The bones' rest pose has to be how a rider sits on his bike: only how they move from there counts. Without Blender any
+program that writes glTF will do: nodes with those names, each a child of the one it hangs on (`torso`, on it the upper arms, thighs and `neck`,
+then the forearms, lower legs and `head`), and turns for those that move. The same file can be in both of the groups below.
 
     content.addAnimation("my_mod:fist_pump", { animation = "my_mod:anim_fist_pump" })
     content.addToGroup("base:rider_finishes", "my_mod:fist_pump", { weight = 2 })
@@ -1310,14 +1363,14 @@ stereo, headphones, 5.1 and 7.1, and makes it quieter with the distance:
 | `rider` | It comes from there, wherever he rides. The player's own rider is always heard from the front |
 | `vehicle` | The same for a car or truck |
 | `object` | The same for one of the objects that mods put into the race |
-| `at` | `{ x =, y =, z = }` in metres: it stays there. Only one of these four |
+| `at` | `{ x =, y =, z = }` in metres: it stays there. So also for the voice of a person: take `person.position()`. Only one of these four |
 | none of them | It comes from the front and is as loud everywhere, such as a voice that announces something. Only then a stereo file is heard in stereo |
 | `volume` | From 0 to 1, which is the usual one |
 | `pitch` | Semitones up or down, from -48 to 48 |
 | `range` | In metres, up to 10000: from there on nothing is heard. Usually 130 |
 | `loop` | `true`: over and over until `sound.stop(number)`, the end of the race, or its rider, vehicle or object leaves |
 
-In `main.lua` everybody in the race hears it, online too, and it is in replays. In `ui.lua` only the player on this PC does, and it
+In `main.lua` everybody in the race hears it, online too and equally loud, and it is in replays. In `ui.lua` only the player on this PC does, and it
 works in the menus too; whatever has a `rider`, `vehicle`, `object` or `at` belongs to the race: while that is paused it waits, and is heard after it.
 
 A file is `sounds/sound_siren.ogg` for `my_mod:sound_siren`, and `songs/song_night_ride.ogg` for `my_mod:song_night_ride`. Both can be
@@ -1363,8 +1416,8 @@ large, and with `loop = true` it goes on until `effects.stop(number)`. `my_mod:e
 |---|---|
 | `picture` | A `.png` of at most 1024 pixels, here `sprites/sprite_flame.png`, or one of the game's. Without it a puff of smoke |
 | `count` | So many at once when it begins, up to 1000 |
-| `per_second`, `seconds` | So many more in each second, up to 1000, for so long. With `loop = true` they go on |
-| `life` | How many seconds each one lasts. A number, or two to pick any between them. Usually 1 |
+| `per_second`, `seconds` | So many more in each second, up to 1000, for so long, at most 600. With `loop = true` they go on. It needs `count`, `per_second` or both |
+| `life` | How many seconds each one lasts, from 0.01 to 60. A number, or two to pick any between them. Usually 1 |
 | `speed` | Metres a second when it begins; also a number or two |
 | `direction`, `spread` | `[ahead, left, up]`, usually up, and how many degrees away from there: 0 is straight, 180 everywhere, as usual |
 | `area` | They begin up to so many metres away from the place, to each side |
@@ -1456,10 +1509,10 @@ crashes into a box around it.
 | Entry of `objects` | What |
 |---|---|
 | `shape` | `box` (the default), `post`, which is round and upright, or `none`, so that one goes through it |
-| `size` | Along its x (ahead), y (to the left) and z (up), in metres, around its origin. Without it that of the model. A post is as thick as the larger of the first two |
+| `size` | Along its x (ahead), y (to the left) and z (up), in metres, around its origin. Each from 0.01 to 200. Without it that of the model. A post is as thick as the larger of the first two |
 | `lights` | As in the files in the folder [objects](#lights-and-the-folder-objects) |
 | `ignore_lighting` | `true`: always in its full colors, day and night |
-| `turns` | Parts that turn, see [Parts that move](#parts-that-move) |
+| `turns` | Parts that turn, at most 32, see [Parts that move](#parts-that-move) |
 
 A thing that leans is still hit as if it stood upright. To place models of another mod, name that mod in `needs`.
 
@@ -1571,6 +1624,10 @@ This is a value called `my_mod:score_multiplier`, and every player's game gets i
 with `shared["other_mod:laps"]`, but only that mod can set it. One that was never set is `nil`.
 Shared values stay when the next race begins, so set yours in `events.onRaceStart`.
 
+A name has small letters, digits and `_`, and a value can't be a table. For one value for each player, put them into one text, such as a line for
+each with the name and the number, and take it apart in `ui.lua` with `string.gmatch`. Two players can have the same name: then add
+`rider.place()` or their number in `race.riders()`.
+
 ## Options
 
 Something that players can set for your mod, such as how many laps a chase takes, or whether a horn is loud. You only list them in
@@ -1615,7 +1672,26 @@ Then the launcher has a page for them (Settings, Mods, your mod, Controls), wher
 told if something else has the same one. `key` and `gamepad` are only what you suggest, and can be left out. `key` is a name as on
 the keyboard, such as `H`, `Left Shift` or `F5`, and only the first player begins with it. `gamepad` is one of `a`, `b`, `x`, `y`, `back`,
 `leftshoulder`, `rightshoulder`, `leftstick`, `rightstick` (pressing them), `dpup`, `dpdown`, `dpleft`, `dpright`, or a trigger or
-stick with its direction: `lefttrigger+`, `righttrigger+`, `rightx-`.
+stick with its direction: `lefttrigger+`, `righttrigger+`, `leftx-` (left), `leftx+` (right), `lefty-` (up), `lefty+` (down), and `rightx` and
+`righty` the same way. The mouse can't be named, nor chosen by the player. `F1`, `F3`, `F4` and `back` on a gamepad belong to the program.
+
+These are taken already, unless the player has changed them:
+
+| | Keys | Gamepad |
+|---|---|---|
+| Throttle, brake | `W`, `S`, `B` | `righttrigger+`, `lefttrigger+`, `b` |
+| Steer, nose up and down | `A`, `D`, `R`, `F` | The left stick |
+| Wheelie | `Space` | `a` |
+| Punch, backhand, kick, next weapon | `V`, `C`, `X`, `E` | The right stick |
+| Taunt | `Q` | `leftshoulder` |
+| Pause, chat | `P`, `Escape`, `T` | `start` |
+
+One who plays alone has the second player's keys as well: the arrows, `Return`, `I` to `L`, `O`, Page Up and Page Down, and those on the right of
+the space bar. If the right stick moves the camera, `x`, `y`, `a` and `b` fight, `rightshoulder` is the wheelie, and `rightstick` looks ahead. So
+free are the keys `G`, `H`, `M`, `N`, `U`, `Y`, `Z` and `5` to `0`, and on the gamepad `dpup`, `dpdown`, `dpleft`, `dpright` and `leftstick`. For
+somebody who sits in something all of the fighting buttons are free too.
+
+A script can't ask which key a player has chosen. In a hint write what your button is called on that page, not its key.
 
 In `main.lua` ask for them in every step:
 
@@ -1657,12 +1733,18 @@ Another mod calls it and listens:
     end)
 
 If your mod can't do without the other one, put it into `needs` in `mod.json`. If it also goes without, put it into `works_with`: then
-the other one loads first if it is there. `mods.get` gives `nil` if it isn't.
+the other one loads first if it is there. `mods.get` gives `nil` if it isn't, and `events.on` for a mod that isn't there is no mistake: the event
+never comes. So two mods can also listen to each other without either in the other's `works_with`: which loads first only matters for a
+`mods.get` outside of an event.
 
-- Every mod keeps its own things. What goes to another one is a copy: numbers, texts, `true` and `false`, riders, people, vehicles, and tables of those.
-  Functions can't go along.
+- Every mod keeps its own things. What goes to another one is a copy: numbers, texts, `true` and `false`, riders, people, vehicles, objects, and
+  tables of those. Functions can't go along.
 - An event comes to all who listen at once, before `events.send` is over, in the order in which the mods load.
 - Only you can send events with your mod's name in front.
+- An offered function runs at once, in the moment of whoever calls it: while that mod loads it can't ask about the race. One that isn't offered
+  is `nil`.
+- Tell others at the top of your `main.lua` what you offer and send. If all call the same things alike they fit together more easily: `rider` for
+  whom it is about, `x`, `y`, `z` for where, `seconds` for how long.
 - If an offered function fails, the log names the mod that it belongs to, and whoever called it gets `nil` and goes on.
 - Mods that call each other in a circle are stopped at 16 calls deep.
 - `main.lua` and `ui.lua` don't hear each other: for that there are shared values.
@@ -1674,16 +1756,22 @@ the other one loads first if it is there. `mods.get` gives `nil` if it isn't.
     { "my_mod.bike.chopper": "Chopper" }
 
 In a script use the key and not the words, as each player may have another language. That is also why
-`langText` is an error in events: they run on the host, for everyone.
+`langText` is an error in the events of `main.lua`: they run on the host, for everyone. In `ui.lua` it works everywhere. Ask for the words where
+you draw them and not while the file loads, as the player can choose another language at any time.
+
+A word can have places for values: `"my_mod.cheers": "{name} got {count} cheers"` is filled in by `langText("my_mod.cheers", { name =
+rider.name(), count = 3 })`.
 
 ## When something is wrong
 
-The log has the file, the line and the calls that led there, at the moment it happens:
+Look into the newest file in the folder `logs`, beside the program, which keeps those of the last 50 starts. It has the file, the line and the
+calls that led there, at the moment it happens:
 
     my_mod/main.lua:4: race has no 'addRidder'
 
 A mistake while loading stops the race from starting. One in an event only ends that call; the race
 and the other mods go on. If it happens in every step, only the 1st, 2nd, 4th, 8th... are logged.
+After a change start the program again. If the program itself crashes, it leaves a report in the folder `crashes`.
 
 ## HUD and menus
 
@@ -1696,7 +1784,13 @@ The base game does it the same way: `mods/base/ui.lua` has its HUD. You can repl
 There are two kinds, `mods/base/hud/n64.lua` and `plain.lua`; the player chooses one in the settings, also during a race. The same
 piece has the same name in both: `base:speedometer`, `health`, `weapon`, `sign` (the way to go), `time`, `place`, `lap`, `score`, `status`
 (out of the race, in the water ...), `it` (in Tag), `finish_distance`, `gap` (to the nearest rider), `messages` and `countdown`. The N64 has no `time`, and
-the plain kind has only `speedometer`, `health`, `weapon`, `time`, `place`, `lap`, `status`, `it` and `countdown`.
+the plain kind has only `speedometer`, `health`, `weapon`, `time`, `place`, `lap`, `status`, `it` and `countdown`. For the whole window, and the
+same in both kinds, are `base:results`, everybody's place after the race, and `base:chat`.
+
+In the N64's kind health, weapon and place are at the top left, the lap or the points at the top right, the sign in the middle at the top,
+messages at the left at 50 and 82, the gap at the bottom left and the speedometer at the bottom right. The plain kind has place and lap at the
+top left, the time at the top right, health and weapon at the bottom left and the speed at the bottom right. In both the right side from about 45
+to 155 is free, and in the middle what is below 70.
 
     -- ui.lua of the mod my_mod
     hud.add("my_mod:gap", function(view)
@@ -1736,7 +1830,7 @@ Pieces are not drawn while a menu covers their window. Nothing is ever drawn out
 | `draw.textWidth(text, { ... })` | Always | With the same options |
 | `draw.fontSize(font)` | Always | How high the letters of an N64 font are without being made larger, with the empty row above them. 0 for `Font.SHARP` |
 | `draw.box(x, y, width, height, color)` | Drawing | |
-| `draw.picture(id, x, y, { width =, height =, turn =, color =, left =, top =, right =, bottom =, mirror =, rider = })` | Drawing | A sprite or texture of the game: `base:sprite_countdown_3`. `turn` in degrees, clockwise, around its middle. `left` to `bottom`, from 0 to 1, choose a part of it. `color` is multiplied with the picture's own. In the menus before a race a bike's or a road's ID works too: `base:bike_dumoto_500` gives the bike, turning, with one of the `setup.riderCount()` riders on it if `rider` says which, and `base:track_milk_run` the island with the way on it |
+| `draw.picture(id, x, y, { width =, height =, turn =, color =, left =, top =, right =, bottom =, mirror =, rider = })` | Drawing | A sprite or texture of the game: `base:sprite_countdown_3`, or during a race `sprites/sprite_star.png` of your mod: `my_mod:sprite_star`. `turn` in degrees, clockwise, around its middle. `left` to `bottom`, from 0 to 1, choose a part of it. `color` is multiplied with the picture's own. In the menus before a race a bike's or a road's ID works too: `base:bike_dumoto_500` gives the bike, turning, with one of the `setup.riderCount()` riders on it if `rider` says which, and `base:track_milk_run` the island with the way on it |
 | `draw.hasPicture(id)` | Always | Whether there is such a picture now. Some come only with the new graphics, such as `base:sprite_speedometer_dial` |
 | `draw.pictureSize(id)` | Always | Two values, width and height, in the N64's pixels |
 | `draw.hasPictures()` | Always | The pictures come from the ROM. Until the main menu has been open once this is `false`, and `draw.picture` is an error |
@@ -1780,7 +1874,7 @@ darker, unless you say otherwise. Everything goes through the player's own graph
 | `draw.triangles(corners, { color =, picture =, ignore_lighting =, fog = })` | World | As in the HUD, but with three numbers for each corner: `{ x, y, z, color =, u =, v = }`. Seen from both sides |
 | `draw.camera()` | World | Six values: where the view's camera is, and a point that it looks at |
 | `draw.setCamera(x, y, z, to_x, to_y, to_z)` | World | Puts the camera there for this one picture, looking at the second place. Call it in every picture for as long as you want it; after that the player has their own again |
-| `draw.placeOf(thing)` | World | Where a rider (the middle of the bike), person, vehicle or object is in this picture: three values, or `nil` if they aren't in it. `position()` is where they were in the race's last step, 25 times a second, so what you draw there would jerk |
+| `draw.placeOf(thing)` | World | Where a rider (the middle of the bike), person, vehicle or object is in this picture: three values, or `nil` if they aren't in it. `position()` is where they were in the race's last step, `race.stepsPerSecond()` times a second, so what you draw there would jerk |
 | `particles.add({ x =, y =, z =, velocity = { x =, y =, z = }, picture =, life =, size =, end_size =, color =, end_color =, gravity =, drag =, bounce =, turn =, spin =, ignore_lighting = })` | Race | One picture that flies on by itself, until its `life` in seconds is over (1 without it). `size` is its width in metres, 0.5 without it. Without a `picture` it is the game's puff of smoke. `gravity` in metres a second, each second; `drag`, `bounce` and the rest as in the file of an effect. `spin` in degrees a second |
 
 *World*: only in a function of `world.addDrawing`. In one view each function may draw 20000 things, a triangle counting as one, and
@@ -1806,7 +1900,7 @@ asked again for every picture, so the rows always show what is so now.
 
 | Function | When | What |
 |---|---|---|
-| `menu.add(id, { rows =, title_key =, title =, status =, look =, width =, value_left =, top =, wait =, on_back =, on_wheel =, on_click =, first_key =, on_letters =, on_erase =, on_start =, lasts =, on_end =, draw = })` | Loading, menu | See below |
+| `menu.add(id, { rows =, title_key =, title =, status =, look =, width =, value_left =, top =, help_key =, wait =, on_back =, on_wheel =, on_click =, first_key =, on_letters =, on_erase =, on_start =, lasts =, on_end =, draw = })` | Loading, menu | See below |
 | `menu.replace(id, { ... })` | Loading, menu | Any mod's menu |
 | `menu.addRow(id, function() return { ... } end, { before =, after = })` | Loading, menu | Adds a row to any mod's menu, beside the row with that `key`, or at the end. If the function returns `nil` there is no row |
 | `menu.removeRow(id, key)` | Loading, menu | |
@@ -1826,6 +1920,7 @@ Only there can a script also change anything outside of itself, such as `game.le
 | `rows` | A function that returns a list of rows. `false` in the list is no row: `can_restart and { ... }` |
 | `title_key` or `title`, `status` | `status` is a line below the title. Each is a text or a function that returns one |
 | `look` | `Look.PANEL`, a box in the middle, `Look.BOTTOM`, which leaves the view free, `Look.PAGE`, the whole window, or `Look.GAME`, a page of the main game: see below |
+| `help_key` or `help` | Shown below the menu while the selected row has no help of its own |
 | `width`, `value_left`, `top` | How wide it is, where the values begin, and where a `Look.PANEL` begins instead of being in the middle |
 | `wait` | So many seconds nothing can be used after it has opened |
 | `lasts`, `on_end()` | After so many seconds `on_end` is called. Only outside of a race. The time begins anew while the settings are open over it |
@@ -1865,7 +1960,7 @@ original's screen, which is 320 wide and in the middle of the window. In `draw(v
 | `x`, `y` | In a `Look.GAME` menu: it stands there instead of below the others, and keys go to the nearest row in their direction |
 | `width`, `height`, `has_brackets` | With `x` and `y`: it is a button of that size. A selected one has a bracket at each end, others only with `has_brackets`. On a `CHOICE` a click on the left quarter is `on_change(-1)` and on the right one `on_change(1)` |
 | `on_up_down(direction)` | Of a `CHOICE`: Up is -1 and Down is 1, instead of going to another row. A click in the middle of such a button is 1 |
-| `text`, `max_length`, `on_text(text)` | Of a `TEXT`: what is typed so far, how many letters it can have, and what gets every change |
+| `text`, `max_length`, `on_text(text)` | Of a `TEXT`: what is typed so far, how many letters it can have (64 without it, at most 4096), and what gets every change |
 
 The base game's menus are `base:main`, the main menu; `base:options`; `base:multiplayer`; `base:thrash`, the page with the level and the
 track, and `base:bikes`, which it opens; `base:race`, all settings of a race on one page; `base:pause`, which
@@ -1878,29 +1973,34 @@ Online the host has `base:hosting`, where he waits for the others, `base:remove`
 The others have `base:join`, with the games found, and `base:watch`, where they see what the host chooses. `base:pick` is for the
 bikes of all: the program opens and closes it. Whoever is ready waits for the others in `base:waiting`. `base:talk` has the players and the chat, `base:phrases` lines for whoever has no
 keyboard, and `base:say` the line in which one types after pressing T: the race and the player go on behind that one.
-They are in `mods/base/menus`, where you also find their rows' keys. If `base:pause`
-can't be shown, the player gets a small one of the program's own.
+The Big Game has `base:big_game`, where one begins or loads it, `base:big_game_name`, `base:big_game_races`, the page between two races,
+`base:big_game_shop`, `base:big_game_save` and `base:big_game_quit`. `base:replays` lists the replays, `base:replay` is one of them, and
+`base:weather` the weather of the next race. They are in `mods/base/menus`, where you also find their rows' keys. If `base:pause` can't be shown,
+the player gets a small one of the program's own.
 
 ### What menus can do
 
 | Function | When | What |
 |---|---|---|
-| `game.resume()` | Menu | Closes all menus |
-| `game.restart()`, `game.leave()`, `game.quit()` | Menu | The race begins anew; back to the page before it; ends the program |
+| `game.resume()` | Menu, in a race | Closes all menus |
+| `game.restart()`, `game.leave()` | Menu, in a race | The race begins anew; back to the page before it |
+| `game.quit()` | Menu, in a race | Ends the program |
 | `game.credits()` | Always | The original's, from the ROM: a list of `{ left, right, is_large, is_heading, gap }` |
-| `sound.play(name)` | Always | Your own sounds as in [Sounds, music and effects](#sounds-music-and-effects), or one of the sounds of the pages after a race: `"notice"`, `"race_won"`, `"race_qualified"`, `"race_lost"`, `"game_over"`, `"busted_by_man"`, `"busted_by_woman"`, `"wrecked"`, and of the statistics `"batteries"`, `"accidents"`, `"hit_and_runs"`, `"resisted"`, `"assaulted"`, `"most_wanted"`, `"punching_bag"`, `"weapons"`, `"cage_rattler"`, `"lightning_rod"` |
+| `sound.play(name)` | Always, but not while `ui.lua` loads | Your own sounds as in [Sounds, music and effects](#sounds-music-and-effects), or one of the sounds of the pages after a race: `"notice"`, `"race_won"`, `"race_qualified"`, `"race_lost"`, `"game_over"`, `"busted_by_man"`, `"busted_by_woman"`, `"wrecked"`, and of the statistics `"batteries"`, `"accidents"`, `"hit_and_runs"`, `"resisted"`, `"assaulted"`, `"most_wanted"`, `"punching_bag"`, `"weapons"`, `"cage_rattler"`, `"lightning_rod"`. Those have no number to stop them by |
 | `game.openSettings()` | Menu | Also without a race |
 | `game.openObjectEditor()` | Menu | The Object Editor. Only without a race |
 | `game.openWorldEditor()` | Menu | The World Editor, which writes a mod's [world.json](#worldjson). Only without a race |
-| `game.openDebug()` | Menu | The debug panel of a race, which F3 opens too. The race stands still until the player lets it go on |
-| `game.watchCrashes()` | Menu | In `base:race_end`: the best crashes of the race that is over, and then back to its end |
-| `game.isBigGame()` | Always | Whether this race belongs to the Big Game |
-| `game.player()` | Always | Which player at this PC opened the menu, from 1 |
-| `game.canStop()`, `game.canRestart()` | Always | Online the race goes on behind the menu, and only the host can restart it |
-| `camera.tilt(direction)`, `camera.zoom(direction)` | Menu | The camera of the player who opened the menu. 1 is up and farther away, -1 down and closer |
-| `camera.reset()` | Menu | |
+| `game.openDebug()` | Menu, in a race | The debug panel of a race, which F3 opens too. The race stands still until the player lets it go on |
+| `game.watchCrashes()` | Menu, in a race | In `base:race_end`: the best crashes of the race that is over, and then back to its end |
+| `game.isBigGame()` | Race | Whether this race belongs to the Big Game |
+| `game.player()` | Race | Which player at this PC opened the menu, from 1 |
+| `game.canStop()`, `game.canRestart()` | Race | Online the race goes on behind the menu, and only the host can restart it |
+| `camera.tilt(direction)`, `camera.zoom(direction)` | Menu, in a race | The camera of the player who opened the menu. 1 is up and farther away, -1 down and closer |
+| `camera.reset()` | Menu, in a race | |
 
-These need a race. The following ones are what the pages before it choose. The players at this PC count from 1.
+The following ones are what the pages before a race choose. The players at this PC count from 1. None of them works while `ui.lua` loads: ask
+inside a function of a menu or a piece of the HUD. `big_game.races`, `shop`, `offer`, `value`, `setValue` and `setMoney` are an error unless
+somebody plays the Big Game: ask `big_game.player()` first.
 
 | Function | When | What |
 |---|---|---|
@@ -1910,7 +2010,7 @@ These need a race. The following ones are what the pages before it choose. The p
 | `big_game.races()` | Always | Those of the player's level: `name`, `track`, `first_prize`, `is_qualified` |
 | `big_game.shop()` | Always | The bikes for sale: `id`, `price`, `rider`, `can_pay` |
 | `big_game.offer()` | Always | What a gang offers him: `kind` (`"join"`, `"rejoin"` or `"switch"`), `gang` (`"thrashers"` or `"rumblers"`), `dues`, `can_pay` |
-| `big_game.result()` | Always | How his last race ended: `kind`, `place`, `is_qualified`, `prize`, `bonus`, `bill`, `consolation_prize`, `needs_bike`, `is_level_up`, `is_game_won`, `is_game_over`. `nil` before the first |
+| `big_game.result()` | Always | How his last race ended: `kind` (`"finished"`, `"busted"`, `"wrecked"` or `"left"`), `place`, `is_qualified`, `prize`, `bonus`, `bill`, `consolation_prize`, `needs_bike`, `is_level_up`, `is_game_won`, `is_game_over`. `nil` before the first |
 | `big_game.newGame()` | Menu | Starts one from the beginning |
 | `big_game.load(place)`, `big_game.save(place)` | Menu | Whether that worked |
 | `big_game.leave()` | Menu | Ends it. What isn't saved is gone |
@@ -2002,12 +2102,16 @@ dust `HIT_DEBRIS`, `SCRAPE`, `WHEELS_LAND`, `TIRE_SMOKE`, `WHEEL_SPRAY`, `RIDER_
 
 The fights have `ATTACK_SWING` (`event.rider` strikes), `BLOW`, `BIKE_KICKED` and `WHEEL_JAMMED` (see "Blows"), `BLOW_ON_THING` (his own
 blow hits a wall, a tree or a vehicle), `STUNNED` and `BLINDED` (for `strength` seconds), `WEAPON_STOLEN` (by `event.other`), `WEAPON_SELECTED`,
-`PICKED_UP` (`event.pickup`), `BUSTED` and `TAGGED` (by `event.other`) and `COP_SHOUT`. Those with a weapon have it in `event.weapon`.
-Where a car or truck is in it, it is `event.vehicle`, and `event.is_vehicle` is `true`.
+`PICKED_UP` (`event.pickup`), `BUSTED` and `TAGGED` (by `event.other`). Those with a weapon have it in `event.weapon`, and blows `event.move` and
+`event.knocks_out` too. Where a car or truck is in it, it is `event.vehicle`, and `event.is_vehicle` is `true`. A person on foot is
+`event.person`, and an object of a mod `event.object`.
+
+The computer's police have `COP_COMES` (one is brought to the roadside, or to the road on patrol), `COP_NEAR` (within 3 metres of `event.other`,
+whom they are after, in every step), `COP_SHOUT`, `SIREN_ON` and `SIREN_OFF` (of the bike of `event.rider`).
 
 Free cars (see `vehicle.takeOver`) have `VEHICLE_HIT_THING` (a wall, a tree or whatever stands around), `VEHICLES_CRASH` (two cars hit
-each other), `VEHICLE_LANDS` (hard, after a jump) and `TIRES_SLIDE` (in each step in which they do). Nobody is in `event.rider`, and
-`event.strength` is in metres a second: how much speed it took, or how fast the tires slide.
+each other: `event.vehicle` and `event.other_vehicle`), `VEHICLE_LANDS` (hard, after a jump) and `TIRES_SLIDE` (in each step in which they do).
+Nobody is in `event.rider`, and `event.strength` is in metres a second: how much speed it took, or how fast the tires slide.
 
 ### When something is wrong
 
@@ -2035,9 +2139,12 @@ Scripts come from strangers, so they can't reach files, the system, the clock or
 Lua 5.4 there is `string`, `table`, `math`, `utf8` and the usual basic functions, without
 `coroutine`, `xpcall`, `load`, `math.random` (use `random`) and `__gc`. These tables can't be changed.
 
+- `main.lua` and `ui.lua` may each take 50 million Lua instructions and 5 seconds to load.
 - An event may take some 5 million Lua instructions, and never more than about a second. After three
   events that ran too long or out of memory, a mod's events are off until the mods load again.
-- 64 MB of memory for each mod, 1 MB for a single text.
+- 64 MB of memory for each mod, 1 MB for a single text, 10,000 files.
+- In a race 5000 sounds, effects and marks of scripts that still go on, 2000 objects, and 500 zones of scripts; in one picture of the HUD 100,000
+  things.
 - `pairs` goes through a table in no fixed order if its keys are tables, such as riders. Use lists and
   `ipairs` for whatever changes the race, so that the same race goes the same way twice.
 - Your variables are your own: two mods can use the same names. Only `shared` is seen by others.
