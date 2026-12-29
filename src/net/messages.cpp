@@ -134,7 +134,7 @@ std::map<std::string, std::string> readOptions(ByteReader& reader) {
     return options;
 }
 
-bool hasSlot(PartKind kind) { return kind == PartKind::RIDER || kind == PartKind::VEHICLE || kind == PartKind::PERSON; }
+bool hasSlot(PartKind kind) { return kind == PartKind::RIDER || kind == PartKind::VEHICLE || kind == PartKind::PERSON || kind == PartKind::OBJECT; }
 
 void writePartKey(ByteWriter& writer, const PartKey& key) {
     writer.writeU8(static_cast<std::uint8_t>(key.kind));
@@ -158,7 +158,7 @@ std::optional<PartKey> readPartKey(ByteReader& reader) {
         }
         key.name = *name;
     }
-    const bool is_right = reader.isOk() && kind <= static_cast<std::uint8_t>(PartKind::CUES) && key.slot < MAX_RIDER_SLOT;
+    const bool is_right = reader.isOk() && kind <= static_cast<std::uint8_t>(PartKind::TAKEN_THINGS) && key.slot < MAX_RIDER_SLOT;
     return is_right ? std::optional(key) : std::nullopt;
 }
 

@@ -143,14 +143,16 @@ GridPlace gridPlace(const TrackPath& path, int slot) {
 void RR_raceGridSetup(Ride& ride) {
     constexpr int FROM_BACK = 5;  // so many begin at the back, the others in front of them
     World& world = ride.world;
-    // Vehicles and people who are already there stay: see addVehicle and addPerson.
+    // Vehicles, people and objects that are already there stay: see addVehicle, addPerson and addObject.
     std::vector<VehicleId> traffic = std::move(world.race.traffic);
     const int vehicles_spawned = world.race.vehicles_spawned;
     const int people_spawned = world.race.people_spawned;
+    const int objects_spawned = world.race.objects_spawned;
     world.race = {};
     world.race.traffic = std::move(traffic);
     world.race.vehicles_spawned = vehicles_spawned;
     world.race.people_spawned = people_spawned;
+    world.race.objects_spawned = objects_spawned;
     world.race.is_set_up = true;
     for (auto [id, rider] : world.riders) {
         resetStanding(ride, rider);

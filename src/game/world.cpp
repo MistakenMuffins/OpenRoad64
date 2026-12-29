@@ -35,6 +35,9 @@ bool startRace(World& world, const TextId& track) {
     world.time_speed = 1;
     world.is_running = true;
     world.placed_objects.clear();
+    world.objects.clear();
+    world.push_fields = {};
+    world.taken_things.clear();
     world.signals = {};
     world.cues = {};
     if (kind->path) {

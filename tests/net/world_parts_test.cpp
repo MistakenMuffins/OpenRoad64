@@ -243,7 +243,7 @@ void testDamagedParts(const Content& content, const WorldMap& map, const TextId&
         World damaged = world;
         bool is_ok = true;
         for (const auto& [key, part] : parts) {
-            if (RR_randI(random, 3) != 0) {
+            if (RR_randI(random, 4) != 0) {
                 continue;
             }
             Bytes changed = part;

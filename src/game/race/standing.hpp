@@ -153,6 +153,7 @@ struct RaceState {
     bool has_finish_people = false;  // those of ModeRules::people_at_finish have come
     std::vector<VehicleId> traffic;  // all vehicles, the furthest along the track first
     int vehicles_spawned = 0;       // so far; the next one's number
+    int objects_spawned = 0;        // the same for World::objects
     float police_car_share = 0;     // of the vehicles that come
     bool can_put_back = false;      // one rider a step: whoever moves the riders sets it before each step
 };

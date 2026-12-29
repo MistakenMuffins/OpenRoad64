@@ -28,6 +28,8 @@
 #include "game/core/random.hpp"
 #include "game/core/vec.hpp"
 #include "game/object_lights.hpp"
+#include "game/things/moving_object.hpp"
+#include "game/things/push_field.hpp"
 #include "game/original_bugs.hpp"
 #include "game/people/person.hpp"
 #include "game/physics/bike.hpp"
@@ -285,6 +287,11 @@ struct World {
     SlotList<Person> people;
     RaceState race;
     std::vector<PlacedObject> placed_objects;
+    SlotList<MovingObject> objects;  // only from mods
+    PushFields push_fields;          // the same
+    // What stood beside the roads from the start and is gone for this race, as a mod took it: numbers in RoadThings::standing, the
+    // smallest first. Nobody sees it or hits it there any more.
+    std::vector<std::uint32_t> taken_things;
     Sky sky;
     RoadLights road_lights;
     Signals signals;
