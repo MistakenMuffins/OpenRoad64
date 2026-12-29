@@ -119,7 +119,7 @@ void testHighlights() {
     replay.crashes = {{10, other, 500}, {20, own, 400}, {1000, other, 900}, {1500, other, 100}, {2000, other, 700}, {2495, other, 300}};
     const std::vector<Highlight> found = highlightsOf(replay);
     check(found.size() == 3 && found[0].rider == own && found[0].first == 0 && found[1].first == 950 && found[2].first == 1950, "the hardest three in their order, the player's before others'");
-    check(found[1].last == 1075 && found[1].slow_first == 995 && found[1].slow_last == 1025, "with what comes before and after");
+    check(found[1].last == 1075, "with what comes before and after");
     const std::vector<Highlight> all = highlightsOf(replay, 100);
     check(all.size() == 5 && all.back().last == 2499, "none shows the same moment as another, or what comes after the end");
     check(highlightsOf(Replay{}).empty(), "a race without any has none");

@@ -125,8 +125,7 @@ double ReplayRace::stepSeconds() const {
     if (!showsCrashes()) {
         return usual / static_cast<double>(speed());
     }
-    const Highlight& clip = m_clips[m_clip];
-    return m_next >= clip.slow_first && m_next <= clip.slow_last ? usual / SLOW : usual;
+    return m_is_slow ? usual / SLOW : usual;
 }
 
 // --- What the viewer does ---

@@ -7,8 +7,7 @@
 
 // Steps count from 0, as in Replay::steps.
 struct Highlight {
-    std::uint32_t first = 0, last = 0;            // what is shown
-    std::uint32_t slow_first = 0, slow_last = 0;  // of that in slow motion
+    std::uint32_t first = 0, last = 0;  // what is shown
     RiderId rider;
 };
 

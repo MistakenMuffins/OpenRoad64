@@ -54,6 +54,8 @@ public:
     std::size_t crash() const { return m_clip; }
     std::size_t crashCount() const { return m_clips.size(); }
     void nextCrash();
+    void setSlow(bool is_slow) { m_is_slow = is_slow; }  // as long as the viewer wants
+    bool isSlow() const { return m_is_slow; }
 
 private:
     static constexpr float SPEEDS[] = {0.1f, 0.25f, 0.5f, 1, 2, 4};
@@ -79,6 +81,7 @@ private:
     std::size_t m_clip = 0;
     int m_speed = USUAL_SPEED;
     std::optional<float> m_wanted;  // see goTo()
+    bool m_is_slow = false;  // only for the crashes
     bool m_is_paused = false;
     bool m_is_over = false;
 };

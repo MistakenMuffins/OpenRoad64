@@ -4059,9 +4059,24 @@ void testReplay(Drawing& drawing, const std::string& folder) {
     std::printf("      %zu crashes\n", replay->crashes.size());
     expect(!replay->crashes.empty(), "somebody crashed");
     watch(ReplayPart::CRASHES, [&](ReplayRace& race, Hands& watcher) {
-        watcher.go(4);
-        watcher.picture("replay_crash");
+        const auto shownIn = [&](double seconds) {
+            const float before = race.seconds();
+            watcher.go(seconds);
+            return race.seconds() - before;
+        };
         const std::size_t count = race.crashCount();
+        watcher.go(0.5);
+        const float usual = shownIn(1);
+        watcher.key(SDL_SCANCODE_L, true);
+        const float slow = shownIn(1);
+        watcher.picture("replay_crash");
+        watcher.key(SDL_SCANCODE_L, false);
+        const float again = shownIn(1);
+        expect(std::abs(usual - 1) < 0.1f && std::abs(slow - 0.3f) < 0.1f && std::abs(again - 1) < 0.1f, std::format("they run as fast as the race, and slowly while L is held: {:.2f}, {:.2f}, {:.2f}", usual, slow, again).c_str());
+        watcher.button(1, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, true);
+        expect(race.isSlow(), "LB does it too");
+        watcher.button(1, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, false);
+        expect(!race.isSlow() && race.crash() == 0, "until it is let go");
         for (int i = 0; i < 60 && !watcher.screen.isDone(); i++) {
             watcher.go(1);
         }
@@ -4072,6 +4087,25 @@ void testReplay(Drawing& drawing, const std::string& folder) {
         watcher.button(1, SDL_GAMEPAD_BUTTON_EAST, true);
         watcher.go(0.1);
         expect(watcher.screen.isDone(), "one button skips them");
+    });
+    // As if there had been three crashes.
+    Replay three = *replay;
+    three.crashes.clear();
+    for (const std::uint32_t second : {4u, 11u, 18u}) {
+        three.crashes.push_back({second * three.steps_per_second, three.own_riders[0], 500});
+    }
+    replay = std::make_shared<const Replay>(std::move(three));
+    watch(ReplayPart::CRASHES, [&](ReplayRace& race, Hands& watcher) {
+        watcher.go(0.5);
+        watcher.tap(SDL_SCANCODE_R);
+        watcher.go(0.5);
+        expect(race.crashCount() == 3 && race.crash() == 1 && race.seconds() > 9 && race.seconds() < 10, "R shows the next one");
+        watcher.button(1, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, true);
+        watcher.go(0.5);
+        expect(race.crash() == 2 && race.seconds() > 16 && race.seconds() < 17, "and so does RB");
+        watcher.tap(SDL_SCANCODE_R);
+        watcher.go(0.1);
+        expect(watcher.screen.isDone(), "after the last one it is over");
     });
 }
 

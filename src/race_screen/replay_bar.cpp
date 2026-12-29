@@ -128,6 +128,10 @@ void ReplayBar::slideTo(SDL_FPoint mouse, float width) {
 
 bool ReplayBar::handleMouse(const SDL_Event& event, const RaceWindow& window) {
     if (event.type == SDL_EVENT_MOUSE_WHEEL) {
+        if (m_race.showsCrashes() && event.wheel.y != 0) {
+            m_race.setSlow(event.wheel.y < 0);
+            return false;
+        }
         return event.wheel.y != 0 && press(event.wheel.y > 0 ? Button::FASTER : Button::SLOWER);
     }
     const float width = window.width();
@@ -165,6 +169,24 @@ bool ReplayBar::handleMouse(const SDL_Event& event, const RaceWindow& window) {
     return false;
 }
 
+// While the crashes are shown: slow as long as L is held, and R goes to the next one. Returns whether the event was one of these.
+bool ReplayBar::handleCrashEvent(const SDL_Event& event) {
+    const bool is_key = event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP;
+    const bool is_button = event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || event.type == SDL_EVENT_GAMEPAD_BUTTON_UP;
+    const bool is_down = event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+    if ((is_key && event.key.key == SDLK_L) || (is_button && event.gbutton.button == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)) {
+        m_race.setSlow(is_down);
+        return true;
+    }
+    if ((is_key && event.key.key == SDLK_R) || (is_button && event.gbutton.button == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)) {
+        if (is_down && !(is_key && event.key.repeat)) {
+            m_race.nextCrash();
+        }
+        return true;
+    }
+    return false;
+}
+
 bool ReplayBar::handleEvent(const SDL_Event& event, const RaceWindow& window, Uint64 now_ns) {
     m_input.noticeDevice(event);
     if (isMouse(event)) {
@@ -173,6 +195,9 @@ bool ReplayBar::handleEvent(const SDL_Event& event, const RaceWindow& window, Ui
             SDL_ShowCursor();
         }
         return handleMouse(event, window);
+    }
+    if (m_race.showsCrashes() && handleCrashEvent(event)) {
+        return false;
     }
     std::optional<Button> button;
     if (event.type == SDL_EVENT_KEY_DOWN && (event.key.mod & SDL_KMOD_ALT) == 0) {
@@ -204,7 +229,8 @@ std::vector<Hint> ReplayBar::hints() const {
     const bool has_gamepad = m_input.deviceInUse() != KEYS_AND_MOUSE;
     const auto hint = [&](const char* key, const char* gamepad_button, const char* text) { return Hint{{langText(has_gamepad ? gamepad_button : key)}, langText(text)}; };
     if (m_race.showsCrashes()) {
-        return {hint("replay.key.confirm", "replay.button.confirm", "replay.next_crash"), hint("replay.key.leave", "replay.button.leave", "replay.skip")};
+        return {hint("replay.key.slow", "replay.button.slow", "replay.slow"), hint("replay.key.next_crash", "replay.button.next_crash", "replay.next_crash"),
+                hint("replay.key.leave", "replay.button.leave", "replay.skip")};
     }
     return {hint("replay.key.play", "replay.button.confirm", "replay.play_or_pause"), hint("replay.key.time", "replay.button.time", "replay.time"),
             hint("replay.key.speed", "replay.button.speed", "replay.speed"),          hint("replay.key.rider", "replay.button.rider", "replay.rider"),

@@ -29,6 +29,7 @@ public:
 
 private:
     bool press(Button button);
+    bool handleCrashEvent(const SDL_Event& event);
     bool handleMouse(const SDL_Event& event, const RaceWindow& window);
     std::optional<Button> buttonAt(SDL_FPoint mouse, float width) const;
     void slideTo(SDL_FPoint mouse, float width);
