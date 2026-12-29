@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <set>
 #include <string>
 
 #include "../attachments_mod.hpp"
@@ -16,6 +17,15 @@
 #include "net/world_parts.hpp"
 #include "world_editor/world_editor.hpp"
 #include "worlds/road_ground.hpp"
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#undef near
+#undef far
+#endif
 
 using EditorHands = HandsOf<WorldEditor>;
 
@@ -202,6 +212,11 @@ inline void testWorldEditor(Drawing& drawing, const Settings& settings, const st
         expect(editor.selection().zones.contains(0), "a click selects it");
         hands.go(0.1);
         hands.picture("zone");
+        const Vec3f zone_before = zones[0].position;
+        const SDL_FPoint zone_grip = hands.seenAt(RR_vec3Add(zone_before, {0, 0, 2.5f}));
+        hands.drag(zone_grip, {zone_grip.x + 60, zone_grip.y + 30});
+        expect(RR_vec3Distance(zones[0].position, zone_before) > 0.5f, "a zone can be dragged");
+        hands.press(WorldEditor::UNDO);
         hands.press(WorldEditor::COPY);
         hands.moveTo({1500, 600});
         hands.click({1500, 600});
@@ -294,6 +309,17 @@ inline void testWorldEditor(Drawing& drawing, const Settings& settings, const st
         expect(roads[0].points[2].lift == 8, "and lifted");
         hands.go(0.2);
         hands.picture("bridge");
+        const RoadPoint lifted = roads[0].points[2];
+        const SDL_FPoint point_grip = hands.seenAt(RR_vec3Add(lifted.position, {0, 0, lifted.lift})), point_foot = hands.seenAt(lifted.position);
+        hands.down(point_grip);
+        for (int i = 1; i <= 10; i++) {
+            hands.moveTo({point_grip.x + static_cast<float>(i) * 8, point_grip.y});
+            hands.go(0.1);  // the road is built anew under it
+        }
+        hands.mouse({point_grip.x + 80, point_grip.y}, SDL_EVENT_MOUSE_BUTTON_UP, SDL_BUTTON_LEFT);
+        const SDL_FPoint point_now = hands.seenAt(roads[0].points[2].position);
+        expect(roads[0].points[2].lift == 8 && isNear(point_now.x, point_foot.x + 80, 8) && isNear(point_now.y, point_foot.y, 8), "a lifted point is dragged over the ground, not over its own road");
+        hands.press(WorldEditor::UNDO);
         hands.press(WorldEditor::UNDO);
         hands.press(WorldEditor::TAB_RACES);
         hands.go(0.1);
@@ -333,4 +359,311 @@ inline void testWorldEditor(Drawing& drawing, const Settings& settings, const st
         const WorldFile& world = hands.editor.document().world();
         expect(hands.editor.document().mod() == "my_world" && world.props.size() == 2 && world.roads.size() == 1 && world.zones.size() == 1, "it is there again");
     }
+}
+
+// What Windows sends when somebody uses the mouse and the keys: SDL makes its events of it, with the real state of the keys.
+#ifdef _WIN32
+class RealMouse {
+public:
+    explicit RealMouse(EditorHands& hands) : m_hands(hands) {
+        m_window = hands.editor.window().window();
+        m_handle = static_cast<HWND>(SDL_GetPointerProperty(SDL_GetWindowProperties(m_window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
+        s_usual = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(m_handle, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&receive)));
+    }
+    ~RealMouse() { SetWindowLongPtrW(m_handle, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(s_usual)); }
+    RealMouse(const RealMouse&) = delete;
+    RealMouse& operator=(const RealMouse&) = delete;
+
+    void send(UINT message, SDL_FPoint at, WPARAM buttons) {
+        int height = 0;
+        SDL_GetWindowSize(m_window, nullptr, &height);
+        const float scale = static_cast<float>(height) / 1080;
+        PostMessageW(m_handle, message, buttons, MAKELPARAM(std::lround(at.x * scale), std::lround(at.y * scale)));
+    }
+    // SDL sees that the real key isn't down and lets go of it by itself, once it has read all messages.
+    void clickWithShift(SDL_FPoint at, bool is_right) {
+        PostMessageW(m_handle, WM_KEYDOWN, VK_SHIFT, (static_cast<LPARAM>(is_right ? 0x36 : 0x2A) << 16) | 1);
+        click(at, MK_SHIFT);
+    }
+    // `is_slow`: a picture is drawn after every step; else all of it comes at once.
+    void drag(SDL_FPoint from, SDL_FPoint to, bool is_slow, WPARAM keys = 0) {
+        constexpr int STEPS = 12;
+        send(WM_MOUSEMOVE, from, keys);
+        send(WM_LBUTTONDOWN, from, keys | MK_LBUTTON);
+        for (int i = 1; i <= STEPS; i++) {
+            const float part = static_cast<float>(i) / STEPS;
+            send(WM_MOUSEMOVE, {from.x + (to.x - from.x) * part, from.y + (to.y - from.y) * part}, keys | MK_LBUTTON);
+            if (is_slow) {
+                take();
+            }
+        }
+        send(WM_LBUTTONUP, to, keys);
+        take();
+    }
+    void click(SDL_FPoint at, WPARAM keys = 0) { drag(at, at, false, keys); }
+    void take() {
+        SDL_Event event;
+        while (SDL_PollEvent(&event)) {
+            m_hands.editor.handleEvent(event);
+        }
+        m_hands.go(0.02);
+    }
+
+private:
+    // The computer's own mouse is somewhere else, so Windows would say after each step that it has left the window.
+    static LRESULT CALLBACK receive(HWND window, UINT message, WPARAM first, LPARAM second) {
+        return message == WM_MOUSELEAVE ? 0 : CallWindowProcW(s_usual, window, message, first, second);
+    }
+
+    static inline WNDPROC s_usual = nullptr;
+    EditorHands& m_hands;
+    SDL_Window* m_window = nullptr;
+    HWND m_handle = nullptr;
+};
+
+inline void testRealMouse(EditorHands& hands, const Vec3f& place, float heading) {
+    WorldEditor& editor = hands.editor;
+    const auto& props = editor.document().world().props;
+    RealMouse mouse(hands);
+    for (const SDL_Point size : {SDL_Point{3840, 2043}, SDL_Point{1280, 720}, SDL_Point{1024, 768}}) {
+        SDL_SetWindowSize(editor.window().window(), size.x, size.y);
+        SDL_SyncWindow(editor.window().window());
+        mouse.take();
+        int width = 0, height = 0;
+        SDL_GetWindowSize(editor.window().window(), &width, &height);
+        const std::string name = std::format("{}x{} ({}x{}, scale {})", size.x, size.y, width, height, SDL_GetWindowDisplayScale(editor.window().window()));
+        for (const bool is_slow : {true, false}) {
+            hands.press(WorldEditor::ALL);
+            hands.press(WorldEditor::DELETE_IT);
+            hands.press(WorldEditor::TAB_PROPS);
+            hands.press(WorldEditor::TAB_LIGHTS);
+            editor.camera().lookFrom(place, 45, heading, -0.5f);
+            hands.go(0.1);
+            const SDL_FPoint middle = hands.seenAt(place), beside = {middle.x + 120, middle.y + 60};
+            mouse.drag(hands.middleOfControl(WorldEditor::LIST_ROW + 2), middle, is_slow);
+            expect(props.size() == 1, std::format("{}: from the list, {}", name, is_slow ? "slowly" : "at once").c_str());
+            if (props.empty()) {
+                continue;
+            }
+            const Vec3f before = props[0].position;
+            const SDL_FPoint body = hands.seenAt(RR_vec3Add(before, {0, 0, 0.5f}));
+            mouse.drag(body, {body.x - 100, body.y + 50}, is_slow);
+            expect(RR_vec3Distance(props[0].position, before) > 1, std::format("{}: in the world", name).c_str());
+            for (const bool is_right : {false, true}) {
+                const std::size_t count = props.size();
+                for (int i = 0; i < 3; i++) {
+                    mouse.clickWithShift({beside.x + static_cast<float>(i) * 60, beside.y + (is_right ? 80.0f : 0.0f)}, is_right);
+                }
+                expect(props.size() == count + 3 && !editor.selection().isEmpty(), std::format("{}: three more with the {} Shift key", name, is_right ? "right" : "left").c_str());
+            }
+            mouse.click({beside.x + 200, beside.y + 160});
+            expect(props.size() == 7 && editor.selection().isEmpty(), "and without it a click on the ground selects nothing");
+        }
+        hands.press(WorldEditor::TAB_PROPS);
+        hands.picture(std::format("size{}", size.x), size.x, size.y);
+    }
+}
+#else
+inline void testRealMouse(EditorHands&, const Vec3f&, float) {}
+#endif
+
+// Dragging, and one more of the same with Shift: with events of its own, and on Windows with the messages that a real mouse
+// and keyboard send to the window.
+inline void testEditorMouse(Drawing& drawing, const Settings& settings, const std::filesystem::path& mods, const std::string& folder) {
+    std::filesystem::remove_all(mods);
+    std::filesystem::create_directories(mods);
+    EditorHands hands(drawing, settings, mods, folder + "/world_mouse_");
+    WorldEditor& editor = hands.editor;
+    const auto& world = editor.document().world();
+    const auto& props = world.props;
+    const TrackPlace track = drawing.assets.tracks.find(*TextId::parse("base:track_downtown"))->start;
+    const std::optional<GroundSample> ground = groundNear(drawing.assets.world, track.x, track.y, 0);
+    const Vec3f place = {track.x, track.y, ground ? ground->height : 0};
+    const auto look = [&](float distance, float pitch) {
+        editor.camera().lookFrom(place, distance, track.heading + 0.5f, pitch);
+        hands.go(0.1);
+    };
+    const auto apart = [](SDL_FPoint a, SDL_FPoint b) { return std::hypot(a.x - b.x, a.y - b.y); };
+    const auto firstRow = [&] { return hands.middleOfControl(WorldEditor::LIST_ROW); };
+    const auto by = [](SDL_FPoint at, float x, float y) { return SDL_FPoint{at.x + x, at.y + y}; };
+    const auto shift = [&](SDL_Keycode key, bool is_down) { hands.key(key, SDL_SCANCODE_UNKNOWN, is_down ? SDL_KMOD_SHIFT : SDL_KMOD_NONE, is_down); };
+    look(45, -0.5f);
+
+    // The search on one page tells of the other.
+    const auto rows = [&] { return std::ranges::count_if(editor.controls(), [](const WorldEditor::Control& control) { return control.id >= WorldEditor::LIST_ROW; }); };
+    hands.press(WorldEditor::SEARCH);
+    hands.type("street lamp");
+    expect(rows() == 0, "no lamp is on the page Props");
+    hands.go(0.1);
+    hands.picture("search");
+    hands.press(WorldEditor::OTHER_PAGE);
+    expect(rows() == 9, "but one click away are all nine");
+    hands.press(WorldEditor::SEARCH);
+    expect(rows() == 9, "where the search stays on the page");
+
+    // From the list into the world, turned and scaled, and more of it with Shift.
+    const SDL_FPoint middle = hands.seenAt(place);
+    hands.drag(firstRow(), middle);
+    expect(props.size() == 1, "a lamp from the list");
+    if (props.empty()) {
+        return;
+    }
+    for (const SDL_Keycode key : {SDLK_R, SDLK_3, SDLK_0, SDLK_RETURN, SDLK_S, SDLK_2, SDLK_RETURN}) {
+        hands.key(key);
+    }
+    shift(SDLK_LSHIFT, true);
+    hands.moveTo(by(middle, 150, 60));
+    hands.go(0.1);
+    hands.picture("one_more");
+    const auto things = [&] { return editor.frame().views.front().scene->instances.size(); };
+    const std::size_t with_one_more = things();
+    hands.key(SDLK_F, SDL_SCANCODE_F, SDL_KMOD_SHIFT);
+    expect(editor.isFlying() && things() < with_one_more, "which isn't shown while Shift makes him fly faster");
+    hands.key(SDLK_F, SDL_SCANCODE_F, SDL_KMOD_SHIFT);
+    look(45, -0.5f);
+    hands.click(by(middle, 150, 60));
+    shift(SDLK_LSHIFT, false);
+    shift(SDLK_RSHIFT, true);
+    hands.click(by(middle, 300, 60));
+    hands.click(by(middle, 300, 60));
+    expect(props.size() == 3 && editor.selection().props == std::set<std::size_t>{2}, "Shift and a click place another one, but not two at one place");
+    expect(props.back().model == props[0].model && props.back().turn.z == 30 && props.back().scale.z == 2, "which is turned and scaled as the first");
+    hands.click(hands.seenAt(RR_vec3Add(props[0].position, {0, 0, 3})));
+    expect(props.size() == 3 && editor.selection().props == std::set<std::size_t>{0, 2}, "on another prop they add it to the selection");
+    shift(SDLK_RSHIFT, false);
+
+    // Dragging in the world. The foot goes where the mouse goes, all that is selected moves, and it is one step for undo.
+    const Vec3f first = props[0].position, last = props[2].position;
+    const SDL_FPoint grip = hands.seenAt(RR_vec3Add(first, {0, 0, 3})), foot = hands.seenAt(first);
+    hands.down(grip);
+    hands.moveTo(by(grip, 3, 0));
+    hands.mouse(by(grip, 3, 0), SDL_EVENT_MOUSE_BUTTON_UP, SDL_BUTTON_LEFT);
+    expect(RR_vec3Distance(props[0].position, first) == 0 && editor.selection().props == std::set<std::size_t>{0}, "a hand that shakes only clicks");
+    hands.down(grip);
+    hands.moveTo(by(grip, 6, 0));
+    expect(apart(hands.seenAt(props[0].position), by(foot, 6, 0)) < 3, "nothing jumps when it starts");
+    hands.moveTo(by(grip, -160, 90));
+    hands.go(0.1);
+    hands.picture("drag");
+    hands.mouse(by(grip, -160, 90), SDL_EVENT_MOUSE_BUTTON_UP, SDL_BUTTON_LEFT);
+    expect(apart(hands.seenAt(props[0].position), by(foot, -160, 90)) < 6, "it is where the mouse let go of it");
+    hands.key(SDLK_Z, SDL_SCANCODE_Z, SDL_KMOD_LCTRL);
+    expect(RR_vec3Distance(props[0].position, first) == 0 && props.size() == 3, "one step for undo");
+    hands.down(grip);
+    hands.moveTo(by(grip, 100, 50));
+    hands.key(SDLK_ESCAPE);
+    hands.mouse(by(grip, 100, 50), SDL_EVENT_MOUSE_BUTTON_UP, SDL_BUTTON_LEFT);
+    expect(RR_vec3Distance(props[0].position, first) == 0 && !editor.isDone(), "Esc puts it back");
+    hands.down(grip);
+    hands.moveTo(by(grip, 100, 50));
+    hands.click(by(grip, 100, 50), SDL_BUTTON_RIGHT);
+    hands.mouse(by(grip, 100, 50), SDL_EVENT_MOUSE_BUTTON_UP, SDL_BUTTON_LEFT);
+    expect(RR_vec3Distance(props[0].position, first) == 0, "and so does the right button");
+    hands.down(grip);
+    hands.moveTo(by(grip, 100, 50));
+    hands.key(SDLK_A);
+    expect(editor.selection().props == std::set<std::size_t>{0}, "other keys wait until the button is up");
+    hands.key(SDLK_Z, SDL_SCANCODE_Z, SDL_KMOD_LCTRL);
+    hands.mouse(by(grip, 100, 50), SDL_EVENT_MOUSE_BUTTON_UP, SDL_BUTTON_LEFT);
+    expect(RR_vec3Distance(props[0].position, first) == 0 && props.size() == 3, "Ctrl + Z undoes only the dragging");
+    hands.down(grip);
+    hands.moveTo(by(grip, 100, 50));
+    SDL_Event leaving = {};
+    leaving.type = SDL_EVENT_WINDOW_FOCUS_LOST;
+    editor.handleEvent(leaving);
+    const Vec3f left_at = props[0].position;
+    hands.moveTo(by(grip, 200, 50));
+    expect(RR_vec3Distance(left_at, first) > 1 && RR_vec3Distance(props[0].position, left_at) == 0, "it stays where it was when the window is left");
+    hands.press(WorldEditor::UNDO);
+    hands.drag(firstRow(), {middle.x, 1200});
+    expect(props.size() == 3, "nothing is dropped outside of the window");
+    hands.key(SDLK_ESCAPE);
+    hands.press(WorldEditor::ALL);
+    hands.drag(grip, by(grip, -60, 120));
+    expect(RR_vec3Distance(RR_vec3Sub(props[0].position, first), RR_vec3Sub(props[2].position, last)) < 1 && RR_vec3Distance(props[2].position, last) > 1, "all of them together");
+    hands.press(WorldEditor::UNDO);
+    SDL_SetModState(SDL_KMOD_LCTRL);
+    hands.drag(grip, by(grip, -100, 90));
+    SDL_SetModState(SDL_KMOD_NONE);
+    const float along = std::abs(props[0].position.x - first.x);
+    expect(along > 0.5f && isNear(along, std::round(along), 0.01f), "with Ctrl in whole metres");
+    hands.press(WorldEditor::UNDO);
+    for (const auto& [distance, pitch] : {std::pair(20.0f, -1.5f), std::pair(400.0f, -0.5f), std::pair(120.0f, -0.12f)}) {
+        editor.camera().lookFrom(place, distance, track.heading, pitch);
+        hands.go(0.1);
+        hands.press(WorldEditor::NONE);
+        const SDL_FPoint now = hands.seenAt(props[0].position), body = hands.seenAt(RR_vec3Add(props[0].position, {0, 0, 1}));
+        hands.drag(body, by(body, 60, 25));
+        const bool follows = apart(hands.seenAt(props[0].position), by(now, 60, 25)) < 8;
+        expect(follows, std::format("it follows the ground from {} metres, {} steep", distance, pitch).c_str());
+        if (editor.document().world().props[0].position.x != first.x) {
+            hands.press(WorldEditor::UNDO);
+        }
+    }
+
+    // A frame around all of them.
+    look(45, -0.5f);
+    hands.press(WorldEditor::NONE);
+    hands.down({460, 60});
+    hands.moveTo({1000, 500});
+    hands.moveTo({1900, 900});
+    hands.go(0.1);
+    hands.picture("frame");
+    hands.mouse({1900, 900}, SDL_EVENT_MOUSE_BUTTON_UP, SDL_BUTTON_LEFT);
+    expect(editor.selection().props.size() == 3, "a frame selects what is in it");
+
+    // A gamepad: A held on a thing drags it, and with LB it places another one.
+    editor.camera().lookFrom(RR_vec3Add(props[0].position, {0, 0, 3}), 40, track.heading + 0.5f, -0.5f);
+    hands.stick(SDL_GAMEPAD_AXIS_LEFTX, 20000);
+    hands.stick(SDL_GAMEPAD_AXIS_LEFTX, 0);
+    hands.go(0.1);
+    hands.padButton(SDL_GAMEPAD_BUTTON_SOUTH, true);
+    hands.go(0.4);
+    hands.stick(SDL_GAMEPAD_AXIS_LEFTX, 20000);
+    hands.go(0.3);
+    hands.stick(SDL_GAMEPAD_AXIS_LEFTX, 0);
+    hands.picture("gamepad_drag");
+    hands.padButton(SDL_GAMEPAD_BUTTON_SOUTH, false);
+    expect(RR_vec3Distance(props[0].position, first) > 1, "the gamepad drags too");
+    hands.press(WorldEditor::UNDO);
+    hands.press(WorldEditor::NONE);
+    hands.go(0.1);
+    hands.stick(SDL_GAMEPAD_AXIS_LEFTX, 20000);
+    hands.stick(SDL_GAMEPAD_AXIS_LEFTX, 0);
+    hands.go(0.1);
+    hands.padButton(SDL_GAMEPAD_BUTTON_SOUTH);
+    editor.camera().look(120, 100);
+    hands.padButton(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, true);
+    hands.go(0.1);
+    hands.padButton(SDL_GAMEPAD_BUTTON_SOUTH);
+    hands.picture("gamepad_more");
+    hands.padButton(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, false);
+    expect(props.size() == 4 && rows() == 9, "and places one more, on the same page");
+    hands.press(WorldEditor::UNDO);
+    expect(props.size() == 3, "which undo takes back");
+
+    // A thing of the original: it can't be dragged, but Shift and a click make one like it.
+    const auto tree = std::ranges::find_if(drawing.assets.world.object_kinds, [](const ObjectKind& kind) { return kind.model.text() == "base:model_street_lamp_arm_1"; });
+    for (const WorldCell& cell : drawing.assets.world.cells) {
+        const auto item = std::ranges::find_if(cell.scenery, [&](const SceneryItem& one) { return one.is_here && tree != drawing.assets.world.object_kinds.end() && one.model == tree->model; });
+        if (item == cell.scenery.end()) {
+            continue;
+        }
+        editor.camera().lookFrom(RR_vec3Add(item->position, {0, 0, 2}), 25, 0.6f, -0.5f);
+        hands.go(0.2);
+        const SDL_FPoint at = hands.seenAt(RR_vec3Add(item->position, {0, 0, 1.5f}));
+        hands.drag(at, by(at, 80, 40));
+        if (editor.original() == nullptr) {
+            continue;  // something stands before it
+        }
+        expect(!editor.message().empty() && props.size() == 3, "the original's own can't be dragged, and it says so");
+        shift(SDLK_LSHIFT, true);
+        hands.click(by(at, 100, 120));
+        shift(SDLK_LSHIFT, false);
+        expect(props.size() == 4 && props.back().model == item->model, "but one like it can be placed");
+        hands.go(0.1);
+        hands.picture("like_original");
+        break;
+    }
+    testRealMouse(hands, place, track.heading + 0.5f);
 }

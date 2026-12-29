@@ -49,6 +49,9 @@ Instance instanceOf(const Drawing& drawing, const SceneryItem& item) {
     return thing;
 }
 
+// Not the lights of a vehicle, and not a glow alone, which can be on the top of a tower.
+bool isLampLight(const ObjectLight& light) { return light.kind == LightKind::STREET || light.kind == LightKind::LANTERN || isSignal(light.kind); }
+
 // How far along the ray the thing is.
 std::optional<float> meetItem(const Drawing& drawing, const SceneryItem& item, const ViewRay& ray) {
     const Model* const model = drawing.assets.models.find(item.model);
@@ -159,11 +162,13 @@ void WorldEditor::loadLists() {
     for (const ObjectKind& kind : m_drawing.assets.world.object_kinds) {
         const bool is_known = std::ranges::find(m_kinds, kind.model, &PropKind::model) != m_kinds.end();
         const Model* const model = m_drawing.assets.models.find(kind.model);
-        const auto& all_lights = m_drawing.assets.object_lights;
-        const auto lights = all_lights.find(kind.model);
         if (!is_known && !kind.is_pickup && model != nullptr && !model->levels.empty() && solidKindOf(m_drawing.assets.world, kind.model)) {
-            m_kinds.push_back({kind.model, nameOf(kind.model), kind.model.mod() == "base" ? static_cast<int>(kind.group) : GROUP_OF_MODS,
-                               kind.group != ObjectGroup::VEHICLES && lights != all_lights.end() && !lights->second.empty()});
+            // What is a lamp in the original stays one, whatever somebody does to its lights in the Object Editor.
+            const bool is_of_base = kind.model.mod() == "base";
+            const auto own = m_drawing.assets.object_lights.find(kind.model);
+            const std::vector<ObjectLight> lights = is_of_base ? usualLights(kind.model, *model) : own != m_drawing.assets.object_lights.end() ? own->second : std::vector<ObjectLight>();
+            m_kinds.push_back({kind.model, nameOf(kind.model), is_of_base ? static_cast<int>(kind.group) : GROUP_OF_MODS,
+                               kind.group != ObjectGroup::VEHICLES && std::ranges::any_of(lights, isLampLight)});
         }
     }
     std::ranges::sort(m_kinds, {}, &PropKind::name);
@@ -276,13 +281,16 @@ std::optional<float> WorldEditor::groundHeight(float x, float y, float z) const 
     return a < SAME && b < SAME ? std::max(drawn->position.z, ground->height) : a < b ? drawn->position.z : ground->height;
 }
 
-std::optional<Vec3f> WorldEditor::groundUnder(SDL_FPoint mouse) const {
+std::optional<Vec3f> WorldEditor::groundUnder(SDL_FPoint mouse, std::optional<std::size_t> without_road) const {
     const ViewRay ray = m_camera.rayThrough(mouse);
     std::optional<float> nearest;
     if (const std::optional<WorldHit> ground = meetWorld(m_drawing.assets.world, ray.from, ray.direction)) {
         nearest = ground->distance;
     }
     for (const RoadMesh& road : m_drawing.worlds.roads) {
+        if (without_road == road.number && road.mod == m_document.mod()) {
+            continue;
+        }
         if (const std::optional<float> met = meetRoad(road, ray); met && (!nearest || *met < *nearest)) {
             nearest = met;
         }
@@ -404,7 +412,8 @@ void WorldEditor::select(const Pointed& pointed, bool adds) {
         }
         m_selection.props.insert(*pointed.prop);
         if (!listsProps()) {
-            m_tab = Tab::PROPS;
+            const auto kind = std::ranges::find(m_kinds, m_document.world().props[*pointed.prop].model, &PropKind::model);
+            m_tab = kind != m_kinds.end() && kind->is_lamp ? Tab::LIGHTS : Tab::PROPS;
         }
     } else if (pointed.zone) {
         if (adds && m_selection.zones.erase(*pointed.zone) > 0) {
@@ -421,7 +430,7 @@ void WorldEditor::select(const Pointed& pointed, bool adds) {
         m_selection.road = pointed.road;
         m_selection.points.clear();
         m_tab = Tab::ROADS;
-    } else if (pointed.original && !adds) {
+    } else if (pointed.original && (!adds || m_selection.isEmpty())) {
         m_original = pointed.original;
     } else if (!pointed.owner.empty()) {
         m_message = langText(m_tab == Tab::ZONES ? "world.zone_of_mod" : "world.road_of_mod", {{"mod", pointed.owner}});
@@ -430,6 +439,7 @@ void WorldEditor::select(const Pointed& pointed, bool adds) {
 
 // On the road's page all points of its road, on that of the zones all of them, else all props.
 void WorldEditor::selectAll(bool all) {
+    finish(true);  // which was for what is selected now
     const std::optional<std::size_t> road = m_selection.road;
     m_selection = {};
     m_original.reset();
@@ -454,6 +464,46 @@ void WorldEditor::selectAll(bool all) {
         if (solidKindOf(m_drawing.assets.world, props[i].model)) {  // else it isn't to be seen, as its model is gone
             m_selection.props.insert(i);
         }
+    }
+}
+
+bool WorldEditor::isSelected(const Pointed& pointed) const {
+    return (pointed.prop && m_selection.props.contains(*pointed.prop)) || (pointed.zone && m_selection.zones.contains(*pointed.zone)) ||
+           (pointed.point && m_selection.points.contains(*pointed.point));
+}
+
+// What selectAll() takes, but only what is seen in the frame.
+void WorldEditor::selectInFrame() {
+    const Press press = *m_press;
+    const EditSelection before = m_selection;
+    const auto isInFrame = [&](const Vec3f& place) {
+        const std::optional<SDL_FPoint> at = m_camera.onScreen(place);
+        return at && (at->x - press.at.x) * (at->x - m_pointer.x) <= 0 && (at->y - press.at.y) * (at->y - m_pointer.y) <= 0;
+    };
+    const auto isPartInFrame = [&](const Vec3f& foot, const Vec3f& up) {
+        return isInFrame(foot) || isInFrame(RR_vec3Add(foot, RR_vec3Scale(up, 0.5f))) || isInFrame(RR_vec3Add(foot, up));
+    };
+    selectAll(true);
+    const WorldFile& world = m_document.world();
+    std::erase_if(m_selection.props, [&](std::size_t number) {
+        const WorldProp& prop = world.props[number];
+        const Model* const model = m_drawing.assets.models.find(prop.model);
+        const float height = model != nullptr ? model->highest.z * prop.scale.z : 0;
+        return !isPartInFrame(prop.position, RR_quatRotate(prop.rotation(), {0, 0, height}));
+    });
+    std::erase_if(m_selection.zones, [&](std::size_t number) { return !isPartInFrame(world.zones[number].position, {0, 0, world.zones[number].height}); });
+    std::erase_if(m_selection.points, [&](std::size_t number) {
+        const RoadPoint& point = world.roads[*m_selection.road].points[number];
+        return !isInFrame(RR_vec3Add(point.position, {0, 0, point.lift}));
+    });
+    if (press.adds) {
+        m_selection.props.insert(before.props.begin(), before.props.end());
+        m_selection.zones.insert(before.zones.begin(), before.zones.end());
+        m_selection.points.insert(before.points.begin(), before.points.end());
+    }
+    tidy(m_selection, world);
+    if (!m_selection.props.empty() && !listsProps()) {
+        m_tab = Tab::PROPS;
     }
 }
 
@@ -503,7 +553,7 @@ void WorldEditor::begin(Tool tool) {
     if (tool == Tool::SCALE && m_selection.props.empty() && m_selection.zones.empty() && m_selection.points.size() == 1) {
         return;  // one point has no size
     }
-    m_operation = Operation{tool, m_document.world(), *middle, std::nullopt, m_axis, {}};
+    m_operation = Operation{.tool = tool, .before = m_document.world(), .middle = *middle, .from = std::nullopt, .axis = m_axis, .typed = {}};
     if (m_has_pointer) {
         m_operation->from = m_pointer;
     }
@@ -527,10 +577,20 @@ void WorldEditor::applyOperation() {
     const GroundHeight ground = [this](float x, float y, float z) { return groundHeight(x, y, z); };
     if (now.tool == Tool::MOVE) {
         Vec3f way;
+        float rise = 0;
         if (typed) {
             way = {now.axis == Axis::Y || now.axis == Axis::Z ? 0 : *typed, now.axis == Axis::Y ? *typed : 0, now.axis == Axis::Z ? *typed : 0};
         } else if (now.axis == Axis::Z) {
             way.z = snapped((from.y - m_pointer.y) * m_camera.metresEachUnit(now.middle), 0.5f);
+        } else if (now.grip) {
+            const std::optional<std::size_t> road = m_selection.points.empty() ? std::nullopt : m_selection.road;
+            const std::optional<Vec3f> place = groundUnder({m_pointer.x + now.grip->to_foot.x, m_pointer.y + now.grip->to_foot.y}, road);
+            if (!place) {
+                return;  // that is the sky: it waits where it was
+            }
+            const Vec3f moved = RR_vec3Sub(*place, now.grip->from);
+            way = {now.axis == Axis::Y ? 0 : snapped(moved.x, 1), now.axis == Axis::X ? 0 : snapped(moved.y, 1), 0};
+            rise = now.axis == Axis::FREE ? moved.z : 0;
         } else {
             // On the plane at its height. Near the horizon that would be endlessly far.
             const auto onPlane = [&](SDL_FPoint point) {
@@ -543,7 +603,7 @@ void WorldEditor::applyOperation() {
             const Vec3f moved = RR_vec3Sub(onPlane(m_pointer), onPlane(from));
             way = {now.axis == Axis::Y ? 0 : snapped(moved.x, 1), now.axis == Axis::X ? 0 : snapped(moved.y, 1), 0};
         }
-        moveSelected(world, m_selection, way, ground);
+        moveSelected(world, m_selection, way, ground, rise);
     } else if (now.tool == Tool::TURN) {
         const Vec3f axis = now.axis == Axis::X ? Vec3f{1, 0, 0} : now.axis == Axis::Y ? Vec3f{0, 1, 0} : Vec3f{0, 0, 1};
         float degrees = typed.value_or(0);
@@ -582,6 +642,7 @@ void WorldEditor::finish(bool keeps) {
     WorldFile changed = m_document.world();
     m_document.show(std::move(m_operation->before));
     m_operation.reset();
+    m_press.reset();
     if (keeps && isLocked()) {
         return;
     }
@@ -599,16 +660,13 @@ void WorldEditor::copy() {
     WorldFile world = m_document.world();
     EditSelection copies = m_selection;
     if (m_selection.isEmpty() && m_original) {
-        if (!solidKindOf(m_drawing.assets.world, m_original->model) || world.props.size() >= WorldFile::MOST_PROPS) {
+        const std::optional<WorldProp> prop = likeOriginal();
+        if (!prop || world.props.size() >= WorldFile::MOST_PROPS) {
             m_message = langText("world.cant_copy");
             return;
         }
-        WorldProp prop;
-        prop.model = m_original->model;
-        prop.position = m_original->position;
-        prop.setRotation(m_original->rotation);
         copies.props.insert(world.props.size());
-        world.props.push_back(prop);
+        world.props.push_back(*prop);
     } else if (!copySelected(world, copies)) {
         m_message = langText(m_selection.isEmpty() ? "world.nothing_selected" : "world.cant_copy");
         return;
@@ -632,8 +690,13 @@ void WorldEditor::deleteThem() {
 
 void WorldEditor::undo(bool again) {
     finish(false);
+    const std::vector<WorldProp>& props = m_document.world().props;
+    const std::optional<TextId> one = m_selection.props.size() == 1 ? std::optional(props[*m_selection.props.begin()].model) : std::nullopt;
     if (again ? m_document.redo() : m_document.undo()) {
         tidy(m_selection, m_document.world());
+        if (one && m_selection.isEmpty() && !props.empty() && props.back().model == *one) {
+            m_selection.props.insert(props.size() - 1);  // the one before in a row of the same, which can go on from there
+        }
         m_draws_road = m_draws_road && m_selection.road;
         m_message.clear();
     }
@@ -648,25 +711,58 @@ void WorldEditor::takeProp(const TextId& model) {
 }
 
 void WorldEditor::placeProp() {
-    const std::optional<Vec3f> place = m_has_pointer ? groundUnder(m_pointer) : std::nullopt;
-    if (!place || !m_in_hand) {
-        m_message = langText("world.no_ground");
-        return;
+    if (addAtPointer(*m_in_hand) && !isAdding()) {
+        stopInHand();
     }
-    if (m_document.world().props.size() >= WorldFile::MOST_PROPS) {
-        m_message = langText("world.full");
-        return;
+}
+
+// It is selected then. False if it can't be there.
+bool WorldEditor::addAtPointer(WorldProp prop) {
+    constexpr float SAME_PLACE = 0.05f;  // metres
+    const std::optional<Vec3f> place = m_has_pointer ? groundUnder(m_pointer) : std::nullopt;
+    const std::vector<WorldProp>& props = m_document.world().props;
+    if (!place || props.size() >= WorldFile::MOST_PROPS) {
+        m_message = langText(place ? "world.full" : "world.no_ground");
+        return false;
+    }
+    if (isLocked()) {
+        return false;
+    }
+    prop.position = *place;
+    // A second click without moving would put one into the other, which nobody sees.
+    if (!props.empty() && props.back().model == prop.model && RR_vec3Distance(props.back().position, prop.position) < SAME_PLACE) {
+        return false;
     }
     WorldFile world = m_document.world();
-    m_in_hand->position = *place;
-    world.props.push_back(*m_in_hand);
+    world.props.push_back(prop);
     m_selection = {};
     m_original.reset();
     m_selection.props.insert(world.props.size() - 1);
     changeSelected(std::move(world));
-    if ((SDL_GetModState() & SDL_KMOD_SHIFT) == 0) {
-        stopInHand();
+    return true;
+}
+
+std::optional<WorldProp> WorldEditor::likeOriginal() const {
+    if (!m_original || !solidKindOf(m_drawing.assets.world, m_original->model)) {
+        return std::nullopt;
     }
+    WorldProp prop;
+    prop.model = m_original->model;
+    prop.position = m_original->position;
+    prop.setRotation(m_original->rotation);
+    prop.scale = m_original->scale;
+    return prop;
+}
+
+std::optional<WorldProp> WorldEditor::oneMore() const {
+    if (isBusy() || m_is_flying || !listsProps()) {
+        return std::nullopt;
+    }
+    if (m_selection.isEmpty()) {
+        return likeOriginal();
+    }
+    const bool is_one = m_selection.props.size() == 1 && !m_selection.road && m_selection.zones.empty();
+    return is_one ? std::optional(m_document.world().props[*m_selection.props.begin()]) : std::nullopt;
 }
 
 void WorldEditor::newZone() {
@@ -687,6 +783,9 @@ void WorldEditor::placeZone() {
     const std::optional<Vec3f> place = m_has_pointer ? groundUnder(m_pointer) : std::nullopt;
     if (!place || m_document.world().zones.size() >= WorldFile::MOST_ZONES) {
         m_message = langText(place ? "world.full" : "world.no_ground");
+        return;
+    }
+    if (isLocked()) {
         return;
     }
     WorldFile world = m_document.world();
@@ -745,6 +844,9 @@ void WorldEditor::newRoad() {
     stopInHand();
     if (m_document.world().roads.size() >= WorldFile::MOST_ROADS) {
         m_message = langText("world.full");
+        return;
+    }
+    if (isLocked()) {
         return;
     }
     WorldFile world = m_document.world();
@@ -843,12 +945,17 @@ void WorldEditor::setFlying(bool flies) {
 void WorldEditor::moveOn(float seconds) {
     constexpr float STICK_LOOK = 420, STICK_POINTER = 700;  // layout units a second
     constexpr float WIND = 0.5f;  // for windmills: there is no weather here
+    constexpr float HOLD = 0.25f;  // a shorter press of the gamepad's A is a click, though he flies on
     m_seconds += seconds;
     m_part_clock.advance(seconds, WIND);
     const auto held = [this](std::size_t more, std::size_t less) { return static_cast<float>(m_held[more]) - static_cast<float>(m_held[less]); };
     FlyPush push = {held(0, 1), held(2, 3), held(4, 5), m_held[6]};
-    if (isBusy() && m_uses_gamepad) {
+    if (m_press) {
+        m_press->seconds += seconds;
+    }
+    if (m_uses_gamepad && (isBusy() || (m_press && m_press->seconds > HOLD))) {
         movePointer({m_pointer.x + m_left_stick.x * STICK_POINTER * seconds, m_pointer.y + m_left_stick.y * STICK_POINTER * seconds});
+        dragOn();
     } else {
         push.right += m_left_stick.x;
         push.ahead -= m_left_stick.y;
@@ -860,7 +967,7 @@ void WorldEditor::moveOn(float seconds) {
     if (m_right_stick.x != 0 || m_right_stick.y != 0) {
         m_camera.look(m_right_stick.x * STICK_LOOK * seconds, m_right_stick.y * STICK_LOOK * seconds);
     }
-    if (m_uses_gamepad && !isBusy()) {  // it points with the middle of the picture
+    if (m_uses_gamepad && !isBusy() && !m_press) {  // it points with the middle of the picture
         const SDL_FRect& area = m_camera.area();
         m_pointer = {area.x + area.w / 2, area.y + area.h / 2};
         m_has_pointer = true;
@@ -893,6 +1000,11 @@ void WorldEditor::handleEvent(const SDL_Event& event) {
             m_held = {};
             m_drag = Drag::NONE;
             m_slider.reset();
+            if (m_press) {  // he will let go of it somewhere else
+                finish(true);
+                m_press.reset();
+            }
+            m_is_dragged = m_holds_shift = m_holds_shoulder = false;
             m_left_stick = m_right_stick = {};
             break;
         case SDL_EVENT_TEXT_INPUT:
@@ -937,6 +1049,9 @@ bool WorldEditor::handleOperationKey(const SDL_KeyboardEvent& key) {
         if (!now.typed.empty()) {
             now.typed.pop_back();
         }
+    } else if (code == SDLK_Z && (key.mod & SDL_KMOD_CTRL) != 0) {  // undoes what isn't done yet
+        finish(false);
+        return true;
     } else if (key.scancode == SDL_SCANCODE_X || code == SDLK_X) {
         lock(Axis::X);
     } else if (code == SDLK_Y) {
@@ -958,6 +1073,7 @@ bool WorldEditor::handleOperationKey(const SDL_KeyboardEvent& key) {
 
 void WorldEditor::handleKey(const SDL_KeyboardEvent& key) {
     const bool is_down = key.down;
+    m_holds_shift = (key.mod & SDL_KMOD_SHIFT) != 0;
     // By their places, so that they are together on every keyboard.
     constexpr SDL_Scancode FLYING[] = {SDL_SCANCODE_D, SDL_SCANCODE_A, SDL_SCANCODE_W, SDL_SCANCODE_S, SDL_SCANCODE_E, SDL_SCANCODE_Q, SDL_SCANCODE_LSHIFT};
     if (m_is_flying) {
@@ -997,6 +1113,12 @@ void WorldEditor::handleKey(const SDL_KeyboardEvent& key) {
         return;
     }
     if (m_operation && handleOperationKey(key)) {
+        return;
+    }
+    if (m_press) {  // the button is down: everything else has to wait
+        if (key.key == SDLK_ESCAPE) {
+            m_press.reset();
+        }
         return;
     }
     const bool shift = (key.mod & SDL_KMOD_SHIFT) != 0, ctrl = (key.mod & SDL_KMOD_CTRL) != 0, alt = (key.mod & SDL_KMOD_ALT) != 0;
@@ -1068,8 +1190,10 @@ void WorldEditor::handleKey(const SDL_KeyboardEvent& key) {
     }
 }
 
-void WorldEditor::clickWorld(bool adds) {
+// The button goes down. What it is on is selected at once, so that it can be dragged; all else waits for the release.
+void WorldEditor::pressWorld() {
     nameZone(false);
+    m_press.reset();
     if (m_operation) {
         finish(true);
     } else if (m_in_hand) {
@@ -1079,8 +1203,78 @@ void WorldEditor::clickWorld(bool adds) {
     } else if (m_draws_road) {
         addPoint();
     } else {
-        select(pointedAt(m_pointer), adds);
+        m_press = Press{.at = m_pointer, .on = pointedAt(m_pointer), .adds = isAdding()};
+        const Pointed& on = m_press->on;
+        if ((on.prop || on.zone || on.point) && !isSelected(on)) {
+            select(on, m_press->adds);
+            m_press->is_done = true;
+        }
     }
+}
+
+void WorldEditor::dragOn() {
+    constexpr float DRAG = 5, FRAME = 12;  // layout units: a hand that clicks isn't quite still
+    if (!m_press || m_press->is_frame || m_operation) {
+        return;
+    }
+    const float moved = apart(m_pointer, m_press->at);
+    const Pointed& on = m_press->on;
+    if (on.prop || on.zone || on.point) {
+        if (moved > DRAG) {
+            beginDrag();
+        }
+    } else if (moved <= FRAME || m_press->is_done) {
+        return;
+    } else if (on.original || !on.owner.empty()) {
+        select(on, m_press->adds);
+        m_message = on.original ? langText("world.not_ours") : m_message;
+        m_press->is_done = true;
+    } else {
+        m_press->is_frame = true;
+    }
+}
+
+// The thing under the mouse goes over the ground as if the mouse held it at its foot, and the others that are selected with it.
+void WorldEditor::beginDrag() {
+    if (isLocked()) {
+        m_press.reset();
+        return;
+    }
+    const WorldFile& world = m_document.world();
+    const Pointed& on = m_press->on;
+    Vec3f foot = on.prop ? world.props[*on.prop].position : on.zone ? world.zones[*on.zone].position : world.roads[*on.road].points[*on.point].position;
+    foot.z = groundHeight(foot.x, foot.y, foot.z).value_or(foot.z);
+    begin(Tool::MOVE);
+    if (!m_operation) {
+        return;
+    }
+    m_operation->from = m_press->at;
+    const std::optional<SDL_FPoint> at = m_camera.onScreen(foot);
+    if (const std::optional<Vec3f> ground = at ? groundUnder(*at, on.point ? on.road : std::nullopt) : std::nullopt) {
+        m_operation->grip = Grip{{at->x - m_press->at.x, at->y - m_press->at.y}, *ground};
+    }
+}
+
+void WorldEditor::releaseWorld() {
+    if (!m_press) {
+        return;
+    }
+    if (m_operation) {
+        applyOperation();
+        finish(true);
+        return;
+    }
+    if (m_press->is_frame) {
+        selectInFrame();
+    } else if (!m_press->is_done) {
+        const std::optional<WorldProp> more = m_press->adds ? oneMore() : std::nullopt;
+        if (more && (!m_press->on.prop || isSelected(m_press->on))) {
+            addAtPointer(*more);
+        } else {
+            select(m_press->on, m_press->adds);
+        }
+    }
+    m_press.reset();
 }
 
 void WorldEditor::handleMouse(const SDL_Event& event) {
@@ -1111,7 +1305,10 @@ void WorldEditor::handleMouse(const SDL_Event& event) {
     const bool is_motion = event.type == SDL_EVENT_MOUSE_MOTION;
     const SDL_FPoint mouse = is_motion ? m_window.toLayout(event.motion.x, event.motion.y) : m_window.toLayout(event.button.x, event.button.y);
     const SDL_FPoint before = std::exchange(m_pointer, mouse);
-    m_has_pointer = mouse.x > PANEL_WIDTH;
+    m_has_pointer = mouse.x > PANEL_WIDTH && SDL_PointInRectFloat(&mouse, &m_camera.area());  // with a button down, the mouse is seen outside of the window too
+    if (m_press) {
+        movePointer(mouse);  // it stays in the world until the button is up
+    }
     if (is_motion) {
         if (m_slider) {
             const std::vector<Control> all = controls();
@@ -1121,6 +1318,9 @@ void WorldEditor::handleMouse(const SDL_Event& event) {
             m_camera.orbit(mouse.x - before.x, mouse.y - before.y);
         } else if (m_drag == Drag::PAN) {
             m_camera.pan(mouse.x - before.x, mouse.y - before.y);
+        } else if (m_press) {
+            dragOn();
+            applyOperation();
         } else if (m_operation) {
             if (!m_operation->from && m_has_pointer) {
                 m_operation->from = mouse;
@@ -1131,7 +1331,7 @@ void WorldEditor::handleMouse(const SDL_Event& event) {
         } else {
             m_pointed = {};
             const std::vector<Control> all = controls();
-            if (const Control* const control = controlAt(all, mouse)) {
+            if (const Control* const control = controlAt(all, mouse); control != nullptr && !m_is_dragged) {
                 m_focus = control->id;
             }
         }
@@ -1148,7 +1348,7 @@ void WorldEditor::handleMouse(const SDL_Event& event) {
     } else if (event.button.button == SDL_BUTTON_LEFT && is_down) {
         if (m_has_pointer) {
             search(false);
-            clickWorld((SDL_GetModState() & SDL_KMOD_SHIFT) != 0);
+            pressWorld();
             m_pointed = pointedAt(mouse);
             return;
         }
@@ -1168,12 +1368,18 @@ void WorldEditor::handleMouse(const SDL_Event& event) {
     } else if (event.button.button == SDL_BUTTON_LEFT) {
         m_slider.reset();
         // Dropped in the world. Whoever lets go of it in the list has it in his hand, for a click.
-        if (std::exchange(m_is_dragged, false) && m_has_pointer) {
+        if (std::exchange(m_is_dragged, false) && m_in_hand && m_has_pointer) {
             placeProp();
+        }
+        if (m_press) {
+            releaseWorld();
+            m_pointed = pointedAt(m_pointer);
         }
     } else if (event.button.button == SDL_BUTTON_RIGHT && is_down) {
         if (m_operation) {
             finish(false);
+        } else if (m_press) {
+            m_press.reset();
         } else if (isBusy()) {
             stopInHand();
         } else if (!m_has_pointer) {
@@ -1200,16 +1406,34 @@ void WorldEditor::handleGamepad(const SDL_Event& event) {
         }
         return;
     }
+    const Uint8 button = event.gbutton.button;
+    if (event.type == SDL_EVENT_GAMEPAD_BUTTON_UP) {
+        if (button == SDL_GAMEPAD_BUTTON_SOUTH) {
+            releaseWorld();
+        } else if (button == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER && std::exchange(m_holds_shoulder, false) && !m_shoulder_added) {
+            press(TAB_PROPS + (static_cast<int>(m_tab) + TAB_COUNT - 1) % TAB_COUNT, 1);
+        }
+        return;
+    }
     if (event.type != SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
         return;
     }
     m_uses_gamepad = true;
-    switch (event.gbutton.button) {
+    if (m_press && !m_operation) {
+        if (button == SDL_GAMEPAD_BUTTON_EAST) {
+            m_press.reset();
+        }
+        return;
+    }
+    switch (button) {
         case SDL_GAMEPAD_BUTTON_DPAD_UP: moveFocus(0, -1); break;
         case SDL_GAMEPAD_BUTTON_DPAD_DOWN: moveFocus(0, 1); break;
         case SDL_GAMEPAD_BUTTON_DPAD_LEFT: moveFocus(-1, 0); break;
         case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: moveFocus(1, 0); break;
-        case SDL_GAMEPAD_BUTTON_SOUTH: clickWorld(false); break;
+        case SDL_GAMEPAD_BUTTON_SOUTH:
+            m_shoulder_added |= m_holds_shoulder;
+            pressWorld();
+            break;
         case SDL_GAMEPAD_BUTTON_WEST: activateFocus(); break;
         case SDL_GAMEPAD_BUTTON_NORTH:
             if (m_operation) {
@@ -1228,11 +1452,10 @@ void WorldEditor::handleGamepad(const SDL_Event& event) {
             }
             break;
         case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER:
-        case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: {
-            const int way = event.gbutton.button == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER ? 1 : TAB_COUNT - 1;
-            press(TAB_PROPS + (static_cast<int>(m_tab) + way) % TAB_COUNT, 1);
+            m_holds_shoulder = true;
+            m_shoulder_added = false;
             break;
-        }
+        case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: press(TAB_PROPS + (static_cast<int>(m_tab) + 1) % TAB_COUNT, 1); break;
         case SDL_GAMEPAD_BUTTON_BACK: undo(false); break;
         case SDL_GAMEPAD_BUTTON_START: save(); break;
         case SDL_GAMEPAD_BUTTON_LEFT_STICK: m_held[6] = !m_held[6]; break;
@@ -1297,6 +1520,13 @@ void WorldEditor::addOwnProps() {
         if (const std::optional<Vec3f> place = groundUnder(m_pointer)) {
             m_in_hand->position = *place;
             show(*m_in_hand, SELECTED, true);
+        }
+    }
+    if (const std::optional<WorldProp> more = m_has_pointer && isAdding() && m_drag == Drag::NONE ? oneMore() : std::nullopt; more && (!m_pointed.prop || isSelected(m_pointed))) {
+        if (const std::optional<Vec3f> place = groundUnder(m_pointer)) {
+            WorldProp there = *more;
+            there.position = *place;
+            show(there, SELECTED, true);
         }
     }
 }
@@ -1510,9 +1740,16 @@ void WorldEditor::addHandles(OverlayPainter& painter) const {
             lines.line(*a, *b, 2.5f, color);
         }
     }
+    if (m_press && m_press->is_frame) {
+        const SDL_FPoint a = m_press->at, b = {m_pointer.x, a.y}, c = m_pointer, d = {a.x, m_pointer.y};
+        lines.quad(a, b, c, d, drawColor(SELECTED, 0.12f));
+        for (const auto& [from, to] : {std::pair(a, b), std::pair(b, c), std::pair(c, d), std::pair(d, a)}) {
+            lines.line(from, to, 2, drawColor(SELECTED, 0.9f));
+        }
+    }
     if (m_uses_gamepad || m_is_flying) {
         const SDL_FRect& area = m_camera.area();
-        const SDL_FPoint at = isBusy() ? m_pointer : SDL_FPoint{area.x + area.w / 2, area.y + area.h / 2};
+        const SDL_FPoint at = isBusy() || m_press ? m_pointer : SDL_FPoint{area.x + area.w / 2, area.y + area.h / 2};
         for (const float width : {5.0f, 2.0f}) {
             const DrawColor color = width > 3 ? DARK : DrawColor{1, 1, 1, 1};
             lines.line({at.x - 12, at.y}, {at.x + 12, at.y}, width, color);
