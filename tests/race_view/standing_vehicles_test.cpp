@@ -150,6 +150,22 @@ void testJumps(const Content& content, const WorldMap& map) {
     again.step(race.world, map, before);
     expect(placesOf(again) == right, "a step that is done again changes nothing");
 
+    const auto count = [](const StandingVehicles& standing) { return standing.left().size(); };
+    const World then = race.world;
+    const std::size_t left_then = count(race.standing);
+    StandingVehicles skipping = race.standing;
+    std::vector<ShownVehicle> last_seen = race.shown;
+    while (count(race.standing) < left_then + 3) {
+        for (int i = 0; i < 5; i++) {
+            race.step();
+        }
+        skipping.step(race.world, map, last_seen);  // online some steps are left out now and then
+        last_seen = race.shown;
+    }
+    expect(count(skipping) == count(race.standing), "those that have left also stay if steps are left out");
+    skipping.step(then, map, last_seen);
+    expect(count(skipping) == left_then, "back in a replay, those stand there that had left by then");
+
     StandingVehicles late;
     late.step(race.world, map, {});
     expect(late.left().empty() && late.coming().size() == race.standing.coming().size(), "who joins late sees all that still come");

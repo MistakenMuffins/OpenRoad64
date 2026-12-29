@@ -38,5 +38,4 @@ private:
     std::size_t m_place = 0;                // where the race is in m_plan
     std::size_t m_next = 0;                 // and in m_coming
     std::vector<StandingVehicle> m_left, m_left_before;
-    std::uint32_t m_step = 0, m_step_before = 0;
 };

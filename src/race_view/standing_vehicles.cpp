@@ -1,7 +1,6 @@
 #include "standing_vehicles.hpp"
 
 #include <algorithm>
-#include <utility>
 
 #include "game/race/near_cells.hpp"
 
@@ -13,31 +12,21 @@ void StandingVehicles::step(const World& world, const WorldMap& map, std::span<c
     }
     findComing(world, *track->path, map);
 
-    const bool goes_on = world.step == m_step + 1;  // else it is another part of the race: a replay jumps
-    m_step_before = std::exchange(m_step, world.step);
-    if (!goes_on) {
-        m_left.clear();
-    }
+    // Those that are on the road again, or haven't been yet: a replay went back, or online a guess was wrong.
     m_left_before = m_left;
-    if (!goes_on) {
-        return;
-    }
-    const auto is_back = [&](const StandingVehicle& car) { return world.vehicles.find(car.was) != nullptr; };
-    std::erase_if(m_left, is_back);  // online a guess can have been wrong
+    const auto has_come = [&](VehicleId id) { return static_cast<int>(id.generation) <= world.race.vehicles_spawned; };  // see putNumbered()
+    std::erase_if(m_left, [&](const StandingVehicle& car) { return !has_come(car.was) || world.vehicles.find(car.was) != nullptr; });
     const NearCells near(world, *track->path, map);
     for (const ShownVehicle& car : before) {
-        // leaveFarTraffic() goes by where it would have been a step later than in the picture.
-        const Vec3f next = RR_vec3Add(car.now.place, RR_vec3Scale(car.velocity, 2 * world.rules.stepSeconds()));
-        if (car.leaves_when_far && world.vehicles.find(car.id) == nullptr && !near.has(next)) {
+        // leaveFarTraffic() went by where it would have been now: between one and three steps further than a step ago in the picture.
+        const auto is_near = [&](float steps) { return near.has(RR_vec3Add(car.now.place, RR_vec3Scale(car.velocity, steps * world.rules.stepSeconds()))); };
+        if (car.leaves_when_far && has_come(car.id) && world.vehicles.find(car.id) == nullptr && !(is_near(1) && is_near(3))) {
             m_left.push_back({car.now, car.object_kind, car.color, car.id});
         }
     }
 }
 
-void StandingVehicles::takeBack() {
-    m_left = m_left_before;
-    m_step = m_step_before;
-}
+void StandingVehicles::takeBack() { m_left = m_left_before; }
 
 void StandingVehicles::findComing(const World& world, const TrackPath& path, const WorldMap& map) {
     const VehiclePlan plan = vehiclePlan(world, path);
