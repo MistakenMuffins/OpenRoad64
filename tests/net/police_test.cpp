@@ -604,8 +604,9 @@ void testMany(const Content& content, const WorldMap& map) {
 void testAllTracks(const Content& content, const WorldMap& map) {
     int came = 0, tracks = 0;
     bool is_whole = true;
+    constexpr int MODES = GAME_MODE_COUNT - 1;  // without FREE_ROAM, the last one, which has no police
     for (std::size_t i = 0; i < content.tracks.size(); i++) {
-        World world = newRace(content, {.track = content.tracks[i].id, .mode = static_cast<GameMode>(i % GAME_MODE_COUNT), .police = 3, .police_per_km = 5, .players = static_cast<int>(i % 4) + 1});
+        World world = newRace(content, {.track = content.tracks[i].id, .mode = static_cast<GameMode>(i % MODES), .police = 3, .police_per_km = 5, .players = static_cast<int>(i % 4) + 1});
         std::vector<RideEvent> events;
         int here = 0;
         for (int step = 0; step < 60 * RATE && world.race.phase != RacePhase::OVER; step++) {

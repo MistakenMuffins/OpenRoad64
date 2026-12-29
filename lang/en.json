@@ -220,6 +220,7 @@
     "thrash.cop_mode.help": "You are the police. Knock the others down before they reach the finish.",
     "thrash.race": "Race",
     "thrash.go": "Go race!",
+    "thrash.free_roam.go": "Go ride!",
     "thrash.length": "Race length: {km} km",
     "thrash.bikes": "Choose bike",
     "thrash.quit": "Quit game",

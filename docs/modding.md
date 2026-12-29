@@ -139,7 +139,7 @@ and not `onRaceEnd` and `onRide`.
 | `race.time()` | Race | Seconds since the start |
 | `race.clock()` | Race | Seconds, but it runs from the countdown on |
 | `race.countdown()` | Race | 3, 2, 1, then 0 for a moment after the start, else `nil` |
-| `race.mode()` | Race | `GameMode.THRASH`, `ONE_LAP`, `THREE_LAPS`, `SEVEN_LAPS`, `PED_HUNT`, `DEATHMATCH`, `TAG`, `COP` or `FREE_ROAM`. See "Free roam" |
+| `race.mode()` | Race | `GameMode.THRASH`, `ONE_LAP`, `THREE_LAPS`, `SEVEN_LAPS`, `PED_HUNT`, `DEATHMATCH`, `TAG`, `COP` or `FREE_ROAM`, see [Free roam](#free-roam) |
 | `race.isBigGame()` | Race | Whether this race belongs to the Big Game |
 | `race.level()` | Race | `RaceLevel.LEVEL_1` to `LEVEL_5`, `SCOOTER`, `INSANITY` or `COP` |
 | `race.laps()` | Race | How many the race has; 1 where the track isn't a circuit, and in `GameMode.DEATHMATCH` and `TAG`, which go round and round without a finish |
@@ -781,6 +781,19 @@ A police car chases the first rider in the race once they have caught up with it
 one, and with `vehicle.endChase` after nobody. It has its siren on from then on. It drives as the traffic does, along the road, and brakes where roads cross. If it is
 oncoming, or that rider stays behind it for 5 seconds, it turns round: it is a free car then until the chase is over, and goes back to
 the traffic by itself. One that was a free car before stays free and drives on along the road. `vehicle.chase` is only the task, for every vehicle: without a time and without the events of the police, see the next chapter.
+
+## Free roam
+
+`race.mode() == GameMode.FREE_ROAM` is no race: after the start everybody rides where they like, on all roads of the world, until they
+leave. What a script finds then:
+
+- `race.trackPlace()` and all else about the track tell of the track where the ride began. Nobody has to stay there.
+- `rider.place()`, `rider.distance()` and what else needs the way along a track give `nil`, so ask for that before you calculate with it.
+- Nobody finishes, is wrecked for good or gets a result, and `events.onRaceEnd` doesn't come.
+- There are neither computer riders nor police, but `race.addRider` can add some. The computer's keep to the track of the start.
+- Cars and people come and go around each player. The cars are [free cars](#free-cars) that belong to the traffic: `vehicle.isFree()` is
+  `false` until a script takes one over, and such a car stays however far away everybody is.
+- Whoever crashes goes on in the nearest free lane.
 
 ## Free cars
 

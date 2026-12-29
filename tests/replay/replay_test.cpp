@@ -109,6 +109,32 @@ void testRace() {
     std::filesystem::remove_all(folder);
 }
 
+// Of a ride that goes on and on only the end is kept.
+void testLongRide() {
+    std::printf("A free roam of 40 minutes\n");
+    CheckedRecorder recorder;
+    World world;
+    world.content = madeUpContent();
+    world.rules.mode = GameMode::FREE_ROAM;
+    startRace(world, LONG_TRACK);
+    addRider(world, "Ann", SPORT_BIKE, RiderControl::PLAYER);
+    std::vector<RideEvent> events;
+    recorder.raceBegins();
+    for (int i = 0; i < 40 * 60 * world.rules.steps_per_second; i++) {
+        const RiderInput input = {.throttle = static_cast<std::uint8_t>(i % 100 < 40 ? 255 : 0)};
+        recorder.beginStep(world, {&input, 1}, {}, false);
+        events.clear();
+        stepRace(world, madeUpMap(), {&input, 1}, events);
+        recorder.endStep(events);
+        tidyWorld(world);
+    }
+    const std::vector<std::uint32_t> checksums = recorder.checksums;
+    const Replay replay = recorder.take();
+    const std::size_t minutes = replay.steps.size() / 60 / static_cast<std::size_t>(replay.steps_per_second);
+    check(minutes >= 29 && minutes <= 31, std::format("{} of them are kept", minutes));
+    check(wrongSteps(replay, std::span(checksums).last(replay.steps.size()), 0) == 0, "each step of those is the one that was ridden");
+}
+
 void testHighlights() {
     std::printf("The best crashes\n");
     Replay replay;
@@ -130,6 +156,7 @@ void testHighlights() {
 int main(int count, char** arguments) {
     startTests(count, arguments);
     testRace();
+    testLongRide();
     testHighlights();
     return finishTest("replay_test");
 }

@@ -33,6 +33,7 @@
 #include "../highlights.hpp"
 #include "../render/render_test_tools.hpp"
 #include "../road_input.hpp"
+#include "../roam_input.hpp"
 #include "../wav_file.hpp"
 #include "core/lang.hpp"
 #include "debug/crash.hpp"
@@ -5618,6 +5619,50 @@ void testSoundsEverywhere(Drawing& drawing, const std::string& folder) {
     expect(wrong == 0, "any track, mode, and number of players and riders can be heard, and ends in silence");
 }
 
+// Four at one PC, who end up on roads far from each other.
+void testFreeRoam(Drawing& drawing, const std::string& folder) {
+    RaceChoices choices = choose("base:track_bayside", 4, GameMode::FREE_ROAM);
+    choices.vehicles_per_km = 5;
+    choices.people_per_km = 2.5f;
+    Hands ride(drawing, choices, folder, 30);
+    ride.go(1);
+    ride.picture("roam_countdown");
+    ride.race.hands = [&](const Rider& rider, std::size_t) { return roamInput(ride.world(), rider); };
+    ride.waitForStart();
+    ride.go(4);
+    ride.picture("roam_start");
+    const RoadMap& roads = *ride.world().content.road_map;
+    ride.race.stage = [&](World& world) {
+        for (std::size_t i = 1; i < ride.race.ownRiders().size(); i++) {
+            Rider& rider = *world.riders.find(ride.race.ownRiders()[i]);
+            const Vec2f place = roads.middleAt({static_cast<int>(i) * 550, 0.5f});
+            rider.machine.body.pos = {place.x, place.y, rider.machine.body.pos.z};
+            rider.wish = StateOrder::PUT_BACK;
+        }
+    };
+    ride.go(0.3);
+    ride.race.stage = {};
+    for (const int seconds : {15, 45, 90}) {
+        ride.go(seconds == 15 ? 15 : seconds == 45 ? 30 : 45);
+        ride.picture(std::format("roam_{}", seconds));
+        for (std::size_t i = 0; i < 4; i++) {
+            int cars = 0, people = 0;
+            const auto is_near = [&](const auto& thing) { return RR_vec3Distance(thing.body.pos, ride.rider(i).machine.body.pos) < 600; };
+            for (const auto [id, car] : ride.world().vehicles) {
+                cars += is_near(car) ? 1 : 0;
+            }
+            for (const auto [id, person] : ride.world().people) {
+                people += is_near(person) ? 1 : 0;
+            }
+            expect(cars > 0 && people + cars > 2, std::format("player {} has {} cars and {} people around after {} s", i + 1, cars, people, seconds).c_str());
+        }
+    }
+    expect(ride.world().race.phase == RacePhase::RACING, "it goes on");
+    ride.tap(SDL_SCANCODE_ESCAPE);
+    ride.go(0.5);
+    ride.picture("roam_pause");
+}
+
 // The same hands for a race whose steps are done again, and for one whose steps are done once: each sound is heard once.
 void testSoundsOnce(Drawing& drawing, const std::string& folder) {
     GameSound& sound = silentSound();
@@ -6074,6 +6119,12 @@ int main(int argc, char** argv) {
             testReplacing(*drawing, folder);
             stopWatchdog();
             expect(log.problems() == 0, "nothing in the log");
+            return finishTest("ride_test");
+        }
+        if (part == "roam") {
+            testFreeRoam(*drawing, folder);
+            stopWatchdog();
+            expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
             return finishTest("ride_test");
         }
         if (part == "slow") {

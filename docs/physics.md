@@ -116,7 +116,8 @@ road of the world, until they leave. The original has nothing like it, and in no
 
 - Cars are free ones (below) that drive along the roads (`Vehicle::is_roaming`), as the original's traffic only knows a race's path. They
   and the people come 280 to 480 metres from the player whom they are for, never nearer to another one, and leave 600 metres from
-  everybody. `vehicles_per_km` and `people_per_km` count for each kilometre of road within 480 metres, up to 20 of each for a player.
+  everybody. `vehicles_per_km` and `people_per_km` count for each kilometre of road within 480 metres, up to 20 of each for a player
+  and about 300 for all together.
 - Nobody is wrecked, busted or put back for being far away. Whoever crashes, sinks or falls out of the world goes on in the nearest free
   lane, the way they rode.
 - There are no computer riders and no police: they only know the way along a track.

@@ -714,9 +714,20 @@ private:
         settle();
         picture("multiplayer_online");
         clickValue("play");
-        for (const GameMode mode : {GameMode::PED_HUNT, GameMode::THREE_LAPS, GameMode::TAG, GameMode::DEATHMATCH, GameMode::THRASH}) {
+        for (const GameMode mode : {GameMode::PED_HUNT, GameMode::THREE_LAPS, GameMode::TAG, GameMode::DEATHMATCH, GameMode::FREE_ROAM, GameMode::THRASH}) {
             clickValue("type");
             check(m_launcher.raceChoices().mode == mode, "each kind of race can be chosen");
+            if (mode == GameMode::FREE_ROAM) {
+                settle();
+                picture("multiplayer_free_roam");
+                click("go_on");
+                click("options");
+                check(rowOf("opponents") < 0 && rowOf("traffic") >= 0, "a free roam has cars, but no opponents");
+                settle(2500);
+                picture("thrash_free_roam");
+                key(SDLK_ESCAPE);
+                key(SDLK_ESCAPE);
+            }
         }
     }
 

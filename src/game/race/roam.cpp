@@ -51,11 +51,11 @@ std::optional<float> onlyRoadHeight(const Ground& ground, const Vec2f& place) {
     return height;
 }
 
-// Of a road if there is one, else of anything dry.
-std::optional<float> nearestHeight(const Ground& ground, const Vec2f& place, float height) {
+// Of a road if there is one, else of anything dry, unless it has to be a road.
+std::optional<float> nearestHeight(const Ground& ground, const Vec2f& place, float height, bool only_road = false) {
     std::optional<GroundLevel> best;
     for (const GroundLevel& level : groundLevels(ground, place.x, place.y)) {
-        if (level.surface == Surface::WATER) {
+        if (level.surface == Surface::WATER || (only_road && !isRoad(level.surface))) {
             continue;
         }
         const bool is_nearer = !best || std::fabs(level.height - height) < std::fabs(best->height - height);
@@ -394,12 +394,12 @@ std::optional<RoamPlace> freeLaneNear(const Ride& ride, RiderId rider, const Vec
     const bool is_against = RR_vec2Dot(roads->alongAt(nearest, false), way) < 0;
     RoadWalk ahead = {*roads, nearest, is_against};
     RoadWalk back = {*roads, nearest, !is_against};
-    const auto look = [&](const RoadWalk& at, bool looks_back) -> std::optional<RoamPlace> {
+    const auto look = [&](const RoadWalk& at, bool looks_back, bool only_road) -> std::optional<RoamPlace> {
         const bool is_other_way = at.is_against != looks_back;
         const Vec2f along = roads->alongAt(at.place, is_other_way);
         const float lane = roads->sidesAt(at.place, is_other_way).lane;
         const Vec2f place = beside(roads->middleAt(at.place), along, lane);
-        const std::optional<float> height = nearestHeight(ride.ground, place, pos.z);
+        const std::optional<float> height = nearestHeight(ride.ground, place, pos.z, only_road);
         if (!height || !isLaneFree(ride, rider, {*roads, at.place, is_other_way}, {place.x, place.y, *height}, along, lane)) {
             return std::nullopt;
         }
@@ -408,28 +408,30 @@ std::optional<RoamPlace> freeLaneNear(const Ride& ride, RiderId rider, const Vec
     bool goes_ahead = true, goes_back = true;
     for (float away = 0; away <= FARTHEST && (goes_ahead || goes_back); away += STEP) {
         if (goes_ahead) {
-            if (const std::optional<RoamPlace> found = look(ahead, false)) {
+            if (const std::optional<RoamPlace> found = look(ahead, false, true)) {
                 return found;
             }
         }
         if (goes_back && away > 0) {
-            if (const std::optional<RoamPlace> found = look(back, true)) {
+            if (const std::optional<RoamPlace> found = look(back, true, true)) {
                 return found;
             }
         }
         goes_ahead = goes_ahead && ahead.goOn(STEP);
         goes_back = goes_back && back.goOn(STEP);
     }
-    // Some roads of the map lie below deep water. Then on the nearest one that doesn't.
+    // Some roads are only on the map: there is water or a meadow. Then on the nearest one that is really there.
     std::vector<std::pair<float, int>> others;
     for (int curve = 0; curve < roads->curveCount(); curve++) {
         others.push_back({RR_vec2DistanceSq(roads->middleAt({curve, 0.5f}), RR_vec3ToVec2(pos)), curve});
     }
     std::ranges::sort(others);
-    for (const auto& [dist, curve] : others) {
-        const MapPlace middle = {curve, 0.5f};
-        if (const std::optional<RoamPlace> found = look({*roads, middle, RR_vec2Dot(roads->alongAt(middle, false), way) < 0}, false)) {
-            return found;
+    for (const bool only_road : {true, false}) {
+        for (const auto& [dist, curve] : others) {
+            const MapPlace middle = {curve, 0.5f};
+            if (const std::optional<RoamPlace> found = look({*roads, middle, RR_vec2Dot(roads->alongAt(middle, false), way) < 0}, false, only_road)) {
+                return found;
+            }
         }
     }
     return std::nullopt;

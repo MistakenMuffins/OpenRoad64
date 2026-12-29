@@ -297,7 +297,7 @@ menu.add("base:thrash", {
             },
         }
         -- Online everybody picks a bike then, and the race waits for that.
-        table.insert(rows, { kind = Row.ACTION, key = "start", label_key = "thrash.go", on_use = online.isOnline() and online.letPick or setup.start })
+        table.insert(rows, { kind = Row.ACTION, key = "start", label_key = kind == FREE_ROAM and "thrash.free_roam.go" or "thrash.go", on_use = online.isOnline() and online.letPick or setup.start })
         table.insert(rows, { kind = Row.ACTION, key = "options", label_key = "main.options", on_use = function() are_options_open = not are_options_open end })
         if are_options_open then
             for _, row in ipairs(rows) do

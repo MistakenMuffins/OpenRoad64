@@ -289,7 +289,7 @@ void joinRace(Ride& ride, Rider& rider, RiderId id) {
             return;
         }
     }
-    if (modeRules(world).roams && race.phase != RacePhase::COUNTDOWN) {
+    if (modeRules(world).roams && race.phase != RacePhase::COUNTDOWN && isSomebodys(rider)) {  // a mod's rider only knows the way from the start
         if (const std::optional<RoamPlace> place = joinPlaceInRoam(ride, id)) {
             rider.controls_filter = ControlsFilter::NONE;
             placeRider(ride, rider, RR_vec3ToVec2(place->pos), place->heading, SLOWEST, place->pos.z + SEARCH_ABOVE);

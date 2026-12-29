@@ -39,7 +39,7 @@ void check(bool is_right, const std::string& what) { expect(is_right, what.c_str
 // A race of the computer's riders with a mod, as the host has it: the script runs between two steps.
 class Race {
 public:
-    Race(const Assets& assets, const Content& content, TrackNumber track, const std::string& script, float vehicles_per_km = 0, std::uint32_t seed = 1, std::map<std::string, std::string> files = {})
+    Race(const Assets& assets, const Content& content, TrackNumber track, const std::string& script, float vehicles_per_km = 0, std::uint32_t seed = 1, std::map<std::string, std::string> files = {}, std::optional<GameMode> mode = {})
         : m_map(assets.world) {
         world.content = content;
         world.random.seed = seed;
@@ -54,7 +54,7 @@ public:
         std::string error;
         expect(m_scripts->load({mod}, world, error), ("the script loads " + error).c_str());
         const TrackPath& path = *content.tracks.find(baseId(track))->path;
-        world.rules.mode = path.start != 0 ? GameMode::ONE_LAP : GameMode::THRASH;
+        world.rules.mode = mode ? *mode : path.start != 0 ? GameMode::ONE_LAP : GameMode::THRASH;
         if (vehicles_per_km > 0) {
             world.rules.police.most_riders = 4;
             world.rules.police.per_km = 4;
@@ -751,6 +751,37 @@ void testFightStyles(const Assets& assets, const Content& content) {
     check(usual == same && usual != calm && usual != wild && calm != wild, "PCs with other fight styles don't get into the same race");
 }
 
+// What tells of the race has no answer in a free roam, but is no error.
+void testFreeRoam(const Assets& assets, const Content& content) {
+    std::printf("Free roam\n");
+    Race race(assets, content, TRACK_BAYSIDE, R"lua(
+        local taken
+        events.onStep(function()
+            local rider = race.riders()[1]
+            if not rider or race.time() < 5 then
+                return
+            end
+            assert(race.mode() == GameMode.FREE_ROAM and not race.isCircuit())
+            assert(rider.place() == nil and rider.distance() == nil)
+            local x, y = rider.position()
+            local distance, side = race.trackPlace(x, y)
+            assert(distance and side)
+            if not taken then
+                taken = race.vehicles()[1]
+                assert(not taken.isFree())
+                taken.takeOver()
+            end
+            assert(taken.isFree())
+            rider.setVelocity(20, 0, 0)
+        end))lua", 5, 1, {}, GameMode::FREE_ROAM);
+    addRider(race.world, "Ann", race.world.content.bikes[0].id, RiderControl::PLAYER);
+    for (int i = 0; i < 20 * RATE; i++) {
+        race.step(std::vector<RiderInput>(1));
+    }
+    const Rider& rider = *race.world.riders.find(race.world.riders.idAt(0));
+    check(race.world.race.phase == RacePhase::RACING && rider.machine.body.speed > 10, "a script finds its way");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -784,6 +815,7 @@ int main(int argc, char** argv) {
     testFightStyles(*assets, content);
     testButtons(*assets, content);
     testControlButtons(*assets, content);
+    testFreeRoam(*assets, content);
     check(g_script_errors == 0, "no script has failed");
     return finishTest("orders_test");
 }

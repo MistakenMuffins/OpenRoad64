@@ -11,6 +11,7 @@
 #include <optional>
 
 #include "../assets/read_file.hpp"
+#include "../roam_input.hpp"
 #include "assets/asset_names.hpp"
 #include "assets/assets.hpp"
 #include "game/core/angles.hpp"
@@ -26,50 +27,6 @@
 namespace {
 
 Vec2f placeOf(const Rider& rider) { return RR_vec3ToVec2(rider.machine.body.pos); }
-
-// Rides along whatever road is there. At junctions some take the first way, others the last one.
-RiderInput roamInput(const World& world, const Rider& rider) {
-    const RoadMap& roads = *world.content.road_map;
-    const Body& body = rider.machine.body;
-    const Vec2f front = {body.axes.x.x, body.axes.x.y};
-    MapPlace at = roads.nearest(placeOf(rider), front);
-    bool is_against = RR_vec2Dot(roads.alongAt(at, false), front) < 0;
-    const bool takes_last = rider.name.back() % 2 == 1;
-    for (float left = RR_maxF(body.speed * 0.7f, 9); left > 0;) {
-        const float length = roads.curve(at.curve).length;
-        const float room = (is_against ? at.t : 1 - at.t) * length;
-        if (left < room) {
-            at.t += (is_against ? -left : left) / length;
-            break;
-        }
-        left -= RR_maxF(room, 0.1f);
-        if (const int next = roads.nextCurve(at.curve, is_against); next != NO_CURVE) {
-            at = {next, is_against ? 1.0f : 0.0f};
-            continue;
-        }
-        int best = NO_END;
-        for (const RoadExit& exit : roads.exits(RoadMap::endAhead(roads.curve(at.curve).road, is_against))) {
-            best = !exit.is_sharp && (best == NO_END || takes_last) ? exit.end : best;
-        }
-        if (best == NO_END) {
-            is_against = !is_against;  // back again
-            break;
-        }
-        at = roads.placeAt(best);
-        is_against = RoadMap::isAgainst(best);
-    }
-    const Vec2f along = roads.alongAt(at, is_against);
-    const float lane = roads.sidesAt(at, is_against).lane;
-    const Vec2f middle = roads.middleAt(at);
-    const Vec2f way = {middle.x + along.y * lane - body.pos.x, middle.y - along.x * lane - body.pos.y};
-    const float turn = RR_angleDiff(RR_angleWrap(RR_atan2Fast(way.y, way.x)), body.euler.z);
-    const float speed = RR_maxF(32 - std::fabs(turn) * 60, 8);
-    RiderInput input;
-    input.steer = static_cast<std::int8_t>(RR_clampF(-turn * 250, -90, 90));
-    input.throttle = body.speed < speed ? 255 : 0;
-    input.buttons.set(RideButton::BRAKE, body.speed > speed + 6);
-    return input;
-}
 
 World newRoam(const Content& content, const TextId& track, int players, float vehicles_per_km = 5, float people_per_km = 2.5f) {
     World world;
@@ -204,6 +161,11 @@ void testRide(const Content& content, const WorldMap& map, const TextId& track) 
 
 // --- Whoever can't go on ---
 
+bool groundIs(const World& world, const WorldMap& map, const Rider& rider, Surface surface) {
+    const std::vector<GroundLevel> levels = groundLevels({map, world.content.ride_tuning.surfaces}, placeOf(rider).x, placeOf(rider).y);
+    return std::ranges::any_of(levels, [&](const GroundLevel& level) { return level.surface == surface && std::fabs(level.height - rider.machine.body.pos.z) < 5; });
+}
+
 void testPutBack(const Content& content, const WorldMap& map) {
     std::printf("Put back\n");
     World world = newRoam(content, baseId(TRACK_BAYSIDE), 1, 0, 0);
@@ -214,7 +176,7 @@ void testPutBack(const Content& content, const WorldMap& map) {
     Rider& rider = *firstPlayer(world);
     const RoadMap& roads = *content.road_map;
     // On many roads of the whole map: a little beside them, wrecked, busted, or fallen out of the world.
-    int tried = 0, back = 0, right = 0, healthy = 0;
+    int tried = 0, back = 0, right = 0, healthy = 0, on_road = 0;
     float farthest = 0;
     for (int curve = 0; curve < roads.curveCount(); curve += 23) {
         if (roads.roadLength(roads.curve(curve).road) < 60) {
@@ -239,14 +201,15 @@ void testPutBack(const Content& content, const WorldMap& map) {
         back += rider.wish == StateOrder::NONE ? 1 : 0;
         healthy += rider.machine.health == rider.machine.max_health && rider.info.racing && !rider.info.busted ? 1 : 0;
         farthest = std::max(farthest, dist);
+        on_road += groundIs(world, map, rider, Surface::ROAD) || groundIs(world, map, rider, Surface::DIRT_ROAD) ? 1 : 0;
         for (int i = 0; i < 5; i++) {
             step(world, map, nothing);
         }
         healthy -= rider.machine.off_world || rider.machine.water_depth > 0 ? 1 : 0;
     }
-    // Some roads lead through deep water, so from there it is further.
+    // Some roads are only on the map, so from there it is further.
     check(tried > 50 && back == tried, std::format("each of {} times, at most {:.0f} m away", tried, static_cast<double>(farthest)));
-    check(right > tried * 95 / 100, std::format("{} times on that road and the way they rode", right));
+    check(right > tried * 85 / 100 && on_road == tried, std::format("always on a real road, {} times on that one and the way they rode", right));
     check(healthy > tried * 97 / 100, std::format("{} times with a whole bike and firm ground", healthy));
 }
 
@@ -276,6 +239,14 @@ void testScripts(const Content& content, const WorldMap& map) {
         step(world, map, roamInput);
     }
     check(world.vehicles.find(id) == nullptr, "and leaves when nobody is near");
+    const RiderId added = addRider(world, "Bo", content.bikes[0].id, RiderControl::COMPUTER);
+    step(world, map, roamInput);
+    const Vec2f start = placeOf(*world.riders.find(added));
+    for (int i = 0; i < 40 * 25; i++) {
+        step(world, map, roamInput);
+    }
+    const float rode = RR_vec2Distance(start, placeOf(*world.riders.find(added)));
+    check(rode > 500, std::format("a computer's rider whom a mod adds gets {:.0f} m far in 40 s", static_cast<double>(rode)));
 }
 
 void testOnline(const Content& content, const WorldMap& map) {
