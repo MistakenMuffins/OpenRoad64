@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdlib>
 #include <unordered_map>
 #include <vector>
 
@@ -651,12 +652,51 @@ void RR_collideStaticAll(Ride& ride) {
     RR_collideStaticRun(ride, grid);
 }
 
+namespace {
+
+// ORIGINAL BUG without an effect: `half` is meant to be half of the world's width in metres, but is in ground units. It only moves the
+// squares' numbers.
+int movingSquareAt(const WorldMap& map, float place) {
+    const float half = static_cast<float>(map.width * map.cell_size) * 0.5f;
+    return wholePart(place + half) >> MOVING_SQUARE_SHIFT;
+}
+
+// The original looks for what a bike can touch one square further, which is enough for its cars and trucks. Of a mod's vehicle that is
+// longer the ends reach beyond that.
+void collideFarEnds(Ride& ride) {
+    constexpr float SQUARE = 1 << MOVING_SQUARE_SHIFT;
+    constexpr float ROOM = 5;  // metres, for the other one and for how far both move in a step
+    for (const VehicleId id : byAge(ride.world.vehicles)) {
+        const Vehicle& vehicle = *ride.world.vehicles.find(id);
+        const float reach = (vehicle.length + vehicle.width) * 0.5f + ROOM;
+        if (vehicle.added < 0 || !vehicle.is_driving || reach < SQUARE) {
+            continue;
+        }
+        const Vec3f place = vehicle.body.pos;
+        const auto collideIfFar = [&](const Member& other, const Vec3f& pos) {
+            const auto isNextTo = [&](float a, float b) { return std::abs(movingSquareAt(ride.ground.map, a) - movingSquareAt(ride.ground.map, b)) <= 1; };
+            const bool is_done = isNextTo(place.x, pos.x) && isNextTo(place.y, pos.y);
+            if (!is_done && RR_vec3DistanceSq(place, pos) < reach * reach) {
+                collidePair(ride, other, {.kind = Member::Kind::VEHICLE, .vehicle = id});
+            }
+        };
+        for (auto [rider_id, rider] : ride.world.riders) {
+            if (rider.is_active) {
+                collideIfFar({Member::Kind::BIKE, &rider}, rider.machine.body.pos_next);
+                collideIfFar({Member::Kind::BODY, &rider}, rider.body.body.pos_next);
+            }
+        }
+        for (const PersonId person : byAge(ride.world.people)) {
+            collideIfFar({.kind = Member::Kind::PERSON, .person = person}, ride.world.people.find(person)->body.pos_next);
+        }
+    }
+}
+
+}  // namespace
+
 void RR_collideMovingAll(Ride& ride) {
     const WorldMap& map = ride.ground.map;
-    // ORIGINAL BUG without an effect: this is meant to be half of the world's width in metres, but is in ground
-    // units. It only moves the squares' numbers.
-    const float half = static_cast<float>(map.width * map.cell_size) * 0.5f;
-    const auto squareAt = [&](float place) { return wholePart(place + half) >> MOVING_SQUARE_SHIFT; };
+    const auto squareAt = [&](float place) { return movingSquareAt(map, place); };
     RR_nearestRacersReset(ride.world);
     SquareGrid grid;
     for (auto [id, rider] : ride.world.riders) {
@@ -678,6 +718,7 @@ void RR_collideMovingAll(Ride& ride) {
         }
     }
     RR_collideMovingRun(ride, grid);
+    collideFarEnds(ride);
 }
 
 void RR_collideAll(Ride& ride) {

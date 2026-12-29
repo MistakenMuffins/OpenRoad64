@@ -321,6 +321,10 @@ void RaceShow::noteWorld(const World& world) {
     if (m_attachments.kinds.size() != world.content.attachments.kinds.size()) {
         m_attachments = world.content.attachments;  // stays the same from here on
     }
+    if (m_added_vehicles.size() != world.content.added_vehicles.size()) {
+        m_added_vehicles.clear();
+        std::ranges::transform(world.content.added_vehicles, std::back_inserter(m_added_vehicles), [](const auto& kind) { return kind.value; });
+    }
     if (m_lamps.size() != world.content.object_lights.size()) {
         m_lamps = world.content.object_lights;  // so does this
     }
@@ -559,6 +563,12 @@ void RaceShow::addLamps(RaceView& view, const ShownRider& rider, const RiderSigh
     addLights(view.m_scene.lights, *lamps, {preciseOf(state.bike_place), state.bike_rotation, model.lowest.z}, look.darkness, state.rider.brake_time > 0);
 }
 
+// Where the model of a mod's vehicle is, whose place is on the ground in its middle.
+void standOnFoot(ThingPlace& shown, const AddedVehicle& kind) {
+    shown.rotation = RR_quatMul(shown.rotation, RR_quatFromAxisAngle({0, 0, 1}, -kind.front * std::numbers::pi_v<float> / 180));
+    shown.place = RR_vec3Sub(shown.place, RR_quatRotate(shown.rotation, kind.foot));
+}
+
 // The turn that brings the front of such a vehicle's model to where it drives.
 const Quat& RaceShow::frontAhead(int object_kind) {
     const auto [turn, is_new] = m_fronts_ahead.try_emplace(object_kind);
@@ -576,11 +586,17 @@ void RaceShow::addVehicles(RaceView& view, float part_of_step, const RaceLook& l
     for (const ShownVehicle& vehicle : vehicles) {
         ThingPlace shown = vehicle.placeAt(part_of_step);
         Instance& instance = view.m_scene.instances.emplace_back();
-        const TextId& model = m_assets.world.object_kinds[static_cast<std::size_t>(vehicle.object_kind)].model;
-        shown.rotation = RR_quatMul(shown.rotation, frontAhead(vehicle.object_kind));
-        instance.model = m_uploaded.model(model);
-        if (const Model* const shape = m_assets.models.find(model)) {
-            instance.first_pose = addMovingPoses(view.m_scene, *shape, look.parts, static_cast<int>(vehicle.id.index % StandingParts::PHASES));
+        const bool is_added = vehicle.added >= 0 && vehicle.added < static_cast<int>(m_added_vehicles.size());
+        if (is_added) {
+            standOnFoot(shown, m_added_vehicles[static_cast<std::size_t>(vehicle.added)]);
+        } else {
+            shown.rotation = RR_quatMul(shown.rotation, frontAhead(vehicle.object_kind));
+        }
+        const TextId& model = is_added ? m_added_vehicles[static_cast<std::size_t>(vehicle.added)].model : m_assets.world.object_kinds[static_cast<std::size_t>(vehicle.object_kind)].model;
+        const Models models = find(model);
+        instance.model = models.uploaded;
+        if (models.model != nullptr) {
+            instance.first_pose = addMovingPoses(view.m_scene, *models.model, look.parts, static_cast<int>(vehicle.id.index % StandingParts::PHASES));
         }
         instance.position = preciseOf(shown.place);
         instance.rotation = shown.rotation;
@@ -589,8 +605,8 @@ void RaceShow::addVehicles(RaceView& view, float part_of_step, const RaceLook& l
         instance.textures_stand_still = look.bugs.has(OriginalBug::POLICE_LIGHTS_FROZEN);
         const bool shines = m_road_lights.vehicles && look.darkness > 0;
         const std::vector<ObjectLight>* const lights = shines || m_signals_on != 0 ? findLights(model, m_lamps, m_assets.object_lights) : nullptr;
-        if (lights != nullptr) {
-            const LitThing thing = {instance.position, shown.rotation, m_assets.models.find(model)->lowest.z};
+        if (lights != nullptr && models.model != nullptr) {
+            const LitThing thing = {instance.position, shown.rotation, models.model->lowest.z};
             if (shines) {
                 addLights(view.m_scene.lights, *lights, thing, look.darkness, vehicle.brakes);
             }

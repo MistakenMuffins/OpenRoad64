@@ -239,9 +239,14 @@ are only good in the race that you got them in, so don't keep them for the next 
 | `race.setPoliceRules({ ... })` | Race | Changes them in the middle of the race; what you leave out stays. See "Police" |
 | `race.vehicles()` | Race | A list of all cars and trucks, those of the traffic and free ones |
 | `race.vehiclesNear(place, metres)` | Race | A list of those that are so near to a place, a rider, a person or another vehicle, the nearest first |
-| `race.vehicleModels()` | Race | A list of the models that `race.addVehicle` knows, such as `base:model_car_taxi` |
+| `race.vehicleModels()` | Race | A list of the models that `race.addVehicle` knows, such as `base:model_car_taxi`, and of what mods have added with `content.addVehicle` |
 | `race.addVehicle({ model =, x =, y =, z =, heading =, distance =, oncoming = })` | Race | One more car or truck. Returns it, or `nil` if `distance` is behind the end of the track. See "Free cars" |
 | `race.removeVehicle(vehicle)` | Race | It is gone at once |
+| `content.addVehicle(id, { model =, like =, length =, width =, height =, mass =, front = })` | Loading | A new kind of vehicle that looks like any model, for `race.addVehicle`. See "Vehicles of any model" |
+| `race.groundAt(x, y, z)` | Race | Gives two values: how high the ground is there, in metres, and what it is, such as `Surface.ROAD`. Without `z` it is the highest ground, such as the bridge; with `z` the highest that isn't more than a metre above that, such as the road below the bridge, or the lowest if all of it is higher. `nil` where no ground is. See "Asking about the world" |
+| `race.trackPoint(distance, side)` | Race | Gives `x, y, z, heading`: the place so many metres along the track and so many to the right of the middle of the road, less than 0 to the left, and where the race goes there, in degrees. Without `side` it is the middle. `nil` behind the end of the track; on a circuit it goes on into the next lap |
+| `race.trackPlace(x, y)` | Race | The other way round. Gives `distance, side` of the place on the track that is nearest, also from far away |
+| `race.isWayFree(from, to)` | Race | Whether nothing stands on the straight line between two places, riders, people or vehicles. If something does it gives `false, x, y, z`, the nearest place where it is. See "Asking about the world" |
 | `race.setTrafficMindsRiders(on)` | Race | Whether all cars brake for riders and people in their way. The original's don't |
 | `rider.startChase(other)` | Race | Only for the computer's police: from now on they are after that one and nobody else. Gives whether they do: not if they have crashed or aren't out, or if the other one is out of the race |
 | `rider.endChase()` | Race | Only for the computer's police: they are after nobody any more. Whoever patrols goes back to it, the others stop at the roadside |
@@ -741,11 +746,56 @@ steep for a little throttle.
 
 | `race.addVehicle` | |
 |---|---|
-| `model` | One of `race.vehicleModels()`: the cars and trucks of the game. A new kind of car isn't possible yet |
+| `model` | One of `race.vehicleModels()`: the cars and trucks of the game, and what `content.addVehicle` has added |
 | `x`, `y`, `z` | Where, in metres. It is free and stands there until you tell it something. It comes to the ground by itself; `z` only decides which one, where a road crosses another |
 | `heading` | Where it looks, in degrees: 0 is along x, 90 along y |
 | `distance` | Instead of a place: so many metres along the track, in its lane and as one of the traffic. It stays in the race, however far away the players are. On a circuit it goes on into the next lap |
 | `oncoming = true` | With `distance`: it comes towards the race |
+
+### Vehicles of any model
+
+`content.addVehicle` makes a vehicle out of any model of the game or of a mod, while `main.lua` loads. After that it is a car like all
+others: each function for vehicles works with it, and all players see the same. The game's own traffic never picks one.
+
+    content.addVehicle("my_mod:vehicle_engine", { model = "base:model_train_engine" })
+    content.addVehicle("my_mod:vehicle_boxcar", { model = "base:model_train_boxcar" })
+
+    events.onRaceStart(function()
+        local engine = race.addVehicle({ model = "my_mod:vehicle_engine", distance = 500 })
+        local boxcar = race.addVehicle({ model = "my_mod:vehicle_boxcar", distance = 485 })
+        engine.setOrders({ most_speed = 15 })
+        engine.drive()
+        boxcar.follow(engine, { distance = 15 })
+    end)
+
+| `content.addVehicle` | |
+|---|---|
+| `model` | The game's, such as `base:model_train_engine`, `_boxcar`, `_tanker`, `_flatbed` and `_caboose`, or a `.glb` file of yours, see "Your own models" |
+| `like` | How it drives: one of the game's vehicles such as `base:model_truck_logs`, or one added before. Cars are quick, trucks slow, and one like a police car has a siren and counts as police. Without it, it is like the first car of the game |
+| `length`, `width`, `height` | In metres, from 0.3 to 100: how large it is for whoever runs into it. Without them it is as large as its model |
+| `mass` | In kilograms, from 50 to 200000. Without it, it is as heavy for its size as `like` |
+| `front` | Where the front of the model is, in degrees: 0 along x, 90 along y. A `.glb` file looks at you in Blender's front view. Without it the game's models look along their longer side; if one drives backwards, it needs 180 |
+
+- The middle of the model drives in the middle of the vehicle, wherever its origin is, and its lowest point is on the ground.
+- It has the engine, the steering and the springs of a car, also if it has no wheels: no rails hold it. Wagons on `follow` keep a few metres
+  apart and cut the corners a little. For a train that stays in line, steer each one with `vehicle.setControls`.
+- A car of the traffic can't be pushed away: even an engine stops dead when it hits one. Call `vehicle.takeOver()` for the cars in its
+  way first. A free car is pushed along.
+
+### Asking about the world
+
+`race.groundAt`, `race.trackPoint`, `race.trackPlace` and `race.isWayFree` change nothing, and `ui.lua` can ask as well.
+
+    local x, y, z, heading = race.trackPoint(800, 12)          -- 12 metres to the right of the middle of the road
+    local height, surface = race.groundAt(x, y, z)
+    local is_free = race.isWayFree({ x = x, y = y, z = z + 40 }, race.riders()[1])
+
+`surface` is a `Surface`: `ROAD`, `DIRT_ROAD`, `SHOULDER_DIRT`, `SHOULDER_GRASS`, `SHOULDER_ROCK`, `DIRT`, `GRASS`, `ROCK`, `WATER`,
+`BUILDING`, `FENCE_BRICK`, `FENCE_METAL`, `FENCE_WOOD`, `TREES` or `NONE`.
+
+For `race.isWayFree` the ground, walls, buildings and all large things that never move are in the way, but no trees, posts, riders, people or
+vehicles. For a rider, a person or a vehicle the line begins or ends a metre above their place, for `{ x =, y =, z = }` exactly there. A line through half
+of the world takes much longer than one to the next corner, so ask about long ones only now and then.
 
 ### Hits
 

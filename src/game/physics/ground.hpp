@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cstdint>
+#include <vector>
 
 #include "assets/world_map.hpp"
 #include "game/physics/tuning.hpp"
@@ -60,3 +61,10 @@ void RR_objCopy(const GroundPoint& from, GroundPoint& to);
 bool RR_objUpdateGround(const Ground& ground, GroundPoint& point);
 // With `reset` it forgets the triangles it knows and searches anew.
 bool RR_objUpdateGroundReset(const Ground& ground, GroundPoint& point, bool reset);
+
+// All ground at a place, also what is below a bridge, in no order. In metres, and for whoever asks once: the race's own search is above.
+struct GroundLevel {
+    float height = 0;
+    Surface surface = Surface::ROAD;
+};
+std::vector<GroundLevel> groundLevels(const Ground& ground, float x, float y);

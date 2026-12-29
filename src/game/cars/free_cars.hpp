@@ -13,7 +13,7 @@ void takeOver(const World& world, Vehicle& car);
 void giveBack(const World& world, Vehicle& car);
 // Whether it is on its way back. Not while somebody else has its controls: then it is theirs until they let go of them.
 bool comesBack(const Vehicle& car);
-// A new free one that stands anywhere in the world. `model` is a number in Content::vehicles, `heading` in radians. None if there is no
+// A new free one that stands anywhere in the world. `model` is a number as for addVehicle(), `heading` in radians. None if there is no
 // such model.
 VehicleId addFreeCar(World& world, int model, const Vec3f& pos, float heading);
 

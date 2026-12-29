@@ -70,6 +70,11 @@ struct PartTurn {
     bool with_wind = false;
 };
 
+// The corners of the box around a model at rest.
+struct ModelBox {
+    Vec3f lowest, highest;
+};
+
 struct Model {
     std::vector<DetailLevel> levels;  // the best first
     // Only models of mods have these, and only one level of detail.

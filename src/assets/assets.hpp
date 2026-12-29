@@ -7,6 +7,7 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <set>
 #include <vector>
@@ -28,6 +29,8 @@
 
 struct Assets {
     ContentList<Model> models;
+    // Of each of them as it is in the ROM, also while a mod of this PC alone has replaced it: vehicles go by it in the race.
+    std::map<TextId, ModelBox> model_boxes;
     ContentList<Texture> textures;  // of models, the ground, people and letters
     ContentList<Texture> sprites;   // pictures for the screen: menus, signs, smoke
     ContentList<Font> fonts;

@@ -32,6 +32,7 @@ CarTuning tuningOf(const Vehicle& car) {
         case VehicleKind::AMBULANCE: tuning = {.mass = 3500, .acceleration = 3.5f, .fastest = 45, .braking = 8, .grip = 6, .spring_rate = 2}; break;
         case VehicleKind::CAR: break;
     }
+    tuning.mass = car.mass > 0 ? car.mass : tuning.mass;
     tuning.weight_height = car.height * (car.height > 2.5f ? 0.3f : 0.36f);
     return tuning;
 }

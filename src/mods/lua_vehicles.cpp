@@ -2,14 +2,18 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <optional>
 #include <utility>
 #include <vector>
 
+#include "assets/asset_names.hpp"
 #include "game/cars/car_driver.hpp"
 #include "game/cars/car_signals.hpp"
+#include "game/cars/car_tuning.hpp"
 #include "game/cars/free_cars.hpp"
 #include "game/core/angles.hpp"
+#include "game/core/numbers.hpp"
 #include "game/traffic/spawn.hpp"
 #include "game/traffic/traffic.hpp"
 #include "mods/lua_things.hpp"
@@ -70,7 +74,11 @@ const TextId* modelOf(const World& world, int object_kind) {
 int vehicleModel(ScriptState& state, std::uint64_t key, const Args& args) {
     args.expectCount(0);
     const World& world = raceFor(state, args.call());
-    const TextId* const model = modelOf(world, vehicleOf(world, key, args).object_kind);
+    const Vehicle& vehicle = vehicleOf(world, key, args);
+    if (vehicle.added >= 0) {
+        return giveBack(args, world.content.added_vehicles[static_cast<std::uint32_t>(vehicle.added)].id.text());
+    }
+    const TextId* const model = modelOf(world, vehicle.object_kind);
     return model != nullptr ? giveBack(args, model->text()) : giveBack(args, sol::lua_nil);
 }
 // Degrees from 0 to 360, as race.things gives them.
@@ -351,7 +359,7 @@ constexpr ThingFunction VEHICLE_FUNCTIONS[] = {
 
 // --- race ---
 
-// Each once, in their order in the content.
+// Each once, in their order in the content, and then those of mods by their own IDs.
 std::vector<TextId> modelsOf(const World& world) {
     std::vector<TextId> models;
     for (const VehicleModel& vehicle : world.content.vehicles) {
@@ -359,6 +367,7 @@ std::vector<TextId> modelsOf(const World& world) {
             models.push_back(*model);
         }
     }
+    std::ranges::transform(world.content.added_vehicles, std::back_inserter(models), [](const auto& kind) { return kind.id; });
     return models;
 }
 int raceVehicleModels(ScriptState& state, const Args& args) {
@@ -370,17 +379,96 @@ int raceVehicleModels(ScriptState& state, const Args& args) {
     return giveBack(args, list);
 }
 
-// Its number in Content::vehicles.
-int toVehicleModel(const World& world, const CallName& call, const TextId& wanted) {
+// Its number for addVehicle(), or -1.
+int findVehicleModel(const World& world, const TextId& wanted) {
     const std::vector<VehicleModel>& vehicles = world.content.vehicles;
     const auto found = std::ranges::find_if(vehicles, [&](const VehicleModel& vehicle) {
         const TextId* const model = modelOf(world, vehicle.object_kind);
         return model != nullptr && *model == wanted;
     });
-    if (found == vehicles.end()) {
-        fail("{}: there is no vehicle '{}', see race.vehicleModels()", call.text(), wanted.text());
+    const std::optional<std::uint32_t> added = world.content.added_vehicles.numberOf(wanted);
+    return found != vehicles.end() ? static_cast<int>(found - vehicles.begin()) : added ? static_cast<int>(vehicles.size() + *added) : -1;
+}
+int toVehicleModel(const World& world, const CallName& call, const TextId& wanted) {
+    const int number = findVehicleModel(world, wanted);
+    if (number < 0) {
+        fail("{}: there is no vehicle '{}', see race.vehicleModels() and content.addVehicle", call.text(), wanted.text());
     }
-    return static_cast<int>(found - vehicles.begin());
+    return number;
+}
+
+// --- content ---
+
+// The same to the last bit on every PC, whatever read the file: in whole centimetres.
+float wholeCentimetres(float metres) { return std::round(metres * 100) / 100; }
+
+float volumeOf(const VehicleModel& size) { return size.length * size.width * size.height; }
+
+// Those of the game know their sizes, which are not always those of their models.
+void takeSizes(const Options& options, const std::optional<ModelBox>& box, const VehicleModel* own, AddedVehicle& kind) {
+    VehicleModel& size = kind.like;
+    if (own != nullptr) {
+        size.length = own->length;
+        size.width = own->width;
+        size.height = own->height;
+    } else if (box) {
+        const float turn = toRadians(kind.front);
+        const float along = std::fabs(consoleCos(turn)), across = std::fabs(consoleSin(turn));
+        const Vec3f whole = RR_vec3Sub(box->highest, box->lowest);
+        size.length = along * whole.x + across * whole.y;
+        size.width = across * whole.x + along * whole.y;
+        size.height = whole.z;
+    }
+    for (const auto& [name, metres] : {std::pair{"length", &size.length}, std::pair{"width", &size.width}, std::pair{"height", &size.height}}) {
+        if (!box && own == nullptr && !options.has(name)) {
+            fail("{} is needed, as nobody knows how large the model is", options.placeOf(name).text());
+        }
+        *metres = options.number(name, LEAST_VEHICLE_SIZE, MOST_VEHICLE_SIZE, RR_clampF(wholeCentimetres(*metres), LEAST_VEHICLE_SIZE, MOST_VEHICLE_SIZE));
+    }
+    if (box) {
+        kind.foot = {wholeCentimetres((box->lowest.x + box->highest.x) * 0.5f), wholeCentimetres((box->lowest.y + box->highest.y) * 0.5f), wholeCentimetres(box->lowest.z)};
+    }
+}
+
+// Where the front of a model is that doesn't say so: a vehicle is longer than wide. The hot dog truck and the train engine look backwards.
+float usualFront(const TextId& model, const std::optional<ModelBox>& box) {
+    if (model == baseId(MODEL_TRUCK_HOT_DOG) || model == baseId(MODEL_TRAIN_ENGINE)) {
+        return 180;
+    }
+    return model.mod() == "base" && box && box->highest.y - box->lowest.y > box->highest.x - box->lowest.x ? 90.0f : 0.0f;
+}
+
+int contentAddVehicle(ScriptState& state, const Args& args) {
+    Content& content = contentToChange(state, args.call());
+    args.expectCount(2);
+    const TextId id = readNewId(state, args);
+    const Options options(args, 1, {"model", "like", "length", "width", "height", "mass", "front"});
+    const auto kindOf = [&](int number) {
+        const int own = static_cast<int>(content.vehicles.size());
+        return number < own ? AddedVehicle{.model = {}, .like = content.vehicles[static_cast<std::size_t>(number)]} : content.added_vehicles[static_cast<std::uint32_t>(number - own)].value;
+    };
+    AddedVehicle kind;
+    if (options.has("like")) {
+        kind = kindOf(toVehicleModel(*state.world, options.placeOf("like"), toId(options.placeOf("like"), "a vehicle's ID", options.get("like"))));
+    } else if (!content.vehicles.empty()) {
+        kind = kindOf(0);
+    }
+    Vehicle like;
+    like.kind = kind.like.kind;
+    like.mass = kind.mass;
+    const float mass = tuningOf(like).mass / RR_maxF(volumeOf(kind.like), 1);  // of each cubic metre
+    kind.model = toId(options.placeOf("model"), "a model's ID", options.get("model"));
+    const std::optional<ModelBox> box = expectModel(state, options.placeOf("model"), kind.model);
+    const int own = findVehicleModel(*state.world, kind.model);
+    kind.front = options.number("front", -360, 360, usualFront(kind.model, box));
+    kind.foot = {};
+    takeSizes(options, box, own >= 0 && own < static_cast<int>(content.vehicles.size()) ? &content.vehicles[static_cast<std::size_t>(own)] : nullptr, kind);
+    kind.mass = options.number("mass", LEAST_VEHICLE_MASS, MOST_VEHICLE_MASS, RR_clampF(std::round(mass * volumeOf(kind.like)), LEAST_VEHICLE_MASS, MOST_VEHICLE_MASS));
+    state.sandbox.useSteps(STEPS_PER_VEHICLE);
+    if (!content.added_vehicles.add(id, std::move(kind))) {
+        fail("{}: '{}' is there already", args.call().text(), id.text());
+    }
+    return 0;
 }
 
 int raceAddVehicle(ScriptState& state, const Args& args) {
@@ -496,6 +584,7 @@ constexpr GameFunction GAME_FUNCTIONS[] = {
     {"race", "addVehicle", raceAddVehicle},
     {"race", "removeVehicle", raceRemoveVehicle},
     {"race", "setTrafficMindsRiders", raceSetTrafficMindsRiders},
+    {"content", "addVehicle", contentAddVehicle},
     {"events", "onVehicleHit", eventsOnVehicleHit},
 };
 
