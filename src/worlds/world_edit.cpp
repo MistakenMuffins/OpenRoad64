@@ -30,6 +30,17 @@ std::set<std::size_t> pointsOf(const WorldFile& world, const EditSelection& sele
     return all;
 }
 
+std::set<std::size_t> racePointsOf(const WorldFile& world, const EditSelection& selection) {
+    if (!selection.race || !selection.race_points.empty()) {
+        return selection.race_points;
+    }
+    std::set<std::size_t> all;
+    for (std::size_t i = 0; i < world.races[*selection.race].points.size(); i++) {
+        all.insert(i);
+    }
+    return all;
+}
+
 // `to` is only used across the ground. A prop or a zone.
 template <typename Thing>
 void putAt(Thing& prop, const Vec3f& to, const GroundHeight& ground, float rise) {
@@ -72,6 +83,11 @@ void changePlaces(WorldFile& world, const EditSelection& selection, const Ground
     for (const std::size_t number : selection.zones) {
         putAt(world.zones[number], within(change(world.zones[number].position)), ground, rise);
     }
+    for (const std::size_t number : racePointsOf(world, selection)) {
+        Vec3f& point = world.races[*selection.race].points[number];
+        const Vec3f to = within(change(point));
+        point = {to.x, to.y, ground(to.x, to.y, point.z + rise).value_or(point.z)};
+    }
     const std::set<std::size_t> points = pointsOf(world, selection);
     for (const std::size_t number : points) {
         RoadPoint& point = world.roads[*selection.road].points[number];
@@ -85,17 +101,18 @@ void changePlaces(WorldFile& world, const EditSelection& selection, const Ground
     }
 }
 
-// Hooks find a road by its name.
-std::string freeName(const WorldFile& world, const std::string& name) {
+// Of roads, which hooks find by their names, or of races.
+template <typename Thing>
+std::string freeName(const std::vector<Thing>& things, const std::string& name) {
     std::string free = name;
-    for (int number = 2; std::ranges::find(world.roads, free, &WorldRoad::name) != world.roads.end(); number++) {
+    for (int number = 2; std::ranges::find(things, free, &Thing::name) != things.end(); number++) {
         const std::string behind = " " + std::to_string(number);
         free = name.substr(0, WorldRoad::LONGEST_NAME - behind.size()) + behind;
     }
     return free;
 }
 
-std::size_t countOf(const WorldFile& world, const EditSelection& selection) { return selection.props.size() + selection.zones.size() + pointsOf(world, selection).size(); }
+std::size_t countOf(const WorldFile& world, const EditSelection& selection) { return selection.props.size() + selection.zones.size() + pointsOf(world, selection).size() + racePointsOf(world, selection).size(); }
 
 }  // namespace
 
@@ -105,6 +122,10 @@ void tidy(EditSelection& selection, const WorldFile& world) {
     if (selection.road && *selection.road >= world.roads.size()) {
         selection.road.reset();
     }
+    if (selection.race && *selection.race >= world.races.size()) {
+        selection.race.reset();
+    }
+    std::erase_if(selection.race_points, [&](std::size_t number) { return !selection.race || number >= world.races[*selection.race].points.size(); });
     std::erase_if(selection.points, [&](std::size_t number) { return !selection.road || number >= world.roads[*selection.road].points.size(); });
 }
 
@@ -119,6 +140,9 @@ std::optional<Vec3f> middleOf(const WorldFile& world, const EditSelection& selec
     for (const std::size_t number : pointsOf(world, selection)) {
         const RoadPoint& point = world.roads[*selection.road].points[number];
         sum = RR_vec3Add(sum, {point.position.x, point.position.y, point.position.z + point.lift});
+    }
+    for (const std::size_t number : racePointsOf(world, selection)) {
+        sum = RR_vec3Add(sum, world.races[*selection.race].points[number]);
     }
     const std::size_t count = countOf(world, selection);
     return count > 0 ? std::optional(RR_vec3Scale(sum, 1 / static_cast<float>(count))) : std::nullopt;
@@ -204,12 +228,22 @@ void deleteSelected(WorldFile& world, EditSelection& selection) {
             }
         }
     }
+    if (selection.race) {
+        std::vector<Vec3f>& points = world.races[*selection.race].points;
+        for (auto number = selection.race_points.rbegin(); number != selection.race_points.rend(); ++number) {
+            points.erase(points.begin() + static_cast<std::ptrdiff_t>(*number));
+        }
+        if (selection.race_points.empty()) {
+            world.races.erase(world.races.begin() + static_cast<std::ptrdiff_t>(*selection.race));
+        }
+    }
     selection = {};
 }
 
 bool copySelected(WorldFile& world, EditSelection& selection) {
-    const bool copies_road = selection.road && selection.points.empty();
-    if (world.props.size() + selection.props.size() > WorldFile::MOST_PROPS || world.zones.size() + selection.zones.size() > WorldFile::MOST_ZONES || (copies_road && world.roads.size() >= WorldFile::MOST_ROADS)) {
+    const bool copies_road = selection.road && selection.points.empty(), copies_race = selection.race && selection.race_points.empty();
+    if (world.props.size() + selection.props.size() > WorldFile::MOST_PROPS || world.zones.size() + selection.zones.size() > WorldFile::MOST_ZONES || (copies_road && world.roads.size() >= WorldFile::MOST_ROADS) ||
+        (copies_race && world.races.size() >= WorldFile::MOST_RACES)) {
         return false;
     }
     EditSelection copies;
@@ -226,8 +260,14 @@ bool copySelected(WorldFile& world, EditSelection& selection) {
     if (copies_road) {
         copies.road = world.roads.size();
         WorldRoad copy = world.roads[*selection.road];
-        copy.name = freeName(world, copy.name);
+        copy.name = freeName(world.roads, copy.name);
         world.roads.push_back(copy);
+    }
+    if (copies_race) {
+        copies.race = world.races.size();
+        WorldRace copy = world.races[*selection.race];
+        copy.name = freeName(world.races, copy.name);
+        world.races.push_back(copy);
     }
     if (copies.isEmpty()) {
         return false;
@@ -293,7 +333,7 @@ bool WorldDocument::save() {
     }
     const std::string text = writeWorld(m_world);
     std::vector<std::string> problems;
-    if (const std::optional<WorldFile> again = readWorld(text, problems); !again || writeWorld(*again) != text || again->props.size() != m_world.props.size() || again->zones.size() != m_world.zones.size()) {
+    if (const std::optional<WorldFile> again = readWorld(text, problems); !again || writeWorld(*again) != text || again->props.size() != m_world.props.size() || again->zones.size() != m_world.zones.size() || again->races.size() != m_world.races.size()) {
         LOG_ERROR("worlds", "{}/{} isn't written, as it couldn't be read again: {}", place.id, WORLD_FILE, problems.empty() ? "" : problems.front());
         return false;
     }

@@ -259,6 +259,10 @@ void WorldEditor::updateLines() {
         }
         m_races_of = m_roads_number;
     }
+    if (m_selection.race) {
+        updateRoute();
+        return;
+    }
     m_race = m_race && *m_race < m_races.size() ? m_race : std::nullopt;
     if (m_race && !m_lines) {
         m_lines = raceLines(m_drawing.assets, *m_drawing.assets.tracks.find(m_races[*m_race].id));
@@ -327,6 +331,22 @@ WorldEditor::Pointed WorldEditor::pointedAt(SDL_FPoint mouse) const {
         if (pointed.place) {
             return pointed;
         }
+    }
+    // Of a race only the points count: whatever is beside the road must not get in the way.
+    if (isRaceOpen()) {
+        float nearest = NEAR;
+        const std::vector<Vec3f>& points = world.races[*m_selection.race].points;
+        for (std::size_t i = 0; i < points.size(); i++) {
+            const std::optional<SDL_FPoint> at = m_camera.onScreen(points[i]);
+            if (at && apart(*at, mouse) < nearest) {
+                nearest = apart(*at, mouse);
+                pointed = {.race_point = i, .place = points[i]};
+            }
+        }
+        if (!pointed.race_point) {
+            pointed.place = groundUnder(mouse);
+        }
+        return pointed;
     }
     // The handles of the chosen road are over everything.
     if (m_selection.road) {
@@ -401,6 +421,16 @@ void WorldEditor::changeSelected(WorldFile world) {
 void WorldEditor::select(const Pointed& pointed, bool adds) {
     m_message.clear();
     m_original.reset();
+    if (isRaceOpen()) {  // its window stays open until it is closed
+        std::set<std::size_t>& points = m_selection.race_points;
+        if (!adds) {
+            points.clear();
+        }
+        if (pointed.race_point && points.erase(*pointed.race_point) == 0) {
+            points.insert(*pointed.race_point);
+        }
+        return;
+    }
     if (!adds) {
         const std::optional<std::size_t> road = pointed.point ? m_selection.road : std::nullopt;
         m_selection = {};
@@ -437,13 +467,20 @@ void WorldEditor::select(const Pointed& pointed, bool adds) {
     }
 }
 
-// On the road's page all points of its road, on that of the zones all of them, else all props.
+// On the road's page all points of its road, of an open race all of its points, on the page of the zones all of them, else all props.
 void WorldEditor::selectAll(bool all) {
     finish(true);  // which was for what is selected now
-    const std::optional<std::size_t> road = m_selection.road;
+    const std::optional<std::size_t> road = m_selection.road, race = isRaceOpen() ? m_selection.race : std::nullopt;
     m_selection = {};
+    m_selection.race = race;
     m_original.reset();
     if (!all) {
+        return;
+    }
+    if (race) {
+        for (std::size_t i = 0; i < m_document.world().races[*race].points.size(); i++) {
+            m_selection.race_points.insert(i);
+        }
         return;
     }
     if (m_tab == Tab::ROADS && road) {
@@ -469,7 +506,7 @@ void WorldEditor::selectAll(bool all) {
 
 bool WorldEditor::isSelected(const Pointed& pointed) const {
     return (pointed.prop && m_selection.props.contains(*pointed.prop)) || (pointed.zone && m_selection.zones.contains(*pointed.zone)) ||
-           (pointed.point && m_selection.points.contains(*pointed.point));
+           (pointed.point && m_selection.points.contains(*pointed.point)) || (pointed.race_point && m_selection.race_points.contains(*pointed.race_point));
 }
 
 // What selectAll() takes, but only what is seen in the frame.
@@ -496,7 +533,9 @@ void WorldEditor::selectInFrame() {
         const RoadPoint& point = world.roads[*m_selection.road].points[number];
         return !isInFrame(RR_vec3Add(point.position, {0, 0, point.lift}));
     });
+    std::erase_if(m_selection.race_points, [&](std::size_t number) { return !isInFrame(world.races[*m_selection.race].points[number]); });
     if (press.adds) {
+        m_selection.race_points.insert(before.race_points.begin(), before.race_points.end());
         m_selection.props.insert(before.props.begin(), before.props.end());
         m_selection.zones.insert(before.zones.begin(), before.zones.end());
         m_selection.points.insert(before.points.begin(), before.points.end());
@@ -532,6 +571,14 @@ void WorldEditor::frameSelected() {
             }
         }
     }
+    if (m_selection.race) {
+        const std::vector<Vec3f>& points = world.races[*m_selection.race].points;
+        for (std::size_t i = 0; i < points.size(); i++) {
+            if (m_selection.race_points.empty() || m_selection.race_points.contains(i)) {
+                include(points[i], 15);
+            }
+        }
+    }
     if (m_selection.isEmpty() && m_original) {
         include(m_original->position, sizeOf(m_original->model, m_original->scale));
     }
@@ -550,7 +597,7 @@ void WorldEditor::begin(Tool tool) {
         m_message = langText(m_original ? "world.not_ours" : "world.nothing_selected");
         return;
     }
-    if (tool == Tool::SCALE && m_selection.props.empty() && m_selection.zones.empty() && m_selection.points.size() == 1) {
+    if (tool == Tool::SCALE && m_selection.props.empty() && m_selection.zones.empty() && m_selection.points.size() + m_selection.race_points.size() == 1) {
         return;  // one point has no size
     }
     m_operation = Operation{.tool = tool, .before = m_document.world(), .middle = *middle, .from = std::nullopt, .axis = m_axis, .typed = {}};
@@ -675,7 +722,9 @@ void WorldEditor::copy() {
     m_document.change(std::move(world));
     m_selection = copies;
     m_original.reset();
-    begin(Tool::MOVE);
+    if (!copies.race) {  // one wants other settings on the same roads
+        begin(Tool::MOVE);
+    }
 }
 
 void WorldEditor::deleteThem() {
@@ -685,7 +734,9 @@ void WorldEditor::deleteThem() {
         return;
     }
     WorldFile world = m_document.world();
+    const std::optional<std::size_t> race = m_selection.race_points.empty() ? std::nullopt : m_selection.race;  // which goes on without them
     deleteSelected(world, m_selection);
+    m_selection.race = race;
     changeSelected(std::move(world));
 }
 
@@ -699,6 +750,7 @@ void WorldEditor::undo(bool again) {
             m_selection.props.insert(props.size() - 1);  // the one before in a row of the same, which can go on from there
         }
         m_draws_road = m_draws_road && m_selection.road;
+        m_draws_race = m_draws_race && m_selection.race;
         m_message.clear();
     }
 }
@@ -809,12 +861,15 @@ void WorldEditor::changeZone(const std::function<void(WorldZone&)>& change) {
     changeSelected(std::move(world));
 }
 
-void WorldEditor::nameZone(bool on) {
+void WorldEditor::typeName(bool on) {
     if (on == m_typed_name.has_value()) {
         return;
     }
     if (on) {
-        if (m_selection.zones.size() == 1) {
+        if (isRaceOpen()) {
+            m_typed_name = m_document.world().races[*m_selection.race].name;
+            SDL_StartTextInput(m_window.window());
+        } else if (m_selection.zones.size() == 1) {
             const std::string& id = m_document.world().zones[*m_selection.zones.begin()].id.text();
             m_typed_name = id.substr(id.find(':') + 1);
             SDL_StartTextInput(m_window.window());
@@ -823,6 +878,12 @@ void WorldEditor::nameZone(bool on) {
     }
     SDL_StopTextInput(m_window.window());
     const std::string name = *std::exchange(m_typed_name, std::nullopt);
+    if (isRaceOpen()) {
+        if (!name.empty() && name != m_document.world().races[*m_selection.race].name) {
+            changeRace([&](WorldRace& race) { race.name = name; });
+        }
+        return;
+    }
     if (m_selection.zones.size() != 1) {
         return;
     }
@@ -838,6 +899,7 @@ void WorldEditor::stopInHand() {
     m_in_hand.reset();
     m_is_dragged = false;
     m_draws_road = false;
+    m_draws_race = false;
 }
 
 void WorldEditor::newRoad() {
@@ -916,7 +978,7 @@ void WorldEditor::changeRoad(const std::function<void(WorldRoad&)>& change) {
 }
 
 void WorldEditor::save() {
-    nameZone(false);
+    typeName(false);
     finish(true);
     if (isLocked()) {
         return;
@@ -926,8 +988,18 @@ void WorldEditor::save() {
     m_may_leave = false;
 }
 
+void WorldEditor::goBack() {
+    if (isBusy()) {
+        stopInHand();
+    } else if (isRaceOpen()) {
+        closeRace();
+    } else {
+        leave(false);
+    }
+}
+
 void WorldEditor::leave(bool may_lose) {
-    nameZone(false);
+    typeName(false);
     finish(false);
     if (!m_document.isSaved() && !(m_may_leave && may_lose)) {
         m_may_leave = true;
@@ -1020,7 +1092,11 @@ void WorldEditor::handleEvent(const SDL_Event& event) {
             m_left_stick = m_right_stick = {};
             break;
         case SDL_EVENT_TEXT_INPUT:
-            if (m_typed_name) {
+            if (m_typed_name && isRaceOpen()) {
+                if (m_typed_name->size() + std::string_view(event.text.text).size() <= WorldRoad::LONGEST_NAME) {
+                    *m_typed_name += event.text.text;
+                }
+            } else if (m_typed_name) {
                 for (const char* letter = event.text.text; *letter != 0; letter++) {
                     const char safe = *letter == ' ' || *letter == '-' ? '_' : *letter >= 'A' && *letter <= 'Z' ? static_cast<char>(*letter - 'A' + 'a') : *letter;
                     if (isSafeName(std::string_view(&safe, 1)) && m_typed_name->size() < MAX_NAME_LENGTH) {
@@ -1111,7 +1187,7 @@ void WorldEditor::handleKey(const SDL_KeyboardEvent& key) {
             m_typed_name.reset();
             SDL_StopTextInput(m_window.window());
         } else if (key.key == SDLK_RETURN || key.key == SDLK_KP_ENTER || key.key == SDLK_TAB) {
-            nameZone(false);
+            typeName(false);
         }
         return;
     }
@@ -1185,26 +1261,20 @@ void WorldEditor::handleKey(const SDL_KeyboardEvent& key) {
                 placeProp();
             } else if (m_new_zone) {
                 placeZone();
-            } else if (m_draws_road) {
+            } else if (m_draws_road || m_draws_race) {
                 stopInHand();
             } else {
                 activateFocus();
             }
             break;
-        case SDLK_ESCAPE:
-            if (isBusy()) {
-                stopInHand();
-            } else {
-                leave(false);
-            }
-            break;
+        case SDLK_ESCAPE: goBack(); break;
         default: break;
     }
 }
 
 // The button goes down. What it is on is selected at once, so that it can be dragged; all else waits for the release.
 void WorldEditor::pressWorld() {
-    nameZone(false);
+    typeName(false);
     m_press.reset();
     if (m_operation) {
         finish(true);
@@ -1214,10 +1284,12 @@ void WorldEditor::pressWorld() {
         placeZone();
     } else if (m_draws_road) {
         addPoint();
+    } else if (m_draws_race) {
+        addRacePoint();
     } else {
         m_press = Press{.at = m_pointer, .on = pointedAt(m_pointer), .adds = isAdding()};
         const Pointed& on = m_press->on;
-        if ((on.prop || on.zone || on.point) && !isSelected(on)) {
+        if ((on.prop || on.zone || on.point || on.race_point) && !isSelected(on)) {
             select(on, m_press->adds);
             m_press->is_done = true;
         }
@@ -1231,7 +1303,7 @@ void WorldEditor::dragOn() {
     }
     const float moved = apart(m_pointer, m_press->at);
     const Pointed& on = m_press->on;
-    if (on.prop || on.zone || on.point) {
+    if (on.prop || on.zone || on.point || on.race_point) {
         if (moved > DRAG) {
             beginDrag();
         }
@@ -1254,7 +1326,7 @@ void WorldEditor::beginDrag() {
     }
     const WorldFile& world = m_document.world();
     const Pointed& on = m_press->on;
-    Vec3f foot = on.prop ? world.props[*on.prop].position : on.zone ? world.zones[*on.zone].position : world.roads[*on.road].points[*on.point].position;
+    Vec3f foot = on.race_point ? world.races[*m_selection.race].points[*on.race_point] : on.prop ? world.props[*on.prop].position : on.zone ? world.zones[*on.zone].position : world.roads[*on.road].points[*on.point].position;
     foot.z = groundHeight(foot.x, foot.y, foot.z).value_or(foot.z);
     begin(Tool::MOVE);
     if (!m_operation) {
@@ -1392,10 +1464,8 @@ void WorldEditor::handleMouse(const SDL_Event& event) {
             finish(false);
         } else if (m_press) {
             m_press.reset();
-        } else if (isBusy()) {
-            stopInHand();
-        } else if (!m_has_pointer) {
-            leave(false);
+        } else if (isBusy() || !m_has_pointer) {
+            goBack();
         }
     }
 }
@@ -1457,10 +1527,8 @@ void WorldEditor::handleGamepad(const SDL_Event& event) {
         case SDL_GAMEPAD_BUTTON_EAST:
             if (m_operation) {
                 finish(false);
-            } else if (isBusy()) {
-                stopInHand();
             } else {
-                leave(false);
+                goBack();
             }
             break;
         case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER:
@@ -1631,6 +1699,9 @@ void WorldEditor::addLines(OverlayPainter& painter) const {
     drawGate(m_lines->start, {0.3f, 1, 0.35f, 1});
     drawGate(m_lines->finish, {1, 1, 1, 1});
     lines.paint(painter);
+    if (m_selection.race) {
+        return;  // its first and last points have names
+    }
     const auto drawName = [&](const RaceLines::Gate& gate, const char* key, float up) {
         constexpr TextStyle STYLE = {26, 4.5f, 0, CREAM};
         const Vec3f middle = RR_vec3Scale(RR_vec3Add(gate.left, gate.right), 0.5f);
@@ -1699,6 +1770,23 @@ void WorldEditor::addZones(OverlayPainter& painter) const {
     }
 }
 
+void WorldEditor::drawCurves(LineDrawer& lines, std::span<const Bezier2> curves, float height, float width, const DrawColor& color) const {
+    std::optional<SDL_FPoint> before;
+    for (std::size_t i = 0; i < curves.size(); i++) {
+        constexpr int STEPS = 6;
+        for (int step = i == 0 ? 0 : 1; step <= STEPS; step++) {
+            const Vec2f place = RR_bezier2Point(curves[i], static_cast<float>(step) / STEPS);
+            const std::optional<GroundSample> ground = groundNear(m_drawing.assets.world, place.x, place.y, height);
+            height = ground ? ground->height : height;
+            const std::optional<SDL_FPoint> now = m_camera.onScreen({place.x, place.y, height + 0.3f});
+            if (before && now) {
+                lines.line(*before, *now, width, color);
+            }
+            before = now;
+        }
+    }
+}
+
 // The chosen road's line and its points.
 void WorldEditor::addHandles(OverlayPainter& painter) const {
     LineDrawer lines;
@@ -1713,22 +1801,9 @@ void WorldEditor::addHandles(OverlayPainter& painter) const {
                 }
             }
         }
-        std::optional<SDL_FPoint> before;
         const auto mesh = std::ranges::find_if(m_drawing.worlds.roads, [&](const RoadMesh& of) { return of.mod == m_document.mod() && of.number == *m_selection.road; });
-        const std::vector<Bezier2> curves = mesh != m_drawing.worlds.roads.end() ? mesh->curves : std::vector<Bezier2>();
-        float height = road.points.empty() ? 0 : road.points.front().position.z + road.points.front().lift;
-        for (std::size_t i = 0; i < curves.size(); i++) {
-            constexpr int STEPS = 6;
-            for (int step = i == 0 ? 0 : 1; step <= STEPS; step++) {
-                const Vec2f place = RR_bezier2Point(curves[i], static_cast<float>(step) / STEPS);
-                const std::optional<GroundSample> ground = groundNear(m_drawing.assets.world, place.x, place.y, height);
-                height = ground ? ground->height : height;
-                const std::optional<SDL_FPoint> now = m_camera.onScreen({place.x, place.y, height + 0.3f});
-                if (before && now) {
-                    lines.line(*before, *now, 3, drawColor(SELECTED, 0.9f));
-                }
-                before = now;
-            }
+        if (mesh != m_drawing.worlds.roads.end() && !road.points.empty()) {
+            drawCurves(lines, mesh->curves, road.points.front().position.z + road.points.front().lift, 3, drawColor(SELECTED, 0.9f));
         }
         for (std::size_t i = 0; i < road.points.size(); i++) {
             if (const std::optional<SDL_FPoint> now = at(road.points[i])) {
@@ -1775,12 +1850,13 @@ void WorldEditor::addHandles(OverlayPainter& painter) const {
 
 Frame WorldEditor::frame(int width, int height) {
     OverlayPainter painter = m_window.begin(width, height);
-    const float all = std::max(m_window.width(), PANEL_WIDTH * 1.5f);
-    m_camera.setArea({PANEL_WIDTH, 0, all - PANEL_WIDTH, SCREEN_HEIGHT});
+    const float all = layoutWidth(), right = isRaceOpen() ? all - PANEL_WIDTH : all;
+    m_camera.setArea({PANEL_WIDTH, 0, right - PANEL_WIDTH, SCREEN_HEIGHT});
     buildScene();
     painter.clipTo(m_camera.area());
     addZones(painter);
     addLines(painter);
+    addRacePoints(painter);
     addHandles(painter);
     if (!isBusy() && m_has_pointer && !m_pointed.owner.empty()) {
         constexpr TextStyle LABEL = {24, 4.0f, 0, CREAM, true};
@@ -1789,10 +1865,12 @@ Frame WorldEditor::frame(int width, int height) {
     drawHelp(painter);
     painter.clipToAll();
     drawPanel(painter);
+    drawRaceWindow(painter);
     View view;
     view.scene = &m_scene;
     view.camera = m_camera.camera();
     view.left = PANEL_WIDTH / all;
+    view.right = right / all;
     Frame frame;
     frame.window = m_window.id();
     frame.overlay = &m_window.overlay();

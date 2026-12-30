@@ -265,6 +265,7 @@ menu.add("base:pick", {
     title_key = "thrash.bikes",
     top = 134, bottom = 166, size = 8,
     confirm_key = "race.ready",
+    on_shoulder = thrash.changeWeapon,
     draw = function(view)
         thrash.drawShownBike(view)
         players_box(view)

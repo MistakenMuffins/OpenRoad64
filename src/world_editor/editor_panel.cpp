@@ -5,6 +5,7 @@
 #include <cmath>
 #include <format>
 #include <numeric>
+#include <span>
 
 #include "core/lang.hpp"
 #include "menu/menu_style.hpp"
@@ -67,6 +68,34 @@ void useLook(WorldRoad& road, RoadLook look) {
     road.width = look != RoadLook::PAINTED ? infoOf(look).width : road.width;
 }
 
+// So many metres from one lamp to the next; 0: there are none. The last ones are a tenth, a quarter, a half and a whole mile.
+constexpr float METRES_PER_MILE = 1609.344f;
+constexpr float LAMP_STEPS[] = {0, 15, 20, 25, 30, 40, 50, 75, 100, METRES_PER_MILE / 10, 250, METRES_PER_MILE / 4, METRES_PER_MILE / 2, METRES_PER_MILE};
+constexpr const char* LAMP_SIDES_KEYS[] = {"world.lamps.both", "world.lamps.in_turns", "world.lamps.left", "world.lamps.right"};
+static_assert(std::size(LAMP_SIDES_KEYS) == LAMP_SIDES_COUNT);
+
+void changeLamps(WorldRoad& road, int direction) {
+    constexpr float SAME = 0.01f;
+    const float now = road.lamps ? road.lamps->every : 0;
+    const float* next = nullptr;
+    if (direction > 0) {
+        next = std::ranges::find_if(LAMP_STEPS, [&](float step) { return step > now + SAME; });
+        next = next != std::end(LAMP_STEPS) ? next : std::begin(LAMP_STEPS);
+    } else {
+        next = std::end(LAMP_STEPS) - 1;
+        while (next > std::begin(LAMP_STEPS) && *next > now - SAME) {
+            next--;
+        }
+        next = now == 0 ? std::end(LAMP_STEPS) - 1 : next;
+    }
+    if (*next == 0) {
+        road.lamps.reset();
+        return;
+    }
+    road.lamps = road.lamps.value_or(RoadLamps());
+    road.lamps->every = *next;
+}
+
 const char* onOff(bool is_on) { return is_on ? "world.on" : "world.off"; }
 
 }  // namespace
@@ -95,7 +124,8 @@ std::vector<std::string> WorldEditor::listNames() const {
         std::ranges::transform(m_document.world().zones, std::back_inserter(names), [](const WorldZone& zone) { return zone.id.text(); });
     } else if (m_tab == Tab::ROADS) {
         std::ranges::transform(m_document.world().roads, std::back_inserter(names), &WorldRoad::name);
-    } else {
+    } else {  // one's own first
+        std::ranges::transform(m_document.world().races, std::back_inserter(names), &WorldRace::name);
         std::ranges::transform(m_races, std::back_inserter(names), &RaceEntry::name);
     }
     return names;
@@ -106,7 +136,7 @@ std::optional<std::size_t> WorldEditor::listChoice() const {
         return m_selection.road;
     }
     if (m_tab == Tab::RACES) {
-        return m_race;
+        return m_selection.race ? m_selection.race : m_race ? std::optional(m_document.world().races.size() + *m_race) : std::nullopt;
     }
     if (m_tab == Tab::ZONES) {
         return m_selection.zones.size() == 1 ? std::optional(*m_selection.zones.begin()) : std::nullopt;
@@ -116,8 +146,8 @@ std::optional<std::size_t> WorldEditor::listChoice() const {
     return found != shown.end() ? std::optional(static_cast<std::size_t>(found - shown.begin())) : std::nullopt;
 }
 
-float WorldEditor::listTop() const { return m_tab == Tab::PROPS ? 250.0f : m_tab == Tab::RACES ? 174.0f : 212.0f; }
-std::size_t WorldEditor::rowsShown() const { return m_tab == Tab::PROPS ? 13 : m_tab == Tab::LIGHTS ? 14 : m_tab == Tab::ROADS ? 6 : m_tab == Tab::ZONES ? 14 : 22; }
+float WorldEditor::listTop() const { return m_tab == Tab::PROPS ? 250.0f : 212.0f; }
+std::size_t WorldEditor::rowsShown() const { return m_tab == Tab::PROPS ? 13 : m_tab == Tab::LIGHTS ? 14 : m_tab == Tab::ROADS ? 6 : m_tab == Tab::ZONES ? 14 : 20; }
 
 void WorldEditor::scroll(int rows) {
     const std::size_t count = listNames().size(), shown = rowsShown();
@@ -148,9 +178,20 @@ void WorldEditor::pressRow(std::size_t number) {
             m_original.reset();
             m_selection.zones.insert(number);
         }
-    } else if (number < m_races.size()) {
-        m_race = number;
+    } else {
+        finish(true);
+        stopInHand();
+        const std::size_t own = m_document.world().races.size();
+        m_selection = {};
+        m_original.reset();
         m_lines.reset();
+        m_race.reset();
+        if (number < own) {
+            m_selection.race = number;
+            updateLines();
+        } else if (number - own < m_races.size()) {
+            m_race = number - own;
+        }
         press(GO_TO_START, 1);
     }
 }
@@ -207,6 +248,8 @@ std::vector<WorldEditor::Control> WorldEditor::controls() const {
         all.push_back({ADD_POINTS, part(166, 38, 1, 2), langText("world.add_points"), Kind::BUTTON, m_draws_road});
     } else if (m_tab == Tab::ZONES) {
         all.push_back({NEW_ZONE, {INSET, 166, INNER, 38}, langText("world.new_zone"), Kind::BUTTON, m_new_zone.has_value()});
+    } else {
+        all.push_back({NEW_RACE, {INSET, 166, INNER, 38}, langText("world.new_race")});
     }
     const std::vector<std::string> names = listNames();
     if (listsProps() && names.empty()) {
@@ -221,7 +264,9 @@ std::vector<WorldEditor::Control> WorldEditor::controls() const {
     }
     if (m_tab == Tab::ROADS && m_selection.road) {
         const WorldRoad& road = m_document.world().roads[*m_selection.road];
-        float y = 378;
+        constexpr float TOP = 378;
+        const std::size_t first_control = all.size();
+        float y = TOP;
         const auto add = [&](int id, const std::string& label, Kind kind, bool is_on = false) {
             all.push_back({id, {INSET, y, INNER, 38}, kind == Kind::CHOICE ? choice(label) : label, kind, is_on});
             y += 38 + GAP;
@@ -242,12 +287,27 @@ std::vector<WorldEditor::Control> WorldEditor::controls() const {
         } else {
             add(INSERT_POINT, langText("world.insert_point"), Kind::BUTTON);
         }
+        const std::string every = !road.lamps ? langText("world.lamps.none") : langText("world.lamps.every", {{"metres", std::format("{:.0f}", road.lamps->every)}, {"miles", std::format("{:.2f}", road.lamps->every / METRES_PER_MILE)}});
+        add(ROAD_LAMPS, langText("world.lamps", {{"every", every}}), Kind::CHOICE);
+        if (road.lamps) {
+            all.push_back({LAMP_SIDES, part(y, 38, 0, 2), choice(langText(LAMP_SIDES_KEYS[static_cast<int>(road.lamps->sides)])), Kind::CHOICE});
+            const auto kind = std::ranges::find(m_kinds, road.lamps->model, &PropKind::model);
+            all.push_back({LAMP_MODEL, part(y, 38, 1, 2), choice(kind != m_kinds.end() ? kind->name : road.lamps->model.text()), Kind::CHOICE});
+            y += 38 + GAP;
+        }
         const bool is_hooked = road.start_hook || road.end_hook;
         if (is_hooked) {
             add(ROAD_STRAIGHT, langText("world.straight", {{"metres", std::format("{:g}", (road.start_hook ? road.start_hook : road.end_hook)->straight)}}), Kind::CHOICE);
         }
         addTwo(HOOK_ENDS, langText(is_hooked ? "world.free_ends" : "world.hook_ends"), is_hooked, SNAP, langText("world.snap", {{"on", langText(onOff(m_snaps))}}), m_snaps);
         addTwo(ROAD_RACE, langText("world.race", {{"on", langText(onOff(road.is_race))}}), road.is_race, ROAD_LOOP, langText("world.loop", {{"on", langText(onOff(road.is_loop))}}), road.is_loop);
+        // With all of them there is only room if they are a little lower.
+        if (const float scale = (EDIT_TOP - TOP) / (y - TOP); scale < 1) {
+            for (Control& control : std::span(all).subspan(first_control)) {
+                control.rect.y = TOP + (control.rect.y - TOP) * scale;
+                control.rect.h = (control.rect.h + GAP) * scale - GAP;
+            }
+        }
     } else if (m_tab == Tab::ZONES && m_selection.zones.size() == 1) {
         const WorldZone& zone = m_document.world().zones[*m_selection.zones.begin()];
         const auto row = [](int number) { return SDL_FRect{INSET, 596 + static_cast<float>(number) * (38 + GAP), INNER, 38}; };
@@ -265,6 +325,9 @@ std::vector<WorldEditor::Control> WorldEditor::controls() const {
     }
     if (m_tab != Tab::RACES) {
         addEditButtons(all);
+    }
+    if (isRaceOpen()) {
+        addRaceControls(all);
     }
     all.push_back({WORLD, {INSET, 984, INNER, 36}, choice(langText("world.mod", {{"mod", m_document.mod()}})), Kind::CHOICE});
     all.push_back({SAVE, part(1026, 40, 0, 2), langText(m_document.isSaved() ? "world.save" : "world.save_changes")});
@@ -296,7 +359,7 @@ void WorldEditor::slide(int id, float value) {
 }
 
 void WorldEditor::press(int id, int direction) {
-    nameZone(false);
+    typeName(false);
     if (id >= LIST_ROW) {
         pressRow(static_cast<std::size_t>(id - LIST_ROW));
         return;
@@ -307,6 +370,10 @@ void WorldEditor::press(int id, int direction) {
         if (m_tab != tab) {
             m_search.clear();
             m_kind.reset();
+        }
+        if (tab != Tab::RACES) {
+            m_selection.race.reset();
+            m_selection.race_points.clear();
         }
         m_tab = tab;
         m_scroll = 0;
@@ -350,6 +417,28 @@ void WorldEditor::press(int id, int direction) {
             break;
         case HOOK_ENDS: hookEnds(); break;
         case SNAP: m_snaps = !m_snaps; break;
+        case ROAD_LAMPS: changeRoad([&](WorldRoad& road) { changeLamps(road, direction); }); break;
+        case LAMP_SIDES:
+            changeRoad([&](WorldRoad& road) {
+                if (road.lamps) {
+                    road.lamps->sides = static_cast<LampSides>((static_cast<int>(road.lamps->sides) + (direction < 0 ? LAMP_SIDES_COUNT - 1 : 1)) % LAMP_SIDES_COUNT);
+                }
+            });
+            break;
+        case LAMP_MODEL:
+            changeRoad([&](WorldRoad& road) {
+                std::vector<TextId> models;
+                for (const PropKind& kind : m_kinds) {
+                    if (kind.is_lamp) {
+                        models.push_back(kind.model);
+                    }
+                }
+                if (road.lamps && !models.empty()) {
+                    const auto now = static_cast<std::size_t>(std::ranges::find(models, road.lamps->model) - models.begin());
+                    road.lamps->model = models[now < models.size() ? (now + (direction < 0 ? models.size() - 1 : 1)) % models.size() : 0];
+                }
+            });
+            break;
         case ROAD_COLOR: changeRoad([&](WorldRoad& road) { road.color = nextColor(ROAD_COLORS, road.color, direction); }); break;
         case ROAD_LINE_COLOR: changeRoad([&](WorldRoad& road) { road.line_color = nextColor(LINE_COLORS, road.line_color, direction); }); break;
         case ROAD_MIDDLE:
@@ -372,7 +461,7 @@ void WorldEditor::press(int id, int direction) {
             }
             break;
         case NEW_ZONE: newZone(); break;
-        case ZONE_NAME: nameZone(true); break;
+        case ZONE_NAME: typeName(true); break;
         case ZONE_RADIUS:
             changeZone([&](WorldZone& zone) { zone.radius = std::clamp(zone.radius + static_cast<float>(direction), WorldZone::SMALLEST, WorldZone::LARGEST); });
             break;
@@ -385,11 +474,8 @@ void WorldEditor::press(int id, int direction) {
         case SHOW_POLICE: m_shows_police = !m_shows_police; break;
         case SHOW_PICKUPS: m_shows_pickups = !m_shows_pickups; break;
         case GO_TO_START:
-            if (m_race) {
-                const TrackPlace& start = m_drawing.assets.tracks.find(m_races[*m_race].id)->start;
-                m_camera.lookFrom({start.x, start.y, groundHeight(start.x, start.y, 0).value_or(0)}, 60, start.heading, -0.35f);
-            }
-            break;
+        case RACE_GO_TO_START: goToStart(); break;
+        case NEW_RACE: newRace(); break;
         case MOVE: begin(Tool::MOVE); break;
         case TURN: begin(Tool::TURN); break;
         case SCALE: begin(Tool::SCALE); break;
@@ -419,7 +505,7 @@ void WorldEditor::press(int id, int direction) {
             break;
         case SAVE: save(); break;
         case BACK: leave(true); break;
-        default: break;
+        default: pressRace(id, direction); break;
     }
 }
 
@@ -460,7 +546,19 @@ void WorldEditor::moveFocus(int across, int down) {
             return;
         }
     }
-    m_focus = controlBeside(all, *now, across, down).id;
+    // Up and down stay in one of the two windows; from its side one gets into the other.
+    const float edge = m_camera.area().x + m_camera.area().w;
+    const bool is_in_race = now->rect.x > edge;
+    std::vector<Control> here, there;
+    for (const Control& control : all) {
+        ((control.rect.x > edge) == is_in_race ? here : there).push_back(control);
+    }
+    const int beside = controlBeside(here, *now, across, down).id;
+    if (beside == m_focus && across == (is_in_race ? -1 : 1) && !there.empty()) {
+        m_focus = std::ranges::min_element(there, {}, [&](const Control& control) { return std::fabs(control.rect.y - now->rect.y); })->id;
+    } else {
+        m_focus = beside;
+    }
 }
 
 // --- Drawing ---
@@ -471,6 +569,9 @@ std::string WorldEditor::selectionText() const {
         std::string name = m_original->model.text();
         const auto found = std::ranges::find(m_kinds, m_original->model, &PropKind::model);
         const std::string owner = ownerOf(*m_original);
+        if (owner == m_document.mod()) {
+            return langText("world.lamp_of_road", {{"name", found != m_kinds.end() ? found->name : name}});
+        }
         return langText(owner.empty() ? "world.original" : "world.of_mod", {{"name", found != m_kinds.end() ? found->name : name}, {"mod", owner}});
     }
     if (m_selection.props.size() == 1) {
@@ -485,6 +586,10 @@ std::string WorldEditor::selectionText() const {
     if (m_selection.road && m_selection.props.empty()) {
         const WorldRoad& road = world.roads[*m_selection.road];
         return langText("world.one_road", {{"name", road.name}, {"points", std::to_string(road.points.size())}, {"selected", std::to_string(m_selection.points.size())}});
+    }
+    if (m_selection.race) {
+        const WorldRace& race = world.races[*m_selection.race];
+        return langText("world.one_road", {{"name", race.name}, {"points", std::to_string(race.points.size())}, {"selected", std::to_string(m_selection.race_points.size())}});
     }
     if (m_selection.zones.size() == 1 && m_selection.props.empty()) {
         const WorldZone& zone = world.zones[*m_selection.zones.begin()];
@@ -558,7 +663,9 @@ void WorldEditor::drawPanel(OverlayPainter& painter) {
         painter.box({INSET + INNER - 7, listTop() + static_cast<float>(m_scroll) * each, 5, static_cast<float>(rowsShown()) * each}, DIM);
     }
     for (const Control& control : controls()) {
-        drawControl(painter, control, control.id == m_focus, langText("world.search"));
+        if (control.rect.x < WIDTH) {  // else it is in the race's window
+            drawControl(painter, control, control.id == m_focus, langText("world.search"));
+        }
     }
     float y = 890;
     y += painter.lines(selectionText(), INSET, y, INNER, 22, SMALL) + 4;
@@ -587,6 +694,8 @@ void WorldEditor::drawHelp(OverlayPainter& painter) const {
         all = {key("LEFT CLICK", "world.key.place"), key("SHIFT + CLICK", "world.key.more"), key("ALT + WHEEL", "world.key.turn"), key("RIGHT CLICK", "world.key.stop")};
     } else if (m_new_zone) {
         all = {key("LEFT CLICK", "world.key.place"), key("RIGHT CLICK", "world.key.stop")};
+    } else if (m_draws_race) {
+        all = {key("LEFT CLICK", "world.key.add_point"), key("MIDDLE", "world.key.orbit"), key("SHIFT + MIDDLE", "world.key.pan"), key("WHEEL", "world.key.zoom"), key("CTRL + Z", "world.key.undo"), key("RIGHT CLICK", "world.key.stop")};
     } else if (m_draws_road) {
         all = {key("LEFT CLICK", m_hook ? "world.key.hook" : "world.key.add_point"), key("ALT", "world.key.no_hook"), key("CTRL + Z", "world.key.undo"), key("RIGHT CLICK", "world.key.stop")};
     } else {

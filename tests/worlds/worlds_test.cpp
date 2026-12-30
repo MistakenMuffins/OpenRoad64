@@ -233,7 +233,7 @@ void testEdit() {
     world.props.push_back({CRATE, {20, 0, 2}, {}, {1, 1, 1}});
     world.roads.push_back(makeRoad({{0, 100}, {30, 100}}));
     world.roads[0].points[0].position.z = world.roads[0].points[1].position.z = 0;
-    EditSelection both = {.props = {0, 1}, .road = {}, .points = {}, .zones = {}};
+    EditSelection both = {.props = {0, 1}, .road = {}, .points = {}, .zones = {}, .race = {}, .race_points = {}};
     expect(middleOf(world, both) && isAt(*middleOf(world, both), {10, 0, 1}) && !middleOf(world, {}), "the middle of what is selected");
     moveSelected(world, both, {40, 0, 0}, flat);
     expect(isAt(world.props[0].position, {40, 0, 0}) && isAt(world.props[1].position, {60, 0, 12}), "what is moved stays as high above the ground");
@@ -245,13 +245,13 @@ void testEdit() {
     turnSelected(world, both, {10, 0, 0}, {0, 0, 1}, -90, flat);
     scaleSelected(world, both, {10, 0, 0}, {2, 2, 2}, flat);
     expect(world.props[0].scale.x == 2 && isAt(world.props[0].position, {-10, 0, 0}) && isAt(world.props[1].position, {30, 0, 2}), "and grow away from it");
-    scaleSelected(world, {.props = {0}, .road = {}, .points = {}, .zones = {}}, {0, 0, 0}, {100, 1, 0.001f}, flat);
+    scaleSelected(world, {.props = {0}, .road = {}, .points = {}, .zones = {}, .race = {}, .race_points = {}}, {0, 0, 0}, {100, 1, 0.001f}, flat);
     expect(world.props[0].scale.x == WorldFile::LARGEST && world.props[0].scale.y == 2 && world.props[0].scale.z == WorldFile::SMALLEST, "but not without end");
     WorldFile far_away = world;
     moveSelected(far_away, both, {1e6f, 0, 1e6f}, flat);
     std::vector<std::string> problems;
     expect(readWorld(writeWorld(far_away), problems) && problems.empty(), "nor so far away that the file can't have it");
-    EditSelection point = {.props = {}, .road = 0, .points = {1}, .zones = {}};
+    EditSelection point = {.props = {}, .road = 0, .points = {1}, .zones = {}, .race = {}, .race_points = {}};
     moveSelected(world, point, {30, 0, 5}, flat);
     expect(world.roads[0].points[1].position.x == 60 && world.roads[0].points[1].position.z == 10 && world.roads[0].points[1].lift == 5, "a road's point stays on the ground, and the road above it");
     WorldFile hooked = world;
@@ -259,9 +259,9 @@ void testEdit() {
     hooked.roads[1].name = "Hooked";
     hooked.roads[1].start_hook = RoadHook{hooked.roads[0].name};
     const Vec3f at_hook = hooked.roads[1].points.front().position, at_end = hooked.roads[1].points.back().position;
-    moveSelected(hooked, {.props = {}, .road = 0, .points = {}, .zones = {}}, {300, 0, 0}, flat);
+    moveSelected(hooked, {.props = {}, .road = 0, .points = {}, .zones = {}, .race = {}, .race_points = {}}, {300, 0, 0}, flat);
     expect(hooked.roads[1].points.front().position.x == at_hook.x + 300 && hooked.roads[1].points.back().position.x == at_end.x && hooked.roads[1].start_hook, "a road's end goes with the road that it is hooked onto");
-    EditSelection copied = {.props = {1}, .road = {}, .points = {}, .zones = {}};
+    EditSelection copied = {.props = {1}, .road = {}, .points = {}, .zones = {}, .race = {}, .race_points = {}};
     expect(copySelected(world, copied) && world.props.size() == 3 && copied.props == std::set<std::size_t>{2}, "a copy is selected");
     deleteSelected(world, copied);
     expect(world.props.size() == 2 && copied.isEmpty(), "and gone");
@@ -270,7 +270,7 @@ void testEdit() {
     expect(world.roads.empty(), "a road too");
     WorldFile full;
     full.props.assign(WorldFile::MOST_PROPS, {CRATE, {}, {}, {1, 1, 1}});
-    EditSelection one = {.props = {0}, .road = {}, .points = {}, .zones = {}};
+    EditSelection one = {.props = {0}, .road = {}, .points = {}, .zones = {}, .race = {}, .race_points = {}};
     expect(!copySelected(full, one) && full.props.size() == WorldFile::MOST_PROPS, "but there is an end to copies");
 
     const std::filesystem::path folder = "worlds_test_mods";

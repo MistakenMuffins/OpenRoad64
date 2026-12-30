@@ -100,6 +100,7 @@ struct UiMenu {
     std::string first;                // the key of the row that is selected first; empty: the topmost
     bool has_letters = false;         // it takes what is typed, whichever row is selected
     bool has_start = false;           // Start on a gamepad does something else than A
+    bool has_shoulders = false;       // its shoulder buttons, and Q and E, do something
     bool has_click = false;           // it wants the clicks beside all rows, and Enter where no row can be selected
 };
 
@@ -165,6 +166,7 @@ public:
     virtual void typeLetters(const std::string& id, const std::string& letters) = 0;
     virtual void eraseLetter(const std::string& id) = 0;
     virtual void pressStart(const std::string& id) = 0;
+    virtual void pressShoulder(const std::string& id, int direction) = 0;
 
     // What a script wants to tell the player, or that one has failed at what he did. Empty if there is nothing new.
     virtual std::string takeMessage() = 0;

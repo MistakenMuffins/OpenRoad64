@@ -22,6 +22,7 @@ struct PlayerChoice {
     int rider = 0;  // below RIDER_CHOICES
     int device = DEVICE_AUTOMATIC;
     std::string name;  // only for others, online
+    Weapon weapon = Weapon::NONE;  // to begin with; NONE: what the level and the mode give everybody
 };
 
 // The computer's police: so many riders at once, and so many that come for each kilometre.
@@ -30,6 +31,8 @@ struct PoliceChoice {
     float per_km = 0;
     bool operator==(const PoliceChoice&) const = default;
 };
+// So many of them with as many for each kilometre as goes with that: up to three as in the original.
+PoliceChoice usualPolice(int most_riders);
 
 // What the page offers. Of the last one only the jumps are faked, see n64_jumps.hpp.
 struct PhysicsChoice {

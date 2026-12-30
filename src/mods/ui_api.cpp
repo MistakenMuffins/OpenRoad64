@@ -421,8 +421,8 @@ std::string menuId(const UiState& state, const Args& args) {
 MenuEntry menuEntry(const ScriptState& state, const Args& args) {
     const Options options(args, 1, {"title", "title_key", "status", "help", "help_key", "rows", "look", "width", "value_left", "top", "wait", "on_back", "on_wheel", "on_click", "draw",
                                     "background", "left", "bottom", "size", "row_height", "confirm_key", "back_key", "has_confirm", "has_back", "has_hints", "lasts", "on_end",
-                                    "first_key", "on_letters", "on_erase", "on_start"});
-    for (const char* const name : {"rows", "on_back", "on_wheel", "on_click", "on_end", "on_letters", "on_erase", "on_start", "draw"}) {
+                                    "first_key", "on_letters", "on_erase", "on_start", "on_shoulder"});
+    for (const char* const name : {"rows", "on_back", "on_wheel", "on_click", "on_end", "on_letters", "on_erase", "on_start", "on_shoulder", "draw"}) {
         if (options.has(name)) {
             expectFunction(options.placeOf(name), options.get(name));
         }
@@ -1009,6 +1009,7 @@ UiMenu readMenu(const std::string& id, const MenuEntry& entry, const std::functi
     }
     menu.has_letters = has("on_letters");
     menu.has_start = has("on_start");
+    menu.has_shoulders = has("on_shoulder");
     menu.has_wheel = has("on_wheel");
     menu.has_click = has("on_click");
     return menu;

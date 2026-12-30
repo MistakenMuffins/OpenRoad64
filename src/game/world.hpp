@@ -237,9 +237,18 @@ constexpr int GAME_MODE_COUNT = 9;
 struct ComputerRiders {
     int count = 0;
     float skill = 0.5f;  // how good most of them are: from 0, the original's "easiest", to 1, its "toughest"
+    float aggression = 1;  // how much more often than in the original they hit and kick; see AGGRESSIONS
     bool operator==(const ComputerRiders&) const = default;
 };
 constexpr int MOST_COMPUTER_RIDERS = 200;
+constexpr float FIERCEST = 10;
+
+// What one can choose for them. Only the usual one is the original's.
+struct Aggression {
+    const char* name_key;
+    float factor;
+};
+inline constexpr Aggression AGGRESSIONS[] = {{"race.aggression.peaceful", 0}, {"race.aggression.calm", 0.5f}, {"race.aggression.usual", 1}, {"race.aggression.angry", 2}, {"race.aggression.furious", 4}};
 
 // The police that the computer brings. The first two are the race's choice: the original's are in settings/race_choices.hpp. The others
 // are its own numbers. How hard somebody chases is in who they are: RiderCharacter.

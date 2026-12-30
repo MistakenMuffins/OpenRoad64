@@ -23,6 +23,7 @@
 #include "replay/replay_file.hpp"
 #include "settings/race_choices.hpp"
 #include "settings/settings.hpp"
+#include "worlds/world_file.hpp"
 
 class RacePage {
 public:
@@ -84,6 +85,7 @@ private:
         bool is_circuit = false;
         float length = 0;  // in metres; of a circuit one lap
         TextId map;        // of a mod; nothing: the original's
+        std::optional<WorldRace> own_race = {};  // one that somebody has made in the World Editor
     };
     struct MapChoice {
         TextId id;  // its picture has the same
@@ -121,6 +123,7 @@ private:
     // The maps of mods, whose pictures go into `assets`. Before the worlds of mods are in there.
     void readMaps(Assets& assets);
     void chooseTrack(std::size_t track);
+    void useOwnRace(const WorldRace& race);
     // Also the bikes: where players are the police they ride theirs, and afterwards those from before.
     void chooseMode(GameMode mode);
     bool isOffered(const BikeChoice& bike) const;
@@ -141,6 +144,7 @@ private:
     std::vector<BikeChoice> m_bikes;  // of these isOffered() says which fit the mode
     std::array<TextId, MAX_SCREEN_PLAYERS> m_usual_bikes;  // while they are the police
     RaceChoices& m_choices;
+    std::optional<RaceChoices> m_before_own_race;  // while a track with its own settings is chosen
     std::size_t m_track = 0;
     std::vector<CreditLine> m_credits;
     std::optional<RaceChoices> m_usual_choices;  // while a demo is on

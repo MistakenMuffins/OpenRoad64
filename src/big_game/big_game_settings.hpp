@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -27,6 +28,13 @@ struct BigGameRace {
     float police_per_km = 0;
     float vehicles_per_km = 0;
     float people_per_km = 0;
+    // Of a race that somebody has made in the World Editor. It pays like the others, but nobody needs it for the next level.
+    bool is_extra = false;
+    std::optional<int> bike_level;  // from 1: whose bikes the opponents ride; else that of the level
+    std::optional<float> skill;     // of the opponents
+    float aggression = 1;
+    Weather weather;
+    std::optional<float> sun_height;
 };
 
 struct ShopBike {

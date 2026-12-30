@@ -101,6 +101,7 @@ void LocalRace::restart() {
     }
     for (auto [id, rider] : m_world.riders) {
         dressPolice(m_world, rider);
+        rider.first_weapon = m_choices.players[m_riders.size()].weapon;
         m_riders.push_back(id);
         if (m_choices.big_game) {
             rider.gang = m_choices.big_game->gang;

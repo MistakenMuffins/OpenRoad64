@@ -124,9 +124,9 @@ struct WorldZone {
 struct WorldRace {
     static constexpr int LEVELS = 5;  // a race of any higher level is on the menus' own list for them
     static constexpr int CUSTOM_LEVEL = LEVELS + 1;
-    static constexpr int MOST_POLICE = 100;
+    static constexpr int MOST_POLICE = MOST_POLICE_RIDERS;
     static constexpr float MOST_PER_KM = 100;
-    static constexpr float FIERCEST = 10;
+    static constexpr float FIERCEST = ::FIERCEST;
     static constexpr std::size_t MOST_POINTS = 100;
 
     std::string name;

@@ -61,6 +61,19 @@ local function policeText(race)
     return race.is_police_automatic and langText("race.amount.original", { amount = text }) or text
 end
 
+local function aggressionRow(race)
+    local kinds = setup.aggressions()
+    local now = 0
+    for i, kind in ipairs(kinds) do
+        now = math.abs(kind.factor - race.computer_aggression) < 0.001 and i or now
+    end
+    return {
+        kind = Row.CHOICE, key = "aggression", label_key = "race.aggression", is_enabled = race.computer_riders > 0, help_key = "race.aggression.help",
+        value = kinds[now] and langText(kinds[now].key) or "x " .. string.format("%g", race.computer_aggression),
+        on_change = function(direction) setup.setComputerAggression(nextOf(kinds, kinds[now], direction).factor) end,
+    }
+end
+
 -- --- The race itself ---
 
 local function addRace(rows)
@@ -112,6 +125,7 @@ local function addRace(rows)
         kind = Row.CHOICE, key = "skill", label_key = "race.skill", value = skillText(race), is_enabled = race.computer_riders > 0, help_key = "race.skill.help",
         on_change = function(direction) setup.setComputerSkill(nextOf(SKILLS, race.computer_skill, direction)) end,
     })
+    table.insert(rows, aggressionRow(race))
     table.insert(rows, {
         kind = Row.CHOICE, key = "traffic", label_key = "race.traffic", help_key = "race.traffic.help",
         value = amountText(race.vehicles_per_km, VEHICLE_KEYS, race.is_traffic_automatic),
@@ -124,7 +138,7 @@ local function addRace(rows)
     })
     table.insert(rows, {
         kind = Row.CHOICE, key = "police", label_key = "race.police", help_key = "race.police.help", value = policeText(race), is_enabled = has_racers,
-        on_change = function(direction) choices.setPolice(nextOf(POLICE, not race.is_police_automatic and race.police_riders, direction) or nil) end,
+        on_change = function(direction) setup.setPolice(nextOf(POLICE, not race.is_police_automatic and race.police_riders, direction) or nil) end,
     })
     weather.addRows(rows)
 end

@@ -519,6 +519,7 @@ void Host::placeRider(Player& player, RiderControl control) {
     player.rider = addRider(m_world, player.wish.name, player.wish.bike, control);
     Rider& rider = *m_world.riders.find(player.rider);
     rider.figure = player.wish.figure;
+    rider.first_weapon = player.wish.weapon;
     rider.player = player.number;
     dressPolice(m_world, rider);
 }

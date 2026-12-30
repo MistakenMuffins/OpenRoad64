@@ -59,6 +59,8 @@ struct RiderWish {
     std::string name;
     TextId bike = {};  // the race's first bike, if it has no such one
     RiderFigure figure = {};
+    Weapon weapon = Weapon::NONE;  // to begin with; NONE: what the level and the mode give everybody
+    bool operator==(const RiderWish&) const = default;
 };
 
 using MakeScripts = std::function<std::unique_ptr<RaceScripts>()>;

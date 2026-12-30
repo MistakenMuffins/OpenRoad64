@@ -96,6 +96,7 @@ void writeWishes(ByteWriter& writer, std::span<const RiderWish> wishes) {
         writer.writeText(wish.bike.text());
         writer.writeU8(wish.figure.is_woman);
         writer.writeU8(static_cast<std::uint8_t>(wish.figure.skin));
+        writer.writeU8(static_cast<std::uint8_t>(wish.weapon));
     }
 }
 
@@ -107,6 +108,7 @@ std::vector<RiderWish> readWishes(ByteReader& reader, std::size_t count) {
         wish.bike = TextId::parse(reader.readText(2 * MAX_NAME_LENGTH + 1)).value_or(TextId());
         wish.figure.is_woman = reader.readU8() != 0;
         wish.figure.skin = reader.readU8() % SKINS;
+        wish.weapon = static_cast<Weapon>(reader.readU8() % WEAPON_COUNT);
     }
     return wishes;
 }

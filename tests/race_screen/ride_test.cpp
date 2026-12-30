@@ -1454,6 +1454,29 @@ void testLight(Drawing& drawing, const std::string& folder) {
     }
 }
 
+// A race made with a few clicks, and ridden.
+void testOwnRace(Drawing& drawing, const std::string& folder) {
+    const fs::path mods = fs::path(folder) / "race_mods";
+    testRaceWindow(drawing, Hands::startSettings(), mods, folder);
+    std::vector<std::string> problems;
+    const std::vector<Mod> own = orderMods(readMods(mods, problems), problems);
+    useWorlds(drawing, worldsOf(own));
+    const std::vector<CustomRace> races = racesOf(worldsOf(own));
+    expect(problems.empty() && races.size() == 1, "the game reads the race");
+    if (races.empty()) {
+        return;
+    }
+    RaceChoices choices = choose(races[0].id.text().c_str());
+    choices.computer_riders = {races[0].race.riders.value_or(0), 0.5f, races[0].race.aggression.value_or(1)};
+    choices.players[0].weapon = Weapon::NUNCHAKU;
+    Hands ride(drawing, choices, folder, 60, {}, {}, nullptr, own);
+    expect(ride.rider().body.attack.selected == Weapon::NUNCHAKU, "he begins with the weapon he has chosen");
+    ride.waitForStart();
+    ride.go(8);
+    expect(ride.speed() >= 0 && ride.world().rules.computer_riders.aggression == 2, "and the race runs, with fierce riders");
+    savePicture(ride.look(1280, 720), folder + "/own_race.ppm");
+}
+
 // What has been made in the World Editor, in a race.
 void testWorld(Drawing& drawing, const std::string& folder) {
     const fs::path mods = fs::path(folder) / "world_mods";
@@ -4408,6 +4431,40 @@ void testReplay(Drawing& drawing, const std::string& folder) {
         watcher.go(0.1);
         expect(watcher.screen.isDone(), "one button skips them");
     });
+    // One can look around there, with any gamepad and with the mouse.
+    watch(ReplayPart::CRASHES, [&](ReplayRace& race, Hands& watcher) {
+        watcher.go(0.5);
+        watcher.tap(SDL_SCANCODE_L);
+        const auto turned = [&](auto&& turn) {
+            const auto way = [&] {
+                const Vec3d eye = watcher.eye();
+                const auto& at = race.watched()->machine.draw_pos;
+                return std::atan2(static_cast<float>(eye.y - at.y), static_cast<float>(eye.x - at.x));
+            };
+            const float before = way();
+            turn();
+            return std::abs(std::remainder(way() - before, 2 * std::numbers::pi_v<float>));
+        };
+        watcher.key(SDL_SCANCODE_L, true);  // slowly, so that the rider himself hardly turns
+        const float alone = turned([&] { watcher.go(0.4); });
+        const float with_stick = turned([&] {
+            watcher.axis(1, SDL_GAMEPAD_AXIS_RIGHTX, 1);
+            watcher.go(0.4);
+        });
+        watcher.axis(1, SDL_GAMEPAD_AXIS_RIGHTX, 0);
+        watcher.go(0.1);
+        const float with_mouse = turned([&] {
+            for (int i = 0; i < 10; i++) {
+                SDL_Event event = {};
+                event.type = SDL_EVENT_MOUSE_MOTION;
+                event.motion.windowID = SDL_GetWindowID(watcher.screen.windows()[0]->window());
+                event.motion.xrel = 60;
+                watcher.send(event);
+                watcher.go(0.02);
+            }
+        });
+        expect(with_stick > alone + 0.3f && with_mouse > alone + 0.3f, std::format("the camera turns in the highlights: {:.2f} by itself, {:.2f} with the stick, {:.2f} with the mouse", alone, with_stick, with_mouse).c_str());
+    });
     // As if there had been three crashes.
     Replay three = *replay;
     three.crashes.clear();
@@ -7070,6 +7127,12 @@ int main(int argc, char** argv) {
         if (part == "arrows") {
             testArrows(*drawing, folder);
             stopWatchdog();
+            return finishTest("ride_test");
+        }
+        if (part == "races") {
+            testOwnRace(*drawing, folder);
+            stopWatchdog();
+            expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
             return finishTest("ride_test");
         }
         if (part == "world") {

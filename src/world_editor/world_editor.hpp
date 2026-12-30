@@ -9,6 +9,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -36,9 +37,13 @@ public:
         TAB_PROPS, TAB_LIGHTS, TAB_ROADS, TAB_ZONES, TAB_RACES, TIME,
         SEARCH, GROUP, OTHER_PAGE, NEW_ROAD, ADD_POINTS,
         ROAD_WIDTH, ROAD_LOOK, ROAD_COLOR, ROAD_LINE_COLOR, ROAD_MIDDLE, ROAD_EDGES, ROAD_LOOP, ROAD_RACE, INSERT_POINT,
+        ROAD_LAMPS, LAMP_SIDES, LAMP_MODEL,
         HOOK_ENDS, SNAP, ROAD_STRAIGHT,
         NEW_ZONE, ZONE_NAME, ZONE_RADIUS, ZONE_HEIGHT,
-        SHOW_TRAFFIC, SHOW_PEOPLE, SHOW_POLICE, SHOW_PICKUPS, GO_TO_START,
+        SHOW_TRAFFIC, SHOW_PEOPLE, SHOW_POLICE, SHOW_PICKUPS, GO_TO_START, NEW_RACE,
+        // The window of one's own race.
+        RACE_NAME, RACE_ADD_POINTS, RACE_INSERT, RACE_CIRCUIT, RACE_BIG_GAME, RACE_LEVEL, RACE_BIKE_LEVEL, RACE_RIDERS, RACE_SKILL, RACE_AGGRESSION,
+        RACE_POLICE, RACE_PEOPLE, RACE_VEHICLES, RACE_WEATHER, RACE_TIME, RACE_UNDO, RACE_REDO, RACE_DELETE, RACE_GO_TO_START, RACE_CLOSE,
         MOVE, TURN, SCALE, AXIS, COPY, DELETE_IT, UNDO, REDO, FRAME, ALL, NONE,
         WORLD, SAVE, BACK,
         LIST_ROW
@@ -70,6 +75,7 @@ public:
     bool isFlying() const { return m_is_flying; }
     float hour() const { return m_hour; }
     const RaceLines* lines() const { return m_lines ? &*m_lines : nullptr; }
+    const RaceRoute& route() const { return m_route; }  // of the chosen race of one's own
     const std::string& message() const { return m_message; }
     bool showsHook() const { return m_hook.has_value(); }  // an end would be hooked where the mouse is
 
@@ -91,6 +97,7 @@ private:
         std::optional<std::size_t> prop = std::nullopt;
         std::optional<std::size_t> road = std::nullopt, point = std::nullopt;
         std::optional<std::size_t> zone = std::nullopt;
+        std::optional<std::size_t> race_point = std::nullopt;  // of the chosen race
         std::optional<SceneryItem> original = std::nullopt;  // or of another mod
         std::string owner = {};                              // that mod; also if it is a road of its
         std::optional<Vec3f> place = std::nullopt;  // on the ground, on a road or on the thing
@@ -166,13 +173,14 @@ private:
     void changeRoad(const std::function<void(WorldRoad&)>& change);
     void newZone();
     void placeZone();
-    void nameZone(bool on);  // typing the name of the selected one
+    void typeName(bool on);  // of the selected zone or race
     void changeZone(const std::function<void(WorldZone&)>& change);
     void save();
+    void goBack();  // one step: stops what is going on, closes the race's window, or leaves
     void leave(bool may_lose);  // unsaved changes: only after a warning, and only with the button. Esc is pressed too easily
     void setFlying(bool flies);
     void stopInHand();
-    bool isBusy() const { return m_operation || m_in_hand || m_draws_road || m_new_zone || (m_press && m_press->is_frame); }
+    bool isBusy() const { return m_operation || m_in_hand || m_draws_road || m_draws_race || m_new_zone || (m_press && m_press->is_frame); }
     bool isAdding() const { return m_holds_shift || m_holds_shoulder; }
 
     void handleKey(const SDL_KeyboardEvent& key);
@@ -191,6 +199,7 @@ private:
     void addLines(OverlayPainter& painter) const;
     void addHandles(OverlayPainter& painter) const;
     void addZones(OverlayPainter& painter) const;
+    void drawCurves(LineDrawer& lines, std::span<const Bezier2> curves, float height, float width, const DrawColor& color) const;  // `height`: about that of the first one
     void addPickups();
     float sunHeight() const;
 
@@ -205,6 +214,22 @@ private:
     void turnHook(WorldRoad& road) const;
     void hookEnds();
     void addHookMark(LineDrawer& lines) const;
+
+    // race_panel.cpp
+    void newRace();
+    void addRacePoint();
+    void insertRacePoint();
+    void changeRace(const std::function<void(WorldRace&)>& change);
+    void closeRace();
+    void updateRoute();
+    void goToStart();
+    float layoutWidth() const;
+    bool isRaceOpen() const { return m_tab == Tab::RACES && m_selection.race; }
+    void addRaceControls(std::vector<Control>& to) const;
+    void pressRace(int id, int direction);
+    std::string routeText() const;  // how long it is, or what is wrong
+    void addRacePoints(OverlayPainter& painter) const;
+    void drawRaceWindow(OverlayPainter& painter);
 
     // editor_panel.cpp
     void press(int id, int direction);
@@ -268,6 +293,10 @@ private:
     float m_hour = 12;
     bool m_shows_traffic = true, m_shows_people = false, m_shows_police = false, m_shows_pickups = true;
     std::optional<RaceLines> m_lines;
+    RaceRoute m_route;
+    std::optional<JoinedRoads> m_joined;  // of the roads that are drawn now
+    std::uint32_t m_joined_of = 0, m_route_of = 0;
+    std::optional<std::size_t> m_route_race;
 
     EditSelection m_selection;
     std::optional<SceneryItem> m_original;  // selected to look at
@@ -280,7 +309,8 @@ private:
     bool m_snaps = true;             // the ends of roads to other roads
     std::optional<HookSpot> m_hook;  // where that would be now
     std::optional<WorldZone> m_new_zone;   // follows the mouse until it is placed
-    std::optional<std::string> m_typed_name;  // of the selected zone, without the mod
+    bool m_draws_race = false;             // each click is one more point of the chosen race
+    std::optional<std::string> m_typed_name;  // of the selected race, or of the selected zone, without the mod
     Axis m_axis = Axis::FREE;
 
     SDL_FPoint m_pointer = {};

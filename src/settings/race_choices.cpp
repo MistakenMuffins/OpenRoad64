@@ -124,7 +124,13 @@ float originalPeople(const RaceChoices& choices) {
     return isRaceForOne(choices) ? 1.0f : 0.0f;
 }
 
-PoliceChoice originalPolice(const RaceChoices& choices) { return isRaceForOne(choices) ? PoliceChoice{1, 0.2f} : PoliceChoice{}; }
+PoliceChoice usualPolice(int most_riders) {
+    constexpr std::pair<int, float> AMOUNTS[] = {{0, 0.0f}, {1, 0.2f}, {2, 0.25f}, {3, 1.0f}, {5, 1.5f}, {8, 2.0f}, {15, 4.0f}, {30, 8.0f}};
+    const auto* const found = std::ranges::find_if(AMOUNTS, [&](const auto& amount) { return amount.first >= most_riders; });
+    return {most_riders, found != std::end(AMOUNTS) ? found->second : std::end(AMOUNTS)[-1].second};
+}
+
+PoliceChoice originalPolice(const RaceChoices& choices) { return isRaceForOne(choices) ? usualPolice(1) : PoliceChoice{}; }
 
 RaceRules rulesOf(const RaceChoices& choices) {
     RaceRules rules;

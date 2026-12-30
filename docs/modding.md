@@ -1665,7 +1665,7 @@ out too. The editor keeps both in the file.
 | `turn` | In degrees: to the side, up or down, and to the left. `[0, 0, 0]` if it isn't there |
 | `scale` | Along its own x, y and z, from 0.1 to 10. What one crashes into and its lights grow with it. A round post is as thick both ways: the first number counts |
 
-At most 5000 props, 100 roads and 500 objects in each file.
+At most 5000 props, 100 roads, 100 races and 500 objects in each file.
 
 `objects` says what the mod's own models are like. The file for `my_mod:model_statue` is `models/model_statue.glb`, made as
 under [Your own models](#your-own-models), with its origin where it stands on the ground. It needs no entry here: then one
@@ -1707,6 +1707,36 @@ taken out of the race isn't said to leave. All mods are told about all zones. Wi
 vehicles, people and objects count too, as `event.vehicle`, `event.person` and `event.object`; that is more work for the computer. At most 500 zones
 in each file.
 
+### Races
+
+`races` are races over any roads, the game's own and those of the file. The points are where they go through, and the way
+between two of them is the shortest along the roads. In the editor "New race" on the page "Races" opens a window for one: click
+points along the roads, and the way and its length are there at once.
+
+    "races": [{
+        "name": "Night Shift", "points": [[180, -900, 12], [820, -310, 15], [1650, 40, 11]], "level": 2, "big_game": true,
+        "riders": 10, "aggression": 2, "police": 3, "weather": { "rain": 0.5, "clouds": 1 }, "sun_height": -24
+    }]
+
+| Entry of `races` | What |
+|---|---|
+| `name` | What players see. At most 40 letters |
+| `points` | From the start to the finish, at most 100. The race has to be at least 300 m long |
+| `circuit` | `true`: it goes on from the last point to the first, for laps, tag and deathmatch |
+| `big_game` | `true`: it is also behind the other races of its level in the Big Game. It pays like the last of them, and nobody needs it for the next level. Not for a circuit |
+| `level` | In which level's list it is, 1 without it. 6 or more: in the list "Custom" |
+| `bike_level` | From 1 to 5: whose bikes and riders it has, if not those of `level` |
+| `riders`, `skill` | How many riders the computer brings, 0 to 200, and how good they are, 0 to 1 |
+| `aggression` | How often these hit and kick: 1 is as in the original, 0 never, at most 10 |
+| `police` | How many can be on the road at once, 0 to 50 |
+| `people_per_km`, `vehicles_per_km` | 0 to 100 |
+| `weather` | As in `setup.setWeather` |
+| `sun_height` | The time of day, -90 to 90 as in `sky.changeSun` |
+
+Only `name` and `points` are needed. What isn't there is as the player has chosen it. The track is `my_mod:race_1` if it is the
+first in `races`, and so on. A race to which no way leads any more, for example because its road is gone, is left out, and the log
+says so.
+
 ### Roads
 
 | Entry of `roads` | What |
@@ -1715,6 +1745,7 @@ in each file.
 | `points` | The road goes through all of them in a smooth curve. A fourth number, from 0 to 200, lifts it so many metres above the ground: for ramps and bridges. At most 500 |
 | `loop` | `true`: it goes on from the last point to the first |
 | `race` | `true`: it is a race too, from the first point to the last, or in laps if it is a loop. It needs 300 m. Its track is `my_mod:road_1` if it is the first in `roads`, `my_mod:road_2` if it is the second, and so on, counting those that are no race too |
+| `lamps` | Street lamps that stand along it by themselves: `{ "every": 80, "sides": "in_turns", "model": "base:model_street_lamp_arm_1" }`. `every` is in metres, from 10 to 3000, 50 without it; `sides` is `both`, `in_turns`, `left` or `right`; `model` is any model that can stand in the world. None stands on another road, in front of a junction or in the air |
 | `width` | From 3 to 40 metres |
 | `look` | Which of the game's own roads it looks like, see below |
 | `start_hook`, `end_hook` | The first or the last point is on the edge of another road, and there is a junction, see below |
@@ -2170,7 +2201,7 @@ asked again for every picture, so the rows always show what is so now.
 | `menu.showMessage(text)` | Menu | Tells the player something, until he does the next thing |
 
 *Menu*: in whatever runs because the player does something: `on_use`, `on_change`, `on_text`, `on_back`, `on_wheel`, `on_click`, `on_end`,
-`on_up_down`, `on_letters`, `on_erase` and `on_start`.
+`on_up_down`, `on_letters`, `on_erase`, `on_start` and `on_shoulder`.
 Only there can a script also change anything outside of itself, such as `game.leave()`.
 
 | Menu option | |
@@ -2187,6 +2218,7 @@ Only there can a script also change anything outside of itself, such as `game.le
 | `first_key` | The key of the row that is selected when it opens, instead of the first |
 | `on_letters(text)`, `on_erase()` | What is typed, whichever row is selected, and the Backspace key. For a page on which a gamepad chooses letters, such as `base:big_game_name` |
 | `on_start()` | Start on a gamepad, which otherwise is the same as A |
+| `on_shoulder(direction)` | LB and RB on a gamepad, and Q and E, Page Up and Page Down: -1 or 1, whichever row is selected |
 | `draw(view)` | Draws below the rows. `view` is the whole window, and `view.seconds` how long the menu has been open |
 
 A page with `Look.GAME` has the original's picture behind it, its heading in the box that belongs to the picture, green `[ ]` beside
@@ -2286,19 +2318,21 @@ somebody plays the Big Game: ask `big_game.player()` first.
 | `replay.watch(name)`, `replay.watchCrashes(name)` | Menu | The whole race, or its best crashes; without a name those of the last one. Give back what is wrong, or `nil` |
 | `replay.save()`, `replay.remove(name)` | Menu | Keeps the last race as a file in the folder `replays`, or deletes one there. They give back what is wrong, or `nil` |
 | `setup.startDemo()` | Menu | A race that only computer riders ride, as behind the title. `base:title` opens when it is over, the main menu if the player ends it |
-| `setup.tracks()` | Always | A list of `{ id, name_key, is_circuit, metres, map }`. `langText(name_key)` is its name |
+| `setup.tracks()` | Always | A list of `{ id, name_key, is_circuit, metres, map, list_level }`. `langText(name_key)` is its name. `list_level` is for a [race of a world.json](#races): the `RaceLevel` in whose list it is, or `"custom"`; else it is empty |
 | `setup.maps()` | Always | The maps of mods, a list of `{ id, name, has_picture }`. A track's `map` in `setup.tracks()` is the `id` of its map, or empty on the original's |
-| `setup.tracksOf(level)` | Always | The IDs of the tracks of that `RaceLevel`'s races, in their order. Tracks of mods come last on every level from 1 to 5. The arenas aren't in it |
+| `setup.tracksOf(level)` | Always | The IDs of the tracks of that `RaceLevel`'s races, in their order. Tracks of mods come last on every level from 1 to 5, but a race of a world.json only on its own. The arenas aren't in it |
 | `setup.bikes()` | Always | A list of `{ id, name_key, is_cruiser, level, acceleration, handling, durability }`: in `GameMode.COP` only the police's, else all others. `level` is the one whose shop has it; the last three are the shop's ratings, 0 to 100 |
 | `setup.physicsChoices()` | Always | A list of `{ steps_per_second, has_n64_jumps }` |
-| `setup.race()` | Always | `{ track, mode, level, is_level_automatic, steps_per_second, has_n64_jumps, handling, computer_riders, computer_skill, vehicles_per_km, people_per_km, police_riders, police_per_km, sun_height, day_minutes, weather, is_people_automatic, is_traffic_automatic, is_police_automatic }` of the next race |
-| `setup.setTrack(id)` | Menu | If the mode doesn't fit the track, it becomes `GameMode.THREE_LAPS` on a circuit and `GameMode.THRASH` on a road |
+| `setup.race()` | Always | `{ track, mode, level, is_level_automatic, steps_per_second, has_n64_jumps, handling, computer_riders, computer_skill, computer_aggression, vehicles_per_km, people_per_km, police_riders, police_per_km, sun_height, day_minutes, weather, is_people_automatic, is_traffic_automatic, is_police_automatic }` of the next race |
+| `setup.setTrack(id)` | Menu | If the mode doesn't fit the track, it becomes `GameMode.THREE_LAPS` on a circuit and `GameMode.THRASH` on a road. A [race of a world.json](#races) brings its own riders, level, weather and so on, and with the next track they are as before |
 | `setup.setMode(mode)` | Menu | A `GameMode`. Laps, Tag and Deathmatch need a circuit, and a road only has `THRASH`, `PED_HUNT` and `COP`; `FREE_ROAM` goes with any track. With `COP` all players get the police's sports bike, and their own again with another mode |
 | `setup.setLevel(level)` | Menu | A `RaceLevel`, or `nil` for the one that fits the fastest bike. `COP` only with `GameMode.COP` |
 | `setup.setPhysics(steps_per_second, has_n64_jumps)` | Menu | One of `setup.physicsChoices()` |
 | `setup.setHandling(handling)` | Menu | `Handling.ORIGINAL` or `Handling.QUICK` |
 | `setup.setComputerRiders(count)` | Menu | How many riders the computer brings, 0 to 200 |
 | `setup.setComputerSkill(percent)` | Menu | How good most of them are: 0, the original's "easiest", to 100, its "toughest" |
+| `setup.setComputerAggression(factor)` | Menu | How often they hit and kick, 0 to 10: 1 is as in the original |
+| `setup.aggressions()`, `setup.weatherKinds()`, `setup.dayTimes()` | Always | What the game's own menus offer, lists of `{ key, factor }`, `{ key, parts }` and `{ key, sun_height }`. `langText(key)` is the name, and `parts` is for `setup.setWeather` |
 | `setup.setVehicles(per_km)` | Menu | 0 to 1000, or `nil` for as many as the original has in such a race |
 | `setup.setSunHeight(degrees)` | Menu | The time of day at the start, -90 to 90, as in `sky.changeSun` |
 | `setup.setDayLength(minutes)` | Menu | As `sky.setDayLength` |
@@ -2310,9 +2344,11 @@ somebody plays the Big Game: ask `big_game.player()` first.
 | `setup.setPlayerCount(count)` | Menu | Not while online |
 | `setup.hasOwnWindows()` | Always | Instead of a split screen |
 | `setup.setOwnWindows(true)` | Menu | |
-| `setup.player(number)` | Always | `{ name, bike, rider, device, rides_with }`. `device` is the name of what he chose, `rides_with` of what he gets, empty if there is nothing |
+| `setup.player(number)` | Always | `{ name, bike, rider, weapon, device, rides_with }`. `weapon` is one of the `id`s of `setup.weapons()`, `device` is the name of what he chose, `rides_with` of what he gets, empty if there is nothing |
 | `setup.riderCount()` | Always | How many riders there are to choose from: first the men, then as many women |
 | `setup.setName(number, name)`, `setup.setBike(number, id)`, `setup.setRider(number, rider)` | Menu | A name can have 24 letters, more is an error: give a `Row.TEXT` for it `max_length = 24` |
+| `setup.weapons()` | Always | A list of `{ id, name_key }`: what a player can begin with. The first one has an empty `id` and is what the level and the mode give everybody |
+| `setup.setWeapon(number, id)` | Menu | Not used in the Big Game |
 | `setup.changeDevice(number, direction)` | Menu | The next or the previous one |
 | `setup.isLoading()`, `setup.isBigGame()` | Always | For `base:loading`: whether the race isn't ready yet, and whether it belongs to the Big Game |
 | `setup.start()` | Menu | Off to the race. Online only for the host, and at once, whoever is ready |

@@ -115,6 +115,7 @@ void decide(CpuRider& self, RiderId id, float chance) {
         if (lead != nullptr) {
             chance = (target != lead && self.rider.order > lead->order ? fight.behind_chance : fight.usual_chance) * chance;
         }
+        chance *= self.rider.info.is_cop ? 1 : world.rules.computer_riders.aggression;  // ours: 1 is the original
         decision.wants_hit = RR_rand01(random) < chance;
         decision.next_time = world.race.time + RR_randF(random, fight.decide_delay_max - fight.decide_delay_min) + fight.decide_delay_min;
     }

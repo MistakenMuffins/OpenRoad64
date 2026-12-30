@@ -135,7 +135,7 @@ std::vector<RiderWish> OnlineGame::wishesOf(const RaceChoices& choices) const {
     for (int i = 0; i < choices.player_count; i++) {
         const PlayerChoice& choice = choices.players[static_cast<std::size_t>(i)];
         const std::string name = choice.name.empty() ? langText("online.nameless") : choice.name  /* the host adds numbers */;
-        wishes.push_back({name, choice.bike, figureOf(choice, m_data.content)});
+        wishes.push_back({name, choice.bike, figureOf(choice, m_data.content), choice.weapon});
     }
     return wishes;
 }
@@ -197,8 +197,7 @@ std::string OnlineGame::statusText() const {
 
 void OnlineGame::setPlayers(const RaceChoices& choices) {
     std::vector<RiderWish> wishes = wishesOf(choices);
-    const auto isSameWish = [](const RiderWish& a, const RiderWish& b) { return a.name == b.name && a.bike == b.bike && a.figure == b.figure; };
-    if (isConnected() && !std::ranges::equal(wishes, m_wishes, isSameWish)) {
+    if (isConnected() && wishes != m_wishes) {
         m_wishes = wishes;
         m_client->setWishes(std::move(wishes));
     }

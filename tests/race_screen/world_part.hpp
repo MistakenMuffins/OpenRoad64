@@ -14,6 +14,7 @@
 #include "../check_test.hpp"
 #include "editor_hands.hpp"
 #include "game/race/race_content.hpp"
+#include "game/race/track_path.hpp"
 #include "net/world_parts.hpp"
 #include "world_editor/world_editor.hpp"
 #include "worlds/road_ground.hpp"
@@ -426,6 +427,122 @@ inline void testWorldEditor(Drawing& drawing, const Settings& settings, const st
         const WorldFile& world = hands.editor.document().world();
         expect(hands.editor.document().mod() == "my_world" && world.props.size() == 2 && world.roads.size() == 1 && world.zones.size() == 1, "it is there again");
     }
+}
+
+// A road with lamps, and a race: clicks along a road, and everything else in its window.
+inline void testRaceWindow(Drawing& drawing, const Settings& settings, const std::filesystem::path& mods, const std::string& folder) {
+    std::filesystem::remove_all(mods);
+    std::filesystem::create_directories(mods);
+    EditorHands hands(drawing, settings, mods, folder + "/race_");
+    WorldEditor& editor = hands.editor;
+    const auto& world = editor.document().world();
+    const std::shared_ptr<const TrackPath> path = raceContent(drawing.assets).tracks.find(*TextId::parse("base:track_milk_run"))->path;
+    const auto placeAt = [&](float dist) {
+        int node = 0;
+        float t = 0;
+        RR_pathPlaceAt(*path, dist, 0, node, t);
+        const Vec2f middle = RR_bezier2Point(path->nodeCurve(node), t);
+        const std::optional<GroundSample> ground = groundNear(drawing.assets.world, middle.x, middle.y, 0);
+        return Vec3f{middle.x, middle.y, ground ? ground->height : 0};
+    };
+    const auto clickAt = [&](const Vec3f& place) {
+        editor.camera().lookFrom(place, 120, 0.4f, -1.2f);
+        hands.go(0.1);
+        hands.click(hands.seenAt(place));
+    };
+
+    hands.press(WorldEditor::TAB_RACES);
+    hands.press(WorldEditor::NEW_RACE);
+    hands.go(0.1);
+    expect(world.races.size() == 1 && editor.selection().race == std::size_t(0) && !editor.route().track, "a new race has a window of its own, and no way yet");
+    hands.picture("window_new");
+    constexpr float LENGTH = 2400;
+    for (const float part : {0.02f, 0.35f, 0.7f, 1.0f}) {
+        clickAt(placeAt(LENGTH * part));
+    }
+    hands.go(0.1);
+    const WorldRace& race = world.races[0];
+    expect(race.points.size() == 4 && editor.route().track && std::abs(editor.route().length - LENGTH * 0.98f) < 100, std::format("four clicks along the roads make a race of {:.0f} m", editor.route().length).c_str());
+    hands.picture("window");
+    hands.picture("window_4x3", 1024, 768);
+    editor.camera().lookFrom(placeAt(LENGTH / 2), 1500, 0.4f, -1.0f);
+    hands.go(0.1);
+    hands.picture("way");
+
+    hands.press(WorldEditor::RACE_NAME);
+    for (int i = 0; i < 30; i++) {
+        hands.key(SDLK_BACKSPACE);
+    }
+    hands.type("Night Shift");
+    hands.key(SDLK_RETURN);
+    expect(world.races[0].name == "Night Shift", "it gets a name");
+    const auto next = [&](int id, int times = 1, float across = 0.9f) {
+        for (int i = 0; i < times; i++) {
+            hands.press(id, across);
+        }
+    };
+    next(WorldEditor::RACE_BIG_GAME);
+    next(WorldEditor::RACE_LEVEL);
+    expect(world.races[0].in_big_game && world.races[0].level == 2 && world.races[0].ridersLevel() == 2, "for the Big Game, on level 2 and with its bikes");
+    next(WorldEditor::RACE_LEVEL, 4);
+    next(WorldEditor::RACE_BIKE_LEVEL, 3);
+    expect(world.races[0].isCustomLevel() && world.races[0].ridersLevel() == 3, "above level 5 it is a custom one, here with bikes of level 3");
+    next(WorldEditor::RACE_RIDERS, 4);
+    next(WorldEditor::RACE_AGGRESSION, 4);
+    next(WorldEditor::RACE_POLICE, 3);
+    next(WorldEditor::RACE_PEOPLE, 3);
+    next(WorldEditor::RACE_VEHICLES, 1);
+    next(WorldEditor::RACE_WEATHER, 3);
+    next(WorldEditor::RACE_TIME, 1, 0.1f);
+    const WorldRace& set = world.races[0];
+    expect(set.riders == 4 && set.aggression == 2 && set.police == 2 && set.people_per_km == 2.5f && set.vehicles_per_km == 0.0f && set.weather && set.sun_height, "riders, their aggression, police, people, traffic, weather and time");
+    hands.go(0.1);
+    hands.picture("window_set");
+    hands.press(WorldEditor::RACE_UNDO);
+    expect(!world.races[0].sun_height, "undo");
+    hands.press(WorldEditor::RACE_REDO);
+    // Another circuit, and away with it.
+    hands.press(WorldEditor::RACE_CIRCUIT);
+    hands.go(0.1);
+    expect(world.races[0].is_circuit && editor.route().track, "the same points are a circuit too");
+    hands.press(WorldEditor::RACE_CIRCUIT);
+    // A gamepad gets there too.
+    hands.padButton(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+    hands.go(0.1);
+    hands.picture("window_gamepad");
+    hands.press(WorldEditor::RACE_CLOSE);
+    hands.go(0.1);
+    expect(!editor.selection().race && world.races.size() == 1, "closed, it is in the list");
+    hands.press(WorldEditor::LIST_ROW);
+    hands.go(0.1);
+    expect(editor.selection().race == std::size_t(0), "where a click opens it again");
+    hands.press(WorldEditor::RACE_CLOSE);
+
+    // Lamps along a new road.
+    hands.press(WorldEditor::TAB_ROADS);
+    hands.press(WorldEditor::NEW_ROAD);
+    const Vec3f beside = placeAt(300);
+    editor.camera().lookFrom(beside, 500, 0.4f, -1.0f);
+    hands.go(0.1);
+    for (const SDL_FPoint at : {SDL_FPoint{700, 300}, {1000, 500}, {1300, 700}}) {
+        hands.click(at);
+    }
+    hands.click({1300, 400}, SDL_BUTTON_RIGHT);
+    hands.go(0.2);
+    const auto things = [&] { return editor.frame().views.front().scene->instances.size(); };
+    const std::size_t without = things();
+    hands.press(WorldEditor::ROAD_LAMPS, 0.9f);
+    hands.go(0.2);
+    expect(world.roads.size() == 1 && world.roads[0].lamps && things() > without + 5, std::format("a road can have street lamps: {} things and {}", without, things()).c_str());
+    hands.press(WorldEditor::LAMP_SIDES, 0.9f);
+    hands.go(0.2);
+    hands.picture("lamps");
+    hands.press(WorldEditor::ROAD_LAMPS, 0.1f);
+    hands.go(0.2);
+    expect(!world.roads[0].lamps && things() == without, "and none again");
+    hands.press(WorldEditor::UNDO);
+    hands.press(WorldEditor::SAVE);
+    expect(std::filesystem::exists(mods / "my_world" / "world.json"), "saved");
 }
 
 // What Windows sends when somebody uses the mouse and the keys: SDL makes its events of it, with the real state of the keys.

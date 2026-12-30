@@ -7,6 +7,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -16,6 +17,7 @@
 #include "game/world.hpp"
 #include "menu/game_ui.hpp"
 #include "settings/race_choices.hpp"
+#include "worlds/added_world.hpp"
 
 class BigGamePage {
 public:
@@ -24,6 +26,8 @@ public:
 
     // Which bikes and roads there are.
     void take(const Content& content);
+    // Those that somebody has made in the World Editor: some of them are races of the Big Game too.
+    void takeOwnRaces(std::span<const CustomRace> races);
     // Reads the settings again. Nobody plays afterwards.
     void open();
     void close() { m_game.reset(); }
@@ -39,6 +43,7 @@ private:
     BigGame& game(const UiArgs& args);  // an error in the script if there is none
     void startRace(const UiArgs& args);
     void readSaves();
+    void addOwnRaces();
 
     GameUi& m_ui;
     RaceChoices& m_choices;
@@ -47,6 +52,7 @@ private:
     BigGameSettings m_settings;
     std::map<TextId, bool> m_bikes;  // whether they are cruisers
     std::set<TextId> m_roads;
+    std::vector<CustomRace> m_own_races;
     std::vector<SavedGame> m_saves;
     std::optional<BigGame> m_game;
     std::optional<RaceResult> m_result;  // of the last race

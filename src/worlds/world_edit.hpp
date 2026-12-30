@@ -16,8 +16,10 @@ struct EditSelection {
     std::optional<std::size_t> road;
     std::set<std::size_t> points;  // of that road; none: all of it
     std::set<std::size_t> zones;
+    std::optional<std::size_t> race;
+    std::set<std::size_t> race_points;  // of that race; none: all of it
 
-    bool isEmpty() const { return props.empty() && !road && zones.empty(); }
+    bool isEmpty() const { return props.empty() && !road && zones.empty() && !race; }
     bool operator==(const EditSelection&) const = default;
 };
 // Leaves out what isn't in the world any more.

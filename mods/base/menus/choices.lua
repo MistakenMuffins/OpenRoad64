@@ -4,6 +4,8 @@ local MEN = 10  -- the first riders; as many women follow
 local POLICE_MEN, POLICE_WOMEN = 2, 3  -- so many uniforms there are
 local choices = {}
 
+-- The list for races that players have made for no level of the original's.
+choices.CUSTOM = "custom"
 choices.LEVELS = { RaceLevel.LEVEL_1, RaceLevel.LEVEL_2, RaceLevel.LEVEL_3, RaceLevel.LEVEL_4, RaceLevel.LEVEL_5, RaceLevel.INSANITY, RaceLevel.SCOOTER }
 
 choices.MODES = {
@@ -28,13 +30,8 @@ choices.SKILL_KEYS = { [0] = "race.skill.easiest", [25] = "race.skill.easy", [50
 -- The original's few, some and lots, for each kilometre.
 choices.VEHICLES = { FEW = 1.5, SOME = 5, LOTS = 9 }
 choices.PEOPLE = { FEW = 1, SOME = 2.5, LOTS = 3 }
--- Of the police so many ride at once. How many come for each kilometre goes with that; more than three are ours.
+-- Of the police so many ride at once. How many come for each kilometre goes with that.
 choices.POLICE = { FEW = 1, SOME = 2, LOTS = 3 }
-choices.POLICE_PER_KM = { [0] = 0, [1] = 0.2, [2] = 0.25, [3] = 1, [5] = 1.5, [8] = 2, [15] = 4, [30] = 8 }
-
-function choices.setPolice(number)
-    setup.setPolice(number, number and choices.POLICE_PER_KM[number])
-end
 
 -- Where `now` is in the list, or nil.
 function choices.placeOf(list, now)
@@ -64,7 +61,9 @@ function choices.entryOf(list, id)
 end
 
 function choices.levelText(level)
-    if level == RaceLevel.SCOOTER then
+    if level == choices.CUSTOM then
+        return langText("race.level.custom")
+    elseif level == RaceLevel.SCOOTER then
         return langText("race.level.scooter")
     elseif level == RaceLevel.INSANITY then
         return langText("race.level.insanity")

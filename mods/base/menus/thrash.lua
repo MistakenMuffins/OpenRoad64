@@ -42,9 +42,33 @@ local function styleOf(race)
     return race.mode == GameMode.COP and COP_MODE or race.level == RaceLevel.SCOOTER and SCOOTERS or NORMAL
 end
 
+-- Races that players have made are in one level's list, or in the custom one.
+local function isOwnRace(track, kind, level)
+    return track.list_level == level and (kind == FREE_ROAM or track.is_circuit ~= (IS_ON_ROADS[kind] or false))
+end
+
+local function ownRaces(kind, level)
+    local own = {}
+    for _, track in ipairs(setup.tracks()) do
+        if isOwnRace(track, kind, level) then
+            table.insert(own, track.id)
+        end
+    end
+    return own
+end
+
+-- The level in whose list the race is. Its riders and bikes can be those of another one.
+local function listLevel(race)
+    local track = entryOf(setup.tracks(), race.track)
+    return track and track.list_level ~= "" and race.level ~= RaceLevel.COP and track.list_level or race.level
+end
+
 -- Players are the police only in a race to the finish.
 local function levelsFor(kind)
     local levels = table.move(choices.LEVELS, 1, #choices.LEVELS, 1, {})
+    if #ownRaces(kind, choices.CUSTOM) > 0 then
+        table.insert(levels, choices.CUSTOM)
+    end
     if kind == RACING then
         table.insert(levels, RaceLevel.COP)
     end
@@ -77,12 +101,15 @@ local function tracksFor(kind, level, map)
     if map then
         return tracksOfMap(map, kind)
     end
+    if level == choices.CUSTOM then
+        return ownRaces(kind, level)
+    end
     if IS_ON_ROADS[kind] and kind ~= FREE_ROAM then
         return setup.tracksOf(level)
     end
     local arenas = kind == FREE_ROAM and setup.tracksOf(level) or {}  -- a free roam begins anywhere
     for _, track in ipairs(setup.tracks()) do
-        if track.is_circuit and track.map == "" then
+        if track.is_circuit and track.map == "" and (track.list_level == "" or track.list_level == level) then
             table.insert(arenas, track.id)
         end
     end
@@ -94,26 +121,40 @@ end
 local function chooseRace(kind, level, map)
     local race = setup.race()
     local old_kind = typeOf(race)
-    local old_place = placeOf(tracksFor(old_kind, race.level, mapOf(race)), race.track)
+    local old_place = placeOf(tracksFor(old_kind, listLevel(race), mapOf(race)), race.track)
     if map and #tracksOfMap(map, kind) == 0 then
         map = nil
     end
     if kind ~= RACING and level == RaceLevel.COP then
         level = RaceLevel.LEVEL_1
     end
+    if map and level == choices.CUSTOM then
+        level = race.level
+    end
     local tracks = tracksFor(kind, level, map)
+    if #tracks == 0 then  -- no custom race of this kind
+        level = race.level
+        tracks = tracksFor(kind, level, map)
+    end
+    -- Only a race to the finish lets one choose these, and a number from there would stay without being seen.
+    local function forgetAmounts()
+        if kind ~= old_kind then
+            setup.setVehicles(nil)
+            setup.setPeople(nil)
+            setup.setPolice(nil)
+        end
+    end
+    forgetAmounts()
     if not placeOf(tracks, race.track) then
         setup.setTrack(tracks[old_place or 1] or tracks[1])
     end
     if kind ~= typeOf(setup.race()) or (level == RaceLevel.COP) ~= (setup.race().mode == GameMode.COP) then
         setup.setMode(modeFor(kind, level))
     end
-    if kind ~= old_kind then
-        -- Only a race to the finish lets one choose these, and a number from there would stay without being seen.
-        setup.setVehicles(nil)
-        setup.setPeople(nil)
-        choices.setPolice(nil)
+    if listLevel(setup.race()) == level and entryOf(setup.tracks(), setup.race().track).list_level ~= "" then
+        return  -- a race that somebody has made brings its own amounts, level and bikes
     end
+    forgetAmounts()
     setup.setLevel(level)
     setup.giveBikes(level)
 end
@@ -130,7 +171,7 @@ local function chooseMap(map)
             end
         end
     end
-    chooseRace(kind, race.level, map)
+    chooseRace(kind, listLevel(race), map)
 end
 
 -- Only there if a mod has brought a map.
@@ -157,7 +198,7 @@ end
 -- Whatever was chosen elsewhere becomes something that these pages can show.
 function thrash.prepare()
     local race = setup.race()
-    chooseRace(typeOf(race), race.mode == GameMode.COP and RaceLevel.COP or race.level, mapOf(race))
+    chooseRace(typeOf(race), race.mode == GameMode.COP and RaceLevel.COP or listLevel(race), mapOf(race))
 end
 
 function thrash.addTypeRows(rows)
@@ -165,7 +206,7 @@ function thrash.addTypeRows(rows)
     local kind = typeOf(race)
     table.insert(rows, {
         kind = Row.CHOICE, key = "type", label_key = "thrash.type", value_key = kind, help_key = TYPE_HELP[kind],
-        on_change = function(direction) chooseRace(nextOf(TYPES, kind, direction), race.level, mapOf(race)) end,
+        on_change = function(direction) chooseRace(nextOf(TYPES, kind, direction), listLevel(race), mapOf(race)) end,
     })
     local style = styleOf(race)
     local styles = kind == RACING and { NORMAL, SCOOTERS, COP_MODE } or { NORMAL, SCOOTERS }
@@ -220,12 +261,12 @@ local function addOpponents(rows, race)
     table.insert(rows, optionRow("opponents", amounts, riders, amountText(riders, RIDER_KEYS, "thrash.opponents.number"), function(number)
         setup.setComputerRiders(number)
         if is_racing and number >= LOTS_OF_RIDERS and race.police_riders >= POLICE.LOTS then
-            choices.setPolice(POLICE.SOME)
+            setup.setPolice(POLICE.SOME)
         end
     end))
     if is_racing then
         table.insert(rows, amountRow("police", POLICE, race.police_riders, POLICE_KEYS, "thrash.police.number", function(number)
-            choices.setPolice(number)
+            setup.setPolice(number)
             if number >= POLICE.LOTS and riders >= LOTS_OF_RIDERS then
                 setup.setComputerRiders(SOME_RIDERS)
             end
@@ -318,7 +359,10 @@ end
 -- What a track is called: in a free roam only the place where it begins.
 local function raceKey(kind) return kind == FREE_ROAM and "thrash.free_roam.start" or "thrash.race" end
 
-local function levelValue(race) return race.level:match("%d+$") or choices.levelText(race.level) end
+local function levelValue(race)
+    local level = listLevel(race)
+    return level:match("%d+$") or choices.levelText(level)
+end
 
 -- What somebody else has chosen, only to look at.
 function thrash.addRaceInfo(rows, race)
@@ -327,7 +371,7 @@ function thrash.addRaceInfo(rows, race)
         table.insert(rows, { kind = Row.INFO, key = key, label = label_key and langText(label_key) or value, value = label_key and value or nil })
     end
     show("level", "race.level", levelValue(race))
-    show("race", raceKey(kind), placeOf(tracksFor(kind, race.level, mapOf(race)), race.track) or "")
+    show("race", raceKey(kind), placeOf(tracksFor(kind, listLevel(race), mapOf(race)), race.track) or "")
     if kind ~= FREE_ROAM then
         show("opponents", nil, amountText(race.computer_riders, RIDER_KEYS, "thrash.opponents.number"))
     end
@@ -357,13 +401,13 @@ menu.add("base:thrash", {
     rows = function()
         local race = setup.race()
         local kind = typeOf(race)
-        local tracks = tracksFor(kind, race.level, mapOf(race))
+        local tracks = tracksFor(kind, listLevel(race), mapOf(race))
         local rows = {}
         addMapRow(rows, race)
         for _, row in ipairs({
             {
                 kind = Row.CHOICE, key = "level", label_key = "race.level", value = levelValue(race),
-                on_change = function(direction) chooseRace(kind, nextOf(levelsFor(kind), race.level, direction), mapOf(race)) end,
+                on_change = function(direction) chooseRace(kind, nextOf(levelsFor(kind), listLevel(race), direction), mapOf(race)) end,
             },
             {
                 kind = Row.CHOICE, key = "race", label_key = raceKey(kind), value = placeOf(tracks, race.track) or 1,
@@ -424,14 +468,22 @@ function thrash.drawBike(view, id, rider, panel)
     original.picture(view, bike.id, 193, 120, { rider = rider })
 end
 
+local WEAPON_TOP = 74  -- above the rider
+
 function thrash.drawShownBike(view)
     local player = setup.player(math.min(shown_player, setup.playerCount()))
     thrash.drawBike(view, player.bike, player.rider, "base:sprite_thrash_panel")
+    original.text(view, langText("bikes.weapon.keys"), 225, WEAPON_TOP + 16, { size = 6, width = 130, is_centered = true })
 end
 
 -- The [ and ] on the panel around the bike are for the one before and the next. Up and Down are for its rider.
 function thrash.bikeRow()
     return { kind = Row.CHOICE, key = "bike", value = "", x = 132, y = 90, width = 126, height = 104, size = 38 }
+end
+
+function thrash.changeWeapon(direction)
+    local weapons = setup.weapons()
+    setup.setWeapon(shown_player, nextOf(weapons, entryOf(weapons, setup.player(shown_player).weapon), direction).id)
 end
 
 -- on_done: once every player at this PC has a bike.
@@ -458,7 +510,12 @@ function thrash.bikeRows(on_done)
             on_done()
         end
     end
-    local rows = { row }
+    local weapon = entryOf(setup.weapons(), player.weapon)
+    -- Up and Down are the rider's, so the page's on_shoulder changes it too.
+    local rows = { row, {
+        kind = Row.CHOICE, key = "weapon", value = langText("bikes.weapon", { weapon = langText(weapon.name_key) }), x = 158, y = WEAPON_TOP, width = 134, height = 16, size = original.SMALL,
+        on_change = thrash.changeWeapon,
+    } }
     if count > 1 then
         table.insert(rows, {
             kind = Row.CHOICE, key = "player_shown", value = langText("bikes.player", { n = shown_player }), x = 185, y = 56, width = 84, height = 16, size = original.SMALL,
@@ -473,6 +530,7 @@ menu.add("base:bikes", {
     background = "base:sprite_thrash_backdrop",
     title_key = "thrash.bikes",
     draw = thrash.drawShownBike,
+    on_shoulder = thrash.changeWeapon,
     confirm_key = "big_game.done",
     rows = function() return thrash.bikeRows(menu.close) end,
 })

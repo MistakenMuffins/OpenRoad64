@@ -97,6 +97,48 @@ void BigGamePage::take(const Content& content) {
             m_roads.insert(id);
         }
     }
+    addOwnRaces();
+}
+
+void BigGamePage::takeOwnRaces(std::span<const CustomRace> races) { m_own_races.assign(races.begin(), races.end()); }
+
+// Behind the level's own races. One on the list for other levels goes to that of its bikes. What it doesn't say, such as the prizes, is as
+// in the level's last race.
+void BigGamePage::addOwnRaces() {
+    for (BigGameLevel& level : m_settings.levels) {
+        std::erase_if(level.races, [](const BigGameRace& race) { return race.is_extra; });
+    }
+    for (const auto& [id, own] : m_own_races) {
+        const auto number = static_cast<std::size_t>(own.isCustomLevel() ? own.ridersLevel() : own.level) - 1;
+        if (!own.in_big_game || !m_roads.contains(id) || number >= m_settings.levels.size() || m_settings.levels[number].races.empty()) {
+            continue;
+        }
+        std::vector<BigGameRace>& races = m_settings.levels[number].races;
+        const auto usual = std::ranges::find_if(races.rbegin(), races.rend(), [](const BigGameRace& race) { return !race.is_extra; });
+        BigGameRace race = *usual;
+        race.is_extra = true;
+        race.name = own.name;
+        race.track = id;
+        if (own.riders) {  // half of them from each gang, and the player is one of his
+            race.riders = {(*own.riders + 2) / 2, (*own.riders + 1) / 2};
+        }
+        if (own.police) {
+            const PoliceChoice police = usualPolice(*own.police);
+            race.police_riders = police.most_riders;
+            race.police_per_km = police.per_km;
+        }
+        race.vehicles_per_km = own.vehicles_per_km.value_or(race.vehicles_per_km);
+        race.people_per_km = own.people_per_km.value_or(race.people_per_km);
+        race.bike_level = own.ridersLevel();
+        race.skill = own.skill;
+        race.aggression = own.aggression.value_or(1.0f);
+        race.weather = own.weather.value_or(Weather());
+        race.sun_height = own.sun_height;
+        races.push_back(std::move(race));
+    }
+    if (m_game) {
+        m_game->race = std::min(m_game->race, m_settings.levels[m_game->level].races.size() - 1);
+    }
 }
 
 void BigGamePage::open() {
@@ -130,6 +172,7 @@ void BigGamePage::open() {
         LOG_WARNING("big_game", "{}", problem);
     }
     m_game.reset();
+    addOwnRaces();
     readSaves();
 }
 
@@ -318,13 +361,13 @@ void BigGamePage::startRace(const UiArgs& args) {
     m_usual_choices = m_choices;
     m_choices.track = race.track;
     m_choices.mode = GameMode::THRASH;
-    m_choices.level = raceLevelOf(now.level);
-    m_choices.computer_riders = {std::accumulate(race.riders.begin(), race.riders.end(), -1), opponentsSkill(m_settings, now)};
+    m_choices.level = raceLevelOf(race.bike_level ? static_cast<std::size_t>(*race.bike_level) - 1 : now.level);
+    m_choices.computer_riders = {std::accumulate(race.riders.begin(), race.riders.end(), -1), race.skill.value_or(opponentsSkill(m_settings, now)), race.aggression};
     m_choices.vehicles_per_km = race.vehicles_per_km;
     m_choices.people_per_km = race.people_per_km;
-    m_choices.sun_height = RaceRules{}.sun_height;
+    m_choices.sun_height = race.sun_height.value_or(RaceRules{}.sun_height);
     m_choices.day_minutes = 0;
-    m_choices.weather = {};
+    m_choices.weather = race.weather;
     m_choices.police = PoliceChoice{race.police_riders, race.police_per_km};
     m_choices.player_count = 1;
     m_choices.players[0].bike = now.bike;

@@ -29,7 +29,7 @@ void chooseNextRace(const BigGameSettings& settings, BigGame& game) {
     if (timesQualified(game, races[game.race]) == 0) {
         return;
     }
-    const auto open = std::ranges::find_if(races, [&game](const BigGameRace& race) { return timesQualified(game, race) == 0; });
+    const auto open = std::ranges::find_if(races, [&game](const BigGameRace& race) { return !race.is_extra && timesQualified(game, race) == 0; });
     if (open != races.end()) {
         game.race = static_cast<std::size_t>(open - races.begin());
     }
@@ -49,7 +49,7 @@ int timesQualified(const BigGame& game, const BigGameRace& race) {
 }
 
 bool isLevelDone(const BigGameSettings& settings, const BigGame& game) {
-    return std::ranges::all_of(levelOf(settings, game).races, [&game](const BigGameRace& race) { return timesQualified(game, race) > 0; });
+    return std::ranges::all_of(levelOf(settings, game).races, [&game](const BigGameRace& race) { return race.is_extra || timesQualified(game, race) > 0; });
 }
 
 Money prizeFor(const BigGame& game, const BigGameRace& race, std::size_t place) {
@@ -58,11 +58,12 @@ Money prizeFor(const BigGame& game, const BigGameRace& race, std::size_t place) 
 
 float opponentsSkill(const BigGameSettings& settings, const BigGame& game) {
     const std::vector<BigGameRace>& races = levelOf(settings, game).races;
-    if (races.size() < 2) {
+    const auto needed = std::ranges::count(races, false, &BigGameRace::is_extra);
+    if (needed < 2) {
         return 0.5f;
     }
-    const auto done = std::ranges::count_if(races, [&game](const BigGameRace& race) { return timesQualified(game, race) > 0; });
-    const float share = static_cast<float>(done) / static_cast<float>(races.size() - 1);
+    const auto done = std::ranges::count_if(races, [&game](const BigGameRace& race) { return !race.is_extra && timesQualified(game, race) > 0; });
+    const float share = static_cast<float>(done) / static_cast<float>(needed - 1);
     return std::clamp(settings.first_skill + share * (settings.last_skill - settings.first_skill), 0.01f, 0.99f);
 }
 
@@ -171,6 +172,7 @@ RaceResult finishRace(const BigGameSettings& settings, BigGame& game, const Race
         return result;
     }
     const BigGameRace& race = level.races[game.race];
+    const bool was_level_done = isLevelDone(settings, game);
     result.prize = prizeFor(game, race, outcome.place);
     result.bonus = static_cast<Money>(game.level + 1) * (Money{settings.rival_downed_bonus} * outcome.rivals_downed + Money{settings.police_knocked_out_bonus} * outcome.police_knocked_out +
                                                          Money{settings.person_hit_bonus} * outcome.people_hit);
@@ -185,7 +187,7 @@ RaceResult finishRace(const BigGameSettings& settings, BigGame& game, const Race
     int& times = game.qualified[race.track];
     times = std::min(times + 1, MOST_TIMES);
     game.times_qualified++;
-    result.is_level_done = isLevelDone(settings, game);
+    result.is_level_done = isLevelDone(settings, game) && !(race.is_extra && was_level_done);  // he has been told before
     if (result.is_level_done) {
         result.is_game_won = isLastLevel(settings, game);
         result.is_level_up = levelUp(settings, game);

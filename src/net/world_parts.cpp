@@ -466,7 +466,7 @@ void listMembers(Data& data, T& rules) {
            computer_riders, vehicles_per_km, people_per_km, police, traffic_minds_riders, has_bananas, is_big_game,
            goes_on_without_players, has_planned_vehicles, sun_height, day_minutes, weather] = rules;
     data(mode, level, catches_up, steps_per_second, handling, has_n64_jumps, wheelie_steps, everybodys_power, has_own_randoms,
-         computer_riders.count, computer_riders.skill, vehicles_per_km, people_per_km, police, traffic_minds_riders, has_bananas, is_big_game,
+         computer_riders.count, computer_riders.skill, computer_riders.aggression, vehicles_per_km, people_per_km, police, traffic_minds_riders, has_bananas, is_big_game,
          goes_on_without_players, has_planned_vehicles, sun_height, day_minutes, weather);
 }
 template <typename Data, Is<PlacedObject> T>
@@ -1088,6 +1088,9 @@ bool isWhole(const World& world, const WorldMap& map) {
     }
     const auto isDay = [](float minutes) { return minutes >= 0 && minutes <= LONGEST_DAY; };
     if (!(std::abs(world.rules.sun_height) <= 90) || !isDay(world.rules.day_minutes) || !isDay(world.sky.day_minutes)) {
+        return false;
+    }
+    if (const float aggression = world.rules.computer_riders.aggression; !(aggression >= 0 && aggression <= FIERCEST)) {
         return false;
     }
     if (!isWhole(world.rules.police)) {

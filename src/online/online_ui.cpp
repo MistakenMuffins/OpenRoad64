@@ -48,6 +48,7 @@ UiValue::Fields raceFields(const TextId& track, const RaceRules& rules) {
             {"handling", scriptText(rules.handling)},
             {"computer_riders", rules.computer_riders.count},
             {"computer_skill", static_cast<int>(std::lround(rules.computer_riders.skill * 100))},
+            {"computer_aggression", rules.computer_riders.aggression},
             {"vehicles_per_km", rules.vehicles_per_km},
             {"people_per_km", rules.people_per_km},
             {"police_riders", rules.police.most_riders},

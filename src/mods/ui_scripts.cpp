@@ -331,6 +331,7 @@ public:
     void typeLetters(const std::string& id, const std::string& letters) override { input(id, "on_letters", {letters}); }
     void eraseLetter(const std::string& id) override { input(id, "on_erase", {}); }
     void pressStart(const std::string& id) override { input(id, "on_start", {}); }
+    void pressShoulder(const std::string& id, int direction) override { input(id, "on_shoulder", {direction}); }
 
     std::string takeMessage() override { return std::exchange(m_state->message, {}); }
 

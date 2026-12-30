@@ -21,6 +21,7 @@
 #include "online/online_ui.hpp"
 #include "program/object_files.hpp"
 #include "program/replacements.hpp"
+#include "settings/weather_kinds.hpp"
 #include "worlds/map_set.hpp"
 
 namespace {
@@ -148,6 +149,7 @@ bool RacePage::readLists(const std::string& rom_path) {
         m_choices.players[i] = {m_bikes[0].id, i, m_choices.players[i].device, m_settings.player_names[static_cast<std::size_t>(i)]};
     }
     m_choices.mode = GameMode::THRASH;
+    m_before_own_race.reset();
     chooseTrack(0);
     return true;
 }
@@ -167,10 +169,15 @@ bool RacePage::open(const std::string& rom_path) {
 }
 
 void RacePage::takeTracks(const Content& content) {
+    const std::vector<CustomRace> own_races = racesOf(worldsOf(m_ui.ownMods()));
+    m_big_game.takeOwnRaces(own_races);
     m_tracks.clear();
     for (const auto& [id, kind] : content.tracks) {
         const bool is_circuit = kind.path->start != 0;
         m_tracks.push_back({id, kind.name_key, is_circuit, is_circuit ? kind.path->lap_length : kind.path->path_length, {}});
+        if (const auto own = std::ranges::find(own_races, id, &CustomRace::id); own != own_races.end()) {
+            m_tracks.back().own_race = own->race;
+        }
     }
     m_tracks.insert(m_tracks.end(), m_map_tracks.begin(), m_map_tracks.end());
 }
@@ -283,8 +290,47 @@ void RacePage::handleEvent(const SDL_Event& event) {
 void RacePage::chooseTrack(std::size_t number) {
     m_track = number;
     m_choices.track = track().id;
+    if (const std::optional<RaceChoices> before = std::exchange(m_before_own_race, std::nullopt)) {
+        m_choices.computer_riders = before->computer_riders;
+        m_choices.vehicles_per_km = before->vehicles_per_km;
+        m_choices.people_per_km = before->people_per_km;
+        m_choices.police = before->police;
+        m_choices.sun_height = before->sun_height;
+        m_choices.weather = before->weather;
+        m_choices.level = before->level;
+        for (std::size_t i = 0; i < m_choices.players.size(); i++) {
+            m_choices.players[i].bike = before->players[i].bike;
+        }
+    }
     if (!fitsTrack(m_choices.mode, track().is_circuit)) {
         chooseMode(track().is_circuit ? GameMode::THREE_LAPS : GameMode::THRASH);
+    }
+    if (track().own_race) {
+        m_before_own_race = m_choices;
+        useOwnRace(*track().own_race);
+    }
+}
+
+// What the race doesn't say stays as the player has it.
+void RacePage::useOwnRace(const WorldRace& race) {
+    const auto use = [](auto& choice, const auto& wanted) {
+        if (wanted) {
+            choice = *wanted;
+        }
+    };
+    use(m_choices.computer_riders.count, race.riders);
+    use(m_choices.computer_riders.skill, race.skill);
+    use(m_choices.computer_riders.aggression, race.aggression);
+    use(m_choices.vehicles_per_km, race.vehicles_per_km);
+    use(m_choices.people_per_km, race.people_per_km);
+    if (race.police) {
+        m_choices.police = usualPolice(*race.police);
+    }
+    use(m_choices.sun_height, race.sun_height);
+    use(m_choices.weather, race.weather);
+    if (!modeRules(m_choices.mode).player_is_cop) {
+        m_choices.level = static_cast<RaceLevel>(race.ridersLevel() - 1);
+        giveBikes(*m_choices.level);
     }
 }
 
@@ -349,10 +395,14 @@ void RacePage::addSetupFunctions() {
         });
     };
     ask("tracks", [this](const UiArgs&) {
+        // Races that somebody has made say in which level's list they are.
+        const auto listOf = [](const TrackChoice& track) {
+            return !track.own_race ? std::string() : track.own_race->isCustomLevel() ? "custom" : std::string(scriptText(static_cast<RaceLevel>(track.own_race->level - 1)));
+        };
         UiValue::List list;
         for (const TrackChoice& track : m_tracks) {
             if (track.map.empty() || m_online == nullptr) {
-                list.push_back(UiValue::Fields{{"id", track.id.text()}, {"name_key", track.name_key}, {"is_circuit", track.is_circuit}, {"metres", track.length}, {"map", track.map.text()}});
+                list.push_back(UiValue::Fields{{"id", track.id.text()}, {"name_key", track.name_key}, {"is_circuit", track.is_circuit}, {"metres", track.length}, {"map", track.map.text()}, {"list_level", listOf(track)}});
             }
         }
         return UiValue(std::move(list));
@@ -368,14 +418,16 @@ void RacePage::addSetupFunctions() {
         return UiValue(std::move(list));
     });
     ask("tracksOf", [this](const UiArgs& args) {
+        const RaceLevel level = enumArg<RaceLevel>(args, "RaceLevel");
         std::vector<TextId> roads;
         for (const TrackChoice& track : m_tracks) {
-            if (!track.is_circuit && track.map.empty()) {
+            const bool is_elsewhere = track.own_race && (track.own_race->isCustomLevel() || static_cast<RaceLevel>(track.own_race->level - 1) != level);
+            if (!track.is_circuit && track.map.empty() && !is_elsewhere) {
                 roads.push_back(track.id);
             }
         }
         UiValue::List list;
-        for (const TextId& id : levelTracks(enumArg<RaceLevel>(args, "RaceLevel"), roads)) {
+        for (const TextId& id : levelTracks(level, roads)) {
             list.push_back(id.text());
         }
         return UiValue(std::move(list));
@@ -384,6 +436,32 @@ void RacePage::addSetupFunctions() {
         UiValue::List list;
         for (const PhysicsChoice& choice : PHYSICS_CHOICES) {
             list.push_back(UiValue::Fields{{"steps_per_second", choice.steps_per_second}, {"has_n64_jumps", choice.has_n64_jumps}});
+        }
+        return UiValue(std::move(list));
+    });
+    // The usual kinds, in their order; the first one is clear.
+    ask("weatherKinds", [](const UiArgs&) {
+        UiValue::List list;
+        for (const WeatherKind& kind : weatherKinds()) {
+            UiValue::Fields parts;
+            for (const auto& [name, part] : WEATHER_PARTS) {
+                parts[name] = kind.weather.*part;
+            }
+            list.push_back(UiValue::Fields{{"key", kind.name_key}, {"parts", std::move(parts)}});
+        }
+        return UiValue(std::move(list));
+    });
+    ask("dayTimes", [](const UiArgs&) {
+        UiValue::List list;
+        for (const DayTime& time : dayTimes()) {
+            list.push_back(UiValue::Fields{{"key", time.name_key}, {"sun_height", time.sun_height}});
+        }
+        return UiValue(std::move(list));
+    });
+    ask("aggressions", [](const UiArgs&) {
+        UiValue::List list;
+        for (const Aggression& aggression : AGGRESSIONS) {
+            list.push_back(UiValue::Fields{{"key", aggression.name_key}, {"factor", aggression.factor}});
         }
         return UiValue(std::move(list));
     });
@@ -421,6 +499,13 @@ void RacePage::addSetupFunctions() {
     command("setHandling", [this](const UiArgs& args) { m_choices.handling = enumArg<Handling>(args, "Handling"); });
     command("setComputerRiders", [this](const UiArgs& args) { m_choices.computer_riders.count = args.whole(0, 0, MOST_COMPUTER_RIDERS); });
     command("setComputerSkill", [this](const UiArgs& args) { m_choices.computer_riders.skill = static_cast<float>(args.whole(0, 0, 100)) / 100; });
+    command("setComputerAggression", [this](const UiArgs& args) {
+        const double factor = args.number();
+        if (!(factor >= 0 && factor <= static_cast<double>(FIERCEST))) {
+            args.fail("needs a number from 0 to 10");
+        }
+        m_choices.computer_riders.aggression = static_cast<float>(factor);
+    });
     command("setVehicles", [this](const UiArgs& args) { m_choices.vehicles_per_km = perKmArg(args); });
     command("setPeople", [this](const UiArgs& args) { m_choices.people_per_km = perKmArg(args); });
     command("setPolice", [this](const UiArgs& args) {
@@ -429,7 +514,8 @@ void RacePage::addSetupFunctions() {
             return;
         }
         const std::optional<float> per_km = perKmArg(args, 1);
-        m_choices.police = PoliceChoice{args.whole(0, 0, MOST_POLICE_RIDERS), per_km.value_or(0.0f)};
+        m_choices.police = usualPolice(args.whole(0, 0, MOST_POLICE_RIDERS));
+        m_choices.police->per_km = per_km.value_or(m_choices.police->per_km);
     });
     command("setSunHeight", [this](const UiArgs& args) {
         const double degrees = args.number();
@@ -512,6 +598,7 @@ void RacePage::addPlayerFunctions() {
         return UiValue(UiValue::Fields{{"name", player.name},
                                        {"bike", player.bike.text()},
                                        {"rider", player.rider + 1},
+                                       {"weapon", player.weapon == Weapon::NONE ? "" : std::string(weaponName(player.weapon))},
                                        {"device", deviceLabel(player.device)},
                                        {"rides_with", has_any ? devicesText(devices[number], gamepads) : ""}});
     });
@@ -537,6 +624,23 @@ void RacePage::addPlayerFunctions() {
         playerOf(args).bike = bike.id;
     });
     command("giveBikes", [this](const UiArgs& args) { giveBikes(enumArg<RaceLevel>(args, "RaceLevel")); });
+    // The first one is what the level and the mode give everybody.
+    ask("weapons", [](const UiArgs&) {
+        UiValue::List list = {UiValue::Fields{{"id", ""}, {"name_key", "race.weapon.usual"}}};
+        for (int i = static_cast<int>(Weapon::HANDS); i < WEAPON_COUNT; i++) {
+            const std::string name(weaponName(static_cast<Weapon>(i)));
+            list.push_back(UiValue::Fields{{"id", name}, {"name_key", "race.weapon." + name}});
+        }
+        return UiValue(std::move(list));
+    });
+    command("setWeapon", [this](const UiArgs& args) {
+        const std::string name = args.text(1);
+        const Weapon weapon = weaponNamed(name);
+        if (weapon == Weapon::NONE && !name.empty()) {
+            args.fail("there is no weapon '" + name.substr(0, 100) + "'");
+        }
+        playerOf(args).weapon = weapon;
+    });
     command("setRider", [this](const UiArgs& args) { playerOf(args).rider = args.whole(1, 1, RIDER_CHOICES) - 1; });
     command("changeDevice", [this](const UiArgs& args) {
         PlayerChoice& player = playerOf(args);

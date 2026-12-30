@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <ctime>
 #include <filesystem>
+#include <functional>
 #include <format>
 #include <fstream>
 #include <iterator>
@@ -27,7 +28,11 @@
 #include "core/lang.hpp"
 #include "debug/log.hpp"
 #include "game/race/race_content.hpp"
+#include "game/race/bezier2.hpp"
+#include "game/race/rules.hpp"
+#include "game/race/track_path.hpp"
 #include "game/world.hpp"
+#include "worlds/world_file.hpp"
 #include "launcher/launcher.hpp"
 #include "program/crash_message.hpp"
 #include "program/languages.hpp"
@@ -75,6 +80,98 @@ public:
         for (const std::string& warning : s_warnings) {
             std::printf("      %s\n", warning.c_str());
         }
+    }
+
+    // With races that somebody has made: see writeRaces().
+    void runRaces() {
+        mouse(Launcher::rowRect(0), 0.25f, SDL_BUTTON_LEFT);
+        testIntro();
+        click("multiplayer");
+        click("go_on");
+        const RaceChoices& choices = m_launcher.raceChoices();
+        const auto track = [&] { return choices.track.text(); };
+        const auto toRace = [&](const std::string& id) {
+            for (int i = 0; i < 20 && track() != id; i++) {
+                clickValue("race");
+            }
+            return track() == id;
+        };
+        const ComputerRiders riders_before = choices.computer_riders;
+        clickValue("race", 0.02f);
+        check(track() == "my_races:race_1" && row("race").value == "7" && row("level").value == "1", "the custom race is behind the six of level 1, not " + row("race").value + ": " + track());
+        check(choices.computer_riders == ComputerRiders{4, riders_before.skill, 2} && choices.police && choices.police->most_riders == 2 && choices.weather.rain > 0 && choices.sun_height == -24, "with its own riders, police, weather and time");
+        settle();
+        picture("custom_race");
+        clickValue("race");
+        check(track().starts_with("base:") && choices.computer_riders == riders_before && !choices.police && choices.weather.rain == 0 && row("race").value == "1", "the next race is as it was before");
+        for (int i = 0; i < 10 && row("level").value != langText("race.level.custom"); i++) {
+            clickValue("level");
+        }
+        check(row("level").value == langText("race.level.custom") && track() == "my_races:race_2", "the other one has a list of its own");
+        check(raceLevel(choices) == RaceLevel::LEVEL_4 && shopLevel(choices.players[0].bike) == RaceLevel::LEVEL_4, "with bikes of level 4");
+        settle();
+        picture("custom_level");
+        clickValue("level");
+        check(row("level").value != langText("race.level.custom") && track().starts_with("base:"), "and one can leave it");
+        while (row("level").value != "1") {
+            clickValue("level");
+        }
+        key(SDLK_ESCAPE);
+        check(isAt("base:multiplayer"), "the kind of race is a page before");
+        while (!isCircuit(choices.mode)) {
+            clickValue("type");
+        }
+        click("go_on");
+        check(toRace("my_races:race_3"), "a circuit is among the arenas");
+
+        click("bikes");
+        check(isAt("base:bikes") && choices.players[0].weapon == Weapon::NONE, "the weapon is as usual at first");
+        settle(600);
+        picture("weapon_usual");
+        std::set<Weapon> weapons;
+        for (int i = 0; i < 40; i++) {
+            weapons.insert(choices.players[0].weapon);
+            clickValue("weapon");
+        }
+        std::printf("      %zu weapons\n", weapons.size());
+        check(static_cast<int>(weapons.size()) == WEAPON_COUNT, "all weapons can be chosen, and fists");
+        const Weapon before = choices.players[0].weapon;
+        press(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
+        check(choices.players[0].weapon != before, "a gamepad's shoulder button takes the next one");
+        press(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
+        check(choices.players[0].weapon == before, "and the other one goes back");
+        for (int i = 0; i < 40 && choices.players[0].weapon != Weapon::NUNCHAKU; i++) {
+            clickValue("weapon");
+        }
+        settle(300);
+        picture("weapon");
+        key(SDLK_ESCAPE);
+        key(SDLK_ESCAPE);
+        m_launcher.ui().scripts().open("base:main");
+
+        std::filesystem::remove_all(std::filesystem::path(m_folder) / "saves");
+        click("big_game");
+        click("new");
+        type("Zoe");
+        for (int i = 0; i < 3; i++) {
+            key(SDLK_RETURN);
+        }
+        check(isAt("base:big_game_races"), "the Big Game's races");
+        for (int i = 0; i < 5; i++) {
+            clickValue("race", 0.98f);
+        }
+        check(row("race").value == "6", "the last usual one");
+        clickValue("race", 0.98f);
+        check(row("race").value == "7", "and behind it the custom one");
+        settle();
+        picture("custom_big_game");
+        ride([&](Rider& rider) {
+            check(track() == "my_races:race_1" && choices.computer_riders.count == 4 && choices.computer_riders.aggression == 2 && choices.weather.rain > 0, "which is ridden as it was made");
+            rider.info.finished = true;
+            rider.place = 1;
+        });
+        check(isAt("base:big_game_result"), "and has a result");
+        check(s_warnings.empty(), "nothing went wrong on the way" + (s_warnings.empty() ? "" : ": " + s_warnings.front()));
     }
 
     // With one mod or more that bring maps, beside the program.
@@ -445,7 +542,7 @@ private:
     }
 
     // One race of the Big Game that ends that way, with the player's rider as he is then.
-    void ride(void (*end)(Rider& rider), bool has_given_up = false) {
+    void ride(const std::function<void(Rider& rider)>& end, bool has_given_up = false) {
         click("start");
         check(m_launcher.result() == LauncherResult::START_GAME && m_launcher.raceChoices().big_game.has_value(), "Go starts a race of the Big Game");
         m_launcher.reopen();
@@ -1065,10 +1162,49 @@ private:
 
 }  // namespace
 
+// Beside the program, so it has to be one that no other test uses.
+void writeRaces(const std::string& rom_path) {
+    std::ifstream rom(rom_path, std::ios::binary);
+    const std::optional<Assets> assets = loadAssets(std::vector<std::uint8_t>(std::istreambuf_iterator<char>(rom), {}));
+    const std::shared_ptr<const TrackPath> path = raceContent(*assets).tracks.find(*TextId::parse("base:track_milk_run"))->path;
+    WorldFile world;
+    WorldRace race;
+    race.name = "Night Shift";
+    for (const float dist : {100.0f, 1200.0f, 2400.0f}) {
+        int node = 0;
+        float t = 0;
+        RR_pathPlaceAt(*path, dist, 0, node, t);
+        const Vec2f at = RR_bezier2Point(path->nodeCurve(node), t);
+        race.points.push_back({at.x, at.y, 0});
+    }
+    race.in_big_game = true;
+    race.riders = 4;
+    race.aggression = 2.0f;
+    race.police = 2;
+    race.weather = Weather{.rain = 0.5f, .clouds = 1};
+    race.sun_height = -24.0f;
+    world.races.push_back(race);
+    WorldRace other;
+    other.points = race.points;
+    other.name = "Boss Run";
+    other.level = WorldRace::CUSTOM_LEVEL;
+    other.bike_level = 4;
+    world.races.push_back(other);
+    other.name = "Round We Go";
+    other.level = 1;
+    other.bike_level.reset();
+    other.is_circuit = true;
+    world.races.push_back(other);
+    const std::filesystem::path folder = std::filesystem::path(SDL_GetBasePath()) / "mods/my_races";
+    std::filesystem::create_directories(folder);
+    std::ofstream(folder / "mod.json") << R"({ "id": "my_races", "version": 1, "name": "My races" })";
+    std::ofstream(folder / "world.json") << writeWorld(world);
+}
+
 int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);  // so that a crash hides nothing
-    const bool only_mods = argc == 5 && std::string(argv[4]) == "mods", only_maps = argc == 5 && std::string(argv[4]) == "maps";
-    if (argc != 4 && !only_mods && !only_maps) {
+    const bool only_mods = argc == 5 && std::string(argv[4]) == "mods", only_maps = argc == 5 && std::string(argv[4]) == "maps", only_races = argc == 5 && std::string(argv[4]) == "races";
+    if (argc != 4 && !only_mods && !only_maps && !only_races) {
         std::printf("usage: menu_test <your ROM> <empty folder> <art folder> [mods]\n");
         return 2;
     }
@@ -1094,8 +1230,11 @@ int main(int argc, char** argv) {
         Settings settings;
         settings.rom_path = argv[1];
         saveSettings(settings_path, settings);
+        if (only_races) {
+            writeRaces(argv[1]);
+        }
         MenuTest test(window, renderer, settings_path, argv[2], argv[3]);
-        only_maps ? test.runMaps() : only_mods ? test.runMods() : test.run();
+        only_races ? test.runRaces() : only_maps ? test.runMaps() : only_mods ? test.runMods() : test.run();
         SDL_RemovePath(settings_path.c_str());
     }
     SDL_DestroyRenderer(renderer);

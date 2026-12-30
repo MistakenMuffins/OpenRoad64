@@ -466,6 +466,8 @@ void ScriptMenu::useEvent(const Shown& shown, const SDL_Event& event) {
         m_message.clear();
     } else if (shown.menu.has_start && event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && event.gbutton.button == SDL_GAMEPAD_BUTTON_START) {
         m_ui.scripts().pressStart(shown.id);
+    } else if (shown.menu.has_shoulders && (press.action == MenuAction::PREVIOUS_TAB || press.action == MenuAction::NEXT_TAB)) {
+        m_ui.scripts().pressShoulder(shown.id, press.action == MenuAction::PREVIOUS_TAB ? -1 : 1);
     } else if (press.action == MenuAction::BACK) {
         m_message.clear();
         goBack(shown.id);
