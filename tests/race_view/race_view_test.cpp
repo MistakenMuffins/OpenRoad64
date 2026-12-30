@@ -933,11 +933,13 @@ void testLightning() {
         flashes += scene.weather.bolt > 0 ? 1 : 0;
         changes += std::abs(darknessOf(scene.sunlight) - needed) > 1e-3f ? 1 : 0;
         scene.sunlight.flash = {0, 0, 0, 1};
+        scene.sunlight.lamps = 0;  // only the light counts here
         bright_ones += darknessOf(scene.sunlight) == 0 ? 1 : 0;
     }
     std::printf("      %d pictures with a flash, %d of them bright\n", flashes, bright_ones);
     expect(flashes > 0 && bright_ones > 0, "some flashes are as bright as the day");
     expect(changes == 0, "but the lamps stay as bright as they were");
+    expect(darknessOf(sunlightAt(45)) == 0 && darknessOf(sunlightAt(10)) > 0.6f, "lamps are off by day, and on in the evening");
 }
 
 // A tower whose head, 10 metres up, turns once in 4 seconds. A light and some smoke are 2 metres ahead of its middle.

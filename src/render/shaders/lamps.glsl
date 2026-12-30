@@ -109,6 +109,12 @@ vec3 lampOn(GpuView view, GpuLight lamp, vec3 place, vec3 normal) {
     return unpackUnorm4x8(lamp.color).rgb * lamp.brightness * partInCone(lamp, middle) * left * faces;
 }
 
+// Many lamps together: up to `most` in the brightest colour, and the nearer to that the less each adds.
+vec3 capLight(vec3 light, float most) {
+    const float strongest = max(max(light.r, light.g), light.b);
+    return strongest > 0.0 ? light * (most * (1.0 - exp(-strongest / most)) / strongest) : light;
+}
+
 // The light on everything but the ground. `apart`: see lampReaches().
 vec3 lampsAt(GpuView view, vec3 place, vec3 normal, float apart) {
     vec3 sum = vec3(0.0);

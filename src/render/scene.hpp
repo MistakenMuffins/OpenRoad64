@@ -170,6 +170,7 @@ struct Sunlight {
     Rgba sky;                               // the background and the fog are multiplied with it
     Rgba disc = {1, 1, 0.85f, 1};
     float stars = 0;                        // how bright
+    float lamps = 0;  // from 0 to 1: how bright lamps are at least at this time of day. The renderer doesn't need it
 };
 
 // What the weather adds to a scene. Its darker light and thicker fog are in `sunlight` and `fog`. All parts go from 0 to 1.

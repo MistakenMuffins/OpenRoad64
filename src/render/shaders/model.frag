@@ -35,6 +35,9 @@ layout(location = 0) out vec4 out_color;
 const float PATCH = 0.5;         // of snow, and of water on a wet road, in metres
 const float PATCHES_SEEN = 45.0;  // further away their mean is enough, or they would flicker
 const float GLOW_BEGINS = 15.0, GLOW_IS_FULL = 70.0;  // metres to a window whose light goes beyond its wall
+// Riders in a pack are lit by many lamps at once: together with the daylight these make nothing brighter than so many times a clear day.
+const float BRIGHTEST = 1.1;
+const float BRIGHTEST_POOLS = 0.9;  // of all puddles at one place on the ground
 const vec3 SNOW = vec3(0.86, 0.9, 1.0);
 
 // How much of a place is covered if so much of all is: blocks nearby, and far away the mean.
@@ -89,9 +92,10 @@ void main() {
         vec3 normal = dot(side, side) > 0.0 ? normalize(side) : vec3(0.0, 0.0, 1.0);
         normal = dot(normal, in_ground.xyz) > 0.0 ? -normal : normal;
         if (in_ground.w >= 0.0 && normal.z >= GROUND) {  // the world itself, not what moves about
-            pools = poolsAt(view, in_ground.xyz);
+            pools = capLight(poolsAt(view, in_ground.xyz), BRIGHTEST_POOLS);
         } else {
-            light += lampsAt(view, in_ground.xyz, normal, in_apart);
+            const float room = max(BRIGHTEST - max(max(light.r, light.g), light.b), 0.05);
+            light += capLight(lampsAt(view, in_ground.xyz, normal, in_apart), room);
         }
     }
     color.rgb = color.rgb * light + pools;

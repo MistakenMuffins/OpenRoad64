@@ -3843,6 +3843,24 @@ public:
     Uint16 strength = 0;  // of the last time that it shook
 };
 
+// A pack of riders with their lamps on at several times of the day: pictures of the start and of the ride.
+void testPackAtDusk(Drawing& drawing, const std::string& folder) {
+    for (const int sun_height : {45, 10, 3, -4, -24}) {
+        RaceChoices choices = choose("base:track_milk_run", 1);
+        choices.computer_riders.count = 12;
+        choices.vehicles_per_km = 10;
+        choices.sun_height = static_cast<float>(sun_height);
+        Hands ride(drawing, choices, folder);
+        ride.settings.has_sunlight = true;
+        drawing.renderer->setSettings(renderSettings(ride.settings));
+        ride.race.hands = [&](const Rider& rider, std::size_t) { return roadInput(ride.world(), rider, 0); };
+        ride.waitForStart();
+        savePicture(ride.look(960, 720), std::format("{}/pack_{}_start.ppm", folder, sun_height));
+        ride.go(5);
+        savePicture(ride.look(960, 720), std::format("{}/pack_{}_ride.ppm", folder, sun_height));
+    }
+}
+
 // Every bike cut into its loose pieces, each an object where it belongs, looks as before. And a rider's bike can lose some.
 void testLoosePieces(Drawing& drawing, const std::string& folder) {
     RaceChoices choices = choose("base:track_milk_run", 1);
@@ -7532,6 +7550,12 @@ int main(int argc, char** argv) {
             argc > 4 ? lookAtRiders(*drawing, folder, argv[4]) : testRiderModels(*drawing, folder);
             stopWatchdog();
             expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
+            return finishTest("ride_test");
+        }
+        if (part == "pack") {
+            testPackAtDusk(*drawing, folder);
+            stopWatchdog();
+            expect(log.problems() == 0, "nothing in the log");
             return finishTest("ride_test");
         }
         if (part == "single_lights") {

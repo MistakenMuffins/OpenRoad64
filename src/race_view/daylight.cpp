@@ -21,6 +21,7 @@ struct Moment {
     float sun_height;
     Rgba direct, around, sky, disc;
     float stars;
+    float lamps;  // how bright they are at least: they come on before it is dark
 };
 constexpr Rgba SUN = {1, 1, 0.85f, 1};
 constexpr Rgba LOW_SUN = {1, 0.85f, 0.5f, 1};
@@ -28,12 +29,12 @@ constexpr Rgba NO_DISC = {1, 0.5f, 0.2f, 0};
 constexpr Rgba MOON = {0.85f, 0.9f, 1, 1};
 constexpr Rgba NO_MOON = {0.85f, 0.9f, 1, 0};
 constexpr Moment MOMENTS[] = {
-    {-18, {0.2f, 0.24f, 0.36f, 1}, {0.28f, 0.32f, 0.48f, 1}, {0.16f, 0.18f, 0.36f, 1}, MOON, 1},
-    {-9, {0.06f, 0.07f, 0.12f, 1}, {0.36f, 0.37f, 0.52f, 1}, {0.34f, 0.3f, 0.48f, 1}, NO_MOON, 0.4f},
-    {DUSK_HEIGHT, {0, 0, 0, 1}, {0.6f, 0.52f, 0.6f, 1}, {0.75f, 0.52f, 0.58f, 1}, NO_DISC, 0},
-    {6, {0.42f, 0.26f, 0.12f, 1}, {0.68f, 0.6f, 0.64f, 1}, {1, 0.75f, 0.65f, 1}, LOW_SUN, 0},
-    {18, {0.36f, 0.3f, 0.23f, 1}, {0.68f, 0.65f, 0.66f, 1}, {1, 0.94f, 0.88f, 1}, SUN, 0},
-    {30, Sunlight{}.direct, Sunlight{}.around, Sunlight{}.sky, SUN, 0},
+    {-18, {0.2f, 0.24f, 0.36f, 1}, {0.28f, 0.32f, 0.48f, 1}, {0.16f, 0.18f, 0.36f, 1}, MOON, 1, 0.4f},
+    {-9, {0.06f, 0.07f, 0.12f, 1}, {0.36f, 0.37f, 0.52f, 1}, {0.34f, 0.3f, 0.48f, 1}, NO_MOON, 0.4f, 0.75f},
+    {DUSK_HEIGHT, {0, 0, 0, 1}, {0.6f, 0.52f, 0.6f, 1}, {0.75f, 0.52f, 0.58f, 1}, NO_DISC, 0, 0.9f},
+    {6, {0.42f, 0.26f, 0.12f, 1}, {0.68f, 0.6f, 0.64f, 1}, {1, 0.75f, 0.65f, 1}, LOW_SUN, 0, 1},
+    {18, {0.36f, 0.3f, 0.23f, 1}, {0.68f, 0.65f, 0.66f, 1}, {1, 0.94f, 0.88f, 1}, SUN, 0, 0},
+    {30, Sunlight{}.direct, Sunlight{}.around, Sunlight{}.sky, SUN, 0, 0},
 };
 
 }  // namespace
@@ -51,6 +52,7 @@ Sunlight sunlightAt(float sun_height, bool rises) {
     light.sky = between(before.sky, after->sky, part);
     light.disc = between(before.disc, after->disc, part);
     light.stars = between(before.stars, after->stars, part);
+    light.lamps = between(before.lamps, after->lamps, part);
 
     // The moon stands opposite the sun. They change places at dusk, when neither of them gives light.
     const bool is_night = sun_height < DUSK_HEIGHT;

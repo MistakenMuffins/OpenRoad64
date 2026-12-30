@@ -263,7 +263,7 @@ Light lightOf(const ObjectLight& light, const LitThing& thing, float strength, b
             shown.beam = 0.18f * strength;
             shown.glow = 0.3f;
             shown.halo *= SMALL_HALO;
-            shown.pool = {.ahead = 3.5f, .half_width = 2.4f, .half_length = 3.5f, .strength = 0x68 / 255.0f * strength};
+            shown.pool = {.ahead = 3.5f, .half_width = 2.4f, .half_length = 3.5f, .strength = 0.7f * strength};
             break;
         case TAIL:
             shown.brightness = (brakes ? 1.3f : 0.7f) * strength;
@@ -272,8 +272,8 @@ Light lightOf(const ObjectLight& light, const LitThing& thing, float strength, b
             shown.glow = brakes ? 0.3f : 0.2f;
             shown.halo *= SMALL_HALO;
             shown.halo_strength *= brakes ? 0.8f : 0.5f;
-            shown.pool = brakes ? LightPool{.ahead = 2.2f, .half_width = 1.7f, .half_length = 2.2f, .strength = 0xB0 / 255.0f * strength}
-                                : LightPool{.ahead = 1.6f, .half_width = 1.2f, .half_length = 1.6f, .strength = 0x5C / 255.0f * strength};
+            shown.pool = brakes ? LightPool{.ahead = 2.2f, .half_width = 1.7f, .half_length = 2.2f, .strength = strength}
+                                : LightPool{.ahead = 1.6f, .half_width = 1.2f, .half_length = 1.6f, .strength = 0.6f * strength};
             break;
         case STREET:
         case LANTERN: {
@@ -397,5 +397,5 @@ float darknessOf(const Sunlight& sunlight) {
     constexpr float NIGHT = 0.4f, DAY = 0.8f;  // how bright the ground is
     const auto sum = [](const Rgba& color) { return color.red + color.green + color.blue; };
     const float light = (sum(sunlight.around) - sum(sunlight.flash) + sum(sunlight.direct)) / 3;
-    return std::clamp((DAY - light) / (DAY - NIGHT), 0.0f, 1.0f);
+    return std::max(std::clamp((DAY - light) / (DAY - NIGHT), 0.0f, 1.0f), sunlight.lamps);
 }
