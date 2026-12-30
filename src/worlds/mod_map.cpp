@@ -78,7 +78,8 @@ struct CellPlan {
     std::vector<std::size_t> solid;                                                             // numbers of triangles
 };
 
-std::int16_t small(float value) { return static_cast<std::int16_t>(std::clamp(std::lround(value), -32768L, 32767L)); }
+// In whole ground units, so that no gaps come between triangles that meet.
+float whole(float value) { return std::round(value); }
 
 // Whether the triangle reaches into the box, looked at from above.
 bool reachesInto(const std::array<Vec3f, 3>& corners, float left, float bottom, float size) {
@@ -121,8 +122,8 @@ void addSolids(WorldCell& cell, const std::vector<GroundTriangle3>& triangles, c
         for (const std::size_t corner : {0u, 2u, 1u}) {  // clockwise seen from above
             const Vec3f& place = triangle.corners[corner];
             numbers[corner == 0 ? 0 : 3 - corner] = static_cast<std::uint32_t>(cell.ground_corners.size());
-            cell.ground_corners.push_back({small((place.x - cell.middle.x) * GROUND_UNITS_PER_METRE), small((place.y - cell.middle.y) * GROUND_UNITS_PER_METRE),
-                                           small(place.z * 2 * GROUND_UNITS_PER_METRE), triangle.colors[corner]});
+            cell.ground_corners.push_back({whole((place.x - cell.middle.x) * GROUND_UNITS_PER_METRE), whole((place.y - cell.middle.y) * GROUND_UNITS_PER_METRE),
+                                           whole(place.z * 2 * GROUND_UNITS_PER_METRE), triangle.colors[corner]});
         }
         const GroundCorner &a = cell.ground_corners[numbers[0]], &b = cell.ground_corners[numbers[1]], &c = cell.ground_corners[numbers[2]];
         if ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) < 0) {  // else rounding left nothing of it

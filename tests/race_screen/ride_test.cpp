@@ -6616,15 +6616,20 @@ void testDemo(Drawing& drawing, const std::string& folder) {
         ride.key(SDL_SCANCODE_RETURN, true);
         expect(ride.screen.isDone() && !ride.screen.hasEnded(), "Enter leaves it");
     }
-    {
-        Hands ride(drawing, choose("base:track_milk_run"), folder);
+    for (const bool is_big_game : {true, false}) {
+        RaceChoices choices = choose("base:track_milk_run");
+        if (is_big_game) {
+            choices.big_game.emplace();
+        }
+        Hands ride(drawing, choices, folder);
         ride.go(1);
         ride.race.stage = [&](World& world) {
             world.riders.find(ride.race.ownRiders()[0])->info.wrecked = true;
             world.race.phase = RacePhase::OVER;
         };
         ride.go(1);
-        expect(ride.screen.isDone() && ride.screen.hasEnded(), "a race that is over is left by itself");
+        expect(ride.screen.hasEnded() && ride.screen.isDone() == is_big_game && (ride.screen.menu() == nullptr) == is_big_game,
+               is_big_game ? "who is wrecked in the Big Game leaves the race at once" : "in other races the end screen comes first");
     }
 }
 
