@@ -9,18 +9,45 @@ My mission is to rebuild Road Rash 64 for PC and give Road Rash fans a clean, us
 I do not want money, and I won't be posting donation links or any socials. I am doing this simply for the love of the game
 itself, and out of my own desire to delve deep into its code and understand how it works.
 
-## About
+## Play it
 
-The launcher is done as a first version, and a race can be ridden: alone, or with up to four players on
-one PC, or online with others. Computer riders fight, people walk beside the road, and the
-police chase everybody, or are the players themselves. The music plays, and the race is heard. The Big Game can be
-played from the first bike to the credits, with six save places. The game comes from the matching decomp.
+You need Windows 10 or 11 (64-bit), a graphics card whose driver has Vulkan 1.3, and **your own ROM of Road Rash 64, USA v1.0**
+(`.z64`, `.n64` or `.v64`). The ROM isn't included, and please don't ask for one.
 
-The launcher is the first screen, drawn with SDL. What comes after it draws with Vulkan in windows
-of its own, and the launcher comes back when they are closed: a race, or the viewer.
+1. Download the newest `OpenRoad64-....zip` from the [releases](https://github.com/MistakenMuffins/OpenRoad64/releases) and unpack all of it into a folder of its own, not into Program Files.
+2. Start `OpenRoad64.exe`. The program isn't signed, so Windows may warn that it doesn't know who made it: "More info", then "Run anyway".
+3. Choose "Choose ROM", or drop your ROM on the window. It is only read, never changed or copied.
+4. Choose "Start game".
 
-No code or art from the recomp or the original game. The background is our own
-art, and the lettering is drawn by our own code. Players bring their own ROM; it is checked, never copied.
+F1, or Back on a gamepad, opens the settings at any time, also during a race. The keys and buttons are there under Controls, and
+all of them can be changed.
+
+### What is in it
+
+- The whole game: the Big Game from the first bike to the credits with six places to save, and Thrash with every track and mode
+- Computer riders, fighting, traffic, people at the road and the police, or play as the police yourself
+- Up to four players on one PC, or online with others
+- Any resolution up to 32:9, more than 60 pictures a second, sunlight, shadows, weather, and the original's look if you like that better
+- Replays, a World Editor, an Animation Maker, and mods made with Lua: see [Making mods](docs/modding.md)
+
+### Good to know
+
+- This is an early version. Online play has been tested with two PCs in one local network; **over the internet it has not been tried yet.** The host needs UDP
+  port 7764 open in their router, and everybody needs the same version of the game.
+- Your settings, saved games and mods are in the game's folder. For a new version, unpack it over the old one.
+- If something goes wrong, open an [issue](https://github.com/MistakenMuffins/OpenRoad64/issues) with the newest file from the folder
+  `logs`, and after a crash also what is in `crashes`. Look through them first if you don't want to show your folders' names.
+  Never attach your ROM.
+
+# For developers
+
+Everything below is about the source code.
+
+The game comes from the [matching decomp](https://github.com/MistakenMuffins/RR64_Decomp). The launcher is the first screen, drawn
+with SDL. What comes after it draws with Vulkan in windows of its own, and the launcher comes back when they are closed.
+
+No code or art from the recomp or the original game is in here. The background is our own art, and the launcher's lettering is
+drawn by our own code. Players bring their own ROM; it is checked, never copied.
 
 | File | What |
 |---|---|
@@ -122,7 +149,11 @@ Players need none of it, only a graphics driver with Vulkan 1.3.
 
     cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSDL3_DIR=<SDL3's cmake folder>
     cmake --build build
-    build/launcher_test <your ROM> <empty folder>
+    build/launcher_test <your ROM> <empty folder> art
+
+For a release add `-DOR64_DEV_TOOLS=OFF -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded`: then players need no Visual C++ runtime. The
+tests of the game's parts are a project of their own in `tests/`; `-DRR64_DECOMP_DIR=<folder>` and `-DOR64_TEST_ROM=<your ROM>` add
+those that compare them with the original.
 
 ## Progress bar
 

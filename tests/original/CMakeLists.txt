@@ -1,6 +1,6 @@
 # Runs the original's machine code to compare our physics with it: docs/physics.md. Needs the player's
 # ROM (OR64_TEST_ROM) and a built decomp; without them the tests are skipped. Never part of the game.
-set(RR64_DECOMP_DIR "P:/Decomps/RoadRash64" CACHE PATH "The Road Rash 64 decomp")
+set(RR64_DECOMP_DIR "" CACHE PATH "The Road Rash 64 decomp, https://github.com/MistakenMuffins/RR64_Decomp; without it the comparisons with it are left out")
 set(OR64_TEST_ROM "" CACHE FILEPATH "Road Rash 64 (USA), to test the assets with")
 
 if(NOT EXISTS ${RR64_DECOMP_DIR}/include/constants.h OR NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang" OR

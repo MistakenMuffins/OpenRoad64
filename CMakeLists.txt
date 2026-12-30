@@ -10,6 +10,12 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# No folders of the PC that builds it end up in the program: Lua's and sol2's messages name source files.
+if(MSVC AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    file(TO_NATIVE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/" OR64_NATIVE_SOURCE)
+    add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:/clang:-fmacro-prefix-map=${OR64_NATIVE_SOURCE}=>")
+endif()
+
 find_package(SDL3 REQUIRED CONFIG)
 
 add_subdirectory(src/debug)  # has the switches OR64_DEV_TOOLS and OR64_CRASH_HANDLER

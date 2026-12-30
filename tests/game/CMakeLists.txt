@@ -1,4 +1,4 @@
-set(RR64_DECOMP_DIR "P:/Decomps/RoadRash64" CACHE PATH "The Road Rash 64 decomp")
+set(RR64_DECOMP_DIR "" CACHE PATH "The Road Rash 64 decomp, https://github.com/MistakenMuffins/RR64_Decomp; without it the comparisons with it are left out")
 
 # The original C, straight from the decomp. Its warnings aren't ours to fix.
 if(EXISTS ${RR64_DECOMP_DIR}/src/core/vec.c)

@@ -4596,7 +4596,7 @@ double noteIn(const std::vector<float>& samples, int channels, int channel, doub
 
 // What a mod wants to be heard and seen: a siren on another rider that comes from where he is, a song, and fire on the player's bike;
 // the same again in the replay.
-void testModSounds(Drawing& drawing, const std::string& folder) {
+void testModSounds(Drawing& drawing, const std::string& folder, const std::string& rom_path) {
     {
         // What each name plays: a file beside others of its name, and the same one for several names.
         Mod all, look;
@@ -4633,7 +4633,7 @@ void testModSounds(Drawing& drawing, const std::string& folder) {
     RaceChoices choices = choose("base:track_milk_run");
     choices.computer_riders.count = 1;
     GameSound& sound = silentSound();
-    sound.load("P:/Decomps/RoadRash64/baserom.us.z64");
+    sound.load(rom_path);
     std::vector<float> samples;
     int right = 0, moments = 0, places = 0;
     const auto listen = [&](Hands& hands, const World& world, RiderId own_id) {
@@ -7686,7 +7686,7 @@ int main(int argc, char** argv) {
             return finishTest("ride_test");
         }
         if (part == "mod_sounds") {
-            testModSounds(*drawing, folder);
+            testModSounds(*drawing, folder, argv[1]);
             stopWatchdog();
             expect(log.problems() == 0, "nothing in the log");
             return finishTest("ride_test");
