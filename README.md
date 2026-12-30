@@ -6,8 +6,7 @@
 
 My mission is to rebuild Road Rash 64 for PC and give Road Rash fans a clean, usable project to work from.
 
-I do not want money, and I won't be posting donation links or any socials. I am doing this simply for the love of the game
-itself, and out of my own desire to delve deep into its code and understand how it works.
+Additionally, my plan was to incorporate as much modding and tools into this game to allow for this to work in the future no matter what happens. Hence the built in editors, so no special programs or code is needed: just the game is all. 
 
 ## Play it
 
