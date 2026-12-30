@@ -257,7 +257,7 @@ struct GpuView {
     uint shadow_map;  // in the list of textures; NO_TEXTURE: there are no shadows
     uint light_count;
     uint lamp_map;  // of the lamps that throw shadows, in the list of textures
-    uint spare_0;
+    uint sky_is_still;  // the clouds don't turn with the camera
 
     // The weather.
     uint has_weather;
@@ -271,6 +271,7 @@ struct GpuView {
     uint cloud_color;
     float haze;    // how much of the sky the fog hides
     float wet;     // the road, from 0 to 1
+    float heat;    // of the air over the ground, from 0 to 1
     float white;   // the ground with snow
     float bolt;    // how bright the lightning in the sky is
     float bolt_heading;  // in radians, from x to y

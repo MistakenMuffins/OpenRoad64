@@ -9,7 +9,7 @@
 #include "game/core/angles.hpp"
 #include "game/race/police.hpp"
 #include "menu/menu_style.hpp"
-#include "settings/weather_kinds.hpp"
+#include "game/weather_kinds.hpp"
 #include "world_editor.hpp"
 #include "worlds/road_ground.hpp"
 #include "worlds/road_maker.hpp"

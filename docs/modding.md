@@ -442,7 +442,9 @@ and not `onRaceEnd` and `onRide`.
 | `sky.sunHeight()` | Race | |
 | `sky.setDayLength(minutes)` | Race | How long a day with its night takes, up to 1440. The sun then goes down to -45 and up to 45 again; `rises = true` in `sky.changeSun` makes it morning. 0: it stands still |
 | `sky.dayLength()` | Race | |
-| `sky.setWeather({ rain =, snow =, fog =, fog_clouds =, clouds =, darkness =, wind =, lightning =, wet_road = })` | Race | Each from 0 to 1, in any mix; what you leave out stays. It changes within some seconds. Only seen: bikes ride the same |
+| `sky.setWeatherLength(minutes)` | Race | After so many minutes another of `setup.weatherKinds()` comes, picked at random, and takes the place of what a script has set. Up to 1440; 0: the weather stays. Counted from the start of the race |
+| `sky.weatherLength()` | Race | |
+| `sky.setWeather({ rain =, snow =, fog =, fog_clouds =, clouds =, darkness =, wind =, lightning =, wet_road =, heat = })` | Race | Each from 0 to 1, in any mix; what you leave out stays. It changes within some seconds. Only seen: bikes ride the same. `heat` is for hot days: from about 50 m on the picture shimmers near the ground, and roads far away mirror the sky as if they were wet. No weather of the game itself has any |
 | `sky.weather()` | Race | All parts, each from 0 to 1: `sky.weather().rain` |
 | `content.addBike(id, { name_key =, like =, mass =, max_torque =, max_rpm =, max_braking_torque = })` | Loading | The ID begins with your mod's: `my_mod:chopper`. `name_key` is needed. A bike has over a hundred values that fit together, so a new one is a copy of the bike in `like` (without it, of the first one) in how it looks and rides, but for what you name: `mass` in kg, torques in Nm |
 | `content.changeBike(id, { ... })` | Loading | Changes any mod's bike; what you leave out stays |
@@ -2448,7 +2450,7 @@ the player gets a small one of the program's own.
 |---|---|---|
 | `game.resume()` | Menu, in a race | Closes all menus |
 | `game.restart()`, `game.leave()` | Menu, in a race | The race begins anew; back to the page before it |
-| `game.quit()` | Menu, in a race | Ends the program |
+| `game.quit()` | Menu | Ends the program. In a race of the Big Game it costs what leaving costs |
 | `game.credits()` | Always, but not while `ui.lua` loads | The original's, from the ROM: a list of `{ left, right, is_large, is_heading, gap }` |
 | `sound.play(name)` | Always, but not while `ui.lua` loads | Your own sounds as in [Sounds, music and effects](#sounds-music-and-effects), or one of the sounds of the pages after a race: `"notice"`, `"race_won"`, `"race_qualified"`, `"race_lost"`, `"game_over"`, `"busted_by_man"`, `"busted_by_woman"`, `"wrecked"`, and of the statistics `"batteries"`, `"accidents"`, `"hit_and_runs"`, `"resisted"`, `"assaulted"`, `"most_wanted"`, `"punching_bag"`, `"weapons"`, `"cage_rattler"`, `"lightning_rod"`. Those have no number to stop them by |
 | `game.openSettings()` | Menu | Also without a race |
@@ -2499,7 +2501,7 @@ somebody plays the Big Game: ask `big_game.player()` first.
 | `setup.tracksOf(level)` | Always | The IDs of the tracks of that `RaceLevel`'s races, in their order. Tracks of mods come last on every level from 1 to 5, but a race of a world.json only on its own. The arenas aren't in it |
 | `setup.bikes()` | Always | A list of `{ id, name_key, is_cruiser, level, acceleration, handling, durability }`: in `GameMode.COP` only the police's, else all others. `level` is the one whose shop has it; the last three are the shop's ratings, 0 to 100 |
 | `setup.physicsChoices()` | Always | A list of `{ steps_per_second, has_n64_jumps }` |
-| `setup.race()` | Always | `{ track, mode, level, is_level_automatic, steps_per_second, has_n64_jumps, handling, computer_riders, computer_skill, computer_aggression, vehicles_per_km, people_per_km, police_riders, police_per_km, sun_height, day_minutes, weather, is_people_automatic, is_traffic_automatic, is_police_automatic, is_time_random, is_weather_random }` of the next race. With `is_time_random` or `is_weather_random` the time or the weather is only drawn when the race starts |
+| `setup.race()` | Always | `{ track, mode, level, is_level_automatic, steps_per_second, has_n64_jumps, handling, computer_riders, computer_skill, computer_aggression, vehicles_per_km, people_per_km, police_riders, police_per_km, sun_height, day_minutes, weather, weather_minutes, is_people_automatic, is_traffic_automatic, is_police_automatic, is_time_random, is_weather_random }` of the next race. With `is_time_random` or `is_weather_random` the time or the weather is only drawn when the race starts |
 | `setup.setTrack(id)` | Menu | If the mode doesn't fit the track, it becomes `GameMode.THREE_LAPS` on a circuit and `GameMode.THRASH` on a road. A [race of a world.json](#races) brings its own riders, level, weather and so on, and with the next track they are as before |
 | `setup.setMode(mode)` | Menu | A `GameMode`. Laps, Tag and Deathmatch need a circuit, and a road only has `THRASH`, `PED_HUNT` and `COP`; `FREE_ROAM` goes with any track. With `COP` all players get the police's sports bike, and their own again with another mode |
 | `setup.setLevel(level)` | Menu | A `RaceLevel`, or `nil` for the one that fits the fastest bike. `COP` only with `GameMode.COP` |
@@ -2511,8 +2513,9 @@ somebody plays the Big Game: ask `big_game.player()` first.
 | `setup.aggressions()`, `setup.weatherKinds()`, `setup.dayTimes()` | Always | What the game's own menus offer, lists of `{ key, factor }`, `{ key, parts }` and `{ key, sun_height }`. `langText(key)` is the name, and `parts` is for `setup.setWeather` |
 | `setup.setVehicles(per_km)` | Menu | 0 to 1000, or `nil` for as many as the original has in such a race |
 | `setup.setSunHeight(degrees)` | Menu | The time of day at the start, -90 to 90, as in `sky.changeSun`. `nil`: one of `setup.dayTimes()`, another in every race |
-| `setup.setDayLength(minutes)` | Menu | As `sky.setDayLength` |
-| `setup.setWeather({ rain =, snow =, fog =, fog_clouds =, clouds =, darkness =, wind =, lightning =, wet_road = })` | Menu | Each from 0 to 1; what you leave out is 0. `nil` instead of the table: one of `setup.weatherKinds()`, another in every race |
+| `setup.setDayLength(minutes)` | Menu | As `sky.setDayLength`. Until it is called a free roam has a day of 10 minutes, and in any other race the time stands still |
+| `setup.setWeatherLength(minutes)` | Menu | As `sky.setWeatherLength`. Until it is called the weather changes every 5 minutes in a free roam, and never in any other race |
+| `setup.setWeather({ rain =, snow =, fog =, fog_clouds =, clouds =, darkness =, wind =, lightning =, wet_road =, heat = })` | Menu | Each from 0 to 1; what you leave out is 0. `nil` instead of the table: one of `setup.weatherKinds()`, another in every race |
 | `setup.setPeople(per_km)` | Menu | The same for the people at the road. The original doesn't let heavy traffic and lots of people go together; only the game's own Thrash options hold to that |
 | `setup.setPolice(riders, per_km)` | Menu | How many of the computer's police can be out at once, 0 to 50, and how often one comes, for each kilometre. `nil` leaves it to the mode. The original has 0, 1, 2 or 3 with 0, 0.2, 0.25 or 1, and no lots of opponents together with the most police; only the game's own Thrash options hold to that. In Tag and Deathmatch, where the original has none, they get no points and are never "it"; if they bust who is "it", the next one in the race is |
 | `setup.giveBikes(level)` | Menu | Everybody at this PC gets a bike of that `RaceLevel`'s shop: his own if it is there, else the first of the same kind |
@@ -2539,6 +2542,7 @@ somebody plays the Big Game: ask `big_game.player()` first.
 | `online.letPick()` | Menu | Only for the host: it is this race, and everybody picks a bike. `base:pick` opens for all, and the race begins once all are ready |
 | `online.stopPicking()` | Menu | Only for the host: back to choosing the race |
 | `online.isPicking()` | Always | |
+| `online.searchAgain()` | Menu | Forgets those games and looks for them anew |
 | `online.leave()` | Menu | Not during a race: there it is `game.leave()` |
 | `online.race()` | Always | What the host has chosen, like `setup.race()` but without the fields `is_..._automatic` and `is_..._random`; `nil` if not connected |
 | `online.missingMods()` | Always | Which of the host's mods this PC doesn't have: a list of texts with their names and versions. Empty if it has all of them |

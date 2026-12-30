@@ -15,11 +15,14 @@
 
 #include <SDL3/SDL.h>
 
+#include <atomic>
+#include <filesystem>
 #include <functional>
 #include <future>
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <vector>
@@ -32,6 +35,7 @@
 #include "audio/sound_player.hpp"
 #include "mods/mod.hpp"
 #include "program/mod_sounds.hpp"
+#include "program/own_music.hpp"
 #include "race_sound/cue_sounds.hpp"
 #include "settings/settings.hpp"
 
@@ -83,9 +87,15 @@ public:
     void muteMusic() { RR_musicMute(m_music); }  // at once, until fadeInMusic()
     void fadeOutMusic() { RR_musicFadeOut(m_music); }
     void fadeInMusic() { RR_musicFadeIn(m_music); }
+    // The player's own songs are in there. It is looked into in another thread: now, and whenever he comes back to the game.
+    void useMusicFolder(const std::filesystem::path& folder);
+    bool isLookingForSongs() const { return m_looking.valid(); }
     // One song over and over, such as for a mode or a menu. An empty name: all of them in turn, as always.
     void chooseSong(const TextId& song);
+    void skipSong(int direction) { ::skipSong(m_music, m_mixer, direction); }  // 1 the next, -1 the one before
     void nextSong() { RR_musicNext(m_music, m_mixer); }
+    std::string songTitle() const;  // for the player; empty: none
+    MusicPlayer player() { return {[this] { return songTitle(); }, [this](int direction) { skipSong(direction); }}; }
     TextId song() const;  // that plays now; empty: none
     const Music& music() const { return m_music; }
 
@@ -104,6 +114,9 @@ private:
     std::vector<Song> songsToPlay() const;
     SongState readSong(const TextId& id, Sound& sound);
     void updateMusic(float seconds);
+    void lookForSongs();
+    void changeSongs();
+    const OwnSong* findOwnSong(const TextId& id) const;
 
     Mixer m_mixer;
     Music m_music;
@@ -124,10 +137,18 @@ private:
     AddedSounds m_added;
     struct SongToRead {
         TextId id;
-        std::shared_ptr<const ModSounds> from;
+        std::shared_ptr<const ModSounds> from;  // none: it is one of the player's
+        std::shared_ptr<std::atomic<bool>> stop;
         std::future<std::optional<Sound>> sound;
     };
     std::optional<SongToRead> m_reading_song;
+    // Of the player.
+    std::filesystem::path m_music_folder;
+    std::future<std::vector<OwnSong>> m_looking;
+    std::vector<OwnSong> m_own_songs;
+    std::set<TextId> m_broken_songs;  // of those: they aren't tried again
+    SongChoice m_song_choice = SongChoice::GAME;
+    bool m_was_in_front = false;
     TextId m_wanted_song;
     bool m_wants_music = false, m_wants_shuffle = false;
     std::optional<MusicLevel> m_tried;

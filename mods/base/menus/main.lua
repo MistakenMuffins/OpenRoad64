@@ -14,6 +14,7 @@ menu.add("base:main", {
             game.showsEditor("object") and { kind = Row.ACTION, key = "object_editor", label_key = "main.object_editor", color = Color.BLACK, on_use = game.openObjectEditor },
             game.showsEditor("world") and { kind = Row.ACTION, key = "world_editor", label_key = "main.world_editor", color = Color.BLACK, on_use = game.openWorldEditor },
             game.showsEditor("animation") and { kind = Row.ACTION, key = "animation_maker", label_key = "main.animation_maker", color = Color.BLACK, on_use = game.openAnimationMaker },
+            { kind = Row.ACTION, key = "quit", label_key = "main.quit", color = Color.BLACK, on_use = game.quit },
         }
     end,
 })

@@ -70,6 +70,17 @@ Friends on Discord can see the track that somebody rides, the race and their pla
 editor. The game tells it the Discord program on the same PC and nobody else, and never says who plays online with whom or
 where. A switch under Settings, Gameplay turns it off.
 
+## Your own music
+
+Put songs into the folder `music` beside the game, also in folders in there: `.mp3`, `.ogg`, `.wav`, `.flac`, `.m4a`, `.aac` or `.wma`, up
+to 30 minutes each. They play in turn with the game's songs. Settings, Audio chooses between the game's songs, yours and both, shows what
+plays, goes to the next song, and opens the folder. All but `.ogg` and `.wav` are read by Windows itself.
+
+## Updates
+
+When it starts, the game asks GitHub which release is the latest, and the first screen gets a row for its page if that is newer.
+It downloads and changes nothing by itself, and sends nothing but the program's name. A switch under Settings, Gameplay turns it off.
+
 ## When something goes wrong
 
 Beside the program, `logs/` has the last 50 logs, and `crashes/` a folder with a report and a

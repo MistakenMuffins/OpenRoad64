@@ -62,7 +62,7 @@ std::string artFolder();  // art/, beside the program
 // tells the player why, in their language.
 std::unique_ptr<Drawing> startDrawing(const Settings& settings, std::string& problem);
 
-// After a change of Settings::has_new_clouds. The first time it reads the new pictures, which takes a moment.
+// After a change of Settings::has_new_clouds or sky_turns. The first time it reads the new pictures, which takes a moment.
 void updateSky(Drawing& drawing, const Settings& settings);
 
 // After a change of the assets' windows, or of the uploaded pictures.

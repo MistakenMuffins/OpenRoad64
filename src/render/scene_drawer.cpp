@@ -643,14 +643,15 @@ void SceneDrawer::setSky(GpuView& out, const View& view, const PixelRect& rect) 
     out.sky_top = panorama.top + sky.rise * panorama.rows_by_pitch;
     out.sky_columns = columns * (sky.right - sky.left);
     const float ring = panorama.strip_width * static_cast<float>(strips->count);
-    const float left = (panorama.first_heading - sky.heading) / 360 * ring + columns * (sky.left - 0.5f);
+    const float left = (panorama.is_still ? 0 : (panorama.first_heading - sky.heading) / 360) * ring + columns * (sky.left - 0.5f);
     // Never below 0, as the shader counts the strips from there.
     out.sky_left = left - std::floor(left / ring) * ring;
 
     constexpr float DRIFT = 71;  // pixels, for as far as the wind moves the original's kind of clouds by 1
     const SceneWeather& weather = view.scene->weather;
     const float clouds = weather.is_on ? weather.clouds : 0;
-    const float way = std::hypot(weather.clouds_moved.x, weather.clouds_moved.y) * DRIFT;
+    out.sky_is_still = panorama.is_still ? 1 : 0;
+    const float way = panorama.is_still ? 0 : std::hypot(weather.clouds_moved.x, weather.clouds_moved.y) * DRIFT;
     for (const CloudLayer& layer : panorama.clouds) {
         const RenderTextureSet* const pictures = m_textures.findSet(layer.strips);
         const bool is_there = clouds > layer.from || layer.until <= layer.from;
@@ -686,6 +687,7 @@ void SceneDrawer::setWeather(GpuView& out, const View& view) const {
     out.cloud_color = packColor(multiply(weather.cloud_color, light.sky));
     out.haze = view.scene->fog.thickness;
     out.wet = weather.wet;
+    out.heat = weather.heat;
     out.white = weather.white;
     out.bolt = weather.bolt;
     out.bolt_heading = weather.bolt_heading;
@@ -765,7 +767,7 @@ void SceneDrawer::setLamps(GpuView& out, const View& view, const PixelRect& rect
     out.tiles_y = static_cast<float>(LAMP_TILES_DOWN) / static_cast<float>(rect.height());
 }
 
-std::uint32_t SceneDrawer::setHalos(GpuView& out, const View& view, std::uint32_t depth_picture, FrameMemory& memory) {
+std::uint32_t SceneDrawer::setHalos(GpuView& out, const View& view, FrameMemory& memory) {
     constexpr float BEGINS = 20, IS_FULL = 50;       // metres from the camera
     constexpr float GOES_FROM = 0.6f;                // the part of the farthest distance from which on it gets weaker
     constexpr float RADIUS = 7.5f, LEAST_RADIUS = 4;  // in the N64's pixels, where it is full and very far away
@@ -829,7 +831,6 @@ std::uint32_t SceneDrawer::setHalos(GpuView& out, const View& view, std::uint32_
     const auto halos = memory.allocate<GpuHalo>(m_halos.size());
     std::ranges::transform(m_halos, halos.data, &std::pair<float, GpuHalo>::second);
     out.halos = halos.address;
-    out.depth_picture = depth_picture;
     return static_cast<std::uint32_t>(m_halos.size());
 }
 
@@ -973,7 +974,8 @@ SceneDrawer::ViewDraws SceneDrawer::prepareView(const View& view, const PixelRec
     out.lamp_map = lamp_map;
     out.picture_left = static_cast<float>(rect.left), out.picture_top = static_cast<float>(rect.top);
     out.picture_width = static_cast<float>(rect.width()), out.picture_height = static_cast<float>(rect.height());
-    const std::uint32_t halos = settings.has_halos ? setHalos(out, view, depth_picture, memory) : 0;
+    out.depth_picture = depth_picture;
+    const std::uint32_t halos = settings.has_halos ? setHalos(out, view, memory) : 0;
     if (scene.windows != nullptr && !scene.windows->empty() && scene.window_light > 0) {
         const auto windows = memory.allocate<std::uint32_t>(scene.windows->size());
         std::ranges::copy(*scene.windows, windows.data);
@@ -1002,6 +1004,7 @@ SceneDrawer::ViewDraws SceneDrawer::prepareView(const View& view, const PixelRec
     draws.falling = out.rain_count + out.snow_count;
     draws.lights = out.light_count;
     draws.halos = halos;
+    draws.is_hot = out.heat > 0;
     draws.windows_glow = settings.has_halos && out.window_count > 0;
     return draws;
 }

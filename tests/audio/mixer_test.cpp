@@ -504,6 +504,23 @@ void testMusic() {
     played.clear();
     run(10);
     expect(!played.empty() && played[0] != "mod:boss", "and then the list goes on");
+    const auto skipped = [&](int direction) {
+        const std::size_t before = music.current;
+        skipSong(music, mixer, direction);
+        RR_musicUpdate(music, mixer, 0);
+        return (music.current + 3 - before) % 3;
+    };
+    expect(skipped(1) == 1 && skipped(1) == 1 && skipped(-1) == 2 && skipped(-1) == 2 && skipped(-1) == 2, "one can go on to the next song, and back to the one before");
+    // Pressed twice while the next one is still being read.
+    std::string asked;
+    music.songs = {{*TextId::parse("mod:x"), {}}, {*TextId::parse("mod:y"), {}}, {*TextId::parse("mod:z"), {}}};
+    music.read = [&](const TextId& id, Sound&) { return asked = id.text(), SongState::NOT_YET; };
+    music.current = 0;
+    skipSong(music, mixer, 1);
+    RR_musicUpdate(music, mixer, 0);
+    skipSong(music, mixer, 1);
+    RR_musicUpdate(music, mixer, 0);
+    expect(asked == "mod:z", "also while it is still read");
 }
 
 // A mod's recording with two channels: in stereo without a place, and from its place with one.

@@ -1,6 +1,8 @@
 #include "game/race/race_step.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <span>
 
 #include "game/core/float_mode.hpp"
 #include "game/things/moving_object.hpp"
@@ -20,6 +22,7 @@
 #include "game/things/seats.hpp"
 #include "game/traffic/spawn.hpp"
 #include "game/traffic/traffic.hpp"
+#include "game/weather_kinds.hpp"
 
 bool startRace(World& world, const TextId& track, std::span<const NewRider> riders) {
     const auto has_bike = [&](const NewRider& rider) { return world.content.bikes.find(rider.bike) != nullptr; };
@@ -53,6 +56,28 @@ void moveSun(Sky& sky, float seconds) {
     }
 }
 
+// Another of the usual kinds, the same one on every PC. The race's own random numbers stay out of it: the weather is only seen.
+void changeWeather(Sky& sky, std::uint32_t step, int steps_per_second) {
+    if (!(sky.weather_minutes > 0)) {
+        return;
+    }
+    const auto steps = static_cast<std::uint32_t>(std::max(std::lround(sky.weather_minutes * 60 * static_cast<float>(steps_per_second)), 1L));
+    if (step % steps != 0) {
+        return;
+    }
+    const std::span<const WeatherKind> kinds = weatherKinds();
+    const auto now = std::ranges::find(kinds, sky.weather, &WeatherKind::weather);
+    const auto count = static_cast<int>(kinds.size()) - (now != kinds.end() ? 1 : 0);
+    // Mixed well: else the numbers of one race would come in a pattern, and only few kinds would ever be seen.
+    std::uint32_t mixed = sky.weather_seed + step * 2654435761u;
+    mixed = (mixed ^ mixed >> 15) * 2246822519u;
+    mixed = (mixed ^ mixed >> 13) * 3266489917u;
+    Random random = {mixed ^ mixed >> 16};
+    int number = RR_randI(random, count);
+    number += number >= now - kinds.begin() ? 1 : 0;  // without the one that is there now
+    sky.weather = kinds[static_cast<std::size_t>(number)].weather;
+}
+
 // Those of the last step that he did. While the computer rides, buttons_before isn't always up to date.
 RideButtons heldBy(const Rider& rider) { return rider.control == RiderControl::COMPUTER && !isSeated(rider) ? rider.cpu.held_buttons : rider.buttons_before; }
 
@@ -64,6 +89,7 @@ void stepRace(World& world, const WorldMap& map, std::span<const RiderInput> inp
     Ride ride(world, map, makeStepLength(world.rules.stepSeconds()), events);
     world.step++;
     moveSun(world.sky, world.rules.stepSeconds());
+    changeWeather(world.sky, world.step, world.rules.steps_per_second);
     beginRaceStep(ride);
     leaveSeats(ride);
     collideAndPush(ride);

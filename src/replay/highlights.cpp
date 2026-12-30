@@ -20,7 +20,7 @@ std::vector<Highlight> highlightsOf(const Replay& replay, std::size_t most) {
         }
         const auto at = [&](float seconds) { return static_cast<std::uint32_t>(std::clamp<std::int64_t>(crash.step + steps(seconds), 0, end)); };
         const Highlight highlight = {at(-BEFORE), at(AFTER), crash.rider};
-        const bool is_seen = std::ranges::any_of(found, [&](const Highlight& other) { return highlight.first <= other.last && other.first <= highlight.last; });
+        const bool is_seen = std::ranges::any_of(found, [&](const Highlight& other) { return other.rider == highlight.rider || (highlight.first <= other.last && other.first <= highlight.last); });
         if (!is_seen && end >= 0) {
             found.push_back(highlight);
         }

@@ -27,7 +27,11 @@ class SettingsMenu {
 public:
     SettingsMenu(MenuPlace& place, Settings& settings, std::string settings_path, RaceChoices& choices);
 
+    // Shows a page of the web in the player's browser. Returns what to tell the player if that fails.
+    std::string openPage(const char* address) const;
+    void setOpenPage(std::function<bool(const char* address)> open) { m_open_page = std::move(open); }  // for the test
     void setMods(GameUi& ui) { m_ui = &ui, m_mod_pages.emplace(ui, m_settings, m_choices); }  // it has to stay; without it there is no page for them
+    void setMusicPlayer(MusicPlayer player) { m_music_player = std::move(player); }  // without it there is no row for the song
     void setImporters(GameUi& ui) { m_import_pages.emplace(ui, m_window); }  // the same; without it one can't import here
     void update();    // with each picture, also while it is closed
     void applyAll();  // once, at the start
@@ -86,7 +90,7 @@ private:
     std::vector<MenuRow> onlineRows();
     std::vector<MenuRow> importerRows();
     std::vector<MenuRow> devRows();
-    MenuRow folderRow(const char* label_key, const char* folder);
+    MenuRow folderRow(const char* label_key, const char* folder, const char* help_key = "settings.dev.folder.help");
 
     struct Choice {
         int value;
@@ -215,4 +219,6 @@ private:
     bool m_dragging_volume = false;
     bool m_dragging_scroll_bar = false;
     std::string m_message;
+    std::function<bool(const char* address)> m_open_page = SDL_OpenURL;
+    MusicPlayer m_music_player;
 };

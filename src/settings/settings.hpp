@@ -17,6 +17,10 @@ constexpr int GRAPHICS_STYLE_COUNT = 2;
 // The shape of the race's picture. What is left of the window stays black. A wider one shows more at the sides.
 enum AspectRatio : int { ASPECT_ORIGINAL, ASPECT_WINDOW, ASPECT_16_9, ASPECT_21_9, ASPECT_32_9, ASPECT_COUNT };  // the numbers are in settings files
 
+// Which songs play in turn: the game's with those of mods, the player's own in the folder music/, or all of them.
+enum class SongChoice { GAME, BOTH, OWN };
+constexpr int SONG_CHOICE_COUNT = 3;
+
 // What the player chose, kept in a small text file of `name=value` lines.
 struct Settings {
     std::string rom_path;  // UTF-8
@@ -27,12 +31,14 @@ struct Settings {
     bool background_input = false;
     int save_slots = SAVE_SLOTS_MAX;
     bool skip_intro = false;
+    bool check_updates = true;     // asks GitHub at the start whether there is a newer version; see updates/updates.hpp
     bool discord_presence = true;  // friends there see what is played; see discord/discord.hpp
     int hud = 0;  // 0 like the N64's, 1 plain; the HUD's scripts ask for it
 
     // Graphics
     int graphics_style = 0;  // a GraphicsStyle
     bool has_new_clouds = false;  // our own, by the weather's amount: "sky" in art/new_graphics.json
+    bool sky_turns = true;        // with the camera; false: its picture stays where it is
     int window_width = 1280;
     int window_height = 720;
     bool fullscreen = false;
@@ -65,6 +71,7 @@ struct Settings {
     int volume = VOLUME_MAX;  // 0 is silent
     int music_volume_race = 7;   // the original's two, which start like this
     int music_volume_menu = VOLUME_MAX;
+    int songs = static_cast<int>(SongChoice::BOTH);
     std::string speakers;     // the device's name; empty is the system's default
     int speaker_setup = 0;    // a SpeakerSetup
     bool background_sound = true;

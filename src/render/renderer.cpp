@@ -392,11 +392,13 @@ void Renderer::Parts::drawViews(const Target& target, Slot& slot, VkCommandBuffe
     const bool has_samples = into.samples != VK_SAMPLE_COUNT_1_BIT;
     const bool has_halos = std::ranges::any_of(target.draws, [](const SceneDrawer::ViewDraws& draws) { return draws.halos > 0; });
     const bool has_windows = std::ranges::any_of(target.draws, &SceneDrawer::ViewDraws::windows_glow);
+    const bool keeps_depth = has_halos || std::ranges::any_of(target.draws, &SceneDrawer::ViewDraws::is_hot);  // for shaders
+    constexpr VkPipelineStageFlags2 READERS = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
     // What was in them isn't needed. The last window that used them has read them in its fragment shader.
     changeLayout(gpu, commands, into.color, VK_IMAGE_ASPECT_COLOR_BIT, COLOR_STAGE | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, COLOR_USE,
                  COLOR_STAGE, COLOR_USE, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
     // The depth of several samples is brought together where colours are, says Vulkan.
-    changeLayout(gpu, commands, into.depth, VK_IMAGE_ASPECT_DEPTH_BIT, DEPTH_STAGE | COLOR_STAGE | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT, DEPTH_USE | COLOR_USE,
+    changeLayout(gpu, commands, into.depth, VK_IMAGE_ASPECT_DEPTH_BIT, DEPTH_STAGE | COLOR_STAGE | READERS, DEPTH_USE | COLOR_USE,
                  DEPTH_STAGE | COLOR_STAGE, DEPTH_USE | COLOR_USE, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
     if (has_samples) {
         changeLayout(gpu, commands, into.depth_samples, VK_IMAGE_ASPECT_DEPTH_BIT, DEPTH_STAGE, DEPTH_USE, DEPTH_STAGE, DEPTH_USE,
@@ -421,11 +423,11 @@ void Renderer::Parts::drawViews(const Target& target, Slot& slot, VkCommandBuffe
         .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
         .imageView = has_samples ? into.depth_samples.view : into.depth.view,
         .imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
-        .resolveMode = has_samples && has_halos ? VK_RESOLVE_MODE_SAMPLE_ZERO_BIT : VK_RESOLVE_MODE_NONE,
-        .resolveImageView = has_samples && has_halos ? into.depth.view : VK_NULL_HANDLE,
-        .resolveImageLayout = has_samples && has_halos ? VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
+        .resolveMode = has_samples && keeps_depth ? VK_RESOLVE_MODE_SAMPLE_ZERO_BIT : VK_RESOLVE_MODE_NONE,
+        .resolveImageView = has_samples && keeps_depth ? into.depth.view : VK_NULL_HANDLE,
+        .resolveImageLayout = has_samples && keeps_depth ? VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
         .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
-        .storeOp = !has_samples && has_halos ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE,
+        .storeOp = !has_samples && keeps_depth ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE,
         .clearValue = {.depthStencil = {0, 0}},  // infinitely far
     };
     const VkRenderingInfo rendering = {
@@ -469,6 +471,10 @@ void Renderer::Parts::drawViews(const Target& target, Slot& slot, VkCommandBuffe
     }
     gpu.vk.CmdEndRendering(commands);
     slot.timer.end(commands);
+    if (keeps_depth) {
+        changeLayout(gpu, commands, into.depth, VK_IMAGE_ASPECT_DEPTH_BIT, DEPTH_STAGE | COLOR_STAGE, DEPTH_USE | COLOR_USE, READERS,
+                     VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    }
     if (has_halos || has_windows) {
         slot.timer.begin(commands, "halos");
         if (has_windows) {
@@ -536,10 +542,6 @@ void Renderer::Parts::gatherWindowLight(const Target& target, VkCommandBuffer co
 // On the finished views: the shaders look into their depth to see which lamps are hidden, which they can't while it is drawn to.
 void Renderer::Parts::drawHalos(const Target& target, bool has_halos, bool has_windows, VkCommandBuffer commands) {
     const ViewImages& into = *target.views;
-    if (has_halos) {
-        changeLayout(gpu, commands, into.depth, VK_IMAGE_ASPECT_DEPTH_BIT, DEPTH_STAGE | COLOR_STAGE, DEPTH_USE | COLOR_USE, VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT,
-                     VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-    }
     changeLayout(gpu, commands, into.color, VK_IMAGE_ASPECT_COLOR_BIT, COLOR_STAGE, COLOR_USE, COLOR_STAGE, COLOR_USE,
                  VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
     const VkRenderingAttachmentInfo color = {
@@ -612,9 +614,22 @@ void Renderer::Parts::drawFinish(const Target& target, Slot& slot, VkCommandBuff
         const bool is_same_size = static_cast<int>(target.views->width) == target.picture.width() &&
                                   static_cast<int>(target.views->height) == target.picture.height();
         usePipeline(commands, PipelineKind::FINISH, output.info.format, VK_SAMPLE_COUNT_1_BIT);
-        push(commands, {.texture = target.views->texture,
-                        .smooth_picture = !is_same_size && settings.texture_filter != TextureFilter::SHARP ? 1u : 0u});
+        const uint is_smooth = !is_same_size && settings.texture_filter != TextureFilter::SHARP ? 1 : 0;
+        push(commands, {.texture = target.views->texture, .smooth_picture = is_smooth});
         gpu.vk.CmdDraw(commands, 3, 1, 0, 0);
+        // The views with hot air once more, each only where it is.
+        const auto across = [&](int pixel) { return target.picture.left + pixel * target.picture.width() / static_cast<int>(target.views->width); };
+        const auto down = [&](int pixel) { return target.picture.top + pixel * target.picture.height() / static_cast<int>(target.views->height); };
+        for (std::size_t i = 0; i < target.draws.size(); i++) {
+            if (target.draws[i].is_hot) {
+                const PixelRect& rect = target.rects[i];
+                usePipeline(commands, PipelineKind::HEAT, output.info.format, VK_SAMPLE_COUNT_1_BIT);
+                setScissor(gpu, commands, {across(rect.left), down(rect.top), across(rect.right), down(rect.bottom)});
+                push(commands, {.view = target.draws[i].view, .texture = target.views->texture, .smooth_picture = is_smooth});
+                gpu.vk.CmdDraw(commands, 3, 1, 0, 0);
+            }
+        }
+        setScissor(gpu, commands, target.picture);
     }
     if (target.frame->overlay != nullptr && !target.frame->overlay->batches().empty()) {
         drawOverlay(target, slot, commands);

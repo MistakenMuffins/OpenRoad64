@@ -197,6 +197,7 @@ menu.add("base:join", {
         if #games == 0 then
             table.insert(rows, { kind = Row.INFO, key = "none", label_key = "multiplayer.nobody_yet" })
         end
+        table.insert(rows, { kind = Row.ACTION, key = "refresh", label_key = "multiplayer.refresh", help_key = "multiplayer.refresh.help", on_use = online.searchAgain })
         table.insert(rows, {
             kind = Row.TEXT, key = "address", label_key = "race.address", text = online.address(), max_length = 24, gap = 6,
             note_key = "race.paste", help_key = "race.address.help", on_text = online.setAddress, on_use = function() join(online.address()) end,

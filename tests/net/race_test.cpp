@@ -428,7 +428,7 @@ int main(int count, char** arguments) {
     testSlowMotion("no lag", GOOD_NETWORK, 0.02f);
     testSlowMotion("100 ms each way, 10% lost", WORSE_NETWORK, 0.06f);
     testOtherRates("no lag", GOOD_NETWORK, 0.01f, 0.3);
-    testOtherRates("100 ms each way, 10% lost", WORSE_NETWORK, 0.06f, 1.5);  // the news of the change get lost too
+    testOtherRates("100 ms each way, 10% lost", WORSE_NETWORK, 0.06f, 2.5);  // the news of the change get lost too: mostly 0.5 to 1 s, and rarely twice in a row
     testRateAfterEarlyInput();
     testFinish();
     testContact(25);

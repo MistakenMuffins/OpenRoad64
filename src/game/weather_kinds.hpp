@@ -1,4 +1,5 @@
-// The usual kinds of weather and times of day that one can choose, for the menus before a race and for the World Editor.
+// The usual kinds of weather and times of day that one can choose, for the menus before a race, for the World Editor, and
+// for a sky that changes by itself.
 #pragma once
 
 #include <span>

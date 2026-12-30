@@ -62,6 +62,10 @@ std::optional<Sound> convert(const SDL_AudioSpec& from, const std::uint8_t* data
 
 }  // namespace
 
+std::optional<Sound> soundOf(const DecodedSound& decoded, double most_seconds, std::string& problem) {
+    return convert({SDL_AUDIO_S16, decoded.channels, decoded.rate}, reinterpret_cast<const std::uint8_t*>(decoded.samples.data()), decoded.samples.size() * 2, most_seconds, problem);
+}
+
 std::optional<Sound> readSoundFile(const std::string& path, const std::string& bytes, double most_seconds, std::string& problem, const std::atomic<bool>* stop) {
     if (path.ends_with(".ogg")) {
         const std::optional<DecodedSound> decoded = readVorbis(bytes, most_seconds, problem, stop);
@@ -72,7 +76,7 @@ std::optional<Sound> readSoundFile(const std::string& path, const std::string& b
             problem = "an .ogg file needs one channel or two";
             return std::nullopt;
         }
-        return convert({SDL_AUDIO_S16, decoded->channels, decoded->rate}, reinterpret_cast<const std::uint8_t*>(decoded->samples.data()), decoded->samples.size() * 2, most_seconds, problem);
+        return soundOf(*decoded, most_seconds, problem);
     }
     SDL_AudioSpec spec;
     std::uint8_t* data = nullptr;

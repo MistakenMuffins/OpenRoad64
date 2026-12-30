@@ -1099,8 +1099,10 @@ std::unique_ptr<RaceMenu> RaceScreen::makeMenu(RaceWindow& window) {
     m_actions.has_debug_panel = m_settings.has_debug_panel;
     const MenuRow go_on = {RowKind::ACTION, langText("race.pause.go_on"), "", "", [this](int) { m_actions.resume(); }};
     const MenuRow leave = {RowKind::ACTION, langText("race.pause.leave"), "", "", [this](int) { m_actions.leave(); }};
-    return std::make_unique<RaceMenu>(window, m_ui, m_settings, m_settings_path, m_next_choices,
+    auto menu = std::make_unique<RaceMenu>(window, m_ui, m_settings, m_settings_path, m_next_choices,
                                       std::map<std::string, std::vector<MenuRow>>{{"base:pause", {go_on, leave}}, {END_MENU, {go_on}}});
+    menu->settingsMenu().setMusicPlayer(m_sound.player());
+    return menu;
 }
 
 // For whoever can't ride for a moment. Online the race wouldn't wait for him, so a menu would only be in the way.

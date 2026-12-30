@@ -99,6 +99,7 @@ add_library(game STATIC
     traffic/spawn.cpp
     traffic/traffic.cpp
     world.cpp
+    weather_kinds.cpp
     zones.cpp)
 target_link_libraries(game PUBLIC core)
 if(MSVC)

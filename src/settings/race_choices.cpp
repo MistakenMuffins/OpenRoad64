@@ -8,7 +8,7 @@
 #include "core/lang.hpp"
 #include "game/core/random.hpp"
 #include "game/riders/figure.hpp"
-#include "settings/weather_kinds.hpp"
+#include "game/weather_kinds.hpp"
 
 namespace {
 
@@ -149,7 +149,11 @@ RaceRules rulesOf(const RaceChoices& choices) {
     rules.police.most_riders = police.most_riders;
     rules.police.per_km = police.per_km;
     rules.sun_height = choices.sun_height.value_or(rules.sun_height);
-    rules.day_minutes = choices.day_minutes;
+    // Whoever roams about stays for long, so there the sky doesn't stand still.
+    constexpr float ROAM_DAY = 10, ROAM_WEATHER = 5;
+    const bool is_roaming = choices.mode == GameMode::FREE_ROAM;
+    rules.day_minutes = choices.day_minutes.value_or(is_roaming ? ROAM_DAY : 0.0f);
+    rules.weather_minutes = choices.weather_minutes.value_or(is_roaming ? ROAM_WEATHER : 0.0f);
     rules.weather = choices.weather.value_or(Weather());
     rules.is_big_game = choices.big_game.has_value();
     rules.goes_on_without_players = !rules.is_big_game;
@@ -158,7 +162,7 @@ RaceRules rulesOf(const RaceChoices& choices) {
     if (choices.mode == GameMode::COP) {
         rules.computer_riders.count = std::max(rules.computer_riders.count, 1);  // without anybody to chase it would be over at once
     }
-    if (choices.mode == GameMode::FREE_ROAM) {
+    if (is_roaming) {
         rules.computer_riders.count = 0;  // these and the police only know the way along a track
         rules.police.most_riders = 0;
         rules.police.per_km = 0;
@@ -175,6 +179,7 @@ void drawSky(RaceRules& rules, bool draws_time, bool draws_weather, std::uint32_
     if (draws_weather) {
         rules.weather = pick(weatherKinds()).weather;
     }
+    rules.weather_seed = seed;
 }
 
 RiderFigure figureOf(const PlayerChoice& choice, const Content& content) {

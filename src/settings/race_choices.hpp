@@ -65,8 +65,10 @@ struct RaceChoices {
     std::optional<PoliceChoice> police;
     // Nothing: another one in every race, see drawSky(). The page of a race begins with that.
     std::optional<float> sun_height = RaceRules{}.sun_height;
-    float day_minutes = 0;  // 0: the sun stands still
     std::optional<Weather> weather = Weather{};  // the same
+    // How long a day takes, and after how long other weather comes; 0: never. Nothing: only in a free roam, see rulesOf().
+    std::optional<float> day_minutes;
+    std::optional<float> weather_minutes;
     std::optional<RaceLevel> level;  // nothing: that of the fastest bike, see raceLevel()
     int player_count = 1;
     bool is_count_fixed = false;  // the host of an online game has been told

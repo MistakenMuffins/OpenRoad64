@@ -32,7 +32,8 @@ bool startRace(World& world, const TextId& track) {
     world.race = {};
     world.request.reset();
     world.track = track;
-    world.sky = {world.rules.weather, world.rules.sun_height, world.rules.day_minutes};
+    world.sky = {.weather = world.rules.weather, .sun_height = world.rules.sun_height, .day_minutes = world.rules.day_minutes,
+                 .weather_minutes = world.rules.weather_minutes, .weather_seed = world.rules.weather_seed};
     world.step = 0;
     world.phase_seconds = 0;
     world.phase_steps = 0;

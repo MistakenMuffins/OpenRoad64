@@ -1,7 +1,10 @@
 # What can be heard: the mixer, the music and which sound goes with what. It knows no device, so the tests need none.
-add_library(audio STATIC mixer.cpp music.cpp sound_lists.cpp speakers.cpp vorbis.cpp)
+add_library(audio STATIC mixer.cpp music.cpp sound_lists.cpp speakers.cpp system_decoder.cpp vorbis.cpp)
 target_include_directories(audio PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
 target_link_libraries(audio PUBLIC assets core debug_tools game)
+if(WIN32)
+    target_link_libraries(audio PRIVATE mfuuid ole32)
+endif()
 if(MSVC)
     target_compile_options(audio PRIVATE /W4 /utf-8)
 endif()

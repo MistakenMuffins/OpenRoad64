@@ -54,7 +54,13 @@ vec3 addStars(GpuView view, vec3 color, vec3 ahead) {
 
 // Dark clouds that hide more and more of the sky.
 vec3 addClouds(GpuView view, vec3 color, vec3 ahead) {
-    const vec2 at = floor((ahead.xy / (max(ahead.z, 0.0) + 0.18) * 1.6 + vec2(view.clouds_moved_x, view.clouds_moved_y)) * CLOUD_BLOCKS) / CLOUD_BLOCKS;
+    vec2 to = ahead.xy, moved = vec2(view.clouds_moved_x, view.clouds_moved_y);
+    if (view.sky_is_still != 0u) {  // as if the camera always looked the same way
+        const vec2 right = normalize(vec2(view.right_x, view.right_y) + vec2(1e-6, 0.0));
+        to = vec2(dot(to, vec2(-right.y, right.x)), dot(to, right));
+        moved = vec2(0.0);
+    }
+    const vec2 at = floor((to / (max(ahead.z, 0.0) + 0.18) * 1.6 + moved) * CLOUD_BLOCKS) / CLOUD_BLOCKS;
     const float thick = hills(at) * 0.55 + hills(at * 2.3 + 7.0) * 0.3 + hills(at * 5.1 + 3.0) * 0.15;
     const float hidden = clamp((thick - 1.0 + view.clouds * 1.35) * 5.0, 0.0, 1.0);
     const float shade = floor((1.25 - thick * 0.75) * CLOUD_SHADES) / CLOUD_SHADES;

@@ -196,13 +196,14 @@ struct Weather {
     float wind = 0;
     float lightning = 0;  // how often
     float wet_road = 0;
+    float heat = 0;  // of the air over the ground: far away the picture shimmers, and roads seem wet
     bool operator==(const Weather&) const = default;
 };
 // By their names for scripts.
 inline constexpr std::pair<const char*, float Weather::*> WEATHER_PARTS[] = {
     {"rain", &Weather::rain},     {"snow", &Weather::snow},         {"fog", &Weather::fog},   {"fog_clouds", &Weather::fog_clouds},
     {"clouds", &Weather::clouds}, {"darkness", &Weather::darkness}, {"wind", &Weather::wind}, {"lightning", &Weather::lightning},
-    {"wet_road", &Weather::wet_road}};
+    {"wet_road", &Weather::wet_road}, {"heat", &Weather::heat}};
 inline bool isWhole(const Weather& weather) {
     return std::ranges::all_of(WEATHER_PARTS, [&](const auto& part) { return weather.*part.second >= 0 && weather.*part.second <= 1; });
 }
@@ -214,6 +215,8 @@ struct Sky {
     float sun_height = 45;  // degrees above the horizon
     float day_minutes = 0;  // how long a day with its night takes in the race; 0: the sun stands still
     bool sun_rises = false;  // it is before noon
+    float weather_minutes = 0;  // after so many another of weatherKinds() comes; 0: it stays
+    std::uint32_t weather_seed = 0;  // which ones
     bool operator==(const Sky&) const = default;
 };
 
@@ -312,6 +315,8 @@ struct RaceRules {
     float sun_height = 45;
     float day_minutes = 0;
     Weather weather;
+    float weather_minutes = 0;
+    std::uint32_t weather_seed = 0;
 
     float stepSeconds() const { return 1.0f / static_cast<float>(steps_per_second); }
 };

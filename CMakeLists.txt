@@ -4,7 +4,7 @@ if(NOT CMAKE_C_COMPILER AND CMAKE_CXX_COMPILER MATCHES "clang-cl")
     set(CMAKE_C_COMPILER ${CMAKE_CXX_COMPILER})
 endif()
 # The version is shown in the launcher and written in logs and crash reports.
-project(OpenRoad64 VERSION 0.1 LANGUAGES C CXX)
+project(OpenRoad64 VERSION 0.1.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -21,6 +21,7 @@ find_package(SDL3 REQUIRED CONFIG)
 add_subdirectory(src/debug)  # has the switches OR64_DEV_TOOLS and OR64_CRASH_HANDLER
 add_subdirectory(src/core)
 add_subdirectory(src/discord)
+add_subdirectory(src/updates)
 add_subdirectory(src/assets)
 add_subdirectory(src/render)
 

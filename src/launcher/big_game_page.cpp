@@ -366,7 +366,7 @@ void BigGamePage::startRace(const UiArgs& args) {
     m_choices.vehicles_per_km = race.vehicles_per_km;
     m_choices.people_per_km = race.people_per_km;
     m_choices.sun_height = race.sun_height.value_or(RaceRules{}.sun_height);
-    m_choices.day_minutes = 0;
+    m_choices.day_minutes = m_choices.weather_minutes = 0;
     m_choices.weather = race.weather;
     m_choices.police = PoliceChoice{race.police_riders, race.police_per_km};
     m_choices.player_count = 1;

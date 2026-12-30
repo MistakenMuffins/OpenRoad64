@@ -58,7 +58,6 @@ void GameUi::addRaceFunctions() {
     addAction("game", "resume", &RaceActions::resume);
     addAction("game", "restart", &RaceActions::restart);
     addAction("game", "leave", &RaceActions::leave);
-    addAction("game", "quit", &RaceActions::quit);
     addAction("game", "openDebug", &RaceActions::open_debug);
     addAction("game", "watchCrashes", &RaceActions::watch_crashes);
     m_scripts->addFunction({"game", "openSettings", UiUse::COMMAND, [this](const UiArgs& args) {
@@ -66,6 +65,13 @@ void GameUi::addRaceFunctions() {
             args.fail("there are no settings here");
         }
         m_race_actions != nullptr ? m_race_actions->open_settings() : m_open_settings();
+        return UiValue();
+    }});
+    m_scripts->addFunction({"game", "quit", UiUse::COMMAND, [this](const UiArgs& args) {
+        if (m_race_actions == nullptr && !m_quit) {
+            args.fail("the program can't be ended here");
+        }
+        m_race_actions != nullptr ? m_race_actions->quit() : m_quit();
         return UiValue();
     }});
     const auto addEditor = [this](const char* name, const std::function<void()>& open) {

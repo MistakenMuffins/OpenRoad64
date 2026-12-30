@@ -12,6 +12,7 @@
 #include "input_labels.hpp"
 #include "menu_style.hpp"
 #include "program/languages.hpp"
+#include "updates/updates.hpp"
 
 namespace {
 
@@ -225,8 +226,12 @@ std::vector<MenuRow> SettingsMenu::importerRows() {
     return m_import_pages ? m_import_pages->rows() : std::vector<MenuRow>{headingRow("import.heading"), {RowKind::UNUSABLE, langText("import.not_here"), "", langText("import.not_here.help"), {}}};
 }
 
-MenuRow SettingsMenu::folderRow(const char* label_key, const char* folder) {
-    return {RowKind::ACTION, langText(label_key), "", langText("settings.dev.folder.help"), [this, folder](int) {
+std::string SettingsMenu::openPage(const char* address) const {
+    return m_open_page(address) ? "" : langText("page.failed", {{"address", address}});
+}
+
+MenuRow SettingsMenu::folderRow(const char* label_key, const char* folder, const char* help_key) {
+    return {RowKind::ACTION, langText(label_key), "", langText(help_key), [this, folder](int) {
                 const std::u8string path = (m_ui->folder() / folder).u8string();
                 if (!SDL_OpenURL(std::string(path.begin(), path.end()).c_str())) {
                     m_message = langText("settings.dev.folder.failed");
@@ -324,8 +329,9 @@ std::vector<MenuRow> SettingsMenu::gameplayRows() {
         onOffRow("settings.gameplay.background_input", m_settings.background_input, "settings.gameplay.background_input.help"),
         headingRow("settings.gameplay.program_heading"),
         languageRow(),
-        {RowKind::UNUSABLE, langText("settings.gameplay.updates"), "", langText("settings.gameplay.updates.help"), {}},
-        {RowKind::UNUSABLE, langText("settings.gameplay.discord"), "", langText("settings.gameplay.discord.help"), {}},
+        onOffRow("settings.gameplay.updates", m_settings.check_updates, "settings.gameplay.updates.help"),
+        {RowKind::ACTION, langText("settings.gameplay.discord"), "", langText("settings.gameplay.discord.help"),
+         [this](int) { m_message = openPage(DISCORD_INVITE); }},
         HAS_DISCORD_APP ? onOffRow("settings.gameplay.discord_presence", m_settings.discord_presence, "settings.gameplay.discord_presence.help")
                         : MenuRow{RowKind::UNUSABLE, langText("settings.gameplay.discord_presence"), onOff(false),
                                   langText("settings.gameplay.discord_presence.no_app"), {}},
@@ -403,6 +409,9 @@ std::vector<MenuRow> SettingsMenu::graphicsRows() {
     MenuRow clouds = onOffRow("settings.graphics.clouds", m_settings.has_new_clouds, "settings.graphics.clouds.help");
     clouds.choices = {langText("settings.graphics.style.original"), langText("settings.graphics.style.new")};
     clouds.value = clouds.choices[clouds.chosen];
+    MenuRow sky_turns = onOffRow("settings.graphics.sky_turns", m_settings.sky_turns, "settings.graphics.sky_turns.help");
+    sky_turns.choices = {langText("settings.graphics.sky_turns.still"), langText("settings.graphics.sky_turns.camera")};
+    sky_turns.value = sky_turns.choices[sky_turns.chosen];
     return {
         headingRow("settings.graphics.window_heading"),
         windowSizeRow(),
@@ -415,6 +424,7 @@ std::vector<MenuRow> SettingsMenu::graphicsRows() {
                    {static_cast<int>(GraphicsStyle::NEW), langText("settings.graphics.style.new")}},
                   "settings.graphics.style.help"),
         std::move(clouds),
+        std::move(sky_turns),
         choiceRow("settings.graphics.resolution", m_settings.internal_resolution,
                   {{0, langText("settings.graphics.resolution.window")},
                    {1, langText("settings.graphics.resolution.original")},
@@ -606,7 +616,7 @@ std::vector<MenuRow> SettingsMenu::bugRows() {
 }
 
 std::vector<MenuRow> SettingsMenu::audioRows() {
-    return {
+    std::vector<MenuRow> rows = {
         headingRow("settings.audio.heading"),
         volumeRow("settings.audio.volume", m_settings.volume, "settings.audio.volume.help"),
         speakersRow(),
@@ -621,10 +631,26 @@ std::vector<MenuRow> SettingsMenu::audioRows() {
         headingRow("settings.audio.music_heading"),
         volumeRow("settings.audio.music_race", m_settings.music_volume_race, "settings.audio.music_race.help"),
         volumeRow("settings.audio.music_menu", m_settings.music_volume_menu, "settings.audio.music_menu.help"),
+        choiceRow("settings.audio.songs", m_settings.songs,
+                  {{static_cast<int>(SongChoice::GAME), langText("settings.audio.songs.game")},
+                   {static_cast<int>(SongChoice::BOTH), langText("settings.audio.songs.both")},
+                   {static_cast<int>(SongChoice::OWN), langText("settings.audio.songs.own")}},
+                  "settings.audio.songs.help"),
+    };
+    if (m_music_player.title) {
+        const std::string title = m_music_player.title();
+        rows.push_back({RowKind::CHOICE, langText("settings.audio.now_playing"), title.empty() ? langText("settings.audio.now_playing.none") : title, langText("settings.audio.now_playing.help"),
+                        [this](int direction) { m_music_player.skip(direction); }});
+    }
+    if (m_ui != nullptr) {
+        rows.push_back(folderRow("settings.audio.music_folder", "music", "settings.audio.music_folder.help"));
+    }
+    rows.insert(rows.end(), {
         headingRow("settings.audio.effects_heading"),
         onOffRow("settings.audio.other_engines", m_settings.other_engines, "settings.audio.other_engines.help"),
         onOffRow("settings.audio.variety", m_settings.vary_sounds, "settings.audio.variety.help"),
-    };
+    });
+    return rows;
 }
 
 MenuRow SettingsMenu::volumeRow(const char* label_key, int& setting, const char* help_key) {

@@ -1,0 +1,10 @@
+# Whether there is a newer version of the game, and the addresses of its pages.
+add_library(updates STATIC updates.cpp web_text.cpp)
+target_include_directories(updates PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
+target_link_libraries(updates PUBLIC core debug_tools)
+if(WIN32)
+    target_link_libraries(updates PRIVATE winhttp)
+endif()
+if(MSVC)
+    target_compile_options(updates PRIVATE /W4 /utf-8)
+endif()

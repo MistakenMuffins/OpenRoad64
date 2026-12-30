@@ -157,6 +157,7 @@ void updateSky(Drawing& drawing, const Settings& settings) {
     }
     const bool is_new = settings.has_new_clouds && drawing.new_sky->strips && !drawing.new_sky->clouds.empty();
     drawing.sky = is_new ? *drawing.new_sky : Panorama{drawing.uploaded.sky};
+    drawing.sky.is_still = !settings.sky_turns;
 }
 
 std::unique_ptr<Drawing> startDrawing(const Settings& settings, std::string& problem) {

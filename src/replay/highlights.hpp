@@ -13,5 +13,5 @@ struct Highlight {
 
 constexpr std::size_t HIGHLIGHT_COUNT = 3;
 
-// In the order of the race. No two show the same moment. What the players here did comes before what is just as good.
+// In the order of the race. No two show the same moment, or the same rider. What the players here did comes before what is just as good.
 std::vector<Highlight> highlightsOf(const Replay& replay, std::size_t most = HIGHLIGHT_COUNT);

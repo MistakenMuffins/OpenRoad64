@@ -55,6 +55,7 @@ UiValue::Fields raceFields(const TextId& track, const RaceRules& rules) {
             {"police_per_km", rules.police.per_km},
             {"sun_height", rules.sun_height},
             {"day_minutes", rules.day_minutes},
+            {"weather_minutes", rules.weather_minutes},
             {"weather", std::move(weather)}};
 }
 

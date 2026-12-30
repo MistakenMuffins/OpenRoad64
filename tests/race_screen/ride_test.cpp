@@ -57,6 +57,7 @@
 #include "game/race/score.hpp"
 #include "game/race/track_path.hpp"
 #include "game/things/placed_lights.hpp"
+#include "game/weather_kinds.hpp"
 #include "game/things/moving_object.hpp"
 #include "game/traffic/spawn.hpp"
 #include "mods/race_scripts.hpp"
@@ -603,7 +604,7 @@ void testScriptMenus(Drawing& drawing, const std::string& folder) {
             hud.add("rows:cheat", function() if not pcall(game.leave) and not pcall(camera.zoom, 1) then draw.text("no", 5, 5) end end)
             menu.addRow("base:pause", function()
                 return { kind = Row.ACTION, label = "Mine", on_use = function() menu.open("rows:menu") end }
-            end, { after = "main.options" })
+            end, { after = "options" })
             menu.add("rows:menu", { title = "Mine", rows = function()
                 local rows = { { kind = Row.ACTION, label = "Closer", on_use = function() camera.zoom(-1) end },
                                { kind = Row.ACTION, label = "Again", on_use = game.restart }, { kind = Row.ACTION, label = "On", on_use = game.resume },
@@ -668,6 +669,19 @@ void testScriptMenus(Drawing& drawing, const std::string& folder) {
         ride.clickRow("race.pause.quit");
         ride.clickRow("big_game.yes");
         expect(ride.screen.isDone(), "Yes leaves");
+    }
+    {
+        Hands ride(drawing, choose("base:track_milk_run"), folder);
+        ride.waitForStart();
+        ride.tap(SDL_SCANCODE_ESCAPE);
+        ride.picture("menu_pause_desktop");
+        ride.clickRow("race.pause.desktop");
+        ride.picture("menu_pause_desktop_asks");
+        ride.tap(SDL_SCANCODE_RETURN);
+        expect(!ride.screen.wantsQuit() && findCaption(*ride.screen.menu(), langText("race.pause.desktop")) >= 0, "quitting the game asks too, and begins with No");
+        ride.clickRow("race.pause.desktop");
+        ride.clickRow("big_game.yes");
+        expect(ride.screen.wantsQuit(), "Yes ends the program");
     }
     {
         // The example that the guide tells people to copy.
@@ -2208,6 +2222,20 @@ void testNewClouds(Drawing& drawing, const std::string& folder) {
         skyOf(style + "_night", {.clouds = 0.25f}, -24);
         skyOf(style + "_up", {.clouds = 0.5f}, 45, 3);
     }
+    for (const bool is_new : {false, true}) {
+        settings.has_new_clouds = is_new;
+        const auto turned = [&](bool turns, float heading) {
+            settings.sky_turns = turns;
+            updateSky(drawing, settings);
+            return skyOf(std::format("{}_{}_{}", is_new ? "new" : "original", turns ? "turns" : "stays", heading), {.clouds = 0.5f}, -10, 0.35f, heading).pixels;
+        };
+        std::size_t differs = 0;
+        const std::vector<std::uint8_t> a = turned(false, 0.6f), b = turned(false, 1.8f);
+        for (std::size_t i = 0; i < a.size(); i++) {
+            differs += std::abs(a[i] - b[i]) > 8 ? 1 : 0;
+        }
+        expect(differs < a.size() / 200 && turned(true, 0.6f) != turned(true, 1.8f), std::format("clouds that stay are the same whichever way one looks, but for {} of {}", differs, a.size()).c_str());
+    }
     // From one amount to the next nothing may jump.
     double most = 0;
     std::vector<std::uint8_t> last;
@@ -2274,6 +2302,7 @@ void testWeather(Drawing& drawing, const std::string& folder) {
         {"snow", {.snow = 0.5f, .clouds = 0.5f, .wind = 0.25f}},
         {"blizzard", {.snow = 1, .fog = 0.5f, .clouds = 1, .wind = 1}},
         {"night_rain", {.rain = 1, .clouds = 0.5f, .wet_road = 1}, -24},
+        {"heat", {.heat = 1}},
     };
     RaceChoices choices = choose("base:track_milk_run", 1);
     choices.computer_riders.count = 8;
@@ -4901,8 +4930,9 @@ void testReplay(Drawing& drawing, const std::string& folder) {
     // As if there had been three crashes.
     Replay three = *replay;
     three.crashes.clear();
-    for (const std::uint32_t second : {4u, 11u, 18u}) {
-        three.crashes.push_back({second * three.steps_per_second, three.own_riders[0], 500});
+    for (std::uint16_t number = 0; number < 3; number++) {
+        const RiderId rider = {static_cast<decltype(RiderId::index)>(three.own_riders[0].index + number), three.own_riders[0].generation};  // never the same one twice
+        three.crashes.push_back({(4 + number * 7u) * three.steps_per_second, rider, 500});
     }
     replay = std::make_shared<const Replay>(std::move(three));
     watch(ReplayPart::CRASHES, [&](ReplayRace& race, Hands& watcher) {
@@ -6404,6 +6434,74 @@ void testComputerRiders(Drawing& drawing, const std::string& folder) {
     }
 }
 
+// The player's own songs, from files of several kinds. `real` can have more, of any kind; it is only read.
+void testOwnMusic(const std::string& folder, const std::string& rom_path) {
+    namespace fs = std::filesystem;
+    const fs::path place = fs::path(folder) / "own_music";
+    fs::remove_all(place);
+    fs::create_directories(place / "an album");
+    std::vector<float> tone;
+    for (int i = 0; i < Mixer::RATE; i++) {
+        tone.push_back(std::sin(static_cast<float>(i) * 0.06f) * 0.5f);
+        tone.push_back(0);
+    }
+    writeWav(place / "First Song.WAV", tone, 2);
+    {
+        // Frames of an .mp3 with nothing in them: 128 kbit/s, 44100 Hz, two channels.
+        std::ofstream file(place / "an album/Second Song.mp3", std::ios::binary);
+        std::string frame(417, '\0');
+        frame.replace(0, 4, "\xFF\xFB\x90\x04", 4);
+        for (int i = 0; i < 200; i++) {
+            file << frame;
+        }
+    }
+    std::ofstream(place / "broken.mp3") << "no music";
+    std::ofstream(place / "readme.txt") << "no song";
+    const std::vector<OwnSong> songs = songsIn(place);
+    expect(songs.size() == 3, "songs are found, also in folders, and nothing else is one");
+    expect(songsIn(place / "nothing").empty(), "a folder that isn't there has none");
+    std::string problem;
+    for (const OwnSong& song : songs) {
+        const std::optional<Sound> sound = readOwnSong(song, problem);
+        const double seconds = sound ? static_cast<double>(sound->recording->samples.size()) / sound->recording->rate : 0;
+        std::printf("      %s: %.2f s %s\n", song.title.c_str(), seconds, sound ? "" : problem.c_str());
+        expect(song.title == "First Song" ? std::abs(seconds - 1) < 0.01 && !sound->recording->right.empty() : song.title == "Second Song" ? std::abs(seconds - 5.2) < 0.2 : !sound, "it is as long as it should be");
+    }
+
+    GameSound sound(SoundDevice::NONE);
+    sound.load(rom_path);
+    sound.waitUntilLoaded();
+    sound.useMusicFolder(place);
+    sound.setMusicLevel(MusicLevel::MENU);
+    Settings settings;
+    Uint64 now = SDL_NS_PER_SECOND;
+    const auto titlesOf = [&](SongChoice choice, int direction) {
+        settings.songs = static_cast<int>(choice);
+        std::set<std::string> titles;
+        for (int i = 0; i < 60; i++) {
+            for (int tries = 0; tries < 400 && (tries < 3 || sound.songTitle().empty()); tries++) {
+                sound.update(settings, now += SDL_NS_PER_SECOND / 60);
+                SDL_Delay(sound.songTitle().empty() ? 1 : 0);
+            }
+            titles.insert(sound.songTitle());
+            sound.skipSong(direction);
+        }
+        for (const std::string& title : titles) {
+            std::printf("      %s\n", title.c_str());
+        }
+        return titles;
+    };
+    while (sound.isLookingForSongs()) {
+        sound.update(settings, now += SDL_NS_PER_SECOND / 60);
+    }
+    const std::set<std::string> own = {"First Song", "Second Song"};
+    const std::set<std::string> game = titlesOf(SongChoice::GAME, 1), both = titlesOf(SongChoice::BOTH, 1), back = titlesOf(SongChoice::BOTH, -1);
+    expect(game.size() > 1 && !game.contains("First Song") && !game.contains(""), "only the game's songs");
+    expect(both.size() == game.size() + 2 && both == back, "both, forwards and backwards");
+    expect(titlesOf(SongChoice::OWN, 1) == own, "only the player's");
+    fs::remove_all(place);
+}
+
 // The music's volume by what is on the screen, as in the original.
 void testSound(Drawing& drawing, const std::string& folder, const std::string& rom_path) {
     GameSound& sound = silentSound();
@@ -6771,6 +6869,36 @@ void testFreeRoam(Drawing& drawing, const std::string& folder) {
     RaceChoices choices = choose("base:track_bayside", 4, GameMode::FREE_ROAM);
     choices.vehicles_per_km = 5;
     choices.people_per_km = 2.5f;
+    {
+        const auto lengthsOf = [](const RaceChoices& of) { return std::pair(rulesOf(of).day_minutes, rulesOf(of).weather_minutes); };
+        RaceChoices other = choices;
+        expect(lengthsOf(other) == std::pair(10.0f, 5.0f), "a free roam has a day of 10 minutes and other weather every 5");
+        other.mode = GameMode::THRASH;
+        expect(lengthsOf(other) == std::pair(0.0f, 0.0f), "in any other race the sky stands still");
+        other.day_minutes = 3;
+        other.weather_minutes = 2;
+        expect(lengthsOf(other) == std::pair(3.0f, 2.0f), "unless the player wants it otherwise");
+        other = choices;
+        other.player_count = 1;
+        other.weather_minutes = 0.05f;
+        std::vector<Weather> seen[2];
+        for (std::vector<Weather>& weathers : seen) {
+            Hands changing(drawing, other, folder, 30);
+            for (int i = 0; i < 40; i++) {
+                changing.go(1);
+                if (const Weather& now = changing.world().sky.weather; weathers.empty() || weathers.back() != now) {
+                    weathers.push_back(now);
+                }
+            }
+            expect(changing.world().sky.sun_height < 42, "the sun goes down meanwhile");
+        }
+        std::set<std::size_t> kinds;
+        for (const Weather& weather : seen[0]) {
+            kinds.insert(static_cast<std::size_t>(std::ranges::find(weatherKinds(), weather, &WeatherKind::weather) - weatherKinds().begin()));
+        }
+        expect(seen[0].size() >= 12 && kinds.size() >= 5 && !kinds.contains(weatherKinds().size()), std::format("the weather changed {} times, {} kinds", seen[0].size() - 1, kinds.size()).c_str());
+        expect(seen[0] == seen[1], "the same race has the same weather");
+    }
     Hands ride(drawing, choices, folder, 30);
     ride.go(1);
     ride.picture("roam_countdown");
@@ -6782,7 +6910,7 @@ void testFreeRoam(Drawing& drawing, const std::string& folder) {
     ride.race.stage = [&](World& world) {
         for (std::size_t i = 1; i < ride.race.ownRiders().size(); i++) {
             Rider& rider = *world.riders.find(ride.race.ownRiders()[i]);
-            const Vec2f place = roads.middleAt({static_cast<int>(i) * 550, 0.5f});
+            const Vec2f place = roads.middleAt({roads.curveCount() * static_cast<int>(i) / 4, 0.5f});
             rider.machine.body.pos = {place.x, place.y, rider.machine.body.pos.z};
             rider.wish = StateOrder::PUT_BACK;
         }
@@ -7701,6 +7829,11 @@ int main(int argc, char** argv) {
             testReplacing(*drawing, folder);
             stopWatchdog();
             expect(log.problems() == 0, "nothing in the log");
+            return finishTest("ride_test");
+        }
+        if (part == "own_music") {
+            testOwnMusic(folder, argv[1]);
+            stopWatchdog();
             return finishTest("ride_test");
         }
         if (part == "roam") {

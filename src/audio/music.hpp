@@ -8,6 +8,7 @@
 #include <array>
 #include <functional>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "audio/mixer.hpp"
@@ -56,6 +57,12 @@ struct Music {
     Known known = {};
 };
 
+// What a menu needs of whoever plays the music.
+struct MusicPlayer {
+    std::function<std::string()> title;  // of the song that plays; empty: none
+    std::function<void(int direction)> skip;
+};
+
 // The game's songs in the order that they have before they are shuffled. The last one counts as the current one, so that the
 // first comes first. Doesn't play yet.
 void RR_musicInit(Music& music, std::vector<Song> songs);
@@ -76,6 +83,8 @@ void RR_musicSetTarget(Music& music);
 // Once in each picture: starts the next song when one is over, and moves the volume.
 void RR_musicUpdate(Music& music, Mixer& mixer, float seconds);
 
+// The next one in the list, or with -1 the one before. Nothing happens while one was asked for with chooseSong().
+void skipSong(Music& music, Mixer& mixer, int direction);
 // This one over and over, from its beginning. Nothing: back to the list.
 void chooseSong(Music& music, Mixer& mixer, std::optional<Song> song);
 const Song* currentSong(const Music& music);

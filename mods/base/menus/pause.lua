@@ -19,12 +19,12 @@ end
 -- Rows from mods go below these.
 menu.add("base:pause", {
     look = Look.GAME,
-    left = 120, top = 172, bottom = 230, size = original.SMALL,
+    left = 120, top = 184, bottom = 230, size = original.SMALL,
     rows = function()
         return {
-            { kind = Row.ACTION, label_key = "race.pause.go_on", x = 120, y = 61, size = SIZE, on_use = game.resume },
+            { kind = Row.ACTION, label_key = "race.pause.go_on", x = 120, y = 56, size = SIZE, on_use = game.resume },
             {
-                kind = Row.ACTION, key = "leave", label_key = leaveKey(), x = 120, y = 101, size = SIZE,
+                kind = Row.ACTION, key = "leave", label_key = leaveKey(), x = 120, y = 88, size = SIZE,
                 on_use = function()
                     -- Only there it costs anything: once the race has started, as much as a wreck.
                     if game.isBigGame() then
@@ -34,23 +34,30 @@ menu.add("base:pause", {
                     end
                 end,
             },
-            { kind = Row.ACTION, key = "options", label_key = "main.options", x = 120, y = 141, size = SIZE, on_use = function() menu.open("base:pause_options") end },
+            { kind = Row.ACTION, key = "options", label_key = "main.options", x = 120, y = 120, size = SIZE, on_use = function() menu.open("base:pause_options") end },
+            { kind = Row.ACTION, key = "desktop", label_key = "race.pause.desktop", x = 120, y = 152, size = SIZE, on_use = function() menu.open("base:pause_desktop") end },
         }
     end,
 })
 
-menu.add("base:pause_quit", {
-    look = Look.GAME,
-    size = 0.83 * original.LARGE,
-    draw = function(view) original.text(view, langText("race.pause.quit_race"), 100, 50, { size = 0.83 * original.LARGE }) end,
-    rows = function()
-        return {
-            { kind = Row.ACTION, key = "yes", label_key = "big_game.yes", x = 100, y = 91, on_use = game.leave },
-            { kind = Row.ACTION, key = "no", label_key = "big_game.no", x = 100, y = 131, on_use = menu.close },
-        }
-    end,
-    first_key = "no",
-})
+-- Asks before it does that.
+local function addQuestion(id, question_key, on_yes)
+    menu.add(id, {
+        look = Look.GAME,
+        size = 0.83 * original.LARGE,
+        draw = function(view) original.text(view, langText(question_key), 100, 50, { size = 0.83 * original.LARGE, width = 210 }) end,
+        rows = function()
+            return {
+                { kind = Row.ACTION, key = "yes", label_key = "big_game.yes", x = 100, y = 91, on_use = on_yes },
+                { kind = Row.ACTION, key = "no", label_key = "big_game.no", x = 100, y = 131, on_use = menu.close },
+            }
+        end,
+        first_key = "no",
+    })
+end
+
+addQuestion("base:pause_quit", "race.pause.quit_race", function() game.leave() end)
+addQuestion("base:pause_desktop", "race.pause.quit_game", function() game.quit() end)
 
 menu.add("base:pause_options", {
     look = Look.GAME,

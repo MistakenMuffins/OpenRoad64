@@ -37,6 +37,9 @@ GameSound::GameSound(SoundDevice device)
 
 GameSound::~GameSound() {
     // Else it would wait until all of them are read.
+    if (m_reading_song) {
+        *m_reading_song->stop = true;
+    }
     for (const auto& sounds : {m_sounds_read_for, m_mod_sounds, m_reading_song ? m_reading_song->from : nullptr}) {
         if (sounds != nullptr) {
             sounds->giveUp();
@@ -115,12 +118,43 @@ void GameSound::takeModSounds() {
         ::chooseSong(m_music, m_mixer, std::nullopt);  // the wanted one is another one now, even if its name is the same
     }
     if (m_assets) {
-        changeSongs(m_music, m_mixer, songsToPlay(), [this](int count) { return RR_randI(m_picker.random(), count); });
+        changeSongs();
         findWantedSong();
     }
 }
 
+// --- Of the player ---
+
+void GameSound::useMusicFolder(const std::filesystem::path& folder) {
+    m_music_folder = folder;
+    lookForSongs();
+}
+
+void GameSound::lookForSongs() {
+    if (!m_music_folder.empty() && !m_looking.valid()) {
+        m_looking = std::async(std::launch::async, songsIn, m_music_folder);
+    }
+}
+
+const OwnSong* GameSound::findOwnSong(const TextId& id) const {
+    const auto found = std::ranges::find(m_own_songs, id, &OwnSong::id);
+    return found != m_own_songs.end() ? &*found : nullptr;
+}
+
+void GameSound::changeSongs() { ::changeSongs(m_music, m_mixer, songsToPlay(), [this](int count) { return RR_randI(m_picker.random(), count); }); }
+
 std::vector<Song> GameSound::songsToPlay() const {
+    std::vector<Song> own;
+    if (m_song_choice != SongChoice::GAME) {
+        for (const OwnSong& song : m_own_songs) {
+            if (!m_broken_songs.contains(song.id)) {
+                own.push_back({song.id, {}});
+            }
+        }
+    }
+    if (m_song_choice == SongChoice::OWN && !own.empty()) {
+        return own;
+    }
     std::vector<Song> songs = originalSongs(*m_assets);
     for (Song& song : songs) {
         if (m_mod_sounds->hasSong(song.id)) {
@@ -128,11 +162,15 @@ std::vector<Song> GameSound::songsToPlay() const {
         }
     }
     std::ranges::transform(m_mod_sounds->addedSongs(), std::back_inserter(songs), [](const TextId& id) { return Song{id, {}}; });
+    songs.insert(songs.end(), std::make_move_iterator(own.begin()), std::make_move_iterator(own.end()));
     return songs;
 }
 
 SongState GameSound::readSong(const TextId& id, Sound& sound) {
-    if (m_reading_song && (m_reading_song->id != id || m_reading_song->from != m_mod_sounds)) {
+    const OwnSong* const own = findOwnSong(id);
+    const std::shared_ptr<const ModSounds> wanted_from = own != nullptr ? nullptr : m_mod_sounds;
+    if (m_reading_song && (m_reading_song->id != id || m_reading_song->from != wanted_from)) {
+        *m_reading_song->stop = true;
         // Another one is wanted by now. Waiting for the old one would stop the picture.
         if (m_reading_song->sound.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
             return SongState::NOT_YET;
@@ -140,7 +178,19 @@ SongState GameSound::readSong(const TextId& id, Sound& sound) {
         m_reading_song.reset();
     }
     if (!m_reading_song) {
-        m_reading_song = {id, m_mod_sounds, std::async(std::launch::async, [from = m_mod_sounds, id] { return from->readSong(id); })};
+        const auto stop = std::make_shared<std::atomic<bool>>(false);
+        const auto read = [from = wanted_from, id, stop, song = own != nullptr ? *own : OwnSong()] {
+            if (from != nullptr) {
+                return from->readSong(id);
+            }
+            std::string problem;
+            std::optional<Sound> sound = readOwnSong(song, problem, stop.get());
+            if (!sound && !*stop) {
+                LOG_WARNING("sound", "a song in the music folder ({}) can't be played: {}", id.text(), problem);
+            }
+            return sound;
+        };
+        m_reading_song = {id, wanted_from, stop, std::async(std::launch::async, read)};
     }
     if (m_reading_song->sound.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
         return SongState::NOT_YET;
@@ -148,6 +198,9 @@ SongState GameSound::readSong(const TextId& id, Sound& sound) {
     std::optional<Sound> read = m_reading_song->sound.get();
     m_reading_song.reset();
     if (!read) {
+        if (own != nullptr) {
+            m_broken_songs.insert(id);
+        }
         return SongState::BROKEN;
     }
     sound = std::move(*read);
@@ -161,9 +214,28 @@ void GameSound::update(const Settings& settings, Uint64 now_ns) {
     if (m_reading_mods.valid() && m_reading_mods.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         takeModSounds();
     }
+    const bool is_in_front = SDL_GetKeyboardFocus() != nullptr;
+    if (is_in_front && !std::exchange(m_was_in_front, is_in_front)) {
+        lookForSongs();
+    }
+    m_was_in_front = is_in_front;
+    bool has_other_songs = std::exchange(m_song_choice, static_cast<SongChoice>(settings.songs)) != static_cast<SongChoice>(settings.songs);
+    if (m_looking.valid() && m_looking.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        std::vector<OwnSong> found = m_looking.get();
+        if (!std::ranges::equal(found, m_own_songs, {}, &OwnSong::id, &OwnSong::id)) {
+            LOG_INFO("sound", "{} songs in the music folder", found.size());
+            m_own_songs = std::move(found);
+            m_broken_songs.clear();
+            has_other_songs = true;
+        }
+    }
+    // Without any left all of the player's were broken: then the game's play.
+    if (m_assets && (has_other_songs || m_music.songs.empty())) {
+        changeSongs();
+    }
     const float seconds = m_last_ns == 0 ? 0 : std::min(static_cast<float>(now_ns - m_last_ns) / 1e9f, LONGEST_SECONDS);
     m_varies = settings.vary_sounds;
-    const bool is_heard = settings.background_sound || SDL_GetKeyboardFocus() != nullptr;
+    const bool is_heard = settings.background_sound || is_in_front;
     // The same curve as everywhere else: half of it sounds about half as loud.
     const float volume = is_heard ? static_cast<float>(settings.volume) / VOLUME_MAX : 0;
     m_mixer.setLoudness(volume * volume);
@@ -286,4 +358,20 @@ void GameSound::findWantedSong() {
 TextId GameSound::song() const {
     const Song* const song = m_mixer.isPlaying(m_music.handle) ? currentSong(m_music) : nullptr;
     return song != nullptr ? song->id : TextId();
+}
+
+std::string GameSound::songTitle() const {
+    const TextId now = song();
+    if (now.empty()) {
+        return "";
+    }
+    if (const OwnSong* const own = findOwnSong(now)) {
+        return own->title;
+    }
+    // "base:song_some_name"
+    std::string title = now.text().substr(now.mod().size() + 1);
+    title = title.starts_with("song_") ? title.substr(5) : title;
+    std::ranges::replace(title, '_', ' ');
+    title[0] = title[0] >= 'a' && title[0] <= 'z' ? static_cast<char>(title[0] - 'a' + 'A') : title[0];
+    return title;
 }

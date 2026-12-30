@@ -11,6 +11,7 @@
 #include "picture_scene.hpp"
 #include "program/languages.hpp"
 #include "road_scene.hpp"
+#include "updates/updates.hpp"
 
 namespace {
 
@@ -21,6 +22,8 @@ enum Row : int {
 #if OR64_DEV_TOOLS
     ROW_VIEWER,
 #endif
+    ROW_DISCORD,
+    ROW_UPDATE,
     ROW_EXIT,
     ROW_COUNT,
 };
@@ -28,11 +31,11 @@ enum Row : int {
 constexpr float MARGIN = 96.0f;
 constexpr float TITLE_TOP = 130.0f;
 constexpr SDL_FRect TITLE_PICTURE = {MARGIN, 100.0f, 980.0f, 340.0f};  // a title.png is fitted inside this
-constexpr float ROWS_TOP = 500.0f;
-constexpr float ROW_HEIGHT = 84.0f;
+constexpr float ROWS_TOP = 470.0f;
+constexpr float ROW_HEIGHT = 76.0f;
 constexpr float ROW_WIDTH = 560.0f;
 constexpr float ROW_TEXT_INSET = 34.0f;
-constexpr float HELP_TOP = ROWS_TOP + int(ROW_COUNT) * ROW_HEIGHT + 40.0f;
+constexpr float HELP_GAP = 24.0f;  // below the last row
 constexpr float HELP_LINE_HEIGHT = 32.0f;
 constexpr float VERSION_MARGIN = 24.0f;
 
@@ -97,6 +100,7 @@ Launcher::Launcher(SDL_Window* window, SDL_Renderer* renderer, std::string setti
     m_menu_art.useRenderer(renderer);
     m_ui.setLauncherKnowledge(m_menu_art);
     m_ui.setOpenSettings([this] { m_settings_menu.open(m_input.deviceInUse()); });
+    m_ui.setQuit([this] { m_result = LauncherResult::EXIT; });
     m_ui.setOpenObjectEditor([this] { m_result = LauncherResult::OPEN_OBJECT_EDITOR; });
     m_ui.setOpenWorldEditor([this] { m_result = LauncherResult::OPEN_WORLD_EDITOR; });
     m_ui.setOpenAnimationMaker([this] { m_result = LauncherResult::OPEN_ANIMATION_MAKER; });
@@ -188,12 +192,13 @@ void Launcher::selectNext(int direction) {
     select(row);
 }
 
-bool Launcher::isShown([[maybe_unused]] int row) const {
+bool Launcher::isShown(int row) const {
 #if OR64_DEV_TOOLS
-    return row != ROW_VIEWER || m_settings.shows_viewer;
-#else
-    return true;
+    if (row == ROW_VIEWER) {
+        return m_settings.shows_viewer;
+    }
 #endif
+    return row != ROW_UPDATE || !m_newer_version.empty();
 }
 
 int Launcher::placeOf(int row) const {
@@ -258,6 +263,12 @@ void Launcher::activate(int row) {
         openViewer();
         break;
 #endif
+    case ROW_DISCORD:
+        m_message = m_settings_menu.openPage(DISCORD_INVITE);
+        break;
+    case ROW_UPDATE:
+        m_message = m_settings_menu.openPage(RELEASES_PAGE);
+        break;
     case ROW_EXIT:
         m_result = LauncherResult::EXIT;
         break;
@@ -400,6 +411,10 @@ std::string Launcher::rowLabel(int row) const {
     case ROW_VIEWER:
         return langText("launcher.viewer");
 #endif
+    case ROW_DISCORD:
+        return langText("launcher.discord");
+    case ROW_UPDATE:
+        return langText("launcher.update", {{"version", m_newer_version}});
     default:
         return langText("launcher.exit");
     }
@@ -415,6 +430,10 @@ std::string Launcher::rowHelp(int row) const {
     case ROW_VIEWER:
         return langText("launcher.viewer.help");
 #endif
+    case ROW_DISCORD:
+        return langText("launcher.discord.help");
+    case ROW_UPDATE:
+        return langText("launcher.update.help");
     default:
         return "";
     }
@@ -454,18 +473,18 @@ void Launcher::drawMenu(float width, float scale) {
         }
         const SDL_FRect rect = rowRect(placeOf(row));
         const bool selected = row == m_selected;
-        const bool needs_rom = row != ROW_ROM && row != ROW_SETTINGS && row != ROW_EXIT;
+        const bool needs_rom = row != ROW_ROM && row != ROW_SETTINGS && row != ROW_DISCORD && row != ROW_UPDATE && row != ROW_EXIT;
         const bool usable = !needs_rom || m_rom_status == RomStatus::READY;
         if (selected) {
             painter.highlight(rect);
         }
-        const TextStyle style = {34.0f, 5.5f, 0.0f, !usable ? UNUSABLE : selected ? CREAM : DIM};
+        const TextStyle style = {34.0f, 5.5f, 0.0f, !usable ? UNUSABLE : selected || row == ROW_UPDATE ? CREAM : DIM};
         painter.text(rowLabel(row), rect.x + ROW_TEXT_INSET, rect.y + (rect.h - style.height) / 2.0f, style);
     }
     const bool has_message = !m_message.empty();
     const TextStyle help = {19.0f, 2.8f, 0.0f, has_message ? CREAM : DIM};
     const float left = MARGIN + ROW_TEXT_INSET;
-    painter.lines(has_message ? m_message : rowHelp(m_selected), left, HELP_TOP, width - left - MARGIN, HELP_LINE_HEIGHT, help);
+    painter.lines(has_message ? m_message : rowHelp(m_selected), left, rowRect(placeOf(ROW_COUNT)).y + HELP_GAP, width - left - MARGIN, HELP_LINE_HEIGHT, help);
     const TextStyle version = {17.0f, 2.6f, 0.0f, DIM};
     painter.textRight(langText("launcher.version", {{"version", OR64_VERSION}}), width - VERSION_MARGIN,
                       SCREEN_HEIGHT - VERSION_MARGIN - version.height, version);

@@ -22,7 +22,7 @@
 #include "program/object_files.hpp"
 #include "program/replacements.hpp"
 #include "settings/weapon_names.hpp"
-#include "settings/weather_kinds.hpp"
+#include "game/weather_kinds.hpp"
 #include "worlds/map_set.hpp"
 
 namespace {
@@ -540,6 +540,13 @@ void RacePage::addSetupFunctions() {
         }
         m_choices.day_minutes = static_cast<float>(minutes);
     });
+    command("setWeatherLength", [this](const UiArgs& args) {
+        const double minutes = args.number();
+        if (!(minutes >= 0 && minutes <= static_cast<double>(LONGEST_DAY))) {
+            args.fail("needs a number of minutes from 0 to 1440");
+        }
+        m_choices.weather_minutes = static_cast<float>(minutes);
+    });
     command("setWeather", [this](const UiArgs& args) {  // what isn't named is 0; nil: another weather in every race
         if (args.isNil()) {
             m_choices.weather.reset();
@@ -692,6 +699,11 @@ void RacePage::addOnlineFunctions() {
                                             {"is_race_on", game.is_race_on}, {"is_other_version", game.is_other_version}});
         }
         return UiValue(std::move(games));
+    });
+    command("searchAgain", [this](const UiArgs&) {
+        m_search.reset();
+        m_is_searching = false;  // the next update() begins anew
+        return UiValue();
     });
     const auto asHost = [this](const UiArgs& args) -> OnlineGame& {
         if (!m_online || !m_online->isHost() || !m_online->isConnected()) {

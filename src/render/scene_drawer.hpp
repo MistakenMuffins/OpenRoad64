@@ -47,11 +47,12 @@ public:
         std::uint32_t lights = 0;      // of which the beams and glows are seen
         std::uint32_t halos = 0;
         bool windows_glow = false;     // those far away
+        bool is_hot = false;           // the air shimmers
         std::uint64_t instances = 0;
         std::uint64_t triangles = 0;
     };
     // What this view sees. `picture_height` is that of the picture the view is a part of.
-    // `depth_picture`: the number of the texture that will have the picture's depth, for the halos.
+    // `depth_picture`: the number of the texture that will have the picture's depth, for the halos and the heat.
     // `shadows`: from prepareShadows() for the same view, and the map that they are drawn to; nothing without shadows. `lamp_map`:
     // the one for prepareLampShadows().
     ViewDraws prepareView(const View& view, const PixelRect& rect, const PixelRect& picture, const RenderSettings& settings,
@@ -102,7 +103,7 @@ private:
     // The lamps nearest to the camera, for all that they light and for their beams. `rect`: see prepareView().
     void setLamps(GpuView& out, const View& view, const PixelRect& rect, FrameMemory& memory);
     // Returns how many there are.
-    std::uint32_t setHalos(GpuView& out, const View& view, std::uint32_t depth_picture, FrameMemory& memory);
+    std::uint32_t setHalos(GpuView& out, const View& view, FrameMemory& memory);
     // For the shadow map, whose middle is `middle`. `eye` is the player's camera: his levels of detail throw the shadows.
     void collectCasters(const PlacedScene& scene, const GpuView& sun, const Vec3d& middle, const Vec3d& eye, float detail_distance);
     void collectLampCasters(const PlacedScene& scene, const GpuView& lamp, const Vec3d& place, const Vec3d& eye, float detail_distance);

@@ -151,6 +151,7 @@ struct Panorama {
     // How many columns a view shows. 0: as many as keep the shape of the pictures. The original always
     // shows 320, so with two players side by side or on top of each other the sky is stretched.
     float columns = 0;
+    bool is_still = false;  // it doesn't turn with the camera, and no wind moves its clouds
 };
 
 // Behind everything.
@@ -183,6 +184,7 @@ struct SceneWeather {
     Rgba cloud_color;
     Vec2f clouds_moved;
     float wet = 0;    // shining roads
+    float heat = 0;   // of the air over the ground: what is far away shimmers, and roads there mirror the sky
     float white = 0;  // snow on the ground
     float bolt = 0;   // how bright the lightning is in the sky, and where: in radians from x to y
     float bolt_heading = 0;

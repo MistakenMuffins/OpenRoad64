@@ -467,10 +467,26 @@ int skyDayLength(ScriptState& state, const Args& args) {
     return giveNumber(args, raceFor(state, args.call()).sky.day_minutes);
 }
 
+int skySetWeatherLength(ScriptState& state, const Args& args) {
+    World& world = raceToChange(state, args.call());
+    args.expectCount(1);
+    const float minutes = args.number("a number of minutes");
+    if (!(minutes >= 0 && minutes <= LONGEST_DAY)) {
+        fail("{} must be from 0 to {} minutes", args.call().text(), LONGEST_DAY);
+    }
+    world.sky.weather_minutes = minutes;
+    return 0;
+}
+
+int skyWeatherLength(ScriptState& state, const Args& args) {
+    args.expectCount(0);
+    return giveNumber(args, raceFor(state, args.call()).sky.weather_minutes);
+}
+
 int skySetWeather(ScriptState& state, const Args& args) {
     World& world = raceToChange(state, args.call());
     args.expectCount(1);
-    const Options options(args, 0, {"rain", "snow", "fog", "fog_clouds", "clouds", "darkness", "wind", "lightning", "wet_road"});
+    const Options options(args, 0, {"rain", "snow", "fog", "fog_clouds", "clouds", "darkness", "wind", "lightning", "wet_road", "heat"});
     Weather weather = world.sky.weather;  // a mistake in one part changes none
     for (const auto& [name, part] : WEATHER_PARTS) {
         if (options.has(name)) {
@@ -1938,6 +1954,8 @@ constexpr GameFunction GAME_FUNCTIONS[] = {
     {"sky", "sunHeight", skySunHeight},
     {"sky", "setDayLength", skySetDayLength},
     {"sky", "dayLength", skyDayLength},
+    {"sky", "setWeatherLength", skySetWeatherLength},
+    {"sky", "weatherLength", skyWeatherLength},
     {"sky", "setWeather", skySetWeather},
     {"sky", "weather", skyWeather},
     {"content", "addBike", contentAddBike},

@@ -43,7 +43,7 @@ bool isSame(const RaceSetup& a, const RaceSetup& b) {
            a.rules.has_n64_jumps == b.rules.has_n64_jumps && a.rules.wheelie_steps == b.rules.wheelie_steps && a.rules.handling == b.rules.handling &&
            a.rules.everybodys_power == b.rules.everybodys_power && a.rules.computer_riders == b.rules.computer_riders && a.rules.vehicles_per_km == b.rules.vehicles_per_km &&
            a.rules.people_per_km == b.rules.people_per_km && a.rules.police == b.rules.police && a.rules.sun_height == b.rules.sun_height &&
-           a.rules.day_minutes == b.rules.day_minutes && a.rules.weather == b.rules.weather;
+           a.rules.day_minutes == b.rules.day_minutes && a.rules.weather == b.rules.weather && a.rules.weather_minutes == b.rules.weather_minutes;
 }
 
 }  // namespace

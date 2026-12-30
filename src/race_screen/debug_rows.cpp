@@ -23,11 +23,13 @@ struct TimeOfDay {
     bool sun_rises;
 };
 constexpr TimeOfDay TIMES[] = {{"debug.time.morning", 10, true}, {"race.time.day", 45, false}, {"race.time.evening", 10, false}, {"race.time.night", -24, false}};
-constexpr float DAYS[] = {0, 24, 12, 6, 3, 1};  // minutes
+constexpr float DAYS[] = {0, 24, 12, 10, 6, 3, 1};  // minutes
+constexpr float WEATHER_LENGTHS[] = {0, 20, 10, 5, 2, 1};
 
 // In the order of WEATHER_PARTS.
 constexpr const char* WEATHER_KEYS[] = {"race.weather.part.rain",     "race.weather.part.snow", "race.weather.part.fog",  "race.weather.part.fog_clouds",
-                                        "race.weather.part.clouds",   "race.weather.part.darkness", "race.weather.part.wind", "race.weather.part.lightning", "race.weather.part.wet_road"};
+                                        "race.weather.part.clouds",   "race.weather.part.darkness", "race.weather.part.wind", "race.weather.part.lightning", "race.weather.part.wet_road",
+                                        "race.weather.part.heat"};
 static_assert(std::size(WEATHER_KEYS) == std::size(WEATHER_PARTS));
 
 constexpr float VEHICLE_AHEAD = 200, PERSON_AHEAD = 100, POLICE_AHEAD = 100;  // metres
@@ -135,14 +137,18 @@ std::vector<MenuRow> DebugRows::skyRows() {
             world.sky.sun_rises = rises;
         });
     };
-    std::vector<std::string> days;
-    int day = -1;
-    for (const float minutes : DAYS) {
-        if (minutes == sky.day_minutes) {
-            day = static_cast<int>(days.size());
+    const auto lengths = [](std::span<const float> all, float chosen, const char* none_key, const char* minutes_key) {
+        std::pair<std::vector<std::string>, int> found = {{}, -1};
+        for (const float minutes : all) {
+            if (minutes == chosen) {
+                found.second = static_cast<int>(found.first.size());
+            }
+            found.first.push_back(minutes == 0 ? langText(none_key) : langText(minutes_key, {{"n", plain(minutes)}}));
         }
-        days.push_back(minutes == 0 ? langText("race.day_length.still") : langText("race.day_length.minutes", {{"n", plain(minutes)}}));
-    }
+        return found;
+    };
+    auto [days, day] = lengths(DAYS, sky.day_minutes, "race.day_length.still", "race.day_length.minutes");
+    auto [weathers, weather] = lengths(WEATHER_LENGTHS, sky.weather_minutes, "race.weather_length.never", "race.weather_length.minutes");
     std::vector<MenuRow> rows = {
         heading("race.time"),
         choice("race.time", time_help, std::move(times), time, [=](int chosen) { setSun(TIMES[chosen].sun_height, TIMES[chosen].sun_rises); }),
@@ -152,6 +158,7 @@ std::vector<MenuRow> DebugRows::skyRows() {
         heading("debug.time_speed.heading"),
         slider("debug.time_speed", "debug.time_speed.help", world().time_speed, SLOWEST_TIME, FASTEST_TIME, 0.05f, percent(world().time_speed), [this](float speed) { change([=](World& world) { world.time_speed = speed; }); }),
         heading("race.weather"),
+        choice("race.weather_length", "race.weather_length.help", std::move(weathers), weather, [this](int chosen) { change([=](World& world) { world.sky.weather_minutes = WEATHER_LENGTHS[chosen]; }); }),
     };
     for (std::size_t i = 0; i < std::size(WEATHER_PARTS); i++) {
         float Weather::* const part = WEATHER_PARTS[i].second;
@@ -299,6 +306,7 @@ void DebugRows::restart() {
     m_next.sun_height = world().sky.sun_height;
     m_next.day_minutes = world().sky.day_minutes;
     m_next.weather = world().sky.weather;
+    m_next.weather_minutes = world().sky.weather_minutes;
     m_driver.restartWith(m_next, m_settings.bugs);
 }
 

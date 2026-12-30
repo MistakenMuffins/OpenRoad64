@@ -56,6 +56,9 @@ public:
     RacePage& racePage() { return m_race_page; }
     RomStatus romStatus() const { return m_rom_status; }
 
+    // One that can be downloaded: it gets a row of its own. Empty if there is none.
+    void setNewerVersion(const std::string& version) { m_newer_version = version; }
+
     // Shows a line of text under the menu, e.g. after coming back from the game.
     void showMessage(const std::string& message);
 #if OR64_DEV_TOOLS
@@ -66,7 +69,7 @@ public:
     void reopen() { m_result = LauncherResult::OPEN; }
 
     // For the test.
-    int selectedRow() const { return m_selected; }
+    int selectedRow() const { return placeOf(m_selected); }  // of those that are shown
     const std::string& message() const { return m_message; }
     static SDL_FRect rowRect(int place);  // in layout units; from the top, of those that are shown
 
@@ -113,6 +116,7 @@ private:
     LauncherResult m_result = LauncherResult::OPEN;
     int m_selected = 0;
     std::string m_message;
+    std::string m_newer_version;
     int m_frame_rate = 0;
     Uint64 m_frames = 0;  // counted since m_frames_since
     Uint64 m_frames_since = 0;

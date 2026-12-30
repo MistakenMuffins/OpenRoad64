@@ -146,6 +146,17 @@ void RR_musicUpdate(Music& music, Mixer& mixer, float seconds) {
     mixer.setVolume(music.handle, music.volume * FULL_VOLUME);
 }
 
+void skipSong(Music& music, Mixer& mixer, int direction) {
+    if (music.wanted || music.songs.empty()) {
+        return;
+    }
+    const auto count = static_cast<std::ptrdiff_t>(music.songs.size());
+    // The one after the current one comes next, and it may still be read.
+    const std::ptrdiff_t shown = static_cast<std::ptrdiff_t>(music.current) + (mixer.isPlaying(music.handle) ? 0 : 1);
+    music.current = static_cast<std::size_t>(((shown + direction - 1) % count + count) % count);
+    RR_musicNext(music, mixer);
+}
+
 void chooseSong(Music& music, Mixer& mixer, std::optional<Song> song) {
     const TextId now = music.wanted ? music.wanted->id : TextId();
     if (now != (song ? song->id : TextId())) {
@@ -164,7 +175,7 @@ void changeSongs(Music& music, Mixer& mixer, std::vector<Song> songs, const Pick
             songs.erase(found);
         }
     }
-    const bool has_new = !songs.empty() && !ordered.empty();
+    const bool has_new = !songs.empty();
     ordered.insert(ordered.end(), std::make_move_iterator(songs.begin()), std::make_move_iterator(songs.end()));
     music.songs = std::move(ordered);
     const auto found = std::ranges::find(music.songs, current, &Song::id);

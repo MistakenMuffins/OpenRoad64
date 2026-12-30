@@ -14,11 +14,15 @@
 
 #include "assets/sound.hpp"
 #include "audio/sound_lists.hpp"
+#include "audio/vorbis.hpp"
 #include "core/text_id.hpp"
 #include "mods/mod.hpp"
 
 // .ogg or .wav, with one or two channels at the end. Nothing if it can't be used: then `problem` says why.
 std::optional<Sound> readSoundFile(const std::string& path, const std::string& bytes, double most_seconds, std::string& problem, const std::atomic<bool>* stop = nullptr);
+
+// The same for what has been decoded already.
+std::optional<Sound> soundOf(const DecodedSound& decoded, double most_seconds, std::string& problem);
 
 class ModSounds {
 public:

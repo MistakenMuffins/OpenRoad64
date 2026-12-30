@@ -29,6 +29,7 @@
 #include "program/crash_message.hpp"
 #include "program/languages.hpp"
 #include "game/race/rules.hpp"
+#include "updates/updates.hpp"
 
 namespace {
 
@@ -618,6 +619,8 @@ void testOnlinePage(Launcher& launcher, SDL_Window* window, SDL_Renderer* render
     check(wait([&] { return page.online() == nullptr && page.openId() == "base:multiplayer"; }), "Escape on that row ends it, and one is back where it began");
     click("multiplayer.join", 0.1f);
     draw("online_join");
+    click("multiplayer.refresh", 0.1f);
+    check(page.openId() == "base:join" && rowOf(page, "multiplayer.nobody_yet") >= 0, "one can look again");
     click("race.address", 0.3f);
     type("nowhere");
     click("multiplayer.join_address", 0.1f);
@@ -1501,7 +1504,7 @@ void testSettings(SDL_Window* window, SDL_Renderer* renderer, const std::string&
         choose("HUD", "Plain");
         check(now.hud == 1, "the HUD is chosen with a click");
         const Settings before = now;
-        for (const char* label : {"Language", "Check for updates", "Discord"}) {
+        for (const char* label : {"Language"}) {
             mouseTo(launcher, window, menu.rowRect(menu.findRow(label)), 0.9f, SDL_BUTTON_LEFT);
         }
         check(now == before && menu.isOpen(), "what can't be used yet does nothing");
@@ -2009,10 +2012,44 @@ void testLettering() {
 }
 
 #if OR64_DEV_TOOLS
-enum { START, ROM, SETTINGS, VIEWER, EXIT };
+enum { START, ROM, SETTINGS, VIEWER, DISCORD, EXIT };
 #else
-enum { START, ROM, SETTINGS, EXIT };
+enum { START, ROM, SETTINGS, DISCORD, EXIT };
 #endif
+
+// The pages on the web. Nothing opens a browser here.
+void testPages(Launcher& launcher, SDL_Window* window, SDL_Renderer* renderer, const std::string& folder) {
+    std::vector<std::string> opened;
+    bool has_browser = true;
+    launcher.settingsMenu().setOpenPage([&](const char* address) {
+        opened.push_back(address);
+        return has_browser;
+    });
+    mouseToRow(launcher, window, DISCORD, SDL_BUTTON_LEFT);
+    check(opened == std::vector<std::string>{DISCORD_INVITE} && launcher.message().empty(), "Discord opens the invitation");
+    launcher.setNewerVersion("0.2");
+    savePicture(launcher, window, renderer, 1024, 768, folder + "/update_4x3.png");
+    savePicture(launcher, window, renderer, 1920, 1080, folder + "/update_16x9.png");
+    mouseToRow(launcher, window, EXIT, 0);  // where a newer version is now, with Exit below it
+    pressGamepad(launcher, SDL_GAMEPAD_BUTTON_SOUTH);
+    check(opened.size() == 2 && opened.back() == RELEASES_PAGE && launcher.result() == LauncherResult::OPEN, "a newer version has a row that opens its page");
+    has_browser = false;
+    pressKey(launcher, SDLK_RETURN);
+    check(launcher.message().find(RELEASES_PAGE) != std::string::npos, "without a browser the address is there to read");
+    launcher.setNewerVersion("");
+    has_browser = true;
+    pressKey(launcher, SDLK_F1);
+    SettingsMenu& menu = launcher.settingsMenu();
+    mouseTo(launcher, window, menu.rowRect(menu.findRow("Discord")), 0.2f, SDL_BUTTON_LEFT);
+    check(opened.size() == 4 && opened.back() == DISCORD_INVITE, "the settings have the invitation too");
+    const bool was_on = launcher.settings().check_updates;
+    clickChoice(launcher, window, "Check for updates", "Off");
+    const bool is_off = !launcher.settings().check_updates;
+    clickChoice(launcher, window, "Check for updates", "On");
+    check(was_on && is_off && launcher.settings().check_updates, "and a switch for looking for updates");
+    pressKey(launcher, SDLK_F1);
+    launcher.settingsMenu().setOpenPage([](const char*) { return false; });
+}
 
 void testFirstScreen(SDL_Window* window, SDL_Renderer* renderer, const std::string& rom, const std::string& settings, const std::string& folder) {
     {
@@ -2061,6 +2098,8 @@ void testFirstScreen(SDL_Window* window, SDL_Renderer* renderer, const std::stri
         savePicture(launcher, window, renderer, 1024, 768, folder + "/old_4x3.png");
         savePicture(launcher, window, renderer, 2560, 1080, folder + "/ultrawide_21x9.png");
 
+        testPages(launcher, window, renderer, folder);
+        mouseToRow(launcher, window, START, 0);
         pressKey(launcher, SDLK_UP);
         check(launcher.selectedRow() == EXIT, "up from the top row wraps to the bottom");
         pressKey(launcher, SDLK_DOWN);
@@ -2097,6 +2136,15 @@ void testFirstScreen(SDL_Window* window, SDL_Renderer* renderer, const std::stri
         launcher.showMessage(langText("render.no_vulkan", {{"reason", "VK_ERROR_INCOMPATIBLE_DRIVER"}}));
         savePicture(launcher, window, renderer, 1024, 768, folder + "/long_message_4x3.png");
 #endif
+        mouseToRow(launcher, window, 0, SDL_BUTTON_LEFT);
+        launcher.ui().scripts().open("base:main");
+        savePicture(launcher, window, renderer, 1280, 720, folder + "/main_menu.png");
+        clickRow(launcher, window, "main.quit", 0.1f);
+        check(launcher.result() == LauncherResult::EXIT, "Quit in the main menu ends the program");
+        launcher.reopen();
+        while (launcher.racePage().isOpen()) {
+            pressKey(launcher, SDLK_ESCAPE);
+        }
         mouseToRow(launcher, window, EXIT, 0);
         pressGamepad(launcher, SDL_GAMEPAD_BUTTON_SOUTH);
         check(launcher.result() == LauncherResult::EXIT, "gamepad A on Exit leaves");

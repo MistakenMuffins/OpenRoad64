@@ -21,6 +21,7 @@ enum class PipelineKind {
     SHADOW_SOLID,    // models in the shadow map, which has only depth
     SHADOW_CUT_OUT,
     FINISH,       // brings the views to the window's size
+    HEAT,         // the same for a view with hot air
     OVERLAY,
 };
 

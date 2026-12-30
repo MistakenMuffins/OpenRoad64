@@ -162,14 +162,14 @@ void testHighlights() {
     Replay replay;
     replay.steps_per_second = 25;
     replay.steps.resize(2500);
-    const RiderId own = {1, 1}, other = {2, 1};
+    const RiderId own = {1, 1}, other = {2, 1}, third = {3, 1}, fourth = {4, 1};
     replay.own_riders = {own};
-    replay.crashes = {{10, other, 500}, {20, own, 400}, {1000, other, 900}, {1500, other, 100}, {2000, other, 700}, {2495, other, 300}};
+    replay.crashes = {{10, other, 500}, {20, own, 400}, {1000, other, 900}, {1500, other, 850}, {2000, third, 700}, {2495, fourth, 300}};
     const std::vector<Highlight> found = highlightsOf(replay);
     check(found.size() == 3 && found[0].rider == own && found[0].first == 0 && found[1].first == 950 && found[2].first == 1950, "the hardest three in their order, the player's before others'");
     check(found[1].last == 1075, "with what comes before and after");
     const std::vector<Highlight> all = highlightsOf(replay, 100);
-    check(all.size() == 5 && all.back().last == 2499, "none shows the same moment as another, or what comes after the end");
+    check(all.size() == 4 && all[1].first == 950 && all[2].rider == third && all.back().last == 2499, "none shows the same moment or the same rider as another, or what comes after the end");
     check(highlightsOf(Replay{}).empty(), "a race without any has none");
 }
 

@@ -12,15 +12,18 @@ local function withRandom(list)
 end
 
 -- In the order of the page.
-local PARTS = { "rain", "snow", "fog", "fog_clouds", "clouds", "darkness", "wind", "lightning", "wet_road" }
+local PARTS = { "rain", "snow", "fog", "fog_clouds", "clouds", "darkness", "wind", "lightning", "wet_road", "heat" }
 local PART_KEYS = {
     rain = "race.weather.part.rain", snow = "race.weather.part.snow", fog = "race.weather.part.fog", fog_clouds = "race.weather.part.fog_clouds", clouds = "race.weather.part.clouds",
     darkness = "race.weather.part.darkness", wind = "race.weather.part.wind", lightning = "race.weather.part.lightning", wet_road = "race.weather.part.wet_road",
+    heat = "race.weather.part.heat",
 }
 local STRENGTHS = { 0, 0.25, 0.5, 0.75, 1 }
 
 -- How many minutes a whole day takes. 0: the time stands still.
-local DAYS = { 0, 24, 12, 6, 3 }
+local DAYS = { 0, 24, 12, 10, 6, 3 }
+-- After how many minutes other weather comes. 0: never.
+local WEATHER_LENGTHS = { 0, 20, 10, 5, 2 }
 
 local function kindOf(kinds, now)
     for _, kind in ipairs(kinds) do
@@ -57,6 +60,11 @@ function weather.addRows(rows)
     table.insert(rows, {
         kind = Row.CHOICE, key = "weather", label_key = "race.weather", help_key = "race.weather.help", value_key = kind and kind.key or "race.weather.own",
         on_change = function(direction) setup.setWeather(nextOf(kinds, kind, direction).parts) end,
+    })
+    table.insert(rows, {
+        kind = Row.CHOICE, key = "weather_length", label_key = "race.weather_length", help_key = "race.weather_length.help",
+        value = race.weather_minutes == 0 and langText("race.weather_length.never") or langText("race.weather_length.minutes", { n = string.format("%g", race.weather_minutes) }),
+        on_change = function(direction) setup.setWeatherLength(nextOf(WEATHER_LENGTHS, race.weather_minutes, direction)) end,
     })
     table.insert(rows, { kind = Row.ACTION, key = "own_weather", label_key = "race.weather.make", help_key = "race.weather.make.help", on_use = function() menu.open("base:weather") end })
 end

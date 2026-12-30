@@ -116,6 +116,7 @@ void WeatherShow::addTo(Scene& scene) const {
     weather.cloud_color = CLOUD;
     weather.clouds_moved = m_clouds_moved;
     weather.wet = m_shown.wet_road;
+    weather.heat = m_shown.heat;
     weather.white = std::min(m_shown.snow * WHITE_FULL, 1.0f);
 
     // Clouds take the sun, and give a little of it back from everywhere. So shadows fade.

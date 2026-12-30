@@ -464,10 +464,10 @@ template <typename Data, Is<RaceRules> T>
 void listMembers(Data& data, T& rules) {
     auto& [mode, level, catches_up, steps_per_second, handling, has_n64_jumps, wheelie_steps, everybodys_power, has_own_randoms,
            computer_riders, vehicles_per_km, people_per_km, police, traffic_minds_riders, has_bananas, is_big_game,
-           goes_on_without_players, has_planned_vehicles, sun_height, day_minutes, weather] = rules;
+           goes_on_without_players, has_planned_vehicles, sun_height, day_minutes, weather, weather_minutes, weather_seed] = rules;
     data(mode, level, catches_up, steps_per_second, handling, has_n64_jumps, wheelie_steps, everybodys_power, has_own_randoms,
          computer_riders.count, computer_riders.skill, computer_riders.aggression, vehicles_per_km, people_per_km, police, traffic_minds_riders, has_bananas, is_big_game,
-         goes_on_without_players, has_planned_vehicles, sun_height, day_minutes, weather);
+         goes_on_without_players, has_planned_vehicles, sun_height, day_minutes, weather, weather_minutes, weather_seed);
 }
 template <typename Data, Is<PlacedObject> T>
 void listMembers(Data& data, T& object) {
@@ -476,13 +476,13 @@ void listMembers(Data& data, T& object) {
 }
 template <typename Data, Is<Weather> T>
 void listMembers(Data& data, T& weather) {
-    auto& [rain, snow, fog, fog_clouds, clouds, darkness, wind, lightning, wet_road] = weather;
-    data(rain, snow, fog, fog_clouds, clouds, darkness, wind, lightning, wet_road);
+    auto& [rain, snow, fog, fog_clouds, clouds, darkness, wind, lightning, wet_road, heat] = weather;
+    data(rain, snow, fog, fog_clouds, clouds, darkness, wind, lightning, wet_road, heat);
 }
 template <typename Data, Is<Sky> T>
 void listMembers(Data& data, T& sky) {
-    auto& [weather, sun_height, day_minutes, sun_rises] = sky;
-    data(weather, sun_height, day_minutes, sun_rises);
+    auto& [weather, sun_height, day_minutes, sun_rises, weather_minutes, weather_seed] = sky;
+    data(weather, sun_height, day_minutes, sun_rises, weather_minutes, weather_seed);
 }
 template <typename Data, Is<RoadLights> T>
 void listMembers(Data& data, T& lights) {
@@ -1089,7 +1089,8 @@ bool isWhole(const World& world, const WorldMap& map) {
         return false;
     }
     const auto isDay = [](float minutes) { return minutes >= 0 && minutes <= LONGEST_DAY; };
-    if (!(std::abs(world.rules.sun_height) <= 90) || !isDay(world.rules.day_minutes) || !isDay(world.sky.day_minutes)) {
+    if (!(std::abs(world.rules.sun_height) <= 90) || !isDay(world.rules.day_minutes) || !isDay(world.sky.day_minutes) || !isDay(world.rules.weather_minutes) ||
+        !isDay(world.sky.weather_minutes)) {
         return false;
     }
     if (const float aggression = world.rules.computer_riders.aggression; !(aggression >= 0 && aggression <= FIERCEST)) {

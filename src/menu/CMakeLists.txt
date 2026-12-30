@@ -5,7 +5,7 @@ add_library(menu STATIC
 target_include_directories(menu PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
 # Shown on the About page, and written in logs and crash reports.
 target_compile_definitions(menu PUBLIC OR64_VERSION="${PROJECT_VERSION}")
-target_link_libraries(menu PUBLIC assets core debug_tools discord importers mods online program settings SDL3::SDL3)
+target_link_libraries(menu PUBLIC assets core debug_tools discord importers mods online program settings updates SDL3::SDL3)
 if(MSVC)
     target_compile_options(menu PRIVATE /W4 /utf-8)
 endif()

@@ -32,6 +32,7 @@
 #include "race_screen/net_race.hpp"
 #include "race_screen/race_screen.hpp"
 #include "race_sound/page_sounds.hpp"
+#include "updates/updates.hpp"
 #include "world_editor/world_editor.hpp"
 #if OR64_DEV_TOOLS
 #include "viewer/viewer.hpp"
@@ -467,8 +468,14 @@ void runLauncher(Launcher& launcher, SDL_Window* window, SDL_Renderer*& renderer
     SDL_AddEventWatch(onAnyEvent, nullptr);
     startWatchdog(FROZEN_SECONDS);
     startDiscord(DISCORD_APP_ID);
+    UpdateCheck updates;
     std::unique_ptr<Drawing> drawing;
     GameSound sound(SoundDevice::REAL);
+    const std::filesystem::path music_folder = folder / "music";
+    std::error_code no_folder;  // then there are only the game's songs
+    std::filesystem::create_directory(music_folder, no_folder);
+    sound.useMusicFolder(music_folder);
+    launcher.settingsMenu().setMusicPlayer(sound.player());
     RaceSfx page_sounds(sound, static_cast<std::uint32_t>(SDL_GetPerformanceCounter()));
     launcher.ui().scripts().setSound(
         [&](const std::string& name) {
@@ -490,6 +497,11 @@ void runLauncher(Launcher& launcher, SDL_Window* window, SDL_Renderer*& renderer
         if (isDiscordDue(launcher.settings().discord_presence)) {
             showOnDiscord(menuActivity(launcher));
         }
+        const bool asks = launcher.settings().check_updates;
+        if (asks) {
+            updates.start(OR64_VERSION);
+        }
+        launcher.setNewerVersion(asks ? updates.newerVersion() : "");
         showLauncher(launcher, window, renderer);
     }
     launcher.ui().scripts().setSound({}, {}, {});

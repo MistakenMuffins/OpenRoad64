@@ -133,6 +133,10 @@ void tidyWorld(World& world) {
         LOG_WARNING("net", "a day of {} minutes", world.sky.day_minutes);
         world.sky.day_minutes = 0;
     }
+    if (!(world.sky.weather_minutes >= 0 && world.sky.weather_minutes <= LONGEST_DAY)) {
+        LOG_WARNING("net", "weather of {} minutes", world.sky.weather_minutes);
+        world.sky.weather_minutes = 0;
+    }
     if (!(world.time_speed >= SLOWEST_TIME && world.time_speed <= FASTEST_TIME)) {
         LOG_WARNING("net", "time went by {} times as fast", world.time_speed);
         world.time_speed = 1;

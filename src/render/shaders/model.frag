@@ -66,6 +66,16 @@ vec3 addWater(GpuView view, vec3 color) {
     return color;
 }
 
+// Hot air over a road mirrors the sky, so that far away it seems wet. The places lie still while one comes nearer, and go out.
+vec3 addMirage(GpuView view, vec3 color) {
+    const float metres = length(in_ground.xyz);
+    const float flat_look = 1.0 - smoothstep(0.012, 0.045, clamp(-in_ground.z / metres, 0.0, 1.0));
+    const vec2 at = (in_ground.xy + vec2(view.eye_x, view.eye_y) + vec2(view.eye_cell_x, view.eye_cell_y) * CELL_SIZE) / 14.0;
+    const float place = smoothstep(0.3, 0.6, hills(at));
+    const vec3 sky = unpackUnorm4x8(view.horizon).rgb * (view.light_use != 0u ? unpackUnorm4x8(view.sky_light).rgb : vec3(1.0));
+    return mix(color, sky, view.heat * 0.8 * place * flat_look * smoothstep(60.0, 130.0, metres));
+}
+
 void main() {
     GpuView view = draw.view.view;
     const vec4 texel = readTexture(view.textures, in_texture, in_uv, in_time_ms, view.texture_filter, view.smooth_distance != 0u);
@@ -108,6 +118,9 @@ void main() {
     }
     if (view.wet > 0.0 && in_ground.w > 0.7) {
         color.rgb = addWater(view, color.rgb);
+    }
+    if (view.heat > 0.0 && in_is_road != 0u) {
+        color.rgb = addMirage(view, color.rgb);
     }
 
     if (ALPHA_USE == CUT_OUT) {

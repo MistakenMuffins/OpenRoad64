@@ -63,6 +63,9 @@ constexpr std::uint32_t FINISH_VERT[] = {
 constexpr std::uint32_t FINISH_FRAG[] = {
 #include "finish.frag.inc"
 };
+constexpr std::uint32_t HEAT_FRAG[] = {
+#include "heat.frag.inc"
+};
 constexpr std::uint32_t OVERLAY_VERT[] = {
 #include "overlay.vert.inc"
 };
@@ -134,6 +137,8 @@ Shape shapeOf(PipelineKind kind, bool is_smooth) {
                     .tests_depth = true, .writes_depth = true, .is_shadow = true};
         case PipelineKind::FINISH:
             return {.name = "finish", .vertex = FINISH_VERT, .fragment = FINISH_FRAG};
+        case PipelineKind::HEAT:
+            return {.name = "hot air", .vertex = FINISH_VERT, .fragment = HEAT_FRAG};
         case PipelineKind::OVERLAY:
             break;
     }
