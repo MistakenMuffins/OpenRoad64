@@ -335,6 +335,71 @@ void testHelicopter(const Content& content, const WorldMap& map) {
 }
 
 // Out of a car and into it at once, off the road, and by a script on the first day.
+// Somebody's own body and bike as objects, and figures without a rider.
+void testOffBike(const Content& content, const WorldMap& map) {
+    std::puts("Off the bike:");
+    const ScriptErrors errors;
+    Mod mod = testMod("my_mod", 1, "");
+    mod.files["main.lua"] = R"(
+        local body, bike, cop
+        local step = 0  -- since the countdown
+        local function refuses(f, ...) assert(not pcall(f, ...)) end
+        events.onStep(function()
+            local ann = race.riders()[1]
+            if race.phase() == RacePhase.COUNTDOWN then return end
+            step = step + 1
+            if step == 150 then
+                body, bike = ann.leaveBike()
+                assert(body.skin() == ann.skin() and body.model():find("base:model_rider_") == 1 and bike.model():find("base:model_bike_") == 1)
+                assert(ann.leaveBike() == nil and not ann.isOnBike() and bike.isLoose() and ann.seat())
+                body.setVelocity(3, 0, 8)
+                body.setAnimation("base:anim_rider_sport_fall", { start = 0.5, speed = 2, stays = true })
+                refuses(body.setAnimation, "my_mod:nothing")
+                refuses(body.setSkin, 69)
+                refuses(body.setSkin, 1.5)
+                local x, y = ann.position()
+                cop = race.addObject({ model = "base:model_rider_sport_man", x = x, y = y + 5, skin = 29 })
+                assert(cop.skin() == 29) cop.setSkin(nil) assert(cop.skin() == nil) cop.setSkin(30)
+            elseif step == 153 then
+                -- The place is the middle of the body, and the feet are on the ground.
+                local x, y, z = cop.position()
+                local up = z - race.groundAt(x, y)
+                assert(up > 0.4 and up < 1.2, up)
+            elseif step == 200 then
+                assert(ann.leave())
+            elseif step == 205 then
+                assert(not body.isInRace() and not bike.isInRace() and cop.isInRace() and ann.isOnBike())
+            elseif step == 300 then
+                body, bike = ann.leaveBike()
+                race.removeObject(body)
+            elseif step == 305 then
+                assert(ann.isOnBike() and not bike.isInRace())
+            end
+        end))";
+    Race race(content, map, {testMod("base", 1, ""), mod});
+    const auto ride = [&](int steps) {
+        for (int i = 0; i < steps; i++) {
+            race.step(roadInput(race.world, race.rider(), 0));
+        }
+    };
+    for (int i = 0; i < 20 * RATE && race.world.objects.size() == 0; i++) {
+        ride(1);
+    }
+    ride(25);
+    expect(race.world.objects.size() == 3 && isSeated(race.rider()) && isWhole(race.world, map), "the body, the bike and a figure are in the race");
+    const MovingObject* const body = race.world.objects.find(race.rider().seat.object);
+    check(body != nullptr && RR_vec3Distance(body->pos, race.rider().machine.body.pos) < 3, "and the rider is where the body is");
+    World copy;
+    copy.content = race.world.content;
+    bool is_taken = startRace(copy, race.world.track);
+    for (const auto& [key, part] : partsOf(race.world)) {
+        is_taken = setPart(copy, key, part) && is_taken;
+    }
+    expect(is_taken && partsOf(copy) == partsOf(race.world), "another PC has the same");
+    ride(150);
+    expect(race.world.objects.size() == 1 && !isSeated(race.rider()) && race.rider().body.on_bike, "and on the bike again both are gone");
+}
+
 void testChanges(const Content& content, const WorldMap& map) {
     std::puts("Getting in and out:");
     const ScriptErrors errors;
@@ -686,6 +751,7 @@ int main(int argument_count, char** arguments) {
         testDrive(content, assets->world);
         testToTheEnd(content, assets->world);
         testHelicopter(content, assets->world);
+        testOffBike(content, assets->world);
         testChanges(content, assets->world);
         testReplay(content, assets->world);
         testBusted(content, assets->world);

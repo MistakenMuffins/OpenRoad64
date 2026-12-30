@@ -134,7 +134,7 @@ void leaveFarPeople(Ride& ride) {
 }
 
 PersonId addPerson(World& world, const Vec3f& place, float heading, int skin) {
-    if (skin < FIRST_PERSON_SKIN || skin >= FIRST_PERSON_SKIN + PERSON_SKIN_COUNT) {
+    if (!isPersonSkin(skin)) {
         return {};
     }
     Person person;

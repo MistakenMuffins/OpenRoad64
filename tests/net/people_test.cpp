@@ -79,7 +79,7 @@ void testAdded(const Content& content, const WorldMap& map) {
         const GridPlace start = gridPlace(path, 0);
         return Vec3f{start.place.x + std::cos(start.heading) * ahead - std::sin(start.heading) * beside, start.place.y + std::sin(start.heading) * ahead + std::cos(start.heading) * beside, 0};
     };
-    expect(!addPerson(world, placeAt(5, 0), 0, FIRST_PERSON_SKIN - 1) && !addPerson(world, placeAt(5, 0), 0, FIRST_PERSON_SKIN + PERSON_SKIN_COUNT), "nobody has a skin that isn't a person's");
+    expect(!addPerson(world, placeAt(5, 0), 0, FIRST_PERSON_SKIN - 1) && !addPerson(world, placeAt(5, 0), 0, FIRST_POLICE_OUTFIT - 1) && !addPerson(world, placeAt(5, 0), 0, FIRST_POLICE_OUTFIT + POLICE_OUTFIT_COUNT) && !addPerson(world, placeAt(5, 0), 0, FIRST_PERSON_SKIN + PERSON_SKIN_COUNT), "nobody has a skin that isn't a person's");
     std::vector<RideEvent> events;
     stepRace(world, map, inputsOf(world, true), events);  // now everybody stands on the road
     const float ground = (*world.riders.begin()).value.machine.body.pos.z;

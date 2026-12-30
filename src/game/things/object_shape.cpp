@@ -12,9 +12,9 @@ Quat headingOf(const MovingObject& object) {
     const Vec3f ahead = RR_quatRotate(object.turn, {1, 0, 0});
     return RR_quatFromDir2(ahead.x, ahead.y);
 }
-// From the thing's own place to the middle of the floor of what is hit. A loose one tumbles about its own place, so that is its middle.
+// From the thing's own place to the middle of the floor of what is hit. A loose one tumbles about its own place, so that is its middle, seen from above.
 Vec3f asideOf(const ObjectKind& kind, const MovingObject& object) {
-    return object.is_loose ? Vec3f() : hitFootOf(kind, {}, headingOf(object), {object.scale, object.scale, object.scale});
+    return object.is_loose ? Vec3f{0, 0, kind.floor() * object.scale} : hitFootOf(kind, {}, headingOf(object), {object.scale, object.scale, object.scale});
 }
 
 }  // namespace

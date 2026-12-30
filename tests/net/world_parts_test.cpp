@@ -301,6 +301,7 @@ void testPeople(const Content& content, const WorldMap& map, const TextId& track
     expect(isWhole(world, map) && isRefused([](World& w, Person&) { w.race.people_spawned = -1; }) && isRefused([](World& w, Person&) { w.race.people_spawned = INT_MAX; }) &&
                isRefused([](World& w, Person&) { w.race.vehicles_spawned = INT_MAX; }),
            "a race that has counted too many people or vehicles is refused");
+    expect(!isRefused([](World&, Person& p) { p.skin = FIRST_POLICE_OUTFIT; }) && !isRefused([](World&, Person& p) { p.skin = FIRST_POLICE_OUTFIT + POLICE_OUTFIT_COUNT - 1; }), "somebody may wear the police's outfit");
     expect(isRefused([](World&, Person& p) { p.skin = FIRST_PERSON_SKIN - 1; }) && isRefused([](World&, Person& p) { p.skin = FIRST_PERSON_SKIN + PERSON_SKIN_COUNT; }) &&
                isRefused([](World&, Person& p) { p.number = -1; }) && isRefused([](World&, Person& p) { p.state = static_cast<PersonState>(0); }) &&
                isRefused([](World&, Person& p) { p.body.params.sphere_count = BodyParams::MAX_SPHERES + 1; }) &&

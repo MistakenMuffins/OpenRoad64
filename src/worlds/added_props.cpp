@@ -18,7 +18,7 @@ float reachOf(const ObjectKind& kind, const Vec3f& scale) {
 }  // namespace
 
 std::optional<int> solidKindOf(const WorldMap& map, const TextId& model) {
-    const auto found = std::ranges::find_if(map.object_kinds, [&](const ObjectKind& kind) { return kind.model == model && !kind.is_pickup; });
+    const auto found = std::ranges::find_if(map.object_kinds, [&](const ObjectKind& kind) { return kind.model == model && !kind.is_pickup && !kind.only_moves; });
     return found != map.object_kinds.end() ? std::optional(static_cast<int>(found - map.object_kinds.begin())) : std::nullopt;
 }
 

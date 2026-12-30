@@ -175,6 +175,7 @@ RoadThings roadThings(const WorldMap& map) {
     for (const ObjectKind& kind : map.object_kinds) {
         things.placed_models.push_back(kind.model);
         things.placed_sizes.push_back({static_cast<float>(kind.width_cm) * 0.01f, static_cast<float>(kind.depth_cm) * 0.01f, static_cast<float>(kind.height_cm) * 0.01f});
+        things.placed_floors.push_back(kind.floor());
     }
     return things;
 }

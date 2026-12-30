@@ -167,7 +167,7 @@ void WorldEditor::loadLists() {
     for (const ObjectKind& kind : m_drawing.assets.world.object_kinds) {
         const bool is_known = std::ranges::find(m_kinds, kind.model, &PropKind::model) != m_kinds.end();
         const Model* const model = m_drawing.assets.models.find(kind.model);
-        if (!is_known && !kind.is_pickup && model != nullptr && !model->levels.empty() && solidKindOf(m_drawing.assets.world, kind.model)) {
+        if (!is_known && !kind.is_pickup && !kind.only_moves && model != nullptr && !model->levels.empty() && solidKindOf(m_drawing.assets.world, kind.model)) {
             // What is a lamp in the original stays one, whatever somebody does to its lights in the Object Editor.
             const bool is_of_base = kind.model.mod() == "base";
             const auto own = m_drawing.assets.object_lights.find(kind.model);

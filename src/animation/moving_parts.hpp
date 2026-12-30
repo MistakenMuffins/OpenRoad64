@@ -31,9 +31,9 @@ struct PartClock {
 void moveParts(std::span<BonePose> poses, const Model& model, const PartClock& clock, int phase = 0);
 // Returns Instance::first_pose: at rest for a model without such parts.
 std::uint32_t addMovingPoses(Scene& scene, const Model& model, const PartClock& clock, int phase = 0);
-// The same for one that shows the animation called `name` in its file, `seconds` after that began: over and over. Its other
+// The same for one that shows the animation called `name` in its file, `seconds` after that began: over and over, or up to its end. Its other
 // animations stand still then. Without such an animation as addMovingPoses().
-std::uint32_t addAnimatedPoses(Scene& scene, const Model& model, std::string_view name, double seconds, const PartClock& clock, int phase = 0);
+std::uint32_t addAnimatedPoses(Scene& scene, const Model& model, std::string_view name, double seconds, const PartClock& clock, int phase = 0, bool stays = false);
 
 // How far a part has moved from where it is at rest, in the model.
 struct PartMove {

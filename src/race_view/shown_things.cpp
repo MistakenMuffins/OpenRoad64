@@ -180,8 +180,12 @@ void updateShownObjects(std::vector<ShownObject>& objects, const World& world, s
         shown.animation = object.animation;
         // An online guest may hear of a movement a little before it begins.
         const std::uint32_t steps = world.step > object.animation_step ? world.step - object.animation_step : 0;
-        shown.animation_now = static_cast<double>(steps) * static_cast<double>(step_seconds);
-        shown.animation_before = std::max(shown.animation_now - static_cast<double>(step_seconds), 0.0);
+        const double speed = static_cast<double>(object.animation_speed) * static_cast<double>(step_seconds), start = object.animation_start;
+        shown.animation_now = start + steps * speed;
+        shown.animation_before = std::max(shown.animation_now - speed, start);
+        shown.animation_stays = object.animation_stays;
+        shown.skin = object.skin;
+        shown.rider = object.rider;
     });
     correct(objects, world, &Seat::object, corrections);
 }

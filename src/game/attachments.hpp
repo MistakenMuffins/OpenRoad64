@@ -28,6 +28,8 @@ struct AttachmentKind {
     Vec3f turn = {};      // degrees about each axis: first x, then y, then z
     float scale = 1;
     bool for_everybody = false;  // everybody has it from the start
+    int skin = -1;      // of a rider or somebody on foot: their clothes, as in RiderFigure. -1: none
+    TextId animation = {};  // that it plays over and over, as MovingObject::animation
 };
 
 // A place that a mod adds to one model, or puts elsewhere.

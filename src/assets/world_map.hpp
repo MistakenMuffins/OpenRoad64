@@ -72,6 +72,11 @@ struct ObjectKind {
     int height_cm = 0;
     Vec3f box_foot = {};         // the middle of the box's floor, from the thing's own place, in metres. Only mods' own models have one
     float speed_scale = 1;    // of a vehicle, from its file in objects
+    // None of the original's: a model that never stands beside a road, such as a rider or a bike. Only for moving objects.
+    bool only_moves = false;
+
+    // How high above its own place its lowest point is, in metres: less than 0 for a rider, whose place is his middle.
+    float floor() const { return only_moves ? box_foot.z : 0; }
 };
 
 // Something that never moves, nor do its parts.

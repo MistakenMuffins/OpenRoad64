@@ -257,6 +257,8 @@ and not `onRaceEnd` and `onRide`.
 | `rider.enter(thing, { camera_distance =, camera_height = })` | Race | They sit in that vehicle or object from now on. The first from 1 to 500, the second from 0 to 500. `false` if that isn't possible. See "Driving and flying" |
 | `rider.leave({ x =, y =, z =, heading =, speed = })` | Race | They are on their bike again, with the next step. `false` if they sit in nothing |
 | `rider.seat()` | Race | Three values: the vehicle or object that they sit in, `true` if it is a vehicle that they drive, and `true` if it is a vehicle at all. `nil` if they are on their bike, and once they were told to leave |
+| `rider.leaveBike()` | Race | Two objects: their body, in which they sit from now on, and their bike, which rolls on without them. `nil` if that isn't possible: they sit in something, are out, or aren't riding yet. See "A rider without the bike" |
+| `rider.skin()` | Race | The number of their clothes, from 1 to 68. See "Riders and people as objects" |
 | `rider.waterDepth()` | Race | How many metres his bike has sunk in water: 0.4 more in each second, and 0 again outside of it. From 0.15 on the HUD says that he is in the water, and above 0.75 he is put back on the road |
 | `rider.setLights(on, kind)` | Race | The lights of their bike. On from the start, but they only shine when it is dark. `false`, or the player's own button, switches them off. With a `kind`, such as `LightKind.TAIL`, only those, see [lights](#lights-and-the-folder-objects) |
 | `rider.hasLights(kind)` | Race | Whether that kind is on; without `kind` whether any lamp is |
@@ -298,7 +300,7 @@ and not `onRaceEnd` and `onRide`.
 | `person.state()` | Race | `PersonState.STANDING`, `WALKING` (also while they run), `AIR` (falling) or `DOWN` |
 | `person.isUpright()` | Race | `false` once they are down: they don't get up again |
 | `person.health()` | Race | 0 once they are down |
-| `person.look()` | Race | Which of the 21 people of the game they look like, from 1 |
+| `person.look()` | Race | How they look: 1 to 21 are the people of the game, 22 to 26 the police. See "People at the road" |
 | `person.setLook(look)` | Race | |
 | `person.distance()` | Race | Two values: metres along the track from its start, and metres to the right of the road's middle. `nil` further than 100 m from it. It looks through the whole track, so for riders `rider.nearestPerson` is faster |
 | `person.walk({ heading =, runs = })` | Race | They go that way for some seconds, and then on as they like. Without `heading` the way they look |
@@ -394,7 +396,7 @@ and not `onRaceEnd` and `onRide`.
 | `race.things(model)` | Race | What stands beside the roads and has that model, such as `base:model_traffic_light_arm`: a list of `{ number, model, x, y, z, heading }`, in metres and degrees. It goes through the whole world, so call it once, in `events.onRaceStart`. Trees and buildings are not among them |
 | `race.thingsNear(place, metres)` | Race | The same for all models, but only what is so near to a place, a rider, a person, a vehicle or an object, the nearest first. It goes through the whole world too |
 | `race.takeThing(thing)` | Race | One that `race.things` or `race.thingsNear` gave becomes an object of yours, which stands where it stood. Nobody runs into it in its old place any more. `nil` if it is taken already, or one of the race's own signs, which can't be taken |
-| `race.addObject({ model =, x =, y =, z =, heading =, scale =, solid =, loose = })` | Race | Puts a model of the game or of a mod into the world and returns the object. See "Moving things yourself" |
+| `race.addObject({ model =, x =, y =, z =, heading =, scale =, solid =, loose =, skin = })` | Race | Puts a model of the game or of a mod into the world and returns the object. See "Moving things yourself" |
 | `race.removeObject(object)` | Race | It is gone at once |
 | `race.objects()` | Race | A list of all objects, of every mod |
 | `race.objectsNear(place, metres)` | Race | A list of those that are so near to a place, the nearest first |
@@ -418,7 +420,9 @@ and not `onRaceEnd` and `onRide`.
 | `object.gravity()` | Race | |
 | `object.setGravity(times)` | Race | For a loose one, from -10 to 10: 1 is as usual, 0 lets it hover |
 | `object.setScale(scale)` | Race | From 0.01 to 100 times as large as its model, also for whoever runs into it |
-| `object.setAnimation(id)` | Race | The animation that it plays from now on, over and over. `"my_mod:walk"` is the one called `walk` in the model's own file; begin each name with your mod's. `nil`: again what the model plays by itself, see "Parts that move" |
+| `object.skin()` | Race | The number of its clothes, or `nil` |
+| `object.setSkin(number)` | Race | Other clothes for a rider or somebody on foot, see "Riders and people as objects". `nil`: none |
+| `object.setAnimation(id, { start =, speed =, stays = })` | Race | The animation that it plays from now on, over and over. It leaves out the first `start` seconds, is `speed` times as fast (0 to 100: at 0 it keeps still) and with `stays = true` it stays at its end. `"my_mod:walk"` is the one called `walk` in the model's own file; begin each name with your mod's. `nil`: again what the model plays by itself, see "Parts that move" |
 | `object.setLights(on, kind)` | Race | The lights of this object alone, whatever `race.setStreetLights` says. `nil`: it follows that again. See [lights](#lights-and-the-folder-objects) |
 | `object.hasLights(kind)` | Race | Whether that kind is on; without `kind` whether any lamp is |
 | `object.putBack()` | Race | For one from `race.takeThing`: it is gone, and the thing stands in its old place again. `false` if it never stood there |
@@ -454,7 +458,7 @@ and not `onRaceEnd` and `onRide`.
 | `content.changePaceStyle(id, { ... })` | Loading | |
 | `content.paceStyle(id)` | Always* | A copy of its values |
 | `content.paceStyles()` | Always* | |
-| `content.addAttachment(id, { model =, on =, place =, position =, turn =, scale =, for_everybody = })` | Loading | Something to wear, or for a bike; see "Hats, plates and other attachments". `model`, `on` and `place` are needed |
+| `content.addAttachment(id, { model =, on =, place =, position =, turn =, scale =, for_everybody =, skin =, animation = })` | Loading | Something to wear, or for a bike; see "Hats, plates and other attachments". `model`, `on` and `place` are needed |
 | `content.attachment(id)` | Always* | A copy of `model`, `on`, `place`, `scale` and `for_everybody` |
 | `content.attachments()` | Always* | A list of all IDs |
 | `content.addRiderModel(id, { sport =, cruiser = })` | Loading | A model that `rider.setModel` can give to a rider, see [A model for one rider](#a-model-for-one-rider). `cruiser`: another one for cruisers. At most 64 |
@@ -728,7 +732,7 @@ Whoever is away from it for more than 4 seconds is put back on it, but nobody wh
 `x` and `y` are needed in `race.addPerson`. They come to the ground there by themselves; `z` only decides which one, where a road
 crosses another. `heading` is in degrees, 0 along `x` and 90 along `y`. With `walks` or `runs` they set out that way, with `stays` they
 don't move, and with none of these they stand and walk about as the others do; only one of the three goes. Without `look` everybody gets another
-one. Those whom a mod adds stay for the whole race, but for the ones that fall off the world.
+one of the looks 1 to 21. 22 to 26 are the police's outfits, which nobody wears by themselves: 22 and 23 are men, 24 to 26 women. They only look like police. Those whom a mod adds stay for the whole race, but for the ones that fall off the world.
 
 `event.kind` is `RideEvent.PERSON_RUN_OVER`, `PERSON_KNOCKED_DOWN` (a blow, with `event.weapon` and `event.move`) or
 `PERSON_HIT_BY_VEHICLE`. `event.rider` did it, and is `nil` for a vehicle: then that is `event.vehicle`. `event.strength` is how hard, for a blow the health it took, and `event.x`, `y`
@@ -1118,11 +1122,12 @@ on a way of your own, set the velocity in each step.
 
 | `race.addObject` | |
 |---|---|
-| `model` | Any model of the game that stands in the world, such as `base:model_cow_spotted`, or one of a mod. How large it is for whoever runs into it, `world.json` says, see [objects](#worldjson) |
+| `model` | Any model of the game, such as `base:model_cow_spotted`, also its riders, bikes and weapons, or one of a mod. How large it is for whoever runs into it, `world.json` says, see [objects](#worldjson) |
 | `x`, `y`, `z` | Where its foot is, in metres. Without `z` it comes to the ground by itself, the lowest there is. `race.groundAt` tells how high the ground is |
 | `heading` | Where it looks, in degrees |
 | `scale` | 1 is as large as the model |
 | `solid = false` | Everybody goes through it. Else bikes, riders and cars run into it as into anything beside the road, but people on their feet and cars of the traffic that aren't free don't |
+| `skin` | The clothes of a rider or somebody on foot, see below |
 | `loose = true` | It falls, bounces, tumbles and comes to rest, and whoever hits it pushes it away: the larger it is, the heavier. The traffic does that too. Two loose ones go through each other |
 
 One that isn't loose goes exactly where its velocity and its spin take it, through the ground and everything else. It turns about its
@@ -1149,6 +1154,38 @@ It is an object like the others then. If you remove it, it is gone for this race
 | `x`, `y`, `z` | Where |
 
 Half a second apart it is another hit.
+
+### Riders and people as objects
+
+    local cop = race.addObject({ model = "base:model_rider_sport_man", x = x, y = y, skin = 29 })
+    cop.setAnimation("base:anim_rider_sport_punch", { speed = 0.5 })
+
+| Model | |
+|---|---|
+| `base:model_rider_sport_man`, `base:model_rider_sport_woman` | Who rides a sport bike |
+| `base:model_rider_cruiser_man`, `base:model_rider_cruiser_woman` | Who rides a cruiser |
+| `base:model_pedestrian` | Who walks beside the road |
+
+`skin` is a number from 1 to 68. The police wear 29 and 30 (men) and 31 to 33 (women), and 48 to 68 are the people beside the road. Those
+are made for `base:model_pedestrian` and all others for the riders' models: on the wrong one front and back are swapped. Without a skin the model is white. `rider.skin()` tells what a rider wears. An animation is one of the game, `base:anim_rider_sport_...`,
+`base:anim_rider_cruiser_...` or `base:anim_pedestrian_...`, or one of `content.addAnimation`; without one they keep still.
+Riders' models can also stand, walk and run with `base:anim_pedestrian_...`. The place of a rider is
+the middle of the body, not the feet: without `z` the game stands them on the ground. Nobody controls such a figure but your script.
+
+An attachment can be one too: `content.addAttachment` takes the same `skin`, and an `animation` that it plays over and over.
+
+### A rider without the bike
+
+    local body, bike = rider.leaveBike()
+    if body then
+        local x, y = body.velocity()
+        body.setVelocity(x, y, 7)
+        body.setAnimation("base:anim_rider_sport_fall")
+    end
+
+The body is the rider: it wears what they wear, and they sit in it as in "Driving and flying", so where it goes they go. Neither falls by
+itself: move the body with its velocity, or make it loose. The bike is loose and rolls on until it lies somewhere. `rider.leave()` puts them on their
+bike again, and both objects are gone with the next step. Whoever removes the body does the same.
 
 ## Values of a rider
 

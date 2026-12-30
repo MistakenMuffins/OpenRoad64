@@ -62,7 +62,10 @@ std::optional<Carrier> carrierOf(const World& world, const Seat& seat) {
         return Carrier{body.pos, body.pos_next, body.quat, body.quat_next, body.vel, body.ang_vel};
     }
     if (const MovingObject* const object = world.objects.find(seat.object)) {
-        return Carrier{object->pos, object->pos_next, object->turn, object->turn_next, object->vel, object->spin};
+        const auto kind = static_cast<std::size_t>(object->kind);
+        const bool is_known = world.content.things && kind < world.content.things->placed_floors.size();
+        const Vec3f floor = {0, 0, is_known ? world.content.things->placed_floors[kind] * object->scale : 0};
+        return Carrier{RR_vec3Add(object->pos, RR_quatRotate(object->turn, floor)), RR_vec3Add(object->pos_next, RR_quatRotate(object->turn_next, floor)), object->turn, object->turn_next, object->vel, object->spin};
     }
     return std::nullopt;
 }
@@ -228,6 +231,42 @@ bool sitIn(World& world, Rider& rider, const Seat& seat) {
     }
     moveWith(world, *carrier, rider);
     return true;
+}
+
+std::optional<OffBike> leaveBike(World& world, Rider& rider, int body_kind, int bike_kind) {
+    if (isSeated(rider)) {
+        return std::nullopt;
+    }
+    const RiderBody& body = rider.body;
+    const Bike& bike = rider.machine;
+    const bool was_on = body.on_bike;
+    const auto add = [&](int kind, const Vec3f& place, const Quat& turn, const Vec3f& vel, const Vec3f& spin) {
+        const ObjectId id = addObject(world, kind, place, 0);
+        MovingObject& object = *world.objects.find(id);
+        object.turn = object.turn_next = turn;
+        object.vel = vel;
+        object.spin = spin;
+        object.rider = bike.racer;
+        return id;
+    };
+    const OffBike off = {add(body_kind, body.draw_pos, body.body.quat, was_on ? bike.body.vel : body.body.vel, {}),
+                         add(bike_kind, bike.draw_rear_pos, bike.body.quat, bike.body.vel, bike.body.ang_vel)};
+    world.objects.find(off.body)->skin = rider.figure.skin;
+    world.objects.find(off.bike)->is_loose = true;
+    Seat seat;
+    seat.object = off.body;
+    if (!sitIn(world, rider, seat)) {
+        removeObject(world, off.body);
+        removeObject(world, off.bike);
+        return std::nullopt;
+    }
+    return off;
+}
+
+bool isOffBike(const World& world, RiderId id) {
+    const Rider* const rider = world.riders.find(id);
+    const MovingObject* const body = rider != nullptr && rider->is_active ? world.objects.find(rider->seat.object) : nullptr;
+    return body != nullptr && body->rider == id;
 }
 
 void keepSeat(const World& world, Rider& rider, const Seat& seat) {

@@ -972,7 +972,7 @@ int contentAddAttachment(ScriptState& state, const Args& args) {
     Content& content = contentToChange(state, args.call());
     args.expectCount(2);
     const TextId id = readNewId(state, args);
-    const Options options(args, 1, {"model", "on", "place", "position", "turn", "scale", "for_everybody"});
+    const Options options(args, 1, {"model", "on", "place", "position", "turn", "scale", "for_everybody", "skin", "animation"});
     AttachmentKind kind;
     kind.model = toId(options.placeOf("model"), "a model's ID", options.get("model"));
     kind.on = toEnum<AttachTo>(options.placeOf("on"), options.get("on"));
@@ -992,6 +992,16 @@ int contentAddAttachment(ScriptState& state, const Args& args) {
         if (kind.for_everybody && static_cast<std::size_t>(usual) >= MAX_ATTACHMENTS) {
             fail("{}: there are {} such things already, and nobody can have more", options.placeOf("for_everybody").text(), MAX_ATTACHMENTS);
         }
+    }
+    if (options.has("skin")) {
+        kind.skin = skinFromLua(options.placeOf("skin"), options.get("skin"));
+    }
+    if (options.has("animation")) {
+        kind.animation = toId(options.placeOf("animation"), "an animation's ID", options.get("animation"));
+        if (!figureOfModel(kind.model)) {
+            fail("{}: only for the game's riders and people, such as base:model_rider_sport_man. What moves in a file of yours moves by itself", options.placeOf("animation").text());
+        }
+        expectFigureAnimation(options.placeOf("animation"), content, kind.animation);
     }
     // Looking at a file with large pictures takes a while, so only once.
     if (std::ranges::none_of(content.attachments.kinds, [&](const auto& entry) { return entry.value.model == kind.model; })) {

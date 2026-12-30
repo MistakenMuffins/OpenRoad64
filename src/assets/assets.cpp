@@ -150,10 +150,32 @@ public:
         for (const auto& [id, model] : m_assets.models) {
             m_assets.model_boxes.emplace(id, ModelBox{model.lowest, model.highest});
         }
+        addOtherKinds();
         return std::move(m_assets);
     }
 
 private:
+    // So that scripts can put every model of the game into a race. As large as it is at rest.
+    void addOtherKinds() {
+        std::vector<ObjectKind>& kinds = m_assets.world.object_kinds;
+        std::set<TextId> known;
+        std::ranges::transform(kinds, std::inserter(known, known.end()), &ObjectKind::model);
+        const auto centimetres = [](float metres) { return std::max(static_cast<int>(std::lround(metres * 100)), 1); };
+        for (const auto& [id, box] : m_assets.model_boxes) {
+            if (known.contains(id)) {
+                continue;
+            }
+            const Vec3f &low = box.lowest, &high = box.highest;
+            ObjectKind& kind = kinds.emplace_back();
+            kind.model = id;
+            kind.is_box = kind.only_moves = true;
+            kind.width_cm = centimetres(high.x - low.x);
+            kind.depth_cm = centimetres(high.y - low.y);
+            kind.height_cm = centimetres(high.z - low.z);
+            kind.box_foot = {(low.x + high.x) / 2, (low.y + high.y) / 2, low.z};
+        }
+    }
+
     // Runs `convert_it`; if the data is damaged, that one thing is left out.
     template <typename Function>
     void attempt(std::string_view what, Function convert_it) {

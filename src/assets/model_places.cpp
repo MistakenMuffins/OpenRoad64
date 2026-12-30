@@ -454,6 +454,17 @@ bool isNamed(const TextId& id, std::string_view start) { return id.text().starts
 bool isBikeModel(const TextId& id) { return isNamed(id, "base:model_bike_"); }
 bool isRiderModel(const TextId& id) { return isNamed(id, "base:model_rider_"); }
 
+std::optional<FigureKind> figureOfModel(const TextId& id) {
+    constexpr std::pair<ModelNumber, FigureKind> BODIES[] = {{MODEL_RIDER_SPORT_MAN, FigureKind::SPORT},       {MODEL_RIDER_SPORT_WOMAN, FigureKind::SPORT},
+                                                             {MODEL_RIDER_CRUISER_MAN, FigureKind::CRUISER}, {MODEL_RIDER_CRUISER_WOMAN, FigureKind::CRUISER},
+                                                             {MODEL_PEDESTRIAN, FigureKind::FOOT}};
+    if (!isNamed(id, "base:model_rider_") && !isNamed(id, "base:model_pedestrian")) {
+        return std::nullopt;
+    }
+    const auto found = std::ranges::find_if(BODIES, [&](const auto& body) { return baseId(body.first) == id; });
+    return found != std::end(BODIES) ? std::optional(found->second) : std::nullopt;
+}
+
 std::vector<ModelPlace> placesOf(const TextId& id, const Model& model, std::span<const PlaceChange> changes) {
     std::vector<ModelPlace> places = isBikeModel(id) ? findBikePlaces(model) : isRiderModel(id) ? findRiderPlaces(model) : std::vector<ModelPlace>();
     for (const PlaceChange& change : changes) {

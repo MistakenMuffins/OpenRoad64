@@ -49,9 +49,11 @@ int personHealth(ScriptState& state, std::uint64_t key, const Args& args) {
     args.expectCount(0);
     return giveNumber(args, personOf(state, key, args).health);
 }
+// Scripts count the original's people from 1, and the police after them.
+int lookOf(int skin) { return skin >= FIRST_PERSON_SKIN ? skin - FIRST_PERSON_SKIN + 1 : skin - FIRST_POLICE_OUTFIT + PERSON_SKIN_COUNT + 1; }
 int personLook(ScriptState& state, std::uint64_t key, const Args& args) {
     args.expectCount(0);
-    return giveBack(args, personOf(state, key, args).skin - FIRST_PERSON_SKIN + 1);
+    return giveBack(args, lookOf(personOf(state, key, args).skin));
 }
 // Nothing if they make none.
 int personAnimation(ScriptState& state, std::uint64_t key, const Args& args) {
@@ -82,10 +84,12 @@ int personIsInRace(ScriptState& state, std::uint64_t key, const Args& args) {
 
 int toSkin(const CallName& call, const sol::object& given) {
     const float look = toFloat(call, "a number", given);
-    if (!(look >= 1 && look <= PERSON_SKIN_COUNT) || look != std::floor(look)) {
-        fail("{} must be a whole number from 1 to {}, got {}", call.text(), PERSON_SKIN_COUNT, describe(given));
+    constexpr int LOOK_COUNT = PERSON_SKIN_COUNT + POLICE_OUTFIT_COUNT;
+    if (!(look >= 1 && look <= LOOK_COUNT) || look != std::floor(look)) {
+        fail("{} must be a whole number from 1 to {}, got {}", call.text(), LOOK_COUNT, describe(given));
     }
-    return FIRST_PERSON_SKIN + static_cast<int>(look) - 1;
+    const int index = static_cast<int>(look) - 1;
+    return index < PERSON_SKIN_COUNT ? FIRST_PERSON_SKIN + index : FIRST_POLICE_OUTFIT + index - PERSON_SKIN_COUNT;
 }
 int personSetLook(ScriptState& state, std::uint64_t key, const Args& args) {
     Person& person = personToChange(state, key, args);

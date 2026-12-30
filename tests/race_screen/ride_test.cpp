@@ -2453,6 +2453,9 @@ void testPeoplePictures(Drawing& drawing, const std::string& folder) {
             for (int i = 0; i < 6; i++) {
                 addPerson(world, aheadOf(body, 25 * std::pow(1.6f, static_cast<float>(i)), static_cast<float>(i % 2) * 3 - 1.5f), body.euler.z, FIRST_PERSON_SKIN + i);
             }
+            for (int i = 0; i < POLICE_OUTFIT_COUNT; i++) {
+                addPerson(world, aheadOf(body, 6, static_cast<float>(i) * 1.3f - 2.6f), body.euler.z + PI, FIRST_POLICE_OUTFIT + i);
+            }
         };
         ride.race.hands = [](const Rider&, std::size_t) { return RiderInput{.buttons = {RideButton::BRAKE}}; };
         for (int i = 0; i < 1200 && !are_placed; i++) {
@@ -6677,7 +6680,7 @@ void writeRaceSounds(Drawing& drawing, const std::string& folder, const std::str
     other->bike = bikeId(27);
     other->cpu.near_target = own_id;
     for (const bool is_woman : {false, true}) {
-        other->figure = originalFigure(is_woman ? 42 : FIRST_POLICE_SKIN);
+        other->figure = originalFigure(is_woman ? 42 : FIRST_POLICE_OUTFIT);
         other->machine.body.pos = other->body.body.pos = RR_vec3Add(own.machine.body.pos, {2, 0, 0});
         record(is_woman ? "policewoman_shouts" : "policeman_shouts", [&] {
             sfx.clock += 30;
@@ -6816,7 +6819,7 @@ void testModMap(Drawing& drawing, const std::string& folder, const fs::path& mod
     {
         LocalRace race(drawing.assets, choices, {}, 1, mods);
         expect(!race.ownRiders().empty(), "a race begins there");
-        std::vector<Vec3f> places;  // of all riders, who stay in the same order
+        std::vector<Vec3f> places;  // of all who are there at the start: they stay in the same order, and police may join behind them
         std::vector<float> ridden(race.world().riders.size());
         for (const auto [id, rider] : race.world().riders) {
             places.push_back(rider.machine.body.pos);
@@ -6828,6 +6831,9 @@ void testModMap(Drawing& drawing, const std::string& folder, const fs::path& mod
             race.step({}, events);
             std::size_t number = 0;
             for (const auto [id, rider] : race.world().riders) {
+                if (number == places.size()) {
+                    break;
+                }
                 const Vec3f& now = rider.machine.body.pos;
                 lowest = std::min(lowest, now.z);
                 ridden[number] += RR_vec3Distance(now, places[number]);
@@ -6837,6 +6843,9 @@ void testModMap(Drawing& drawing, const std::string& folder, const fs::path& mod
         int moving = 0, others = 0;
         std::size_t number = 0;
         for (const auto [id, rider] : race.world().riders) {
+            if (number == places.size()) {
+                break;
+            }
             if (rider.control == RiderControl::COMPUTER) {
                 others++;
                 const float from_middle = std::hypot(places[number].x, places[number].y);
@@ -7061,7 +7070,7 @@ void lookAtMaps(Drawing& drawing, const std::string& folder, const fs::path& mod
                 float ridden = 0, lowest = 1e9f;
                 int standing = 0;
             };
-            std::vector<Way> ways(race.world().riders.size());  // the riders stay in the same order
+            std::vector<Way> ways(race.world().riders.size());  // the riders stay in the same order, and police may join behind them
             std::map<std::pair<int, int>, int> stood;  // seconds, by squares of 8 metres
             std::vector<RideEvent> events;
             constexpr int SECONDS = 90;
@@ -7074,6 +7083,9 @@ void lookAtMaps(Drawing& drawing, const std::string& folder, const fs::path& mod
                 }
                 std::size_t place = 0;
                 for (const auto [id, rider] : race.world().riders) {
+                    if (place == ways.size()) {
+                        break;
+                    }
                     Way& way = ways[place++];
                     const Vec3f now = rider.machine.body.pos;
                     const float gone = i == 0 ? 0 : RR_vec3Distance(now, way.place);
@@ -7089,6 +7101,9 @@ void lookAtMaps(Drawing& drawing, const std::string& folder, const fs::path& mod
             std::printf("      %s: metres in %d s (seconds standing, lowest place):", map.file.races[number].name.c_str(), SECONDS);
             std::size_t place = 0;
             for (const auto [id, rider] : race.world().riders) {
+                if (place == ways.size()) {
+                    break;
+                }
                 const Way& way = ways[place++];
                 if (rider.control == RiderControl::COMPUTER) {
                     std::printf(" %.0f%s (%d, %.0f)", static_cast<double>(way.ridden), rider.info.finished ? "!" : "", way.standing, static_cast<double>(way.lowest));

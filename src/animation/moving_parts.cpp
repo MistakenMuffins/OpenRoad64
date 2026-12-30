@@ -56,13 +56,18 @@ std::uint32_t addMovingPoses(Scene& scene, const Model& model, const PartClock& 
     return first;
 }
 
-std::uint32_t addAnimatedPoses(Scene& scene, const Model& model, std::string_view name, double seconds, const PartClock& clock, int phase) {
+std::uint32_t addAnimatedPoses(Scene& scene, const Model& model, std::string_view name, double seconds, const PartClock& clock, int phase, bool stays) {
     const auto named = std::ranges::find(model.animations, name, &NamedMotion::name);
     if (named == model.animations.end()) {
         return addMovingPoses(scene, model, clock, phase);
     }
     const std::uint32_t first = addPosesAtRest(scene, model);
     const std::span<BonePose> poses = std::span(scene.poses).subspan(first);
+    if (stays && !named->motions.empty()) {
+        constexpr double ALMOST = 0.99999;  // at the very end it would begin again
+        const float length = std::ranges::max(named->motions, {}, &PartMotion::seconds).seconds;
+        seconds = std::min(seconds, static_cast<double>(length) * ALMOST);
+    }
     playMotions(poses, named->motions, std::max(seconds, 0.0), 0);
     turnParts(poses, model, clock, phase);
     return first;

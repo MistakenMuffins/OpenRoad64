@@ -10,10 +10,13 @@
 
 namespace {
 
+// From its own place to its lowest point.
+Vec3f floorOf(const ObjectKind& kind, const MovingObject& object) { return RR_quatRotate(object.turn_next, {0, 0, kind.floor() * object.scale}); }
+
 CarBody bodyOf(const ObjectKind& kind, const MovingObject& object) {
     const float half = 0.005f * object.scale;  // from centimetres
     const CarShape shape(static_cast<float>(kind.width_cm) * half, static_cast<float>(kind.depth_cm) * half, static_cast<float>(kind.height_cm) * half * 2);
-    return {shape, massOf(kind, object), object.pos_next, object.turn_next, object.vel, object.spin};
+    return {shape, massOf(kind, object), RR_vec3Add(object.pos_next, floorOf(kind, object)), object.turn_next, object.vel, object.spin};
 }
 
 // The foot of a huge one that turns would go faster than anything may.
@@ -84,7 +87,8 @@ void moveLoose(Ride& ride, ObjectId id, MovingObject& object) {
     constexpr float PARTS_PER_SECOND = 100;
     constexpr float RESTS_AFTER = 0.5f;            // seconds
     constexpr float STILL = 0.3f, STILL_SPIN = 0.6f;  // metres and radians a second
-    CarBody body = bodyOf(ride.ground.map.object_kinds[static_cast<std::size_t>(object.kind)], object);
+    const ObjectKind& kind = ride.ground.map.object_kinds[static_cast<std::size_t>(object.kind)];
+    CarBody body = bodyOf(kind, object);
     const float reach = body.shape.half_length + body.shape.half_width + body.shape.height;
     NearCars cars(ride, body.middle, RR_vec3Length(object.vel), reach);
     if (object.still_seconds >= RESTS_AFTER && !cars.isAnyMoving()) {
@@ -113,7 +117,7 @@ void moveLoose(Ride& ride, ObjectId id, MovingObject& object) {
         touching = bounceOff(*floor, body);
     }
     object.turn_next = body.quat;
-    object.pos_next = RR_vec3Sub(body.middle, RR_vec3Scale(body.axes.z, body.weight_height));
+    object.pos_next = RR_vec3Sub(RR_vec3Sub(body.middle, RR_vec3Scale(body.axes.z, body.weight_height)), floorOf(kind, object));
     leaveMotion(body, object);
     const bool is_still = touching >= 3 && RR_vec3Length(body.vel) < STILL && RR_vec3Length(body.spin) < STILL_SPIN;
     object.still_seconds = is_still ? object.still_seconds + ride.length.seconds : 0;

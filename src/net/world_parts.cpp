@@ -516,8 +516,10 @@ void listMembers(Data& data, T& cues) {
 }
 template <typename Data, Is<MovingObject> T>
 void listMembers(Data& data, T& object) {
-    auto& [kind, number, scale, is_solid, is_loose, gravity, needs_ground, taken_thing, lights, pos, pos_next, turn, turn_next, vel, spin, still_seconds, animation, animation_step] = object;
-    data(kind, number, scale, is_solid, is_loose, gravity, needs_ground, taken_thing, lights, pos, pos_next, turn, turn_next, vel, spin, still_seconds, animation, animation_step);
+    auto& [kind, number, scale, is_solid, is_loose, gravity, needs_ground, taken_thing, lights, pos, pos_next, turn, turn_next, vel, spin, still_seconds, animation, animation_step, animation_start, animation_speed, animation_stays,
+           skin, rider] = object;
+    data(kind, number, scale, is_solid, is_loose, gravity, needs_ground, taken_thing, lights, pos, pos_next, turn, turn_next, vel, spin, still_seconds, animation, animation_step, animation_start, animation_speed,
+         animation_stays, skin, rider);
 }
 // The part RACE. Riders, vehicles, people, objects, signals, cues and shared values are parts of their own; the content is the same on every PC, and a
 // request and the scripts' zones are only for the host.
@@ -603,8 +605,8 @@ void listMembers(Data& data, T& voice) {
 }
 template <typename Data, Is<AttachmentKind> T>
 void listMembers(Data& data, T& kind) {
-    auto& [model, on, place, position, turn, scale, for_everybody] = kind;
-    data(model, on, place, position, turn, scale, for_everybody);
+    auto& [model, on, place, position, turn, scale, for_everybody, skin, animation] = kind;
+    data(model, on, place, position, turn, scale, for_everybody, skin, animation);
 }
 template <typename Data, Is<GestureKind> T>
 void listMembers(Data& data, T& kind) {
@@ -936,7 +938,7 @@ bool isWhole(const Vehicle& vehicle, const World& world, const TrackPath& path, 
 
 bool isWhole(const Person& person, const World& world, const WorldMap& map) {
     const auto has_ground = [&](const GroundPoint& point) { return isFound(point.now.triangle, map) && isFound(point.before.triangle, map); };
-    return person.number >= 0 && isWhole(person.gesture, world.content) && isWithin(person.skin, FIRST_PERSON_SKIN, FIRST_PERSON_SKIN + PERSON_SKIN_COUNT - 1) &&
+    return person.number >= 0 && isWhole(person.gesture, world.content) && isPersonSkin(person.skin) &&
            person.state >= PersonState::STANDING && person.new_state >= PersonState::STANDING &&
            isWithin(person.body.params.sphere_count, 0, BodyParams::MAX_SPHERES) && std::ranges::all_of(person.obj, has_ground);
 }

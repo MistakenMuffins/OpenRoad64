@@ -6,10 +6,12 @@
 
 #include "assets/world_map.hpp"
 #include "game/core/numbers.hpp"
+#include "game/people/person.hpp"
 #include "game/physics/ground.hpp"
 #include "game/physics/ride.hpp"
 #include "game/race/spawn_plan.hpp"
 #include "game/things/loose_object.hpp"
+#include "game/things/seats.hpp"
 #include "game/world.hpp"
 
 namespace {
@@ -22,7 +24,7 @@ void putOnGround(const Ride& ride, MovingObject& object) {
     point.y = object.pos_next.y * GROUND_UNITS_PER_METRE;
     point.z = object.pos_next.z * GROUND_UNITS_PER_METRE;
     if (RR_objUpdateGround(ride.ground, point)) {
-        object.pos_next.z = point.z / GROUND_UNITS_PER_METRE;
+        object.pos_next.z = point.z / GROUND_UNITS_PER_METRE - ride.ground.map.object_kinds[static_cast<std::size_t>(object.kind)].floor() * object.scale;
     }
     object.needs_ground = false;
 }
@@ -53,6 +55,10 @@ void moveObjects(Ride& ride) {
     const float seconds = world.rules.stepSeconds();
     for (const ObjectId id : byAge(world.objects)) {
         MovingObject& object = *world.objects.find(id);
+        if (object.rider && !isOffBike(world, object.rider)) {
+            world.objects.remove(id);
+            continue;
+        }
         if (object.needs_ground) {
             putOnGround(ride, object);
         }
@@ -80,5 +86,7 @@ bool isWhole(const MovingObject& object, const WorldMap& map) {
     };
     return object.kind >= 0 && object.kind < static_cast<int>(map.object_kinds.size()) && object.number >= 0 && object.scale >= SMALLEST && object.scale <= LARGEST && std::fabs(object.gravity) <= MOST_GRAVITY &&
            isUpTo(object.pos, FARTHEST) && isUpTo(object.pos_next, FARTHEST) && isUpTo(object.vel, FASTEST) && isUpTo(object.spin, FASTEST) &&
+           object.skin >= MovingObject::NO_SKIN && object.skin < FIRST_PERSON_SKIN + PERSON_SKIN_COUNT && object.animation_start >= 0 && object.animation_start <= FARTHEST &&
+           object.animation_speed >= 0 && object.animation_speed <= FASTEST &&
            isTurn(object.turn) && isTurn(object.turn_next) && object.still_seconds >= 0 && object.still_seconds <= FARTHEST;
 }

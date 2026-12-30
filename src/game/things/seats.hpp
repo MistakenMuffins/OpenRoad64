@@ -6,6 +6,8 @@
 // near. Nobody can hit the rider in there, nor are they put back on the road, wherever they go. Then they sit on the bike again.
 #pragma once
 
+#include <optional>
+
 #include "game/physics/ride.hpp"
 
 inline bool isSeated(const Rider& rider) { return rider.seat.vehicle || rider.seat.object; }
@@ -28,6 +30,14 @@ void keepSeat(const World& world, Rider& rider, const Seat& seat);
 JoinPlace usualWayOut(const World& world, const Rider& rider);
 // In the next step.
 void getOut(Rider& rider, const JoinPlace& way_out);
+// Their own body comes off the bike as an object, in which they sit then: it goes where a mod moves it, looks as they do and is gone
+// once they are on the bike again. The bike becomes one too, loose, and rolls on. The kinds are those of their models, in
+// WorldMap::object_kinds. Nothing if they sit in something already or can't.
+struct OffBike {
+    ObjectId body, bike;
+};
+std::optional<OffBike> leaveBike(World& world, Rider& rider, int body_kind, int bike_kind);
+bool isOffBike(const World& world, RiderId id);
 // After somebody has moved the thing.
 void goAlong(const World& world, Rider& rider);
 

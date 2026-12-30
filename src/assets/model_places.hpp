@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "game/attachments.hpp"
+#include "joints.hpp"
 #include "model.hpp"
 
 struct ModelPlace {
@@ -59,6 +60,8 @@ constexpr std::array<std::string_view, 11> RIDER_BONE_NAMES = {"torso", "left_up
 // The game's own, told from others by their names.
 bool isBikeModel(const TextId& id);
 bool isRiderModel(const TextId& id);
+// How whoever has this body moves: riders and people of the game. Nothing for all else, and for the riders of the menus, who only pose there.
+std::optional<FigureKind> figureOfModel(const TextId& id);
 
 // All places of a bike or rider, with what mods have changed about them. None for other models.
 std::vector<ModelPlace> placesOf(const TextId& id, const Model& model, std::span<const PlaceChange> changes = {});

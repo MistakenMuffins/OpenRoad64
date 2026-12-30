@@ -793,7 +793,6 @@ void testPeople() {
     expectInRace("race.addPerson({ x = 5 })", "race.addPerson: y needs a number, got nil");
     expectInRace("race.addPerson({ x = 5, y = 0 / 0 })", "y needs a number");
     expectInRace("race.addPerson({ x = 5, y = 1e9 })", "must be from");
-    expectInRace("race.addPerson({ x = 5, y = 5, look = 22 })", "must be a whole number from 1 to 21");
     expectInRace("race.addPerson({ x = 5, y = 5, walks = true, stays = true })", "only one of `walks`, `runs` and `stays`");
     expectInRace("race.peopleNear(5, 10)", "race.peopleNear");
     expectWhileLoading("race.addPerson({ x = 5, y = 5 })", "race.addPerson");
@@ -808,6 +807,8 @@ void testPeople() {
     expectInRace(rider + "rider.setTarget(5)", "rider.setTarget");
     expectInRace(bo + rider + "bo.remove() rider.setTarget(bo)", "rider.setTarget");
     expectInRace(rider + "rider.nearestPerson({ ahead = -1 })", "must be from 0");
+    expectInRace("for look = 1, 26 do local p = race.addPerson({ x = 0, y = 0, look = look }) assert(p.look() == look) p.setLook(27 - look) assert(p.look() == 27 - look) end", "");
+    expectInRace("race.addPerson({ x = 0, y = 0, look = 27 })", "must be a whole number from 1 to 26");
 
     // A visual mod only looks.
     Mod visual = makeMod("looks", "events.onStep(function() local r = race.riders()[2] assert(r.target() == nil and #race.people() == 1) race.people()[1].remove() end) "

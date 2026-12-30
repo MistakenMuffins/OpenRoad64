@@ -9,6 +9,7 @@
 #include "game/core/vec.hpp"
 #include "game/object_id.hpp"
 #include "game/object_lights.hpp"
+#include "game/rider_id.hpp"
 
 struct Ride;
 struct World;
@@ -40,6 +41,13 @@ struct MovingObject {
     // Of its model, from its file. Empty: the one that always runs, if there is one.
     TextId animation;
     std::uint32_t animation_step = 0;  // World::step when that began
+    float animation_start = 0;     // seconds of it that are left out
+    float animation_speed = 1;     // times as fast as it is made
+    bool animation_stays = false;  // at its end, instead of beginning again
+
+    int skin = NO_SKIN;  // of a rider or somebody on foot: their clothes, as in RiderFigure
+    RiderId rider;       // whose body or bike this is while they are off it: see leaveBike(). It is gone when they are on it again
+    static constexpr int NO_SKIN = -1;
 };
 
 // `kind` is a number in WorldMap::object_kinds, `heading` in radians. It stands there.

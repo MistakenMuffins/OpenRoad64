@@ -68,6 +68,9 @@ struct ShownObject : ShownThing {  // its place is that of its foot
     Vec3f velocity;
     TextId animation;  // empty: the one that always runs
     double animation_before = 0, animation_now = 0;  // seconds since it began
+    bool animation_stays = false;
+    int skin = MovingObject::NO_SKIN;
+    RiderId rider;  // whose body or bike it is
 };
 
 // Moves on by one step: what was now becomes before.

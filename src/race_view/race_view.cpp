@@ -289,7 +289,16 @@ View RaceView::toView(const Scene& world) const {
 RaceShow::RaceShow(const Assets& assets, const UploadedAssets& uploaded, const ExtraModels* mod_models, const EffectKinds* effects)
     : m_assets(assets), m_uploaded(uploaded), m_mod_models(mod_models),
       m_animations(assets.animations, mod_models != nullptr ? std::span<const GestureAnimations>(mod_models->gestures) : std::span<const GestureAnimations>()),
-      m_effect_kinds(effects), m_effects(effects), m_own_effects(effects), m_model_emitters(effects) {}
+      m_effect_kinds(effects), m_effects(effects), m_own_effects(effects), m_model_emitters(effects) {
+    const Model* const person = assets.models.find(baseId(MODEL_PEDESTRIAN));
+    for (const ModelNumber number : {MODEL_RIDER_SPORT_MAN, MODEL_RIDER_SPORT_WOMAN, MODEL_RIDER_CRUISER_MAN, MODEL_RIDER_CRUISER_WOMAN}) {
+        const TextId id = baseId(number);
+        if (const Model* const rider = assets.models.find(id); rider != nullptr && person != nullptr) {
+            const auto jointsOf = [&](FigureKind kind) { return assets.joints[static_cast<std::size_t>(kind)]; };
+            m_standing_bodies.emplace(id, StandingBody(*rider, jointsOf(*figureOfModel(id)), *person, jointsOf(FigureKind::FOOT)));
+        }
+    }
+}
 
 void RaceShow::step(const World& world, std::span<const RiderCorrection> corrections) {
     m_riders_before = riders;
@@ -334,6 +343,9 @@ void RaceShow::noteWorld(const World& world) {
     m_step_seconds = world.rules.stepSeconds();
     if (m_attachments.kinds.size() != world.content.attachments.kinds.size()) {
         m_attachments = world.content.attachments;  // stays the same from here on
+    }
+    if (m_gestures.size() != world.content.gestures.kinds.size()) {
+        m_gestures = world.content.gestures.kinds;
     }
     if (m_added_vehicles.size() != world.content.added_vehicles.size()) {
         m_added_vehicles.clear();
@@ -566,9 +578,14 @@ void RaceShow::addAttachments(RaceView& view, const ShownRider& rider, AttachTo 
         thing.rotation = place.rotation;
         thing.scale = {fitted->scale, fitted->scale, fitted->scale};
         thing.textures = {};
-        thing.first_pose = addMovingPoses(scene, *fitted->models.model, look.parts);
-        thing.level = std::min(instance.level, static_cast<int>(fitted->models.model->levels.size()) - 1);
         const Model& own = *fitted->models.model;
+        thing.level = std::min(instance.level, static_cast<int>(own.levels.size()) - 1);
+        wear(thing, kind->skin);
+        if (figureOfModel(kind->model)) {
+            thing.first_pose = firstPoseOf(own, addFigurePoses(scene, own, kind->model, kind->animation, look.parts.seconds, false), thing.level);
+        } else {
+            thing.first_pose = addMovingPoses(scene, own, look.parts);
+        }
         const LitThing lit = {place.position, place.rotation, own.lowest.z, thing.scale};
         if (!own.lights.empty()) {
             addLightsOf(view, lightsOn(kind->model, kind->model, own), lit, switchedOn(true, m_signals_on), false, look);
@@ -699,17 +716,22 @@ void RaceShow::addVehicle(RaceView& view, ThingPlace shown, int object_kind, con
 // They have no shadow in the original either.
 void RaceShow::addPeople(RaceView& view, float part_of_step, const RaceLook& look) const {
     constexpr float NEAR = 30;  // further from the point looked at, not from the eye, the original has another model
-    const Models models = find(baseId(MODEL_PEDESTRIAN));
-    if (models.model == nullptr) {
-        return;
-    }
+    // The police's outfits are made for the riders' bodies: on that of the people front and back are swapped. The bones are the same.
+    const Models usual = find(baseId(MODEL_PEDESTRIAN)), policeman = find(baseId(MODEL_RIDER_SPORT_MAN)), policewoman = find(baseId(MODEL_RIDER_SPORT_WOMAN));
     for (const ShownPerson& person : people) {
+        const Models& models = isPoliceOutfit(person.skin) ? (isWomanOutfit(person.skin) ? policewoman : policeman) : usual;
+        if (models.model == nullptr) {
+            continue;
+        }
         const ThingPlace shown = person.placeAt(part_of_step);
         std::array<BonePose, RIDER_BONE_COUNT> bones;
         RR_animPose(m_animations[person.animation], person.animAt(part_of_step), bones);
         if (person.gesture != ShownPerson::NO_GESTURE) {
             const float time = person.gesture_before + (person.gesture_now - person.gesture_before) * part_of_step;
             addGesture(m_animations.gesture(person.gesture, FigureKind::FOOT), time, person.gesture_end, bones);
+        }
+        if (isPoliceOutfit(person.skin)) {
+            stand(baseId(isWomanOutfit(person.skin) ? MODEL_RIDER_SPORT_WOMAN : MODEL_RIDER_SPORT_MAN), bones);
         }
         const std::uint32_t first_pose = addPoses(view.m_scene, *models.model, bones);
         Instance& instance = view.m_scene.instances.emplace_back();
@@ -724,11 +746,47 @@ void RaceShow::addPeople(RaceView& view, float part_of_step, const RaceLook& loo
     }
 }
 
+std::uint32_t RaceShow::addFigurePoses(Scene& scene, const Model& model, const TextId& model_id, const TextId& animation, double seconds, bool stays) const {
+    const FigureKind figure = figureOfModel(model_id).value();
+    constexpr float UNITS_PER_SECOND = 256;  // of Animation::length
+    constexpr EnumArray<AnimNumber, FigureKind, FIGURE_KIND_COUNT> AT_REST = {ANIM_RIDER_SPORT_LEAN, ANIM_RIDER_CRUISER_LEAN, ANIM_PEDESTRIAN_STAND};
+    std::array<BonePose, RIDER_BONE_COUNT> bones;
+    RR_animPose(m_animations[AT_REST[figure]], 0, bones);
+    if (const std::optional<std::uint32_t> number = animation.empty() ? std::nullopt : m_gestures.numberOf(animation)) {
+        addGesture(m_animations.gesture(static_cast<int>(*number), figure), static_cast<float>(seconds), stays ? GestureEnd::STAYS : GestureEnd::REPEATS, bones);
+    } else if (const Animation* const own = m_assets.animations.find(animation); own != nullptr && own->length > 0) {
+        const double times = seconds * static_cast<double>(UNITS_PER_SECOND / own->length);
+        const bool walks = figureOf(animation) == FigureKind::FOOT && figure != FigureKind::FOOT;
+        if (walks) {
+            RR_animPose(m_animations[ANIM_PEDESTRIAN_STAND], 0, bones);
+        }
+        RR_animPose(*own, static_cast<float>(stays ? std::min(times, 1.0) : std::fmod(times, 1.0)), bones);
+        if (walks) {
+            stand(model_id, bones);
+        }
+    }
+    return addPoses(scene, model, bones);
+}
+
+void RaceShow::stand(const TextId& model_id, std::span<BonePose, RIDER_BONE_COUNT> bones) const {
+    if (const auto body = m_standing_bodies.find(model_id); body != m_standing_bodies.end()) {
+        body->second.change(bones);
+    }
+}
+
+void RaceShow::wear(Instance& instance, int skin) const {
+    if (skin >= 0 && skin < static_cast<int>(m_uploaded.skins.size())) {
+        instance.textures = m_uploaded.skins[static_cast<std::size_t>(skin)];
+    }
+}
+
 // As what stands beside the road, so that nothing changes when a mod takes a thing from there and moves it.
 void RaceShow::addObjects(RaceView& view, float part_of_step, const RaceLook& look) {
     for (const ShownObject& object : objects) {
         const TextId& id = m_assets.world.object_kinds[static_cast<std::size_t>(object.kind)].model;
-        const Models models = find(id);
+        const std::optional<FigureKind> figure = figureOfModel(id);
+        const auto rider = figure && object.rider ? std::ranges::find(riders, object.rider, &ShownRider::id) : riders.end();
+        const Models models = rider != riders.end() ? findBody(rider->model, id) : find(id);
         if (models.model == nullptr) {
             continue;
         }
@@ -738,7 +796,17 @@ void RaceShow::addObjects(RaceView& view, float part_of_step, const RaceLook& lo
         const std::string_view animation = std::string_view(object.animation.text()).substr(object.animation.empty() ? 0 : object.animation.mod().size() + 1);
         Instance& instance = view.m_scene.instances.emplace_back();
         instance.model = models.uploaded;
-        instance.first_pose = animation.empty() ? addMovingPoses(view.m_scene, *models.model, look.parts, phase) : addAnimatedPoses(view.m_scene, *models.model, animation, seconds, look.parts, phase);
+        std::uint32_t first_pose = 0;
+        if (figure) {
+            constexpr float NEAR = 30;  // metres, as for people
+            first_pose = addFigurePoses(view.m_scene, *models.model, id, object.animation, seconds, object.animation_stays);
+            instance.level = RR_vec3Distance(shown.place, view.m_shown.eye) < NEAR * look.detail_distance ? 0 : std::min(1, static_cast<int>(models.model->levels.size()) - 1);
+            instance.first_pose = firstPoseOf(*models.model, first_pose, instance.level);
+        } else {
+            instance.first_pose = animation.empty() ? addMovingPoses(view.m_scene, *models.model, look.parts, phase)
+                                                    : addAnimatedPoses(view.m_scene, *models.model, animation, seconds, look.parts, phase, object.animation_stays);
+        }
+        wear(instance, object.skin);
         instance.position = preciseOf(shown.place);
         instance.rotation = shown.rotation;
         instance.scale = {object.scale, object.scale, object.scale};
@@ -746,6 +814,9 @@ void RaceShow::addObjects(RaceView& view, float part_of_step, const RaceLook& lo
         const LitThing thing = {instance.position, shown.rotation, models.model->lowest.z, instance.scale, phase};
         emitFrom(id, *models.model, thing, look);
         addLightsOf(view, lightsOn(id, id, *models.model), thing, object.lights.lit(switchedOn(m_road_lights.street_lamps, m_signals_on)), false, look);
+        if (rider != riders.end() && !rider->attachments.empty()) {
+            addAttachments(view, *rider, AttachTo::RIDER, id, *models.model, Instance(instance), first_pose, look);
+        }
     }
 }
 

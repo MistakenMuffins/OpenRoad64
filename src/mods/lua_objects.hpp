@@ -19,3 +19,8 @@ sol::table objectHitForLua(ScriptState& state, const ObjectHit& hit);
 
 // The number of a thing that race.things gave.
 std::uint32_t toThing(const CallName& call, const World& world, const sol::object& given);
+
+// The clothes of a rider or somebody on foot, from 1 to 68, as RiderFigure::skin.
+int skinFromLua(const CallName& call, const sol::object& given);
+// An error if riders and people can't play it.
+void expectFigureAnimation(const CallName& call, const Content& content, const TextId& animation);

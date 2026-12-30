@@ -5,8 +5,12 @@
 #include <utility>
 #include <vector>
 
+#include "assets/asset_names.hpp"
+#include "assets/model_places.hpp"
+#include "game/people/person.hpp"
 #include "game/things/motion.hpp"
 #include "game/things/moving_object.hpp"
+#include "game/things/seats.hpp"
 #include "game/things/taken_things.hpp"
 #include "mods/lua_lights.hpp"
 #include "mods/lua_motion.hpp"
@@ -44,8 +48,9 @@ int readObject(ScriptState& state, std::uint64_t key, const Args& args, const Re
     return giveBack(args, read(objectOf(state, key, args)));
 }
 
+const TextId& modelOf(const ScriptState& state, const MovingObject& object) { return state.world->content.things->placed_models[static_cast<std::size_t>(object.kind)]; }
 int objectModel(ScriptState& state, std::uint64_t key, const Args& args) {
-    return readObject(state, key, args, [&](const MovingObject& object) { return state.world->content.things->placed_models[static_cast<std::size_t>(object.kind)].text(); });
+    return readObject(state, key, args, [&](const MovingObject& object) { return modelOf(state, object).text(); });
 }
 int objectIsInRace(ScriptState& state, std::uint64_t key, const Args& args) {
     args.expectCount(0);
@@ -97,11 +102,41 @@ int objectSetScale(ScriptState& state, std::uint64_t key, const Args& args) {
 }
 // nil: the one that its model always plays.
 int objectSetAnimation(ScriptState& state, std::uint64_t key, const Args& args) {
+    constexpr float FASTEST = 100, LONGEST = 3600;  // seconds
+    MovingObject& object = objectToChange(state, key, args);
+    if (args.count() != 1) {
+        args.expectCount(2);
+    }
+    const TextId animation = args[0].get_type() == sol::type::lua_nil ? TextId() : toId(args.call(), "an animation's ID or nil", args[0]);
+    if (figureOfModel(modelOf(state, object)) && !animation.empty()) {
+        expectFigureAnimation(args.call(), state.world->content, animation);
+    }
+    float start = 0, speed = 1;
+    bool stays = false;
+    if (args.count() == 2) {
+        const Options options(args, 1, {"start", "speed", "stays"});
+        start = options.number("start", 0, LONGEST, 0);
+        speed = options.number("speed", 0, FASTEST, 1);
+        stays = options.isOn("stays");
+    }
+    object.animation = animation;
+    object.animation_step = state.world->step;
+    object.animation_start = start;
+    object.animation_speed = speed;
+    object.animation_stays = stays;
+    return 0;
+}
+// nil: the model's own pictures.
+int objectSetSkin(ScriptState& state, std::uint64_t key, const Args& args) {
     MovingObject& object = objectToChange(state, key, args);
     const sol::object given = args.only();
-    object.animation = given.get_type() == sol::type::lua_nil ? TextId() : toId(args.call(), "an animation's ID or nil", given);
-    object.animation_step = state.world->step;
+    object.skin = given.get_type() == sol::type::lua_nil ? MovingObject::NO_SKIN : skinFromLua(args.call(), given);
     return 0;
+}
+int objectSkin(ScriptState& state, std::uint64_t key, const Args& args) {
+    args.expectCount(0);
+    const int skin = objectOf(state, key, args).skin;
+    return skin == MovingObject::NO_SKIN ? giveBack(args, sol::lua_nil) : giveBack(args, skin + 1);
 }
 int objectSetLights(ScriptState& state, std::uint64_t key, const Args& args) { return setLights(args, objectToChange(state, key, args).lights); }
 int objectHasLights(ScriptState& state, std::uint64_t key, const Args& args) {
@@ -137,6 +172,8 @@ constexpr ThingFunction OBJECT_FUNCTIONS[] = {
     {"scale", objectScale},
     {"setScale", objectSetScale},
     {"setAnimation", objectSetAnimation},
+    {"skin", objectSkin},
+    {"setSkin", objectSetSkin},
     {"setLights", objectSetLights},
     {"hasLights", objectHasLights},
     {"putBack", objectPutBack},
@@ -146,8 +183,8 @@ constexpr ThingFunction OBJECT_FUNCTIONS[] = {
 
 void countSearch(ScriptState& state, const World& world) { state.sandbox.useSteps(static_cast<int>(world.objects.size()) / OBJECTS_PER_STEP); }
 
-void expectRoom(const World& world, const Args& args) {
-    if (world.objects.size() >= MOST_OBJECTS) {
+void expectRoom(const World& world, const Args& args, std::size_t count = 1) {
+    if (world.objects.size() + count > MOST_OBJECTS) {
         fail("{}: there are {} objects in the race already, and no more fit", args.call().text(), MOST_OBJECTS);
     }
 }
@@ -167,13 +204,14 @@ int toKind(const World& world, const CallName& call, const sol::object& given) {
 int raceAddObject(ScriptState& state, const Args& args) {
     World& world = raceToChange(state, args.call());
     args.expectCount(1);
-    const Options options(args, 0, {"model", "x", "y", "z", "heading", "scale", "solid", "loose"});
+    const Options options(args, 0, {"model", "x", "y", "z", "heading", "scale", "solid", "loose", "skin"});
     const int kind = toKind(world, options.placeOf("model"), options.get("model"));
     const Vec3f place = {options.number("x", -FARTHEST_PLACE, FARTHEST_PLACE), options.number("y", -FARTHEST_PLACE, FARTHEST_PLACE), options.number("z", -HIGHEST_PLACE, HIGHEST_PLACE, LOWEST_GROUND)};
     const float heading = toRadians(options.number("heading", -MOST_DEGREES, MOST_DEGREES, 0));
     const float scale = options.number("scale", SMALLEST, LARGEST, 1);
     const bool is_solid = !options.has("solid") || options.isOn("solid");
     const bool is_loose = options.isOn("loose");
+    const int skin = options.has("skin") ? skinFromLua(options.placeOf("skin"), options.get("skin")) : MovingObject::NO_SKIN;
     expectRoom(world, args);
     state.sandbox.useSteps(STEPS_PER_OBJECT);
     const ObjectId id = addObject(world, kind, place, heading);
@@ -181,6 +219,7 @@ int raceAddObject(ScriptState& state, const Args& args) {
     object.scale = scale;
     object.is_solid = is_solid;
     object.is_loose = is_loose;
+    object.skin = skin;
     object.needs_ground = !options.has("z");
     return giveBack(args, objectForLua(state, id));
 }
@@ -362,7 +401,39 @@ int riderFall(World&, Rider& rider, const Args& args) {
     return 0;
 }
 
+// Their body and their bike as objects. Nothing if that isn't possible now.
+int riderLeaveBike(ScriptState& state, World& world, Rider& rider, const Args& args) {
+    args.expectCount(0);
+    expectRoom(world, args, 2);
+    const bool is_cruiser = rider.body.seat == SeatKind::CRUISER;
+    const ModelNumber body = rider.figure.is_woman ? (is_cruiser ? MODEL_RIDER_CRUISER_WOMAN : MODEL_RIDER_SPORT_WOMAN) : (is_cruiser ? MODEL_RIDER_CRUISER_MAN : MODEL_RIDER_SPORT_MAN);
+    const BikeKind* const kind = world.content.bikes.find(rider.bike);
+    const TextId& bike = kind != nullptr && !kind->looks_like.empty() ? kind->looks_like : rider.bike;
+    const std::optional<TextId> bike_model = TextId::parse(std::string(bike.mod()) + ":model_" + bike.text().substr(bike.mod().size() + 1));
+    const std::vector<TextId> none;
+    const std::vector<TextId>& models = world.content.things ? world.content.things->placed_models : none;
+    const auto numberOf = [&](const TextId& id) { return static_cast<int>(std::ranges::find(models, id) - models.begin()); };
+    const int body_kind = numberOf(baseId(body)), bike_kind = bike_model ? numberOf(*bike_model) : static_cast<int>(models.size());
+    if (body_kind == static_cast<int>(models.size()) || bike_kind == static_cast<int>(models.size())) {
+        fail("{}: there is no model of this rider or bike", args.call().text());
+    }
+    state.sandbox.useSteps(2 * STEPS_PER_OBJECT);
+    const std::optional<OffBike> off = leaveBike(world, rider, body_kind, bike_kind);
+    if (!off) {
+        return giveBack(args, sol::lua_nil);
+    }
+    giveBack(args, objectForLua(state, off->body));
+    giveBack(args, objectForLua(state, off->bike));
+    return 2;
+}
+int riderSkin(const World&, const Rider& rider, const Args& args) {
+    args.expectCount(0);
+    return giveBack(args, rider.figure.skin + 1);
+}
+
 constexpr RiderFunction MOTION_RIDER_FUNCTIONS[] = {
+    {"leaveBike", nullptr, nullptr, nullptr, false, riderLeaveBike},
+    {"skin", riderSkin},
     {"setPosition", nullptr, changePosition<Rider>},
     {"velocity", giveVelocity<Rider>},
     {"setVelocity", nullptr, changeVelocity<Rider>},
@@ -374,6 +445,21 @@ constexpr RiderFunction MOTION_RIDER_FUNCTIONS[] = {
 };
 
 }  // namespace
+
+int skinFromLua(const CallName& call, const sol::object& given) {
+    constexpr int COUNT = FIRST_PERSON_SKIN + PERSON_SKIN_COUNT;
+    const float skin = toFloat(call, "a number", given);
+    if (!(skin >= 1 && skin <= COUNT) || skin != std::floor(skin)) {
+        fail("{} must be a whole number from 1 to {}, got {}", call.text(), COUNT, describe(given));
+    }
+    return static_cast<int>(skin) - 1;
+}
+
+void expectFigureAnimation(const CallName& call, const Content& content, const TextId& animation) {
+    if (content.gestures.kinds.find(animation) == nullptr && !figureOf(animation)) {
+        fail("{}: riders and people have no animation '{}'. Your own ones need content.addAnimation", call.text(), animation.text());
+    }
+}
 
 std::span<const GameFunction> objectFunctions() { return GAME_FUNCTIONS; }
 std::span<const RiderFunction> motionRiderFunctions() { return MOTION_RIDER_FUNCTIONS; }

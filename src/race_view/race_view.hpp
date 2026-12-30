@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "animation/rider_animation.hpp"
+#include "animation/standing_body.hpp"
 #include "animation/moving_parts.hpp"
 #include "assets/assets.hpp"
 #include "fog_clouds.hpp"
@@ -231,6 +232,12 @@ private:
     void addVehicle(RaceView& view, ThingPlace shown, int object_kind, const AddedVehicle* added, const std::array<std::uint8_t, 3>& color, bool brakes, const LightRules& rules, int phase, const RaceLook& look);
     void stepStanding(const World& world);
     void addPeople(RaceView& view, float part_of_step, const RaceLook& look) const;
+    // The bones of a rider or somebody on foot who plays an animation of the game or of a mod, or keeps still. Gives Instance::first_pose
+    // of the best level.
+    std::uint32_t addFigurePoses(Scene& scene, const Model& model, const TextId& model_id, const TextId& animation, double seconds, bool stays) const;
+    // Of somebody on foot, for a rider's model.
+    void stand(const TextId& model_id, std::span<BonePose, RIDER_BONE_COUNT> bones) const;
+    void wear(Instance& instance, int skin) const;
     void addObjects(RaceView& view, float part_of_step, const RaceLook& look);
     void addMarks(RaceView& view, float part_of_step, const RaceLook& look) const;
     // Where the one is that an effect goes with, in the picture.
@@ -268,6 +275,8 @@ private:
     std::vector<std::pair<TextId, Vec3d>> m_emitted;  // where each thing was that has smoked, or it would again in each view that shows it
     std::vector<PickupPlace> m_pickups;
     Attachments m_attachments;  // the race's kinds
+    ContentList<GestureKind> m_gestures;  // the same
+    std::map<TextId, StandingBody> m_standing_bodies;  // for each model of a rider
     std::map<TextId, std::vector<ModelPlace>> m_places;  // by the bike's or rider's model
     std::map<std::pair<TextId, TextId>, std::optional<Fitted>> m_fitted;  // by kind and wearer
     ObjectLights m_lamps;        // the race's

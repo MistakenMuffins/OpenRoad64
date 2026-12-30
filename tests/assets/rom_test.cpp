@@ -317,7 +317,13 @@ void testWorld(const Assets& assets) {
                 world.width, world.width, triangles, vertices, scenery, corners, physics_triangles, walls);
     expect(world.width == 70 && world.cell_size == 1000 && cells == 3289 && triangles == 213170 && scenery == 2718 && copies == 1539, "the whole world is there");
     expect(misplaced == 0, "cells lie where the grid says, and things in their cells");
-    expect(without_model == 0 && world.object_kinds.size() == 295, "everything beside the roads has its model");
+    const auto others = std::ranges::find_if(world.object_kinds, &ObjectKind::only_moves);
+    expect(without_model == 0 && others - world.object_kinds.begin() == 295, "everything beside the roads has its model");
+    std::set<TextId> kinds;
+    for (const ObjectKind& kind : world.object_kinds) {
+        kinds.insert(kind.model);
+    }
+    expect(std::all_of(others, world.object_kinds.end(), [](const ObjectKind& kind) { return kind.only_moves; }) && std::ranges::all_of(assets.models, [&](const auto& model) { return kinds.contains(model.id); }), "and after those comes every other model, for scripts");
     expect(corners == 430598 && physics_triangles == 447353 && walls == 43465, "the physics has its ground and walls");
     expect(world.roads.ends.size() == 256 && world.roads.nodes.size() == 3054 && world.pickup_places.size() == 114, "128 roads and 114 things to pick up");
 

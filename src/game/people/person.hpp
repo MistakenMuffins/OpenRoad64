@@ -42,3 +42,10 @@ struct Person {
 // The original's people have the skins from there on.
 constexpr int FIRST_PERSON_SKIN = 47;
 constexpr int PERSON_SKIN_COUNT = 21;
+// The skins of the police, two men and three women. Only mods give them to people.
+constexpr int FIRST_POLICE_OUTFIT = 28;
+constexpr int POLICE_OUTFIT_COUNT = 5;
+
+constexpr bool isPoliceOutfit(int skin) { return skin >= FIRST_POLICE_OUTFIT && skin < FIRST_POLICE_OUTFIT + POLICE_OUTFIT_COUNT; }
+constexpr bool isWomanOutfit(int skin) { return isPoliceOutfit(skin) && skin >= FIRST_POLICE_OUTFIT + 2; }
+constexpr bool isPersonSkin(int skin) { return (skin >= FIRST_PERSON_SKIN && skin < FIRST_PERSON_SKIN + PERSON_SKIN_COUNT) || isPoliceOutfit(skin); }
