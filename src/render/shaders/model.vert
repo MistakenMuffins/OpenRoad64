@@ -6,7 +6,7 @@
 
 // How much nearer to the camera something on a surface counts, as a part of its distance.
 layout(constant_id = 0) const float NEARER = 0.0;
-// Draws the shadow map: the view is the sun's.
+// Draws a shadow map: the view is the sun's, or a lamp's, which has a near limit.
 layout(constant_id = 2) const bool IS_SHADOW_MAP = false;
 
 // Shadows start this far off a surface, or it would lie in its own.
@@ -22,6 +22,7 @@ layout(location = 6) flat out uint out_time_ms;  // for animated textures
 layout(location = 7) out vec4 out_ground;  // from the camera, and how far the surface faces up. Below 0: nothing lies on it
 layout(location = 8) flat out uint out_is_road;
 layout(location = 9) flat out uint out_seed;
+layout(location = 10) flat out float out_apart;  // how far from its surface things must be to throw a lamp's shadow on it
 out float gl_ClipDistance[1];
 
 vec3 turn(vec4 quat, vec3 v) { return v + 2.0 * cross(quat.xyz, cross(quat.xyz, v) + quat.w * v); }
@@ -65,11 +66,12 @@ void main() {
     if ((instance.flags & INSTANCE_FACES_EYE) != 0u && dot(place.xy, place.xy) > 0.0) {
         facing = normalize(-place.xy);
     }
-    if (IS_SHADOW_MAP && (instance.flags & INSTANCE_FACES_EYE) != 0u) {
+    const bool is_for_sun = IS_SHADOW_MAP && view.near_limit <= 0.0;
+    if (is_for_sun && (instance.flags & INSTANCE_FACES_EYE) != 0u) {
         facing = normalize(-vec2(view.ahead_x, view.ahead_y) - vec2(1e-6, 0.0));
     }
     const vec3 from_camera = turnAboutZ(facing, turn(quat, in_model * scale)) + place;
-    if (IS_SHADOW_MAP) {
+    if (is_for_sun) {
         gl_Position = onShadowMap(view, from_camera);
         gl_ClipDistance[0] = 1.0;
     } else {
@@ -108,6 +110,8 @@ void main() {
     } else if ((instance.flags & INSTANCE_FACES_EYE) != 0u) {
         out_ground.w = 0.7;  // trees get some of the snow
     }
+    // What moves about gets no shadows of its own parts, nor do flat trees, which look another way when a lamp sees them.
+    out_apart = (instance.flags & (INSTANCE_ONE_SHADE | INSTANCE_FACES_EYE)) != 0u ? min(instance.radius, 3.0) : 0.15;
     out_is_road = part.texture & PART_IS_ROAD;
     out_fog = (instance.flags & INSTANCE_NEAR_FOG) != 0u ? vec2(view.near_fog_full, view.near_fog_near) : vec2(view.fog_full, view.fog_near);
 

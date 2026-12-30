@@ -1,4 +1,5 @@
-// The pictures of the world as the sun sees it, one for each view. Only for the renderer's own files.
+// The pictures of the world as the sun sees it, one for each view, and as the lamps see it: a view's lamps share one, which is
+// divided into LAMP_MAPS_ACROSS squared parts. Only for the renderer's own files.
 #pragma once
 
 #include <vector>
@@ -17,7 +18,7 @@ struct ShadowMap {
 
 class ShadowMaps {
 public:
-    ShadowMaps(Gpu& gpu, TextureStore& textures) : m_gpu(gpu), m_textures(textures) {}
+    ShadowMaps(Gpu& gpu, TextureStore& textures, const char* name) : m_gpu(gpu), m_textures(textures), m_name(name) {}
     ~ShadowMaps();
     ShadowMaps(const ShadowMaps&) = delete;
     ShadowMaps& operator=(const ShadowMaps&) = delete;
@@ -30,5 +31,6 @@ public:
 private:
     Gpu& m_gpu;
     TextureStore& m_textures;
+    const char* m_name;
     std::vector<ShadowMap> m_maps;
 };

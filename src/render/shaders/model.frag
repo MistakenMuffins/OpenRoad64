@@ -28,6 +28,7 @@ layout(location = 6) flat in uint in_time_ms;
 layout(location = 7) in vec4 in_ground;
 layout(location = 8) flat in uint in_is_road;
 layout(location = 9) flat in uint in_seed;  // of the building
+layout(location = 10) flat in float in_apart;  // see lampReaches()
 
 layout(location = 0) out vec4 out_color;
 
@@ -90,7 +91,7 @@ void main() {
         if (in_ground.w >= 0.0 && normal.z >= GROUND) {  // the world itself, not what moves about
             pools = poolsAt(view, in_ground.xyz);
         } else {
-            light += lampsAt(view, in_ground.xyz, normal);
+            light += lampsAt(view, in_ground.xyz, normal, in_apart);
         }
     }
     color.rgb = color.rgb * light + pools;

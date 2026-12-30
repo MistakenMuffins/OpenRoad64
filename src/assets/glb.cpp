@@ -763,6 +763,7 @@ private:
         light.way = wayOf(marker, node);
         light.reach = property(node, "reach", 0, 1, MOST_SPOT_REACH);
         light.angle = property(node, "angle", 0, 1, MOST_SPOT_ANGLE);
+        light.intensity = property(node, "intensity", 1, 0, MOST_INTENSITY);
         light.blink_seconds = property(node, "seconds", 1, LEAST_BLINK, MOST_BLINK);
         light.bone = node.bone;
         m_out.model.lights.push_back(light);

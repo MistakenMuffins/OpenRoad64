@@ -160,6 +160,22 @@ Mesh decalMesh() {
     return mesh;
 }
 
+// From the middle of a lamp's cone to the corner of its puddle that is the furthest from there, in degrees.
+float poolAngle(const Light& light) {
+    if (light.pool.strength <= 0) {
+        return 0;
+    }
+    const Vec3f to = normalized(light.direction, {1, 0, 0}), along = normalized(light.pool_along, {1, 0, 0}), right = normalized(cross(along, {0, 0, 1}), {0, 1, 0});
+    const Vec3f up = cross(right, along);
+    float least = 1;
+    for (const float y : {light.pool.ahead - light.pool.half_length, light.pool.ahead + light.pool.half_length}) {
+        const float x = light.pool.half_width, z = -light.pool.height;
+        const Vec3f corner = {along.x * y + right.x * x + up.x * z, along.y * y + right.y * x + up.y * z, along.z * y + right.z * x + up.z * z};
+        least = std::min(least, dot(normalized(corner, to), to));
+    }
+    return std::acos(std::clamp(least, -1.0f, 1.0f)) / TO_RADIANS;
+}
+
 }  // namespace
 
 void lookAt(Camera& camera, const Vec3d& target) {
@@ -451,6 +467,33 @@ void SceneDrawer::collectCasters(const PlacedScene& scene, const GpuView& sun, c
     }
 }
 
+// The same for a lamp's part of the map. What is around the lamp itself doesn't count: the bike, the car or the post it is on.
+void SceneDrawer::collectLampCasters(const PlacedScene& scene, const GpuView& lamp, const Vec3d& place, const Vec3d& eye, float detail_distance) {
+    const float side = std::sqrt(lamp.zoom_x * lamp.zoom_x + 1);
+    const auto [right, up, ahead] = axesOf(lamp);
+    for (std::uint32_t i = scene.first_instance; i < scene.first_instance + scene.instance_count; i++) {
+        const Placed& placed = m_placed[i];
+        if (placed.model == nullptr || placed.decal_layer > 0 || placed.is_see_through) {
+            continue;
+        }
+        const Vec3f middle = {static_cast<float>(placed.x - place.x), static_cast<float>(placed.y - place.y), static_cast<float>(placed.z - place.z)};
+        const float radius = placed.radius, distance_sq = dot(middle, middle);
+        if (distance_sq <= radius * radius || distance_sq >= (lamp.far_limit + radius) * (lamp.far_limit + radius)) {
+            continue;
+        }
+        const float distance = dot(middle, ahead);
+        if (distance + radius < lamp.near_limit || std::abs(dot(middle, right)) * lamp.zoom_x - distance > radius * side ||
+            std::abs(dot(middle, up)) * lamp.zoom_y - distance > radius * side) {
+            continue;
+        }
+        const auto from_eye = static_cast<float>(std::hypot(placed.x - eye.x, placed.y - eye.y, placed.z - eye.z));
+        const ModelLevel& level = levelAt(*placed.model, placed.level, from_eye, detail_distance);
+        if (level.kind_start[DRAW_SEE_THROUGH] > 0) {
+            addSeen(i, level);
+        }
+    }
+}
+
 void SceneDrawer::collectSprites(const PlacedScene& scene, const Scene& source, const GpuView& view, const Vec3d& eye) {
     const auto [right, up, ahead] = axesOf(view);
     for (std::uint32_t i = 0; i < scene.sprite_count; i++) {
@@ -674,6 +717,12 @@ void SceneDrawer::setLamps(GpuView& out, const View& view, const PixelRect& rect
         lamp.pool_half_width = std::max(light.pool.half_width, 0.01f), lamp.pool_half_length = std::max(light.pool.half_length, 0.01f);
         lamp.pool = light.pool.strength;
         lamp.pool_height = std::max(light.pool.height, 0.1f);
+        if (const auto shadow = m_lamp_shadows.find(&light); shadow != m_lamp_shadows.end()) {
+            lamp.shadow_view_low = static_cast<std::uint32_t>(shadow->second.view);
+            lamp.shadow_view_high = static_cast<std::uint32_t>(shadow->second.view >> 32);
+            lamp.shadow_tile = shadow->second.tile;
+            lamp.shadow = shadow->second.strength;
+        }
         m_lamps.push_back(lamp);
     }
     out.light_count = static_cast<std::uint32_t>(m_lamps.size());
@@ -794,9 +843,83 @@ SceneDrawer::ViewDraws SceneDrawer::prepareShadows(const View& view, const Rende
     return arrange(out, PipelineKind::SHADOW_SOLID, PipelineKind::SHADOW_CUT_OUT, memory);
 }
 
+std::vector<SceneDrawer::ViewDraws> SceneDrawer::prepareLampShadows(const View& view, const RenderSettings& settings, FrameMemory& memory) {
+    constexpr float FADES = 70, ENDS = 100;              // metres from the camera
+    constexpr float NEAR = 0.2f;                         // metres from the lamp
+    constexpr float USUAL_ANGLE = 45, WIDEST_ANGLE = 75, MARGIN = 0.5f;  // degrees from the middle: a puddle may begin right below its lamp, far beside the cone
+    m_lamp_shadows.clear();
+    const Vec3d& eye = view.camera.eye;
+    const Vec3f looks = normalized(view.camera.forward, {0, 1, 0});
+    struct Wanted {
+        float order;  // the lowest lights the most of what is seen
+        float distance;
+        const Light* light;
+    };
+    std::vector<Wanted> wanted;
+    for (const Scene* const shown : {view.scene, view.only_here}) {
+        if (shown == nullptr) {
+            continue;
+        }
+        for (const Light& light : shown->lights) {
+            const Vec3f from_eye = {static_cast<float>(light.position.x - eye.x), static_cast<float>(light.position.y - eye.y), static_cast<float>(light.position.z - eye.z)};
+            const float distance = std::sqrt(dot(from_eye, from_eye));
+            if ((light.brightness > 0 || light.pool.strength > 0) && light.reach > NEAR && distance < ENDS && dot(from_eye, looks) > -light.reach) {
+                wanted.push_back({distance / light.reach, distance, &light});
+            }
+        }
+    }
+    std::ranges::stable_sort(wanted, {}, &Wanted::order);
+
+    std::vector<ViewDraws> maps;
+    struct Owner {
+        const Light* light;
+        float angle, far_limit;
+    };
+    std::vector<Owner> owners;
+    for (const auto& [order, distance, light] : wanted) {
+        const float strength = std::clamp((ENDS - distance) / (ENDS - FADES), 0.0f, 1.0f);
+        const float angle = std::clamp(std::max(light->angle, std::min(poolAngle(*light), USUAL_ANGLE)), 1.0f, WIDEST_ANGLE) + MARGIN;
+        const float far_limit = std::max(light->reach, POOL_DEEPEST * std::hypot(light->pool.height, light->pool.ahead));
+        // Several lamps in one place, to shine brighter, see the same.
+        const auto sees_enough = [&](const Owner& other) {
+            const Vec3d &a = light->position, &b = other.light->position;
+            const Vec3f &to = light->direction, &other_to = other.light->direction;
+            return a.x == b.x && a.y == b.y && a.z == b.z && to.x == other_to.x && to.y == other_to.y && to.z == other_to.z && angle <= other.angle && far_limit <= other.far_limit * 1.01f;
+        };
+        if (const auto same = std::ranges::find_if(owners, sees_enough); same != owners.end()) {
+            const auto tile = static_cast<std::uint32_t>(same - owners.begin());
+            m_lamp_shadows[light] = {maps[tile].view, tile, strength};
+            continue;
+        }
+        if (maps.size() == std::size_t{LAMP_MAPS_ACROSS} * LAMP_MAPS_ACROSS) {
+            continue;
+        }
+        GpuView out = startView();
+        const Vec3f ahead = normalized(light->direction, {1, 0, 0});
+        const Vec3f right = normalized(cross(ahead, std::abs(ahead.z) < 0.99f ? Vec3f{0, 0, 1} : Vec3f{0, 1, 0}), {1, 0, 0});
+        setEye(out, light->position);
+        setAxes(out, {right, cross(right, ahead), ahead});
+        out.zoom_x = out.zoom_y = 1 / std::tan(angle * TO_RADIANS);
+        out.near_limit = NEAR;
+        out.far_limit = far_limit;
+        for (const Scene* const shown : {view.scene, view.only_here}) {
+            if (shown != nullptr) {
+                collectLampCasters(m_scenes.at(shown), out, light->position, eye, std::max(settings.detail_distance, 0.0f));
+            }
+        }
+        if (m_seen.empty()) {
+            continue;  // nothing stands in its light
+        }
+        maps.push_back(arrange(out, PipelineKind::SHADOW_SOLID, PipelineKind::SHADOW_CUT_OUT, memory));
+        owners.push_back({light, angle, far_limit});
+        m_lamp_shadows[light] = {maps.back().view, static_cast<std::uint32_t>(maps.size() - 1), strength};
+    }
+    return maps;
+}
+
 SceneDrawer::ViewDraws SceneDrawer::prepareView(const View& view, const PixelRect& rect, const PixelRect& picture,
                                                 const RenderSettings& settings, FrameMemory& memory, std::uint32_t depth_picture, const ViewDraws* shadows,
-                                                std::uint32_t shadow_map) {
+                                                std::uint32_t shadow_map, std::uint32_t lamp_map) {
     const Camera& camera = view.camera;
     const Scene& scene = *view.scene;
     CHECK(camera.near_limit > 0 && camera.view_angle > 0 && camera.view_angle < 180, "a camera that can't see", camera.near_limit,
@@ -824,6 +947,7 @@ SceneDrawer::ViewDraws SceneDrawer::prepareView(const View& view, const PixelRec
     setLight(out, scene, settings);
     setWeather(out, view);
     setLamps(out, view, rect, memory);
+    out.lamp_map = lamp_map;
     out.picture_left = static_cast<float>(rect.left), out.picture_top = static_cast<float>(rect.top);
     out.picture_width = static_cast<float>(rect.width()), out.picture_height = static_cast<float>(rect.height());
     const std::uint32_t halos = settings.has_halos ? setHalos(out, view, depth_picture, memory) : 0;

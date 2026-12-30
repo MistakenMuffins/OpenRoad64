@@ -29,6 +29,7 @@ const uint LIGHT_BY_NORMALS = 2u;  // and what faces the sun is brighter, with t
 const uint LAMP_TILES_ACROSS = 48u;
 const uint LAMP_TILES_DOWN = 27u;
 const uint LAMP_TILE_NUMBERS = 4u;  // two with a bit for each lamp that lights surfaces there, then two for the puddles
+const uint LAMP_MAPS_ACROSS = 4u;   // the lamps' shadow map is divided into so many parts, and down as well
 const float POOL_DEEPEST = 4.0f;    // a lamp's puddle ends on ground that is so many times further below it than its floor
 
 const uint TEXTURE_REPEATS = 1u;
@@ -140,6 +141,11 @@ struct GpuLight {
     float pool;                      // how bright the puddle is; 0: none
     float pool_height;               // of the lamp over that floor
     float glow_around;               // see Light
+    // The world as the lamp sees it, for its shadows: see shadow_maps.hpp. Its GpuView has right, up and ahead as the lamp shines.
+    // It is an address in two halves, as the shader compiler can't follow lamps that know views that know lamps.
+    uint shadow_view_low, shadow_view_high;
+    uint shadow_tile;     // which part of the lamps' map
+    float shadow;         // how dark its shadows are, from 0 to 1; 0: it has no map
 };
 
 // Of a lamp far away, see halo.vert.
@@ -236,6 +242,8 @@ struct GpuView {
     ADDRESS_OF(Numbers) lamp_tiles;  // row by row from the top left
     uint shadow_map;  // in the list of textures; NO_TEXTURE: there are no shadows
     uint light_count;
+    uint lamp_map;  // of the lamps that throw shadows, in the list of textures
+    uint spare_0;
 
     // The weather.
     uint has_weather;

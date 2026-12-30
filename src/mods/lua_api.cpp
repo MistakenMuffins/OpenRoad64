@@ -1188,7 +1188,7 @@ int contentAddLight(ScriptState& state, const Args& args) {
     const TextId thing = toId(args.call(), "the ID of a bike or a model", args[0]);
     ObjectLight light;
     light.kind = toEnum<LightKind>(args.call(), args[1]);
-    const Options options(args, 2, {"position", "glow", "turn", "color", "halo", "direction", "reach", "angle", "seconds"});
+    const Options options(args, 2, {"position", "glow", "turn", "color", "halo", "direction", "reach", "angle", "seconds", "intensity"});
     constexpr float FARTHEST = 50;  // metres
     readVector(options, "position", FARTHEST, light.position);
     if (options.has("direction")) {
@@ -1211,6 +1211,7 @@ int contentAddLight(ScriptState& state, const Args& args) {
     readNumber("reach", 1, MOST_SPOT_REACH, light.reach);
     readNumber("angle", 1, MOST_SPOT_ANGLE, light.angle);
     readNumber("seconds", LEAST_BLINK, MOST_BLINK, light.blink_seconds);
+    readNumber("intensity", 0, MOST_INTENSITY, light.intensity);
     if (options.has("glow")) {
         light.glow = toFloat(options.placeOf("glow"), "a number from 0 to 20", options.get("glow"));
         if (!(light.glow >= 0 && light.glow <= LARGEST_GLOW)) {

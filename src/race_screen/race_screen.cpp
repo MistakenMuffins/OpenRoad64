@@ -683,6 +683,7 @@ void RaceScreen::moveOn(Uint64 now_ns) {
     m_standing_parts.pose(m_around, m_part_clock);
     RaceLook look;
     look.parts = m_part_clock;
+    look.ground.emplace(ground());
     look.rain_slant = m_rain_slant;
     look.bugs = m_settings.bugs.only(BugScope::LOOK_ONLY);
     look.detail_distance = m_drawing.renderer->settings().detail_distance;

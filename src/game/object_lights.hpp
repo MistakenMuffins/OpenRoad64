@@ -55,12 +55,14 @@ struct ObjectLight {
     float reach = 0;         // of a SPOT, in metres
     float angle = 0;         // of a SPOT, from the middle to its edge, in degrees
     float blink_seconds = 1; // of a BLINKER: once on and off
+    float intensity = 1;     // how bright its light is, and its beam: 1 is usual for its kind, 0 none
     std::int32_t bone = 0;   // of the model: the light moves with it
 };
 constexpr float LARGEST_HALO = 6;  // times the usual one
 // For files and scripts that don't say it: what shall not glow has no halo either, and on bikes only what flashes or signals has one.
 constexpr float usualHalo(LightKind kind, float glow, bool is_on_bike) { return glow > 0 && !(is_on_bike && (kind == LightKind::HEAD || kind == LightKind::TAIL)) ? 1.0f : 0.0f; }
 constexpr float LARGEST_GLOW = 20;  // times the usual one
+constexpr float MOST_INTENSITY = 20;  // the same
 constexpr std::size_t MOST_OBJECT_LIGHTS = 32;  // on one thing: the ambulance has 16 by itself
 
 // By the bike's kind, "base:bike_dumoto_500", or for everything else by its model, "base:model_car_taxi". A thing that isn't in

@@ -974,6 +974,29 @@ void testLightsOnParts() {
     expect(rest.position.x == 2 && rest.way.x == 1, "which stays where it is without a clock");
 }
 
+// A spotlight shines on the ground below it from however high up: from a helicopter just as from a post.
+void testSpotFromAbove() {
+    const WorldMap map = made_up::makeMap();
+    const SurfaceTunings surfaces;
+    const Ground ground = {map, surfaces};
+    ObjectLight spot;
+    spot.kind = LightKind::SPOT;
+    spot.way = {0, std::sqrt(0.5f), -std::sqrt(0.5f)};  // along the road
+    spot.reach = 100;
+    spot.angle = 10;
+    LitThing flying = {{made_up::ROAD_X, 0, 20}, {}, -0.3f};
+    const Light without = lightOf(spot, flying, 1, false);
+    flying.ground = &ground;
+    const Light with = lightOf(spot, flying, 1, false);
+    expect(without.pool.ahead < 1, "without ground a spotlight's puddle is on a floor under its thing");
+    expect(isNear(with.pool.height, 20, 0.05f) && isNear(with.pool.ahead, 20, 0.05f) && with.pool.strength > 0.1f, "with it, where the light meets the ground");
+    spot.intensity = 3;
+    const Light strong = lightOf(spot, flying, 1, false);
+    expect(isNear(strong.brightness, 3 * with.brightness) && isNear(strong.beam, 3 * with.beam) && isNear(strong.pool.strength, 3 * with.pool.strength) && strong.glow == with.glow, "its intensity makes the light, the beam and the puddle brighter, not the glow");
+    flying.place.z = 200;
+    expect(lightOf(spot, flying, 1, false).pool.strength == 0, "from too high up nothing gets there");
+}
+
 void testEmitters() {
     float size = 1;
     std::string problem;
@@ -1011,6 +1034,7 @@ void testEmitters() {
 
 int main() {
     testLightsOnParts();
+    testSpotFromAbove();
     testEmitters();
     testLightning();
     testLookRound();

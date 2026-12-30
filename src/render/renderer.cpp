@@ -113,6 +113,7 @@ struct Renderer::Parts {
         std::vector<PixelRect> rects;  // of the views
         std::vector<SceneDrawer::ViewDraws> draws;
         std::vector<SceneDrawer::ViewDraws> shadows;  // for each view, if the player wants them
+        std::vector<std::vector<SceneDrawer::ViewDraws>> lamp_shadows;  // the same for its lamps
     };
 
     explicit Parts(const RendererOptions& options) : gpu(options) {}
@@ -122,6 +123,8 @@ struct Renderer::Parts {
     std::vector<Target> chooseTargets(std::span<const Frame> frames);
     void prepare(Target& target, Slot& slot);
     void drawShadows(const Target& target, Slot& slot, VkCommandBuffer commands);
+    // Into a map that is divided into so many parts across and down, one for each of `draws`.
+    void drawShadowMap(const Image& map, std::span<const SceneDrawer::ViewDraws> draws, int parts, VkCommandBuffer commands);
     void drawViews(const Target& target, Slot& slot, VkCommandBuffer commands);
     void gatherWindowLight(const Target& target, VkCommandBuffer commands);
     void drawHalos(const Target& target, bool has_halos, bool has_windows, VkCommandBuffer commands);
@@ -159,7 +162,8 @@ struct Renderer::Parts {
     Pipelines pipelines{gpu, textures.layout()};
     SceneDrawer drawer{textures, models};
     ViewImagePool view_images{gpu, textures};
-    ShadowMaps shadow_maps{gpu, textures};
+    ShadowMaps shadow_maps{gpu, textures, "shadows"};
+    ShadowMaps lamp_maps{gpu, textures, "shadows of lamps"};
     CommandBuffers command_buffers{gpu, "frame"};
     std::array<std::unique_ptr<Slot>, FRAMES_IN_FLIGHT> slots{std::make_unique<Slot>(gpu), std::make_unique<Slot>(gpu)};
     int next_slot = 0;
@@ -286,13 +290,16 @@ void Renderer::Parts::prepare(Target& target, Slot& slot) {
         if (rect.width() <= 0 || rect.height() <= 0 || view.scene == nullptr) {
             target.draws.emplace_back();
             target.shadows.emplace_back();
+            target.lamp_shadows.emplace_back();
             continue;
         }
         const PixelRect all = {0, 0, view_width, view_height};
         if (settings.has_shadows) {
             const std::uint32_t map = shadow_maps.get(target.shadows.size()).texture;
             const SceneDrawer::ViewDraws& shadows = target.shadows.emplace_back(drawer.prepareShadows(view, settings, slot.memory));
-            target.draws.push_back(drawer.prepareView(view, rect, all, settings, slot.memory, target.views->depth_texture, &shadows, map));
+            const auto& of_lamps = target.lamp_shadows.emplace_back(drawer.prepareLampShadows(view, settings, slot.memory));
+            const std::uint32_t lamp_map = of_lamps.empty() ? NO_TEXTURE : lamp_maps.get(target.lamp_shadows.size() - 1).texture;
+            target.draws.push_back(drawer.prepareView(view, rect, all, settings, slot.memory, target.views->depth_texture, &shadows, map, lamp_map));
         } else {
             target.draws.push_back(drawer.prepareView(view, rect, all, settings, slot.memory, target.views->depth_texture));
         }
@@ -323,48 +330,61 @@ void Renderer::Parts::drawRuns(const std::vector<SceneDrawer::Run>& runs, const 
     }
 }
 
-// The world as the sun sees it, one map for each view. The views read them.
+// The world as the sun sees it, one map for each view, and as its lamps do. The views read them.
 void Renderer::Parts::drawShadows(const Target& target, Slot& slot, VkCommandBuffer commands) {
     if (models.indices().handle == VK_NULL_HANDLE) {
         return;
     }
-    constexpr VkPipelineStageFlags2 READERS = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
-    constexpr int SIZE = static_cast<int>(SHADOW_MAP_SIZE);
     slot.timer.begin(commands, "shadows");
     gpu.vk.CmdBindIndexBuffer(commands, models.indices().handle, 0, VK_INDEX_TYPE_UINT32);
     for (std::size_t i = 0; i < target.shadows.size(); i++) {
-        const SceneDrawer::ViewDraws& draws = target.shadows[i];
-        if (draws.view == 0) {
-            continue;
+        if (target.shadows[i].view != 0) {
+            drawShadowMap(shadow_maps.get(i).image, {&target.shadows[i], 1}, 1, commands);
         }
-        const Image map = shadow_maps.get(i).image;
-        changeLayout(gpu, commands, map, VK_IMAGE_ASPECT_DEPTH_BIT, READERS | DEPTH_STAGE, VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, DEPTH_STAGE,
-                     DEPTH_USE, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
-        const VkRenderingAttachmentInfo depth = {
-            .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
-            .imageView = map.view,
-            .imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
-            .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
-            .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
-            .clearValue = {.depthStencil = {0, 0}},  // as far from the sun as can be
-        };
-        const VkRenderingInfo rendering = {
-            .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
-            .renderArea = {{0, 0}, {SHADOW_MAP_SIZE, SHADOW_MAP_SIZE}},
-            .layerCount = 1,
-            .pDepthAttachment = &depth,
-        };
-        gpu.vk.CmdBeginRendering(commands, &rendering);
-        setViewport(gpu, commands, {0, 0, SIZE, SIZE});
-        setScissor(gpu, commands, {0, 0, SIZE, SIZE});
-        push(commands, {.view = draws.view});
-        drawRuns(draws.solid, draws, VK_SAMPLE_COUNT_1_BIT, commands);
-        drawRuns(draws.cut_out, draws, VK_SAMPLE_COUNT_1_BIT, commands);
-        gpu.vk.CmdEndRendering(commands);
-        changeLayout(gpu, commands, map, VK_IMAGE_ASPECT_DEPTH_BIT, DEPTH_STAGE, VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, READERS,
-                     VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     }
     slot.timer.end(commands);
+    slot.timer.begin(commands, "shadows of lamps");
+    for (std::size_t i = 0; i < target.lamp_shadows.size(); i++) {
+        if (!target.lamp_shadows[i].empty()) {
+            drawShadowMap(lamp_maps.get(i).image, target.lamp_shadows[i], static_cast<int>(LAMP_MAPS_ACROSS), commands);
+        }
+    }
+    slot.timer.end(commands);
+}
+
+void Renderer::Parts::drawShadowMap(const Image& map, std::span<const SceneDrawer::ViewDraws> draws, int parts, VkCommandBuffer commands) {
+    constexpr VkPipelineStageFlags2 READERS = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+    changeLayout(gpu, commands, map, VK_IMAGE_ASPECT_DEPTH_BIT, READERS | DEPTH_STAGE, VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, DEPTH_STAGE,
+                 DEPTH_USE, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
+    const VkRenderingAttachmentInfo depth = {
+        .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+        .imageView = map.view,
+        .imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+        .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
+        .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+        .clearValue = {.depthStencil = {0, 0}},  // as far from the light as can be
+    };
+    const VkRenderingInfo rendering = {
+        .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
+        .renderArea = {{0, 0}, {SHADOW_MAP_SIZE, SHADOW_MAP_SIZE}},
+        .layerCount = 1,
+        .pDepthAttachment = &depth,
+    };
+    gpu.vk.CmdBeginRendering(commands, &rendering);
+    const int size = static_cast<int>(SHADOW_MAP_SIZE) / parts;
+    for (int i = 0; i < static_cast<int>(draws.size()); i++) {
+        const int left = i % parts * size, top = i / parts * size;
+        const PixelRect part = {left, top, left + size, top + size};
+        setViewport(gpu, commands, part);
+        setScissor(gpu, commands, part);
+        const SceneDrawer::ViewDraws& drawn = draws[static_cast<std::size_t>(i)];
+        push(commands, {.view = drawn.view});
+        drawRuns(drawn.solid, drawn, VK_SAMPLE_COUNT_1_BIT, commands);
+        drawRuns(drawn.cut_out, drawn, VK_SAMPLE_COUNT_1_BIT, commands);
+    }
+    gpu.vk.CmdEndRendering(commands);
+    changeLayout(gpu, commands, map, VK_IMAGE_ASPECT_DEPTH_BIT, DEPTH_STAGE, VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, READERS,
+                 VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 }
 
 void Renderer::Parts::drawViews(const Target& target, Slot& slot, VkCommandBuffer commands) {
@@ -776,6 +796,7 @@ void Renderer::setSettings(const RenderSettings& settings) {
         m_parts->textures.setAnisotropy(settings.anisotropy);
         if (!settings.has_shadows) {
             m_parts->shadow_maps.freeAll();
+            m_parts->lamp_maps.freeAll();
         }
         m_parts->warmUp();
         return true;

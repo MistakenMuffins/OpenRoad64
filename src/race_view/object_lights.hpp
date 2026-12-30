@@ -7,6 +7,7 @@
 
 #include "assets/model.hpp"
 #include "game/object_lights.hpp"
+#include "game/physics/ground.hpp"
 #include "render/scene.hpp"
 
 // For a thing whose lights nobody has placed: one at the front of a bike and one at its back, all of the original's cars, and
@@ -23,6 +24,7 @@ struct LitThing {
     float floor = 0;
     Vec3f scale = {1, 1, 1};
     int phase = 0;  // of its moving parts, see moving_parts.hpp
+    const Ground* ground = nullptr;  // what a SPOT's light falls on, also from a thing that flies. Null: a flat floor at the thing's lowest point
 };
 // `strength`: from 0 to 1.
 Light lightOf(const ObjectLight& light, const LitThing& thing, float strength, bool brakes);

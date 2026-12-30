@@ -479,13 +479,14 @@ void testContent() {
     expect(halos == std::vector<float>{3, 0, 1, 1}, "addLight with a halo of its own, or the usual one if it glows");
     expectWhileLoading(add + "halo = 7 })", "should be from 0 to 6");
     const std::string spot = "content.addLight('base:starter', LightKind.SPOT, { position = { x = 1 }, ";
-    const TestRace shining(spot + "direction = { z = -2 }, reach = 40, angle = 12 })");
+    const TestRace shining(spot + "direction = { z = -2 }, reach = 40, angle = 12, intensity = 5 })");
     expectText(shining.error, "", "a spotlight loads");
     for (const auto& [id, lights] : shining.world.content.object_lights) {
-        expect(lights.size() == 1 && lights[0].way.z == -1 && lights[0].reach == 40 && lights[0].angle == 12, "and knows where it shines");
+        expect(lights.size() == 1 && lights[0].way.z == -1 && lights[0].reach == 40 && lights[0].angle == 12 && lights[0].intensity == 5, "and knows where it shines");
     }
     expectWhileLoading(spot + "direction = { x = 0 } })", "can't be 0 in all three");
     expectWhileLoading(spot + "reach = 4000 })", "should be from 1 to 100");
+    expectWhileLoading(spot + "intensity = 21 })", "should be from 0 to 20");
 }
 
 void testAnimations() {

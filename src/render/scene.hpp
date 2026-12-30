@@ -190,7 +190,8 @@ struct LightPool {
 };
 
 // A lamp. On the ground it makes its puddle, and it lights whatever else is in its cone. Its beam and its glow are seen in the
-// air. Nothing throws a shadow in its light. A view shows the nearest MOST_LIGHTS of them.
+// air. With RenderSettings::has_shadows things throw shadows in its light, but never the one that it is on: whatever is around the
+// lamp itself. A view shows the nearest MOST_LIGHTS of them, and shadows of those that light the most near the camera.
 struct Light {
     Vec3d position;
     Vec3f direction = {1, 0, 0};  // length 1

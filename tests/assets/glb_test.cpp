@@ -286,7 +286,7 @@ void testNames() {
 void testLightsAndEmitters() {
     std::string problem;
     // The triangle of each looks ahead (z in the file).
-    const std::vector<TestNode> tower = {{"tower", -1, {0, 0, 0}, 1},           {"animation_head", 0, {0, 8, 0}, 1},      {"lamp_Spotlight", 1, {0, 0, 1}, 0.5f, R"(,"extras":{"angle":10,"reach":60,"color":"#0080ff"})"},
+    const std::vector<TestNode> tower = {{"tower", -1, {0, 0, 0}, 1},           {"animation_head", 0, {0, 8, 0}, 1},      {"lamp_Spotlight", 1, {0, 0, 1}, 0.5f, R"(,"extras":{"angle":10,"reach":60,"intensity":5,"color":"#0080ff"})"},
                                          {"top_redblink", 0, {0, 9, 0}, 0.2f},  {"top_white_blink.002", 0, {0, 9, 1}, 0, R"(,"extras":{"seconds":3})"}, {"ball_glow", 0, {2, 1, 0}, 2},
                                          {"chimney_particleEmitter", 0, {0, 5, 0}, 0, R"(,"extras":{"effect":"sparks"})"}, {"afterglow", 0, {0, 0, 0}, 1}};
     const std::optional<GlbModel> read = checkGlb(movingGlb(tower, ""), problem);
@@ -297,15 +297,15 @@ void testLightsAndEmitters() {
     }
     expect(read->model.levels[0].vertices.size() == 9, "nobody sees those objects, but one that is only called afterglow");
     const ObjectLight &spot = read->model.lights[0], &red = read->model.lights[1], &white = read->model.lights[2], &glow = read->model.lights[3];
-    expect(spot.kind == LightKind::SPOT && isAt(spot.position, {1, 0.25f, 8.25f}) && isAt(spot.way, {1, 0, 0}) && spot.angle == 10 && spot.reach == 60 && spot.color == LightColor{0, 128, 255}, "a spotlight shines the way its face looks");
+    expect(spot.kind == LightKind::SPOT && isAt(spot.position, {1, 0.25f, 8.25f}) && isAt(spot.way, {1, 0, 0}) && spot.angle == 10 && spot.reach == 60 && spot.intensity == 5 && spot.color == LightColor{0, 128, 255}, "a spotlight shines the way its face looks");
     expect(spot.bone == read->model.turns.at(0).bone && red.bone == 0, "and belongs to the part that it is on");
-    expect(red.kind == LightKind::BLINKER && red.color.red == 255 && red.color.green < 60 && red.blink_seconds == 1, "one that blinks red");
+    expect(red.kind == LightKind::BLINKER && red.color.red == 255 && red.color.green < 60 && red.blink_seconds == 1 && red.intensity == 1, "one that blinks red");
     expect(white.kind == LightKind::BLINKER && white.color == LightColor{255, 255, 255} && white.blink_seconds == 3 && isAt(white.position, {1, 0, 9}), "an empty is good for it too");
     expect(glow.kind == LightKind::GLOW && glow.glow == 2 && isAt(glow.position, {0, 3, 2}) && glow.color.isUsual(), "a glow is as large as its object");
     const ModelEmitter& emitter = read->model.emitters[0];
     expect(isAt(emitter.position, {0, 0, 5}) && isAt(emitter.way, {0, 0, 1}) && emitter.settings.find("sparks") != std::string::npos, "an empty emits along its own z axis");
 
-    for (const char* const wrong : {R"("reach":5000)", R"("angle":0)", R"("color":"red")", R"("size":"big")", R"("size":-1)"}) {
+    for (const char* const wrong : {R"("reach":5000)", R"("intensity":-1)", R"("angle":0)", R"("color":"red")", R"("size":"big")", R"("size":-1)"}) {
         problem.clear();
         expect(!checkGlb(movingGlb({{"tower", -1, {}, 1}, {"_spotlight", -1, {}, 1, std::format(",\"extras\":{{{}}}", wrong)}}, ""), problem) && !problem.empty(), wrong);
     }

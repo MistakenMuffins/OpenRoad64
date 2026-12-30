@@ -52,11 +52,15 @@ public:
     };
     // What this view sees. `picture_height` is that of the picture the view is a part of.
     // `depth_picture`: the number of the texture that will have the picture's depth, for the halos.
-    // `shadows`: from prepareShadows() for the same view, and the map that they are drawn to; nothing without shadows.
+    // `shadows`: from prepareShadows() for the same view, and the map that they are drawn to; nothing without shadows. `lamp_map`:
+    // the one for prepareLampShadows().
     ViewDraws prepareView(const View& view, const PixelRect& rect, const PixelRect& picture, const RenderSettings& settings,
-                          FrameMemory& memory, std::uint32_t depth_picture, const ViewDraws* shadows = nullptr, std::uint32_t shadow_map = 0);
+                          FrameMemory& memory, std::uint32_t depth_picture, const ViewDraws* shadows = nullptr, std::uint32_t shadow_map = 0, std::uint32_t lamp_map = 0);
     // What the sun sees around a view.
     ViewDraws prepareShadows(const View& view, const RenderSettings& settings, FrameMemory& memory);
+    // What the lamps near a view's camera see, those that light the most. prepareView() for the same view must come next. The
+    // place in the list is the part of the map.
+    std::vector<ViewDraws> prepareLampShadows(const View& view, const RenderSettings& settings, FrameMemory& memory);
 
 private:
     // An instance, or a decal, with what is needed to choose what is drawn.
@@ -101,6 +105,7 @@ private:
     std::uint32_t setHalos(GpuView& out, const View& view, std::uint32_t depth_picture, FrameMemory& memory);
     // For the shadow map, whose middle is `middle`. `eye` is the player's camera: his levels of detail throw the shadows.
     void collectCasters(const PlacedScene& scene, const GpuView& sun, const Vec3d& middle, const Vec3d& eye, float detail_distance);
+    void collectLampCasters(const PlacedScene& scene, const GpuView& lamp, const Vec3d& place, const Vec3d& eye, float detail_distance);
     void addSeen(std::uint32_t instance, const ModelLevel& level);
     // Turns what was collected into commands, and brings all of it to the card.
     ViewDraws arrange(GpuView& out, PipelineKind solid, PipelineKind cut_out, FrameMemory& memory);
@@ -131,6 +136,12 @@ private:
     std::vector<std::uint64_t> m_see_through_keys;
     std::vector<std::uint64_t> m_sort_space;
     std::vector<VkDrawIndexedIndirectCommand> m_commands;
+    struct LampShadow {
+        VkDeviceAddress view;
+        std::uint32_t tile;
+        float strength;
+    };
+    std::map<const Light*, LampShadow> m_lamp_shadows;  // of the lamps that have some
     std::vector<GpuLight> m_lamps;
     LampTiles m_lamp_tiles;
     std::vector<std::pair<float, GpuHalo>> m_halos;  // with their distances

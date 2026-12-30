@@ -70,6 +70,7 @@ struct RaceLook {
     bool has_blinkers = true;      // RenderSettings::has_halos: without them the police only blinks in its pictures
     Rgba daylight;                 // on flat ground, for the sprites and triangles of mods
     PartClock parts;               // for what moves by itself
+    std::optional<Ground> ground;  // for the light of lamps that shine down from above
     float rain_slant = 1;          // how much of the speed one rides at leans the rain over: 0 while the race stands still
 };
 

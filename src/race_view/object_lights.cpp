@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <optional>
 
 #include "assets/asset_names.hpp"
 #include "assets/model_places.hpp"
@@ -155,6 +156,25 @@ const VehicleLights* findVehicle(const TextId& id) {
     return found != std::end(VEHICLE_LIGHTS) ? found : nullptr;
 }
 
+// How far a lamp is above the ground at the place that it shines at. Nothing: it shines past the ground's end.
+std::optional<float> heightOverLitGround(const Ground& ground, const Vec3d& lamp, const Vec3f& direction) {
+    constexpr int TIMES = 3;  // on a slope each one comes closer
+    float along = 0, height = 0;
+    for (int i = 0; i < TIMES; i++) {
+        GroundPoint point;
+        point.x = (static_cast<float>(lamp.x) + direction.x * along) * GROUND_UNITS_PER_METRE;
+        point.y = (static_cast<float>(lamp.y) + direction.y * along) * GROUND_UNITS_PER_METRE;
+        point.z = static_cast<float>(lamp.z) * GROUND_UNITS_PER_METRE;
+        RR_objInit(point);
+        if (!RR_objUpdateGround(ground, point)) {
+            return std::nullopt;
+        }
+        height = static_cast<float>(lamp.z) - point.z / GROUND_UNITS_PER_METRE;
+        along = height / -direction.z;
+    }
+    return height;
+}
+
 }  // namespace
 
 // A vehicle is longer than wide. Most models have their length along x, but the dump truck that is parked has it along y, and
@@ -241,7 +261,7 @@ Light lightOf(const ObjectLight& light, const LitThing& thing, float strength, b
     shown.position = {thing.place.x + from_thing.x, thing.place.y + from_thing.y, thing.place.z + from_thing.z};
     const Vec3f ahead = toWorld({light.kind == TAIL ? -1.0f : 1.0f, 0, 0});
     shown.pool_along = ahead;
-    const float above_floor = (light.position.z - thing.floor) * scale.z;
+    float above_floor = (light.position.z - thing.floor) * scale.z;
     shown.halo = light.halo;
     shown.halo_strength = strength * (2 - strength);  // at dusk one sees it sooner than what the lamp lights
     switch (light.kind) {
@@ -255,7 +275,7 @@ Light lightOf(const ObjectLight& light, const LitThing& thing, float strength, b
             shown.beam = 0.18f * strength;
             shown.glow = 0.3f;
             shown.halo *= SMALL_HALO;
-            shown.pool = {.ahead = 3.5f, .half_width = 2.4f, .half_length = 3.5f, .strength = 0x50 / 255.0f * strength};
+            shown.pool = {.ahead = 3.5f, .half_width = 2.4f, .half_length = 3.5f, .strength = 0x68 / 255.0f * strength};
             break;
         case TAIL:
             shown.direction = toWorld({-0.8660f, 0, -0.5f});  // 30 degrees down
@@ -266,8 +286,8 @@ Light lightOf(const ObjectLight& light, const LitThing& thing, float strength, b
             shown.glow = brakes ? 0.3f : 0.2f;
             shown.halo *= SMALL_HALO;
             shown.halo_strength *= brakes ? 0.8f : 0.5f;
-            shown.pool = brakes ? LightPool{.ahead = 2.2f, .half_width = 1.7f, .half_length = 2.2f, .strength = 0x90 / 255.0f * strength}
-                                : LightPool{.ahead = 1.6f, .half_width = 1.2f, .half_length = 1.6f, .strength = 0x48 / 255.0f * strength};
+            shown.pool = brakes ? LightPool{.ahead = 2.2f, .half_width = 1.7f, .half_length = 2.2f, .strength = 0xB0 / 255.0f * strength}
+                                : LightPool{.ahead = 1.6f, .half_width = 1.2f, .half_length = 1.6f, .strength = 0x5C / 255.0f * strength};
             break;
         case STREET:
         case LANTERN: {
@@ -311,7 +331,11 @@ Light lightOf(const ObjectLight& light, const LitThing& thing, float strength, b
             shown.beam = 0.2f * strength;
             shown.glow = 0.4f;
             // Where it meets the ground, if it does.
-            const float down = -shown.direction.z, along = std::max(above_floor, 0.0f) / std::max(down, LEVEL);
+            const float down = -shown.direction.z;
+            if (thing.ground != nullptr && down > LEVEL) {
+                above_floor = heightOverLitGround(*thing.ground, shown.position, shown.direction).value_or(above_floor);
+            }
+            const float along = std::max(above_floor, 0.0f) / std::max(down, LEVEL);
             if (down > LEVEL && along < shown.reach) {
                 const float level = std::sqrt(std::max(1 - down * down, 0.0f));
                 shown.pool_along = level > LEVEL ? Vec3f{shown.direction.x / level, shown.direction.y / level, 0} : RR_quatRotate(thing.rotation, {1, 0, 0});
@@ -350,6 +374,9 @@ Light lightOf(const ObjectLight& light, const LitThing& thing, float strength, b
     }
     shown.pool.height = std::max(above_floor, 0.3f);
     shown.glow *= light.glow;
+    shown.brightness *= light.intensity;
+    shown.beam = std::min(shown.beam * light.intensity, 1.0f);
+    shown.pool.strength *= light.intensity;
     if (!light.color.isUsual()) {
         shown.color = {static_cast<float>(light.color.red) / 255, static_cast<float>(light.color.green) / 255, static_cast<float>(light.color.blue) / 255, 1};
     }

@@ -595,7 +595,9 @@ void RaceShow::addLightsOf(RaceView& view, const RunningLights& lights, const Li
     const std::span<const ObjectLight> now = lights.at(look.bugs.has(OriginalBug::POLICE_LIGHTS_FROZEN) ? 0 : look.seconds, &look.parts, thing.phase);
     std::vector<Light>& to = view.m_scene.lights;
     if (shines) {
-        addLights(to, now, thing, look.darkness, brakes, on);
+        LitThing over = thing;
+        over.ground = look.ground ? &*look.ground : nullptr;
+        addLights(to, now, over, look.darkness, brakes, on);
     }
     addSignals(to, now, thing, look.darkness, on);
     if (blinks) {

@@ -15,7 +15,7 @@ ShadowMap ShadowMaps::get(std::size_t view) {
         ShadowMap made;
         made.image = m_gpu.createImage({.width = SHADOW_MAP_SIZE, .height = SHADOW_MAP_SIZE, .format = DEPTH_FORMAT,
                                         .usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT},
-                                       std::format("shadows {}", m_maps.size()));
+                                       std::format("{} {}", m_name, m_maps.size()));
         try {
             made.texture = m_textures.addView(made.image.view, SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
         } catch (...) {

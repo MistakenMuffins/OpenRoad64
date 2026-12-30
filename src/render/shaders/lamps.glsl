@@ -36,6 +36,26 @@ vec3 toLamp(GpuView view, GpuLight lamp, vec3 place) {
     return lampPlace(view, lamp) - place;
 }
 
+// How much of the lamp's light gets to `place`, from the camera, past what stands before it. `apart`: nothing that is nearer to
+// the place than so many metres counts, so that a thing doesn't lie in its own shadow. As with the sun nothing smooths the edges.
+float lampReaches(GpuView view, GpuLight lamp, vec3 place, float apart) {
+    if (lamp.shadow <= 0.0) {
+        return 1.0;
+    }
+    GpuView from = Views(uvec2(lamp.shadow_view_low, lamp.shadow_view_high)).view;
+    const vec3 from_lamp = -toLamp(view, lamp, place);
+    const float away = max(length(from_lamp), 0.01);
+    const vec4 at = onScreen(from, from_lamp * max(1.0 - apart / away, 0.1));
+    if (at.w <= from.near_limit || max(abs(at.x), abs(at.y)) >= at.w) {
+        return 1.0;
+    }
+    const int size = textureSize(pictures[nonuniformEXT(view.lamp_map)], 0).x / int(LAMP_MAPS_ACROSS);
+    const ivec2 tile = ivec2(lamp.shadow_tile % LAMP_MAPS_ACROSS, lamp.shadow_tile / LAMP_MAPS_ACROSS);
+    const ivec2 pixel = tile * size + min(ivec2((at.xy / at.w * 0.5 + 0.5) * float(size)), size - 1);
+    const float nearest = texelFetch(pictures[nonuniformEXT(view.lamp_map)], ivec3(pixel, 0), 0).r;
+    return nearest > at.z / at.w ? 1.0 - lamp.shadow : 1.0;
+}
+
 // What one lamp's puddle gives the ground at `place`, from the camera.
 vec3 poolOf(GpuView view, GpuLight lamp, vec3 place) {
     const float NEARLY_LEVEL = 0.01;  // such a ray never meets the floor
@@ -60,11 +80,14 @@ vec3 poolOf(GpuView view, GpuLight lamp, vec3 place) {
 // under the thing, and the ground gets what the ray from the lamp through it meets there. So it bends over hills, and is weaker
 // where the ground is further away than that floor, down to nothing.
 vec3 poolsAt(GpuView view, vec3 place) {
+    const float APART = 0.15;
     vec3 sum = vec3(0.0);
     const uint tile = lampTile(view) + 2u;
     for (uint i = 0u; i < 2u; i++) {
         for (uint lamps = view.lamp_tiles.at[tile + i]; lamps != 0u; lamps &= lamps - 1u) {
-            sum += poolOf(view, view.lights.at[i * 32u + uint(findLSB(lamps))], place);
+            GpuLight lamp = view.lights.at[i * 32u + uint(findLSB(lamps))];
+            const vec3 pool = poolOf(view, lamp, place);
+            sum += pool != vec3(0.0) ? pool * lampReaches(view, lamp, place, APART) : pool;
         }
     }
     return sum;
@@ -86,13 +109,15 @@ vec3 lampOn(GpuView view, GpuLight lamp, vec3 place, vec3 normal) {
     return unpackUnorm4x8(lamp.color).rgb * lamp.brightness * partInCone(lamp, middle) * left * faces;
 }
 
-// The light on everything but the ground.
-vec3 lampsAt(GpuView view, vec3 place, vec3 normal) {
+// The light on everything but the ground. `apart`: see lampReaches().
+vec3 lampsAt(GpuView view, vec3 place, vec3 normal, float apart) {
     vec3 sum = vec3(0.0);
     const uint tile = lampTile(view);
     for (uint i = 0u; i < 2u; i++) {
         for (uint lamps = view.lamp_tiles.at[tile + i]; lamps != 0u; lamps &= lamps - 1u) {
-            sum += lampOn(view, view.lights.at[i * 32u + uint(findLSB(lamps))], place, normal);
+            GpuLight lamp = view.lights.at[i * 32u + uint(findLSB(lamps))];
+            const vec3 light = lampOn(view, lamp, place, normal);
+            sum += light != vec3(0.0) ? light * lampReaches(view, lamp, place, apart) : light;
         }
     }
     return sum;

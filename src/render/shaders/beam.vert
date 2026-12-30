@@ -20,7 +20,7 @@ layout(location = 2) flat out uint out_is_glow;  // 1: of a lamp, 2: without one
 
 void main() {
     GpuView view = draw.view.view;
-    const GpuLight lamp = view.lights.at[gl_InstanceIndex];
+    GpuLight lamp = view.lights.at[gl_InstanceIndex];
     const vec3 place = lampPlace(view, lamp);
     const vec3 to = vec3(lamp.to_x, lamp.to_y, lamp.to_z);
     const vec3 color = unpackUnorm4x8(lamp.color).rgb;

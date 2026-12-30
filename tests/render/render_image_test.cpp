@@ -508,6 +508,71 @@ void testFacing(Renderer& renderer) {
     renderer.remove(id);
 }
 
+// A lamp 10 m over the ground, and a plate halfway down.
+void testLampShadows(Renderer& renderer) {
+    constexpr int SIZE = 960;
+    constexpr double METRE = SIZE / 2 / 30.0;  // on the ground, as the camera is 30 m above it
+    Canvas canvas(renderer, SIZE, SIZE);
+    const auto flatMesh = [](float half) {
+        Mesh mesh = wallMesh();
+        for (Vertex& vertex : mesh.vertices) {
+            vertex.position = {vertex.position.x * 2 * half, vertex.position.z * 2 * half, 0};
+            vertex.normal = {0, 0, 1};
+        }
+        return mesh;
+    };
+    const ModelId floor = renderer.addMesh(flatMesh(20), "floor"), plate = renderer.addMesh(flatMesh(1), "plate");
+    RenderSettings settings = exactSettings();
+    settings.has_shadows = true;
+    renderer.setSettings(settings);
+    Camera camera = squareCamera();
+    camera.eye = {500, 300, 30};
+    camera.forward = {0, 0, -1};
+    camera.up = {0, 1, 0};
+    Light lamp;
+    lamp.position = {500, 300, 10};
+    lamp.direction = {0, 0, -1};
+    lamp.angle = 50;
+    lamp.pool = {.ahead = 0, .half_width = 9, .half_length = 9, .strength = 0.6f, .height = 10};
+    const auto draw = [&](std::vector<Vec3d> plates, std::vector<Light> lamps) {
+        Scene scene = plainScene();
+        scene.sunlight.direct = {0, 0, 0, 1};
+        scene.sunlight.around = {0.2f, 0.2f, 0.2f, 1};
+        scene.instances = {at(floor, {500, 300, 0}, WHITE)};
+        for (const Vec3d& place : plates) {
+            scene.instances.push_back(at(plate, place, WHITE));
+        }
+        scene.lights = std::move(lamps);
+        return canvas.draw(scene, camera);
+    };
+    const auto brightness = [&](const Picture& picture, double x, double y) { return pixelOf(picture, SIZE / 2 + static_cast<int>(x * METRE), SIZE / 2 - static_cast<int>(y * METRE))[0]; };
+    const Picture free = draw({}, {lamp}), dark = draw({}, {}), shaded = draw({{500, 300, 5}}, {lamp});
+    expect(brightness(free, 1.6, 0) > brightness(dark, 1.6, 0) + 40, "the lamp lights the ground");
+    bool is_shaded = true, is_lit = true;
+    for (const auto& [x, y] : {std::pair{1.7, 0.0}, {-1.7, 0.0}, {0.0, 1.7}, {0.0, -1.7}, {1.7, 1.7}}) {
+        is_shaded &= brightness(shaded, x, y) == brightness(dark, x, y);
+        is_lit &= brightness(shaded, x * 1.4, y * 1.4) == brightness(free, x * 1.4, y * 1.4);
+    }
+    expect(is_shaded, "a plate halfway down throws a shadow of twice its size");
+    expect(is_lit, "and none beside it");
+    expect(brightness(draw({{500, 300, 9.5}}, {lamp}), 4, 0) == brightness(free, 4, 0), "what a lamp is on throws no shadow in its light");
+    // More lamps than there are parts of the map: those far away go without, and nothing breaks.
+    std::vector<Light> many;
+    for (int i = 0; i < 64; i++) {
+        many.push_back(lamp);
+        many.back().position.x += i * 0.05;
+        many.back().pool.strength = 0.01f;
+    }
+    draw({{500, 300, 5}}, many);
+    settings.has_shadows = false;
+    renderer.setSettings(settings);
+    const Picture switched_off = draw({{500, 300, 5}}, {lamp});
+    expect(brightness(switched_off, 1.7, 0) == brightness(switched_off, -1.7, 0) && brightness(switched_off, 1.7, 0) > brightness(shaded, 1.7, 0), "without shadows there is none");
+    renderer.setSettings(exactSettings());
+    renderer.remove(floor);
+    renderer.remove(plate);
+}
+
 void testSprites(Renderer& renderer) {
     Canvas canvas(renderer, 240, 240);
     const ModelId wall = renderer.addMesh(wallMesh(), "wall");
@@ -792,6 +857,7 @@ int main() {
     testShape(*renderer);
     testSkeleton(*renderer);
     testFacing(*renderer);
+    testLampShadows(*renderer);
     testSprites(*renderer);
     testPanorama(*renderer);
     testOverlay(*renderer);

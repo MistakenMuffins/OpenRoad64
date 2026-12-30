@@ -17,7 +17,7 @@ vec3 lightInFog(GpuView view, vec3 place) {
     const float CONE = 0.55, AROUND = 0.8;
     vec3 sum = vec3(0.0);
     for (uint i = 0u; i < view.light_count; i++) {
-        const GpuLight lamp = view.lights.at[i];
+        GpuLight lamp = view.lights.at[i];
         const vec3 from = place - lampPlace(view, lamp);
         const float away = max(length(from), 0.01);
         const float halo = lamp.glow * HALO;
