@@ -11,7 +11,9 @@
 #include "assets/asset_names.hpp"
 #include "game/core/angles.hpp"
 #include "race_view/daylight.hpp"
+#include "race_view/emitters.hpp"
 #include "race_view/object_lights.hpp"
+#include "race_view/running_lights.hpp"
 #include "race_view/weather_show.hpp"
 
 namespace {
@@ -937,9 +939,79 @@ void testLightning() {
     expect(changes == 0, "but the lamps stay as bright as they were");
 }
 
+// A tower whose head, 10 metres up, turns once in 4 seconds. A light and some smoke are 2 metres ahead of its middle.
+Model tower() {
+    Model model;
+    std::vector<Bone>& bones = model.levels.emplace_back().bones;
+    bones.resize(2);
+    bones[1].parent = 0;
+    bones[1].position = {0, 0, 10};
+    PartTurn turn;
+    turn.bone = 1;
+    turn.axis = {0, 0, 1};
+    turn.speed = PI / 2;
+    model.turns.push_back(turn);
+    ObjectLight light;
+    light.kind = LightKind::SPOT;
+    light.position = {2, 0, 10};
+    light.way = {1, 0, 0};
+    light.bone = 1;
+    model.lights.push_back(light);
+    model.emitters.push_back({"smoke_particleEmitter", {2, 0, 10}, {1, 0, 0}, 1, R"({"effect":"sparks"})"});
+    return model;
+}
+
+void testLightsOnParts() {
+    const Model model = tower();
+    PartClock clock;
+    clock.advance(1, 0);  // a quarter of a turn
+    const PartMove move = partNow(model, 1, clock);
+    const Vec3f place = move.place({2, 0, 10});
+    expect(isNear(place.x, 0) && isNear(std::abs(place.y), 2) && isNear(place.z, 10), "what is on a part goes round with it");
+    const RunningLights lights(model.lights, model, ContentList<Texture>());
+    const ObjectLight now = lights.at(0, &clock).front(), rest = lights.at(0).front();
+    expect(isNear(now.position.y, place.y) && isNear(std::abs(now.way.y), 1) && isNear(now.way.x, 0), "so does a spotlight and where it shines");
+    expect(rest.position.x == 2 && rest.way.x == 1, "which stays where it is without a clock");
+}
+
+void testEmitters() {
+    float size = 1;
+    std::string problem;
+    ModelEmitter emitter = tower().emitters.front();
+    const auto with = [&](const char* settings) {
+        emitter.settings = settings;
+        return effectOf(emitter, nullptr, size, problem);
+    };
+    const std::optional<EffectKind> smoke = with("null"), more = with(R"({"per_second":50,"size":2,"cycles":{"x":1}})");
+    expect(smoke && smoke->per_second > 0, "an emitter smokes if it says nothing else");
+    expect(more && more->per_second == 50 && more->size == 2 && more->end_size > 2, "one can change that, and what Blender adds doesn't matter");
+    expect(with(R"({"effect":"sparks"})").has_value(), "the game's own sparks");
+    expect(!with(R"({"effect":"nothing_like_it"})") && !problem.empty(), "an effect that isn't there");
+    expect(!with(R"({"per_second":0})") && !with(R"({"per_second":"many"})") && !with(R"({"effect":5})"), "and other mistakes");
+
+    Model model = tower();
+    model.emitters.front().settings = R"({"per_second":20,"life":5})";
+    const Vec3f near = {0, 0, 0}, far = {5000, 0, 0};
+    const TextId id = *TextId::parse("my_mod:model_tower");
+    const auto after = [&](const Vec3f& eye, float step) {
+        ModelEmitters emitters;
+        Effects effects(nullptr);
+        for (int i = 0; i < static_cast<int>(std::lround(2 / step)); i++) {
+            emitters.emit(effects, id, model, {{0, 0, 0}, {0, 0, 0, 1}}, PartClock(), step, std::span(&eye, 1));
+        }
+        return effects.count();
+    };
+    const std::size_t slow = after(near, 1.0f / 20), fast = after(near, 1.0f / 200);
+    std::printf("      %zu and %zu puffs in 2 seconds\n", slow, fast);
+    expect(slow >= 25 && slow <= 55 && fast >= 20 && fast <= 60, "as much smoke at any frame rate");
+    expect(after(far, 1.0f / 20) == 0, "none where nobody sees it");
+}
+
 }  // namespace
 
 int main() {
+    testLightsOnParts();
+    testEmitters();
     testLightning();
     testLookRound();
     testOldPose();

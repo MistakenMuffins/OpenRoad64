@@ -31,6 +31,11 @@ constexpr std::size_t MAX_GLB_TRIANGLES = 65'536;
 constexpr std::size_t MAX_GLB_NODES = 1'000;
 constexpr std::size_t MAX_GLB_BONES = 128;
 constexpr std::string_view FRONT_WHEEL = "front_wheel", REAR_WHEEL = "rear_wheel";
+// Objects with such names are more than a part of the picture, see "Your own models" in docs/modding.md.
+constexpr std::string_view TURNING_START = "animation_", COLLISION_ENDING = "_collision", GLOW_ENDING = "glow", SPOTLIGHT_ENDING = "spotlight", BLINK_ENDING = "blink",
+                           EMITTER_ENDING = "_particleemitter";
+constexpr std::size_t MAX_GLB_EMITTERS = 16;
+constexpr float MAX_GLB_TURN = 3600;                // degrees a second
 constexpr float MAX_GLB_SECONDS = 60;               // of one animation
 constexpr std::size_t MAX_GLB_MATERIALS = 16;       // that something is drawn with
 constexpr int MAX_GLB_PICTURE = 1'024;              // pixels, in either direction
@@ -48,8 +53,9 @@ struct GlbLimits {
     std::size_t description = 1024 * 1024;  // bytes of its JSON
     float size = MAX_GLB_SIZE;
     bool has_colors = false;  // whether GlbModel::colors is wanted
+    bool knows_names = true;  // such as COLLISION_ENDING
 };
-constexpr GlbLimits GROUND_LIMITS = {2'000'000, 2'000'000, 20'000, 1'000, 64 * 1'024 * 1'024, 32 * 1024 * 1024, 31'000, true};
+constexpr GlbLimits GROUND_LIMITS = {2'000'000, 2'000'000, 20'000, 1'000, 64 * 1'024 * 1'024, 32 * 1024 * 1024, 31'000, true, false};
 
 struct GlbPixels {
     int width = 0, height = 0;
@@ -62,6 +68,11 @@ using PngReader = std::function<std::optional<GlbPixels>(std::span<const std::ui
 // Else `problem` says why not.
 bool isSafePng(std::span<const std::uint8_t> png, const std::string& name, std::string& problem);
 
+// An upright box, in the model's own directions.
+struct GlbBox {
+    Vec3f lowest, highest;
+};
+
 struct GlbModel {
     // One level of detail. Its parts name their textures by glbTexture().
     Model model;
@@ -69,6 +80,7 @@ struct GlbModel {
     std::vector<std::string> materials;   // the names of the materials that these are of
     std::vector<std::string> bone_names;  // of its bones; the first one, which is the whole model, has none
     std::vector<std::uint8_t> colors;     // red, green, blue and alpha of each corner. Empty if none were wanted or it has none
+    std::optional<GlbBox> collision;      // around the objects that say what one crashes into, which aren't in the model
 };
 TextId glbTexture(std::size_t number);
 

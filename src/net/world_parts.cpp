@@ -628,8 +628,8 @@ void listMembers(Data& data, T& color) {
 }
 template <typename Data, Is<ObjectLight> T>
 void listMembers(Data& data, T& lamp) {
-    auto& [kind, position, glow, turn, color, halo] = lamp;
-    data(kind, position, glow, turn, color, halo);
+    auto& [kind, position, glow, turn, color, halo, way, reach, angle, blink_seconds, bone] = lamp;
+    data(kind, position, glow, turn, color, halo, way, reach, angle, blink_seconds, bone);
 }
 
 // --- Writing and reading ---

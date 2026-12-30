@@ -75,6 +75,8 @@ void fitToSkeleton(GlbModel& model, const DetailLevel& original, std::span<const
     model.model.motions.clear();
     model.model.animations.clear();
     model.model.turns.clear();
+    model.model.lights.clear();
+    model.model.emitters.clear();
     measureModel(model.model);
 }
 
@@ -120,6 +122,12 @@ void standLike(Model& model, const Model& original, float front, bool is_vehicle
         root.position.x += wheel->x - own->x;
         root.position.y += wheel->y - own->y;
     }
+    const auto moveAlong = [&root](Vec3f& place, Vec3f& way) {
+        place = RR_vec3Add(root.position, RR_quatRotate(root.rotation, place));
+        way = RR_quatRotate(root.rotation, way);
+    };
+    std::ranges::for_each(model.lights, [&](ObjectLight& light) { moveAlong(light.position, light.way); });
+    std::ranges::for_each(model.emitters, [&](ModelEmitter& emitter) { moveAlong(emitter.position, emitter.way); });
     model.front = front;
     measureModel(model);
 }

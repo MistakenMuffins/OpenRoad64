@@ -251,6 +251,71 @@ void testMovingFiles() {
     expect(isAt(own.levels[0].bones[0].position, {12, 21, 5}) && own.front == 90.0f && std::abs(own.lowest.x - 11) < 1e-4f, "one in its place stands and looks like the original");
 }
 
+void testNames() {
+    std::string problem;
+    const std::vector<TestNode> mill = {{"tower", -1, {0, 0, 0}, 1}, {"animation_blades", 0, {0, 3, 0}, 1}, {"tower_collision.001", 0, {1, 0.5f, 0}, 2}};
+    const std::optional<GlbModel> read = checkGlb(movingGlb(mill, ""), problem);
+    expect(read && read->collision && isAt(read->collision->lowest, {0, 1, 0.5f}) && isAt(read->collision->highest, {0, 3, 2.5f}), "an object called _collision says what one crashes into");
+    expect(read && read->model.highest.y == 1 && read->model.levels[0].vertices.size() == 6, "and nobody sees it");
+    expect(read && read->model.turns.size() == 1 && read->bone_names[static_cast<std::size_t>(read->model.turns[0].bone)] == "animation_blades" && isAt(read->model.turns[0].axis, {1, 0, 0}) &&
+               std::fabs(read->model.turns[0].speed - 1.5708f) < 0.001f && !read->model.turns[0].with_wind,
+           "one called animation_ turns by itself");
+
+    std::vector<TestNode> told = mill;
+    told[1].more = R"(,"extras":{"speed":-180,"axis":"up","wind":1})";
+    const std::optional<GlbModel> other = checkGlb(movingGlb(told, ""), problem);
+    expect(other && other->model.turns.size() == 1 && isAt(other->model.turns[0].axis, {0, 0, 1}) && std::fabs(other->model.turns[0].speed + 3.14159f) < 0.001f && other->model.turns[0].with_wind,
+           "as its own properties say");
+    told[1].more = R"(,"extras":{"axis":[0,2,0]})";
+    const std::optional<GlbModel> numbers = checkGlb(movingGlb(told, ""), problem);
+    expect(numbers && isAt(numbers->model.turns[0].axis, {0, 1, 0}), "an axis can be three numbers");
+    for (const char* const wrong : {R"("speed":99999)", R"("speed":"fast")", R"("axis":"sideways")", R"("axis":[0,0,0])", R"("axis":[1,2])"}) {
+        told[1].more = std::format(",\"extras\":{{{}}}", wrong);
+        problem.clear();
+        expect(!checkGlb(movingGlb(told, ""), problem) && !problem.empty(), wrong);
+    }
+
+    const std::optional<GlbModel> animated = checkGlb(movingGlb(mill, "animation_blades"), problem);
+    expect(animated && animated->model.motions.size() == 1 && animated->model.turns.empty(), "one with an animation of its own does only that");
+    const std::optional<GlbModel> ground = checkGlb(movingGlb(mill, ""), problem, {}, GROUND_LIMITS);
+    expect(ground && !ground->collision && ground->model.turns.empty() && ground->model.levels[0].vertices.size() == 9, "in the ground of a map these are names like any other");
+    expect(!checkGlb(movingGlb({{"_collision", -1, {0, 0, 0}, 1}}, ""), problem), "there has to be something to see too");
+    expect(!checkGlb(movingGlb({{"tower", -1, {0, 0, 0}, 1}, {"_collision", -1, {0, 90, 0}, 50}}, ""), problem), "and it can't be anywhere");
+}
+
+void testLightsAndEmitters() {
+    std::string problem;
+    // The triangle of each looks ahead (z in the file).
+    const std::vector<TestNode> tower = {{"tower", -1, {0, 0, 0}, 1},           {"animation_head", 0, {0, 8, 0}, 1},      {"lamp_Spotlight", 1, {0, 0, 1}, 0.5f, R"(,"extras":{"angle":10,"reach":60,"color":"#0080ff"})"},
+                                         {"top_redblink", 0, {0, 9, 0}, 0.2f},  {"top_white_blink.002", 0, {0, 9, 1}, 0, R"(,"extras":{"seconds":3})"}, {"ball_glow", 0, {2, 1, 0}, 2},
+                                         {"chimney_particleEmitter", 0, {0, 5, 0}, 0, R"(,"extras":{"effect":"sparks"})"}, {"afterglow", 0, {0, 0, 0}, 1}};
+    const std::optional<GlbModel> read = checkGlb(movingGlb(tower, ""), problem);
+    expect(read && problem.empty() && read->model.lights.size() == 4 && read->model.emitters.size() == 1, "lights and what smokes, by their names");
+    if (!read || read->model.lights.size() != 4 || read->model.emitters.empty()) {
+        std::printf("      %s\n", problem.c_str());
+        return;
+    }
+    expect(read->model.levels[0].vertices.size() == 9, "nobody sees those objects, but one that is only called afterglow");
+    const ObjectLight &spot = read->model.lights[0], &red = read->model.lights[1], &white = read->model.lights[2], &glow = read->model.lights[3];
+    expect(spot.kind == LightKind::SPOT && isAt(spot.position, {1, 0.25f, 8.25f}) && isAt(spot.way, {1, 0, 0}) && spot.angle == 10 && spot.reach == 60 && spot.color == LightColor{0, 128, 255}, "a spotlight shines the way its face looks");
+    expect(spot.bone == read->model.turns.at(0).bone && red.bone == 0, "and belongs to the part that it is on");
+    expect(red.kind == LightKind::BLINKER && red.color.red == 255 && red.color.green < 60 && red.blink_seconds == 1, "one that blinks red");
+    expect(white.kind == LightKind::BLINKER && white.color == LightColor{255, 255, 255} && white.blink_seconds == 3 && isAt(white.position, {1, 0, 9}), "an empty is good for it too");
+    expect(glow.kind == LightKind::GLOW && glow.glow == 2 && isAt(glow.position, {0, 3, 2}) && glow.color.isUsual(), "a glow is as large as its object");
+    const ModelEmitter& emitter = read->model.emitters[0];
+    expect(isAt(emitter.position, {0, 0, 5}) && isAt(emitter.way, {0, 0, 1}) && emitter.settings.find("sparks") != std::string::npos, "an empty emits along its own z axis");
+
+    for (const char* const wrong : {R"("reach":5000)", R"("angle":0)", R"("color":"red")", R"("size":"big")", R"("size":-1)"}) {
+        problem.clear();
+        expect(!checkGlb(movingGlb({{"tower", -1, {}, 1}, {"_spotlight", -1, {}, 1, std::format(",\"extras\":{{{}}}", wrong)}}, ""), problem) && !problem.empty(), wrong);
+    }
+    std::vector<TestNode> many = {{"tower", -1, {}, 1}};
+    for (std::size_t i = 0; i <= MOST_OBJECT_LIGHTS; i++) {
+        many.push_back({"_glow", -1, {}, 0});
+    }
+    expect(!checkGlb(movingGlb(many, ""), problem), "there can't be any number of them");
+}
+
 void testKindsOfFile() {
     for (const int bytes : {1, 2, 4}) {
         Example example;
@@ -456,6 +521,8 @@ void testInflatedSize() {
 int main() {
     testGoodFile();
     testMovingFiles();
+    testNames();
+    testLightsAndEmitters();
     testKindsOfFile();
     testWrongFiles();
     testInflatedSize();

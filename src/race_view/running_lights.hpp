@@ -7,11 +7,13 @@
 #pragma once
 
 #include <map>
+#include <memory>
 #include <span>
 #include <utility>
 #include <vector>
 
 #include "core/text_id.hpp"
+#include "animation/moving_parts.hpp"
 #include "assets/model.hpp"
 #include "blinkers.hpp"
 #include "game/object_lights.hpp"
@@ -31,7 +33,8 @@ public:
     RunningLights(std::vector<ObjectLight> lights, const Model& model, const ContentList<Texture>& textures);
 
     // Now. Without those on an arrow that has just run off the board, and without the blinkers that are dark.
-    std::span<const ObjectLight> at(double seconds) const;
+    // With `parts` those on a part that moves by itself are where it is.
+    std::span<const ObjectLight> at(double seconds, const PartClock* parts = nullptr, int phase = 0) const;
 
     bool hasSignals() const;
     bool hasBlinkers() const { return !m_blinkers.empty(); }
@@ -51,5 +54,6 @@ private:
     std::vector<ObjectLight> m_lights;
     std::vector<Path> m_paths;
     std::vector<std::pair<std::size_t, Blinker>> m_blinkers;  // by the number of the light
+    std::shared_ptr<const Model> m_moving;  // its bones and how they move, if there are lights on them
     mutable std::vector<ObjectLight> m_now;  // so that it isn't made anew for each picture
 };

@@ -10,6 +10,7 @@
 #include "core/text_id.hpp"
 #include "game/core/quat.hpp"
 #include "game/core/vec.hpp"
+#include "game/object_lights.hpp"
 #include "texture.hpp"
 
 struct Vertex {
@@ -77,6 +78,15 @@ struct PartTurn {
     bool with_wind = false;
 };
 
+// Where smoke, sparks and the like come out of it. What they are, race_view/emitters.hpp makes of it.
+struct ModelEmitter {
+    std::string name;  // of its object, for messages
+    Vec3f position;    // in the model at rest
+    Vec3f way = {0, 0, 1};  // that they fly; length 1
+    int bone = 0;      // it moves with this one
+    std::string settings;  // JSON: the object's own properties
+};
+
 // The corners of the box around a model at rest.
 struct ModelBox {
     Vec3f lowest, highest;
@@ -88,6 +98,8 @@ struct Model {
     std::vector<PartMotion> motions;
     std::vector<PartTurn> turns;
     std::vector<NamedMotion> animations;  // all in the file that have a name. `motions` has what always runs
+    std::vector<ObjectLight> lights;
+    std::vector<ModelEmitter> emitters;
     // In degrees from its x: where the front is, if it is known. A mod's model that replaces one of the game's looks the same way.
     std::optional<float> front;
 

@@ -136,6 +136,13 @@ RunningLights::RunningLights(std::vector<ObjectLight> lights, const Model& model
         }
     }
     addRhythms(model, textures);
+    if (model.movesByItself() && std::ranges::any_of(m_lights, [&](const ObjectLight& light) { return light.bone > 0 && static_cast<std::size_t>(light.bone) < model.levels.front().bones.size(); })) {
+        Model moving;
+        moving.levels.emplace_back().bones = model.levels.front().bones;
+        moving.motions = model.motions;
+        moving.turns = model.turns;
+        m_moving = std::make_shared<const Model>(std::move(moving));
+    }
 }
 
 // Each has that of the nearest blinker of the thing's pictures. One that is on none has its own: half a second on and half a
@@ -161,17 +168,25 @@ void RunningLights::addRhythms(const Model& model, const ContentList<Texture>& t
         if (!first) {
             first = light.color;
         }
-        m_blinkers.emplace_back(i, Blinker{light, light.color == *first ? 1u : 2u, 2, 500});
+        m_blinkers.emplace_back(i, Blinker{light, light.color == *first ? 1u : 2u, 2, std::max(static_cast<int>(std::lround(light.blink_seconds * 500)), 1)});
     }
 }
 
 bool RunningLights::hasSignals() const { return std::ranges::any_of(m_lights, isSignal, &ObjectLight::kind); }
 
-std::span<const ObjectLight> RunningLights::at(double seconds) const {
-    if (m_paths.empty() && m_blinkers.empty()) {
+std::span<const ObjectLight> RunningLights::at(double seconds, const PartClock* parts, int phase) const {
+    const bool moves = m_moving != nullptr && parts != nullptr;
+    if (m_paths.empty() && m_blinkers.empty() && !moves) {
         return m_lights;
     }
     m_now = m_lights;
+    for (std::size_t i = 0; moves && i < m_now.size(); i++) {
+        if (m_now[i].bone > 0) {
+            const PartMove move = partNow(*m_moving, m_now[i].bone, *parts, phase);
+            m_now[i].position = move.place(m_now[i].position);
+            m_now[i].way = RR_quatRotate(move.rotation, m_now[i].way);
+        }
+    }
     std::vector<std::size_t> gone;
     for (const Path& path : m_paths) {
         const auto time_ms = static_cast<std::uint64_t>(std::max(seconds, 0.0) * 1000);  // as the shader does it

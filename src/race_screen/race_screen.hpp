@@ -204,6 +204,11 @@ private:
         std::uint32_t number = 0;  // see RoadThings
     };
     std::vector<StandingLights> m_standing_lights;
+    struct StandingEmitters {
+        RaceShow::Emitting what;
+        std::uint32_t number = 0;  // see RoadThings
+    };
+    std::vector<StandingEmitters> m_standing_emitters;
     WeatherShow m_weather;
     float m_rain_slant = 1;  // RaceLook::rain_slant
     RaceActions m_actions;

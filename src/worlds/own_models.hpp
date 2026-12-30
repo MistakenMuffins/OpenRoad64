@@ -22,7 +22,8 @@ struct OwnModel {
     std::optional<WorldModel> object;      // what its mod's world.json says about it
 };
 
-// How a thing with this model collides. Without a word about it: as a box around the model. Nothing if the file is no good;
+// How a thing with this model collides. Without a word about it: as the box that the file
+// has for that, or else as one around the model. Nothing if the file is no good;
 // `problem` then says why.
 std::optional<ObjectKind> kindOf(const TextId& id, std::string_view glb, const WorldModel* object, std::string& problem);
 // The names of the parts that turn, which readGlb() has to keep apart.

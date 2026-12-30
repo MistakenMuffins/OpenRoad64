@@ -14,6 +14,8 @@ int staticSquareAt(const WorldMap& map, float place);
 // The same, but outside of the world the square at its edge.
 int nearestStaticSquare(const WorldMap& map, float place);
 
+// The middle of the floor of what is hit, for a thing at `position`.
+Vec3f hitFootOf(const ObjectKind& kind, const Vec3f& position, const Quat& rotation, const Vec3f& scale = {1, 1, 1});
 // The box around something that stands around. a and b are the lower corners of its front side.
 Wall boxOf(const ObjectKind& kind, const Vec3f& position, const Quat& rotation, const Vec3f& scale = {1, 1, 1});
 // A tree, a lamp post and the like. Only for a kind that isn't a box.

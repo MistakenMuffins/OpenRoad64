@@ -21,6 +21,7 @@
 #include <map>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "animation/rider_animation.hpp"
@@ -33,6 +34,7 @@
 #include "object_lights.hpp"
 #include "running_lights.hpp"
 #include "effects.hpp"
+#include "emitters.hpp"
 #include "particles.hpp"
 #include "race_camera.hpp"
 #include "render/asset_upload.hpp"
@@ -176,6 +178,12 @@ public:
     std::vector<ShownVehicle> vehicles;
     std::vector<ShownPerson> people;
     std::vector<ShownObject> objects;  // of mods
+    // What stands around the race and has a model that something comes out of, see emitters.hpp. Whoever draws the race sets it.
+    struct Emitting {
+        TextId model;
+        LitThing thing;
+    };
+    std::vector<Emitting> emitting;
     // The player's setting: also the vehicles that aren't on the road yet, or not any more. Counts from the next step on.
     bool shows_all_vehicles = false;
     const StandingVehicles& standing() const { return m_standing; }
@@ -214,6 +222,7 @@ private:
     const RunningLights& lightsOn(const TextId& id, const TextId& model_id, const Model& model);
     // What shines now on something that moves, of the kinds that are on.
     void addLightsOf(RaceView& view, const RunningLights& lights, const LitThing& thing, LightKinds on, bool brakes, const RaceLook& look) const;
+    void emitFrom(const TextId& id, const Model& model, const LitThing& thing, const RaceLook& look);
     void addLamps(RaceView& view, const ShownRider& rider, const RiderSight& state, const TextId& model_id, const Model& model, const RaceLook& look);
     const Quat& frontAhead(int object_kind);
     void addVehicles(RaceView& view, float part_of_step, const RaceLook& look);
@@ -251,6 +260,11 @@ private:
     Particles m_particles;
     const EffectKinds* m_effect_kinds;
     Effects m_effects, m_own_effects;
+    ModelEmitters m_model_emitters;
+    // For the picture that is drawn now.
+    float m_emit_seconds = 0;
+    std::vector<Vec3f> m_eyes;
+    std::vector<std::pair<TextId, Vec3d>> m_emitted;  // where each thing was that has smoked, or it would again in each view that shows it
     std::vector<PickupPlace> m_pickups;
     Attachments m_attachments;  // the race's kinds
     std::map<TextId, std::vector<ModelPlace>> m_places;  // by the bike's or rider's model

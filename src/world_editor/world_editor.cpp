@@ -139,7 +139,12 @@ WorldEditor::~WorldEditor() {
 
 void WorldEditor::openMods() {
     std::vector<std::string> problems;
-    m_worlds = worldsWithAllModels(orderMods(readMods(m_mods_folder, problems), problems));
+    const std::vector<Mod> mods = orderMods(readMods(m_mods_folder, problems), problems);
+    m_worlds = worldsWithAllModels(mods);
+    m_effects = Effects(nullptr);  // those that fly now have pictures of before
+    m_mod_effects = std::make_unique<ModModels>(*m_drawing.renderer, std::span<const ModModels::File>());
+    m_mod_effects->addEffects(mods);
+    m_emitters = ModelEmitters(&m_mod_effects->effects());
     for (const std::string& problem : problems) {
         LOG_WARNING("mods", "{}", problem);
     }
@@ -243,7 +248,7 @@ void WorldEditor::updateArea() {
         const auto lights = m_drawing.assets.object_lights.find(item.model);
         const Model* const model = m_drawing.assets.models.find(item.model);
         if (lights != m_drawing.assets.object_lights.end() && !lights->second.empty() && model != nullptr) {
-            m_lights.push_back({RunningLights(lights->second, *model, m_drawing.assets.textures), {precise(item.position), item.rotation, model->lowest.z, item.scale}});
+            m_lights.push_back({RunningLights(lights->second, *model, m_drawing.assets.textures), {precise(item.position), item.rotation, model->lowest.z, item.scale, StandingParts::phaseAt(precise(item.position))}});
         }
     }
 }
@@ -1031,6 +1036,7 @@ void WorldEditor::moveOn(float seconds) {
     constexpr float HOLD = 0.25f;  // a shorter press of the gamepad's A is a click, though he flies on
     m_seconds += seconds;
     m_part_clock.advance(seconds, WIND);
+    m_emit_seconds += seconds;
     const auto held = [this](std::size_t more, std::size_t less) { return static_cast<float>(m_held[more]) - static_cast<float>(m_held[less]); };
     FlyPush push = {held(0, 1), held(2, 3), held(4, 5), m_held[6]};
     if (m_press) {
@@ -1551,10 +1557,10 @@ float WorldEditor::sunHeight() const { return 45 - std::fabs(m_hour - 12) * 7.5f
 void WorldEditor::addLightsNow(const RunningLights& lights, const LitThing& thing) {
     const float darkness = darknessOf(m_scene.sunlight);
     if (darkness > 0) {
-        addLights(m_scene.lights, lights.at(m_seconds), thing, darkness, false);
+        addLights(m_scene.lights, lights.at(m_seconds, &m_part_clock, thing.phase), thing, darkness, false);
     }
     if (m_drawing.renderer->settings().has_halos && lights.hasBlinkers()) {
-        addBlinkers(m_scene.lights, lights.at(m_seconds), thing, darkness);
+        addBlinkers(m_scene.lights, lights.at(m_seconds, &m_part_clock, thing.phase), thing, darkness);
     }
 }
 
@@ -1611,6 +1617,31 @@ void WorldEditor::addOwnProps() {
     }
 }
 
+// Out of whatever stands there: the smoke of a chimney, or sparks.
+void WorldEditor::addEmitters() {
+    const float seconds = std::exchange(m_emit_seconds, 0.0f);
+    const Vec3f eye = m_camera.eye();
+    const std::span<const Vec3f> eyes(&eye, 1);
+    m_effects.move({m_drawing.assets.world, m_drawing.assets.ride_tuning.surfaces}, seconds, eyes, [](const Cue&) { return std::optional<Effects::Source>(); });
+    const auto emit = [&](const SceneryItem& item, int phase) {
+        const Model* const model = m_drawing.assets.models.find(item.model);
+        if (model != nullptr && !model->emitters.empty()) {
+            m_emitters.emit(m_effects, item.model, *model, {precise(item.position), item.rotation, model->lowest.z, item.scale, phase}, m_part_clock, seconds, eyes);
+        }
+    };
+    for (const SceneryItem& item : m_originals) {
+        emit(item, StandingParts::phaseAt(precise(item.position)));
+    }
+    for (const WorldProp& prop : m_document.world().props) {
+        if (const std::optional<int> kind = solidKindOf(m_drawing.assets.world, prop.model)) {
+            emit(sceneryOf(m_drawing.assets.world, *kind, prop), 0);
+        }
+    }
+    const Rgba &direct = m_scene.sunlight.direct, &around = m_scene.sunlight.around;
+    const Rgba daylight = {std::min(direct.red + around.red, 1.0f), std::min(direct.green + around.green, 1.0f), std::min(direct.blue + around.blue, 1.0f), 1};
+    m_effects.addTo(m_scene.sprites, m_drawing.assets, m_drawing.uploaded, daylight);
+}
+
 void WorldEditor::addPickups() {
     if (m_tab != Tab::RACES || !m_shows_pickups) {
         return;
@@ -1645,6 +1676,7 @@ void WorldEditor::buildScene() {
     m_scene.windows = m_drawing.windows;
     m_scene.window_light = darknessOf(m_scene.sunlight);
     addOwnProps();
+    addEmitters();
     addPickups();
 }
 

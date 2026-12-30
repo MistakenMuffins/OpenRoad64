@@ -68,11 +68,39 @@ std::uint32_t addAnimatedPoses(Scene& scene, const Model& model, std::string_vie
     return first;
 }
 
+PartMove partNow(const Model& model, int bone, const PartClock& clock, int phase) {
+    if (bone <= 0 || !model.movesByItself() || static_cast<std::size_t>(bone) >= model.levels.front().bones.size()) {
+        return {};
+    }
+    const std::vector<Bone>& bones = model.levels.front().bones;
+    std::vector<BonePose> poses;
+    for (const Bone& each : bones) {
+        poses.push_back({each.position, each.rotation});
+    }
+    moveParts(poses, model, clock, phase);
+    PartMove rest, now;
+    for (int i = bone; i != Bone::NONE; i = bones[static_cast<std::size_t>(i)].parent) {
+        const auto add = [](PartMove& inner, const Vec3f& position, const Quat& rotation) {
+            inner = {RR_vec3Add(RR_quatRotate(rotation, inner.position), position), RR_quatMul(rotation, inner.rotation)};
+        };
+        const auto number = static_cast<std::size_t>(i);
+        add(rest, bones[number].position, bones[number].rotation);
+        add(now, poses[number].position, poses[number].rotation);
+    }
+    PartMove move;
+    move.rotation = RR_quatMul(now.rotation, {-rest.rotation.x, -rest.rotation.y, -rest.rotation.z, rest.rotation.w});
+    move.position = RR_vec3Sub(now.position, RR_quatRotate(move.rotation, rest.position));
+    return move;
+}
+
+int StandingParts::phaseAt(const Vec3d& place) {
+    const auto metres = static_cast<long long>(std::floor(place.x)) * 5 + static_cast<long long>(std::floor(place.y)) * 3;
+    return static_cast<int>(((metres % PHASES) + PHASES) % PHASES);
+}
+
 void StandingParts::add(std::size_t instance, const Model& model, const Vec3d& place) {
     if (model.movesByItself()) {
-        // By its place, so that it is the same each time.
-        const auto metres = static_cast<long long>(std::floor(place.x)) * 5 + static_cast<long long>(std::floor(place.y)) * 3;
-        m_moving.push_back({instance, &model, static_cast<int>(((metres % PHASES) + PHASES) % PHASES)});
+        m_moving.push_back({instance, &model, phaseAt(place)});
     }
 }
 

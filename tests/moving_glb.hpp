@@ -16,6 +16,7 @@ struct TestNode {
     int parent = -1;
     float at[3] = {0, 0, 0};  // from its parent, as the file has it: left, up, ahead
     float size = 0;           // of its triangle; 0: it has none
+    std::string more = "";    // more of its description, such as ,"extras":{"speed":30}
 };
 
 // `moving`: this node turns by a quarter to the side (around the file's y, which is up) and back in one second. Empty: none does.
@@ -50,7 +51,7 @@ inline std::string movingGlb(const std::vector<TestNode>& nodes, std::string_vie
             listed(meshes, std::format("{{\"primitives\":[{{\"attributes\":{{\"POSITION\":{}}},\"material\":0}}]}}", places));
             text += std::format(",\"mesh\":{}", mesh_count++);
         }
-        listed(json_nodes, text + "}");
+        listed(json_nodes, text + node.more + "}");
         if (node.parent < 0) {
             listed(roots, std::to_string(i));
         }

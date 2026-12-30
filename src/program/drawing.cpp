@@ -170,8 +170,17 @@ void useOwnModels(Drawing& drawing, std::span<const ModWorld> worlds) {
         drawing.uploaded.models.emplace(id, extra.uploaded.at(id));
     }
     for (const OwnModel& model : drawing.own_model_files) {
-        if (model.object && extra.models.contains(model.id)) {
-            assets.object_lights[model.id] = lightsIn(model.object->look, model.mod + "/" + WORLD_FILE + ", " + model.id.text());
+        const auto shown = extra.models.find(model.id);
+        if (shown == extra.models.end()) {
+            continue;
+        }
+        if (!shown->second.lights.empty()) {  // those of its file, unless its entry has others
+            assets.object_lights[model.id] = shown->second.lights;
+        }
+        if (model.object) {
+            if (shown->second.lights.empty() || model.object->look.find("lights") != nullptr) {
+                assets.object_lights[model.id] = lightsIn(model.object->look, model.mod + "/" + WORLD_FILE + ", " + model.id.text());
+            }
             if (ignoresLight(model.object->look)) {
                 assets.ignore_light.insert(model.id);
             }

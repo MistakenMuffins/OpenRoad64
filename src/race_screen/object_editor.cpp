@@ -36,7 +36,8 @@ static_assert(std::size(GROUP_KEYS) == ObjectEditor::GROUP_COUNT);
 // In the order of LightKind.
 constexpr const char* KIND_KEYS[] = {"editor.head", "editor.tail", "editor.street", "editor.lantern", "editor.glow", "editor.red", "editor.amber", "editor.green",
                                      "editor.crossing_left", "editor.crossing_right", "editor.warning", "editor.arrow", "editor.blinker"};
-static_assert(std::size(KIND_KEYS) == LIGHT_KIND_COUNT);
+constexpr int KIND_COUNT = LIGHT_KIND_COUNT - 1;  // not SPOT, which only a model's own file has: the files here can't say which way it shines
+static_assert(std::size(KIND_KEYS) == KIND_COUNT);
 // The first one is that of the light's kind.
 constexpr std::pair<const char*, LightColor> COLORS[] = {
     {"editor.color.usual", {}},           {"editor.color.red", {255, 12, 8}},     {"editor.color.orange", {255, 128, 24}}, {"editor.color.yellow", {255, 224, 64}},
@@ -411,7 +412,7 @@ void ObjectEditor::changeAll(float ObjectLight::* value, float to) {
 
 void ObjectEditor::changeKind(int direction) {
     stopPlacing();
-    m_kind = static_cast<LightKind>((static_cast<int>(m_kind) + (direction < 0 ? LIGHT_KIND_COUNT - 1 : 1)) % LIGHT_KIND_COUNT);
+    m_kind = static_cast<LightKind>((static_cast<int>(m_kind) + (direction < 0 ? KIND_COUNT - 1 : 1)) % KIND_COUNT);
     m_halo = usualHalo(m_kind, m_glow, m_group == BIKES);
 }
 

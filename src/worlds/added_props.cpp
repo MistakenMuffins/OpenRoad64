@@ -11,7 +11,8 @@ constexpr float HALF_IN_METRES = 0.005f;  // of centimetres
 float reachOf(const ObjectKind& kind, const Vec3f& scale) {
     const float width = std::fabs(static_cast<float>(kind.width_cm)) * scale.x * HALF_IN_METRES;
     const float depth = std::fabs(static_cast<float>(kind.depth_cm)) * scale.y * HALF_IN_METRES;
-    return kind.is_box ? std::sqrt(width * width + depth * depth) : width;
+    const float aside = RR_vec2Length({kind.box_foot.x * scale.x, kind.box_foot.y * scale.y});
+    return aside + (kind.is_box ? std::sqrt(width * width + depth * depth) : width);
 }
 
 }  // namespace

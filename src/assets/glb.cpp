@@ -12,6 +12,7 @@
 #include <utility>
 
 #include "core/json.hpp"
+#include "game/core/angles.hpp"
 #include "inflated_size.hpp"
 
 namespace {
@@ -344,7 +345,11 @@ public:
         placeNodes();
         addBones();
         for (std::size_t i = 0; i < m_nodes.size(); i++) {
-            readMeshOf(m_nodes[i]);
+            if (const Purpose purpose = purposeOf(m_nodes[i]); purpose.use != Use::PART) {
+                readMarker(m_nodes[i], purpose);
+            } else {
+                readMeshOf(m_nodes[i]);
+            }
         }
         if (m_triangle_count == 0) {
             refuse("there is no triangle in it");
@@ -372,6 +377,7 @@ public:
             return std::ranges::find_if(m_out.textures, is_its)->draw_mode != DrawMode::SEE_THROUGH;
         });
         readMotions();
+        addTurns();
         m_out.model.levels.push_back(std::move(m_level));
         measureModel(m_out.model);
         return std::move(m_out);
@@ -490,6 +496,51 @@ private:
 
     const std::string* nameOf(const Node& node) const { return member(entry("nodes", node.number), "name").as<std::string>(); }
 
+    // What an object is for, by its name. Nobody sees those that are no PART.
+    enum class Use { PART, COLLISION, LIGHT, EMITTER };
+    struct Purpose {
+        Use use = Use::PART;
+        LightKind light = LightKind::GLOW;
+        LightColor color = {};
+    };
+
+    // In small letters. Blender calls the second of two with one name "wall_collision.001".
+    std::string plainName(const Node& node) const {
+        const std::string* const name = m_limits.knows_names ? nameOf(node) : nullptr;
+        std::string text = name != nullptr ? *name : "";
+        const std::size_t dot = text.rfind('.');
+        if (dot != std::string::npos && dot + 1 < text.size() && text.find_first_not_of("0123456789", dot + 1) == std::string::npos) {
+            text.erase(dot);
+        }
+        std::ranges::transform(text, text.begin(), [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; });
+        return text;
+    }
+
+    Purpose purposeOf(const Node& node) const {
+        constexpr std::pair<std::string_view, LightColor> COLORS[] = {
+            {"red", {255, 36, 20}},     {"orange", {255, 128, 24}}, {"amber", {255, 148, 32}}, {"yellow", {255, 224, 64}},
+            {"green", {48, 255, 96}},      {"blue", {64, 112, 255}},   {"purple", {176, 64, 255}}, {"pink", {255, 80, 176}},  {"white", {255, 255, 255}}};
+        const std::string name = plainName(node);
+        if (name.ends_with(COLLISION_ENDING)) {
+            return {Use::COLLISION};
+        }
+        if (name.ends_with(EMITTER_ENDING)) {
+            return {Use::EMITTER};
+        }
+        for (const auto& [ending, kind] : {std::pair(GLOW_ENDING, LightKind::GLOW), std::pair(SPOTLIGHT_ENDING, LightKind::SPOT), std::pair(BLINK_ENDING, LightKind::BLINKER)}) {
+            for (const auto& [color_name, color] : COLORS) {
+                if (name.ends_with(std::format("_{}{}", color_name, ending)) || name.ends_with(std::format("_{}_{}", color_name, ending))) {
+                    return {Use::LIGHT, kind, color};
+                }
+            }
+            if (name.ends_with(std::format("_{}", ending))) {
+                return {Use::LIGHT, kind, {}};
+            }
+        }
+        return {};
+    }
+    bool turnsByName(const Node& node) const { return plainName(node).starts_with(TURNING_START) && purposeOf(node).use != Use::COLLISION; }
+
     // The first one is the whole model.
     void addBones() {
         m_level.bones.emplace_back();
@@ -536,7 +587,7 @@ private:
             node.bone = above;
             const std::string* const name = nameOf(node);
             const bool is_wanted = name != nullptr && std::ranges::find(m_wanted_parts, *name) != m_wanted_parts.end();
-            if (is_wanted || moving.contains(node.number)) {
+            if (is_wanted || turnsByName(node) || moving.contains(node.number)) {
                 addBone(node, above, rigidOf(node.place));
             }
         }
@@ -553,6 +604,168 @@ private:
             const std::string name = shownName(entry("meshes", mesh), "mesh", mesh);
             readTriangles(primitive, node, skin && isThere(member(member(primitive, "attributes"), "JOINTS_0")) ? &*skin : nullptr, name);
         }
+    }
+
+    // --- What is there for more than to be seen ---
+
+    // The shape of such an object, in the model. An empty has none.
+    struct Marker {
+        std::optional<GlbBox> box;
+        Vec3f faces;      // the sum of what its triangles look at, the large ones more
+        float size = 0;   // that of all of them, whatever way they look
+        std::optional<std::size_t> material;
+    };
+    Marker markerOf(const Node& node) {
+        Marker marker;
+        const Json& json = entry("nodes", node.number);
+        if (!isThere(member(json, "mesh"))) {
+            return marker;
+        }
+        const std::size_t number = countOf(json, "mesh");
+        const std::string mesh = shownName(entry("meshes", number), "mesh", number);
+        const float side = node.place.isMirrored() ? -1.0f : 1.0f;
+        for (const Json& primitive : listOf(entry("meshes", number), "primitives")) {
+            const Column places = column(countOf(member(primitive, "attributes"), "POSITION"), "VEC3", "corners");
+            std::optional<Column> order;
+            if (isThere(member(primitive, "indices"))) {
+                order = column(countOf(primitive, "indices"), "SCALAR", "triangles");
+            }
+            const std::size_t count = order ? order->count : places.count;
+            m_marker_corners += places.count + count;
+            if (places.component != F32 || (order && order->component == F32) || m_marker_corners > 4 * m_limits.corners) {
+                refuse("the {} is no good for what its name says: a simple shape is enough", mesh);
+            }
+            std::vector<Vec3f> corners(places.count);
+            for (std::size_t i = 0; i < places.count; i++) {
+                const std::size_t at = places.at(i);
+                const Vec3f place = corners[i] = ours(node.place({f32At(places.bytes, at), f32At(places.bytes, at + 4), f32At(places.bytes, at + 8)}));
+                for (const float distance : {place.x, place.y, place.z}) {
+                    if (!(std::abs(distance) <= m_limits.size)) {
+                        refuse("the {} goes further than {} metres from the middle", mesh, m_limits.size);
+                    }
+                }
+                take(marker.box, {place, place});
+            }
+            for (std::size_t i = 0; i + 2 < count; i += 3) {
+                std::array<std::size_t, 3> numbers;
+                for (std::size_t corner = 0; corner < 3; corner++) {
+                    numbers[corner] = order ? indexAt(*order, i + corner) : i + corner;
+                    if (numbers[corner] >= corners.size()) {
+                        refuse("the triangles of the {} are damaged", mesh);
+                    }
+                }
+                const Vec3f& from = corners[numbers[0]];
+                const Vec3f normal = RR_vec3Scale(RR_vec3Cross(RR_vec3Sub(corners[numbers[1]], from), RR_vec3Sub(corners[numbers[2]], from)), side);
+                marker.faces = RR_vec3Add(marker.faces, normal);
+                marker.size += std::sqrt(RR_vec3Dot(normal, normal));
+            }
+            if (!marker.material && isThere(member(primitive, "material"))) {
+                marker.material = countOf(primitive, "material");
+            }
+        }
+        return marker;
+    }
+    static void take(std::optional<GlbBox>& all, const GlbBox& box) {
+        if (!all) {
+            all = box;
+        }
+        all->lowest = {std::min(all->lowest.x, box.lowest.x), std::min(all->lowest.y, box.lowest.y), std::min(all->lowest.z, box.lowest.z)};
+        all->highest = {std::max(all->highest.x, box.highest.x), std::max(all->highest.y, box.highest.y), std::max(all->highest.z, box.highest.z)};
+    }
+
+    // Its middle, or where an empty is.
+    static Vec3f middleOf(const Marker& marker, const Node& node) {
+        return marker.box ? RR_vec3Scale(RR_vec3Add(marker.box->lowest, marker.box->highest), 0.5f) : ours(node.place({0, 0, 0}));
+    }
+    // The way that its face looks. A closed shape looks everywhere: then it is its own z axis in Blender, as for an empty.
+    static Vec3f wayOf(const Marker& marker, const Node& node) {
+        constexpr float CLOSED = 0.01f, LEAST = 1e-12f;
+        const float open = std::sqrt(RR_vec3Dot(marker.faces, marker.faces));
+        Vec3f way = open > CLOSED * marker.size && open > LEAST ? RR_vec3Scale(marker.faces, 1 / open) : ours(RR_vec3Sub(node.place({0, 1, 0}), node.place({0, 0, 0})));
+        const float length = std::sqrt(RR_vec3Dot(way, way));
+        return length > LEAST ? RR_vec3Scale(way, 1 / length) : Vec3f{0, 0, 1};
+    }
+
+    // One of the object's own properties, which in Blender are its custom properties.
+    float property(const Node& node, const char* name, float otherwise, float least, float most) const {
+        const Json& value = member(member(entry("nodes", node.number), "extras"), name);
+        const float number = isThere(value) ? numberFrom(value, name) : otherwise;
+        if (isThere(value) && !(number >= least && number <= most)) {
+            refuse("the '{}' of the {} should be from {} to {}", name, shownName(entry("nodes", node.number), "object", node.number), least, most);
+        }
+        return number;
+    }
+
+    // Its own property, or else its name, or else the color of its material, unless that is grey as a new one is.
+    LightColor colorOf(const Node& node, const Marker& marker, const LightColor& by_name) const {
+        const Json& extras = member(entry("nodes", node.number), "extras");
+        if (const std::string* const text = member(extras, "color").as<std::string>()) {
+            std::array<std::uint8_t, 3> parts{};
+            bool is_right = text->size() == 7 && text->front() == '#';
+            for (std::size_t i = 0; is_right && i < 6; i++) {
+                const char c = (*text)[i + 1];
+                const int digit = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+                is_right = digit >= 0;
+                parts[i / 2] = static_cast<std::uint8_t>(parts[i / 2] * 16 + std::max(digit, 0));
+            }
+            if (!is_right) {
+                refuse("the 'color' of the {} should be one such as \"#ff8000\"", shownName(entry("nodes", node.number), "object", node.number));
+            }
+            return {parts[0], parts[1], parts[2]};
+        }
+        if (isThere(member(extras, "color"))) {  // chosen in Blender, whose colors are as light is
+            const auto light = numbersOf<3>(extras, "color", {1, 1, 1});
+            return {toByte(toShown(light[0])), toByte(toShown(light[1])), toByte(toShown(light[2]))};
+        }
+        if (!by_name.isUsual() || !marker.material) {
+            return by_name;
+        }
+        constexpr float GREY = 0.1f, DARK = 0.02f;
+        const auto factor = numbersOf<4>(member(entry("materials", *marker.material), "pbrMetallicRoughness"), "baseColorFactor", {1, 1, 1, 1});
+        const std::array<float, 3> shown = {toShown(factor[0]), toShown(factor[1]), toShown(factor[2])};
+        const auto [least, most] = std::ranges::minmax(shown);
+        if (most < DARK || most - least < GREY * most) {
+            return {};
+        }
+        return {toByte(shown[0] / most), toByte(shown[1] / most), toByte(shown[2] / most)};
+    }
+
+    void readMarker(const Node& node, const Purpose& purpose) {
+        const Marker marker = markerOf(node);
+        if (purpose.use == Use::COLLISION) {
+            if (marker.box) {
+                take(m_out.collision, *marker.box);
+            }
+            return;
+        }
+        if (purpose.use == Use::EMITTER) {
+            if (m_out.model.emitters.size() >= MAX_GLB_EMITTERS) {
+                refuse("it has more than {} objects that particles come out of", MAX_GLB_EMITTERS);
+            }
+            const Json& json = entry("nodes", node.number);
+            m_out.model.emitters.push_back({shownName(json, "object", node.number), middleOf(marker, node), wayOf(marker, node), node.bone, writeJson(member(json, "extras"))});
+            return;
+        }
+        if (m_out.model.lights.size() >= MOST_OBJECT_LIGHTS) {
+            refuse("it has more than {} lights", MOST_OBJECT_LIGHTS);
+        }
+        constexpr float USUAL_GLOW = 0.5f;  // metres, from the middle of a glow to its edge
+        ObjectLight light;
+        light.kind = purpose.light;
+        light.position = middleOf(marker, node);
+        light.color = colorOf(node, marker, purpose.color);
+        if (marker.box && light.kind == LightKind::GLOW) {  // as large as the object
+            const Vec3f size = RR_vec3Sub(marker.box->highest, marker.box->lowest);
+            light.glow = std::min(std::max({size.x, size.y, size.z}) / 2 / USUAL_GLOW, LARGEST_GLOW);
+        }
+        light.glow = property(node, "size", light.glow, 0, LARGEST_GLOW);
+        light.halo = property(node, "halo", usualHalo(light.kind, light.glow, false), 0, LARGEST_HALO);
+        light.way = wayOf(marker, node);
+        light.reach = property(node, "reach", 0, 1, MOST_SPOT_REACH);
+        light.angle = property(node, "angle", 0, 1, MOST_SPOT_ANGLE);
+        light.blink_seconds = property(node, "seconds", 1, LEAST_BLINK, MOST_BLINK);
+        light.bone = node.bone;
+        m_out.model.lights.push_back(light);
     }
 
     // --- Skin that several bones pull at ---
@@ -1036,6 +1249,49 @@ private:
         }
     }
 
+    // --- What turns because of its name ---
+
+    // What it says about itself: in Blender these are custom properties of the object.
+    PartTurn turnOf(const Node& node) const {
+        const Json& json = entry("nodes", node.number);
+        const std::string name = shownName(json, "object", node.number);
+        const Json& more = member(json, "extras");
+        const float speed = isThere(member(more, "speed")) ? numberFrom(member(more, "speed"), "speed") : 90;
+        if (std::abs(speed) > MAX_GLB_TURN) {
+            refuse("the {} turns faster than {} degrees a second", name, MAX_GLB_TURN);
+        }
+        Vec3f axis = {1, 0, 0};
+        if (const std::string* const way = member(more, "axis").as<std::string>()) {
+            if (*way != "ahead" && *way != "left" && *way != "up") {
+                refuse("the axis of the {} is neither ahead nor left nor up", name);
+            }
+            axis = {*way == "ahead" ? 1.0f : 0.0f, *way == "left" ? 1.0f : 0.0f, *way == "up" ? 1.0f : 0.0f};
+        } else if (isThere(member(more, "axis"))) {
+            const auto [x, y, z] = numbersOf<3>(more, "axis", {1, 0, 0});
+            axis = {x, y, z};
+        }
+        if (!(RR_vec3Dot(axis, axis) > 1e-6f)) {
+            refuse("the axis of the {} has no direction", name);
+        }
+        const Json& wind = member(more, "wind");
+        const bool* const is_on = wind.as<bool>();
+        const bool with_wind = is_on != nullptr ? *is_on : isThere(wind) && numberFrom(wind, "wind") != 0;
+        // From its parent, as its place at rest.
+        const int above = m_level.bones[static_cast<std::size_t>(node.bone)].parent;
+        axis = RR_quatRotate(conjugate(m_bones_at_rest[static_cast<std::size_t>(above)].rotation), axis);
+        RR_vec3Normalize(axis);
+        return {node.bone, axis, speed * PI / 180, with_wind};
+    }
+
+    // Not those that the file has an animation for.
+    void addTurns() {
+        for (const Node& node : m_nodes) {
+            if (turnsByName(node) && std::ranges::find(m_out.model.motions, node.bone, &PartMotion::bone) == m_out.model.motions.end()) {
+                m_out.model.turns.push_back(turnOf(node));
+            }
+        }
+    }
+
     // --- How people move ---
 
     Animation movementOn(const Skeleton& skeleton, std::string_view wanted) {
@@ -1198,7 +1454,7 @@ private:
     std::set<std::size_t> m_materials;
     std::size_t m_channel_count = 0, m_key_count = 0, m_skinned = 0, m_work = 0;
     std::map<std::size_t, Skin> m_skins;
-    std::size_t m_triangle_count = 0;
+    std::size_t m_triangle_count = 0, m_marker_corners = 0;
     std::map<std::size_t, GlbPixels> m_pixels;  // by the picture's number
     std::size_t m_pixel_count = 0;
     GlbModel m_out;

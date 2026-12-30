@@ -8,10 +8,14 @@
 #include "../attachments_mod.hpp"
 #include "../check_test.hpp"
 #include "../game/made_up_world.hpp"
+#include "../moving_glb.hpp"
+#include "game/physics/static_things.hpp"
 #include "game/race/race_step.hpp"
 #include "game/riders/pick.hpp"
+#include "game/things/object_shape.hpp"
 #include "road_checks.hpp"
 #include "worlds/added_world.hpp"
+#include "worlds/own_models.hpp"
 #include "worlds/road_ground.hpp"
 #include "worlds/world_edit.hpp"
 
@@ -359,6 +363,51 @@ void testMods() {
     expect(none.checksum == 0 && std::ranges::equal(map.cells, before.cells, isSameCell), "without such a mod nothing is changed");
 }
 
+// What one crashes into, as the model's own file says.
+void testHitBoxes() {
+    const std::string arch = movingGlb({{"arch", -1, {0, 0, 0}, 9}, {"_collision", -1, {4, 0, 0}, 2}, {"_collision.001", -1, {4, 0, 1}, 2}}, "");  // a box 1 m deep, 2 m wide and high, from 4 m to its left
+    std::string problem;
+    const TextId id = *TextId::parse("park:model_arch");
+    const std::optional<ObjectKind> kind = kindOf(id, arch, nullptr, problem);
+    expect(kind && kind->is_box && kind->width_cm == 100 && kind->depth_cm == 200 && kind->height_cm == 200 && RR_vec3Distance(kind->box_foot, {0.5f, 5, 0}) < 1e-4f, "the file has a box for that");
+    if (!kind) {
+        return;
+    }
+    const Wall box = boxOf(*kind, {10, 20, 3}, RR_quatFromDir2(0, 1), {1, 1, 2});  // it looks along y, so its left is -x
+    expect(RR_vec3Distance(box.a, {6, 20, 3}) < 1e-3f && RR_vec3Distance(box.b, {6, 21, 3}) < 1e-3f && box.height == 4 && box.thickness == 2, "it turns and grows with the thing");
+    ObjectKind usual = *kind;
+    usual.box_foot = {};
+    expect(boxOf(usual, {10, 20, 3}, RR_quatFromDir2(0, 1)).a.x == 11, "without one it is around the thing's place");
+    WorldModel object;
+    object.model = id;
+    object.size = Vec3f{3, 3, 3};
+    const std::optional<ObjectKind> told = kindOf(id, arch, &object, problem);
+    expect(told && told->width_cm == 300 && RR_vec3Length(told->box_foot) == 0, "a size in the world.json counts more");
+    object.size.reset();
+    const std::optional<ObjectKind> lit = kindOf(id, arch, &object, problem);
+    expect(lit && lit->depth_cm == 200 && lit->box_foot.y == 5, "an entry without a size leaves it as it is");
+
+    MovingObject thing;
+    thing.turn = RR_quatFromDir2(0, 1);
+    thing.scale = 2;
+    expect(RR_vec3Distance(boxOf(*kind, thing, {0, 0, 0}).a, {-8, 0, 0}) < 1e-3f && reachOf(*kind, thing) > 10, "the same for one that a script has put there");
+    thing.is_loose = true;
+    expect(std::fabs(boxOf(*kind, thing, {0, 0, 0}).a.x - 2) < 1e-3f, "but a loose one has it around itself");
+
+    // One rides against the box that is far from the thing's own place: it has to be in the lists there.
+    WorldMap map = makeMap();
+    ContentList<Track> tracks;
+    const Mod park = modWith("park", {{WORLD_FILE, R"({"props": [{"model": "park:model_arch", "place": [60, 100, 0], "scale": [1, 9, 1]}]})"}, {"models/model_arch.glb", arch}});
+    const AddedWorlds added = addWorlds(map, tracks, worldsOf(std::vector<Mod>{park}));
+    const std::optional<SquarePlace> there = squareAt(map, 60, 145);
+    const auto isListed = [&] {
+        const WorldCell& cell = map.cells[there->cell];
+        const ListPart& list = cell.squares[there->square].scenery;
+        return std::ranges::any_of(std::span(cell.scenery_numbers).subspan(list.first, list.count), [&](std::uint32_t number) { return cell.scenery[number].model == id; });
+    };
+    expect(added.props.size() == 1 && there && isListed(), "where the box is, the thing is known");
+}
+
 void testZones() {
     const std::string text = R"({"zones": [{"name": "my_mod:cow_crossing", "place": [10, 0, 0], "radius": 0.5, "height": 4, "color": "#ff0000"},
         {"name": "my_mod:later", "shape": "box", "place": [0, 0, 0], "size": [1, 2, 3]}, {"name": "no name", "place": [0, 0, 0]}]})";
@@ -423,6 +472,7 @@ int main() {
     testFile();
     testZones();
     testMods();
+    testHitBoxes();
     testEdit();
     testProps();
     testRoads();

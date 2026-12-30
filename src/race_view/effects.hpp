@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "assets/assets.hpp"
+#include "core/json.hpp"
 #include "game/core/quat.hpp"
 #include "game/core/random.hpp"
 #include "game/cues.hpp"
@@ -64,6 +65,12 @@ struct EffectKinds {
 // Without the picture. Nothing if there is something wrong: then `problem` says what.
 std::optional<EffectKind> readEffect(std::string_view json, std::string& problem);
 
+// One of the game's or of the mods'. Null: there is none with that name.
+const EffectKind* findEffect(const EffectKinds* kinds, const TextId& id);
+// Some of the names of such a file, for one that is there already. Others are left alone: Blender writes some of its own. `size`: of the
+// game's own ones, how many times as large.
+bool changeEffect(EffectKind& kind, const Json::Object& changes, float& size, std::string& problem);
+
 class Effects {
 public:
     explicit Effects(const EffectKinds* kinds) : m_kinds(kinds) {}
@@ -76,6 +83,8 @@ public:
     };
     using SourceOf = std::function<std::optional<Source>(const Cue&)>;  // of its rider, vehicle or object; nothing: not in the picture
     void move(const Ground& ground, float seconds, std::span<const Vec3f> eyes, const SourceOf& source_of);
+    // For something that goes on and on: as many as belong to these seconds.
+    void emit(const std::shared_ptr<const EffectKind>& kind, const Source& source, float size, float seconds, std::span<const Vec3f> eyes);
     // A single picture, with a kind of its own.
     void add(EffectKind kind, const Vec3f& place, const Vec3f& velocity, float turn, float spin);
     // `daylight`: how bright those of mods are that don't ignore the light.
@@ -96,10 +105,9 @@ private:
         float age = 0, life = 1;
         float size = 1;  // times its kind's
         float turn = 0, spin = 0;  // radians
-        std::shared_ptr<const EffectKind> own_kind;  // only add() needs it, to keep `kind`
+        std::shared_ptr<const EffectKind> own_kind;  // to keep `kind`, if nobody else does
     };
-    const EffectKind* find(const TextId& id) const;
-    void launch(const Emitter& emitter, const Source& source, int count);
+    void launch(const EffectKind& kind, float size, const Source& source, int count, const std::shared_ptr<const EffectKind>& own_kind = nullptr);
     float pick(const EffectKind::Range& range);
 
     const EffectKinds* m_kinds;

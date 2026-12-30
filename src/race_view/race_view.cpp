@@ -289,7 +289,7 @@ View RaceView::toView(const Scene& world) const {
 RaceShow::RaceShow(const Assets& assets, const UploadedAssets& uploaded, const ExtraModels* mod_models, const EffectKinds* effects)
     : m_assets(assets), m_uploaded(uploaded), m_mod_models(mod_models),
       m_animations(assets.animations, mod_models != nullptr ? std::span<const GestureAnimations>(mod_models->gestures) : std::span<const GestureAnimations>()),
-      m_effect_kinds(effects), m_effects(effects), m_own_effects(effects) {}
+      m_effect_kinds(effects), m_effects(effects), m_own_effects(effects), m_model_emitters(effects) {}
 
 void RaceShow::step(const World& world, std::span<const RiderCorrection> corrections) {
     m_riders_before = riders;
@@ -568,6 +568,12 @@ void RaceShow::addAttachments(RaceView& view, const ShownRider& rider, AttachTo 
         thing.textures = {};
         thing.first_pose = addMovingPoses(scene, *fitted->models.model, look.parts);
         thing.level = std::min(instance.level, static_cast<int>(fitted->models.model->levels.size()) - 1);
+        const Model& own = *fitted->models.model;
+        const LitThing lit = {place.position, place.rotation, own.lowest.z, thing.scale};
+        if (!own.lights.empty()) {
+            addLightsOf(view, lightsOn(kind->model, kind->model, own), lit, switchedOn(true, m_signals_on), false, look);
+        }
+        emitFrom(kind->model, own, lit, look);
     }
 }
 
@@ -586,7 +592,7 @@ void RaceShow::addLightsOf(RaceView& view, const RunningLights& lights, const Li
     if (!shines && !blinks && (on & ALL_SIGNALS) == 0) {
         return;
     }
-    const std::span<const ObjectLight> now = lights.at(look.bugs.has(OriginalBug::POLICE_LIGHTS_FROZEN) ? 0 : look.seconds);
+    const std::span<const ObjectLight> now = lights.at(look.bugs.has(OriginalBug::POLICE_LIGHTS_FROZEN) ? 0 : look.seconds, &look.parts, thing.phase);
     std::vector<Light>& to = view.m_scene.lights;
     if (shines) {
         addLights(to, now, thing, look.darkness, brakes, on);
@@ -597,8 +603,22 @@ void RaceShow::addLightsOf(RaceView& view, const RunningLights& lights, const Li
     }
 }
 
+void RaceShow::emitFrom(const TextId& id, const Model& model, const LitThing& thing, const RaceLook& look) {
+    if (model.emitters.empty()) {
+        return;
+    }
+    const auto is_same = [&](const auto& done) { return done.first == id && done.second.x == thing.place.x && done.second.y == thing.place.y && done.second.z == thing.place.z; };
+    if (std::ranges::any_of(m_emitted, is_same)) {
+        return;
+    }
+    m_emitted.emplace_back(id, thing.place);
+    m_model_emitters.emit(m_effects, id, model, thing, look.parts, m_emit_seconds, m_eyes);
+}
+
 void RaceShow::addLamps(RaceView& view, const ShownRider& rider, const RiderSight& state, const TextId& model_id, const Model& model, const RaceLook& look) {
     constexpr float SEEN = 250;  // metres. Further away only halos are
+    const LitThing thing = {preciseOf(state.bike_place), state.bike_rotation, model.lowest.z};
+    emitFrom(model_id, model, thing, look);
     const float distance_sq = RR_vec3DistanceSq(state.bike_place, view.m_shown.eye);
     if (distance_sq > HALOS_END * HALOS_END) {
         return;
@@ -606,7 +626,7 @@ void RaceShow::addLamps(RaceView& view, const ShownRider& rider, const RiderSigh
     const RunningLights& lights = lightsOn(m_lamps.contains(rider.kind) ? rider.kind : rider.bike, model_id, model);
     std::vector<Light>& all = view.m_scene.lights;
     const auto before = static_cast<std::ptrdiff_t>(all.size());
-    addLightsOf(view, lights, {preciseOf(state.bike_place), state.bike_rotation, model.lowest.z}, rider.lights.lit(switchedOn(rider.has_lights, m_signals_on)), state.rider.brake_time > 0, look);
+    addLightsOf(view, lights, thing, rider.lights.lit(switchedOn(rider.has_lights, m_signals_on)), state.rider.brake_time > 0, look);
     if (distance_sq > SEEN * SEEN) {
         all.erase(std::remove_if(all.begin() + before, all.end(), [](const Light& light) { return light.halo <= 0; }), all.end());
     }
@@ -668,7 +688,9 @@ void RaceShow::addVehicle(RaceView& view, ThingPlace shown, int object_kind, con
     instance.textures_stand_still = look.bugs.has(OriginalBug::POLICE_LIGHTS_FROZEN);
     if (models.model != nullptr) {
         const LightKinds on = rules.lit(switchedOn(m_road_lights.vehicles, m_signals_on));
-        addLightsOf(view, lightsOn(model, model, *models.model), {instance.position, shown.rotation, models.model->lowest.z}, on, brakes, look);
+        const LitThing thing = {instance.position, shown.rotation, models.model->lowest.z, {1, 1, 1}, phase};
+        addLightsOf(view, lightsOn(model, model, *models.model), thing, on, brakes, look);
+        emitFrom(model, *models.model, thing, look);
     }
 }
 
@@ -719,7 +741,9 @@ void RaceShow::addObjects(RaceView& view, float part_of_step, const RaceLook& lo
         instance.rotation = shown.rotation;
         instance.scale = {object.scale, object.scale, object.scale};
         instance.has_one_shade = true;
-        addLightsOf(view, lightsOn(id, id, *models.model), {instance.position, shown.rotation, models.model->lowest.z, instance.scale}, object.lights.lit(switchedOn(m_road_lights.street_lamps, m_signals_on)), false, look);
+        const LitThing thing = {instance.position, shown.rotation, models.model->lowest.z, instance.scale, phase};
+        emitFrom(id, *models.model, thing, look);
+        addLightsOf(view, lightsOn(id, id, *models.model), thing, object.lights.lit(switchedOn(m_road_lights.street_lamps, m_signals_on)), false, look);
     }
 }
 
@@ -913,6 +937,14 @@ void RaceShow::draw(float part_of_step, float seconds, const RaceLook& look, std
     const auto source_of = [this, part_of_step](const Cue& cue) { return sourceOf(cue, part_of_step); };
     m_effects.move({m_assets.world, m_surfaces}, seconds, eyes, source_of);
     m_own_effects.move({m_assets.world, m_surfaces}, seconds, eyes, source_of);
+    m_emit_seconds = seconds;
+    m_emitted.clear();
+    m_eyes = eyes;
+    for (const Emitting& thing : emitting) {
+        if (const Model* const model = find(thing.model).model) {
+            m_model_emitters.emit(m_effects, thing.model, *model, thing.thing, look.parts, seconds, eyes);  // each is in the list once
+        }
+    }
     std::vector<Particle> from_weapons;
     for (std::size_t i = 0; i < riders.size(); i++) {
         const std::vector<Particle> particles = weaponParticles(m_states[i].spray, m_states[i].body_place, riders[i].id.index, m_seconds);

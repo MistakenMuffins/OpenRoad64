@@ -30,13 +30,22 @@ int nearestStaticSquare(const WorldMap& map, float place) {
     return staticSquareAt(map, RR_clampF(place, -edge, edge));
 }
 
+Vec3f hitFootOf(const ObjectKind& kind, const Vec3f& position, const Quat& rotation, const Vec3f& scale) {
+    const Vec3f& foot = kind.box_foot;
+    if (foot.x == 0 && foot.y == 0 && foot.z == 0) {  // all of the original's
+        return position;
+    }
+    return RR_vec3Add(position, RR_quatRotate(rotation, {foot.x * scale.x, foot.y * scale.y, foot.z * scale.z}));
+}
+
 Wall boxOf(const ObjectKind& kind, const Vec3f& position, const Quat& rotation, const Vec3f& scale) {
+    const Vec3f foot = hitFootOf(kind, position, rotation, scale);
     const float half_width = static_cast<float>(kind.width_cm) * HALF_IN_METRES * scale.x;
     const float half_depth = static_cast<float>(kind.depth_cm) * HALF_IN_METRES * scale.y;
     Wall box;
     box.kind = WallKind::BOX;
-    box.a = RR_vec3Add(RR_quatRotate(rotation, {-half_width, -half_depth, 0}), position);
-    box.b = RR_vec3Add(RR_quatRotate(rotation, {half_width, -half_depth, 0}), position);
+    box.a = RR_vec3Add(RR_quatRotate(rotation, {-half_width, -half_depth, 0}), foot);
+    box.b = RR_vec3Add(RR_quatRotate(rotation, {half_width, -half_depth, 0}), foot);
     box.height = static_cast<float>(kind.height_cm) * IN_METRES * scale.z;
     box.thickness = static_cast<float>(kind.depth_cm) * IN_METRES * scale.y;
     return box;
@@ -44,14 +53,14 @@ Wall boxOf(const ObjectKind& kind, const Vec3f& position, const Quat& rotation, 
 
 Post postOf(const ObjectKind& kind, const SceneryItem& item) {
     const bool is_young_tree = kind.group == ObjectGroup::TREES && item.height < YOUNG_TREE_HEIGHT;
-    return {.place = item.position,
+    return {.place = hitFootOf(kind, item.position, item.rotation, item.scale),
             .radius = static_cast<float>(kind.width_cm) * SQUARE_TO_CIRCLE * HALF_IN_METRES * item.scale.x,
             .height = item.height,
             .hardness = is_young_tree ? YOUNG_TREE_HARDNESS : 1.0f};
 }
 
 Post postOf(const ObjectKind& kind, const PlacedObject& object) {
-    return {.place = object.position,
+    return {.place = hitFootOf(kind, object.position, object.rotation),
             .radius = static_cast<float>(kind.width_cm) * HALF_IN_METRES,
             .height = static_cast<float>(kind.height_cm) * IN_METRES,
             .hardness = 1};

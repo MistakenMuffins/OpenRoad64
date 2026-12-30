@@ -212,8 +212,8 @@ std::vector<ObjectLight> usualLamps(const TextId& id, const Model& model) {
 }  // namespace
 
 std::vector<ObjectLight> usualLights(const TextId& id, const Model& model, const ContentList<Texture>& textures) {
-    if (model.levels.empty()) {
-        return {};
+    if (model.levels.empty() || !model.lights.empty()) {
+        return model.lights;  // those of a mod's file
     }
     std::vector<ObjectLight> lights = usualLamps(id, model);
     std::ranges::transform(findBlinkers(model, textures), std::back_inserter(lights), &Blinker::light);
@@ -300,6 +300,28 @@ Light lightOf(const ObjectLight& light, const LitThing& thing, float strength, b
             shown.pool.half_width = shown.pool.half_length = 4.5f;
             shown.pool.strength = 0x58 / 255.0f * strength;
             break;
+        case SPOT: {
+            constexpr float USUAL_REACH = 25, USUAL_ANGLE = 25, LEVEL = 0.05f;
+            shown.direction = RR_quatRotate(thing.rotation, light.way);
+            shown.color = LANTERN_COLOR;
+            shown.brightness = 1.6f * strength;
+            shown.reach = (light.reach > 0 ? light.reach : USUAL_REACH) * scale.z;
+            shown.angle = light.angle > 0 ? light.angle : USUAL_ANGLE;
+            shown.beam_length = std::min(shown.reach * 0.4f, 12.0f);
+            shown.beam = 0.2f * strength;
+            shown.glow = 0.4f;
+            // Where it meets the ground, if it does.
+            const float down = -shown.direction.z, along = std::max(above_floor, 0.0f) / std::max(down, LEVEL);
+            if (down > LEVEL && along < shown.reach) {
+                const float level = std::sqrt(std::max(1 - down * down, 0.0f));
+                shown.pool_along = level > LEVEL ? Vec3f{shown.direction.x / level, shown.direction.y / level, 0} : RR_quatRotate(thing.rotation, {1, 0, 0});
+                shown.pool.ahead = along * level;
+                shown.pool.half_width = std::max(along * std::tan(shown.angle * PI / 180), 0.5f);
+                shown.pool.half_length = std::min(shown.pool.half_width / down, shown.reach);
+                shown.pool.strength = 0x50 / 255.0f * strength * (1 - along / shown.reach);
+            }
+            break;
+        }
         case GLOW:
             shown.direction = toWorld({0, 0, -1});
             shown.color = LANTERN_COLOR;
@@ -341,7 +363,7 @@ void addLights(std::vector<Light>& to, std::span<const ObjectLight> lights, cons
         }
         to.push_back(lightOf(light, thing, strength, brakes));
         // Two lamps beside each other make one puddle that is as bright as that of a single one.
-        to.back().pool.strength /= static_cast<float>(std::ranges::count(lights, light.kind, &ObjectLight::kind));
+        to.back().pool.strength /= light.kind == SPOT ? 1.0f : static_cast<float>(std::ranges::count(lights, light.kind, &ObjectLight::kind));
     }
 }
 

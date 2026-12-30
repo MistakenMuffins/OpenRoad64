@@ -17,8 +17,16 @@ std::optional<ObjectKind> kindOf(const TextId& id, std::string_view glb, const W
     kind.model = id;
     kind.group = ObjectGroup::LARGE;
     kind.is_box = true;
+    if (read->collision) {
+        const Vec3f &low = read->collision->lowest, &high = read->collision->highest;
+        size = RR_vec3Sub(high, low);
+        kind.box_foot = {(low.x + high.x) / 2, (low.y + high.y) / 2, low.z};
+    }
     if (object != nullptr) {
-        size = object->size.value_or(size);
+        if (object->size) {
+            size = *object->size;
+            kind.box_foot = {};
+        }
         kind.is_box = object->shape != ModelShape::POST;
         if (object->shape == ModelShape::NONE) {
             return kind;
@@ -53,6 +61,7 @@ std::vector<std::string> setTurns(GlbModel& model, std::span<const ModelTurn> tu
         }
         Vec3f axis = RR_quatRotate({-parent.x, -parent.y, -parent.z, parent.w}, turn.axis);
         RR_vec3Normalize(axis);
+        std::erase_if(model.model.turns, [bone](const PartTurn& own) { return own.bone == bone; });  // what its name says
         model.model.turns.push_back({bone, axis, turn.speed * PI / 180, turn.with_wind});
     }
     return missing;

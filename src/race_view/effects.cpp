@@ -199,14 +199,43 @@ std::optional<EffectKind> readEffect(std::string_view json, std::string& problem
     return problem.empty() ? std::optional(std::move(kind)) : std::nullopt;
 }
 
+bool changeEffect(EffectKind& kind, const Json::Object& changes, float& size, std::string& problem) {
+    problem.clear();
+    EffectReader reader(changes, problem);
+    reader.number("per_second", kind.per_second, 0, 1000);
+    reader.range("life", kind.life, 0.01f, 60);
+    reader.range("speed", kind.speed, 0, 1000);
+    reader.number("spread", kind.spread, 0, 180);
+    if (kind.of_game) {
+        reader.number("size", size, 0, 20);
+        return problem.empty();  // all else of them is as it is
+    }
+    reader.number("area", kind.area, 0, 1000);
+    const float grows = kind.size > 0 ? kind.end_size / kind.size : 1;
+    reader.number("size", kind.size, 0, 1000);
+    kind.end_size = kind.size * grows;
+    reader.number("end_size", kind.end_size, 0, 1000);
+    if (reader.take("color") != nullptr) {
+        reader.color("color", kind.color);
+        kind.end_color = {kind.color.red, kind.color.green, kind.color.blue, kind.end_color.alpha};
+    }
+    reader.color("end_color", kind.end_color);
+    reader.number("opacity", kind.color.alpha, 0, 1);
+    reader.number("end_opacity", kind.end_color.alpha, 0, 1);
+    reader.number("gravity", kind.gravity, -1000, 1000);
+    reader.number("drag", kind.drag, 0, 1);
+    reader.range("spin", kind.spin, 0, 10000);
+    return problem.empty();
+}
+
 // --- Flying ---
 
-const EffectKind* Effects::find(const TextId& id) const {
+const EffectKind* findEffect(const EffectKinds* kinds, const TextId& id) {
     if (const int number = numberIn(GAME_EFFECTS, id); number >= 0) {
         return &THE_GAMES[static_cast<std::size_t>(number)];
     }
-    const auto found = m_kinds != nullptr ? m_kinds->kinds.find(id) : std::map<TextId, EffectKind>::const_iterator();
-    return m_kinds != nullptr && found != m_kinds->kinds.end() ? &found->second : nullptr;
+    const auto found = kinds != nullptr ? kinds->kinds.find(id) : std::map<TextId, EffectKind>::const_iterator();
+    return kinds != nullptr && found != kinds->kinds.end() ? &found->second : nullptr;
 }
 
 float Effects::pick(const EffectKind::Range& range) { return range.least + RR_randF(m_random, range.most - range.least); }
@@ -221,7 +250,7 @@ void Effects::tell(const Cues& cues, std::uint32_t step, int steps_per_second) {
     });
     for (const Cue& cue : cues.all) {
         const bool is_new = cue.number > m_last_number && static_cast<float>(step - cue.start_step) <= LATE_SECONDS * static_cast<float>(steps_per_second);
-        const EffectKind* const kind = cue.kind == CueKind::EFFECT && (cue.lasts || is_new) && !m_emitters.contains(cue.number) ? find(cue.what) : nullptr;
+        const EffectKind* const kind = cue.kind == CueKind::EFFECT && (cue.lasts || is_new) && !m_emitters.contains(cue.number) ? findEffect(m_kinds, cue.what) : nullptr;
         if (kind != nullptr) {
             m_emitters[cue.number] = {kind, cue, kind->seconds};
         }
@@ -229,8 +258,7 @@ void Effects::tell(const Cues& cues, std::uint32_t step, int steps_per_second) {
     m_last_number = std::max(m_last_number, cues.last_number);
 }
 
-void Effects::launch(const Emitter& emitter, const Source& source, int count) {
-    const EffectKind& kind = *emitter.kind;
+void Effects::launch(const EffectKind& kind, float size, const Source& source, int count, const std::shared_ptr<const EffectKind>& own_kind) {
     const Vec3f direction = RR_quatRotate(source.rotation, kind.direction);
     // Any direction across it, to turn it away from there.
     Vec3f across = RR_vec3Cross(direction, std::abs(direction.z) < 0.9f ? Vec3f{0, 0, 1} : Vec3f{1, 0, 0});
@@ -250,14 +278,23 @@ void Effects::launch(const Emitter& emitter, const Source& source, int count) {
             particle.place = place;
             particle.velocity = velocity;
             particle.life = pick(kind.life);
-            particle.size = (0.5f + RR_randF(m_random, 0.2f)) * emitter.cue.size;
+            particle.size = (0.5f + RR_randF(m_random, 0.2f)) * size;
             m_of_game.add(particle);
             continue;
         }
         const bool is_other_way = RR_rand01(m_random) < 0.5f;
         const float spin = pick(kind.spin) * RADIANS;
-        m_all.push_back({&kind, place, velocity, 0, pick(kind.life), emitter.cue.size, spin != 0 ? RR_randF(m_random, 2 * std::numbers::pi_v<float>) : 0, is_other_way ? -spin : spin, nullptr});
+        m_all.push_back({&kind, place, velocity, 0, pick(kind.life), size, spin != 0 ? RR_randF(m_random, 2 * std::numbers::pi_v<float>) : 0, is_other_way ? -spin : spin, own_kind});
     }
+}
+
+void Effects::emit(const std::shared_ptr<const EffectKind>& kind, const Source& source, float size, float seconds, std::span<const Vec3f> eyes) {
+    constexpr float LONGEST = 0.25f;  // after a pause there is no cloud of them
+    if (seconds <= 0 || std::ranges::none_of(eyes, [&](const Vec3f& eye) { return RR_vec3DistanceSq(eye, source.place) < SEEN_FROM * SEEN_FROM; })) {
+        return;
+    }
+    // By chance one more or less, which in the end makes as many as there should be.
+    launch(*kind, size, source, static_cast<int>(kind->per_second * std::min(seconds, LONGEST) + RR_rand01(m_random)), kind);
 }
 
 void Effects::add(EffectKind kind, const Vec3f& place, const Vec3f& velocity, float turn, float spin) {
@@ -310,7 +347,7 @@ void Effects::move(const Ground& ground, float seconds, std::span<const Vec3f> e
         count += static_cast<int>(emitter.owed);
         emitter.owed -= std::floor(emitter.owed);
         if (is_near) {
-            launch(emitter, source, count);
+            launch(kind, emitter.cue.size, source, count);
         }
         return !emitter.cue.lasts && emitter.left <= 0;
     });

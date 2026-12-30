@@ -1477,6 +1477,67 @@ void testOwnRace(Drawing& drawing, const std::string& folder) {
     savePicture(ride.look(1280, 720), folder + "/own_race.ppm");
 }
 
+// A model that says by the names of its objects what turns, shines, blinks and smokes: in the World Editor and in a race.
+void testNamedParts(Drawing& drawing, const std::string& folder) {
+    const fs::path mods = fs::path(folder) / "named_mods";
+    fs::remove_all(mods);
+    fs::create_directories(mods / "park" / "models");
+    constexpr const char* DOWN = R"(,"rotation":[0.70710678,0,0,0.70710678])";
+    const std::vector<TestNode> tower = {{"tower", -1, {-1, 0, 0}, 5},
+                                         {"tower_collision", -1, {-1, 0, 0}, 5},
+                                         {"animation_head", -1, {0, 6, 0}, 1.5f, R"(,"extras":{"speed":45,"axis":"up"})"},
+                                         {"beam_spotlight", 2, {0, 0, 0.5f}, 0, std::string(R"(,"extras":{"reach":60,"angle":12})") + R"(,"rotation":[0.8660254,0,0,0.5])"},
+                                         {"door_spotlight", -1, {-3, 5, 0}, 0.3f, DOWN},
+                                         {"left_redblink", -1, {4, 3, 0}, 0.3f},
+                                         {"right_greenblink", -1, {-4, 3, 0}, 0.3f},
+                                         {"window_glow", -1, {0, 2, 0}, 1, R"(,"extras":{"color":"#40a0ff"})"},
+                                         {"chimney_particleEmitter", -1, {2, 6, 0}, 0},
+                                         {"wire_particleEmitter", -1, {-2, 4, 0}, 0, R"(,"extras":{"effect":"sparks"})"}};
+    writeModFile(mods / "park" / "mod.json", R"({"id": "park", "version": 1, "name": "Park", "kind": "gameplay"})");
+    writeModFile(mods / "park" / "models" / "model_tower.glb", movingGlb(tower, ""));
+    const TrackPlace start = drawing.assets.tracks.find(*TextId::parse("base:track_milk_run"))->start;
+    const std::optional<GroundSample> ground = groundNear(drawing.assets.world, start.x, start.y, 0);
+    const Vec3f road = {start.x, start.y, ground ? ground->height : 0};
+    const float ahead = 35, left = 9;
+    const Vec3f place = {road.x + ahead * std::cos(start.heading) - left * std::sin(start.heading), road.y + ahead * std::sin(start.heading) + left * std::cos(start.heading), road.z};
+    // It looks back at whoever rides there.
+    writeModFile(mods / "park" / "world.json", std::format(R"({{"props": [{{"model": "park:model_tower", "place": [{:.3f}, {:.3f}, {:.3f}], "turn": [0, 0, {:.1f}]}}]}})", place.x, place.y, place.z,
+                                                           start.heading * 180 / PI + 180));
+    {
+        EditorHands hands(drawing, Hands::startSettings(), mods, folder + "/named_editor_");
+        hands.editor.camera().lookFrom({place.x, place.y, place.z + 3}, 22, start.heading, -0.2f);
+        hands.go(3);
+        const Picture day = hands.picture("day");
+        hands.press(WorldEditor::TIME, 0.95f);
+        hands.go(1.2);
+        const Picture night = hands.picture("night");
+        hands.go(0.5);
+        expect(night.pixels != day.pixels && night.pixels != hands.picture("night_later").pixels, "it blinks, turns and smokes in the World Editor");
+    }
+    std::vector<std::string> problems;
+    const std::vector<Mod> own = orderMods(readMods(mods, problems), problems);
+    expect(problems.empty() && worldsOf(own).size() == 1, "the game reads the mod");
+    useWorlds(drawing, worldsOf(own));
+    const auto lights = drawing.assets.object_lights.find(*TextId::parse("park:model_tower"));
+    expect(lights != drawing.assets.object_lights.end() && lights->second.size() == 5, "its lights are those of the file");
+    {
+        RaceChoices choices = choose("base:track_milk_run");
+        choices.computer_riders.count = 0;
+        choices.vehicles_per_km = 0;
+        Hands ride(drawing, choices, folder, 60, {}, {}, nullptr, own);
+        ride.waitForStart();
+        ride.go(3);
+        savePicture(ride.look(1280, 720), folder + "/named_race_day.ppm");
+        for (int i = 0; i < 3; i++) {
+            const_cast<World&>(ride.world()).sky.sun_height = -0.5f;
+            ride.go(0.7);
+            savePicture(ride.look(1280, 720), std::format("{}/named_race_night_{}.ppm", folder, i));
+        }
+    }
+    useWorlds(drawing, {});
+    expect(!drawing.assets.object_lights.contains(*TextId::parse("park:model_tower")), "and gone with the mod");
+}
+
 // What has been made in the World Editor, in a race.
 void testWorld(Drawing& drawing, const std::string& folder) {
     const fs::path mods = fs::path(folder) / "world_mods";
@@ -7131,6 +7192,12 @@ int main(int argc, char** argv) {
         }
         if (part == "races") {
             testOwnRace(*drawing, folder);
+            stopWatchdog();
+            expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
+            return finishTest("ride_test");
+        }
+        if (part == "named_parts") {
+            testNamedParts(*drawing, folder);
             stopWatchdog();
             expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
             return finishTest("ride_test");

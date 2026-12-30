@@ -107,6 +107,7 @@ void RaceScreen::placeAround() {
     m_around.instances = worldInstances(m_drawing, area, &m_standing_parts, &places);
     m_taken.begin(std::move(places));
     m_standing_lights.clear();
+    m_standing_emitters.clear();
     std::uint32_t number = 0;
     if (world.content.things) {
         for (const StandingThing& thing : world.content.things->standing) {
@@ -132,10 +133,14 @@ void RaceScreen::placeAround() {
 }
 
 void RaceScreen::addStandingLights(std::uint32_t number, const TextId& model, const Vec3f& place, const Quat& rotation, const Vec3f& scale) {
+    const Vec3d precise = {place.x, place.y, place.z};
+    if (const Model* const shape = m_drawing.assets.models.find(model); shape != nullptr && !shape->emitters.empty()) {
+        m_standing_emitters.push_back({{model, {precise, rotation, shape->lowest.z, scale, StandingParts::phaseAt(precise)}}, number});
+    }
     if (const std::vector<ObjectLight>* const lights = findLights(model, m_driver.world().content.object_lights, m_drawing.assets.object_lights)) {
         const Model* const shape = m_drawing.assets.models.find(model);
         if (!lights->empty() && shape != nullptr) {
-            m_standing_lights.push_back({RunningLights(*lights, *shape, m_drawing.assets.textures), {{place.x, place.y, place.z}, rotation, shape->lowest.z, scale}, number});
+            m_standing_lights.push_back({RunningLights(*lights, *shape, m_drawing.assets.textures), {precise, rotation, shape->lowest.z, scale, StandingParts::phaseAt(precise)}, number});
         }
     }
 }
@@ -695,6 +700,12 @@ void RaceScreen::moveOn(Uint64 now_ns) {
     showStandingLights(look.darkness);
     const std::vector<WorldDrawList> drawn = drawWorld();
     addParticles();
+    m_show->emitting.clear();
+    for (const StandingEmitters& thing : m_standing_emitters) {
+        if (!m_taken.has(thing.number)) {
+            m_show->emitting.push_back(thing.what);
+        }
+    }
     m_show->draw(m_part_of_step, seconds, look, m_views);
     for (std::size_t i = 0; i < m_views.size(); i++) {
         m_show->addDrawing(m_views[i], drawn[i], look, [this](const TextId& picture) { return m_pictures.texture(picture); });
@@ -720,13 +731,13 @@ void RaceScreen::showStandingLights(float darkness) {
         }
         const LightKinds on = world.signals.rulesOf(thing.number).lit(by_switches);
         if ((on & ALL_LAMPS) != 0 && darkness > 0) {
-            addLights(m_around.lights, thing.lights.at(m_around.seconds), thing.thing, darkness, false, on);
+            addLights(m_around.lights, thing.lights.at(m_around.seconds, &m_part_clock, thing.thing.phase), thing.thing, darkness, false, on);
         }
         if (thing.lights.hasSignals()) {
-            addSignals(m_around.lights, thing.lights.at(m_around.seconds), thing.thing, darkness, on);
+            addSignals(m_around.lights, thing.lights.at(m_around.seconds, &m_part_clock, thing.thing.phase), thing.thing, darkness, on);
         }
         if (has_blinkers && thing.lights.hasBlinkers()) {
-            addBlinkers(m_around.lights, thing.lights.at(m_around.seconds), thing.thing, darkness, on);
+            addBlinkers(m_around.lights, thing.lights.at(m_around.seconds, &m_part_clock, thing.thing.phase), thing.thing, darkness, on);
         }
     }
 }

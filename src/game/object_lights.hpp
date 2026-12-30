@@ -28,8 +28,9 @@ enum class LightKind : std::uint8_t {
     WARNING,         // on barricades, amber
     ARROW,           // the arrows on trailers at side roads, amber
     BLINKER,  // as on the police: a glow that blinks by itself, day and night. No signal: it is on until a mod switches it off
+    SPOT,     // shines the way that ObjectLight::way says
 };
-constexpr int LIGHT_KIND_COUNT = 13;
+constexpr int LIGHT_KIND_COUNT = 14;
 constexpr bool isSignal(LightKind kind) { return kind >= LightKind::RED && kind <= LightKind::ARROW; }
 
 struct LightColor {
@@ -39,6 +40,9 @@ struct LightColor {
     bool operator==(const LightColor&) const = default;
 };
 
+constexpr float MOST_SPOT_REACH = 100, MOST_SPOT_ANGLE = 80;  // metres, degrees
+constexpr float LEAST_BLINK = 0.1f, MOST_BLINK = 60;           // seconds
+
 struct ObjectLight {
     LightKind kind = LightKind::HEAD;
     Vec3f position;  // in metres from where the model has its middle: x ahead, y to the left, z up
@@ -46,6 +50,12 @@ struct ObjectLight {
     float turn = 0;  // degrees to the left: a head lamp then shines that way instead of ahead
     LightColor color = {};  // instead of that of its kind
     float halo = 1;  // how large its halo is, which is seen from far away: 1 is usual, 0 none
+    // Only those of mods have more than that. 0: as usual.
+    Vec3f way = {0, 0, -1};  // of a SPOT, in the model; length 1
+    float reach = 0;         // of a SPOT, in metres
+    float angle = 0;         // of a SPOT, from the middle to its edge, in degrees
+    float blink_seconds = 1; // of a BLINKER: once on and off
+    std::int32_t bone = 0;   // of the model: the light moves with it
 };
 constexpr float LARGEST_HALO = 6;  // times the usual one
 // For files and scripts that don't say it: what shall not glow has no halo either, and on bikes only what flashes or signals has one.
@@ -60,7 +70,7 @@ using ObjectLights = std::map<TextId, std::vector<ObjectLight>>;
 // Several kinds at once, a bit for each.
 using LightKinds = std::uint16_t;
 constexpr LightKinds lightBit(LightKind kind) { return static_cast<LightKinds>(1u << static_cast<unsigned>(kind)); }
-constexpr LightKinds ALL_LAMPS = lightBit(LightKind::RED) - 1;  // but for signals and blinkers
+constexpr LightKinds ALL_LAMPS = (lightBit(LightKind::RED) - 1) | lightBit(LightKind::SPOT);  // but for signals and blinkers
 constexpr LightKinds ALL_SIGNALS = (lightBit(LightKind::ARROW) << 1) - lightBit(LightKind::RED);
 constexpr LightKinds ALL_LIGHTS = (1u << LIGHT_KIND_COUNT) - 1;
 

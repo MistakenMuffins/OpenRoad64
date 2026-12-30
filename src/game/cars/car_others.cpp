@@ -46,7 +46,7 @@ void forPlacedObjects(const CarSelf& self, const IsNear& is_near, const Look& lo
         if (kind.is_pickup || !is_near(object.position)) {
             continue;
         }
-        const Vec2f pos = RR_vec3ToVec2(object.position);
+        const Vec2f pos = RR_vec3ToVec2(hitFootOf(kind, object.position, object.rotation));
         if (kind.is_box) {
             const Wall box = boxOf(kind, object.position, object.rotation);
             Vec2f along = RR_vec2Sub(RR_vec3ToVec2(box.b), RR_vec3ToVec2(box.a));

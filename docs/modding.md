@@ -465,7 +465,7 @@ and not `onRaceEnd` and `onRide`.
 | `content.animations()` | Always* | A list of the IDs of all that mods have added |
 | `content.addToGroup(group, id, { weight =, seat =, min_speed =, max_speed = })` | Loading | Puts an animation into a group, of which one is picked by chance. The options can be left out |
 | `content.setPlace(model, place, { from =, position =, turn = })` | Loading | Adds a place to one bike or rider, or moves one |
-| `content.addLight(id, kind, { position = { x =, y =, z = }, glow =, turn =, halo =, color = { red =, green =, blue = } })` | Loading | A light on a bike, `base:bike_dumoto_500`, or on everything with a model, `base:model_car_taxi`. `kind`: `LightKind.HEAD`, `TAIL`, `STREET`, `LANTERN` or `GLOW`, which only glows and lights nothing, `BLINKER`, a police light that blinks by day too, or one of the signals. `glow`: how large the glow is, 1 is usual, 0 none and 20 the most. `turn`: so many degrees further to the left it shines, 0 is usual. `halo`: how large the round shine is that makes it stand out from far away, 1 is usual, 0 none and 6 the most; without it a light whose `glow` is 0 has none, nor have the head and tail lamps of a bike. `color`: each from 0 to 1, such as `{ red = 1 }`; without it the light has the colour of its kind. In metres from the model's middle, at most 50: `x` ahead, `y` to the left, `z` up. At most 32 for each thing. The first one takes the place of all that the thing has by itself. See "Lights and the folder objects" |
+| `content.addLight(id, kind, { position = { x =, y =, z = }, glow =, turn =, halo =, color = { red =, green =, blue = }, direction = { x =, y =, z = }, reach =, angle =, seconds = })` | Loading | A light on a bike, `base:bike_dumoto_500`, or on everything with a model, `base:model_car_taxi`. `kind`: `LightKind.HEAD`, `TAIL`, `STREET`, `LANTERN` or `GLOW`, which only glows and lights nothing, `BLINKER`, a police light that blinks by day too, `SPOT`, which shines the way that `direction` says, or one of the signals. `glow`: how large the glow is, 1 is usual, 0 none and 20 the most. `turn`: so many degrees further to the left it shines, 0 is usual. `halo`: how large the round shine is that makes it stand out from far away, 1 is usual, 0 none and 6 the most; without it a light whose `glow` is 0 has none, nor have the head and tail lamps of a bike. `color`: each from 0 to 1, such as `{ red = 1 }`; without it the light has the colour of its kind. For a `SPOT`: `direction`, straight down without it, `reach` from 1 to 100 metres and `angle` from 1 to 80 degrees, from the middle of its beam to the edge. For a `BLINKER`: `seconds` from 0.1 to 60, once on and off. In metres from the model's middle, at most 50: `x` ahead, `y` to the left, `z` up. At most 32 for each thing. The first one takes the place of all that the thing has by itself. See "Lights and the folder objects" |
 | `content.removeLights(id)` | Loading | It has none then |
 | `content.ignoreLighting(id)` | Loading | A bike or a model, also one of your own, that always keeps its full colours: no sun, night, lamps or shadows change it. Things to pick up are so already |
 | `events.onRaceStart(function() end)` | Loading | When a race begins. Also in `ui.lua` |
@@ -1298,13 +1298,19 @@ better, as everybody may wear one: a hat does well with 100 triangles. A file wi
 
 ### Parts that move
 
-A model can have parts that move, wherever it is used, but for one in the place of a rider, a person or a weapon with several parts: those only move as the original does. There are two ways:
+A model can have parts that move, wherever it is used, but for one in the place of a rider, a person or a weapon with several parts: those only move as the original does. There are three ways:
 
 - **An animation in the file.** Animate objects or an armature in Blender, and leave Animation switched on when you export. All
   animations in the file play at the same time, over and over, each at most 60 seconds long; if several move the same part, the first of them counts. `object.setAnimation` chooses a single one. With an armature each triangle goes with the one bone that has
   the most weight; there can be 128 bones. Only moving and turning count: keys for the scale and shape keys are left out.
-- **A part that turns.** Make it an object of its own with its origin where it turns, such as the hub of a windmill's blades,
-  and name it in `turns` in your [world.json](#worldjson). It needs no animation.
+- **A part whose name says it.** Make it an object of its own with its origin where it turns, such as the hub of a windmill's
+  blades, and give it a name that begins with `animation_`, such as `animation_blades`. It turns by itself, 90 degrees a second
+  around the way ahead. To change that, give the object custom properties in Blender (Object Properties > Custom Properties), and
+  switch on Include > Custom Properties when you export: `speed` in degrees a second, less than 0 for the other way round, `axis`
+  as `ahead`, `left` or `up` or as three numbers, and `wind` as 1 if it goes with the wind. They mean the same as in the table
+  below. If the file has an animation for that object, it does only that.
+- **A part that `turns` names.** The same object with any name, and an entry in your [world.json](#worldjson). It counts more than
+  what the name says.
 
         "objects": [{ "model": "my_mod:model_windmill", "turns": [{ "part": "blades", "axis": [1, 0, 0], "speed": 60, "wind": true }] }]
 
@@ -1316,6 +1322,55 @@ A model can have parts that move, wherever it is used, but for one in the place 
 | `wind` | `true`: `speed` is that in a storm; the less wind, the slower, down to 30 % of it without any |
 
 What one crashes into doesn't move with them.
+
+### What one crashes into
+
+Without a word about it one crashes into a box around the whole model, so also into the air below the blades of a windmill. To say
+it better, put a box where things are solid, and give the object a name that ends with `_collision`, such as `windmill_collision`.
+Nobody sees it in the game. It counts for whatever stands in the world: props and the objects of scripts.
+
+- It is always one upright box in the model's own directions. Of a turned object or of another shape it is the box around that, and
+  of several such objects the one around all of them.
+- It can be beside the middle of the model or up in the air: one rides through below it.
+- A loose object, which tumbles, has it around its origin.
+- A `size` in the model's entry in [world.json](#worldjson) counts more.
+
+### Lights, smoke and sparks in a model
+
+Objects whose name ends with one of these aren't drawn. They say where something shines or comes out. It works for every model of a
+mod, also for vehicles and for those in the place of the game's own, and the World Editor shows it too.
+
+| Name ends with | What |
+|---|---|
+| `_glow` | A soft light that shines all around, as large as the object |
+| `_spotlight` | A beam that shines the way its face looks |
+| `_blink`, `_redblink`, `_whiteblink`, `_greenblink` | A light that goes on and off, by day too. If a model has blinkers of several colors, those of the first color and the others take turns |
+| `_particleEmitter` | Something flies out of it, the way its face looks: smoke, if you say nothing else |
+
+- **Colors.** `red`, `orange`, `amber`, `yellow`, `green`, `blue`, `purple`, `pink` and `white` can stand before each of the lights:
+  `lamp_blueglow`, `roof_redspotlight`. Without one it is the color of the object's material, unless that is grey, black or white.
+- **The way it looks.** Use a plane, and turn its front, its normal, to where the light or the smoke should go: in Blender, Overlays > Face
+  Orientation shows the front in blue. A closed shape, such as a cube, has no such side: then it is the object's own Z axis. An empty is good for
+  all of them too, and looks along its Z axis; the arrow of a "Single Arrow" empty shows it.
+- **On a part that moves.** Make it a child of that part, and it goes round with it: the beam of a lighthouse is a `_spotlight` whose
+  parent is `animation_lamp`.
+- Capital letters don't matter, nor does the `.001` that Blender adds. At most 32 lights and 16 emitters in a model.
+
+As for the turning parts, custom properties say more, and need Include > Custom Properties when you export:
+
+| Property | For | What |
+|---|---|---|
+| `color` | Lights | Such as `#ff8000`, or a color chosen in Blender |
+| `size` | Lights | How large the glow is: 1 is usual, 0 none, 20 the most |
+| `halo` | Lights | How large the round shine is that one sees from far away: 1 is usual, 0 none, 6 the most |
+| `reach` | `_spotlight` | How far it shines, from 1 to 100 metres. Usually 25 |
+| `angle` | `_spotlight` | From the middle of the beam to its edge, from 1 to 80 degrees. Usually 25 |
+| `seconds` | Blinkers | Once on and off, from 0.1 to 60. Usually 1 |
+| `effect` | `_particleEmitter` | `smoke`, as from a chimney, one of the game's own such as `sparks`, `dust` or `water`, or an [effect](#effects) of a mod: `my_mod:effect_fire` |
+| `per_second`, `life`, `speed`, `spread`, `area`, `size`, `end_size`, `color`, `end_color`, `opacity`, `end_opacity`, `gravity`, `drag`, `spin` | `_particleEmitter` | Changes the effect, as in the file of an [effect](#effects). Of the game's own effects only `per_second`, `life`, `speed`, `spread` and `size`, which is then how many times as large |
+
+`_glow` and `_spotlight` shine when it is dark, as all lamps do. If the model's entry in [world.json](#worldjson) has `lights`, or a script uses
+`content.addLight` for it, those take the place of the lights in the file.
 
 ### Replacing the game's own
 
@@ -1669,13 +1724,13 @@ At most 5000 props, 100 roads, 100 races and 500 objects in each file.
 
 `objects` says what the mod's own models are like. The file for `my_mod:model_statue` is `models/model_statue.glb`, made as
 under [Your own models](#your-own-models), with its origin where it stands on the ground. It needs no entry here: then one
-crashes into a box around it.
+crashes into the box that the file has for that, see [What one crashes into](#what-one-crashes-into), or else into one around it.
 
 | Entry of `objects` | What |
 |---|---|
 | `shape` | `box` (the default), `post`, which is round and upright, or `none`, so that one goes through it |
-| `size` | Along its x (ahead), y (to the left) and z (up), in metres, around its origin. Each from 0.01 to 200. Without it that of the model. A post is as thick as the larger of the first two |
-| `lights` | As in the files in the folder [objects](#lights-and-the-folder-objects) |
+| `size` | Along its x (ahead), y (to the left) and z (up), in metres, around its origin. Each from 0.01 to 200. Without it that of the model's `_collision` box, or else of the whole model. A post is as thick as the larger of the first two |
+| `lights` | As in the files in the folder [objects](#lights-and-the-folder-objects). They take the place of [those in the model](#lights-smoke-and-sparks-in-a-model) |
 | `ignore_lighting` | `true`: always in its full colors, day and night |
 | `turns` | Parts that turn, at most 32, see [Parts that move](#parts-that-move) |
 
@@ -1863,7 +1918,7 @@ Single ones can be switched too, and then the switches for all don't count for t
 
 `on` is `true`, `false`, or `nil`: as the switches for all say again, which are `race.setVehicleLights`, `race.setStreetLights` and
 `race.setSignal`. Bikes have no switch for all, so for their lamps `nil` is as from the start: on when it is dark.
-Without `kind` it is for all lamps: `LightKind.HEAD`, `TAIL`, `STREET`, `LANTERN` and `GLOW`. With one it is for this kind only, and that
+Without `kind` it is for all lamps: `LightKind.HEAD`, `TAIL`, `STREET`, `LANTERN`, `GLOW` and `SPOT`. With one it is for this kind only, and that
 can be a signal too, such as `LightKind.RED`. A kind that the thing has no lights of does nothing. For things beside the roads
 `race.setSignal` with a `thing` does the same, and without one it counts for all of these things again; vehicles, objects and bikes keep what they were told by themselves.
 The blinkers of the police and ambulances are on by themselves: `car.setLights(false, LightKind.BLINKER)` switches those of one car off,

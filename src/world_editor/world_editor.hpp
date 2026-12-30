@@ -200,6 +200,7 @@ private:
     void addHandles(OverlayPainter& painter) const;
     void addZones(OverlayPainter& painter) const;
     void drawCurves(LineDrawer& lines, std::span<const Bezier2> curves, float height, float width, const DrawColor& color) const;  // `height`: about that of the first one
+    void addEmitters();
     void addPickups();
     float sunHeight() const;
 
@@ -280,6 +281,11 @@ private:
     StandingParts m_moving_parts;
     PartClock m_part_clock;
     std::vector<StandingLights> m_lights;
+    // What comes out of things. The mods' own effects are read with the mods.
+    std::unique_ptr<ModModels> m_mod_effects;
+    Effects m_effects = Effects(nullptr);
+    ModelEmitters m_emitters;
+    float m_emit_seconds = 0;  // since the last picture
     std::map<TextId, RunningLights> m_lights_of_props;  // by their models
     std::vector<SceneryItem> m_originals;
     Scene m_scene, m_preview;

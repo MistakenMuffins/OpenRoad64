@@ -182,11 +182,15 @@ void Replacements::replaceModels(Assets& assets, UploadedAssets& uploaded, Rende
             continue;
         }
         m_models[id] = {std::exchange(*assets.models.find(id), model->second), std::exchange(uploaded.models[id], m_own->models().uploaded.at(id))};
+        const TextId name = lightsName(assets, id);
+        const bool has_lights = replacement.object && replacement.object->look.find("lights") != nullptr;
+        if (!has_lights && !model->second.lights.empty()) {
+            m_lights[name] = std::exchange(assets.object_lights[name], model->second.lights);  // those of its file
+        }
         if (!replacement.object) {
             continue;
         }
-        const TextId name = lightsName(assets, id);
-        if (replacement.object->look.find("lights") != nullptr) {
+        if (has_lights) {
             m_lights[name] = std::exchange(assets.object_lights[name], movedWith(model->second, lightsIn(replacement.object->look, replacement.name, isBikeModel(id))));
         }
         if (ignoresLight(replacement.object->look) && assets.ignore_light.insert(name).second) {

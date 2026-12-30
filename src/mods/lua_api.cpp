@@ -1188,9 +1188,29 @@ int contentAddLight(ScriptState& state, const Args& args) {
     const TextId thing = toId(args.call(), "the ID of a bike or a model", args[0]);
     ObjectLight light;
     light.kind = toEnum<LightKind>(args.call(), args[1]);
-    const Options options(args, 2, {"position", "glow", "turn", "color", "halo"});
+    const Options options(args, 2, {"position", "glow", "turn", "color", "halo", "direction", "reach", "angle", "seconds"});
     constexpr float FARTHEST = 50;  // metres
     readVector(options, "position", FARTHEST, light.position);
+    if (options.has("direction")) {
+        light.way = {0, 0, 0};
+        readVector(options, "direction", 1000, light.way);
+        const float length = std::sqrt(RR_vec3Dot(light.way, light.way));
+        if (!(length > 1e-6f)) {
+            fail("{}: can't be 0 in all three", options.placeOf("direction").text());
+        }
+        light.way = RR_vec3Scale(light.way, 1 / length);
+    }
+    const auto readNumber = [&](const char* name, float least, float most, float& number) {
+        if (options.has(name)) {
+            number = toFloat(options.placeOf(name), "a number", options.get(name));
+            if (!(number >= least && number <= most)) {
+                fail("{}: should be from {} to {}", options.placeOf(name).text(), least, most);
+            }
+        }
+    };
+    readNumber("reach", 1, MOST_SPOT_REACH, light.reach);
+    readNumber("angle", 1, MOST_SPOT_ANGLE, light.angle);
+    readNumber("seconds", LEAST_BLINK, MOST_BLINK, light.blink_seconds);
     if (options.has("glow")) {
         light.glow = toFloat(options.placeOf("glow"), "a number from 0 to 20", options.get("glow"));
         if (!(light.glow >= 0 && light.glow <= LARGEST_GLOW)) {

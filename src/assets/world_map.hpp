@@ -70,6 +70,7 @@ struct ObjectKind {
     int width_cm = 0;         // whole numbers, as in the original: it calculates with these
     int depth_cm = 0;
     int height_cm = 0;
+    Vec3f box_foot = {};         // the middle of the box's floor, from the thing's own place, in metres. Only mods' own models have one
     float speed_scale = 1;    // of a vehicle, from its file in objects
 };
 

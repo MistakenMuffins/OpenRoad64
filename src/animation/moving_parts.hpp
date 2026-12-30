@@ -35,12 +35,23 @@ std::uint32_t addMovingPoses(Scene& scene, const Model& model, const PartClock& 
 // animations stand still then. Without such an animation as addMovingPoses().
 std::uint32_t addAnimatedPoses(Scene& scene, const Model& model, std::string_view name, double seconds, const PartClock& clock, int phase = 0);
 
+// How far a part has moved from where it is at rest, in the model.
+struct PartMove {
+    Vec3f position;
+    Quat rotation = {0, 0, 0, 1};
+
+    Vec3f place(const Vec3f& at_rest) const { return RR_vec3Add(RR_quatRotate(rotation, at_rest), position); }
+};
+PartMove partNow(const Model& model, int bone, const PartClock& clock, int phase = 0);
+
 // What stands in the world, where many things have the same model.
 class StandingParts {
 public:
     static constexpr int PHASES = 8;
 
     void clear() { m_moving.clear(); }
+    // By its place, so that it is the same each time.
+    static int phaseAt(const Vec3d& place);
     // The scene's instance with this number has this model, which has to stay.
     void add(std::size_t instance, const Model& model, const Vec3d& place);
     // For a scene that has no other poses.
