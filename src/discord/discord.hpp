@@ -15,7 +15,7 @@
 
 // Our application at discord.com/developers. Its name there is the game's name on Discord, and its icon the picture. The number
 // is no secret. Without one there is nothing to show, and the switch in the settings can't be used.
-constexpr const char* DISCORD_APP_ID = "";
+constexpr const char* DISCORD_APP_ID = "1587753246250762314";
 constexpr bool HAS_DISCORD_APP = DISCORD_APP_ID[0] != '\0';
 
 // Never put in here what others shouldn't know, such as addresses.
