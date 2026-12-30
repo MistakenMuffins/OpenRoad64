@@ -212,6 +212,7 @@ public:
         settings.controls = controls;
         settings.vsync = false;
         settings.background_input = true;  // the hidden desktop's windows have no keyboard
+        settings.has_debug_panel = settings.has_lights_key = true;  // off for players at first
         return settings;
     }
 
@@ -936,6 +937,11 @@ void testMouseLook(Drawing& drawing, const std::string& folder) {
         ride.tap(SDL_SCANCODE_F3);
         ride.go(0.1);
         expect(isCaught(), "until it closes");
+        ride.settings.has_debug_panel = false;
+        ride.tap(SDL_SCANCODE_F3);
+        ride.go(0.1);
+        expect(isCaught(), "F3 does nothing while the panel is off in the settings");
+        ride.settings.has_debug_panel = true;
         ride.tap(SDL_SCANCODE_F1);
         ride.settings.controls.players[0].has_mouse_look = false;
         ride.tap(SDL_SCANCODE_F1);

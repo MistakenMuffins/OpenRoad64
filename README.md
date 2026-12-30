@@ -30,6 +30,12 @@ all of them can be changed.
 - Any resolution up to 32:9, more than 60 pictures a second, sunlight, shadows, weather, and the original's look if you like that better
 - Replays, a World Editor, an Animation Maker, and mods made with Lua: see [Making mods](docs/modding.md)
 
+### For power users
+
+Settings, Dev has tools for those who make mods or like to take things apart: a debug panel for races (F3), a key for all lights (F4),
+reading the mods again, and which editors the main menu shows. F3 and F4 are off at first, because they change the race. If something
+looks broken after using them, switch them off and start a new race before you report it.
+
 ### Good to know
 
 - This is an early version. Online play has been tested with two PCs in one local network; **over the internet it has not been tried yet.** The host needs UDP

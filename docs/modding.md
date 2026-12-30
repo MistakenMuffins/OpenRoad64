@@ -1988,7 +1988,7 @@ Every player has a button for the lights of his own bike, `H` or pressing the le
 unless he has chosen another one. A mod that calls `rider.setLights` in every step would undo that at once. The computer's riders never switch theirs by themselves.
 Whoever joins the race later has them on, unless the mod switches theirs too.
 
-To try them without a mod, press F4 in a race: it switches all of them on or off, but for the signals and for whatever has been switched by itself.
+To try them without a mod, switch on "All lights (F4)" under Settings, Dev, and press F4 in a race: it switches all of them on or off, but for the signals and for whatever has been switched by itself.
 
 Single ones can be switched too, and then the switches for all don't count for them:
 
@@ -2069,7 +2069,7 @@ game never switches one on, and has no timing for them. A mod does both:
         end
     end)
 
-Without a mod the F3 panel, on its page "Road", switches them by hand.
+Without a mod the F3 panel, on its page "Road", switches them by hand, once "Debug panel (F3)" is on under Settings, Dev.
 
 Signals shine by day too. They all go out when the next race begins. With `content.addLight` or in the Object Editor any thing can
 have them, vehicles and bikes too. `vehicle.setLights`, `object.setLights` and `rider.setLights` switch the signals of a single one,

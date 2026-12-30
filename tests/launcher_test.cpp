@@ -1034,16 +1034,17 @@ Controls n64Controls() {
 // The section Dev: rows and keys that a player may not want.
 void testDev(Launcher& launcher, SDL_Window* window) {
     Settings& settings = launcher.settings();
+    check(!Settings{}.has_debug_panel && !Settings{}.has_lights_key, "the debug panel and the key for all lights are off at first");
     bool all_switch = true;
     for (const auto& [name, setting] : {std::pair{"World Editor", &Settings::shows_world_editor}, {"Animation Maker", &Settings::shows_animation_maker}, {"Object Editor", &Settings::shows_object_editor},
                                         {"Debug panel (F3)", &Settings::has_debug_panel}, {"All lights (F4)", &Settings::has_lights_key}}) {
         const bool was_on = settings.*setting;
-        clickChoice(launcher, window, name, "Off");
-        all_switch &= was_on && !(settings.*setting);
-        clickChoice(launcher, window, name, "On");
-        all_switch &= settings.*setting;
+        clickChoice(launcher, window, name, was_on ? "Off" : "On");
+        all_switch &= settings.*setting != was_on;
+        clickChoice(launcher, window, name, was_on ? "On" : "Off");
+        all_switch &= settings.*setting == was_on;
     }
-    check(all_switch, "each tool for mods can be switched off and on again");
+    check(all_switch, "each tool for mods can be switched");
     const int before = launcher.ui().loadNumber();
     SettingsMenu& menu = launcher.settingsMenu();
     mouseTo(launcher, window, menu.rowRect(menu.findRow("Read the mods again")), 0.2f, SDL_BUTTON_LEFT);

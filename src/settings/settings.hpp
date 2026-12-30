@@ -82,8 +82,9 @@ struct Settings {
     bool shows_world_editor = true;  // in the main menu, as the next two
     bool shows_object_editor = true;
     bool shows_animation_maker = true;
-    bool has_debug_panel = true;  // F3 and its row in the pause menu
-    bool has_lights_key = true;   // F4
+    // These two change a race, so nobody shall come upon them by accident.
+    bool has_debug_panel = false;  // F3 and its row in the pause menu
+    bool has_lights_key = false;   // F4
     bool shows_viewer = true;     // on the first screen, in developer builds
 
     ModSettings mods;  // in a file of their own
