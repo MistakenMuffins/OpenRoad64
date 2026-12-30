@@ -81,7 +81,7 @@ changes none: for that you need its folder.
 ## The list of mods
 
 The launcher shows all mods under Settings, Mods: which are on, their versions, and what is wrong with one that can't be used.
-Choose a mod to switch it off, to load it earlier or later, or to get to its options and controls. New mods come last and are on.
+Off and On beside its name switch a mod. Choose its name for its page: there are its options and controls, and it can be loaded earlier or later. New mods come last and are on.
 What the player has chosen is kept in `mod_settings.json` beside the settings and never in the mod, so a new version keeps it.
 
 ## Mods online
@@ -2090,7 +2090,7 @@ each with the name and the number, and take it apart in `ui.lua` with `string.gm
 ## Options
 
 Something that players can set for your mod, such as how many laps a chase takes, or whether a horn is loud. You only list them in
-`mod.json`, and the launcher makes the page for it (Settings, Mods, your mod, Options):
+`mod.json`, and the launcher shows it on your mod's page (Settings, Mods, your mod), under Options:
 
     "options": [
         { "id": "laps", "kind": "number", "label_key": "my_mod.laps", "help_key": "my_mod.laps.help", "default": 3, "min": 1, "max": 9, "step": 1 },
@@ -2127,12 +2127,12 @@ A mod can have buttons of its own, as many as it needs. List them in `mod.json`:
         { "id": "wave", "label_key": "my_mod.wave" }
     ]
 
-Then the launcher has a page for them (Settings, Mods, your mod, Controls), where every player at this PC chooses his own, and is
+Then they are on your mod's page (Settings, Mods, your mod), under Controls, where every player at this PC chooses his own, and is
 told if something else has the same one. `key` and `gamepad` are only what you suggest, and can be left out. `key` is a name as on
 the keyboard, such as `H`, `Left Shift` or `F5`, and only the first player begins with it. `gamepad` is one of `a`, `b`, `x`, `y`,
 `leftshoulder`, `rightshoulder`, `leftstick`, `rightstick` (pressing them), `dpup`, `dpdown`, `dpleft`, `dpright`, or a trigger or
 stick with its direction: `lefttrigger+`, `righttrigger+`, `leftx-` (left), `leftx+` (right), `lefty-` (up), `lefty+` (down), and `rightx` and
-`righty` the same way. The mouse can't be named, nor chosen by the player. `F1`, `F3`, `F4` and `back` on a gamepad belong to the program. `F11` switches between full screen and window, so don't suggest it either. A name that there isn't, or one of the program's, is no error: the button then begins with nothing. So look at your mod's Controls page once.
+`righty` the same way. The mouse can't be named, nor chosen by the player. `F1`, `F3`, `F4` and `back` on a gamepad belong to the program. `F11` switches between full screen and window, so don't suggest it either. A name that there isn't, or one of the program's, is no error: the button then begins with nothing. So look at your mod's page once.
 
 These are taken already, unless the player has changed them:
 

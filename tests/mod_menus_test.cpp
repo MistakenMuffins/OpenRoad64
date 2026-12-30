@@ -135,21 +135,39 @@ std::string idsOfOwn(const GameUi& ui) {
 void testList(Hands& hands) {
     std::puts("The list:");
     check(hands.ui.allMods().size() == 5 && idsOfOwn(hands.ui) == "base night sounds horns", "all are there, and those that can be used are on: " + idsOfOwn(hands.ui));
-    check(hands.menu.findRow("Loud Horns") >= 0 && hands.menu.findRow("Night Sky") >= 0 && hands.value("Lonely") == langText("settings.mods.broken"), "with their names, and one with a problem");
+    check(hands.menu.findRow("Loud Horns") >= 0 && hands.menu.findRow("Night Sky") >= 0 && hands.menu.row(hands.menu.findRow("Lonely")).note == langText("settings.mods.broken"), "with their names, and one with a problem");
     check(hands.menu.row(hands.menu.findRow("Lonely")).help.find("needs nobody") != std::string::npos, "and what it is");
     check(hands.menu.findRow("broken") >= 0 && hands.menu.findRow(langText("settings.mods.problems")) >= 0, "and a broken one below");
     hands.picture("mod_list");
-    hands.choose("Loud Horns");
-    check(hands.menu.findRow(langText("settings.mods.use")) == hands.menu.selectedRow(), "a mod has its own page");
+    const auto clickSwitch = [&](const char* name, std::size_t button) {
+        const int row = hands.menu.findRow(name);
+        hands.click(hands.menu.choiceRectsOf(hands.menu.row(row), row)[button]);
+    };
+    clickSwitch("Night Sky", 0);
+    check(!hands.settings.mods.isOn("night") && hands.menu.findRow("Night Sky") >= 0, "a click on Off switches a mod off, right in the list");
+    clickSwitch("Night Sky", 0);
+    check(!hands.settings.mods.isOn("night"), "once more changes nothing");
+    clickSwitch("Night Sky", 1);
+    check(hands.settings.mods.isOn("night"), "and On switches it on");
+    hands.key(SDLK_LEFT);
+    check(!hands.settings.mods.isOn("night"), "so do the keys");
+    hands.key(SDLK_RIGHT);
+    SDL_FRect name = hands.menu.rowRect(hands.menu.findRow("Loud Horns"));
+    name.w /= 4;
+    hands.click(name);
+    check(hands.menu.findRow(langText("settings.mods.use")) == hands.menu.selectedRow(), "a click on its name opens its page");
     hands.picture("mod");
-    hands.choose(langText("settings.mods.earlier"));
+    check(hands.menu.findRow("Very loud") >= 0 && hands.menu.findRow("Horn") >= 0, "with its options and controls");
+    hands.select(langText("settings.mods.order"));
+    hands.key(SDLK_LEFT);
     check(idsOf(hands.ui.allMods())[2] == "sounds" && idsOf(hands.ui.allMods())[3] == "horns", "it can't be loaded before what it needs");
     hands.key(SDLK_ESCAPE);
     hands.choose("More Sounds");
-    hands.choose(langText("settings.mods.later"));
-    hands.choose(langText("settings.mods.earlier"));
+    hands.select(langText("settings.mods.order"));
+    hands.key(SDLK_RIGHT);
+    hands.key(SDLK_LEFT);
     check(idsOf(hands.ui.allMods())[1] == "sounds" && idsOf(hands.ui.allMods())[2] == "night", "another one can be moved");
-    hands.click(hands.menu.rowRect(hands.menu.findRow(langText("settings.mods.all"))));
+    hands.click(hands.menu.backRect());
     check(hands.menu.findRow("Night Sky") == hands.menu.selectedRow() + 1, "back to the list, on the same mod");
     hands.choose("Night Sky");
     hands.key(SDLK_LEFT);
@@ -161,8 +179,6 @@ void testList(Hands& hands) {
 
 void testOptions(Hands& hands) {
     std::puts("Options:");
-    hands.choose(langText("settings.mods.options"));
-    check(hands.menu.findRow("Very loud") >= 0, "the options have a page");
     hands.select("Very loud");
     hands.key(SDLK_RETURN);
     hands.select("Tune");
@@ -182,12 +198,10 @@ void testOptions(Hands& hands) {
     const auto& chosen = hands.settings.mods.options;
     check(chosen.at("horns:loud") == "off" && chosen.at("horns:tune") == "high" && chosen.at("horns:range") == "55" && chosen.at("horns:word") == "Honk aloud one that is longer than a name", "all kinds can be changed");
     hands.picture("mod_options");
-    hands.key(SDLK_ESCAPE);
 }
 
 void testButtons(Hands& hands) {
     std::puts("Buttons:");
-    hands.choose(langText("settings.mods.buttons"));
     check(hands.value("Horn") == "H" && !hands.menu.row(hands.menu.findRow("Horn")).right.empty(), "what the mod suggests");
     check(hands.menu.row(hands.menu.findRow("Wave")).help.find(langText("settings.mods.buttons.twice", {{"others", ""}})) != std::string::npos, "W is used twice, and it says so");
     hands.choose("Horn");
@@ -203,6 +217,8 @@ void testButtons(Hands& hands) {
     hands.pad(SDL_GAMEPAD_BUTTON_RIGHT_STICK);
     check(hands.settings.mods.buttons[0].at("horns:horn").pad.button == SDL_GAMEPAD_BUTTON_RIGHT_STICK, "another button");
     hands.picture("mod_controls");
+    const SDL_FRect back = hands.menu.backRect(), last = hands.menu.rowRect(hands.menu.selectedRow());
+    check(last.y + last.h <= back.y, "the way back stays below the rows, however far they are scrolled");
     hands.select(langText("settings.mods.player"));
     hands.key(SDLK_RIGHT);
     check(hands.value("Horn") != "J" && hands.value("Horn") != "H", "the second player has his own, and no key at first");

@@ -46,11 +46,11 @@ inline std::vector<std::string> highlightsOf(SettingsMenu& menu) {
         look("row " + std::to_string(row), menu.rowRect(row), ROW_IN_USE);
     }
     for (int player = 0; player < MAX_SCREEN_PLAYERS; player++) {
-        look("box " + std::to_string(player), menu.boxes().boxRect(player), ROW_IN_USE);
-        look("cross " + std::to_string(player), menu.boxes().crossRect(player), RED);
+        look("player " + std::to_string(player), menu.playerTabs().tabRect(player), ROW_IN_USE);
+        look("cross " + std::to_string(player), menu.playerTabs().crossRect(player), RED);
     }
     look("close", menu.closeRect(), RED);
-    look("add", menu.boxes().addRect(), CREAM);
+    look("add", menu.playerTabs().addRect(), CREAM);
     look("back", menu.backRect(), CREAM);
     const SDL_FRect bar = menu.scrollBarRect();
     if (std::ranges::any_of(drawn.boxes, [&](const BoxRecorder::Box& box) { return box.rect.x == bar.x && box.rect.w == bar.w && BoxRecorder::isSame(box.color, CREAM); })) {

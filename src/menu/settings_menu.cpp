@@ -58,7 +58,8 @@ constexpr float CHOICE_MARGIN = 10.0f;
 constexpr float CHOICE_GAP = 24.0f;  // at least that far from the row's name
 constexpr float SCROLL_BAR_WIDTH = 10.0f;
 constexpr TextStyle ROW_TEXT = {21.0f, 3.5f, 0.0f, DIM, false};
-constexpr TextStyle HEADING_TEXT = {17.0f, 2.8f, 0.0f, ORANGE, false};
+constexpr TextStyle HEADING_TEXT = {19.0f, 3.4f, 0.0f, ORANGE, false};
+constexpr float PANEL_GAP = 12.0f;  // above a heading, to the panel before it
 constexpr TextStyle NOTE_TEXT = {14.0f, 2.3f, 0.0f, ORANGE, false};
 constexpr float NOTE_WIDTH = 100.0f;
 
@@ -76,12 +77,17 @@ constexpr TextStyle NAME_TEXT = {22.0f, 3.7f, 0.0f, ORANGE, false};
 constexpr TextStyle HELP_TEXT = {19.0f, 2.8f, 0.0f, DIM, false};
 constexpr TextStyle MESSAGE_TEXT = {19.0f, 2.8f, 0.0f, CREAM, false};
 
-// The Controls: a name with help below it, and a button at the right.
-constexpr float CONTROLS_TOP_HEIGHT = 156.0f;
-constexpr float CONTROLS_BUTTON_TOP = PANEL_MARGIN + CLOSE_SIZE + 16.0f;
-constexpr float CONTROLS_BUTTON_HEIGHT = 56.0f;
+// The Controls: the players' tabs, and the window under them with the rows and, at its bottom, the help.
+constexpr float PLAYER_TABS_HEIGHT = 84.0f;
+constexpr float PLAYER_WINDOW_EDGE = 8.0f;  // from the section's, and from it to the rows
+constexpr float CONTROLS_HELP_HEIGHT = 106.0f;
 constexpr float CONTROL_COLUMN_PART = 0.29f;  // of the row's width
-constexpr TextStyle TITLE_TEXT = {32.0f, 5.4f, 0.0f, CREAM, false};
+
+// A mod's page: its name above the rows, and the button back below them.
+constexpr float MOD_TOP_HEIGHT = 108.0f;
+constexpr float MOD_BACK_HEIGHT = 56.0f;
+constexpr TextStyle MOD_NAME_TEXT = {44.0f, 7.6f, 0.0f, CREAM, false};
+constexpr TextStyle MOD_ABOUT_TEXT = {19.0f, 2.8f, 0.0f, DIM, false};
 
 // About has text instead of rows.
 constexpr float ABOUT_LINE_HEIGHT = 40.0f;
@@ -124,6 +130,21 @@ int firstRow(const std::vector<MenuRow>& rows) {
     return found == rows.end() ? -1 : static_cast<int>(found - rows.begin());
 }
 
+// The heading that a row belongs to, or -1 if there is none above it.
+int headingOf(const std::vector<MenuRow>& rows, int row) {
+    while (row >= 0 && rows[static_cast<std::size_t>(row)].kind != RowKind::HEADING) {
+        row--;
+    }
+    return row;
+}
+
+// Whether keys and gamepad buttons are listed below this heading.
+bool isAboveControls(const std::vector<MenuRow>& rows, int heading) {
+    const auto first = rows.begin() + heading + 1;
+    const auto end = std::find_if(first, rows.end(), [](const MenuRow& row) { return row.kind == RowKind::HEADING; });
+    return std::any_of(first, end, [](const MenuRow& row) { return row.kind == RowKind::CONTROL; });
+}
+
 }  // namespace
 
 SettingsMenu::SettingsMenu(MenuPlace& place, Settings& settings, std::string settings_path, RaceChoices& choices)
@@ -132,7 +153,7 @@ SettingsMenu::SettingsMenu(MenuPlace& place, Settings& settings, std::string set
       m_settings(settings),
       m_settings_path(std::move(settings_path)),
       m_choices(choices),
-      m_boxes(choices, settings.controls) {}
+      m_player_tabs(choices, settings.controls) {}
 
 void SettingsMenu::update() {
     if (m_import_pages) {
@@ -244,7 +265,7 @@ std::vector<MenuRow> SettingsMenu::devRows() {
 std::vector<MenuRow> SettingsMenu::rows() {
     switch (m_tab) {
     case TAB_CONTROLS:
-        return showsBoxes() ? std::vector<MenuRow>() : playerRows();
+        return playerRows();
     case TAB_ONLINE:
         return onlineRows();
     case TAB_MODS:
@@ -530,6 +551,7 @@ std::vector<MenuRow> SettingsMenu::playerRows() {
                                     "settings.controls.right_stick.help");
     MenuRow mouse_look = onOffRow("settings.controls.mouse_look", shownControls().has_mouse_look, "settings.controls.mouse_look.help");
     std::vector<MenuRow> rows = {
+        headingRow("settings.controls.setup"),
         deviceRow(),
         {RowKind::ACTION, langText("settings.controls.find_device"),
          m_listening == Listening::DEVICE ? langText("settings.controls.press") : "", langText("settings.controls.find_device.help"),
@@ -696,25 +718,30 @@ PlayerDevices SettingsMenu::devicesOf(int player) const {
 
 std::string SettingsMenu::playerName(int player) const { return langText("race.player", {{"n", std::to_string(player + 1)}}); }
 
-void SettingsMenu::openPlayer(int player) {
-    m_player = player;
-    m_pointed = Pointed::NOTHING;
-    m_row = 0;
-    m_row_left = ON_TABS;
+void SettingsMenu::selectPlayers(bool adds) {
+    m_row = ON_PLAYERS;
+    m_adds_player = adds;
     m_scroll = 0;
-    m_column = m_input.deviceInUse() == KEYS_AND_MOUSE ? COLUMN_KEY : COLUMN_GAMEPAD;
-    m_message.clear();
+    m_pointed_choice = -1;
 }
 
-void SettingsMenu::openBoxes(int player) {
-    m_player = -1;
+void SettingsMenu::showPlayer(int player) {
+    m_player = player;
     m_pointed = Pointed::NOTHING;
-    m_row = 0;
-    m_row_left = ON_TABS;
-    m_scroll = 0;
-    placeBoxes();
-    m_boxes.select({PlayerBoxes::Part::BOX, player});
+    m_column = m_input.deviceInUse() == KEYS_AND_MOUSE ? COLUMN_KEY : COLUMN_GAMEPAD;
     m_message.clear();
+    selectPlayers();
+}
+
+PlayerTabs::Spot SettingsMenu::litPlayerSpot() const {
+    using Part = PlayerTabs::Part;
+    switch (m_pointed) {
+    case Pointed::PLAYER: return {Part::TAB, m_pointed_number};
+    case Pointed::CROSS: return {Part::CROSS, m_pointed_number};
+    case Pointed::ADD: return {Part::ADD};
+    case Pointed::NOTHING: return !isOnPlayers() ? PlayerTabs::Spot{} : m_adds_player ? PlayerTabs::Spot{Part::ADD} : PlayerTabs::Spot{Part::TAB, m_player};
+    default: return {};
+    }
 }
 
 void SettingsMenu::addPlayer() {
@@ -722,8 +749,8 @@ void SettingsMenu::addPlayer() {
         m_message = langText("settings.controls.players_fixed");
         return;
     }
-    m_boxes.select({PlayerBoxes::Part::BOX, m_choices.player_count});
     m_choices.player_count++;
+    showPlayer(m_choices.player_count - 1);
     m_message = m_is_in_race ? langText("settings.controls.next_race") : "";
     save();
 }
@@ -737,8 +764,7 @@ void SettingsMenu::removePlayer(int player) {
     for (std::size_t i = 0; i < m_choices.players.size(); i++) {
         m_settings.player_names[i] = m_choices.players[i].name;
     }
-    m_boxes.select({PlayerBoxes::Part::BOX, std::min(player, m_choices.player_count - 1)});
-    m_pointed = Pointed::NOTHING;
+    showPlayer(std::min(m_player > player ? m_player - 1 : m_player, m_choices.player_count - 1));
     m_message = m_is_in_race ? langText("settings.controls.next_race") : "";
     save();
 }
@@ -747,14 +773,19 @@ void SettingsMenu::removePlayer(int player) {
 
 void SettingsMenu::openTab(int tab) {
     m_tab = (tab + TAB_COUNT) % TAB_COUNT;
-    openBoxes(0);
+    m_player = 0;
+    m_pointed = Pointed::NOTHING;
+    m_row_left = ON_TABS;
+    m_scroll = 0;
+    m_message.clear();
     enterRows();
 }
 
 void SettingsMenu::enterRows() {
-    m_row = m_row_left != ON_TABS ? m_row_left : showsBoxes() ? 0 : firstRow(rows());
+    m_row = m_row_left != ON_TABS ? m_row_left : m_tab == TAB_CONTROLS ? ON_PLAYERS : firstRow(rows());
     m_pointed_choice = -1;
-    if (m_row != ON_TABS) {
+    m_adds_player = false;
+    if (m_row >= 0) {
         scrollTo(m_row);
     }
 }
@@ -766,24 +797,22 @@ void SettingsMenu::leaveRows() {
     m_row = ON_TABS;
 }
 
-// Up from the first row are the sections, and down from the last one is the first again.
+// Up from the first row are the sections, on Controls the players before them, and down from the last one is the first again.
 void SettingsMenu::moveRow(int direction) {
     m_message.clear();
     m_pointed_choice = -1;
-    if (showsBoxes()) {
-        if (!m_boxes.move(0, direction)) {
-            leaveRows();
-        }
+    if (isOnPlayers() && direction < 0) {
+        leaveRows();
         return;
     }
     const std::vector<MenuRow> all_rows = rows();
     const int count = static_cast<int>(all_rows.size());
-    int next = m_row + direction;
+    int next = isOnPlayers() ? firstRow(all_rows) : m_row + direction;
     while (next >= 0 && next < count && !canBeSelected(all_rows[next])) {
         next += direction;
     }
     if (next < 0) {
-        leaveRows();
+        m_tab == TAB_CONTROLS ? selectPlayers() : leaveRows();
         m_scroll = 0;
         return;
     }
@@ -830,10 +859,12 @@ void SettingsMenu::change(const MenuRow& row, int direction) {
 void SettingsMenu::confirm() {
     if (m_row == ON_TABS) {
         enterRows();
-    } else if (showsBoxes()) {
-        const PlayerBoxes::Spot spot = m_boxes.selected();
-        spot.part == PlayerBoxes::Part::ADD ? addPlayer() : openPlayer(spot.player);
-    } else if (const MenuRow row = rows()[m_row]; row.change) {
+    } else if (isOnPlayers()) {
+        m_adds_player ? addPlayer() : moveRow(1);
+    } else if (const MenuRow row = rows()[m_row]; row.use) {
+        row.use();
+        afterModPage();
+    } else if (row.change) {
         change(row, 1);
     }
 }
@@ -845,8 +876,10 @@ void SettingsMenu::moveAcross(int direction, bool repeat) {
         }
         return;
     }
-    if (showsBoxes()) {
-        m_boxes.move(direction, 0);
+    if (isOnPlayers()) {
+        const int count = m_choices.player_count;
+        const int next = std::clamp((m_adds_player ? count : m_player) + direction, 0, m_player_tabs.canAdd() ? count : count - 1);
+        next == count ? selectPlayers(true) : showPlayer(next);
         return;
     }
     const MenuRow row = rows()[m_row];
@@ -862,8 +895,8 @@ void SettingsMenu::goBack() {
     if (isListening()) {
         endTyping();
         m_listening = Listening::NOTHING;
-    } else if (m_tab == TAB_CONTROLS && !showsBoxes()) {
-        openBoxes(m_player);
+    } else if (m_tab == TAB_CONTROLS && m_row >= 0) {
+        showPlayer(m_player);  // to his tab
     } else if (m_tab == TAB_MODS && m_mod_pages && m_mod_pages->goBack()) {
         afterModPage();
     } else {
@@ -877,6 +910,8 @@ void SettingsMenu::afterModPage() {
     if (const int row = m_mod_pages->takeRowToSelect(); row >= 0) {
         m_row = row;
         m_scroll = 0;
+        m_pointed = Pointed::NOTHING;
+        m_pointed_choice = -1;
         m_column = m_input.deviceInUse() == KEYS_AND_MOUSE ? COLUMN_KEY : COLUMN_GAMEPAD;
         scrollTo(m_row);
     }
@@ -891,7 +926,9 @@ void SettingsMenu::usePointed() {
         break;
     case Pointed::CLOSE: close(); break;
     case Pointed::BACK: goBack(); break;
+    case Pointed::PLAYER: showPlayer(m_pointed_number); break;
     case Pointed::CROSS: removePlayer(m_pointed_number); break;
+    case Pointed::ADD: addPlayer(); break;
     default: break;
     }
 }
@@ -912,7 +949,7 @@ bool SettingsMenu::goOnFromMouse(const MenuPress& press) {
         leaveRows();
         return false;
     }
-    const bool is_button = m_pointed == Pointed::CLOSE || m_pointed == Pointed::BACK || m_pointed == Pointed::CROSS;
+    const bool is_button = m_pointed == Pointed::CLOSE || m_pointed == Pointed::BACK || m_pointed == Pointed::PLAYER || m_pointed == Pointed::CROSS || m_pointed == Pointed::ADD;
     if (is_confirm && is_button) {
         if (!press.repeat) {
             usePointed();
@@ -920,7 +957,7 @@ bool SettingsMenu::goOnFromMouse(const MenuPress& press) {
         return true;
     }
     m_pointed = Pointed::NOTHING;
-    if (m_row != ON_TABS && !showsBoxes()) {
+    if (m_row >= 0) {
         scrollTo(m_row);
     }
     return true;
@@ -1175,9 +1212,7 @@ void SettingsMenu::handleMouse(const SDL_Event& event) {
 bool SettingsMenu::isRemoval(const SDL_Event& event) const {
     const bool is_pressed = (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_DELETE && !event.key.repeat) ||
                             (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && event.gbutton.button == SDL_GAMEPAD_BUTTON_WEST);
-    const PlayerBoxes::Spot spot = m_boxes.selected();
-    const bool is_lit = isSelectedLit() || m_pointed == Pointed::CROSS;  // pointing at a cross selects its box
-    return is_pressed && showsBoxes() && m_row != ON_TABS && is_lit && spot.part == PlayerBoxes::Part::BOX && spot.player > 0;
+    return is_pressed && litPlayerSpot().player > 0;
 }
 
 void SettingsMenu::handleEvent(const SDL_Event& event) {
@@ -1195,13 +1230,13 @@ void SettingsMenu::handleEvent(const SDL_Event& event) {
     if (press.action != MenuAction::NONE) {
         act(press);
     } else if (isRemoval(event)) {
-        removePlayer(m_boxes.selected().player);
+        removePlayer(litPlayerSpot().player);
     } else {
         handleMouse(event);
     }
 }
 
-// Everything but the rows, the boxes and the button that adds one.
+// Everything but the rows.
 SettingsMenu::Pointed SettingsMenu::pointedAt(SDL_FPoint mouse) {
     for (int tab = 0; tab < TAB_COUNT; tab++) {
         if (isIn(tabRect(tab), mouse)) {
@@ -1212,8 +1247,18 @@ SettingsMenu::Pointed SettingsMenu::pointedAt(SDL_FPoint mouse) {
     if (isIn(closeRect(), mouse)) {
         return Pointed::CLOSE;
     }
-    if (m_tab == TAB_CONTROLS && !showsBoxes() && isIn(backRect(), mouse)) {
+    if (showsMod() && isIn(backRect(), mouse)) {
         return Pointed::BACK;
+    }
+    if (m_tab == TAB_CONTROLS) {
+        const PlayerTabs::Spot spot = playerTabs().spotAt(mouse);
+        m_pointed_number = spot.player;
+        switch (spot.part) {
+        case PlayerTabs::Part::TAB: return Pointed::PLAYER;
+        case PlayerTabs::Part::CROSS: return Pointed::CROSS;
+        case PlayerTabs::Part::ADD: return Pointed::ADD;
+        case PlayerTabs::Part::NOTHING: break;
+        }
     }
     if (scrollEnd() > 0 && isIn(scrollBarRect(), mouse)) {
         return Pointed::SCROLL_BAR;
@@ -1231,23 +1276,6 @@ bool SettingsMenu::pointAt(SDL_FPoint mouse) {
     }
     if (before != Pointed::NOTHING) {
         m_pointed = Pointed::BESIDE;  // unless there is something here
-    }
-    if (showsBoxes()) {
-        placeBoxes();
-        const PlayerBoxes::Spot spot = m_boxes.spotAt(mouse);
-        if (spot.part == PlayerBoxes::Part::NOTHING) {
-            return false;
-        }
-        m_row = 0;
-        if (spot.part == PlayerBoxes::Part::CROSS) {
-            m_boxes.select({PlayerBoxes::Part::BOX, spot.player});
-            m_pointed = Pointed::CROSS;
-            m_pointed_number = spot.player;
-            return false;
-        }
-        m_boxes.select(spot);
-        m_pointed = Pointed::NOTHING;
-        return true;
     }
     const std::vector<MenuRow> all_rows = rows();
     for (int row = m_scroll; row < static_cast<int>(all_rows.size()) && isShown(row); row++) {
@@ -1281,8 +1309,6 @@ void SettingsMenu::click(SDL_FPoint mouse) {
             m_dragging_scroll_bar = true;
             scrollWithMouse(mouse);
         }
-    } else if (showsBoxes()) {
-        confirm();
     } else {
         clickRow(mouse);
     }
@@ -1372,20 +1398,30 @@ SDL_FRect SettingsMenu::closeRect() const {
 
 SDL_FRect SettingsMenu::backRect() const {
     const SDL_FRect content = contentRect();
-    const float width = textWidth(langText("settings.controls.all_players"), ROW_TEXT) + 2.0f * INSET;
-    return {content.x + content.w - ROW_MARGIN - width, CONTROLS_BUTTON_TOP, width, CONTROLS_BUTTON_HEIGHT};
+    return {content.x + ROW_MARGIN, CONTENT_BOTTOM - MOD_BACK_HEIGHT, content.w - 2.0f * ROW_MARGIN, MOD_BACK_HEIGHT};
 }
 
-void SettingsMenu::placeBoxes() {
+SDL_FRect SettingsMenu::playerWindowRect() const {
     const SDL_FRect content = contentRect();
-    const float width = textWidth(langText("settings.controls.add_player"), ROW_TEXT) + 2.0f * INSET;
-    const SDL_FRect add_button = {content.x + content.w - ROW_MARGIN - width, CONTROLS_BUTTON_TOP, width, CONTROLS_BUTTON_HEIGHT};
-    m_boxes.place({content.x + ROW_MARGIN, rowsTop(), content.w - 2.0f * ROW_MARGIN, CONTENT_BOTTOM - rowsTop()}, add_button);
+    const float top = CONTENT_TOP + PLAYER_TABS_HEIGHT;
+    return {content.x + PLAYER_WINDOW_EDGE, top, content.w - PLAYER_WINDOW_EDGE, CONTENT_BOTTOM - top};
 }
 
-float SettingsMenu::rowsTop() const { return m_tab == TAB_CONTROLS ? CONTENT_TOP + CONTROLS_TOP_HEIGHT : CONTENT_TOP; }
+const PlayerTabs& SettingsMenu::playerTabs() {
+    const float left = playerWindowRect().x;
+    m_player_tabs.place({left, CONTENT_TOP, closeRect().x - PLAYER_WINDOW_EDGE - left, PLAYER_TABS_HEIGHT});
+    return m_player_tabs;
+}
 
-int SettingsMenu::rowsShown() const { return static_cast<int>((CONTENT_BOTTOM - rowsTop()) / ROW_HEIGHT); }
+float SettingsMenu::rowsTop() const {
+    return m_tab == TAB_CONTROLS ? playerWindowRect().y : CONTENT_TOP + (showsMod() ? MOD_TOP_HEIGHT : 0.0f);
+}
+
+float SettingsMenu::rowsBottom() const {
+    return showsMod() ? backRect().y - PANEL_GAP : m_tab == TAB_CONTROLS ? CONTENT_BOTTOM - CONTROLS_HELP_HEIGHT : CONTENT_BOTTOM;
+}
+
+int SettingsMenu::rowsShown() const { return static_cast<int>((rowsBottom() - rowsTop()) / ROW_HEIGHT); }
 
 SDL_FRect SettingsMenu::rowRect(int row) const {
     const SDL_FRect content = contentRect();
@@ -1443,18 +1479,17 @@ void SettingsMenu::draw(MenuPainter& painter) {
     drawTabs(painter);
 
     if (m_tab == TAB_CONTROLS) {
-        drawControlsTop(painter, all_rows);
+        drawPlayerWindow(painter, all_rows);
     } else {
         drawAside(painter, all_rows);
     }
-    if (showsBoxes()) {
-        placeBoxes();
-        m_boxes.draw(painter, m_row != ON_TABS && isSelectedLit(), m_pointed == Pointed::CROSS ? m_pointed_number : -1);
-    } else if (m_tab == TAB_ABOUT) {
+    if (m_tab == TAB_ABOUT) {
         drawAbout(painter);
+    } else if (showsMod()) {
+        drawModFrame(painter);
     }
     for (int row = m_scroll; row < static_cast<int>(all_rows.size()) && isShown(row); row++) {
-        drawRow(painter, all_rows[row], row);
+        drawRow(painter, all_rows, row);
     }
     if (const int end = std::max(static_cast<int>(all_rows.size()) - rowsShown(), 0); end > 0) {
         drawScrollBar(painter, end);
@@ -1511,13 +1546,13 @@ std::string SettingsMenu::helpText(const std::vector<MenuRow>& all_rows) const {
     if (m_listening == Listening::TEXT) {
         return langText("settings.online.type");
     }
-    if (!isSelectedLit() && !showsBoxes()) {
+    if (litPlayerSpot().part != PlayerTabs::Part::NOTHING) {
+        return langText("settings.controls.players.help");
+    }
+    if (!isSelectedLit()) {
         return "";
     }
-    if (m_row == ON_TABS && isSelectedLit()) {
-        return langText("settings.tabs.help");
-    }
-    return showsBoxes() ? langText("settings.controls.players.help") : all_rows[m_row].help;
+    return m_row == ON_TABS ? langText("settings.tabs.help") : all_rows[m_row].help;
 }
 
 void SettingsMenu::drawAside(MenuPainter& painter, const std::vector<MenuRow>& all_rows) {
@@ -1540,18 +1575,14 @@ void SettingsMenu::drawAside(MenuPainter& painter, const std::vector<MenuRow>& a
 }
 
 // A message stands where the help is, for lack of room.
-void SettingsMenu::drawControlsTop(MenuPainter& painter, const std::vector<MenuRow>& all_rows) {
-    constexpr float HELP_TOP = CONTENT_TOP + 56.0f;
-    placeBoxes();
-    const float left = contentRect().x + ROW_MARGIN + INSET;
-    const SDL_FRect button = showsBoxes() ? m_boxes.addRect() : backRect();
-    painter.text(showsBoxes() ? langText("settings.controls.players") : playerName(m_player), left, CONTENT_TOP + 4.0f, TITLE_TEXT);
+void SettingsMenu::drawPlayerWindow(MenuPainter& painter, const std::vector<MenuRow>& all_rows) {
+    const SDL_FRect window = playerWindowRect();
+    painter.box(window, PLATE_LIGHT);
+    playerTabs().draw(painter, m_player, litPlayerSpot());
     const bool has_message = !m_message.empty();
-    painter.lines(has_message ? m_message : helpText(all_rows), left, HELP_TOP, button.x - INSET - left, HELP_LINE_HEIGHT,
+    const SDL_FRect row = rowRect(0);
+    painter.lines(has_message ? m_message : helpText(all_rows), row.x + INSET, rowsBottom() + 10.0f, row.w - 2.0f * INSET, HELP_LINE_HEIGHT,
                   has_message ? MESSAGE_TEXT : HELP_TEXT);
-    if (!showsBoxes()) {
-        painter.choiceButton(langText("settings.controls.all_players"), button, m_pointed == Pointed::BACK ? ButtonLook::CHOSEN : ButtonLook::POINTED);
-    }
 }
 
 // What Enter, a click or A does with what is in use now; null: nothing.
@@ -1559,16 +1590,21 @@ const char* SettingsMenu::confirmText(const std::vector<MenuRow>& all_rows) cons
     switch (m_pointed) {
     case Pointed::NOTHING: break;
     case Pointed::TAB: return m_pointed_number != m_tab ? "settings.hints.open" : nullptr;
+    case Pointed::PLAYER: return m_pointed_number != m_player ? "settings.hints.open" : nullptr;
     case Pointed::CROSS: return "settings.hints.remove";
+    case Pointed::ADD: return "settings.hints.add";
     case Pointed::CLOSE:
     case Pointed::BACK: return "settings.hints.back";
     default: return nullptr;
     }
     if (m_row == ON_TABS) {
-        return showsBoxes() || !all_rows.empty() ? "settings.hints.open" : nullptr;
+        return !all_rows.empty() ? "settings.hints.open" : nullptr;
     }
-    if (showsBoxes()) {
-        return m_boxes.selected().part == PlayerBoxes::Part::ADD ? "settings.hints.add" : "settings.hints.open";
+    if (isOnPlayers()) {
+        return m_adds_player ? "settings.hints.add" : "settings.hints.open";
+    }
+    if (all_rows[m_row].use && m_pointed_choice < 0) {
+        return "settings.hints.open";
     }
     switch (all_rows[m_row].kind) {
     case RowKind::ACTION: return "settings.hints.choose";
@@ -1592,7 +1628,7 @@ std::vector<Hint> SettingsMenu::hints(const std::vector<MenuRow>& all_rows) cons
     hints.push_back({{has_gamepad ? padLabel({SDL_GAMEPAD_BUTTON_EAST}) : langText("settings.hints.right_click")}, langText("settings.hints.back")});
     hints.push_back({has_gamepad ? std::vector{shoulderLabel(false), shoulderLabel(true)} : std::vector<std::string>{"Q", "E"},
                      langText("settings.hints.section")});
-    if (showsBoxes() && m_row != ON_TABS && isSelectedLit() && m_boxes.selected().part == PlayerBoxes::Part::BOX && m_boxes.selected().player > 0) {
+    if (litPlayerSpot().player > 0) {
         hints.push_back({{has_gamepad ? padLabel({SDL_GAMEPAD_BUTTON_WEST}) : langText("keys.delete")}, langText("settings.hints.remove")});
     }
     return hints;
@@ -1623,17 +1659,36 @@ void SettingsMenu::drawAbout(MenuPainter& painter) {
     }
 }
 
-void SettingsMenu::drawRow(MenuPainter& painter, const MenuRow& row, int index) {
+void SettingsMenu::drawModFrame(MenuPainter& painter) {
+    const SDL_FRect content = contentRect();
+    const SDL_FRect name = {content.x + ROW_MARGIN, CONTENT_TOP, content.w - 2.0f * ROW_MARGIN, MOD_NAME_TEXT.height + 12.0f};
+    painter.textInside(m_mod_pages->title(), name, MOD_NAME_TEXT, false);
+    painter.textInside(m_mod_pages->about(), {name.x + 2.0f, name.y + name.h + 10.0f, name.w - 4.0f, 30.0f}, MOD_ABOUT_TEXT, false);
+    painter.choiceButton(langText("settings.mods.back"), backRect(), m_pointed == Pointed::BACK ? ButtonLook::CHOSEN : ButtonLook::POINTED);
+}
+
+// The top of a panel.
+void SettingsMenu::drawHeading(MenuPainter& painter, const std::vector<MenuRow>& all_rows, int index) {
     const SDL_FRect rect = rowRect(index);
+    const SDL_FRect band = {rect.x, rect.y + PANEL_GAP, rect.w, rect.h - PANEL_GAP};
+    painter.box(band, PANEL_HEADING);
+    const bool has_columns = isAboveControls(all_rows, index);
+    const float right = has_columns ? controlRect(index, COLUMN_KEY).x : rect.x + rect.w;
+    painter.textInside(all_rows[index].label, {rect.x + INSET, band.y, right - rect.x - 2.0f * INSET, band.h}, HEADING_TEXT, false);
+    for (int column = 0; has_columns && column < COLUMN_COUNT; column++) {
+        const SDL_FRect place = controlRect(index, column);
+        painter.textCentered(langText(COLUMN_KEYS[column]), {place.x, band.y, place.w, band.h}, HEADING_TEXT);
+    }
+}
+
+void SettingsMenu::drawRow(MenuPainter& painter, const std::vector<MenuRow>& all_rows, int index) {
+    const MenuRow& row = all_rows[index];
     if (row.kind == RowKind::HEADING) {
-        const float top = rect.y + rect.h - HEADING_TEXT.height - 10.0f;
-        painter.text(row.label, rect.x + INSET, top, HEADING_TEXT);
-        for (int column = 0; m_tab == TAB_CONTROLS && column < COLUMN_COUNT; column++) {
-            const SDL_FRect place = controlRect(index, column);
-            painter.textCentered(langText(COLUMN_KEYS[column]), {place.x, top, place.w, HEADING_TEXT.height}, HEADING_TEXT);
-        }
+        drawHeading(painter, all_rows, index);
         return;
     }
+    const SDL_FRect rect = rowRect(index);
+    painter.box(rect, (index - headingOf(all_rows, index)) % 2 != 0 ? ROW_DARK : ROW_LIGHT);
     const bool is_selected = index == m_row && isSelectedLit();
     if (is_selected) {
         painter.box(rect, ROW_IN_USE);

@@ -3653,17 +3653,17 @@ void testDelay(Drawing& drawing, const std::string& folder) {
 // The Controls page while a race stands still behind it.
 void testSetupInRace(Hands& ride) {
     SettingsMenu& menu = ride.screen.menu()->settingsMenu();
-    const PlayerBoxes& boxes = menu.boxes();
+    const PlayerTabs& tabs = menu.playerTabs();
     const auto clickControl = [&](int input, int column) {
         menu.scrollTo(menu.findControl(input));
         ride.click(menu.controlRect(menu.findControl(input), column));
     };
     ride.click(menu.tabRect(TAB_CONTROLS));
-    ride.mouse({boxes.boxRect(0).x + 50, boxes.boxRect(0).y + 50});
-    const bool is_box_lit = highlightsOf(menu) == std::vector<std::string>{"box 0"};
+    ride.mouse({tabs.tabRect(0).x + 50, tabs.tabRect(0).y + 50});
+    const bool is_player_lit = highlightsOf(menu) == std::vector<std::string>{"player 0"};
     ride.mouse({menu.tabRect(TAB_AUDIO).x + 50, menu.tabRect(TAB_AUDIO).y + 20});
-    expect(is_box_lit && highlightsOf(menu) == std::vector{"tab " + std::to_string(TAB_AUDIO)}, "either a box or a section is highlighted");
-    ride.click(boxes.addRect());
+    expect(is_player_lit && highlightsOf(menu) == std::vector{"tab " + std::to_string(TAB_AUDIO)}, "either a player's tab or a section is highlighted");
+    ride.click(tabs.addRect());
     expect(ride.choices.player_count == 2 && ride.world().riders.size() == ride.race.world().riders.size() && ride.race.ownRiders().size() == 1,
            "a player who is added counts for the next race");
     s_drawn.clear();
@@ -3672,13 +3672,13 @@ void testSetupInRace(Hands& ride) {
     watchDrawnText(nullptr);
     expect(std::ranges::any_of(s_drawn, [](const ShownText& drawn) { return langText("settings.controls.next_race").starts_with(drawn.text) && drawn.text.size() > 8; }), "and it says so");
     ride.picture("race_players");
-    ride.click(boxes.boxRect(0));
+    ride.click(tabs.tabRect(0));
     clickControl(N64_Z, 0);
     ride.tap(SDL_SCANCODE_U);
     ride.picture("race_player");
     expect(ride.settings.controls.players[0].keys[N64_Z] == SDL_SCANCODE_U, "a key is changed during the race");
     ride.tap(SDL_SCANCODE_ESCAPE);
-    ride.click(boxes.crossRect(1));
+    ride.click(tabs.crossRect(1));
     expect(ride.choices.player_count == 1 && ride.race.ownRiders().size() == 1 && ride.settings.controls.players[0].keys[N64_Z] == SDL_SCANCODE_U,
            "removing the other one again leaves it");
 }
@@ -5817,7 +5817,7 @@ void testRumble(Drawing& drawing, const std::string& folder) {
         SettingsMenu& menu = ride.screen.menu()->settingsMenu();
         const auto choose_rumble = [&](int player, int rumble) {
             ride.click(menu.tabRect(TAB_CONTROLS));
-            ride.click(menu.boxes().boxRect(player));
+            ride.click(menu.playerTabs().tabRect(player));
             const int row = menu.findRow(langText("settings.controls.rumble"));
             ride.click(menu.choiceRectsOf(menu.row(row), row)[static_cast<std::size_t>(rumble)]);
         };
@@ -5837,7 +5837,7 @@ void testRumble(Drawing& drawing, const std::string& folder) {
 
         // He is removed for the next race, but rides on in this one.
         ride.click(menu.tabRect(TAB_CONTROLS));
-        ride.click(menu.boxes().crossRect(1));
+        ride.click(menu.playerTabs().crossRect(1));
         menu.close();
         ride.button(first.id, SDL_GAMEPAD_BUTTON_START, true);
         ride.race.has_hits = true;

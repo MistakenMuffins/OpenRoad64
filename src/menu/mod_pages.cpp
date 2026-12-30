@@ -31,7 +31,7 @@ ModPages::ModPages(GameUi& ui, Settings& settings, const RaceChoices& choices) :
 
 void ModPages::open(bool is_in_race) {
     m_is_in_race = is_in_race;
-    m_page = Page::LIST;
+    m_mod.clear();
     m_ui.load();
     m_host_mods = m_ui.modsOnlyOfHost();
 }
@@ -43,7 +43,7 @@ void ModPages::close() {
 const Mod* ModPages::mod() const {
     for (const std::vector<Mod>* const mods : {&m_ui.allMods(), &m_host_mods}) {
         const auto found = std::ranges::find(*mods, m_mod, [](const Mod& known) { return known.info.id; });
-        if (m_page != Page::LIST && found != mods->end()) {
+        if (!m_mod.empty() && found != mods->end()) {
             return &*found;
         }
     }
@@ -60,8 +60,8 @@ std::vector<Mod> ModPages::usedMods() const {
     return used;
 }
 
-void ModPages::show(Page page, std::string selected) {
-    m_page = page;
+void ModPages::show(std::string mod, std::string selected) {
+    m_mod = std::move(mod);
     m_selected = std::move(selected);
 }
 
@@ -77,32 +77,33 @@ int ModPages::takeRowToSelect() {
 }
 
 bool ModPages::goBack() {
-    switch (m_page) {
-        case Page::LIST: return false;
-        case Page::MOD: show(Page::LIST, m_mod); break;
-        case Page::OPTIONS: show(Page::MOD, "options"); break;
-        case Page::BUTTONS: show(Page::MOD, "buttons"); break;
+    if (m_mod.empty()) {
+        return false;
     }
+    show("", m_mod);
     return true;
+}
+
+std::string ModPages::title() const { return isOnMod() ? mod()->name : ""; }
+
+std::string ModPages::about() const {
+    const Mod* const shown = mod();
+    return shown == nullptr ? "" : langText("settings.mods.about", {{"id", shown->info.id}, {"version", std::to_string(shown->info.version)}, {"kind", kindText(*shown)}});
 }
 
 std::vector<MenuRow> ModPages::rows() {
     const Mod* const shown = mod();
     if (shown == nullptr) {
-        m_page = Page::LIST;
+        m_mod.clear();
         return listRows();
     }
-    return m_page == Page::MOD ? modRows(*shown) : m_page == Page::OPTIONS ? optionRows(*shown) : buttonRows(*shown);
+    return modRows(*shown);
 }
 
 MenuRow ModPages::door(const std::string& key, const std::string& label, const std::string& help, std::function<void()> open) {
     MenuRow row = {RowKind::ACTION, label, "", help, [open = std::move(open)](int) { open(); }};
     row.key = key;
     return row;
-}
-
-MenuRow ModPages::backRow() {
-    return door("back", langText(m_page == Page::MOD ? "settings.mods.all" : "settings.mods.back"), langText("settings.mods.back.help"), [this] { goBack(); });
 }
 
 // --- The list ---
@@ -151,24 +152,24 @@ std::vector<MenuRow> ModPages::listRows() {
         const std::string problem = problemOf(mod);
         told.push_back(problem);
         const bool is_on = m_settings.mods.isOn(mod.info.id);
-        const std::string version = std::to_string(mod.info.version);
-        MenuRow row = door(mod.info.id, mod.name, langText("settings.mods.about", {{"id", mod.info.id}, {"version", version}, {"kind", kindText(mod)}}),
-                           [this, id = mod.info.id] {
-                               m_mod = id;
-                               show(Page::MOD, "on");
-                           });
-        row.help += problem.empty() || !is_on ? "" : " " + langText("settings.mods.problem", {{"problem", problem}});
-        row.value = !is_on ? onOff(false) : !problem.empty() ? langText("settings.mods.broken") : langText("settings.mods.version", {{"n", version}}) + "   " + onOff(true);
+        const auto open = [this, id = mod.info.id] { show(id, "on"); };
+        const std::string help = langText("settings.mods.about", {{"id", mod.info.id}, {"version", std::to_string(mod.info.version)}, {"kind", kindText(mod)}});
+        MenuRow row = canSwitch(mod) ? switchRow(mod, mod.name) : door(mod.info.id, mod.name, "", open);
+        row.key = mod.info.id;
+        row.value = onOff(is_on);
+        row.use = open;
+        row.help = help + "\n" + langText(canSwitch(mod) ? "settings.mods.list.help" : "settings.mods.list.open");
+        if (is_on && !problem.empty()) {
+            row.note = canSwitch(mod) ? langText("settings.mods.broken") : "";
+            row.help = help + "\n" + langText("settings.mods.problem", {{"problem", problem}});
+        }
         rows.push_back(std::move(row));
     }
     if (rows.size() == 1) {
         rows.push_back({RowKind::UNUSABLE, langText("settings.mods.none"), "", langText("settings.mods.none.help"), {}});
     }
     for (const Mod& mod : m_host_mods) {
-        rows.push_back(door(mod.info.id, mod.name, langText("settings.mods.of_host"), [this, id = mod.info.id] {
-            m_mod = id;
-            show(Page::MOD, "back");
-        }));
+        rows.push_back(door(mod.info.id, mod.name, langText("settings.mods.of_host"), [this, id = mod.info.id] { show(id, "on"); }));
     }
     // Those that couldn't even be read, and files that were left out.
     bool has_heading = false;
@@ -211,43 +212,49 @@ void ModPages::pack(const Mod& mod) {
     m_message = writePackedMod(m_ui.folder() / file, mod) ? langText("settings.mods.packed", {{"file", file}}) : langText("settings.mods.not_packed");
 }
 
+MenuRow ModPages::switchRow(const Mod& mod, const std::string& label) {
+    const bool is_on = m_settings.mods.isOn(mod.info.id);
+    MenuRow row = {RowKind::CHOICE, label, onOff(is_on), langText("settings.mods.use.help"), [this, id = mod.info.id, is_on](int) { m_settings.mods.switchMod(id, !is_on); }};
+    row.key = "on";
+    row.choices = {onOff(false), onOff(true)};
+    row.chosen = is_on ? 1 : 0;
+    return row;
+}
+
+// "< 3 of 12 >"
+MenuRow ModPages::orderRow(const Mod& mod) {
+    std::vector<std::string> order = idsOf(m_ui.allMods());
+    std::erase(order, "base");
+    const auto place = std::ranges::find(order, mod.info.id) - order.begin() + 1;
+    const std::string value = isOfHost(mod) ? "" : langText("settings.mods.order.place", {{"n", std::to_string(place)}, {"all", std::to_string(order.size())}});
+    MenuRow row = {RowKind::CHOICE, langText("settings.mods.order"), value, langText("settings.mods.order.help"), [this, id = mod.info.id](int direction) { move(id, direction < 0 ? -1 : 1); }};
+    row.key = "order";
+    if (std::ranges::any_of(mod.needs, [](const std::string& need) { return need != "base"; })) {
+        row.help += " " + langText("settings.mods.needs", {{"mods", listed(mod.needs)}});
+    }
+    return row;
+}
+
 std::vector<MenuRow> ModPages::modRows(const Mod& mod) {
-    const std::string id = mod.info.id;
-    const bool is_on = m_settings.mods.isOn(id);
-    std::vector<MenuRow> rows = {heading(mod.name), backRow()};
-    MenuRow on = {RowKind::CHOICE, langText("settings.mods.use"), onOff(is_on), langText("settings.mods.use.help"), [this, id, is_on](int) { m_settings.mods.switchMod(id, !is_on); }};
-    on.key = "on";
-    on.choices = {onOff(false), onOff(true)};
-    on.chosen = is_on ? 1 : 0;
+    MenuRow on = switchRow(mod, langText("settings.mods.use"));
     const std::string problem = problemOf(mod);
-    on.help += is_on && !problem.empty() ? " " + langText("settings.mods.problem", {{"problem", problem}}) : "";
+    on.help += m_settings.mods.isOn(mod.info.id) && !problem.empty() ? " " + langText("settings.mods.problem", {{"problem", problem}}) : "";
     if (const std::string replaced = replacedText(mod); !replaced.empty()) {
         on.help += " " + langText("settings.mods.replaces", {{"things", replaced}});
     }
-    MenuRow earlier = door("earlier", langText("settings.mods.earlier"), langText("settings.mods.order.help"), [this, id] { move(id, -1); });
-    MenuRow later = door("later", langText("settings.mods.later"), langText("settings.mods.order.help"), [this, id] { move(id, 1); });
-    for (const std::string& need : mod.needs) {
-        if (need != "base") {
-            earlier.help = later.help = langText("settings.mods.order.help") + " " + langText("settings.mods.needs", {{"mods", listed(mod.needs)}});
+    std::vector<MenuRow> rows = {heading(langText("settings.mods.this_mod")), std::move(on), orderRow(mod)};
+    for (MenuRow& row : rows) {
+        if (row.kind != RowKind::HEADING && !canSwitch(mod)) {
+            row.kind = RowKind::UNUSABLE;
+            row.change = {};
+            row.help = langText(isOfHost(mod) ? "settings.mods.of_host" : "settings.mods.not_in_race");
         }
-    }
-    for (MenuRow* const row : {&on, &earlier, &later}) {
-        if (m_is_in_race || isOfHost(mod)) {
-            row->kind = RowKind::UNUSABLE;
-            row->change = {};
-            row->help = langText(isOfHost(mod) ? "settings.mods.of_host" : "settings.mods.not_in_race");
-        }
-        rows.push_back(std::move(*row));
-    }
-    if (!mod.options.empty()) {
-        rows.push_back(door("options", langText("settings.mods.options"), langText("settings.mods.options.help"), [this] { show(Page::OPTIONS, "back"); }));
-    }
-    if (!mod.inputs.empty()) {
-        rows.push_back(door("buttons", langText("settings.mods.buttons"), langText("settings.mods.buttons.help"), [this] { show(Page::BUTTONS, "back"); }));
     }
     if (!mod.is_packed && mod.is_shared && !isOfHost(mod)) {
         rows.push_back(door("pack", langText("settings.mods.pack"), langText("settings.mods.pack.help"), [this, &mod] { pack(mod); }));
     }
+    addOptions(rows, mod);
+    addButtons(rows, mod);
     return rows;
 }
 
@@ -306,18 +313,20 @@ MenuRow ModPages::optionRow(const Mod& mod, const ModOption& option) {
     return row;
 }
 
-std::vector<MenuRow> ModPages::optionRows(const Mod& mod) {
-    std::vector<MenuRow> rows = {heading(langText("settings.mods.options_of", {{"mod", mod.name}})), backRow()};
+void ModPages::addOptions(std::vector<MenuRow>& rows, const Mod& mod) {
+    if (mod.options.empty()) {
+        return;
+    }
+    rows.push_back(heading(langText("settings.mods.options")));
     for (const ModOption& option : mod.options) {
         rows.push_back(optionRow(mod, option));
     }
-    rows.push_back(door("reset", langText("settings.mods.options.reset"), langText("settings.mods.options.reset.help"), [this, &mod] {
+    rows.push_back(door("reset_options", langText("settings.mods.options.reset"), langText("settings.mods.options.reset.help"), [this, &mod] {
         for (const ModOption& option : mod.options) {
             m_settings.mods.options.erase(mod.info.id + ":" + option.id);
         }
         m_message = langText("settings.mods.options.reset.done");
     }));
-    return rows;
 }
 
 // --- Its buttons ---
@@ -353,8 +362,11 @@ std::string ModPages::whoElseUses(const std::string& name, SDL_Scancode key, con
     return found;
 }
 
-std::vector<MenuRow> ModPages::buttonRows(const Mod& mod) {
-    std::vector<MenuRow> rows = {heading(langText("settings.mods.buttons_of", {{"mod", mod.name}})), backRow()};
+void ModPages::addButtons(std::vector<MenuRow>& rows, const Mod& mod) {
+    if (mod.inputs.empty()) {
+        return;
+    }
+    rows.push_back(heading(langText("settings.mods.buttons")));
     const int count = std::clamp(m_choices.player_count, 1, MAX_SCREEN_PLAYERS);
     m_player = std::min(m_player, count - 1);
     if (count > 1) {
@@ -378,13 +390,12 @@ std::vector<MenuRow> ModPages::buttonRows(const Mod& mod) {
         }
         rows.push_back(std::move(row));
     }
-    rows.push_back(door("reset", langText("settings.controls.reset"), langText("settings.mods.buttons.reset.help"), [this, &mod] {
+    rows.push_back(door("reset_buttons", langText("settings.mods.buttons.reset"), langText("settings.mods.buttons.reset.help"), [this, &mod] {
         for (const ModInput& input : mod.inputs) {
             m_settings.mods.buttons[static_cast<std::size_t>(m_player)].erase(mod.info.id + ":" + input.id);
         }
         m_message = langText("settings.mods.options.reset.done");
     }));
-    return rows;
 }
 
 bool ModPages::takeKey(const MenuRow& row, SDL_Scancode key) {

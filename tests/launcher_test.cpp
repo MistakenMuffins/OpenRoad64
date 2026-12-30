@@ -906,15 +906,15 @@ void openPlayer(Launcher& launcher, SDL_Window* window, int player) {
     SettingsMenu& menu = launcher.settingsMenu();
     mouseTo(launcher, window, menu.tabRect(TAB_CONTROLS), 0.5f, SDL_BUTTON_LEFT);
     for (int added = launcher.raceChoices().player_count; added <= player; added++) {
-        mouseTo(launcher, window, menu.boxes().addRect(), 0.5f, SDL_BUTTON_LEFT);
+        mouseTo(launcher, window, menu.playerTabs().addRect(), 0.5f, SDL_BUTTON_LEFT);
     }
-    mouseTo(launcher, window, menu.boxes().boxRect(player), 0.5f, SDL_BUTTON_LEFT);
+    mouseTo(launcher, window, menu.playerTabs().tabRect(player), 0.5f, SDL_BUTTON_LEFT);
 }
 
 // Only one thing is highlighted at a time, whatever the mouse or the keys go to.
 void testHighlights(Launcher& launcher, SDL_Window* window, const std::function<void(const std::string&)>& savePage) {
     SettingsMenu& menu = launcher.settingsMenu();
-    const PlayerBoxes& boxes = menu.boxes();
+    const PlayerTabs& tabs = menu.playerTabs();
     const RaceChoices& choices = launcher.raceChoices();
     const auto pointAt = [&](const SDL_FRect& rect) { mouseTo(launcher, window, rect, 0.5f, 0); };
     const auto clickIn = [&](const SDL_FRect& rect) { mouseTo(launcher, window, rect, 0.5f, SDL_BUTTON_LEFT); };
@@ -982,29 +982,28 @@ void testHighlights(Launcher& launcher, SDL_Window* window, const std::function<
     pointAt(menu.rowRect(4));
     check(isLit("row 4"), "and the row again after it");
 
-    // The boxes, and a player's rows.
+    // The players' tabs, and the rows of one.
     launcher.raceChoices().player_count = 2;
     clickIn(menu.tabRect(TAB_CONTROLS));
-    pointAt(boxes.boxRect(1));
-    are_alone = isLit("box 1");
+    are_alone = isLit("tab " + std::to_string(TAB_CONTROLS));
+    pointAt(tabs.tabRect(1));
+    are_alone &= isLit("player 1") && menu.shownPlayer() == 0;
     pointAt(menu.tabRect(TAB_AUDIO));
     are_alone &= isLit("tab " + std::to_string(TAB_AUDIO));
     pressKey(launcher, SDLK_DELETE);
-    are_alone &= choices.player_count == 2;  // a box that isn't highlighted isn't removed
-    pointAt(boxes.crossRect(1));
+    are_alone &= choices.player_count == 2;  // a player who isn't highlighted isn't removed
+    pointAt(tabs.crossRect(1));
     are_alone &= isLit("cross 1");
-    pointAt(boxes.addRect());
+    pointAt(tabs.addRect());
     are_alone &= isLit("add");
     pointAt(menu.closeRect());
     are_alone &= isLit("close");
-    pointAt(boxes.boxRect(0));
-    are_alone &= isLit("box 0");
-    check(are_alone, "nor two of the players' boxes and what is around them");
-    clickIn(boxes.boxRect(0));
+    pointAt(tabs.tabRect(0));
+    are_alone &= isLit("player 0");
+    check(are_alone, "nor two of the players' tabs and what is around them");
+    clickIn(tabs.tabRect(0));
     pointAt(menu.rowRect(2));
     are_alone = isLit("row 2");
-    pointAt(menu.backRect());
-    are_alone &= isLit("back");
     pointAt(menu.tabRect(TAB_CONTROLS));
     are_alone &= isLit("tab " + std::to_string(TAB_CONTROLS));
     const int control = menu.findControl(N64_Z);
@@ -1015,8 +1014,9 @@ void testHighlights(Launcher& launcher, SDL_Window* window, const std::function<
     are_alone &= menu.isListening() && isLit(rowName(control));
     pressKey(launcher, SDLK_ESCAPE);
     check(are_alone, "nor in a player's rows, also while it waits for a key");
-    clickIn(menu.backRect());
-    check(isLit("box 0"), "back at the boxes his is highlighted");
+    pointAt(menu.controlRect(control, 0));
+    pressKey(launcher, SDLK_ESCAPE);
+    check(isLit("player 0") && menu.isOpen(), "Escape goes from the rows to the player's tab");
     launcher.raceChoices().player_count = 1;
 }
 
@@ -1050,12 +1050,12 @@ void testDev(Launcher& launcher, SDL_Window* window) {
     check(launcher.ui().loadNumber() != before, "the mods can be read again");
 }
 
-// The players' boxes, and what each has behind his.
+// The players' tabs, and what each has under his.
 void testControls(Launcher& launcher, SDL_Window* window, const std::function<void(const std::string&)>& savePage) {
-    using Part = PlayerBoxes::Part;
+    constexpr int ON_PLAYERS = -2;
     enum { KEY, GAMEPAD };
     SettingsMenu& menu = launcher.settingsMenu();
-    const PlayerBoxes& boxes = menu.boxes();
+    const PlayerTabs& tabs = menu.playerTabs();
     const RaceChoices& choices = launcher.raceChoices();
     const Controls& controls = launcher.settings().controls;
     const auto clickIn = [&](const SDL_FRect& rect) { mouseTo(launcher, window, rect, 0.5f, SDL_BUTTON_LEFT); };
@@ -1066,58 +1066,61 @@ void testControls(Launcher& launcher, SDL_Window* window, const std::function<vo
 
     launcher.raceChoices().player_count = 3;  // as the race page does it
     clickIn(menu.tabRect(TAB_CONTROLS));
-    check(choices.player_count == 3 && menu.shownPlayer() < 0, "there is a box for each player");
+    check(choices.player_count == 3 && menu.shownPlayer() == 0 && menu.findRow("Rumble") > 0, "the first player's tab is open");
     savePage("tab_controls_3");
-    clickIn(boxes.crossRect(2));
+    clickIn(tabs.crossRect(2));
     savePage("tab_controls_2");
+    clickIn(tabs.tabRect(1));
+    check(menu.shownPlayer() == 1, "a click opens another one's");
     pressKey(launcher, SDLK_DELETE);
     check(choices.player_count == 1, "a click on the cross and Delete remove a player");
-    clickIn(boxes.crossRect(0));
-    pressKey(launcher, SDLK_ESCAPE);
+    clickIn(tabs.crossRect(0));
     pressKey(launcher, SDLK_DELETE);
     check(choices.player_count == 1 && menu.isOpen(), "but never the first one");
     launcher.raceChoices().is_count_fixed = true;
-    clickIn(boxes.addRect());
+    clickIn(tabs.addRect());
     check(choices.player_count == 1, "in an online game nobody can be added");
     launcher.raceChoices().is_count_fixed = false;
-    mouseTo(launcher, window, boxes.boxRect(0), 0.5f, 0);
+    clickIn(tabs.tabRect(0));
     savePage("tab_controls_1");
-    check(boxes.boxRect(0).x > menu.tabRect(0).x + menu.tabRect(0).w, "his box is beside the sections");
+    check(tabs.tabRect(0).x > menu.tabRect(0).x + menu.tabRect(0).w && tabs.tabRect(3).x + tabs.tabRect(3).w < menu.closeRect().x, "the tabs are between the sections and the cross");
 
     // With the gamepad alone.
-    pressGamepad(launcher, SDL_GAMEPAD_BUTTON_DPAD_UP);
-    check(boxes.selected().part == Part::ADD, "up goes to Add player");
+    pressGamepad(launcher, SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+    check(menu.shownPlayer() == 0 && highlightsOf(menu) == std::vector<std::string>{"add"}, "right goes to Add player");
     pressGamepad(launcher, SDL_GAMEPAD_BUTTON_SOUTH);
-    check(choices.player_count == 2 && boxes.selected() == PlayerBoxes::Spot{Part::BOX, 1}, "A adds one and selects him");
+    check(choices.player_count == 2 && menu.shownPlayer() == 1 && menu.selectedRow() == ON_PLAYERS, "A adds one and opens his tab");
     pressGamepad(launcher, SDL_GAMEPAD_BUTTON_DPAD_LEFT);
-    check(boxes.selected().player == 0, "left is the first player");
-    pressGamepad(launcher, SDL_GAMEPAD_BUTTON_DPAD_UP);
-    pressGamepad(launcher, SDL_GAMEPAD_BUTTON_SOUTH);
-    pressGamepad(launcher, SDL_GAMEPAD_BUTTON_DPAD_UP);
-    pressGamepad(launcher, SDL_GAMEPAD_BUTTON_DPAD_UP);
-    pressGamepad(launcher, SDL_GAMEPAD_BUTTON_SOUTH);
-    check(choices.player_count == 4 && !boxes.canAdd(), "four is the most");
-    const PlayerBoxes::Spot last = boxes.selected();
-    clickIn(boxes.addRect());
-    check(choices.player_count == 4 && last.player == 3, "then the button is gone");
+    check(menu.shownPlayer() == 0, "left opens the first player's");
+    for (int i = 0; i < 2; i++) {
+        pressGamepad(launcher, SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+        pressGamepad(launcher, SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+        pressGamepad(launcher, SDL_GAMEPAD_BUTTON_SOUTH);
+    }
+    check(choices.player_count == 4 && !tabs.canAdd() && menu.shownPlayer() == 3, "four is the most");
+    pressGamepad(launcher, SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+    check(menu.shownPlayer() == 3 && highlightsOf(menu) == std::vector<std::string>{"player 3"}, "then there is nothing to add one with");
     savePage("tab_controls_4");
     pressGamepad(launcher, SDL_GAMEPAD_BUTTON_DPAD_UP);
-    check(boxes.selected().player == 1, "up from the fourth is the second");
-    pressGamepad(launcher, SDL_GAMEPAD_BUTTON_DPAD_UP);
-    check(menu.selectedRow() == -1, "and from there the sections");
+    check(menu.selectedRow() == -1, "up from the tabs are the sections");
     pressGamepad(launcher, SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
-    pressGamepad(launcher, SDL_GAMEPAD_BUTTON_DPAD_DOWN);
-    pressGamepad(launcher, SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+    check(menu.selectedRow() == ON_PLAYERS && menu.shownPlayer() == 3, "right goes back to the same tab");
     pressGamepad(launcher, SDL_GAMEPAD_BUTTON_SOUTH);
-    check(menu.shownPlayer() == 3, "A opens a player");
+    check(menu.selectedRow() == 1, "A goes to the player's rows");
+    pressGamepad(launcher, SDL_GAMEPAD_BUTTON_DPAD_UP);
+    check(menu.selectedRow() == ON_PLAYERS, "up from the first one is the tab again");
+    pressGamepad(launcher, SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+    check(menu.selectedRow() == 1, "and down the first row");
+    pressGamepad(launcher, SDL_GAMEPAD_BUTTON_DPAD_DOWN);
     pressGamepad(launcher, SDL_GAMEPAD_BUTTON_EAST);
-    check(menu.shownPlayer() < 0 && menu.isOpen() && boxes.selected().player == 3, "B goes back to the boxes");
+    check(menu.selectedRow() == ON_PLAYERS && menu.isOpen() && menu.shownPlayer() == 3, "B goes from any row to the tab");
     openPlayer(launcher, window, 2);
-    mouseTo(launcher, window, menu.rowRect(0), 0.5f, SDL_BUTTON_RIGHT);
-    check(menu.shownPlayer() < 0 && menu.isOpen(), "right click too");
-    openPlayer(launcher, window, 2);
-    clickIn(menu.backRect());
-    check(menu.shownPlayer() < 0 && menu.isOpen(), "and the button with a click");
+    mouseTo(launcher, window, menu.rowRect(2), 0.5f, 0);
+    mouseTo(launcher, window, menu.rowRect(2), 0.5f, SDL_BUTTON_RIGHT);
+    check(menu.isOpen() && menu.selectedRow() == ON_PLAYERS, "right click too");
+    mouseTo(launcher, window, menu.rowRect(2), 0.5f, SDL_BUTTON_RIGHT);
+    check(!menu.isOpen(), "and once more closes the settings");
+    menu.open(KEYS_AND_MOUSE);
 
     // Devices, which are the race page's.
     openPlayer(launcher, window, 1);
@@ -1139,7 +1142,7 @@ void testControls(Launcher& launcher, SDL_Window* window, const std::function<vo
     launcher.settings().controls.players[1] = n64Controls().players[1];  // who is added begins with the defaults
 
     // Rumble.
-    check(menu.findRow("Rumble") == 2 && controls.players[1].rumble == RUMBLE_FULL, "Rumble is near the top, and Full");
+    check(menu.findRow("Rumble") == 3 && controls.players[1].rumble == RUMBLE_FULL, "Rumble is near the top, and Full");
     clickChoice(launcher, window, "Rumble", "Light");
     check(controls.players[1].rumble == RUMBLE_LIGHT && controls.players[0].rumble == RUMBLE_FULL, "each has a strength of his own");
 
@@ -1203,7 +1206,6 @@ void testControls(Launcher& launcher, SDL_Window* window, const std::function<vo
     check(!menu.isListening() && controls.players[2].keys[N64_Z] == SDL_SCANCODE_7, "but a free one");
 
     // Ours, which the N64 had no button for.
-    clickIn(menu.backRect());
     openPlayer(launcher, window, 0);
     clickControl(LIGHTS_INPUT, KEY);
     pressKey(launcher, SDLK_G);
@@ -1238,16 +1240,16 @@ void testControls(Launcher& launcher, SDL_Window* window, const std::function<vo
     const std::array<int, MAX_SCREEN_PLAYERS> persons = choices.persons;
     openPlayer(launcher, window, 3);
     clickChoice(launcher, window, "Rumble", "Medium");
-    clickIn(menu.backRect());
-    clickIn(boxes.crossRect(1));
+    clickIn(tabs.crossRect(1));
+    check(menu.shownPlayer() == 2, "the tab that was open stays open");
     check(choices.player_count == 3 && controls.players[0] == before.players[0] && controls.players[1] == before.players[2] && controls.players[2].rumble == RUMBLE_MEDIUM &&
               choices.persons[1] == persons[2] && choices.persons[2] == persons[3],
           "those after a removed player move up with their keys, buttons and rumble");
-    clickIn(boxes.addRect());
+    clickIn(tabs.addRect());
     check(choices.player_count == 4 && controls.players[3] == Controls().players[3] && choices.persons[3] != persons[1], "who is added starts with the defaults");
-    clickIn(boxes.crossRect(3));
-    clickIn(boxes.crossRect(2));
-    clickIn(boxes.crossRect(1));
+    clickIn(tabs.crossRect(3));
+    clickIn(tabs.crossRect(2));
+    clickIn(tabs.crossRect(1));
     const PlayerControls& second = controls.players[1];
     check(choices.player_count == 1 && second.pad == Controls().players[1].pad && second.keys[N64_STICK_LEFT] == SDL_SCANCODE_LEFT &&
               controls.players[0].keys[N64_Z] == SDL_SCANCODE_UP && second.keys[N64_Z] != SDL_SCANCODE_UP,
@@ -1714,7 +1716,6 @@ void lookAtSettings(Launcher& launcher, SDL_Window* window, std::set<std::string
         lookAtTexts(launcher, english, too_long);
         if (tab == TAB_CONTROLS) {
             openPlayer(launcher, window, MAX_SCREEN_PLAYERS - 1);
-            pressKey(launcher, SDLK_ESCAPE);
             lookAtTexts(launcher, english, too_long);
             openPlayer(launcher, window, 0);
         } else {
@@ -1723,6 +1724,9 @@ void lookAtSettings(Launcher& launcher, SDL_Window* window, std::set<std::string
         pressKey(launcher, SDLK_UP);
         lookAtTexts(launcher, english, too_long);
         pressKey(launcher, SDLK_RIGHT);
+        if (tab == TAB_CONTROLS) {
+            pressKey(launcher, SDLK_DOWN);  // from his tab
+        }
         const int first = menu.selectedRow();
         while (menu.selectedRow() >= 0) {
             lookAtTexts(launcher, english, too_long);
@@ -1828,7 +1832,6 @@ void testOverlaps(SDL_Window* window, SDL_Renderer* renderer, const std::string&
         if (tab == TAB_CONTROLS) {
             for (int players = 1; players <= MAX_SCREEN_PLAYERS; players++) {
                 openPlayer(launcher, window, players - 1);
-                pressKey(launcher, SDLK_ESCAPE);
                 look();
             }
             openPlayer(launcher, window, 1);
@@ -1836,6 +1839,10 @@ void testOverlaps(SDL_Window* window, SDL_Renderer* renderer, const std::string&
         pressKey(launcher, SDLK_UP);
         look();
         pressKey(launcher, SDLK_RIGHT);
+        if (tab == TAB_CONTROLS) {
+            look();
+            pressKey(launcher, SDLK_DOWN);  // from the player's tab
+        }
         const int first = menu.selectedRow();
         for (int last = -1; menu.selectedRow() > last; pressKey(launcher, SDLK_DOWN)) {
             last = menu.selectedRow();
