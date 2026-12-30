@@ -1034,7 +1034,8 @@ Controls n64Controls() {
 // The section Dev: rows and keys that a player may not want.
 void testDev(Launcher& launcher, SDL_Window* window) {
     Settings& settings = launcher.settings();
-    check(!Settings{}.has_debug_panel && !Settings{}.has_lights_key, "the debug panel and the key for all lights are off at first");
+    const Settings first;
+    check(!first.shows_world_editor && !first.shows_animation_maker && !first.shows_object_editor && !first.has_debug_panel && !first.has_lights_key, "the tools for mods are off at first");
     bool all_switch = true;
     for (const auto& [name, setting] : {std::pair{"World Editor", &Settings::shows_world_editor}, {"Animation Maker", &Settings::shows_animation_maker}, {"Object Editor", &Settings::shows_object_editor},
                                         {"Debug panel (F3)", &Settings::has_debug_panel}, {"All lights (F4)", &Settings::has_lights_key}}) {

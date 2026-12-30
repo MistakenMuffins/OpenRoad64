@@ -78,11 +78,11 @@ struct Settings {
     bool allow_mod_downloads = false;  // when hosting: who joins gets the mods that he lacks
     bool host_for_network = true;
 
-    // For those who make mods. What is off here only has no row or key: scripts can still open it.
-    bool shows_world_editor = true;  // in the main menu, as the next two
-    bool shows_object_editor = true;
-    bool shows_animation_maker = true;
-    // These two change a race, so nobody shall come upon them by accident.
+    // For those who make mods. All of it is off at first, so that nobody comes upon it by accident. What is off here only has no
+    // row or key: scripts can still open it.
+    bool shows_world_editor = false;  // in the main menu, as the next two
+    bool shows_object_editor = false;
+    bool shows_animation_maker = false;
     bool has_debug_panel = false;  // F3 and its row in the pause menu
     bool has_lights_key = false;   // F4
     bool shows_viewer = true;     // on the first screen, in developer builds

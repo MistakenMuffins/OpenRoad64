@@ -1541,7 +1541,7 @@ Any other name makes a group of your own, for `rider.playFrom("my_mod:joy")`; ot
 
 ### The Animation Maker
 
-"Animation Maker" in the main menu makes such movements without Blender. Choose a part of the body with a click or in the list, turn it
+"Animation Maker" in the main menu (switch it on under Settings, Dev) makes such movements without Blender. Choose a part of the body with a click or in the list, turn it
 with the rings (`R`, then `X`, `Y` or `Z` and a number, as in Blender), go on along the timeline and turn it again: each turn makes a key,
 and between the keys it goes on smoothly. The torso takes the whole body with it and can be moved too (`G`). "Start from" begins with one of the
 game's own animations, on top of which your turns come. "Ride along" shows it as a race does. "Save" writes `anims/anim_<name>.json` into the
@@ -1775,7 +1775,7 @@ other models. Riders and vehicles are lit by the color of the ground under them.
 
 A gameplay mod can add things and roads to the world with a file `world.json` beside its `mod.json`. Every mod has its own: the
 game loads those of all mods, in the order in which the mods load, and all of them together are the world. The easiest way to
-make one is "World Editor" in the main menu, which writes it. Choose the mod at the bottom of its panel, or the last one there
+make one is "World Editor" in the main menu (switch it on under Settings, Dev), which writes it. Choose the mod at the bottom of its panel, or the last one there
 for a new mod; what other mods have placed is shown, but only its own mod can change it. Without such a mod the world is
 exactly the original's.
 
@@ -1972,7 +1972,7 @@ script is needed, and the player's switch "Blocky shadows" is for them too. A la
 else whose middle it is that close to, so a head lamp isn't hidden by its own bike. The 16 lamps that light the most within 100 metres of
 the camera have shadows. A `SPOT` lights the ground wherever it meets it, so it may also be on something that flies.
 
-The easiest way to place lights is "Object Editor" in the main menu: choose a thing, choose "Head lamp" and click on "Place this light", then on the thing. "Mark a window" marks one with two clicks, on a building or on anything else. "Color" gives the next light a colour of its own, such as a red "Only a glow" for the top of a tower.
+The easiest way to place lights is "Object Editor" in the main menu (switch it on under Settings, Dev): choose a thing, choose "Head lamp" and click on "Place this light", then on the thing. "Mark a window" marks one with two clicks, on a building or on anything else. "Color" gives the next light a colour of its own, such as a red "Only a glow" for the top of a tower.
 
 Lamps, lit windows and the lights of bikes and vehicles need no mod: they shine by themselves as soon as it is dark enough, at night
 as well as in a dark storm, and the brighter it gets the weaker they are, until by day there is nothing to see. So their switches are on

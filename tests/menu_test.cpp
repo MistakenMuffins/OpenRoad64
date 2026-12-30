@@ -811,6 +811,12 @@ private:
     }
 
     void testOptions() {
+        Settings& tools = m_launcher.settings();
+        tools.shows_world_editor = tools.shows_animation_maker = tools.shows_object_editor = false;
+        settle();
+        check(!hasRow("world_editor") && !hasRow("animation_maker") && !hasRow("object_editor") && hasRow("options"), "at first the main menu has no editors");
+        picture("main_first");
+        tools.shows_object_editor = true;
         m_launcher.settings().shows_world_editor = m_launcher.settings().shows_animation_maker = false;
         settle();
         check(!hasRow("world_editor") && !hasRow("animation_maker") && hasRow("object_editor"), "an editor that is switched off has no row");
@@ -1245,6 +1251,7 @@ int main(int argc, char** argv) {
         SDL_RemovePath(settings_path.c_str());
         Settings settings;
         settings.rom_path = argv[1];
+        settings.shows_world_editor = settings.shows_object_editor = settings.shows_animation_maker = true;  // off for players at first
         saveSettings(settings_path, settings);
         if (only_races) {
             writeRaces(argv[1]);

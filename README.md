@@ -28,13 +28,13 @@ all of them can be changed.
 - Computer riders, fighting, traffic, people at the road and the police, or play as the police yourself
 - Up to four players on one PC, or online with others
 - Any resolution up to 32:9, more than 60 pictures a second, sunlight, shadows, weather, and the original's look if you like that better
-- Replays, a World Editor, an Animation Maker, and mods made with Lua: see [Making mods](docs/modding.md)
+- Replays, and mods made with Lua: see [Making mods](docs/modding.md). There are editors for them, see "For power users"
 
 ### For power users
 
-Settings, Dev has tools for those who make mods or like to take things apart: a debug panel for races (F3), a key for all lights (F4),
-reading the mods again, and which editors the main menu shows. F3 and F4 are off at first, because they change the race. If something
-looks broken after using them, switch them off and start a new race before you report it.
+Settings, Dev has tools for those who make mods or like to take things apart: the World Editor, the Animation Maker and the Object
+Editor in the main menu, a debug panel for races (F3) and a key for all lights (F4). **All of them are off at first**; switch on what you
+need. If something looks broken after using them, switch them off and start a new race before you report it.
 
 ### Good to know
 
