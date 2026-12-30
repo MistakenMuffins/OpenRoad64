@@ -215,6 +215,7 @@ and not `onRaceEnd` and `onRide`.
 | `rider.animation()` | Race | The ID of the one that he makes, or `nil` |
 | `rider.powerUp()` | Race | Two values: its kind, and how many seconds are left |
 | `rider.isAttacking()` | Race | Also while he only holds his arm up |
+| `rider.attack()` | Race | The blow that he is making, or `nil` when `isAttacking` is `false`: a table with `side`, `weapon`, `move` and `shows_weapon`. `side` is `"left"` or `"right"`, seen from him: the hand or foot that he uses. `weapon` is what with, `Weapon.HANDS` also for kicks, whatever `rider.weapon()` has selected. `move` is an `AttackMove`, and `shows_weapon` is `true` while the weapon is seen in his hand |
 | `rider.isStunned()` | Race | By a tazer or a cattle prod: he can't steer |
 | `rider.isBlinded()` | Race | By mace |
 | `rider.isIt()` | Race | In `GameMode.TAG`: he has to catch the others |

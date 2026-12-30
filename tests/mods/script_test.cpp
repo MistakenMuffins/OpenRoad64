@@ -99,6 +99,21 @@ void testRider() {
     fight.scripts->onPickup(fight.world, {.kind = RideEventKind::PICKED_UP, .rider = fight.axle, .pickup = PickupKind::TAZER});
     expect(sharedValue(fight, "test_mod:blow") == SharedValue(std::string("AttackMove.CHAIN_BACK 25.0 7.0true")), "onBlow");
     expect(sharedValue(fight, "test_mod:found") == SharedValue(std::string("Axle Pickup.TAZER")), "onPickup");
+    TestRace striker("events.onStep(function() local a = race.riders()[1].attack()\n"
+                     "  shared.blow = a and a.side .. ' ' .. a.weapon .. ' ' .. a.move .. ' ' .. tostring(a.shows_weapon) or 'none' end)");
+    const auto expectBlow = [&](bool attacking, float side, Weapon weapon, AttackMove move, bool shows_weapon, const char* wanted) {
+        RiderAttack& attack = (*striker.world.riders.begin()).value.body.attack;
+        attack.attacking = attacking;
+        attack.side = side;
+        attack.weapon = weapon;
+        attack.move = move;
+        attack.shows_weapon = shows_weapon;
+        striker.scripts->onStep(striker.world);
+        expect(sharedValue(striker, "test_mod:blow") == SharedValue(std::string(wanted)), wanted);
+    };
+    expectBlow(false, 1, Weapon::TAZER, AttackMove::TAZER, false, "none");
+    expectBlow(true, 1, Weapon::TAZER, AttackMove::TAZER, true, "left Weapon.TAZER AttackMove.TAZER true");
+    expectBlow(true, -1, Weapon::HANDS, AttackMove::KICK, false, "right Weapon.HANDS AttackMove.KICK false");
     TestRace zones("events.onZoneEnter(function(event) shared.entered = event.zone .. ' ' .. event.rider.name() end)\n"
                    "events.onZoneLeave(function(event) shared.left = event.zone .. ' ' .. event.rider.name() end)");
     const Zone crossing = {*TextId::parse("other_mod:cow_crossing"), {}, 10, 6};

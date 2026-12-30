@@ -1808,6 +1808,17 @@ int riderAttachments(ScriptState& state, const Rider& rider, const Args& args) {
     return giveBack(args, list);
 }
 
+// The move that he makes now, and with which hand or foot.
+int riderAttack(ScriptState& state, const Rider& rider, const Args& args) {
+    args.expectCount(0);
+    const RiderAttack& attack = rider.body.attack;
+    if (!attack.attacking) {
+        return giveBack(args, sol::lua_nil);
+    }
+    return giveBack(args, state.sandbox.lua().create_table_with("side", attack.side > 0 ? "left" : "right", "weapon", enumToText(attack.weapon), "move",
+                                                                enumToText(attack.move), "shows_weapon", attack.shows_weapon));
+}
+
 constexpr RiderFunction RIDER_FUNCTIONS[] = {
     {"addDamage", nullptr, riderAddDamage},
     {"setHealth", nullptr, riderSetHealth},
@@ -1850,6 +1861,7 @@ constexpr RiderFunction RIDER_FUNCTIONS[] = {
     {"weapons", nullptr, nullptr, riderWeapons},
     {"powerUp", riderPowerUp},
     {"isAttacking", riderIsAttacking},
+    {"attack", nullptr, nullptr, riderAttack},
     {"isStunned", riderIsStunned},
     {"isBlinded", riderIsBlinded},
     {"isIt", riderIsIt},
