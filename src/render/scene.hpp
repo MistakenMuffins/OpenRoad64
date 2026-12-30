@@ -202,7 +202,7 @@ struct LightPool {
 
 // A lamp. On the ground it makes its puddle, and it lights whatever else is in its cone. Its beam and its glow are seen in the
 // air. With RenderSettings::has_shadows things throw shadows in its light, but never the one that it is on: whatever is around the
-// lamp itself. A view shows the nearest MOST_LIGHTS of them, and shadows of those that light the most near the camera.
+// lamp itself. A view shows the nearest MOST_LIGHTS of those that reach into it, and shadows of those that light the most near the camera.
 struct Light {
     Vec3d position;
     Vec3f direction = {1, 0, 0};  // length 1
@@ -223,7 +223,7 @@ struct Light {
     bool halo_around = false;  // seen from everywhere, not only by whoever looks into the lamp
     bool halo_always = false;  // from near too, to show how large it is
 };
-constexpr std::size_t MOST_LIGHTS = 64;
+constexpr std::size_t MOST_LIGHTS = 256;  // two for each rider of a pack, and more for cars and the road
 constexpr std::size_t MOST_HALOS = 512;
 constexpr float HALOS_END = 2500;  // metres from the camera
 

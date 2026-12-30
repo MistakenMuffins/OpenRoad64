@@ -82,8 +82,8 @@ vec3 poolOf(GpuView view, GpuLight lamp, vec3 place) {
 vec3 poolsAt(GpuView view, vec3 place) {
     const float APART = 0.15;
     vec3 sum = vec3(0.0);
-    const uint tile = lampTile(view) + 2u;
-    for (uint i = 0u; i < 2u; i++) {
+    const uint tile = lampTile(view) + LAMP_TILE_PART;
+    for (uint i = 0u; i < LAMP_TILE_PART; i++) {
         for (uint lamps = view.lamp_tiles.at[tile + i]; lamps != 0u; lamps &= lamps - 1u) {
             GpuLight lamp = view.lights.at[i * 32u + uint(findLSB(lamps))];
             const vec3 pool = poolOf(view, lamp, place);
@@ -119,7 +119,7 @@ vec3 capLight(vec3 light, float most) {
 vec3 lampsAt(GpuView view, vec3 place, vec3 normal, float apart) {
     vec3 sum = vec3(0.0);
     const uint tile = lampTile(view);
-    for (uint i = 0u; i < 2u; i++) {
+    for (uint i = 0u; i < LAMP_TILE_PART; i++) {
         for (uint lamps = view.lamp_tiles.at[tile + i]; lamps != 0u; lamps &= lamps - 1u) {
             GpuLight lamp = view.lights.at[i * 32u + uint(findLSB(lamps))];
             const vec3 light = lampOn(view, lamp, place, normal);

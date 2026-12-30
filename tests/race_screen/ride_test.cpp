@@ -3861,6 +3861,48 @@ void testPackAtDusk(Drawing& drawing, const std::string& folder) {
     }
 }
 
+// A car's lamps light the road behind a hundred bikes too, though each of those has two lamps that are nearer.
+void testLampsBehindPack(Drawing& drawing, const std::string& folder) {
+    std::map<int, int> lit;  // by the number of bikes: how many pixels the car's lamps change
+    for (const int bikes : {0, 100}) {
+        RaceChoices choices = choose("base:track_milk_run", 1);
+        choices.computer_riders.count = 0;
+        choices.vehicles_per_km = choices.people_per_km = 0;
+        choices.sun_height = 10;
+        Hands ride(drawing, choices, folder);
+        ride.settings.has_sunlight = true;
+        drawing.renderer->setSettings(renderSettings(ride.settings));
+        ride.waitForStart();
+        World& world = const_cast<World&>(ride.world());
+        const Body& own = ride.rider().machine.body;
+        const float heading = std::atan2(own.axes.x.y, own.axes.x.x);
+        const auto placeAt = [&](float ahead, float left) { return RR_vec3Add(own.pos, RR_vec3Add(RR_vec3Scale(own.axes.x, ahead), RR_vec3Scale(own.axes.y, left))); };
+        const auto& models = world.content.things->placed_models;
+        const auto model = std::ranges::find(models, *modelOfBike(ride.rider().bike));
+        expect(model != models.end(), "a parked bike has a model");
+        for (int i = 0; i < bikes; i++) {  // on both sides, so that the car is seen between them
+            const float left = (i % 2 == 0 ? 1.0f : -1.0f) * (5 + static_cast<float>(i / 2 % 5));
+            const ObjectId bike = addObject(world, static_cast<int>(model - models.begin()), placeAt(6 + 4 * static_cast<float>(i / 10), left), heading);
+            world.objects.find(bike)->lights.set(ALL_LAMPS, true);
+        }
+        const VehicleId car = addFreeCar(world, 0, RR_vec3Add(placeAt(60, 0), {0, 0, 0.5f}), heading + PI);
+        ride.go(3);
+        const auto look = [&](bool is_on) {
+            world.vehicles.find(car)->lights.set(ALL_LAMPS, is_on);
+            ride.go(0.1);
+            const Picture picture = ride.look(1280, 720);
+            savePicture(picture, std::format("{}/behind_{}_{}.ppm", folder, bikes, is_on ? "on" : "off"));
+            return picture;
+        };
+        const Picture off = look(false), on = look(true);
+        for (std::size_t i = 0; i < on.pixels.size(); i += 4) {
+            lit[bikes] += on.pixels[i] > off.pixels[i] + 8 ? 1 : 0;
+        }
+    }
+    std::printf("      the car lights %d pixels, behind the bikes %d\n", lit[0], lit[100]);
+    expect(lit[0] > 200 && lit[100] * 10 > lit[0] * 7 && lit[100] * 10 < lit[0] * 13, "the lamps of a car light the road behind many bikes too");
+}
+
 // Every bike cut into its loose pieces, each an object where it belongs, looks as before. And a rider's bike can lose some.
 void testLoosePieces(Drawing& drawing, const std::string& folder) {
     RaceChoices choices = choose("base:track_milk_run", 1);
@@ -7554,6 +7596,7 @@ int main(int argc, char** argv) {
         }
         if (part == "pack") {
             testPackAtDusk(*drawing, folder);
+            testLampsBehindPack(*drawing, folder);
             stopWatchdog();
             expect(log.problems() == 0, "nothing in the log");
             return finishTest("ride_test");

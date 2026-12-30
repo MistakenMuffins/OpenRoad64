@@ -92,7 +92,7 @@ Shape poolShape(const GpuView& view, const GpuLight& lamp, const Vec3f& place) {
 }
 
 // The tiles that the shape touches, row by row. The two ends of a shape without dents in a row lie on lines between its points.
-void add(LampTiles& tiles, const Shape& shape, std::uint64_t LampTile::* lamps, std::uint64_t bit) {
+void add(LampTiles& tiles, const Shape& shape, LampBits LampTile::* lamps, std::size_t lamp) {
     constexpr int ACROSS = static_cast<int>(LAMP_TILES_ACROSS), DOWN = static_cast<int>(LAMP_TILES_DOWN);
     const auto tileOf = [](float at, int count) { return static_cast<int>(std::floor(std::clamp((at + 1) / 2, -1.0f, 2.0f) * static_cast<float>(count))); };
     struct Row {
@@ -118,7 +118,7 @@ void add(LampTiles& tiles, const Shape& shape, std::uint64_t LampTile::* lamps, 
         const Row& row = rows[static_cast<std::size_t>(y)];
         const int right = std::min(tileOf(row.right + MARGIN, ACROSS), ACROSS - 1);
         for (int x = std::max(tileOf(row.left - MARGIN, ACROSS), 0); x <= right; x++) {
-            tiles[static_cast<std::size_t>(y * ACROSS + x)].*lamps |= bit;
+            (tiles[static_cast<std::size_t>(y * ACROSS + x)].*lamps)[lamp / 32] |= 1u << (lamp % 32);
         }
     }
 }
@@ -131,12 +131,11 @@ void fillLampTiles(const GpuView& view, std::span<const GpuLight> lamps, LampTil
         const GpuLight& lamp = lamps[i];
         const Vec3f place = {static_cast<float>(lamp.cell_x - view.eye_cell_x) * CELL_SIZE + (lamp.x - view.eye_x), static_cast<float>(lamp.cell_y - view.eye_cell_y) * CELL_SIZE + (lamp.y - view.eye_y),
                              static_cast<float>(lamp.cell_z - view.eye_cell_z) * CELL_SIZE + (lamp.z - view.eye_z)};
-        const std::uint64_t bit = std::uint64_t(1) << i;
         if (lamp.brightness > 0) {
-            add(tiles, coneShape(view, lamp, place), &LampTile::surfaces, bit);
+            add(tiles, coneShape(view, lamp, place), &LampTile::surfaces, i);
         }
         if (lamp.pool > 0) {
-            add(tiles, poolShape(view, lamp, place), &LampTile::pools, bit);
+            add(tiles, poolShape(view, lamp, place), &LampTile::pools, i);
         }
     }
 }

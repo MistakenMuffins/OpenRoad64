@@ -10,11 +10,12 @@
 #include "scene.hpp"
 
 // One bit for each lamp, in the order of GpuView::lights.
+using LampBits = std::array<std::uint32_t, LAMP_TILE_PART>;
 struct LampTile {
-    std::uint64_t surfaces = 0;  // those that may light something in this tile
-    std::uint64_t pools = 0;     // those whose puddle may lie in it
+    LampBits surfaces = {};  // those that may light something in this tile
+    LampBits pools = {};     // those whose puddle may lie in it
 };
-static_assert(MOST_LIGHTS <= 64 && sizeof(LampTile) == LAMP_TILE_NUMBERS * sizeof(std::uint32_t));
+static_assert(MOST_LIGHTS <= LAMP_TILE_PART * 32 && sizeof(LampTile) == LAMP_TILE_NUMBERS * sizeof(std::uint32_t));
 
 // Row by row from the top left.
 using LampTiles = std::array<LampTile, LAMP_TILES_ACROSS * LAMP_TILES_DOWN>;

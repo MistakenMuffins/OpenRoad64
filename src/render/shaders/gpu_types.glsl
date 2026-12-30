@@ -31,7 +31,8 @@ const uint LIGHT_BY_NORMALS = 2u;  // and what faces the sun is brighter, with t
 // A view is divided into tiles, and each knows which lamps can reach it: see lamp_tiles.hpp
 const uint LAMP_TILES_ACROSS = 48u;
 const uint LAMP_TILES_DOWN = 27u;
-const uint LAMP_TILE_NUMBERS = 4u;  // two with a bit for each lamp that lights surfaces there, then two for the puddles
+const uint LAMP_TILE_PART = 8u;  // so many numbers have a bit for each lamp: see MOST_LIGHTS
+const uint LAMP_TILE_NUMBERS = 2u * LAMP_TILE_PART;  // first the lamps that light surfaces there, then those with a puddle there
 const uint LAMP_MAPS_ACROSS = 4u;   // the lamps' shadow map is divided into so many parts, and down as well
 const float POOL_DEEPEST = 4.0f;    // a lamp's puddle ends on ground that is so many times further below it than its floor
 

@@ -78,7 +78,9 @@ int main() {
         LampTiles tiles;
         fillLampTiles(view, lamps, tiles);
         for (const LampTile& tile : tiles) {
-            known += static_cast<std::uint64_t>(std::popcount(tile.surfaces) + std::popcount(tile.pools));
+            for (std::size_t i = 0; i < LAMP_TILE_PART; i++) {
+                known += static_cast<std::uint64_t>(std::popcount(tile.surfaces[i]) + std::popcount(tile.pools[i]));
+            }
             all += 2 * MOST_LIGHTS;
         }
         for (int i = 0; i < 3000; i++) {
@@ -90,9 +92,10 @@ int main() {
             if (tile == nullptr) {
                 continue;
             }
+            const auto knows = [number](const LampBits& bits) { return (bits[number / 32] >> (number % 32) & 1) != 0; };
             const bool is_lit = lightsSurface(lamps[number], from_lamp), has_puddle = hasPuddle(lamps[number], from_lamp);
             lit += is_lit, puddles += has_puddle;
-            missed += (is_lit && (tile->surfaces >> number & 1) == 0) + (has_puddle && (tile->pools >> number & 1) == 0);
+            missed += (is_lit && !knows(tile->surfaces)) + (has_puddle && !knows(tile->pools));
         }
     }
     std::printf("      %d lit places, %d in puddles, %d missed; a tile knows %.0f%% of the lamps\n", lit, puddles, missed, 100.0 * static_cast<double>(known) / static_cast<double>(all));

@@ -693,7 +693,8 @@ void SceneDrawer::setWeather(GpuView& out, const View& view) const {
 }
 
 void SceneDrawer::setLamps(GpuView& out, const View& view, const PixelRect& rect, FrameMemory& memory) {
-    const Vec3f ahead = axesOf(out).ahead;
+    const auto [right, up, ahead] = axesOf(out);
+    const float side_x = std::sqrt(1 + out.zoom_x * out.zoom_x), side_y = std::sqrt(1 + out.zoom_y * out.zoom_y);
     std::vector<std::pair<float, const Light*>> near;
     for (const Scene* const shown : {view.scene, view.only_here}) {
         if (shown == nullptr) {
@@ -703,7 +704,12 @@ void SceneDrawer::setLamps(GpuView& out, const View& view, const PixelRect& rect
             const Vec3f from_eye = {static_cast<float>(light.position.x - view.camera.eye.x), static_cast<float>(light.position.y - view.camera.eye.y),
                                     static_cast<float>(light.position.z - view.camera.eye.z)};
             const float before = dot(from_eye, ahead);
-            if ((light.brightness > 0 || light.glow > 0) && before > -light.reach && before < out.far_limit + light.reach) {
+            // A ball around all that it lights. Only lamps whose ball is in the picture take one of the places.
+            const float pool = light.pool.strength > 0 ? std::hypot(light.pool.ahead + light.pool.half_length, light.pool.half_width, light.pool.height) * POOL_DEEPEST : 0;
+            const float around = std::max(light.reach, pool);
+            const bool is_seen = before > -around && before < out.far_limit + around && std::abs(dot(from_eye, right)) * out.zoom_x - before < around * side_x &&
+                                 std::abs(dot(from_eye, up)) * out.zoom_y - before < around * side_y;
+            if ((light.brightness > 0 || light.glow > 0) && is_seen) {
                 near.emplace_back(dot(from_eye, from_eye), &light);
             }
         }
