@@ -2499,7 +2499,7 @@ somebody plays the Big Game: ask `big_game.player()` first.
 | `setup.tracksOf(level)` | Always | The IDs of the tracks of that `RaceLevel`'s races, in their order. Tracks of mods come last on every level from 1 to 5, but a race of a world.json only on its own. The arenas aren't in it |
 | `setup.bikes()` | Always | A list of `{ id, name_key, is_cruiser, level, acceleration, handling, durability }`: in `GameMode.COP` only the police's, else all others. `level` is the one whose shop has it; the last three are the shop's ratings, 0 to 100 |
 | `setup.physicsChoices()` | Always | A list of `{ steps_per_second, has_n64_jumps }` |
-| `setup.race()` | Always | `{ track, mode, level, is_level_automatic, steps_per_second, has_n64_jumps, handling, computer_riders, computer_skill, computer_aggression, vehicles_per_km, people_per_km, police_riders, police_per_km, sun_height, day_minutes, weather, is_people_automatic, is_traffic_automatic, is_police_automatic }` of the next race |
+| `setup.race()` | Always | `{ track, mode, level, is_level_automatic, steps_per_second, has_n64_jumps, handling, computer_riders, computer_skill, computer_aggression, vehicles_per_km, people_per_km, police_riders, police_per_km, sun_height, day_minutes, weather, is_people_automatic, is_traffic_automatic, is_police_automatic, is_time_random, is_weather_random }` of the next race. With `is_time_random` or `is_weather_random` the time or the weather is only drawn when the race starts |
 | `setup.setTrack(id)` | Menu | If the mode doesn't fit the track, it becomes `GameMode.THREE_LAPS` on a circuit and `GameMode.THRASH` on a road. A [race of a world.json](#races) brings its own riders, level, weather and so on, and with the next track they are as before |
 | `setup.setMode(mode)` | Menu | A `GameMode`. Laps, Tag and Deathmatch need a circuit, and a road only has `THRASH`, `PED_HUNT` and `COP`; `FREE_ROAM` goes with any track. With `COP` all players get the police's sports bike, and their own again with another mode |
 | `setup.setLevel(level)` | Menu | A `RaceLevel`, or `nil` for the one that fits the fastest bike. `COP` only with `GameMode.COP` |
@@ -2510,9 +2510,9 @@ somebody plays the Big Game: ask `big_game.player()` first.
 | `setup.setComputerAggression(factor)` | Menu | How often they hit and kick, 0 to 10: 1 is as in the original |
 | `setup.aggressions()`, `setup.weatherKinds()`, `setup.dayTimes()` | Always | What the game's own menus offer, lists of `{ key, factor }`, `{ key, parts }` and `{ key, sun_height }`. `langText(key)` is the name, and `parts` is for `setup.setWeather` |
 | `setup.setVehicles(per_km)` | Menu | 0 to 1000, or `nil` for as many as the original has in such a race |
-| `setup.setSunHeight(degrees)` | Menu | The time of day at the start, -90 to 90, as in `sky.changeSun` |
+| `setup.setSunHeight(degrees)` | Menu | The time of day at the start, -90 to 90, as in `sky.changeSun`. `nil`: one of `setup.dayTimes()`, another in every race |
 | `setup.setDayLength(minutes)` | Menu | As `sky.setDayLength` |
-| `setup.setWeather({ rain =, snow =, fog =, fog_clouds =, clouds =, darkness =, wind =, lightning =, wet_road = })` | Menu | Each from 0 to 1; what you leave out is 0 |
+| `setup.setWeather({ rain =, snow =, fog =, fog_clouds =, clouds =, darkness =, wind =, lightning =, wet_road = })` | Menu | Each from 0 to 1; what you leave out is 0. `nil` instead of the table: one of `setup.weatherKinds()`, another in every race |
 | `setup.setPeople(per_km)` | Menu | The same for the people at the road. The original doesn't let heavy traffic and lots of people go together; only the game's own Thrash options hold to that |
 | `setup.setPolice(riders, per_km)` | Menu | How many of the computer's police can be out at once, 0 to 50, and how often one comes, for each kilometre. `nil` leaves it to the mode. The original has 0, 1, 2 or 3 with 0, 0.2, 0.25 or 1, and no lots of opponents together with the most police; only the game's own Thrash options hold to that. In Tag and Deathmatch, where the original has none, they get no points and are never "it"; if they bust who is "it", the next one in the race is |
 | `setup.giveBikes(level)` | Menu | Everybody at this PC gets a bike of that `RaceLevel`'s shop: his own if it is there, else the first of the same kind |
@@ -2540,7 +2540,7 @@ somebody plays the Big Game: ask `big_game.player()` first.
 | `online.stopPicking()` | Menu | Only for the host: back to choosing the race |
 | `online.isPicking()` | Always | |
 | `online.leave()` | Menu | Not during a race: there it is `game.leave()` |
-| `online.race()` | Always | What the host has chosen, like `setup.race()` but without the fields `is_..._automatic`; `nil` if not connected |
+| `online.race()` | Always | What the host has chosen, like `setup.race()` but without the fields `is_..._automatic` and `is_..._random`; `nil` if not connected |
 | `online.missingMods()` | Always | Which of the host's mods this PC doesn't have: a list of texts with their names and versions. Empty if it has all of them |
 | `online.missingSize()` | Always | How much there would be to download, such as `1.4 MB` |
 | `online.getMods()` | Menu | Gets them from the host |

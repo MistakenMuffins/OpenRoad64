@@ -103,7 +103,11 @@ private:
     std::unique_ptr<HostThread> m_host;  // before the client, so that it goes last
     std::unique_ptr<Client> m_client;
     std::string m_address;  // where the others find the host
+    RaceSetup drawnSetup() const;
+
     std::optional<RaceSetup> m_setup;  // that the host has been told
+    bool m_draws_time = false;  // for each race, see drawSky()
+    bool m_draws_weather = false;
     std::vector<RiderWish> m_wishes;
     std::uint32_t m_race_left = 0;  // ClientRace::raceNumber() of the last one whose picture was left
     std::optional<Uint64> m_ends_at_ns;  // the race is over, but the others may still look at the results

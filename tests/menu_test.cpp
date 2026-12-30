@@ -99,11 +99,11 @@ public:
         const ComputerRiders riders_before = choices.computer_riders;
         clickValue("race", 0.02f);
         check(track() == "my_races:race_1" && row("race").value == "7" && row("level").value == "1", "the custom race is behind the six of level 1, not " + row("race").value + ": " + track());
-        check(choices.computer_riders == ComputerRiders{4, riders_before.skill, 2} && choices.police && choices.police->most_riders == 2 && choices.weather.rain > 0 && choices.sun_height == -24, "with its own riders, police, weather and time");
+        check(choices.computer_riders == ComputerRiders{4, riders_before.skill, 2} && choices.police && choices.police->most_riders == 2 && choices.weather && choices.weather->rain > 0 && choices.sun_height == -24.0f, "with its own riders, police, weather and time");
         settle();
         picture("custom_race");
         clickValue("race");
-        check(track().starts_with("base:") && choices.computer_riders == riders_before && !choices.police && choices.weather.rain == 0 && row("race").value == "1", "the next race is as it was before");
+        check(track().starts_with("base:") && choices.computer_riders == riders_before && !choices.police && !choices.weather && !choices.sun_height && row("race").value == "1", "the next race is as it was before");
         for (int i = 0; i < 10 && row("level").value != langText("race.level.custom"); i++) {
             clickValue("level");
         }
@@ -166,7 +166,7 @@ public:
         settle();
         picture("custom_big_game");
         ride([&](Rider& rider) {
-            check(track() == "my_races:race_1" && choices.computer_riders.count == 4 && choices.computer_riders.aggression == 2 && choices.weather.rain > 0, "which is ridden as it was made");
+            check(track() == "my_races:race_1" && choices.computer_riders.count == 4 && choices.computer_riders.aggression == 2 && choices.weather && choices.weather->rain > 0, "which is ridden as it was made");
             rider.info.finished = true;
             rider.place = 1;
         });
@@ -493,8 +493,17 @@ private:
         scrollTo("day_length");
         clickValue("day_length");
         check(row("day_length").value != langText("race.day_length.still"), "the time can pass");
+        scrollTo("time");
+        check(row("time").value == langText("race.random") && !m_launcher.raceChoices().sun_height, "at first the time is left to chance");
+        clickValue("time");
+        check(row("time").value == langText("race.time.day") && m_launcher.raceChoices().sun_height == 45.0f, "one can choose the day");
+        clickValue("time", 0.02f);
+        check(row("time").value == langText("race.random") && !m_launcher.raceChoices().sun_height, "and leave it to chance again");
         scrollTo("weather");
-        for (int i = 0; i < 8 && row("weather").value != langText("race.weather.storm"); i++) {
+        check(row("weather").value == langText("race.random") && !m_launcher.raceChoices().weather, "so is the weather");
+        clickValue("weather");
+        check(row("weather").value == langText("race.weather.clear") && m_launcher.raceChoices().weather == Weather{}, "one can choose that it is clear");
+        for (int i = 0; i < 9 && row("weather").value != langText("race.weather.storm"); i++) {
             clickValue("weather");
         }
         check(row("weather").value == langText("race.weather.storm"), "there are thunderstorms");
@@ -510,7 +519,7 @@ private:
         check(row("weather").value == langText("race.weather.own"), "that is a weather of one's own");
         scrollTo("weather");
         clickValue("weather");
-        check(row("weather").value == langText("race.weather.clear"), "after which it is clear again");
+        check(row("weather").value == langText("race.random") && !m_launcher.raceChoices().weather, "after which it is left to chance again");
         scrollTo("day_length");
         while (row("day_length").value != langText("race.day_length.still")) {
             clickValue("day_length");

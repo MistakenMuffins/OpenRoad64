@@ -94,6 +94,7 @@ void LocalRace::restart() {
     m_script_steps.raceBegins();
     m_world.rules = rulesOf(m_choices);
     m_world.random.seed = m_seed.value_or(static_cast<std::uint32_t>(SDL_GetPerformanceCounter()));
+    drawSky(m_world.rules, !m_choices.sun_height, !m_choices.weather, m_world.random.seed);
     m_riders.clear();
     if (!startRace(m_world, m_choices.track, riders)) {
         LOG_ERROR("race", "can't start on {}", m_choices.track.text());

@@ -228,11 +228,20 @@ void OnlineGame::showNextRace(const RaceChoices& choices, const OriginalBugs& bu
     m_host->run([setup](Host& host) { host.showNextRace(setup); });
 }
 
+// With a sky for this race, where that is left to chance.
+RaceSetup OnlineGame::drawnSetup() const {
+    RaceSetup setup = *m_setup;
+    drawSky(setup.rules, m_draws_time, m_draws_weather, static_cast<std::uint32_t>(SDL_GetPerformanceCounter()));
+    return setup;
+}
+
 void OnlineGame::letPick(const RaceChoices& choices, const OriginalBugs& bugs) {
     if (m_host) {
         m_setup = setupOf(choices, bugs);
+        m_draws_time = !choices.sun_height;
+        m_draws_weather = !choices.weather;
         m_ends_at_ns.reset();
-        m_host->run([setup = *m_setup](Host& host) { host.letPick(setup); });
+        m_host->run([setup = drawnSetup()](Host& host) { host.letPick(setup); });
     }
 }
 
@@ -245,6 +254,8 @@ void OnlineGame::stopPicking() {
 void OnlineGame::startRace(const RaceChoices& choices, const OriginalBugs& bugs) {
     if (m_host) {
         m_setup = setupOf(choices, bugs);
+        m_draws_time = !choices.sun_height;
+        m_draws_weather = !choices.weather;
         m_ends_at_ns.reset();
         restartRace();
     }
@@ -252,7 +263,7 @@ void OnlineGame::startRace(const RaceChoices& choices, const OriginalBugs& bugs)
 
 void OnlineGame::restartRace() {
     if (m_host && m_setup) {
-        m_host->run([setup = *m_setup](Host& host) { host.startRace(setup); });
+        m_host->run([setup = drawnSetup()](Host& host) { host.startRace(setup); });
     }
 }
 

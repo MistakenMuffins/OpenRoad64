@@ -5,6 +5,12 @@ local nextOf = choices.nextOf
 
 local weather = {}
 
+local RANDOM = { key = "race.random" }    -- before the usual kinds and times: drawn anew for each race
+
+local function withRandom(list)
+    return { RANDOM, table.unpack(list) }
+end
+
 -- In the order of the page.
 local PARTS = { "rain", "snow", "fog", "fog_clouds", "clouds", "darkness", "wind", "lightning", "wet_road" }
 local PART_KEYS = {
@@ -31,9 +37,9 @@ end
 -- The rows for the page of a race.
 function weather.addRows(rows)
     local race = setup.race()
-    local times, time = setup.dayTimes(), nil
+    local times, time = withRandom(setup.dayTimes()), race.is_time_random and RANDOM or nil
     for _, other in ipairs(times) do
-        time = other.sun_height == race.sun_height and other or time
+        time = not race.is_time_random and other.sun_height == race.sun_height and other or time
     end
     table.insert(rows, {
         kind = Row.CHOICE, key = "time", label_key = "race.time", help_key = "race.time.help",
@@ -45,8 +51,9 @@ function weather.addRows(rows)
         value = race.day_minutes == 0 and langText("race.day_length.still") or langText("race.day_length.minutes", { n = string.format("%g", race.day_minutes) }),
         on_change = function(direction) setup.setDayLength(nextOf(DAYS, race.day_minutes, direction)) end,
     })
-    local kinds = setup.weatherKinds()
-    local kind = kindOf(kinds, race.weather)
+    local usual_kinds = setup.weatherKinds()
+    local kinds = withRandom(usual_kinds)
+    local kind = race.is_weather_random and RANDOM or kindOf(usual_kinds, race.weather)
     table.insert(rows, {
         kind = Row.CHOICE, key = "weather", label_key = "race.weather", help_key = "race.weather.help", value_key = kind and kind.key or "race.weather.own",
         on_change = function(direction) setup.setWeather(nextOf(kinds, kind, direction).parts) end,

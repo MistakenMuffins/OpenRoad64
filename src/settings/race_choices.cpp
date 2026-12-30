@@ -6,7 +6,9 @@
 
 #include "assets/asset_names.hpp"
 #include "core/lang.hpp"
+#include "game/core/random.hpp"
 #include "game/riders/figure.hpp"
+#include "settings/weather_kinds.hpp"
 
 namespace {
 
@@ -146,9 +148,9 @@ RaceRules rulesOf(const RaceChoices& choices) {
     const PoliceChoice police = choices.police.value_or(originalPolice(choices));
     rules.police.most_riders = police.most_riders;
     rules.police.per_km = police.per_km;
-    rules.sun_height = choices.sun_height;
+    rules.sun_height = choices.sun_height.value_or(rules.sun_height);
     rules.day_minutes = choices.day_minutes;
-    rules.weather = choices.weather;
+    rules.weather = choices.weather.value_or(Weather());
     rules.is_big_game = choices.big_game.has_value();
     rules.goes_on_without_players = !rules.is_big_game;
     rules.has_planned_vehicles = true;
@@ -162,6 +164,17 @@ RaceRules rulesOf(const RaceChoices& choices) {
         rules.police.per_km = 0;
     }
     return rules;
+}
+
+void drawSky(RaceRules& rules, bool draws_time, bool draws_weather, std::uint32_t seed) {
+    Random random = {seed};  // not the race's own: that would change the race itself
+    const auto pick = [&random](const auto& list) { return list[static_cast<std::size_t>(RR_randI(random, static_cast<int>(list.size())))]; };
+    if (draws_time) {
+        rules.sun_height = pick(dayTimes()).sun_height;
+    }
+    if (draws_weather) {
+        rules.weather = pick(weatherKinds()).weather;
+    }
 }
 
 RiderFigure figureOf(const PlayerChoice& choice, const Content& content) {

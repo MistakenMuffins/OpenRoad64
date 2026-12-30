@@ -209,6 +209,39 @@ void testLocalRace() {
     check(sharedNumber(race.world(), "my_mod:starts") == 2 && sharedNumber(race.world(), "my_mod:steps") == 9, "the next race begins for the mod too");
 }
 
+// What the player chose stays in every race, and what he left to chance is drawn for each.
+void testSky() {
+    std::puts("The sky:");
+    RaceChoices choices = choose(LONG_TRACK);
+    const auto skiesOf = [&](int races) {
+        LocalRace race(madeUpAssets(), choices, {});
+        std::set<float> times;
+        std::set<std::string> weathers;
+        for (int i = 0; i < races; i++) {
+            const Sky& sky = race.world().sky;
+            times.insert(sky.sun_height);
+            std::string parts;
+            for (const auto& [name, part] : WEATHER_PARTS) {
+                parts += std::to_string(sky.weather.*part) + " ";
+            }
+            weathers.insert(parts);
+            race.restart();
+        }
+        return std::pair(times, weathers.size());
+    };
+    check(skiesOf(20) == std::pair(std::set{45.0f}, std::size_t{1}), "a clear day stays a clear day");
+    choices.sun_height = -24.0f;
+    choices.weather = Weather{.rain = 1};
+    check(skiesOf(20) == std::pair(std::set{-24.0f}, std::size_t{1}), "and a rainy night a rainy night");
+    choices.weather.reset();
+    const auto [nights, weathers] = skiesOf(100);
+    check(nights == std::set{-24.0f} && weathers > 5, "only the weather is left to chance");
+    choices.sun_height.reset();
+    choices.weather = Weather{};
+    const auto [times, clear] = skiesOf(100);
+    check(times.size() == 3 && clear == 1, "only the time is");
+}
+
 // Without mods that want something, not a bit is another one.
 void testNoScripts() {
     std::puts("A mod without events:");
@@ -708,6 +741,7 @@ int main(int count, char** arguments) {
     chooseLanguage("en");
     addModLanguages({}, problems);
     testLocalRace();
+    testSky();
     testNoScripts();
     testRequests();
     testActivity();

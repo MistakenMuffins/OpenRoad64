@@ -63,9 +63,10 @@ struct RaceChoices {
     std::optional<float> vehicles_per_km;
     std::optional<float> people_per_km;
     std::optional<PoliceChoice> police;
-    float sun_height = RaceRules{}.sun_height;
+    // Nothing: another one in every race, see drawSky(). The page of a race begins with that.
+    std::optional<float> sun_height = RaceRules{}.sun_height;
     float day_minutes = 0;  // 0: the sun stands still
-    Weather weather;
+    std::optional<Weather> weather = Weather{};  // the same
     std::optional<RaceLevel> level;  // nothing: that of the fastest bike, see raceLevel()
     int player_count = 1;
     bool is_count_fixed = false;  // the host of an online game has been told
@@ -107,7 +108,10 @@ float originalPeople(const RaceChoices& choices);
 // Several never have any.
 PoliceChoice originalPolice(const RaceChoices& choices);
 
+// Where the time or the weather is left to chance they are the usual ones here, as nothing has been drawn yet.
 RaceRules rulesOf(const RaceChoices& choices);
+// Draws what is left to chance: one of dayTimes() and one of weatherKinds(). For each start of a race.
+void drawSky(RaceRules& rules, bool draws_time, bool draws_weather, std::uint32_t seed);
 RiderFigure figureOf(const PlayerChoice& choice, const Content& content);
 
 // What one player rides with.

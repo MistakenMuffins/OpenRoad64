@@ -112,6 +112,8 @@ std::optional<Assets> readAssets(const std::string& rom_path) {
 RacePage::RacePage(MenuPlace& place, GameUi& ui, MenuArt& art, Settings& settings, std::string settings_path, RaceChoices& choices)
     : m_ui(ui), m_art(art), m_settings(settings), m_settings_path(std::move(settings_path)), m_choices(choices), m_menu(ui, place, {}, &art),
       m_big_game(ui, choices, saveFolder(m_settings_path), [this] { m_wants_start = true; }) {
+    m_choices.sun_height.reset();
+    m_choices.weather.reset();
     addSetupFunctions();
     addPlayerFunctions();
     addOnlineFunctions();
@@ -472,6 +474,8 @@ void RacePage::addSetupFunctions() {
         fields["is_traffic_automatic"] = !m_choices.vehicles_per_km;
         fields["is_people_automatic"] = !m_choices.people_per_km;
         fields["is_police_automatic"] = !m_choices.police;
+        fields["is_time_random"] = !m_choices.sun_height;
+        fields["is_weather_random"] = !m_choices.weather;
         return UiValue(std::move(fields));
     });
 
@@ -518,7 +522,11 @@ void RacePage::addSetupFunctions() {
         m_choices.police = usualPolice(args.whole(0, 0, MOST_POLICE_RIDERS));
         m_choices.police->per_km = per_km.value_or(m_choices.police->per_km);
     });
-    command("setSunHeight", [this](const UiArgs& args) {
+    command("setSunHeight", [this](const UiArgs& args) {  // nil: another time in every race
+        if (args.isNil()) {
+            m_choices.sun_height.reset();
+            return;
+        }
         const double degrees = args.number();
         if (!(degrees >= -90 && degrees <= 90)) {
             args.fail("needs a number of degrees from -90 to 90");
@@ -532,7 +540,11 @@ void RacePage::addSetupFunctions() {
         }
         m_choices.day_minutes = static_cast<float>(minutes);
     });
-    command("setWeather", [this](const UiArgs& args) {  // what isn't named is 0
+    command("setWeather", [this](const UiArgs& args) {  // what isn't named is 0; nil: another weather in every race
+        if (args.isNil()) {
+            m_choices.weather.reset();
+            return;
+        }
         std::vector<std::string> names;
         std::ranges::transform(WEATHER_PARTS, std::back_inserter(names), &std::pair<const char*, float Weather::*>::first);
         const UiArgs parts = args.fields(0, names);

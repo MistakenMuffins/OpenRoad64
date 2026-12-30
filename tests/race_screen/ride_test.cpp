@@ -2068,7 +2068,7 @@ void testSignals(Drawing& drawing, const std::string& folder) {
     RaceChoices choices = choose(track_id.c_str(), 1);
     choices.computer_riders.count = 1;
     choices.sun_height = -24;
-    choices.weather.fog_clouds = 0.4f;
+    choices.weather->fog_clouds = 0.4f;
     Hands ride(drawing, choices, folder);
     ride.settings.aspect_ratio = 1;
     ride.settings.has_sunlight = ride.settings.has_shadows = true;
@@ -2273,7 +2273,7 @@ void testWeather(Drawing& drawing, const std::string& folder) {
     choices.computer_riders.count = 8;
     choices.sun_height = 40;
     choices.day_minutes = 3;
-    choices.weather.wind = 0.5f;
+    choices.weather->wind = 0.5f;
     Hands ride(drawing, choices, folder);
     ride.settings.aspect_ratio = 1;
     ride.race.hands = [&](const Rider& rider, std::size_t) { return roadInput(ride.world(), rider, 0); };
