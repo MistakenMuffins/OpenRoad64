@@ -619,20 +619,25 @@ std::vector<std::array<RowCorner, 3>> trianglesBetween(std::size_t first, std::s
 
 // --- The race over it ---
 
-std::optional<Track> trackOf(const WorldRoad& road, const RoadShape& shape) {
+RoadNode nodeOfWidth(float width) {
     constexpr float NODE_WIDTH = 0.15f;  // see roadWidth()
     constexpr float WITH_TWO_LANES = 16;
     constexpr std::uint8_t TWO_LANES = 1 | 1 << 3;  // on each side
     constexpr std::uint8_t SHOULDER = 5 | 1 << 5;
+    RoadNode node;
+    node.left_width = node.right_width = static_cast<std::uint8_t>(std::min(width / 2 / NODE_WIDTH, 255.0f));
+    node.left_shoulder = node.right_shoulder = SHOULDER;
+    node.lanes = width >= WITH_TWO_LANES ? TWO_LANES : 0;
+    return node;
+}
+
+std::optional<Track> trackOf(const WorldRoad& road, const RoadShape& shape) {
     constexpr float BEFORE_START = 60, BEHIND_FINISH = 60;
     if (shape.curves.empty() || shape.length < SHORTEST_RACE) {
         return std::nullopt;
     }
     auto roads = std::make_shared<RoadNetwork>();
-    RoadNode node;
-    node.left_width = node.right_width = static_cast<std::uint8_t>(std::min(road.width / 2 / NODE_WIDTH, 255.0f));
-    node.left_shoulder = node.right_shoulder = SHOULDER;
-    node.lanes = road.width >= WITH_TWO_LANES ? TWO_LANES : 0;
+    RoadNode node = nodeOfWidth(road.width);
     const auto add = [&](RoadNodeType type, const Vec2f& place) {
         node.type = type;
         node.x = place.x;

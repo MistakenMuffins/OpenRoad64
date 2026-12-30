@@ -110,6 +110,9 @@ struct RoadMesh {
 };
 RoadMesh meshOfRoad(const WorldMap& map, const WorldRoad& road, const RoadShape& shape);
 
+// How wide a drawn road is and how many lanes it has, for those who find their way on it.
+RoadNode nodeOfWidth(float width);
+
 // The track over the whole road, for races. Nothing if it is too short.
 constexpr float SHORTEST_RACE = 300;  // metres
 std::optional<Track> trackOf(const WorldRoad& road, const RoadShape& shape);

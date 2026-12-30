@@ -24,6 +24,8 @@ constexpr std::array<const char*, MIDDLE_LINE_COUNT> MIDDLE_NAMES = {"none", "da
 constexpr std::array<const char*, ROAD_LOOK_COUNT> LOOK_NAMES = {"automatic", "painted", "two_lanes", "two_lanes_dashed", "three_lanes", "turn_lane", "four_lanes", "street", "street_dashed",
                                                                  "four_lane_street", "five_lane_street", "six_lane_street", "dirt", "plain", "plain_edge_lines"};
 
+constexpr std::array<const char*, LAMP_SIDES_COUNT> LAMP_SIDES_NAMES = {"both", "in_turns", "left", "right"};
+
 struct WrongWorld : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
@@ -221,16 +223,44 @@ std::optional<RoadHook> readHook(const Members& road, const char* name, std::siz
     return hook;
 }
 
-WorldRoad readRoad(const Json& json, std::size_t number) {
-    const Members members(json, std::format("road {}", number));
-    members.onlyThese({"name", "points", "loop", "race", "width", "look", "start_hook", "end_hook", "color", "line_color", "middle", "edge_lines"});
-    WorldRoad road;
-    if (const std::string* const name = members.get<std::string>("name")) {
-        road.name = *name;
-    }
-    if (road.name.empty() || road.name.size() > LONGEST_NAME || std::ranges::any_of(road.name, [](char c) { return static_cast<unsigned char>(c) < ' '; })) {
+std::string readName(const Members& members) {
+    const std::string* const name = members.get<std::string>("name");
+    if (name == nullptr || name->empty() || name->size() > LONGEST_NAME || std::ranges::any_of(*name, [](char c) { return static_cast<unsigned char>(c) < ' '; })) {
         members.fail(std::format("needs a name of at most {} letters", LONGEST_NAME));
     }
+    return *name;
+}
+
+std::optional<RoadLamps> readLamps(const Members& road, std::size_t number) {
+    if (road.get<Json::Object>("lamps") == nullptr) {
+        return std::nullopt;
+    }
+    const Members members(*road.json().find("lamps"), std::format("road {}, lamps", number));
+    members.onlyThese({"every", "sides", "model"});
+    RoadLamps lamps;
+    lamps.every = members.number("every", lamps.every, RoadLamps::CLOSEST, RoadLamps::FARTHEST);
+    if (const std::string* const sides = members.get<std::string>("sides")) {
+        const auto found = std::ranges::find(LAMP_SIDES_NAMES, *sides);
+        if (found == LAMP_SIDES_NAMES.end()) {
+            members.fail("'sides' has to be both, in_turns, left or right");
+        }
+        lamps.sides = static_cast<LampSides>(found - LAMP_SIDES_NAMES.begin());
+    }
+    if (const std::string* const model = members.get<std::string>("model")) {
+        const std::optional<TextId> id = TextId::parse(*model);
+        if (!id) {
+            members.fail("'model' has to be a model such as \"base:model_street_lamp\"");
+        }
+        lamps.model = *id;
+    }
+    return lamps;
+}
+
+WorldRoad readRoad(const Json& json, std::size_t number) {
+    const Members members(json, std::format("road {}", number));
+    members.onlyThese({"name", "points", "loop", "race", "width", "look", "start_hook", "end_hook", "lamps", "color", "line_color", "middle", "edge_lines"});
+    WorldRoad road;
+    road.name = readName(members);
     const Json::List* const points = members.get<Json::List>("points");
     if (points == nullptr || points->size() > WorldFile::MOST_POINTS) {
         members.fail(std::format("needs 'points', at most {}", WorldFile::MOST_POINTS));
@@ -258,6 +288,7 @@ WorldRoad readRoad(const Json& json, std::size_t number) {
     }
     road.start_hook = readHook(members, "start_hook", number);
     road.end_hook = readHook(members, "end_hook", number);
+    road.lamps = readLamps(members, number);
     road.color = members.color("color", usual.color);
     road.line_color = members.color("line_color", usual.line_color);
     road.has_edge_lines = members.flag("edge_lines", usual.has_edge_lines);
@@ -269,6 +300,88 @@ WorldRoad readRoad(const Json& json, std::size_t number) {
         road.middle = static_cast<MiddleLine>(found - MIDDLE_NAMES.begin());
     }
     return road;
+}
+
+WorldRace readRace(const Json& json, std::size_t number) {
+    const Members members(json, std::format("race {}", number));
+    members.onlyThese({"name", "points", "circuit", "big_game", "level", "bike_level", "riders", "skill", "aggression", "police", "people_per_km", "vehicles_per_km", "weather", "sun_height"});
+    WorldRace race;
+    race.name = readName(members);
+    const Json::List* const points = members.get<Json::List>("points");
+    if (points == nullptr || points->size() > WorldRace::MOST_POINTS) {
+        members.fail(std::format("needs 'points', at most {}", WorldRace::MOST_POINTS));
+    }
+    for (const Json& point : *points) {
+        const Json::List* const list = point.as<Json::List>();
+        if (list == nullptr || list->size() != 3) {
+            members.fail("each point needs three numbers");
+        }
+        const auto part = [&](std::size_t i) { return members.part("points", *list, i, -WorldFile::FARTHEST, WorldFile::FARTHEST); };
+        race.points.push_back({part(0), part(1), part(2)});
+    }
+    const auto number_in = [&](const char* name, float least, float most) {
+        return members.get<double>(name) != nullptr ? std::optional(members.number(name, 0, least, most)) : std::nullopt;
+    };
+    const auto whole_in = [&](const char* name, int least, int most) -> std::optional<int> {
+        const std::optional<float> value = number_in(name, static_cast<float>(least), static_cast<float>(most));
+        if (value && *value != std::floor(*value)) {
+            members.fail("'" + std::string(name) + "' has to be a whole number");
+        }
+        return value ? std::optional(static_cast<int>(*value)) : std::nullopt;
+    };
+    constexpr int HIGHEST_LEVEL = 99;
+    race.is_circuit = members.flag("circuit", race.is_circuit);
+    race.in_big_game = members.flag("big_game", race.in_big_game);
+    race.level = std::min(whole_in("level", 1, HIGHEST_LEVEL).value_or(race.level), WorldRace::CUSTOM_LEVEL);
+    race.bike_level = whole_in("bike_level", 1, WorldRace::LEVELS);
+    race.riders = whole_in("riders", 0, MOST_COMPUTER_RIDERS);
+    race.skill = number_in("skill", 0, 1);
+    race.aggression = number_in("aggression", 0, WorldRace::FIERCEST);
+    race.police = whole_in("police", 0, WorldRace::MOST_POLICE);
+    race.people_per_km = number_in("people_per_km", 0, WorldRace::MOST_PER_KM);
+    race.vehicles_per_km = number_in("vehicles_per_km", 0, WorldRace::MOST_PER_KM);
+    race.sun_height = number_in("sun_height", -90, 90);
+    if (members.get<Json::Object>("weather") != nullptr) {
+        const Members parts(*json.find("weather"), std::format("race {}, weather", number));
+        race.weather.emplace();
+        for (const auto& [name, value] : *parts.json().as<Json::Object>()) {
+            const auto known = std::ranges::find(WEATHER_PARTS, name, [](const auto& part) { return std::string_view(part.first); });
+            if (known == std::end(WEATHER_PARTS)) {
+                parts.fail("unknown entry '" + name.substr(0, LONGEST_NAME) + "'");
+            }
+            (*race.weather).*(known->second) = parts.number(name, 0, 0, 1);
+        }
+    }
+    return race;
+}
+
+Json toJson(const WorldRace& race) {
+    Json::List points;
+    std::ranges::transform(race.points, std::back_inserter(points), [](const Vec3f& point) { return toJson(point); });
+    Json::Object object = {{"name", Json{race.name}}, {"points", Json{std::move(points)}}, {"circuit", Json{race.is_circuit}}, {"big_game", Json{race.in_big_game}}, {"level", Json{static_cast<double>(race.level)}}};
+    const auto add = [&](const char* name, const auto& value) {
+        if (value) {
+            object.emplace_back(name, Json{rounded(static_cast<float>(*value))});
+        }
+    };
+    add("bike_level", race.bike_level);
+    add("riders", race.riders);
+    add("skill", race.skill);
+    add("aggression", race.aggression);
+    add("police", race.police);
+    add("people_per_km", race.people_per_km);
+    add("vehicles_per_km", race.vehicles_per_km);
+    if (race.weather) {
+        Json::Object parts;
+        for (const auto& [name, part] : WEATHER_PARTS) {
+            if ((*race.weather).*part != 0) {
+                parts.emplace_back(name, Json{rounded((*race.weather).*part)});
+            }
+        }
+        object.emplace_back("weather", Json{std::move(parts)});
+    }
+    add("sun_height", race.sun_height);
+    return Json{std::move(object)};
 }
 
 Json toJson(const WorldProp& prop) {
@@ -312,6 +425,11 @@ Json toJson(const WorldRoad& road) {
             object.emplace_back(name, Json{std::move(json)});
         }
     }
+    if (road.lamps) {
+        object.emplace_back("lamps", Json{Json::Object{{"every", Json{rounded(road.lamps->every)}},
+                                                       {"sides", Json{std::string(LAMP_SIDES_NAMES[static_cast<std::size_t>(road.lamps->sides)])}},
+                                                       {"model", Json{road.lamps->model.text()}}}});
+    }
     object.emplace_back("loop", Json{road.is_loop});
     object.emplace_back("race", Json{road.is_race});
     object.emplace_back("width", Json{rounded(road.width)});
@@ -326,6 +444,8 @@ Json toJson(const WorldRoad& road) {
 }
 
 }  // namespace
+
+TextId RoadLamps::usualModel() { return *TextId::parse("base:model_street_lamp_arm_1"); }
 
 Quat WorldProp::rotation() const { return RR_eulerToQuat({turn.x * RADIANS, turn.y * RADIANS, turn.z * RADIANS}); }
 
@@ -368,8 +488,9 @@ std::optional<WorldFile> readWorld(std::string_view text, std::vector<std::strin
         readAll("props", WorldFile::MOST_PROPS, world.props, world.broken_props, readProp);
         readAll("roads", WorldFile::MOST_ROADS, world.roads, world.broken_roads, readRoad);
         readAll("zones", WorldFile::MOST_ZONES, world.zones, world.broken_zones, readZone);
+        readAll("races", WorldFile::MOST_RACES, world.races, world.broken_races, readRace);
         for (const auto& [name, value] : *json->as<Json::Object>()) {
-            if (name != "props" && name != "roads" && name != "objects" && name != "zones") {
+            if (name != "races" && name != "props" && name != "roads" && name != "objects" && name != "zones") {
                 problems.push_back("the file: unknown entry '" + name.substr(0, LONGEST_NAME) + "'");
                 world.unknown.emplace_back(name, value);
             }
@@ -396,6 +517,9 @@ std::string writeWorld(const WorldFile& world) {
     file.emplace_back("roads", listOf(world.roads, world.broken_roads, [](const WorldRoad& road) { return toJson(road); }));
     if (!world.zones.empty() || !world.broken_zones.empty()) {
         file.emplace_back("zones", listOf(world.zones, world.broken_zones, [](const WorldZone& zone) { return toJson(zone); }));
+    }
+    if (!world.races.empty() || !world.broken_races.empty()) {
+        file.emplace_back("races", listOf(world.races, world.broken_races, [](const WorldRace& race) { return toJson(race); }));
     }
     file.insert(file.end(), world.unknown.begin(), world.unknown.end());
     return writeJson(Json{std::move(file)});

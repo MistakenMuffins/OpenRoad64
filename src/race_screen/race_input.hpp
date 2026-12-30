@@ -50,6 +50,8 @@ public:
     RiderInput inputOf(int player, bool with_keys = true) const;
     // Of the gamepad that he rides with now, for a picture.
     StickPush stickPushOf(int player) const;
+    // For whoever watches a replay: with any gamepad, whatever the sticks do in a race.
+    StickPush watcherPush() const;
     // The one whose camera the mouse turns, and who fights with it, or -1. There is only one mouse: it is that of whoever
     // chose it to ride with, else of the first one with keys who wants it so.
     int whoLooksWithMouse() const;
@@ -93,6 +95,7 @@ private:
     };
 
     static bool isDown(const Gamepad& gamepad, const PadInput& pad);
+    static void addRightStick(StickPush& push, const Gamepad& gamepad, bool moves_camera);
 
     struct WaitingEvent {
         SDL_Event event;

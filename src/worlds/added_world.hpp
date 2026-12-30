@@ -10,12 +10,14 @@
 
 #include "assets/assets.hpp"
 #include "mods/mod.hpp"
+#include "joined_roads.hpp"
 #include "own_models.hpp"
+#include "race_route.hpp"
 #include "road_maker.hpp"
 #include "world_file.hpp"
 
 struct ModWorld {
-    std::string mod;  // its ID; a race over one of its roads is "mod:road_1", with the number of the road
+    std::string mod;  // its ID; a race over one of its roads is "mod:road_1", with the number of the road, and one of its own "mod:race_1"
     WorldFile world;
     std::uint32_t checksum = 0;     // of the file, and of the models here
     std::vector<OwnModel> models;   // that no world before it has
@@ -50,10 +52,20 @@ struct AddedWorlds {
     std::optional<std::size_t> kinds_before;  // so many the map had
     std::map<std::size_t, WorldCell> cells_before;  // those that were changed
     std::optional<ContentList<Track>> tracks_before;
+    JoinedRoads joined;  // only if there are drawn roads
 };
 
-// Everything goes in, in this order: first a mod's roads, then its props. `tracks` gets the races.
+// Everything goes in, in this order: first a mod's roads, then its props, and at last the races over the roads of all mods. `tracks` gets
+// these.
 AddedWorlds addWorlds(WorldMap& map, ContentList<Track>& tracks, std::span<const ModWorld> worlds);
 void removeWorlds(WorldMap& map, ContentList<Track>& tracks, AddedWorlds& added);
 
 TextId trackIdOf(const std::string& mod, std::size_t road);
+TextId raceIdOf(const std::string& mod, std::size_t race);
+
+// A mod's race, with the ID of its track. The track may be missing, if no way leads there.
+struct CustomRace {
+    TextId id;
+    WorldRace race;
+};
+std::vector<CustomRace> racesOf(std::span<const ModWorld> worlds);

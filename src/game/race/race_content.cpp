@@ -209,7 +209,7 @@ void takeWorld(Content& content, const WorldMap& world, const ContentList<Track>
     const Ground ground = {world, content.ride_tuning.surfaces};
     for (const auto& [id, track] : tracks) {
         TrackKind kind;
-        kind.name_key = nameKey(id, track.own_roads ? track.title : "");
+        kind.name_key = nameKey(id, id.mod() == "base" ? "" : track.title);
         kind.path = buildTrackPath(track, ground);
         if (kind.path) {
             content.tracks.add(id, kind);

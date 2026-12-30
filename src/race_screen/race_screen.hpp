@@ -147,6 +147,7 @@ private:
     void showSky(float seconds);  // the time of day and the weather
     void showStandingLights(float darkness);  // of the lamps, signals and windows beside the roads
     void lookAround(float seconds);
+    bool watchesWithMouse() const;
     bool hasMouseInRide() const;  // it turns a camera now, and there is no pointer
     void catchMouse(bool may_have_it);
     void moveCamera(void (*move)(RaceCamera& camera, int direction), int direction);
@@ -179,6 +180,7 @@ private:
     RacePictures m_pictures;
     std::vector<std::unique_ptr<RaceWindow>> m_windows;
     RaceInput m_input;
+    SDL_FPoint m_watcher_way = {};  // that the mouse has gone in a replay, for the camera
     std::vector<SDL_JoystickID> m_shaken;  // gamepads that may still rumble
     std::optional<ModModels> m_mod_models;  // from the first race here that has some; the mods stay the same
     bool m_has_effects = false;             // the mods do

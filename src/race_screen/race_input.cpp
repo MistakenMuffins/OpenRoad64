@@ -318,6 +318,18 @@ RiderInput RaceInput::inputOf(int player, bool with_keys) const {
     return input;
 }
 
+// Added to `push`: how a gamepad's right stick turns the camera. Usually it says where to look, and the camera goes down to look up.
+void RaceInput::addRightStick(StickPush& push, const Gamepad& gamepad, bool moves_camera) {
+    const float x = gamepad.axes[SDL_GAMEPAD_AXIS_RIGHTX].now;
+    const float y = gamepad.axes[SDL_GAMEPAD_AXIS_RIGHTY].now;  // 1 is down
+    const float way = std::hypot(x, y);
+    if (const float strength = withoutMiddle(way, CAMERA_MIDDLE); strength > 0) {
+        const float speed = strength * strength / way;  // finer near the middle
+        push.turn = x * speed;
+        push.raise = moves_camera ? y * speed : -y * speed;
+    }
+}
+
 StickPush RaceInput::stickPushOf(int player) const {
     const PlayerControls& controls = m_controls.players[static_cast<std::size_t>(player)];
     StickPush push;
@@ -328,18 +340,21 @@ StickPush RaceInput::stickPushOf(int player) const {
     if (!has_stick || gamepad == m_gamepads.end()) {
         return push;
     }
-    const float x = gamepad->second.axes[SDL_GAMEPAD_AXIS_RIGHTX].now;
-    const float y = gamepad->second.axes[SDL_GAMEPAD_AXIS_RIGHTY].now;  // 1 is down
-    const float way = std::hypot(x, y);
-    if (const float strength = withoutMiddle(way, CAMERA_MIDDLE); strength > 0) {
-        const float speed = strength * strength / way;  // finer near the middle
-        push.turn = x * speed;
-        // Usually the stick says where to look, and the camera goes down to look up.
-        push.raise = controls.right_stick == RIGHT_STICK_CAMERA ? y * speed : -y * speed;
-    }
+    addRightStick(push, gamepad->second, controls.right_stick == RIGHT_STICK_CAMERA);
     constexpr PadInput PRESS = {SDL_GAMEPAD_BUTTON_RIGHT_STICK};
     const bool is_press_free = std::ranges::find(controls.camera_pad, PRESS) == controls.camera_pad.end();
     push.goes_back = is_press_free && gamepad->second.buttons[SDL_GAMEPAD_BUTTON_RIGHT_STICK].counts();
+    return push;
+}
+
+StickPush RaceInput::watcherPush() const {
+    StickPush push;
+    push.is_on = true;
+    for (const auto& [id, gamepad] : m_gamepads) {
+        const int player = std::max(whoHas(id), 0);
+        addRightStick(push, gamepad, m_controls.players[static_cast<std::size_t>(player)].right_stick == RIGHT_STICK_CAMERA);
+        push.goes_back = push.goes_back || gamepad.buttons[SDL_GAMEPAD_BUTTON_RIGHT_STICK].counts();
+    }
     return push;
 }
 

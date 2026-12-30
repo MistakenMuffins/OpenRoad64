@@ -9,6 +9,7 @@
 #include "assets/mod_assets.hpp"
 #include "debug/log.hpp"
 #include "road_ground.hpp"
+#include "road_lamps.hpp"
 
 namespace {
 
@@ -154,6 +155,64 @@ std::vector<Mod> onlyWorlds(std::span<const Mod> mods) {
 
 TextId trackIdOf(const std::string& mod, std::size_t road) { return TextId::parse(mod + ":road_" + std::to_string(road + 1)).value_or(TextId()); }
 
+TextId raceIdOf(const std::string& mod, std::size_t race) { return TextId::parse(mod + ":race_" + std::to_string(race + 1)).value_or(TextId()); }
+
+std::vector<CustomRace> racesOf(std::span<const ModWorld> worlds) {
+    std::vector<CustomRace> races;
+    for (const ModWorld& from : worlds) {
+        for (std::size_t i = 0; i < from.world.races.size(); i++) {
+            races.push_back({raceIdOf(from.mod, i), from.world.races[i]});
+        }
+    }
+    return races;
+}
+
+namespace {
+
+// The lamps of all of a mod's roads. A road may cross another one, so they come when all roads are there.
+std::vector<WorldProp> lampsOf(const WorldMap& map, const ModWorld& from, std::span<const LaidRoad> laid) {
+    std::vector<WorldProp> lamps;
+    for (const LaidRoad& road : laid) {
+        if (const std::optional<RoadLamps>& wanted = from.world.roads[road.number].lamps) {
+            const std::vector<WorldProp> along = lampsAlong(map, *wanted, *road.shape);
+            lamps.insert(lamps.end(), along.begin(), along.end());
+        }
+    }
+    if (lamps.size() > WorldFile::MOST_PROPS) {
+        LOG_WARNING("worlds", "{}: more than {} lamps along its roads", from.mod, WorldFile::MOST_PROPS);
+        lamps.resize(WorldFile::MOST_PROPS);
+    }
+    return lamps;
+}
+
+std::string_view textOf(RouteProblem problem) {
+    switch (problem) {
+        case RouteProblem::NONE: break;
+        case RouteProblem::TOO_FEW_POINTS: return "needs at least two points";
+        case RouteProblem::NO_WAY: return "no road leads to one of its points";
+        case RouteProblem::TOO_SHORT: return "is too short";
+        case RouteProblem::CROSSES_ITSELF: return "comes by its start or finish twice, or ends where the road does";
+    }
+    return "";
+}
+
+void addRacesOf(const WorldMap& map, ContentList<Track>& tracks, const ModWorld& from, AddedWorlds& added) {
+    for (std::size_t i = 0; i < from.world.races.size(); i++) {
+        const WorldRace& race = from.world.races[i];
+        RaceRoute route = findRoute(map.roads, added.joined, race);
+        if (!route.track) {
+            LOG_WARNING("worlds", "{}: the race {} {}; left out", from.mod, race.name, textOf(route.problem));
+            continue;
+        }
+        if (!added.tracks_before) {
+            added.tracks_before = tracks;
+        }
+        tracks.add(raceIdOf(from.mod, i), *route.track);
+    }
+}
+
+}  // namespace
+
 std::uint32_t checksumOf(std::span<const ModWorld> worlds) {
     std::uint32_t sum = 0;
     for (const ModWorld& from : worlds) {
@@ -204,17 +263,27 @@ AddedWorlds addWorlds(WorldMap& map, ContentList<Track>& tracks, std::span<const
         }
         std::map<std::string, std::size_t> left_out;  // how many, by why
         std::size_t placed = 0;
-        for (const WorldProp& prop : from.world.props) {
+        const auto place = [&](const WorldProp& prop) {
             if (addProp(map, prop, change)) {
                 added.props.push_back({from.mod, prop.model, prop.position});
                 placed++;
             } else {
                 left_out[solidKindOf(map, prop.model) ? "outside of the world" : prop.model.text() + " isn't there, or nothing beside the roads looks so"]++;
             }
-        }
+        };
+        std::ranges::for_each(from.world.props, place);
+        std::ranges::for_each(lampsOf(map, from, std::span(added.laid).subspan(first_laid)), place);
         LOG_INFO("worlds", "{}: {} props, {} roads, {} zones and {} models of its own", from.mod, placed, from.world.roads.size(), from.world.zones.size(), from.models.size());
         for (const auto& [why, count] : left_out) {
             LOG_WARNING("worlds", "{}: {} props left out: {}", from.mod, count, why);
+        }
+    }
+    if (std::ranges::any_of(worlds, [](const ModWorld& from) { return !from.world.races.empty(); })) {
+        if (!added.laid.empty()) {
+            added.joined = joinRoads(map.roads, added.laid);
+        }
+        for (const ModWorld& from : worlds) {
+            addRacesOf(map, tracks, from, added);
         }
     }
     return added;

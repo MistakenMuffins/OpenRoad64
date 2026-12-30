@@ -739,13 +739,16 @@ void RaceScreen::showSky(float seconds) {
     m_weather.addTo(m_around);
 }
 
+// While the crashes are shown there is nothing to point at.
+bool RaceScreen::watchesWithMouse() const { return m_replay != nullptr && m_replay->showsCrashes() && !m_menu; }
+
 // The menus, the debug panel, the end of the race and replays need the pointer.
 bool RaceScreen::hasMouseInRide() const { return m_input.whoLooksWithMouse() >= 0 && !m_menu && !m_debug && !m_shows_end && !isShow(); }
 
 // Keeps it inside the window of the one who looks with it, where it can be moved without end. SDL lets it go by itself while
 // another program has the keyboard.
 void RaceScreen::catchMouse(bool may_have_it) {
-    const int player = may_have_it && hasMouseInRide() ? m_input.whoLooksWithMouse() : -1;
+    const int player = !may_have_it ? -1 : watchesWithMouse() ? 0 : hasMouseInRide() ? m_input.whoLooksWithMouse() : -1;
     const int owner = player >= 0 ? m_views[static_cast<std::size_t>(player)].part.window : -1;
     for (std::size_t i = 0; i < m_windows.size(); i++) {
         SDL_Window* const window = m_windows[i]->window();
@@ -760,8 +763,9 @@ void RaceScreen::catchMouse(bool may_have_it) {
 void RaceScreen::lookAround(float seconds) {
     for (std::size_t i = 0; i < m_views.size(); i++) {
         constexpr float RADIANS_EACH_COUNT = 0.0015f;  // of the mouse
-        StickPush push = m_input.stickPushOf(static_cast<int>(i));
-        const SDL_FPoint way = m_input.takeMouseWay(static_cast<int>(i));
+        const bool is_watcher = m_replay != nullptr;
+        StickPush push = is_watcher ? m_input.watcherPush() : m_input.stickPushOf(static_cast<int>(i));
+        const SDL_FPoint way = is_watcher ? std::exchange(m_watcher_way, {}) : m_input.takeMouseWay(static_cast<int>(i));
         push.turned = way.x * RADIANS_EACH_COUNT;
         push.raised = way.y * RADIANS_EACH_COUNT;
         if (isInMenu(i)) {
@@ -979,6 +983,7 @@ void RaceScreen::showEnd() {
 // --- A replay ---
 
 void RaceScreen::updateReplay(Uint64 now_ns) {
+    m_input.lookAt(now_ns);  // the camera also turns while it is paused
     m_replay->update(now_ns);
     if (m_driver.raceNumber() != m_race_number && !m_replay->isOver()) {
         begin();  // also while it is paused, to see where one is
@@ -996,7 +1001,12 @@ void RaceScreen::updateReplay(Uint64 now_ns) {
     }
 }
 
+// Beside the bar's pointer the mouse turns the camera only while its middle button is held.
 void RaceScreen::handleReplayEvent(const SDL_Event& event, const RaceWindow* window) {
+    if (event.type == SDL_EVENT_MOUSE_MOTION && (watchesWithMouse() || (event.motion.state & SDL_BUTTON_MMASK) != 0)) {
+        m_watcher_way.x += event.motion.xrel;
+        m_watcher_way.y += event.motion.yrel;
+    }
     if (m_replay_bar->handleEvent(event, window != nullptr ? *window : *m_windows.front(), m_last_ns)) {
         m_demo_camera++;
         chooseDemoCamera();
