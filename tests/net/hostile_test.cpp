@@ -659,6 +659,7 @@ void testHostileChat() {
     players.writeText("no such: bike");
     players.writeU8(3);
     players.writeU8(255);
+    players.writeU8(255);  // a weapon that there isn't
     link.sendReliable(players);
     for (std::uint32_t i = 1; i <= 20000; i++) {
         link.sendReliable(line(i, "\n", "\x1B[2J " + std::string(200, 'y')));

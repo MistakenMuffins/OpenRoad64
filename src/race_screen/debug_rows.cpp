@@ -11,6 +11,7 @@
 #include "game/race/put_back.hpp"
 #include "game/race/rules.hpp"
 #include "game/riders/pick.hpp"
+#include "settings/weapon_names.hpp"
 
 namespace {
 
@@ -28,13 +29,6 @@ constexpr float DAYS[] = {0, 24, 12, 6, 3, 1};  // minutes
 constexpr const char* WEATHER_KEYS[] = {"race.weather.part.rain",     "race.weather.part.snow", "race.weather.part.fog",  "race.weather.part.fog_clouds",
                                         "race.weather.part.clouds",   "race.weather.part.darkness", "race.weather.part.wind", "race.weather.part.lightning", "race.weather.part.wet_road"};
 static_assert(std::size(WEATHER_KEYS) == std::size(WEATHER_PARTS));
-
-constexpr std::pair<Weapon, const char*> WEAPONS[] = {
-    {Weapon::SPIKED_CLUB, "race.weapon.spiked_club"}, {Weapon::LEAD_PIPE, "race.weapon.lead_pipe"},     {Weapon::BASEBALL_BAT, "race.weapon.baseball_bat"},
-    {Weapon::BATON, "race.weapon.baton"},             {Weapon::HAMMER, "race.weapon.hammer"},           {Weapon::POOL_CUE, "race.weapon.pool_cue"},
-    {Weapon::PIPE_WRENCH, "race.weapon.pipe_wrench"}, {Weapon::BANANA, "race.weapon.banana"},           {Weapon::CATTLE_PROD, "race.weapon.cattle_prod"},
-    {Weapon::TAZER, "race.weapon.tazer"},             {Weapon::MACE_SPRAY, "race.weapon.mace_spray"},   {Weapon::NUNCHAKU, "race.weapon.nunchaku"},
-    {Weapon::CHAIN, "race.weapon.chain"}};
 
 constexpr float VEHICLE_AHEAD = 200, PERSON_AHEAD = 100, POLICE_AHEAD = 100;  // metres
 
@@ -254,15 +248,15 @@ std::vector<MenuRow> DebugRows::riderRows() {
         }));
         std::vector<std::string> names;
         int weapon = 0;
-        for (const auto& [kind, name_key] : WEAPONS) {
+        for (const auto& [kind, name_key] : NAMED_WEAPONS) {
             weapon = kind == m_weapon ? static_cast<int>(names.size()) : weapon;
             names.push_back(langText(name_key));
         }
-        rows.push_back(choice("debug.weapon", "debug.weapon.help", std::move(names), weapon, [this](int chosen) { m_weapon = WEAPONS[chosen].first; }));
+        rows.push_back(choice("debug.weapon", "debug.weapon.help", std::move(names), weapon, [this](int chosen) { m_weapon = NAMED_WEAPONS[static_cast<std::size_t>(chosen)].weapon; }));
         rows.push_back(action("debug.weapon.give", "debug.weapon.give.help", [this] { changeRider([kind = m_weapon](Rider& changed) { RR_riderAddWeapon(changed, kind); }); }));
         rows.push_back(action("debug.weapon.all", "debug.weapon.all.help", [this] {
             changeRider([](Rider& changed) {
-                for (const auto& [kind, name_key] : WEAPONS) {
+                for (const auto& [kind, name_key] : NAMED_WEAPONS) {
                     RR_riderAddWeapon(changed, kind);
                 }
             });

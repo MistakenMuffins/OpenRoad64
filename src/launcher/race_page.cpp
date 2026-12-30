@@ -21,6 +21,7 @@
 #include "online/online_ui.hpp"
 #include "program/object_files.hpp"
 #include "program/replacements.hpp"
+#include "settings/weapon_names.hpp"
 #include "settings/weather_kinds.hpp"
 #include "worlds/map_set.hpp"
 
@@ -626,10 +627,9 @@ void RacePage::addPlayerFunctions() {
     command("giveBikes", [this](const UiArgs& args) { giveBikes(enumArg<RaceLevel>(args, "RaceLevel")); });
     // The first one is what the level and the mode give everybody.
     ask("weapons", [](const UiArgs&) {
-        UiValue::List list = {UiValue::Fields{{"id", ""}, {"name_key", "race.weapon.usual"}}};
-        for (int i = static_cast<int>(Weapon::HANDS); i < WEAPON_COUNT; i++) {
-            const std::string name(weaponName(static_cast<Weapon>(i)));
-            list.push_back(UiValue::Fields{{"id", name}, {"name_key", "race.weapon." + name}});
+        UiValue::List list = {UiValue::Fields{{"id", ""}, {"name_key", "race.weapon.usual"}}, UiValue::Fields{{"id", std::string(weaponName(Weapon::HANDS))}, {"name_key", "race.weapon.hands"}}};
+        for (const NamedWeapon& named : NAMED_WEAPONS) {
+            list.push_back(UiValue::Fields{{"id", std::string(weaponName(named.weapon))}, {"name_key", named.name_key}});
         }
         return UiValue(std::move(list));
     });
