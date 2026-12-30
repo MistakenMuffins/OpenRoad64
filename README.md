@@ -164,7 +164,8 @@ those that compare them with the original.
 ## Progress bar
 
 `docs/progress.json` lists the parts of each step. Set one to `true` once it is finished and tested, and run
-`python tools/progress.py` before pushing; it draws `docs/progress.svg` anew.
+`python tools/progress.py` before pushing; it draws `docs/progress.svg` anew. What is planned for later is under `later`; it
+is only named and doesn't count.
 
 ## Licence
 

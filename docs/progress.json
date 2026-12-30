@@ -6,7 +6,7 @@
         {"name": "Riding, two players online", "parts": {"Physics base and tester": true, "Animations": true, "Riding physics": true, "Controls and camera": true, "Riding in the program": true, "Two players online": true}},
         {"name": "Fighting, AI, traffic, sound", "parts": {"Fighting": true, "Computer riders": true, "Traffic and props": true, "Sound and music": true}},
         {"name": "Lua menus, HUD, lobby", "parts": {"Menus": true, "HUD": true, "Lobby": true}},
-        {"name": "Lighting, sky, weather", "parts": {"Lighting": false, "Sky and weather": true, "Shadows": true, "Node editor": false}},
-        {"name": "Ray and path tracing", "parts": {"Ray tracing": false, "Path tracing": false}}
-    ]
+        {"name": "Lighting, sky, weather", "parts": {"Lighting": true, "Sky and weather": true, "Shadows": true}}
+    ],
+    "later": ["Node editor", "Ray tracing", "Path tracing"]
 }
