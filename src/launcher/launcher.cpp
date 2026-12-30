@@ -169,16 +169,39 @@ void Launcher::useRenderer(SDL_Renderer* renderer) {
     loadPictures();
 }
 
-SDL_FRect Launcher::rowRect(int row) {
-    return {MARGIN, ROWS_TOP + row * ROW_HEIGHT, ROW_WIDTH, ROW_HEIGHT};
+SDL_FRect Launcher::rowRect(int place) {
+    return {MARGIN, ROWS_TOP + place * ROW_HEIGHT, ROW_WIDTH, ROW_HEIGHT};
 }
 
 void Launcher::select(int row) {
-    row = (row + ROW_COUNT) % ROW_COUNT;
     if (row != m_selected) {
         m_selected = row;
         m_message.clear();
     }
+}
+
+void Launcher::selectNext(int direction) {
+    int row = m_selected;
+    do {
+        row = (row + direction + ROW_COUNT) % ROW_COUNT;
+    } while (!isShown(row));
+    select(row);
+}
+
+bool Launcher::isShown([[maybe_unused]] int row) const {
+#if OR64_DEV_TOOLS
+    return row != ROW_VIEWER || m_settings.shows_viewer;
+#else
+    return true;
+#endif
+}
+
+int Launcher::placeOf(int row) const {
+    int place = 0;
+    for (int above = 0; above < row; above++) {
+        place += isShown(above) ? 1 : 0;
+    }
+    return place;
 }
 
 // Whoever puts the ROM into the game's folder, where the settings are too, doesn't have to choose it.
@@ -275,8 +298,8 @@ void Launcher::openViewer() {
 int Launcher::rowAt(float mouse_x, float mouse_y) const {
     const SDL_FPoint mouse = m_place.toLayout(mouse_x, mouse_y);
     for (int row = 0; row < ROW_COUNT; row++) {
-        const SDL_FRect rect = rowRect(row);
-        if (SDL_PointInRectFloat(&mouse, &rect)) {
+        const SDL_FRect rect = rowRect(placeOf(row));
+        if (isShown(row) && SDL_PointInRectFloat(&mouse, &rect)) {
             return row;
         }
     }
@@ -340,10 +363,13 @@ void Launcher::handleMenuEvent(const SDL_Event& event) {
     if (MenuInput::isTremble(event)) {
         return;
     }
+    if (!isShown(m_selected)) {  // the settings have just taken it away
+        select(ROW_SETTINGS);
+    }
     if (press.action == MenuAction::UP) {
-        select(m_selected - 1);
+        selectNext(-1);
     } else if (press.action == MenuAction::DOWN) {
-        select(m_selected + 1);
+        selectNext(1);
     } else if (press.action == MenuAction::CONFIRM && !press.repeat) {
         activate(m_selected);
     } else if (press.action == MenuAction::BACK) {
@@ -423,7 +449,10 @@ void Launcher::drawMenu(float width, float scale) {
     ScreenPainter painter(m_renderer, scale);
     drawTitle(scale);
     for (int row = 0; row < ROW_COUNT; row++) {
-        const SDL_FRect rect = rowRect(row);
+        if (!isShown(row)) {
+            continue;
+        }
+        const SDL_FRect rect = rowRect(placeOf(row));
         const bool selected = row == m_selected;
         const bool needs_rom = row != ROW_ROM && row != ROW_SETTINGS && row != ROW_EXIT;
         const bool usable = !needs_rom || m_rom_status == RomStatus::READY;

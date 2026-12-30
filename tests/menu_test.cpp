@@ -291,6 +291,7 @@ private:
         check(number >= 0, "there is a row '" + name + "'");
         return number >= 0 ? m_page.rows()[static_cast<std::size_t>(number)] : MenuRow{};
     }
+    bool hasRow(const std::string& name) { return rowOf(name) >= 0; }
     // With the wheel, over the list, until the row can be seen.
     void scrollTo(const std::string& name) {
         constexpr float TOP = 200, BOTTOM = 700;  // of any page's list, in layout units
@@ -801,6 +802,12 @@ private:
     }
 
     void testOptions() {
+        m_launcher.settings().shows_world_editor = m_launcher.settings().shows_animation_maker = false;
+        settle();
+        check(!hasRow("world_editor") && !hasRow("animation_maker") && hasRow("object_editor"), "an editor that is switched off has no row");
+        m_launcher.settings().shows_world_editor = m_launcher.settings().shows_animation_maker = true;
+        settle();
+        check(hasRow("world_editor") && hasRow("animation_maker"), "and has one again");
         click("options");
         check(isAt("base:options"), "a click opens the options");
         settle();

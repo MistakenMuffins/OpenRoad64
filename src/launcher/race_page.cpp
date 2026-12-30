@@ -792,7 +792,7 @@ void RacePage::openPagesOfGame() {
 }
 
 void RacePage::addSettingFunctions() {
-    m_ui.scripts().addFunction({"settings", "fillsWindow", UiUse::QUESTION, [this](const UiArgs&) { return UiValue(m_settings.aspect_ratio == 1); }});
+    m_ui.scripts().addFunction({"settings", "fillsWindow", UiUse::QUESTION, [this](const UiArgs&) { return UiValue(m_settings.aspect_ratio != ASPECT_ORIGINAL); }});
     const auto command = [this](const char* name, int Settings::*setting) {
         m_ui.scripts().addFunction({"settings", name, UiUse::COMMAND, [this, setting](const UiArgs& args) {
             m_settings.*setting = args.boolean() ? 1 : 0;

@@ -81,13 +81,13 @@ using PadSet = std::array<PadInput, N64_INPUT_COUNT>;
 struct PlayerControls {
     KeySet keys = {};
     PadSet pad;         // while the right stick fights, as the C buttons do
-    // While it is for the camera, and never has anything on it: the C buttons are X, Y, A and B, which lie as they do. The N64's
+    // While it is for the camera, and never has anything on it: the C buttons are X, Y, B and the right shoulder button. The N64's
     // B is on nothing then: it is a second brake.
     PadSet camera_pad;
-    int rumble = RUMBLE_FULL;
-    int right_stick = RIGHT_STICK_FIGHTS;
+    int rumble = RUMBLE_LIGHT;
+    int right_stick = RIGHT_STICK_CAMERA;
     // The mouse belongs to the ride: it turns the camera and fights, instead of steering or only being for menus. It is one
-    // for all, so it counts for one player: see RaceInput::whoLooksWithMouse().
+    // for all, so it counts for one player: see RaceInput::whoLooksWithMouse(). The first one begins with it.
     bool has_mouse_look = false;
 
     bool operator==(const PlayerControls&) const = default;

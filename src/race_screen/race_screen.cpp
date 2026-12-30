@@ -887,7 +887,7 @@ void RaceScreen::debugKeysChanged() {
 // With its key: over the ride, or instead of a menu that is open.
 bool RaceScreen::toggleDebug(const SDL_Event& event) {
     const bool is_busy = m_menu && (m_menu->settingsMenu().isOpen() || isTyping());
-    if (!opensDebug(event) || isShow() || is_busy) {
+    if (!opensDebug(event) || isShow() || is_busy || !(m_settings.has_debug_panel || showsDebug())) {
         return false;
     }
     if (showsDebug()) {
@@ -917,7 +917,7 @@ void RaceScreen::noticeOwnLights() {
 // Those of all bikes, as a mod would do it.
 bool RaceScreen::switchLights(const SDL_Event& event) {
     const bool is_busy = m_menu && (m_menu->settingsMenu().isOpen() || isTyping());
-    if (!switchesLights(event) || isShow() || is_busy) {
+    if (!switchesLights(event) || isShow() || is_busy || !m_settings.has_lights_key) {
         return false;
     }
     const RoadLights& road_lights = m_driver.world().road_lights;
@@ -1091,6 +1091,7 @@ std::unique_ptr<RaceMenu> RaceScreen::makeMenu(RaceWindow& window) {
     m_actions.can_stop = m_driver.canStop();
     m_actions.can_restart = m_driver.canRestart();
     m_actions.is_big_game = m_choices.big_game.has_value();
+    m_actions.has_debug_panel = m_settings.has_debug_panel;
     const MenuRow go_on = {RowKind::ACTION, langText("race.pause.go_on"), "", "", [this](int) { m_actions.resume(); }};
     const MenuRow leave = {RowKind::ACTION, langText("race.pause.leave"), "", "", [this](int) { m_actions.leave(); }};
     return std::make_unique<RaceMenu>(window, m_ui, m_settings, m_settings_path, m_next_choices,

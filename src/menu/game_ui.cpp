@@ -80,8 +80,16 @@ void GameUi::addRaceFunctions() {
     addEditor("openObjectEditor", m_open_object_editor);
     addEditor("openWorldEditor", m_open_world_editor);
     addEditor("openAnimationMaker", m_open_animation_maker);
+    m_scripts->addFunction({"game", "showsEditor", UiUse::QUESTION, [this](const UiArgs& args) {
+        const std::string editor = args.text();
+        if (editor != "world" && editor != "object" && editor != "animation") {
+            args.fail("needs \"world\", \"object\" or \"animation\"");
+        }
+        return UiValue(editor == "world" ? m_settings.shows_world_editor : editor == "object" ? m_settings.shows_object_editor : m_settings.shows_animation_maker);
+    }});
     add("game", "canStop", UiUse::QUESTION, [](const RaceActions& actions, const UiArgs&) { return UiValue(actions.can_stop); });
     add("game", "canRestart", UiUse::QUESTION, [](const RaceActions& actions, const UiArgs&) { return UiValue(actions.can_restart); });
+    add("game", "hasDebugPanel", UiUse::QUESTION, [](const RaceActions& actions, const UiArgs&) { return UiValue(actions.has_debug_panel); });
     add("game", "isBigGame", UiUse::QUESTION, [](const RaceActions& actions, const UiArgs&) { return UiValue(actions.is_big_game); });
     add("game", "player", UiUse::QUESTION, [](const RaceActions& actions, const UiArgs&) { return UiValue(actions.player); });
     addTurn("tilt", &RaceActions::tilt_camera);

@@ -119,7 +119,7 @@ WorldEditor::WorldEditor(Drawing& drawing, const Settings& settings, const std::
     // Night is only seen with the sunlight on, whatever the player has.
     RenderSettings shown = renderSettings(settings);
     shown.has_sunlight = true;
-    shown.fill_window = true;
+    shown.aspect_ratio = FILLS_WINDOW;
     shown.draw_distance = DrawDistance::NO_LIMIT;
     drawing.renderer->setSettings(shown);
     SDL_ShowCursor();

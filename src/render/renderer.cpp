@@ -35,7 +35,6 @@ using Clock = std::chrono::steady_clock;
 // The CPU prepares a frame while the card draws the one before. More would only add delay.
 constexpr int FRAMES_IN_FLIGHT = 2;
 constexpr auto LONGEST_WAIT = std::chrono::milliseconds(100);  // for the screens
-constexpr float ORIGINAL_ASPECT = 4 / 3.0f;
 constexpr int N64_ROWS = 240;
 
 // Who draws to an image, and how.
@@ -84,12 +83,13 @@ PixelRect rectOf(const View& view, int width, int height) {
 
 }  // namespace
 
-PictureArea pictureAreaIn(int width, int height, bool fill_window) {
-    if (fill_window) {
+PictureArea pictureAreaIn(int width, int height, float aspect_ratio) {
+    constexpr float NEARLY = 0.02f;
+    if (aspect_ratio == FILLS_WINDOW || std::abs(static_cast<float>(width) / static_cast<float>(std::max(height, 1)) / aspect_ratio - 1) < NEARLY) {
         return {0, 0, width, height};
     }
-    const int wide = std::clamp(static_cast<int>(std::lround(height * ORIGINAL_ASPECT)), 1, std::max(width, 1));
-    const int high = std::clamp(static_cast<int>(std::lround(width / ORIGINAL_ASPECT)), 1, std::max(height, 1));
+    const int wide = std::clamp(static_cast<int>(std::lround(height * aspect_ratio)), 1, std::max(width, 1));
+    const int high = std::clamp(static_cast<int>(std::lround(width / aspect_ratio)), 1, std::max(height, 1));
     return {(width - wide) / 2, (height - high) / 2, wide, high};
 }
 
@@ -266,7 +266,7 @@ std::vector<Renderer::Parts::Target> Renderer::Parts::chooseTargets(std::span<co
 void Renderer::Parts::prepare(Target& target, Slot& slot) {
     const int width = static_cast<int>(target.output.info.width);
     const int height = static_cast<int>(target.output.info.height);
-    const PictureArea area = pictureAreaIn(width, height, settings.fill_window);
+    const PictureArea area = pictureAreaIn(width, height, settings.aspect_ratio);
     target.picture = {area.left, area.top, area.left + area.width, area.top + area.height};
     if (target.frame->views.empty()) {
         return;

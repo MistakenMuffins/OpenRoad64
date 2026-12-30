@@ -20,7 +20,7 @@ void drawSheets(Renderer& renderer, const Assets& assets, const UploadedAssets& 
     const ImageId image = renderer.addImage(COLUMNS * CELL, ROWS * CELL);
     RenderSettings settings;
     settings.anti_aliasing = 8;
-    settings.fill_window = true;
+    settings.aspect_ratio = FILLS_WINDOW;
     renderer.setSettings(settings);
     const auto count = static_cast<int>(assets.models.size());
     for (int sheet = 0; sheet * COLUMNS * ROWS < count; sheet++) {
@@ -124,7 +124,7 @@ void readScene(std::istream& file, const Assets& assets, const UploadedAssets& u
 
 void drawScenes(Renderer& renderer, const Assets& assets, const UploadedAssets& uploaded, const std::string& folder, int scale) {
     RenderSettings settings;
-    settings.fill_window = true;
+    settings.aspect_ratio = FILLS_WINDOW;
     settings.anti_aliasing = scale > 1 ? 8 : 0;
     settings.smooth_distance = scale > 1;
     renderer.setSettings(settings);

@@ -232,7 +232,7 @@ int main(int argc, char** argv) {
     }
     const int first = argument(4, 60), count = argument(5, 4), every = argument(6, 15);
     const std::unique_ptr<Renderer> renderer = startRenderer(false);
-    renderer->setSettings({.fill_window = true});
+    renderer->setSettings({.aspect_ratio = FILLS_WINDOW});
     const UploadedAssets uploaded = uploadAssets(*renderer, *assets);
     Scene around = worldScene(*assets, uploaded);
     Canvas canvas(*renderer, WIDTH, HEIGHT);

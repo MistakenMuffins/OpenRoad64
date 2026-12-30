@@ -164,12 +164,23 @@ private:
     }
 };
 
+// All players' controls as they begin, but with the right stick on the C buttons and the mouse left alone: what most tests press.
+Controls n64Controls() {
+    Controls controls;
+    for (PlayerControls& own : controls.players) {
+        own.rumble = RUMBLE_FULL;
+        own.right_stick = RIGHT_STICK_FIGHTS;
+        own.has_mouse_look = false;
+    }
+    return controls;
+}
+
 // What the launcher gives to the menus of a race in the game.
 GameUi& withLauncher(GameUi& ui, Settings& settings) {
     const auto add = [&](const char* name, UiUse use, auto run) { ui.scripts().addFunction({"settings", name, use, run}); };
     add("raceMusicVolume", UiUse::QUESTION, [&settings](const UiArgs&) { return UiValue(settings.music_volume_race); });
     add("setRaceMusicVolume", UiUse::COMMAND, [&settings](const UiArgs& args) { return settings.music_volume_race = args.whole(0, 0, 10), UiValue(); });
-    add("fillsWindow", UiUse::QUESTION, [&settings](const UiArgs&) { return UiValue(settings.aspect_ratio == 1); });
+    add("fillsWindow", UiUse::QUESTION, [&settings](const UiArgs&) { return UiValue(settings.aspect_ratio != ASPECT_ORIGINAL); });
     add("setFillsWindow", UiUse::COMMAND, [&settings](const UiArgs& args) { return settings.aspect_ratio = args.boolean() ? 1 : 0, UiValue(); });
     ui.scripts().addFunction({"replay", "last", UiUse::QUESTION, [](const UiArgs&) { return UiValue(UiValue::Fields{{"has_crashes", true}, {"is_saved", false}}); }});
     ui.scripts().addFunction({"replay", "save", UiUse::COMMAND, [](const UiArgs&) { return UiValue(); }});
@@ -179,7 +190,7 @@ GameUi& withLauncher(GameUi& ui, Settings& settings) {
 // A race with the players' hands.
 class Hands {
 public:
-    Hands(Drawing& drawing, const RaceChoices& wanted, const std::string& folder, int pictures_per_second = 60, const fs::path& mods_folder = {}, const Controls& controls = {},
+    Hands(Drawing& drawing, const RaceChoices& wanted, const std::string& folder, int pictures_per_second = 60, const fs::path& mods_folder = {}, const Controls& controls = n64Controls(),
           RaceDriver* other_race = nullptr,  // is shown instead of `race`
           std::span<const Mod> mods = {}, std::uint32_t seed = 1)
         : settings(startSettings(controls)),
@@ -194,7 +205,7 @@ public:
         go(0);
     }
 
-    static Settings startSettings(const Controls& controls = {}) {
+    static Settings startSettings(const Controls& controls = n64Controls()) {
         Settings settings;
         settings.controls = controls;
         settings.vsync = false;
@@ -267,7 +278,7 @@ public:
         int width = 0;
         int height = 0;
         SDL_GetWindowSize(target.window(), &width, &height);
-        const PictureArea area = pictureAreaIn(width, height, m_drawing.renderer->settings().fill_window);
+        const PictureArea area = pictureAreaIn(width, height, m_drawing.renderer->settings().aspect_ratio);
         const float x = static_cast<float>(area.left) + place.x * static_cast<float>(area.height) / 1080;
         const float y = static_cast<float>(area.top) + place.y * static_cast<float>(area.height) / 1080;
         SDL_Event event = {};
@@ -386,7 +397,7 @@ SDL_Event axisEvent(SDL_JoystickID pad, SDL_GamepadAxis axis, int value, Uint64 
 }
 
 void testInput() {
-    const Controls controls;
+    const Controls controls = n64Controls();
     RaceInput input(controls);
     RaceChoices choices;
     const std::vector<SDL_JoystickID> pads = {PAD_1, PAD_2};
@@ -476,7 +487,7 @@ SDL_Event buttonEvent(SDL_JoystickID pad, SDL_GamepadButton button, bool down, U
 // Each player rides with the device that he used last.
 void testDeviceInUse() {
     constexpr int DRIFT = 8000, RESTING = 14000, FULL = 32767;  // of 32767
-    const Controls controls;
+    const Controls controls = n64Controls();
     RaceInput input(controls);
     RaceChoices choices;
     input.setDevices(assignDevices(choices, controls, std::vector{PAD_1, PAD_2}));
@@ -821,7 +832,7 @@ void testEndList(Drawing& drawing, const std::string& folder) {
 // The mouse turns the camera and fights, but only if the player wants that, and never while something else needs the pointer.
 void testMouseLook(Drawing& drawing, const std::string& folder) {
     for (const bool has_mouse_look : {false, true}) {
-        Controls controls;
+        Controls controls = n64Controls();
         controls.players[0].has_mouse_look = has_mouse_look;
         Hands ride(drawing, choose("base:track_bridge_toll"), folder, 60, {}, controls);
         ride.waitForStart();
@@ -5095,12 +5106,36 @@ void testMouseRide(Drawing& drawing, const std::string& folder) {
     expect(turned > 0.03f || ride.rider().machine.tumbling, "the pointer steers");
 }
 
+// The shapes of the picture, on screens of several shapes.
+void testAspectRatios(Drawing& drawing, const std::string& folder) {
+    RaceChoices choices = choose("base:track_milk_run", 1);
+    choices.computer_riders.count = 8;
+    Hands ride(drawing, choices, folder);
+    ride.waitForStart();
+    ride.go(3);
+    // The outermost columns in the middle of the picture are black where there are bars.
+    const auto hasBars = [&](int width, int height, int aspect) {
+        ride.settings.aspect_ratio = aspect;
+        drawing.renderer->setSettings(renderSettings(ride.settings));
+        const Picture picture = ride.look(width, height);
+        savePicture(picture, std::format("{}/aspect_{}_on_{}x{}.ppm", folder, aspect, width, height));
+        int black = 0;
+        for (int y = 0; y < height; y++) {
+            black += pixelOf(picture, 0, y) == Pixel{0, 0, 0} ? 1 : 0;
+        }
+        return black == height;
+    };
+    expect(hasBars(3440, 1440, ASPECT_ORIGINAL) && hasBars(3440, 1440, ASPECT_16_9), "4:3 and 16:9 have bars on an ultra-wide screen");
+    expect(!hasBars(3440, 1440, ASPECT_21_9) && !hasBars(3440, 1440, ASPECT_WINDOW), "21:9 fills it, as Fill the window does");
+    expect(!hasBars(5120, 1440, ASPECT_32_9) && hasBars(5120, 1440, ASPECT_21_9), "and 32:9 one that is even wider");
+}
+
 // Four gamepads with four layouts at once.
 void testFourLayouts(Drawing& drawing, const std::string& folder) {
     const FakeGamepad pads[MAX_SCREEN_PLAYERS];
     constexpr SDL_GamepadButton THROTTLE[] = {SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_WEST, SDL_GAMEPAD_BUTTON_NORTH};
     RaceChoices choices = choose("base:track_bayside", MAX_SCREEN_PLAYERS);
-    Controls controls;
+    Controls controls = n64Controls();
     for (int player = 0; player < MAX_SCREEN_PLAYERS; player++) {
         choices.players[player].device = pads[player].device();
         bindPad(controls.players[player], N64_Z, {THROTTLE[player]});
@@ -5131,7 +5166,7 @@ void testFourLayouts(Drawing& drawing, const std::string& folder) {
 void testOwnLayouts() {
     RaceChoices choices;
     choices.player_count = MAX_SCREEN_PLAYERS;
-    Controls controls;
+    Controls controls = n64Controls();
     bindPad(controls.players[1], N64_A, {SDL_GAMEPAD_BUTTON_NORTH});
     bindPad(controls.players[2], N64_L, {SDL_GAMEPAD_BUTTON_NORTH});
     bindPad(controls.players[3], N64_C_LEFT, {SDL_GAMEPAD_BUTTON_NORTH});
@@ -5150,10 +5185,10 @@ void testOwnLayouts() {
 void testRightStick() {
     RaceChoices choices;
     choices.player_count = 1;
-    Controls controls;
+    Controls controls = n64Controls();
     PlayerControls& own = controls.players[0];
     const PlayerControls before = own;
-    const Controls defaults;
+    const Controls defaults = n64Controls();
     RaceInput input(controls);
     input.setDevices(assignDevices(choices, controls, std::vector{PAD_1}));
     Uint64 now = 10;
@@ -5194,9 +5229,9 @@ void testRightStick() {
     send(buttonEvent(PAD_1, SDL_GAMEPAD_BUTTON_RIGHT_STICK, false, now));
     push(0, 0);
     expect(buttons_with(SDL_GAMEPAD_BUTTON_WEST) == RideButtons{RideButton::KICK} && buttons_with(SDL_GAMEPAD_BUTTON_NORTH) == RideButtons{RideButton::NEXT_WEAPON} &&
-               buttons_with(SDL_GAMEPAD_BUTTON_SOUTH) == RideButtons{RideButton::BACKHAND} && buttons_with(SDL_GAMEPAD_BUTTON_EAST) == RideButtons{RideButton::PUNCH},
-           "X, Y, A and B fight instead, as the C buttons lie");
-    expect(buttons_with(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) == RideButtons{RideButton::WHEELIE}, "and the wheelie, which was on A, has a place too");
+               buttons_with(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) == RideButtons{RideButton::BACKHAND} && buttons_with(SDL_GAMEPAD_BUTTON_EAST) == RideButtons{RideButton::PUNCH},
+           "X, Y, RB and B fight instead");
+    expect(buttons_with(SDL_GAMEPAD_BUTTON_SOUTH) == RideButtons{RideButton::WHEELIE}, "and the wheelie stays on A");
 
     // The press that closes a menu.
     const SDL_Event press = buttonEvent(PAD_1, SDL_GAMEPAD_BUTTON_SOUTH, true, now);
@@ -5204,17 +5239,17 @@ void testRightStick() {
     input.ignorePress(press);
     now += 10;
     input.advanceTo(now);
-    expect(input.inputOf(0) == RiderInput{}, "the A that a menu took is no blow");
+    expect(input.inputOf(0) == RiderInput{}, "the A that a menu took does nothing");
     send(press);
     input.ignorePress(press);
     expect(input.inputOf(0) == RiderInput{}, "nor if the ride knew of it already");
     send(buttonEvent(PAD_1, SDL_GAMEPAD_BUTTON_SOUTH, false, now));
-    expect(input.inputOf(0) == RiderInput{} && buttons_with(SDL_GAMEPAD_BUTTON_SOUTH) == RideButtons{RideButton::BACKHAND}, "the next one is");
+    expect(input.inputOf(0) == RiderInput{} && buttons_with(SDL_GAMEPAD_BUTTON_SOUTH) == RideButtons{RideButton::WHEELIE}, "the next one is");
 
     // Changing buttons meanwhile.
     expect(bindPad(own, N64_A, {SDL_GAMEPAD_BUTTON_INVALID, SDL_GAMEPAD_AXIS_RIGHTX, 1}).is_refused, "nothing can be put on that stick");
     bindPad(own, N64_A, {SDL_GAMEPAD_BUTTON_WEST});
-    expect(own.camera_pad[N64_A].button == SDL_GAMEPAD_BUTTON_WEST && own.camera_pad[N64_C_LEFT].button == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, "two trade places, as ever");
+    expect(own.camera_pad[N64_A].button == SDL_GAMEPAD_BUTTON_WEST && own.camera_pad[N64_C_LEFT].button == SDL_GAMEPAD_BUTTON_SOUTH, "two trade places, as ever");
     for (const PadSet& pads : {before.pad, before.camera_pad, own.camera_pad}) {
         bool is_double = false;
         for (int a = 0; a < N64_INPUT_COUNT; a++) {
@@ -5448,7 +5483,7 @@ void testRumble(Drawing& drawing, const std::string& folder) {
         RaceChoices choices = choose("base:track_milk_run", 2);
         choices.players[0].device = first.device();
         choices.players[1].device = second.device();
-        Controls controls;
+        Controls controls = n64Controls();
         controls.players[0].rumble = RUMBLE_LIGHT;
         Hands ride(drawing, choices, folder, 60, {}, controls);
         ride.race.has_hits = true;
@@ -5504,7 +5539,7 @@ void testRumble(Drawing& drawing, const std::string& folder) {
 // Looking round while riding: pictures for us, and the race doesn't notice.
 void testStickCamera(Drawing& drawing, const std::string& folder) {
     const FakeGamepad pad;
-    Controls controls;
+    Controls controls = n64Controls();
     controls.players[0].right_stick = RIGHT_STICK_CAMERA;
     std::vector<Vec3f> places[2];
     int different_pictures = 0;
@@ -5548,15 +5583,15 @@ void testStickCamera(Drawing& drawing, const std::string& folder) {
         const auto press = [&](SDL_GamepadButton button) {
             ride.button(pad.id, button, true);
             ride.go(0.3);
-            const bool is_blow = ride.rider().buttons_before.has(RideButton::BACKHAND);
+            const bool is_wheelie = ride.rider().buttons_before.has(RideButton::WHEELIE);
             ride.button(pad.id, button, false);
             ride.go(0.1);
-            return is_blow;
+            return is_wheelie;
         };
         press(SDL_GAMEPAD_BUTTON_START);
         expect(ride.screen.menu() != nullptr, "the pause menu is open");
-        const bool is_blow = press(SDL_GAMEPAD_BUTTON_SOUTH);
-        expect(ride.screen.menu() == nullptr && !is_blow, "A goes on with the race, but strikes nobody");
+        const bool is_wheelie = press(SDL_GAMEPAD_BUTTON_SOUTH);
+        expect(ride.screen.menu() == nullptr && !is_wheelie, "A goes on with the race, but makes no wheelie");
         expect(press(SDL_GAMEPAD_BUTTON_SOUTH), "the next A does");
     }
     SDL_PumpEvents();
@@ -6035,6 +6070,17 @@ void testSound(Drawing& drawing, const std::string& folder, const std::string& r
         expect(go(std::nullopt) == -1 && first.mixer().playingCount() == 0, "and then it fades out again");
         first.setMusicLevel(MusicLevel::INTRO);
         expect(go(std::nullopt) == 1 && currentSong(first.music())->id == baseId(SONG_1), "the menus still begin with the first song");
+        // As the rap sheet does it, with each picture that it is open.
+        for (int i = 0; i < 30; i++) {
+            first.setMusicLevel(MusicLevel::OFF);
+            first.muteMusic();
+            first.fadeInMusic();
+            first.update(settings, now += SDL_NS_PER_SECOND / 60);
+            expect(first.music().volume == 0 || i > 0, "the rap sheet is silent at once");
+        }
+        expect(first.music().volume == 0 && first.music().is_playing, "and stays so");
+        first.setMusicLevel(MusicLevel::MENU);
+        expect(go(std::nullopt) == 1, "after it the music is back");
     }
     const FakeGamepad pad;
     RaceChoices choices = choose("base:track_milk_run");
@@ -7396,6 +7442,20 @@ int main(int argc, char** argv) {
             expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
             return finishTest("ride_test");
         }
+        if (argc > 3 && std::string(argv[3]) == "aspect") {
+            testAspectRatios(*drawing, folder);
+            stopWatchdog();
+            expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
+            return finishTest("ride_test");
+        }
+        if (argc > 3 && std::string(argv[3]) == "controls") {
+            testStickCamera(*drawing, folder);
+            testSettingsKey(*drawing, folder);
+            testFourLayouts(*drawing, folder);
+            stopWatchdog();
+            expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
+            return finishTest("ride_test");
+        }
         if (argc > 3 && std::string(argv[3]) == "window") {
             testProgramWindow(*drawing, folder);
             stopWatchdog();
@@ -7441,6 +7501,7 @@ int main(int argc, char** argv) {
         testStickCamera(*drawing, folder);
         testSettingsKey(*drawing, folder);
         testFourLayouts(*drawing, folder);
+        testAspectRatios(*drawing, folder);
         testPoliceLights(*drawing, folder);
         testBigGameRace(*drawing);
         testComputerRiders(*drawing, folder);

@@ -25,6 +25,7 @@ struct RaceActions {
     bool can_stop = true;     // the race stands still while a menu is open
     bool can_restart = true;
     bool is_big_game = false;
+    bool has_debug_panel = true;
     int player = 1;           // whose menu it is, of those at this PC
 };
 

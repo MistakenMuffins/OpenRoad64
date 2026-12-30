@@ -14,6 +14,9 @@ constexpr int SAVE_SLOTS_MAX = 10;
 enum class GraphicsStyle { ORIGINAL, NEW };
 constexpr int GRAPHICS_STYLE_COUNT = 2;
 
+// The shape of the race's picture. What is left of the window stays black. A wider one shows more at the sides.
+enum AspectRatio : int { ASPECT_ORIGINAL, ASPECT_WINDOW, ASPECT_16_9, ASPECT_21_9, ASPECT_32_9, ASPECT_COUNT };  // the numbers are in settings files
+
 // What the player chose, kept in a small text file of `name=value` lines.
 struct Settings {
     std::string rom_path;  // UTF-8
@@ -34,7 +37,7 @@ struct Settings {
     bool fullscreen = false;
     int internal_resolution = 0;  // times the N64's own; 0 follows the window
     int anti_aliasing = 4;        // samples; 0 is off
-    int aspect_ratio = 0;         // 0 is 4:3 as on the N64, 1 fills the window
+    int aspect_ratio = ASPECT_ORIGINAL;
     int texture_filter = 0;       // 0 as on the N64, 1 smooth, 2 sharp pixels
     bool vsync = true;
     bool show_frame_rate = false;
@@ -72,6 +75,14 @@ struct Settings {
     int host_port = 7764;
     bool allow_mod_downloads = false;  // when hosting: who joins gets the mods that he lacks
     bool host_for_network = true;
+
+    // For those who make mods. What is off here only has no row or key: scripts can still open it.
+    bool shows_world_editor = true;  // in the main menu, as the next two
+    bool shows_object_editor = true;
+    bool shows_animation_maker = true;
+    bool has_debug_panel = true;  // F3 and its row in the pause menu
+    bool has_lights_key = true;   // F4
+    bool shows_viewer = true;     // on the first screen, in developer builds
 
     ModSettings mods;  // in a file of their own
 

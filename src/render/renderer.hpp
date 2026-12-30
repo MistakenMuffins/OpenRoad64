@@ -41,11 +41,14 @@ enum class DrawDistance : std::uint8_t {
     NO_LIMIT,  // with a little haze far away
 };
 
+constexpr float ORIGINAL_ASPECT = 4 / 3.0f;
+constexpr float FILLS_WINDOW = 0;
+
 // What the player can choose. May be changed at any time.
 struct RenderSettings {
     int internal_resolution = 0;  // times the N64's 240 rows; 0 follows the window
     int anti_aliasing = 4;        // samples; 0 is off. The card may have fewer
-    bool fill_window = false;     // false: 4:3 as on the N64, with bars
+    float aspect_ratio = ORIGINAL_ASPECT;  // of the picture, with bars around it. FILLS_WINDOW: none
     TextureFilter texture_filter = TextureFilter::N64;
     bool smooth_distance = true;  // smaller pictures of textures for far away, so they don't shimmer
     int anisotropy = 16;          // for smooth_distance: keeps roads sharp; 1 is off
@@ -58,11 +61,12 @@ struct RenderSettings {
     bool operator==(const RenderSettings&) const = default;
 };
 
-// The part of a window that shows something, in the same units as its size: all of it, or as much as is 4:3.
+// The part of a window that shows something, in the same units as its size: all of it, or as much as has that shape.
+// Screens are only roughly 21:9, so a window of nearly that shape is filled.
 struct PictureArea {
     int left = 0, top = 0, width = 0, height = 0;
 };
-PictureArea pictureAreaIn(int width, int height, bool fill_window);
+PictureArea pictureAreaIn(int width, int height, float aspect_ratio);
 
 struct RendererOptions {
     // Developer builds only: let the Vulkan validation layer check everything, if there is one.

@@ -213,8 +213,13 @@ void hearLauncher(Launcher& launcher, GameSound& sound) {
     constexpr std::string_view INTRO_MENUS[] = {"base:intro", "base:title", "base:main", "base:options", "base:credits", "base:big_game_won"};
     const bool is_intro = std::ranges::find(INTRO_MENUS, menu) != std::end(INTRO_MENUS);
     const bool is_silent = menu.empty() || menu == "base:wrecked" || menu == "base:busted";  // as in the original
-    const MusicLevel level = is_silent ? MusicLevel::OFF : is_intro ? MusicLevel::INTRO : MusicLevel::MENU;
+    const bool is_rap_sheet = menu == "base:statistics";  // a voice reads it out
+    const MusicLevel level = is_silent || is_rap_sheet ? MusicLevel::OFF : is_intro ? MusicLevel::INTRO : MusicLevel::MENU;
     sound.setMusicLevel(level);
+    if (is_rap_sheet) {  // at once, as the first line comes soon. After the page it fades in again
+        sound.muteMusic();
+        sound.fadeInMusic();
+    }
     // Whoever chooses how loud it is in a race hears that.
     std::optional<MusicLevel> tried = launcher.settingsMenu().musicToHear(level == MusicLevel::OFF ? MusicLevel::MENU : level);
     if (!launcher.settingsMenu().isOpen() && menu == "base:options" && launcher.racePage().selectedKey() == "music_race") {

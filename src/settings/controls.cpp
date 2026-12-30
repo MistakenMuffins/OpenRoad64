@@ -27,14 +27,14 @@ constexpr InputInfo INPUTS[] = {
     {"stick_down", {SDL_SCANCODE_F, SDL_SCANCODE_PAGEDOWN}, padAxis(SDL_GAMEPAD_AXIS_LEFTY, 1)},
     {"stick_left", {SDL_SCANCODE_A, SDL_SCANCODE_LEFT}, padAxis(SDL_GAMEPAD_AXIS_LEFTX, -1)},
     {"stick_right", {SDL_SCANCODE_D, SDL_SCANCODE_RIGHT}, padAxis(SDL_GAMEPAD_AXIS_LEFTX, 1)},
-    {"a", {SDL_SCANCODE_SPACE, SDL_SCANCODE_RCTRL}, padButton(SDL_GAMEPAD_BUTTON_SOUTH), padButton(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)},
+    {"a", {SDL_SCANCODE_SPACE, SDL_SCANCODE_RCTRL}, padButton(SDL_GAMEPAD_BUTTON_SOUTH)},
     {"b", {SDL_SCANCODE_B, SDL_SCANCODE_RSHIFT}, padButton(SDL_GAMEPAD_BUTTON_EAST), PadInput{}},
-    {"z", {SDL_SCANCODE_W, SDL_SCANCODE_UP}, padAxis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 1)},
-    {"start", {SDL_SCANCODE_P, SDL_SCANCODE_RETURN}, padButton(SDL_GAMEPAD_BUTTON_START)},
+    {"z", {SDL_SCANCODE_W, SDL_SCANCODE_UP}, padAxis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 1), padAxis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER, 1)},
+    {"start", {SDL_SCANCODE_LALT, SDL_SCANCODE_RETURN}, padButton(SDL_GAMEPAD_BUTTON_START)},
     {"l", {SDL_SCANCODE_Q, SDL_SCANCODE_I}, padButton(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)},
-    {"r", {SDL_SCANCODE_S, SDL_SCANCODE_DOWN}, padAxis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER, 1)},
+    {"r", {SDL_SCANCODE_S, SDL_SCANCODE_DOWN}, padAxis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER, 1), padAxis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 1)},
     {"c_up", {SDL_SCANCODE_E, SDL_SCANCODE_O}, padAxis(SDL_GAMEPAD_AXIS_RIGHTY, -1), padButton(SDL_GAMEPAD_BUTTON_NORTH)},
-    {"c_down", {SDL_SCANCODE_C, SDL_SCANCODE_K}, padAxis(SDL_GAMEPAD_AXIS_RIGHTY, 1), padButton(SDL_GAMEPAD_BUTTON_SOUTH)},
+    {"c_down", {SDL_SCANCODE_C, SDL_SCANCODE_K}, padAxis(SDL_GAMEPAD_AXIS_RIGHTY, 1), padButton(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)},
     {"c_left", {SDL_SCANCODE_X, SDL_SCANCODE_J}, padAxis(SDL_GAMEPAD_AXIS_RIGHTX, -1), padButton(SDL_GAMEPAD_BUTTON_WEST)},
     {"c_right", {SDL_SCANCODE_V, SDL_SCANCODE_L}, padAxis(SDL_GAMEPAD_AXIS_RIGHTX, 1), padButton(SDL_GAMEPAD_BUTTON_EAST)},
     {"dpad_up", {SDL_SCANCODE_1, SDL_SCANCODE_KP_8}, padButton(SDL_GAMEPAD_BUTTON_DPAD_UP)},
@@ -55,6 +55,7 @@ PlayerControls defaultControls(int player) {
         controls.pad[input] = info.default_pad;
         controls.camera_pad[input] = info.camera_pad.value_or(info.default_pad);
     }
+    controls.has_mouse_look = player == 0;  // it is one for all
     return controls;
 }
 

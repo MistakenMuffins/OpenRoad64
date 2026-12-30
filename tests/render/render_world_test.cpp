@@ -284,7 +284,7 @@ private:
         RenderSettings settings;
         settings.anti_aliasing = samples;
         settings.smooth_distance = smooth_distance;
-        settings.fill_window = true;
+        settings.aspect_ratio = FILLS_WINDOW;
         settings.draw_distance = DrawDistance::NO_LIMIT;
         m_renderer.setSettings(settings);
     }

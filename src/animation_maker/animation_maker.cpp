@@ -71,7 +71,7 @@ AnimationMaker::AnimationMaker(Drawing& drawing, const Settings& settings, const
     }
     RenderSettings shown = renderSettings(settings);
     shown.has_sunlight = true;
-    shown.fill_window = true;
+    shown.aspect_ratio = FILLS_WINDOW;
     drawing.renderer->setSettings(shown);
     SDL_ShowCursor();
     m_camera.useCloseUp();

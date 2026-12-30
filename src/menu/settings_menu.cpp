@@ -6,7 +6,9 @@
 #include <utility>
 
 #include "core/lang.hpp"
+#include "debug/log.hpp"
 #include "discord/discord.hpp"
+#include "game_ui.hpp"
 #include "input_labels.hpp"
 #include "menu_style.hpp"
 #include "program/languages.hpp"
@@ -17,7 +19,8 @@ enum Column : int { COLUMN_KEY, COLUMN_GAMEPAD, COLUMN_COUNT };
 
 constexpr const char* TAB_KEYS[TAB_COUNT] = {"settings.tabs.gameplay", "settings.tabs.graphics", "settings.tabs.controls",
                                              "settings.tabs.bugs",     "settings.tabs.audio",    "settings.tabs.online",
-                                             "settings.tabs.mods",     "settings.tabs.importers", "settings.tabs.about"};
+                                             "settings.tabs.mods",     "settings.tabs.importers", "settings.tabs.dev",
+                                             "settings.tabs.about"};
 constexpr const char* COLUMN_KEYS[COLUMN_COUNT] = {"settings.controls.keys", "settings.controls.gamepad"};
 constexpr const char* BUG_GROUP_KEYS[BUG_GROUP_COUNT] = {"settings.bugs.tires", "settings.bugs.crashes", "settings.bugs.walls",
                                                          "settings.bugs.race",  "settings.bugs.camera",  "settings.bugs.looks", "settings.bugs.sound"};
@@ -88,7 +91,8 @@ constexpr TextStyle ABOUT_VERSION = {24.0f, 3.9f, 0.0f, ORANGE, false};
 constexpr TextStyle ABOUT_TEXT = {22.0f, 3.4f, 0.0f, CREAM, false};
 
 const std::vector<SDL_Point> WINDOW_SIZES = {{1024, 768},  {1280, 720},  {1280, 960},  {1600, 900},
-                                             {1920, 1080}, {2560, 1080}, {2560, 1440}, {3440, 1440}, {3840, 2160}};
+                                             {1920, 1080}, {2560, 1080}, {2560, 1440}, {3440, 1440}, {3840, 1080},
+                                             {3840, 1600}, {3840, 2160}, {5120, 1440}, {5120, 2160}};
 
 std::string sizeLabel(int width, int height) {
     return std::to_string(width) + " x " + std::to_string(height);
@@ -200,6 +204,43 @@ std::vector<MenuRow> SettingsMenu::importerRows() {
     return m_import_pages ? m_import_pages->rows() : std::vector<MenuRow>{headingRow("import.heading"), {RowKind::UNUSABLE, langText("import.not_here"), "", langText("import.not_here.help"), {}}};
 }
 
+MenuRow SettingsMenu::folderRow(const char* label_key, const char* folder) {
+    return {RowKind::ACTION, langText(label_key), "", langText("settings.dev.folder.help"), [this, folder](int) {
+                const std::u8string path = (m_ui->folder() / folder).u8string();
+                if (!SDL_OpenURL(std::string(path.begin(), path.end()).c_str())) {
+                    m_message = langText("settings.dev.folder.failed");
+                }
+            }};
+}
+
+// What only those need who make mods, or look for a mistake.
+std::vector<MenuRow> SettingsMenu::devRows() {
+    std::vector<MenuRow> rows = {
+        headingRow("settings.dev.editors_heading"),
+        onOffRow("main.world_editor", m_settings.shows_world_editor, "settings.dev.world_editor.help"),
+        onOffRow("main.animation_maker", m_settings.shows_animation_maker, "settings.dev.animation_maker.help"),
+        onOffRow("main.object_editor", m_settings.shows_object_editor, "settings.dev.object_editor.help"),
+#if OR64_DEV_TOOLS
+        onOffRow("launcher.viewer", m_settings.shows_viewer, "settings.dev.viewer.help"),
+#endif
+        headingRow("settings.dev.race_heading"),
+        onOffRow("settings.dev.debug_panel", m_settings.has_debug_panel, "settings.dev.debug_panel.help"),
+        onOffRow("settings.dev.lights_key", m_settings.has_lights_key, "settings.dev.lights_key.help"),
+    };
+    if (m_ui != nullptr) {
+        const bool can_read = !m_is_in_race && !m_ui->isInRace();
+        rows.push_back(headingRow("settings.dev.mods_heading"));
+        rows.push_back({can_read ? RowKind::ACTION : RowKind::UNUSABLE, langText("settings.dev.read_mods"), "",
+                        langText(can_read ? "settings.dev.read_mods.help" : "settings.mods.not_in_race"), [this](int) {
+                            m_ui->takeNewMods();
+                            m_message = langText("settings.dev.read_mods.done");
+                        }});
+        rows.push_back(folderRow("settings.dev.mods_folder", "mods"));
+        rows.push_back(folderRow("settings.dev.logs_folder", "logs"));
+    }
+    return rows;
+}
+
 std::vector<MenuRow> SettingsMenu::rows() {
     switch (m_tab) {
     case TAB_CONTROLS:
@@ -210,6 +251,8 @@ std::vector<MenuRow> SettingsMenu::rows() {
         return m_mod_pages ? m_mod_pages->rows() : std::vector<MenuRow>();
     case TAB_IMPORTERS:
         return importerRows();
+    case TAB_DEV:
+        return devRows();
     default:
         return rowsOf(static_cast<SettingsTab>(m_tab));
     }
@@ -359,8 +402,11 @@ std::vector<MenuRow> SettingsMenu::graphicsRows() {
         choiceRow("settings.graphics.anti_aliasing", m_settings.anti_aliasing,
                   {{0, onOff(false)}, {2, "2x"}, {4, "4x"}, {8, "8x"}}, "settings.graphics.anti_aliasing.help"),
         choiceRow("settings.graphics.aspect_ratio", m_settings.aspect_ratio,
-                  {{0, langText("settings.graphics.aspect_ratio.original")},
-                   {1, langText("settings.graphics.aspect_ratio.fill")}},
+                  {{ASPECT_ORIGINAL, langText("settings.graphics.aspect_ratio.original")},
+                   {ASPECT_16_9, langText("settings.graphics.aspect_ratio.16_9")},
+                   {ASPECT_21_9, langText("settings.graphics.aspect_ratio.21_9")},
+                   {ASPECT_32_9, langText("settings.graphics.aspect_ratio.32_9")},
+                   {ASPECT_WINDOW, langText("settings.graphics.aspect_ratio.fill")}},
                   "settings.graphics.aspect_ratio.help"),
         choiceRow("settings.graphics.texture_filter", m_settings.texture_filter,
                   {{0, langText("settings.graphics.texture_filter.original")},

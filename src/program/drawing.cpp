@@ -278,10 +278,12 @@ void useReplacements(Drawing& drawing, std::span<const Mod> mods) { drawing.repl
 
 RenderSettings renderSettings(const Settings& settings) {
     constexpr float DETAIL_DISTANCES[] = {1, 2, 4};  // Settings::detail_distance
+    // By AspectRatio. What is sold as 21:9 is 2560x1080 or 3440x1440.
+    constexpr float ASPECTS[ASPECT_COUNT] = {ORIGINAL_ASPECT, FILLS_WINDOW, 16 / 9.0f, 64 / 27.0f, 32 / 9.0f};
     RenderSettings result;
     result.internal_resolution = settings.internal_resolution;
     result.anti_aliasing = settings.anti_aliasing;
-    result.fill_window = settings.aspect_ratio == 1;
+    result.aspect_ratio = ASPECTS[settings.aspect_ratio];
     result.texture_filter = static_cast<TextureFilter>(settings.texture_filter);
     result.smooth_distance = settings.smooth_distance;
     result.anisotropy = settings.anisotropy;

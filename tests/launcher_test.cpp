@@ -1020,6 +1020,36 @@ void testHighlights(Launcher& launcher, SDL_Window* window, const std::function<
     launcher.raceChoices().player_count = 1;
 }
 
+// All players' controls as they begin, but with the right stick on the C buttons and the mouse left alone: what most tests press.
+Controls n64Controls() {
+    Controls controls;
+    for (PlayerControls& own : controls.players) {
+        own.rumble = RUMBLE_FULL;
+        own.right_stick = RIGHT_STICK_FIGHTS;
+        own.has_mouse_look = false;
+    }
+    return controls;
+}
+
+// The section Dev: rows and keys that a player may not want.
+void testDev(Launcher& launcher, SDL_Window* window) {
+    Settings& settings = launcher.settings();
+    bool all_switch = true;
+    for (const auto& [name, setting] : {std::pair{"World Editor", &Settings::shows_world_editor}, {"Animation Maker", &Settings::shows_animation_maker}, {"Object Editor", &Settings::shows_object_editor},
+                                        {"Debug panel (F3)", &Settings::has_debug_panel}, {"All lights (F4)", &Settings::has_lights_key}}) {
+        const bool was_on = settings.*setting;
+        clickChoice(launcher, window, name, "Off");
+        all_switch &= was_on && !(settings.*setting);
+        clickChoice(launcher, window, name, "On");
+        all_switch &= settings.*setting;
+    }
+    check(all_switch, "each tool for mods can be switched off and on again");
+    const int before = launcher.ui().loadNumber();
+    SettingsMenu& menu = launcher.settingsMenu();
+    mouseTo(launcher, window, menu.rowRect(menu.findRow("Read the mods again")), 0.2f, SDL_BUTTON_LEFT);
+    check(launcher.ui().loadNumber() != before, "the mods can be read again");
+}
+
 // The players' boxes, and what each has behind his.
 void testControls(Launcher& launcher, SDL_Window* window, const std::function<void(const std::string&)>& savePage) {
     using Part = PlayerBoxes::Part;
@@ -1106,6 +1136,8 @@ void testControls(Launcher& launcher, SDL_Window* window, const std::function<vo
     pressKey(launcher, SDLK_ESCAPE);
     check(!menu.isListening() && menu.shownPlayer() == 1 && choices.players[1].device == DEVICE_KEYS, "Escape neither");
 
+    launcher.settings().controls.players[1] = n64Controls().players[1];  // who is added begins with the defaults
+
     // Rumble.
     check(menu.findRow("Rumble") == 2 && controls.players[1].rumble == RUMBLE_FULL, "Rumble is near the top, and Full");
     clickChoice(launcher, window, "Rumble", "Light");
@@ -1120,18 +1152,18 @@ void testControls(Launcher& launcher, SDL_Window* window, const std::function<vo
     savePage("tab_controls_stick");
     clickControl(N64_L, GAMEPAD);
     pushStick(launcher, 30000, SDL_GAMEPAD_AXIS_RIGHTX);
-    check(menu.isListening() && controls.players[1].camera_pad == Controls().players[1].camera_pad, "no move can be put on that stick now");
+    check(menu.isListening() && controls.players[1].camera_pad == n64Controls().players[1].camera_pad, "no move can be put on that stick now");
     savePage("tab_controls_stick_taken");
     pushStick(launcher, 0, SDL_GAMEPAD_AXIS_RIGHTX);
     pressGamepad(launcher, SETTINGS_BUTTON);
-    check(menu.isListening() && menu.isOpen() && controls.players[1].camera_pad == Controls().players[1].camera_pad, "nor on Back, which opens the settings");
+    check(menu.isListening() && menu.isOpen() && controls.players[1].camera_pad == n64Controls().players[1].camera_pad, "nor on Back, which opens the settings");
     savePage("tab_controls_back_taken");
     pressKey(launcher, SDLK_ESCAPE);
     check(menu.row(menu.findControl(N64_B)).right == langText("keys.none"), "the second brake is on nothing there");
     clickChoice(launcher, window, "Right stick", "Flipped");
     check(controls.players[1].right_stick == RIGHT_STICK_CAMERA_FLIPPED, "or with up and down the other way");
     clickChoice(launcher, window, "Right stick", "Fight");
-    check(controls.players[1] == [&] { PlayerControls same = Controls().players[1]; same.keys = controls.players[1].keys; same.rumble = RUMBLE_LIGHT; return same; }() && menu.row(punch).right == on_stick,
+    check(controls.players[1] == [&] { PlayerControls same = n64Controls().players[1]; same.keys = controls.players[1].keys; same.rumble = RUMBLE_LIGHT; return same; }() && menu.row(punch).right == on_stick,
           "back at Fight all is as before");
 
     // Keys of the first player.
@@ -1140,9 +1172,9 @@ void testControls(Launcher& launcher, SDL_Window* window, const std::function<vo
     check(menu.isListening() && menu.row(menu.selectedRow()).input == N64_A, "clicking a key waits for a new one");
     savePage("tab_controls_press");
     pressKey(launcher, SDLK_F1);
-    check(menu.isListening() && menu.isOpen() && controls.players[0] == Controls().players[0], "F1 can't be taken for it");
+    check(menu.isListening() && menu.isOpen() && controls.players[0] == n64Controls().players[0], "F1 can't be taken for it");
     pressKey(launcher, SDLK_ESCAPE);
-    check(!menu.isListening() && menu.shownPlayer() == 0 && controls.players[0] == Controls().players[0], "Escape cancels it");
+    check(!menu.isListening() && menu.shownPlayer() == 0 && controls.players[0] == n64Controls().players[0], "Escape cancels it");
     pressKey(launcher, SDLK_RETURN);
     pressKey(launcher, SDLK_RETURN, true);
     check(menu.isListening(), "still holding Enter isn't the new key");
@@ -1352,7 +1384,7 @@ void testOldControls(const std::string& folder) {
     const auto rumbles = [](const Settings& settings, int wanted) {
         return std::ranges::all_of(settings.controls.players, [wanted](const PlayerControls& controls) { return controls.rumble == wanted; });
     };
-    check(rumbles(load("rumble=1\n"), RUMBLE_FULL) && rumbles(load("rumble=0\n"), RUMBLE_OFF) && rumbles(load(""), RUMBLE_FULL),
+    check(rumbles(load("rumble=1\n"), RUMBLE_FULL) && rumbles(load("rumble=0\n"), RUMBLE_OFF) && rumbles(load(""), RUMBLE_LIGHT),
           "an old file's rumble is Full or Off for everybody");
     check(load("rumble1=1\nrumble2=2\n").controls.players[0].rumble == RUMBLE_LIGHT, "a new one's is each player's own");
 
@@ -1426,10 +1458,15 @@ void testSettings(SDL_Window* window, SDL_Renderer* renderer, const std::string&
         mouseTo(launcher, window, menu.rowRect(0), 0.5f, SDL_BUTTON_LEFT);
         check(menu.tab() == TAB_ABOUT && menu.selectedRow() == -1, "About has nothing to select");
         pressGamepad(launcher, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
-        check(menu.tab() == TAB_IMPORTERS && menu.selectedRow() == 1, "the importers are before it, with the first one below the heading");
+        check(menu.tab() == TAB_DEV && menu.selectedRow() == 1, "what makers of mods need is before it");
+        savePage("tab_dev");
+        testDev(launcher, window);
+        pressGamepad(launcher, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
+        check(menu.tab() == TAB_IMPORTERS && menu.selectedRow() == 1, "the importers are before that, with the first one below the heading");
         pressGamepad(launcher, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
         check(menu.tab() == TAB_MODS && menu.selectedRow() == 1, "and before them the mods");
         savePage("tab_mods");
+        pressGamepad(launcher, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
         pressGamepad(launcher, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
         pressGamepad(launcher, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
         pressKey(launcher, SDLK_DOWN);
@@ -1533,6 +1570,8 @@ void testSettings(SDL_Window* window, SDL_Renderer* renderer, const std::string&
         check(!now.background_sound, "sound in background turns off");
         savePage("tab_audio");
 
+        check(menu.isOpen() && now.controls == Controls(), "nobody has changed the controls yet");
+        launcher.settings().controls = n64Controls();
         testControls(launcher, window, savePage);
         expected = now;
     }

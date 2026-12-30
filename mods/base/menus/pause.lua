@@ -70,7 +70,7 @@ menu.add("base:pause_options", {
             { kind = Row.ACTION, label_key = "race.pause.camera", on_use = function() menu.open("base:camera") end },
             game.canRestart() and { kind = Row.ACTION, label_key = "race.pause.restart", on_use = game.restart },
             { kind = Row.ACTION, label_key = "race.pause.settings", on_use = game.openSettings },
-            { kind = Row.ACTION, label_key = "race.pause.debug", on_use = game.openDebug },
+            game.hasDebugPanel() and { kind = Row.ACTION, label_key = "race.pause.debug", on_use = game.openDebug },
         }
     end,
 })

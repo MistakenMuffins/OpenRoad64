@@ -44,6 +44,12 @@ constexpr SwitchSetting SWITCHES[] = {
     {"vary_sounds", &Settings::vary_sounds},
     {"host_for_network", &Settings::host_for_network},
     {"allow_mod_downloads", &Settings::allow_mod_downloads},
+    {"world_editor", &Settings::shows_world_editor},
+    {"object_editor", &Settings::shows_object_editor},
+    {"animation_maker", &Settings::shows_animation_maker},
+    {"debug_panel", &Settings::has_debug_panel},
+    {"lights_key", &Settings::has_lights_key},
+    {"asset_viewer", &Settings::shows_viewer},
 };
 
 struct NumberSetting {
@@ -60,7 +66,7 @@ constexpr NumberSetting NUMBERS[] = {
     {"window_height", &Settings::window_height, 480, 16384},
     {"internal_resolution", &Settings::internal_resolution, 0, 8},
     {"anti_aliasing", &Settings::anti_aliasing, 0, 8},
-    {"aspect_ratio", &Settings::aspect_ratio, 0, 1},
+    {"aspect_ratio", &Settings::aspect_ratio, 0, ASPECT_COUNT - 1},
     {"texture_filter", &Settings::texture_filter, 0, 2},
     {"draw_distance", &Settings::draw_distance, 0, 2},
     {"detail_distance", &Settings::detail_distance, 0, 2},

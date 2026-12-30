@@ -18,7 +18,7 @@ Viewer::Viewer(Drawing& drawing, const Settings& settings, const ViewerFolders& 
     : m_settings(settings), m_shared{drawing, AssetList(folders.sources, folders.names_file), ViewerText(drawing), {}, 0, 0}, m_last_ns(SDL_GetTicksNS()) {
     // The menu needs the whole window, whatever shape the player wants for the game.
     RenderSettings render = renderSettings(settings);
-    render.fill_window = true;
+    render.aspect_ratio = FILLS_WINDOW;
     drawing.renderer->setSettings(render);
     openWindow(nullptr);
 }

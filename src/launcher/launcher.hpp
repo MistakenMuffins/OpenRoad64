@@ -68,11 +68,14 @@ public:
     // For the test.
     int selectedRow() const { return m_selected; }
     const std::string& message() const { return m_message; }
-    static SDL_FRect rowRect(int row);  // in layout units
+    static SDL_FRect rowRect(int place);  // in layout units; from the top, of those that are shown
 
 private:
     void takeRomBesideGame();
     void select(int row);
+    void selectNext(int direction);
+    bool isShown(int row) const;
+    int placeOf(int row) const;
     void activate(int row);
     void openRacePage();
     void startIfWanted();

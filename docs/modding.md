@@ -2336,6 +2336,8 @@ the player gets a small one of the program's own.
 | `game.openObjectEditor()` | Menu | The Object Editor. Only without a race |
 | `game.openWorldEditor()` | Menu | The World Editor, which writes a mod's [world.json](#worldjson). Only without a race |
 | `game.openAnimationMaker()` | Menu | The Animation Maker, which writes the files in a mod's `anims`, see [The Animation Maker](#the-animation-maker). Only without a race |
+| `game.showsEditor("world")` | Always | Whether the player wants a row for that editor, `"world"`, `"object"` or `"animation"`: Settings, Dev. The functions above work all the same |
+| `game.hasDebugPanel()` | Always, in a race | The same for the debug panel |
 | `game.openDebug()` | Menu, in a race | The debug panel of a race, which F3 opens too. The race stands still until the player lets it go on |
 | `game.watchCrashes()` | Menu, in a race | In `base:race_end`: the best crashes of the race that is over, and then back to its end |
 | `game.isBigGame()` | Race | Whether this race belongs to the Big Game. Only in menus and the HUD, as all of `game`: in `main.lua` it is `race.isBigGame()` |
@@ -2407,7 +2409,7 @@ somebody plays the Big Game: ask `big_game.player()` first.
 | `setup.changeDevice(number, direction)` | Menu | The next or the previous one |
 | `setup.isLoading()`, `setup.isBigGame()` | Always | For `base:loading`: whether the race isn't ready yet, and whether it belongs to the Big Game |
 | `setup.start()` | Menu | Off to the race. Online only for the host, and at once, whoever is ready |
-| `settings.fillsWindow()` | Always | `false`: the race is shown in 4:3 |
+| `settings.fillsWindow()` | Always | `false`: the race is shown in 4:3. `true`: wider, as wide as the window or in a shape that the player has chosen |
 | `settings.setFillsWindow(true)`, `settings.setNewGraphics(true)` | Menu | |
 | `settings.raceMusicVolume()`, `settings.menuMusicVolume()` | Always | How loud the music is in a race and elsewhere, 0 to 10 |
 | `settings.setRaceMusicVolume(7)`, `settings.setMenuMusicVolume(10)` | Menu | |

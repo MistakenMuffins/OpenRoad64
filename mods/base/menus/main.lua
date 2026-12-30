@@ -11,9 +11,9 @@ menu.add("base:main", {
             { kind = Row.ACTION, key = "multiplayer", label_key = "main.multiplayer", color = Color.BLACK, on_use = function() menu.open("base:multiplayer") end },
             { kind = Row.ACTION, key = "replays", label_key = "main.replays", color = Color.BLACK, on_use = function() menu.open("base:replays") end },
             { kind = Row.ACTION, key = "options", label_key = "main.options", color = Color.BLACK, on_use = function() menu.open("base:options") end },
-            { kind = Row.ACTION, key = "object_editor", label_key = "main.object_editor", color = Color.BLACK, on_use = game.openObjectEditor },
-            { kind = Row.ACTION, key = "world_editor", label_key = "main.world_editor", color = Color.BLACK, on_use = game.openWorldEditor },
-            { kind = Row.ACTION, key = "animation_maker", label_key = "main.animation_maker", color = Color.BLACK, on_use = game.openAnimationMaker },
+            game.showsEditor("object") and { kind = Row.ACTION, key = "object_editor", label_key = "main.object_editor", color = Color.BLACK, on_use = game.openObjectEditor },
+            game.showsEditor("world") and { kind = Row.ACTION, key = "world_editor", label_key = "main.world_editor", color = Color.BLACK, on_use = game.openWorldEditor },
+            game.showsEditor("animation") and { kind = Row.ACTION, key = "animation_maker", label_key = "main.animation_maker", color = Color.BLACK, on_use = game.openAnimationMaker },
         }
     end,
 })

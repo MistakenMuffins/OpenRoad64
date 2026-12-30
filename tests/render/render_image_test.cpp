@@ -17,7 +17,7 @@ constexpr Rgba GREY = {0.2f, 0.2f, 0.2f, 1};
 RenderSettings exactSettings() {
     RenderSettings settings;
     settings.anti_aliasing = 0;
-    settings.fill_window = true;
+    settings.aspect_ratio = FILLS_WINDOW;
     settings.smooth_distance = false;
     return settings;
 }
@@ -380,11 +380,18 @@ void testShape(Renderer& renderer) {
     };
     RenderSettings settings = exactSettings();
     const auto [filled, side] = width();
-    settings.fill_window = false;
+    settings.aspect_ratio = ORIGINAL_ASPECT;
     renderer.setSettings(settings);
     const auto [with_bars, bar] = width();
     expect(filled == 30 && with_bars == 30, "a wide window shows more, not wider things");
     expect(isNear(side, pixelOf(GREY), 1) && isNear(bar, {0, 0, 0}, 0), "4:3 has black bars");
+    const auto areaIs = [](int width, int height, float aspect, const PictureArea& wanted) {
+        const PictureArea area = pictureAreaIn(width, height, aspect);
+        return area.left == wanted.left && area.top == wanted.top && area.width == wanted.width && area.height == wanted.height;
+    };
+    constexpr float WIDE = 64 / 27.0f;
+    expect(areaIs(3440, 1440, WIDE, {0, 0, 3440, 1440}) && areaIs(2560, 1080, WIDE, {0, 0, 2560, 1080}) && areaIs(3840, 1600, WIDE, {0, 0, 3840, 1600}), "21:9 fills all screens that are called so");
+    expect(areaIs(5120, 1440, 16 / 9.0f, {1280, 0, 2560, 1440}) && areaIs(2560, 1440, 32 / 9.0f, {0, 360, 2560, 720}), "other shapes have bars at the sides or above and below");
     settings.internal_resolution = 1;
     settings.texture_filter = TextureFilter::SHARP;
     renderer.setSettings(settings);

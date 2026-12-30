@@ -121,7 +121,7 @@ void testRandomly(Renderer& renderer, const Content& content, bool shown) {
             // As when the player changes the settings during a race.
             RenderSettings settings;
             settings.anti_aliasing = 1 << random() % 4;
-            settings.fill_window = random() % 2 == 0;
+            settings.aspect_ratio = random() % 2 == 0 ? FILLS_WINDOW : ORIGINAL_ASPECT;
             settings.internal_resolution = static_cast<int>(random() % 4);
             renderer.setSettings(settings);
         }
