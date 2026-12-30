@@ -9,7 +9,7 @@ My mission is to rebuild Road Rash 64 for PC and give Road Rash fans a clean, us
 Additionally, my plan was to incorporate as much modding and tools into this game to allow for this to work in the future no matter what happens. Hence the built in editors, so no special programs or code is needed: just the game is all. 
 
 If you're interested in some modding/game deep dives into coding, I've decided to make a discord server, being that forums are all but extinct nowadays. 
-discord.gg/R2DrzDS9vx Mainly just to talk about our fav games, modding and ideas and such.
+[discord.gg/R2DrzDS9vx](https://discord.gg/R2DrzDS9vx) Mainly just to talk about our fav games, modding and ideas and such.
 
 ## Play it
 
