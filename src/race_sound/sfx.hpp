@@ -72,7 +72,6 @@ struct VehicleSfx {
 // Of a rider who isn't a listener.
 struct OtherEngine {
     float level = 0;  // from 0 to 1: fades in and out as others are nearer
-    bool has_passed = false;  // that is heard once
 };
 
 // Whose sound it is: the sound moves with them.

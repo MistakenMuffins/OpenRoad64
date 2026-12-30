@@ -29,21 +29,6 @@ float semitonesOf(float leaving) {
     return -12 * std::log2(1 + RR_clampF(leaving, -FASTEST, FASTEST) / SPEED_OF_SOUND);
 }
 
-// Once for each time that somebody comes past: the wind of it.
-void whoosh(RaceSfx& sfx, OtherEngine& engine, const Near& near, float speed, float leaving) {
-    constexpr float NEAR = 9, FAR = 30;
-    constexpr float LEAST_SPEED = 10, FULL_SPEED = 30;
-    constexpr float QUIET = 50, LOUD = 100;
-    constexpr float HIGHER = 4;  // semitones than for a car
-    if (near.distance > FAR) {
-        engine.has_passed = false;
-    } else if (!engine.has_passed && near.distance < NEAR && speed > LEAST_SPEED && leaving < 0) {
-        engine.has_passed = true;
-        const float part = RR_clampF((speed - LEAST_SPEED) / (FULL_SPEED - LEAST_SPEED), 0, 1);
-        play(sfx, {{(sfx.frame & 1) != 0 ? SOUND_CAR_PASS_2 : SOUND_CAR_PASS_1}, QUIET + (LOUD - QUIET) * part, IMPORTANCE_OTHERS, near.rider->machine.racer, 0, HIGHER});
-    }
-}
-
 }  // namespace
 
 void sfxOtherEngines(RaceSfx& sfx) {
@@ -73,7 +58,6 @@ void sfxOtherEngines(RaceSfx& sfx) {
         const Vec3f way = RR_vec3Sub(bike.body.pos, own.body.pos), moves = RR_vec3Sub(bike.body.vel, own.body.vel);
         const float speed = RR_vec3Length(moves);
         const float leaving = near.distance > 0 ? RR_vec3Dot(way, moves) / near.distance : 0;
-        whoosh(sfx, engine, near, speed, leaving);
         if (engine.level > 0) {
             const float passing = RR_clampF(1 - near.distance / PASSING_RANGE, 0, 1) * RR_clampF(speed / PASSING_SPEED, 0, 1);
             const float volume = OWN_VOLUME * (SOFTER + (LOUDEST - SOFTER) * passing) * (1 - near.distance / RANGE) * engine.level;

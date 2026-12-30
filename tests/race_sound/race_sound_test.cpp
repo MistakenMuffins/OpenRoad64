@@ -168,10 +168,10 @@ void testOtherEngines() {
     body.vel = {-25, 0, 0};
     steps(1);
     expect(engines()[1].options.volume > own_volume * 0.8f && engines()[1].options.pitch > pitch + 1, "loud and higher when they come past");
-    expect(race.player.count(SOUND_CAR_PASS_1) + race.player.count(SOUND_CAR_PASS_2) == 1, "with the wind of it");
     body.pos.x = -6;
     steps(5);
-    expect(engines()[1].options.pitch < pitch - 1 && race.player.count(SOUND_CAR_PASS_1) + race.player.count(SOUND_CAR_PASS_2) == 1, "then lower, and the wind only once");
+    expect(engines()[1].options.pitch < pitch - 1, "then lower");
+    expect(race.player.count(SOUND_CAR_PASS_1) + race.player.count(SOUND_CAR_PASS_2) == 0, "bikes have no horn, which the sounds of passing cars are");
     body.pos.x = -50;
     steps(1);
     expect(engines()[1].options.volume < beside * 0.6f, "and softly far behind");
@@ -180,10 +180,10 @@ void testOtherEngines() {
         race.addRider(8 + static_cast<float>(i));
     }
     steps(25);
-    expect(std::ranges::count_if(engines(), [](const Heard& one) { return one.sound != SOUND_CAR_PASS_1 && one.sound != SOUND_CAR_PASS_2; }) == 5, "of a crowd only the nearest four");
+    expect(engines().size() == 5, "of a crowd only the nearest four");
     race.has_other_engines = false;
     steps(3);
-    expect(std::ranges::count_if(engines(), [](const Heard& one) { return one.sound != SOUND_CAR_PASS_1 && one.sound != SOUND_CAR_PASS_2; }) == 1, "and with the switch off nobody but oneself");
+    expect(engines().size() == 1, "and with the switch off nobody but oneself");
 }
 
 void testWatching() {
