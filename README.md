@@ -8,6 +8,9 @@ My mission is to rebuild Road Rash 64 for PC and give Road Rash fans a clean, us
 
 Additionally, my plan was to incorporate as much modding and tools into this game to allow for this to work in the future no matter what happens. Hence the built in editors, so no special programs or code is needed: just the game is all. 
 
+If you're interested in some modding/game deep dives into coding, I've decided to make a discord server, being that forums are all but extinct nowadays. 
+discord.gg/R2DrzDS9vx Mainly just to talk about our fav games, modding and ideas and such.
+
 ## Play it
 
 You need Windows 10 or 11 (64-bit), a graphics card whose driver has Vulkan 1.3, and **your own ROM of Road Rash 64, USA v1.0**
