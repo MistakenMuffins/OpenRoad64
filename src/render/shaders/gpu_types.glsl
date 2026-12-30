@@ -1,5 +1,5 @@
 // Shared by the shaders and the C++ code (through gpu_types.hpp), so it is plain enough for both:
-// single numbers only, which lie the same in both. Colours are packed, red in the lowest 8 bits.
+// single numbers and rows of them only, which lie the same in both. Colours are packed, red in the lowest 8 bits.
 
 // A place in the world is a cell, in whole numbers, and the rest in metres. The difference of two
 // places is exact that way, however far from the origin they are.
@@ -34,6 +34,8 @@ const uint LAMP_TILES_DOWN = 27u;
 const uint LAMP_TILE_NUMBERS = 4u;  // two with a bit for each lamp that lights surfaces there, then two for the puddles
 const uint LAMP_MAPS_ACROSS = 4u;   // the lamps' shadow map is divided into so many parts, and down as well
 const float POOL_DEEPEST = 4.0f;    // a lamp's puddle ends on ground that is so many times further below it than its floor
+
+const uint MOST_CLOUD_LAYERS = 8u;  // of the new clouds
 
 const uint TEXTURE_REPEATS = 1u;
 
@@ -226,6 +228,11 @@ struct GpuView {
     float sky_left, sky_top;  // of the view in the ring, and of the ring in the view
     float sky_columns;        // that the view shows
     float strip_width, strip_height;
+    // The new clouds, in rings of their own before that one; 0: the original's.
+    uint cloud_layer_count;
+    uint cloud_sets[MOST_CLOUD_LAYERS];      // in texture_sets, with sky_count pictures each
+    float cloud_amounts[MOST_CLOUD_LAYERS];  // how far each has come, from 0 to 1
+    float cloud_ways[MOST_CLOUD_LAYERS];     // how far the wind has moved it, in the N64's pixels
 
     uint time_ms;
     uint texture_filter;

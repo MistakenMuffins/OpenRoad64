@@ -2154,6 +2154,102 @@ void testHills(Drawing& drawing, const std::string& folder) {
     std::printf("      the bike went up by %.2f, and turned up by %.2f\n", highest, most);
 }
 
+// The new clouds: more of them with the weather's amount, and switched on and off during a race.
+void testNewClouds(Drawing& drawing, const std::string& folder) {
+    // Only the sky, seen from below.
+    Settings settings = Hands::startSettings();
+    settings.aspect_ratio = ASPECT_WINDOW;
+    const ImageId image = drawing.renderer->addImage(1280, 720);
+    const auto skyOf = [&](const std::string& name, const Weather& weather, float sun_height = 45, float rise = 0.35f, float heading = 0.6f) {
+        const Sky sky = {weather, sun_height};
+        WeatherShow show;
+        show.begin(sky);
+        show.update(sky, 0, 0);
+        Scene around;
+        around.background.panorama = drawing.sky;
+        around.sunlight = sunlightAt(sun_height);
+        show.addTo(around);
+        View view;
+        view.scene = &around;
+        view.camera.forward = {std::cos(heading), std::sin(heading), rise};
+        const Frame frame = {{}, image, {view}, nullptr};
+        drawing.renderer->draw({&frame, 1});
+        Picture picture = drawing.renderer->readImage(image);
+        savePicture(picture, std::format("{}/sky_{}.ppm", folder, name));
+        return picture;
+    };
+    const auto blueOf = [](const Picture& picture) {
+        double blue = 0;
+        for (std::size_t i = 0; i < picture.pixels.size(); i += 4) {
+            blue += picture.pixels[i + 2] - picture.pixels[i];
+        }
+        return blue / static_cast<double>(picture.pixels.size() / 4);
+    };
+    drawing.renderer->setSettings(renderSettings(settings));
+    for (const bool is_new : {false, true}) {
+        settings.has_new_clouds = is_new;
+        updateSky(drawing, settings);
+        expect(drawing.sky.clouds.size() == (is_new ? 5 : 0), is_new ? "the new clouds have all their pictures" : "the original's sky to begin with");
+        const std::string style = is_new ? "new" : "original";
+        double before = 255;
+        for (int percent = 0; percent <= 100; percent += 25) {
+            const double blue = blueOf(skyOf(std::format("{}_{}", style, percent), {.clouds = static_cast<float>(percent) / 100}));
+            expect(blue < before, std::format("{} % clouds: the sky is {:.0f} blue", percent, blue).c_str());
+            before = blue;
+        }
+        expect(before < 40, "a closed sky is grey");
+        skyOf(style + "_evening", {.clouds = 0.25f}, 3);
+        skyOf(style + "_night", {.clouds = 0.25f}, -24);
+        skyOf(style + "_up", {.clouds = 0.5f}, 45, 3);
+    }
+    // From one amount to the next nothing may jump.
+    double most = 0;
+    std::vector<std::uint8_t> last;
+    for (int step = 0; step <= 50; step++) {
+        const Picture picture = skyOf("growing", {.clouds = static_cast<float>(step) / 50});
+        double change = 0;
+        for (std::size_t i = 0; i < last.size(); i++) {
+            change += std::abs(picture.pixels[i] - last[i]);
+        }
+        most = std::max(most, last.empty() ? 0 : change / static_cast<double>(last.size()));
+        last = picture.pixels;
+    }
+    expect(most < 12, std::format("they grow slowly: at most {:.1f} of 255 in a fiftieth", most).c_str());
+    drawing.renderer->remove(image);
+
+    RaceChoices choices = choose("base:track_milk_run", 1);
+    choices.sun_height = 45;
+    Hands ride(drawing, choices, folder);
+    ride.settings.aspect_ratio = ASPECT_WINDOW;
+    ride.race.hands = [&](const Rider& rider, std::size_t) { return roadInput(ride.world(), rider, 0); };
+    ride.waitForStart();
+    ride.go(9);
+    const auto change = [&](bool is_new) {
+        ride.tap(SDL_SCANCODE_F1);
+        ride.settings.has_new_clouds = is_new;
+        if (is_new) {
+            ride.tap(SDL_SCANCODE_E);  // to the Graphics tab
+            savePicture(ride.look(1280, 720), folder + "/clouds_settings.ppm");
+        }
+        ride.tap(SDL_SCANCODE_F1);
+        ride.go(0.2);
+    };
+    change(false);
+    expect(drawing.sky.clouds.empty(), "a race with the original's");
+    savePicture(ride.look(1280, 720), folder + "/clouds_race_original.ppm");
+    change(true);
+    expect(drawing.sky.clouds.size() == 5, "switched during the race");
+    savePicture(ride.look(1280, 720), folder + "/clouds_race_new.ppm");
+    for (const auto& [name, weather] : {std::pair{"cloudy", Weather{.clouds = 0.5f, .wind = 0.25f}}, std::pair{"rain", Weather{.rain = 0.5f, .clouds = 0.75f, .darkness = 0.25f, .wind = 0.25f, .wet_road = 1}},
+                                        std::pair{"storm", Weather{.rain = 1, .clouds = 1, .darkness = 0.75f, .wind = 0.75f, .wet_road = 1}}}) {
+        const_cast<World&>(ride.world()).sky.weather = weather;
+        ride.go(6);  // it comes slowly
+        savePicture(ride.look(1280, 720), std::format("{}/clouds_race_{}.ppm", folder, name));
+    }
+    change(false);
+    expect(drawing.sky.clouds.empty(), "and the original's are back");
+}
+
 // Each part of the weather in the same place, and a day that goes by.
 void testWeather(Drawing& drawing, const std::string& folder) {
     struct Look {
@@ -7548,6 +7644,12 @@ int main(int argc, char** argv) {
         if (part == "speed") {
             testSpeed(*drawing, folder);
             stopWatchdog();
+            return finishTest("ride_test");
+        }
+        if (part == "clouds") {
+            testNewClouds(*drawing, folder);
+            stopWatchdog();
+            expect(drawing->renderer->stats().validation_messages == 0 && log.problems() == 0, "nothing in the log");
             return finishTest("ride_test");
         }
         if (part == "light" || part == "weather" || part == "debug") {

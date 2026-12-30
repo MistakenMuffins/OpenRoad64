@@ -61,6 +61,28 @@ vec3 addClouds(GpuView view, vec3 color, vec3 ahead) {
     return mix(color, unpackUnorm4x8(view.cloud_color).rgb * shade, hidden);
 }
 
+// The sky's ring at a place in it, in strips to the right and from 0 to 1 downwards. Above it is mirrored, below it goes on with its last row.
+vec4 readRing(GpuView view, uint set, vec2 ring, vec2 across, vec2 down) {
+    const uint strip = uint(int(floor(ring.x)) % int(view.sky_count));
+    const uint id = view.texture_sets.at[set + strip];
+    // Each strip ends with its own pixels, so none may come from its other side.
+    const vec2 edge = 0.5 / vec2(view.textures.at[id].width, view.textures.at[id].height);
+    const vec2 uv = clamp(vec2(fract(ring.x), abs(ring.y)), edge, 1.0 - edge);
+    return readTextureStep(view.textures, id, uv, across, down, view.time_ms, view.texture_filter, view.smooth_distance != 0u);
+}
+
+// The new clouds. A layer that isn't all there yet begins with the thick parts of its clouds, which then grow.
+vec3 addCloudLayers(GpuView view, vec3 color, vec2 ring, vec2 across, vec2 down, vec3 light) {
+    for (uint i = 0u; i < view.cloud_layer_count; i++) {
+        const float amount = view.cloud_amounts[i];
+        const float strips = float(view.sky_count);
+        const vec4 texel = readRing(view, view.cloud_sets[i], vec2(mod(ring.x + view.cloud_ways[i] / view.strip_width, strips), ring.y), across, down);
+        const float thick = clamp((texel.a - 1.0 + amount) / amount, 0.0, 1.0) * min(amount * 2.0, 1.0);
+        color = mix(color, texel.rgb * light, thick);
+    }
+    return color;
+}
+
 // Lightning, from the clouds down to the ground.
 vec3 addBolt(GpuView view, vec3 color, vec3 ahead) {
     const float BLOCK = 0.006;
@@ -89,24 +111,27 @@ void main() {
 
     const vec2 ring = vec2(view.sky_left + in_at.x * view.sky_columns, in_at.y * VIEW_ROWS - view.sky_top) /
                       vec2(view.strip_width, view.strip_height);
-    if (view.sky_count > 0u && ring.y >= 0.0 && ring.y < 1.0) {
-        const uint strip = uint(int(floor(ring.x)) % int(view.sky_count));
-        const uint id = view.texture_sets.at[view.sky_set + strip];
-        // Each strip ends with its own pixels, so none may come from its other side.
-        const vec2 edge = 0.5 / vec2(view.textures.at[id].width, view.textures.at[id].height);
-        const vec2 uv = clamp(vec2(fract(ring.x), ring.y), edge, 1.0 - edge);
-        const vec4 texel = readTextureStep(view.textures, id, uv, dFdx(ring), dFdy(ring), view.time_ms, view.texture_filter,
-                                           view.smooth_distance != 0u);
+    const vec2 across = dFdx(ring);
+    const vec2 down = dFdy(ring);
+    const bool has_new_clouds = view.sky_count > 0u && view.cloud_layer_count > 0u;
+    const vec3 sky_light = has_light ? unpackUnorm4x8(view.sky_light).rgb : vec3(1.0);
+    if (has_new_clouds) {
+        color = readRing(view, view.sky_set, ring, across, down).rgb * sky_light;
+    } else if (view.sky_count > 0u && ring.y >= 0.0 && ring.y < 1.0) {
+        const vec4 texel = readRing(view, view.sky_set, ring, across, down);
         open = mix(1.0, clamp((texel.b - texel.r - CLOUD_BLUE) / (SKY_BLUE - CLOUD_BLUE), 0.0, 1.0), texel.a);
-        color = mix(color, has_light ? texel.rgb * unpackUnorm4x8(view.sky_light).rgb : texel.rgb, texel.a);
+        color = mix(color, texel.rgb * sky_light, texel.a);
     }
     if (has_sky_light && open > 0.0) {
         const vec3 ahead = normalize(in_direction);
         color = mix(color, addDisc(view, view.stars > 0.0 ? addStars(view, color, ahead) : color, ahead), open);
     }
+    if (has_new_clouds) {
+        color = addCloudLayers(view, color, ring, across, down, sky_light);
+    }
     if (view.has_weather != 0u) {
         const vec3 ahead = normalize(in_direction);
-        if (view.clouds > 0.0) {
+        if (view.clouds > 0.0 && !has_new_clouds) {
             color = addClouds(view, color, ahead);
         }
         if (view.bolt > 0.0) {

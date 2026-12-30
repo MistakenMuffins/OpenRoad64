@@ -32,6 +32,7 @@ struct Settings {
 
     // Graphics
     int graphics_style = 0;  // a GraphicsStyle
+    bool has_new_clouds = false;  // our own, by the weather's amount: "sky" in art/new_graphics.json
     int window_width = 1280;
     int window_height = 720;
     bool fullscreen = false;

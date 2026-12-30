@@ -72,6 +72,7 @@ RaceScreen::RaceScreen(Drawing& drawing, RaceDriver& driver, GameUi& ui, Setting
     }
     m_input.setDevices(assignDevices(m_choices, m_controls, connectedGamepads()));
     drawing.renderer->setSettings(renderSettings(settings));
+    updateSky(drawing, settings);
     ui.enterRace(m_pictures);  // loads the mods, if nobody has yet
     const std::vector<Mod> mods = withOwnVisuals(driver.mods(), ui.ownMods());
     sound.useMods(mods, GameSound::NOT_OF_UI);
@@ -129,7 +130,7 @@ void RaceScreen::placeAround() {
         addStandingLights(number++, m_drawing.assets.world.object_kinds[static_cast<std::size_t>(object.kind)].model, object.position, object.rotation);
     }
     m_show->ignoreLight(m_around.instances, world.content);
-    m_around.background.panorama.strips = m_drawing.uploaded.sky;
+    m_around.background.panorama = m_drawing.sky;
 }
 
 void RaceScreen::addStandingLights(std::uint32_t number, const TextId& model, const Vec3f& place, const Quat& rotation, const Vec3f& scale) {
@@ -1161,6 +1162,8 @@ void RaceScreen::applySettings() {
     if (!(wanted == m_drawing.renderer->settings())) {
         m_drawing.renderer->setSettings(wanted);
     }
+    updateSky(m_drawing, m_settings);
+    m_around.background.panorama = m_drawing.sky;
     if (m_settings.vsync != m_vsync) {
         m_vsync = m_settings.vsync;
         for (const auto& window : m_windows) {

@@ -811,7 +811,7 @@ void AnimationMaker::buildScene() {
     m_scene.poses.clear();
     m_scene.fog.is_on = false;
     m_scene.sunlight = sunlightAt(SUN);
-    m_scene.background.panorama.strips = m_drawing.uploaded.sky;
+    m_scene.background.panorama = m_drawing.sky;
     m_scene.instances.push_back(m_floor.instance(m_passed));
     if (const BikeKind* const ridden = bike()) {
         Instance under;

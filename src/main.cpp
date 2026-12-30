@@ -82,6 +82,8 @@ void loadDrawing(Launcher& launcher, SDL_Renderer* renderer, std::unique_ptr<Dra
         launcher.draw(SDL_GetTicks() / 1000.0f);
         SDL_RenderPresent(renderer);
         drawing = startDrawing(launcher.settings(), problem);
+    } else {
+        updateSky(*drawing, launcher.settings());
     }
 }
 

@@ -23,6 +23,11 @@ Menu/   The pictures of the main game's menus, for "Graphics: new". Made by Mist
 hud/    The HUD's pictures for "Graphics: new", made by MistakenMuffins. A file named after one of the original's pictures
         takes its place: turn_left.png is shown instead of base:sprite_turn_left. More about it in docs/modding.md.
 
+Sky/    The sky for "Clouds: New" in the graphics settings. Each picture goes all around the camera: its left and right edges
+        meet, its bottom is the horizon and its top is overhead. sky.png is behind; the clouds come one after the other as the
+        weather gets cloudier. When, and how fast the wind moves them, is under "sky" in new_graphics.json.
+        The width must be a multiple of 16, best 4096x640 or 8192x1280.
+
 fonts/  The letters of the main game's menus, unchanged, both under the SIL Open Font License 1.1, which allows
         shipping them. Each one's copyright and licence are in the folder with its name: keep them beside it.
           OSP-DIN.ttf                    Copyright (C) 2011 OSP, http://ospublish.constantvzw.org

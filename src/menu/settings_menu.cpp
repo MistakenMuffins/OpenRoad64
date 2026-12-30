@@ -379,6 +379,9 @@ std::vector<MenuRow> SettingsMenu::graphicsRows() {
                             [this](bool is_fullscreen) { setFullscreen(is_fullscreen); });
     mode.choices = {langText("settings.graphics.window_mode.window"), langText("settings.graphics.window_mode.fullscreen")};
     mode.value = mode.choices[mode.chosen];
+    MenuRow clouds = onOffRow("settings.graphics.clouds", m_settings.has_new_clouds, "settings.graphics.clouds.help");
+    clouds.choices = {langText("settings.graphics.style.original"), langText("settings.graphics.style.new")};
+    clouds.value = clouds.choices[clouds.chosen];
     return {
         headingRow("settings.graphics.window_heading"),
         windowSizeRow(),
@@ -390,6 +393,7 @@ std::vector<MenuRow> SettingsMenu::graphicsRows() {
                   {{static_cast<int>(GraphicsStyle::ORIGINAL), langText("settings.graphics.style.original")},
                    {static_cast<int>(GraphicsStyle::NEW), langText("settings.graphics.style.new")}},
                   "settings.graphics.style.help"),
+        std::move(clouds),
         choiceRow("settings.graphics.resolution", m_settings.internal_resolution,
                   {{0, langText("settings.graphics.resolution.window")},
                    {1, langText("settings.graphics.resolution.original")},

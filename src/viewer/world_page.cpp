@@ -17,7 +17,7 @@ std::string shownOrHidden(bool is_shown) { return langText(is_shown ? "viewer.wo
 }  // namespace
 
 WorldPage::WorldPage(ViewerShared& shared) : ViewerPage(shared), m_eyes(1) {
-    m_sky.background.panorama.strips = shared.drawing.uploaded.sky;
+    m_sky.background.panorama = shared.drawing.sky;
     goToTrack(0);
 }
 

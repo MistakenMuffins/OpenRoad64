@@ -52,6 +52,8 @@ struct Drawing {
     std::vector<OwnModel> own_model_files = {};
     std::optional<WaitingWorld> original = {};  // nothing: assets.world is the original's
     Replacements replacements = {};  // of the game's own things
+    Panorama sky = {};  // for Background::panorama: the original's, or the new one
+    std::optional<Panorama> new_sky = {};  // once it was needed; without strips if its pictures can't be used
 };
 
 std::string artFolder();  // art/, beside the program
@@ -59,6 +61,9 @@ std::string artFolder();  // art/, beside the program
 // Loads the ROM and starts Vulkan, which takes a moment. Null if that can't work here; `problem` then
 // tells the player why, in their language.
 std::unique_ptr<Drawing> startDrawing(const Settings& settings, std::string& problem);
+
+// After a change of Settings::has_new_clouds. The first time it reads the new pictures, which takes a moment.
+void updateSky(Drawing& drawing, const Settings& settings);
 
 // After a change of the assets' windows, or of the uploaded pictures.
 void updateWindows(Drawing& drawing);

@@ -134,8 +134,16 @@ struct Fog {
 // Clouds and mountains far away: pictures side by side in a ring around the camera. As in the original
 // they move with the camera's heading and pitch, but don't lean with it. Sizes are in pixels of a view
 // that is 240 high.
+struct CloudLayer {
+    TextureSetId strips;        // as many as the panorama has
+    float from = 0, until = 0;  // the layer comes while SceneWeather::clouds goes from one to the other
+    float drift = 0;            // how fast it goes with the wind; 1 is usual
+};
 struct Panorama {
     TextureSetId strips;  // none: no panorama. Going to the right they follow each other
+    // The new clouds, from the farthest to the nearest. With some `strips` is only the sky behind them, and no other clouds are
+    // drawn for the weather. At most MOST_CLOUD_LAYERS.
+    std::vector<CloudLayer> clouds = {};
     float strip_width = 80, strip_height = 200;
     float top = -80;                  // when the camera looks straight ahead
     float rows_by_pitch = 200;        // how far it moves for looking up, times the sine of the angle

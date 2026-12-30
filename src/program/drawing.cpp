@@ -84,7 +84,80 @@ std::map<TextId, HudPicture> uploadHudPictures(Renderer& renderer) {
     return pictures;
 }
 
+// One picture of the whole ring, as strips side by side. No ID if it doesn't have the right size.
+TextureSetId uploadRing(Renderer& renderer, const Texture& ring, const std::string& name) {
+    constexpr int STRIPS = 16;  // as the original has
+    if (ring.width < STRIPS || ring.width % STRIPS != 0) {
+        LOG_WARNING("art", "{}: its width must be a multiple of {}, not {}", name, STRIPS, ring.width);
+        return {};
+    }
+    std::vector<TextureId> strips;
+    for (int number = 0; number < STRIPS; number++) {
+        Texture strip;
+        strip.draw_mode = ring.draw_mode;
+        strip.repeats = false;
+        strip.width = ring.width / STRIPS;
+        strip.height = ring.height;
+        const std::size_t row_size = std::size_t(4) * strip.width;
+        for (int y = 0; y < ring.height; y++) {
+            const auto row = ring.pixels.begin() + static_cast<std::ptrdiff_t>((std::size_t(y) * STRIPS + number) * row_size);
+            strip.pixels.insert(strip.pixels.end(), row, row + static_cast<std::ptrdiff_t>(row_size));
+        }
+        strips.push_back(renderer.addTexture(strip, name));
+    }
+    return renderer.addTextureSet(strips);
+}
+
+float numberOf(const Json& json, std::string_view name) {
+    const Json* const member = json.find(name);
+    const double* const number = member != nullptr ? member->as<double>() : nullptr;
+    return number != nullptr ? static_cast<float>(*number) : 0;
+}
+
+// "sky" in new_graphics.json. Without strips if it can't be used.
+Panorama readNewSky(Renderer& renderer) {
+    const std::string folder = artFolder();
+    const std::optional<Json> graphics = readNewGraphics(pathOf(folder));
+    const Json* const sky = graphics ? graphics->find("sky") : nullptr;
+    const Json* const layers = sky != nullptr ? sky->find("clouds") : nullptr;
+    const Json::List* const clouds = layers != nullptr ? layers->as<Json::List>() : nullptr;
+    if (clouds == nullptr) {
+        return {};
+    }
+    std::vector<std::string> files = {artFileName(sky->find("background"))};
+    for (const Json& layer : *clouds) {
+        files.push_back(artFileName(layer.find("file")));
+    }
+    // Reading them takes longer than all else, so it is done at the same time.
+    std::vector<std::future<std::optional<Texture>>> reading;
+    for (const std::string& file : files) {
+        reading.push_back(std::async(std::launch::async, readPicture, folder + "/" + file));
+    }
+    std::vector<TextureSetId> rings;
+    for (std::size_t i = 0; i < files.size(); i++) {
+        const std::optional<Texture> picture = reading[i].get();
+        rings.push_back(picture ? uploadRing(renderer, *picture, files[i]) : TextureSetId());
+    }
+    Panorama panorama;
+    panorama.strips = rings.front();
+    for (std::size_t i = 0; i < clouds->size(); i++) {
+        const Json& layer = (*clouds)[i];
+        if (rings[i + 1]) {
+            panorama.clouds.push_back({rings[i + 1], numberOf(layer, "from"), numberOf(layer, "until"), numberOf(layer, "drift")});
+        }
+    }
+    return panorama;
+}
+
 }  // namespace
+
+void updateSky(Drawing& drawing, const Settings& settings) {
+    if (settings.has_new_clouds && !drawing.new_sky) {
+        drawing.new_sky = readNewSky(*drawing.renderer);
+    }
+    const bool is_new = settings.has_new_clouds && drawing.new_sky->strips && !drawing.new_sky->clouds.empty();
+    drawing.sky = is_new ? *drawing.new_sky : Panorama{drawing.uploaded.sky};
+}
 
 std::unique_ptr<Drawing> startDrawing(const Settings& settings, std::string& problem) {
     std::size_t size = 0;
@@ -113,6 +186,7 @@ std::unique_ptr<Drawing> startDrawing(const Settings& settings, std::string& pro
     drawing->graphics_style = settings.graphics_style;
     const bool is_new = static_cast<GraphicsStyle>(settings.graphics_style) == GraphicsStyle::NEW;
     drawing->uploaded = uploadAssets(*drawing->renderer, drawing->assets, is_new ? readNewPictures(drawing->assets) : ContentList<Texture>());
+    updateSky(*drawing, settings);
     updateWindows(*drawing);
     drawing->hud_pictures = uploadHudPictures(*drawing->renderer);
     LOG_INFO("render", "drawing with {}", drawing->renderer->cardName());

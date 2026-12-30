@@ -2604,6 +2604,12 @@ In `new_graphics.json`, `"pictures"` has one file for each picture of the
 original that is replaced; it is shown at the original's size, however many pixels it has. `"backdrops"` has the pages of the
 main game, made of layers. What isn't in there, or whose file is missing, stays the original's.
 
+`"sky"` has the pictures for Clouds: New, which is a setting of its own and changes at once. Each goes all around the camera, the
+horizon at its bottom and its left edge fitting its right one, with a width that is a multiple of 16. `"background"` is behind
+everything. Each layer of `"clouds"` comes while the weather's `clouds` go from `"from"` to `"until"`: first the thick parts of
+its clouds, which then grow; one without them is always there. `"drift"` is how fast the wind moves it, 1 is usual and 0 not at
+all. At most 8 layers.
+
 ## Limits
 
 Scripts come from strangers, so they can't reach files, the system, the clock or the internet. Of

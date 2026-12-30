@@ -1669,7 +1669,7 @@ void WorldEditor::buildScene() {
     m_scene.fog.is_on = false;
     m_scene.seconds = m_seconds;
     m_scene.sunlight = sunlightAt(sunHeight(), m_hour < 12);
-    m_scene.background.panorama.strips = m_drawing.uploaded.sky;
+    m_scene.background.panorama = m_drawing.sky;
     for (const StandingLights& thing : m_lights) {
         addLightsNow(thing.lights, thing.thing);
     }

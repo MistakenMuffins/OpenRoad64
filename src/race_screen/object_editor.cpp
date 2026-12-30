@@ -855,7 +855,7 @@ void ObjectEditor::buildScene() {
     m_scene.lights.clear();
     m_scene.fog.is_on = false;  // a large building is far away
     m_scene.sunlight = sunlightAt(m_is_dark ? NIGHT : DAY);
-    m_scene.background.panorama.strips = m_drawing.uploaded.sky;
+    m_scene.background.panorama = m_drawing.sky;
     m_scene.instances.push_back(m_floor.instance());
     const Vec3d place = precise(standsAt());
     Instance thing;

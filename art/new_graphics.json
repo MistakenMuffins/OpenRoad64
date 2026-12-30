@@ -1,6 +1,16 @@
 {
     "pictures": {
     },
+    "sky": {
+        "background": "Sky/sky.png",
+        "clouds": [
+            { "file": "Sky/clouds_1_clear.png" },
+            { "file": "Sky/clouds_2_few.png", "from": 0, "until": 0.25, "drift": 0.6 },
+            { "file": "Sky/clouds_3_cloudy.png", "from": 0.25, "until": 0.5, "drift": 0.8 },
+            { "file": "Sky/clouds_4_heavy.png", "from": 0.5, "until": 0.75, "drift": 1 },
+            { "file": "Sky/clouds_5_overcast.png", "from": 0.75, "until": 1, "drift": 1.2 }
+        ]
+    },
     "backdrops": {
         "base:sprite_main_menu": {
             "layers": [

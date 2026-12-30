@@ -36,6 +36,7 @@ constexpr SwitchSetting SWITCHES[] = {
     {"vsync", &Settings::vsync},
     {"show_frame_rate", &Settings::show_frame_rate},
     {"smooth_distance", &Settings::smooth_distance},
+    {"new_clouds", &Settings::has_new_clouds},
     {"sunlight", &Settings::has_sunlight},
     {"shadows", &Settings::has_shadows},
     {"always_show_cars", &Settings::always_show_cars},

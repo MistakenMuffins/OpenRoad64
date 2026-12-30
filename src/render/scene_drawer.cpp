@@ -646,6 +646,22 @@ void SceneDrawer::setSky(GpuView& out, const View& view, const PixelRect& rect) 
     const float left = (panorama.first_heading - sky.heading) / 360 * ring + columns * (sky.left - 0.5f);
     // Never below 0, as the shader counts the strips from there.
     out.sky_left = left - std::floor(left / ring) * ring;
+
+    constexpr float DRIFT = 71;  // pixels, for as far as the wind moves the original's kind of clouds by 1
+    const SceneWeather& weather = view.scene->weather;
+    const float clouds = weather.is_on ? weather.clouds : 0;
+    const float way = std::hypot(weather.clouds_moved.x, weather.clouds_moved.y) * DRIFT;
+    for (const CloudLayer& layer : panorama.clouds) {
+        const RenderTextureSet* const pictures = m_textures.findSet(layer.strips);
+        const bool is_there = clouds > layer.from || layer.until <= layer.from;
+        if (pictures == nullptr || pictures->count != strips->count || !is_there || out.cloud_layer_count == MOST_CLOUD_LAYERS) {
+            continue;
+        }
+        const std::uint32_t number = out.cloud_layer_count++;
+        out.cloud_sets[number] = pictures->first;
+        out.cloud_amounts[number] = layer.until > layer.from ? std::min((clouds - layer.from) / (layer.until - layer.from), 1.0f) : 1;
+        out.cloud_ways[number] = std::fmod(way * layer.drift, ring);
+    }
 }
 
 void SceneDrawer::setWeather(GpuView& out, const View& view) const {
