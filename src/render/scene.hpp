@@ -151,7 +151,9 @@ struct Panorama {
     // How many columns a view shows. 0: as many as keep the shape of the pictures. The original always
     // shows 320, so with two players side by side or on top of each other the sky is stretched.
     float columns = 0;
-    bool is_still = false;  // it doesn't turn with the camera, and no wind moves its clouds
+    // Each cloud stays over the same place on the horizon, however the camera turns, and no wind moves it. Else the ring goes round
+    // more slowly than the world, as in the original.
+    bool is_still = false;
 };
 
 // Behind everything.

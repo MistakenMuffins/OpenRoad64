@@ -38,7 +38,7 @@ struct Settings {
     // Graphics
     int graphics_style = 0;  // a GraphicsStyle
     bool has_new_clouds = false;  // our own, by the weather's amount: "sky" in art/new_graphics.json
-    bool sky_turns = true;        // with the camera; false: its picture stays where it is
+    bool sky_turns = false;       // more slowly than the world, as on the N64, and with the wind; false: the clouds keep their places
     int window_width = 1280;
     int window_height = 720;
     bool fullscreen = false;

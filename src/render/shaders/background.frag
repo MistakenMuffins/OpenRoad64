@@ -5,6 +5,7 @@
 #include "weather.glsl"
 
 const float VIEW_ROWS = 240.0;
+const float SKY_SPREADS = 1.6;  // the smaller, the sooner the sky's picture gets higher towards the top. In its heights
 
 // The original's sky is one solid picture with its clouds. What is so much bluer than red is open sky.
 const float CLOUD_BLUE = 0.1;
@@ -54,13 +55,8 @@ vec3 addStars(GpuView view, vec3 color, vec3 ahead) {
 
 // Dark clouds that hide more and more of the sky.
 vec3 addClouds(GpuView view, vec3 color, vec3 ahead) {
-    vec2 to = ahead.xy, moved = vec2(view.clouds_moved_x, view.clouds_moved_y);
-    if (view.sky_is_still != 0u) {  // as if the camera always looked the same way
-        const vec2 right = normalize(vec2(view.right_x, view.right_y) + vec2(1e-6, 0.0));
-        to = vec2(dot(to, vec2(-right.y, right.x)), dot(to, right));
-        moved = vec2(0.0);
-    }
-    const vec2 at = floor((to / (max(ahead.z, 0.0) + 0.18) * 1.6 + moved) * CLOUD_BLOCKS) / CLOUD_BLOCKS;
+    const vec2 moved = view.sky_is_still != 0u ? vec2(0.0) : vec2(view.clouds_moved_x, view.clouds_moved_y);
+    const vec2 at = floor((ahead.xy / (max(ahead.z, 0.0) + 0.18) * 1.6 + moved) * CLOUD_BLOCKS) / CLOUD_BLOCKS;
     const float thick = hills(at) * 0.55 + hills(at * 2.3 + 7.0) * 0.3 + hills(at * 5.1 + 3.0) * 0.15;
     const float hidden = clamp((thick - 1.0 + view.clouds * 1.35) * 5.0, 0.0, 1.0);
     const float shade = floor((1.25 - thick * 0.75) * CLOUD_SHADES) / CLOUD_SHADES;
@@ -69,7 +65,7 @@ vec3 addClouds(GpuView view, vec3 color, vec3 ahead) {
 
 // The sky's ring at a place in it, in strips to the right and from 0 to 1 downwards. Above it is mirrored, below it goes on with its last row.
 vec4 readRing(GpuView view, uint set, vec2 ring, vec2 across, vec2 down) {
-    const uint strip = uint(int(floor(ring.x)) % int(view.sky_count));
+    const uint strip = uint(int(floor(mod(ring.x, float(view.sky_count)))) % int(view.sky_count));
     const uint id = view.texture_sets.at[set + strip];
     // Each strip ends with its own pixels, so none may come from its other side.
     const vec2 edge = 0.5 / vec2(view.textures.at[id].width, view.textures.at[id].height);
@@ -115,15 +111,28 @@ void main() {
     const bool has_light = view.light_use != 0u;
     float open = 1.0;  // how much of the sky behind the clouds is seen
 
-    const vec2 ring = vec2(view.sky_left + in_at.x * view.sky_columns, in_at.y * VIEW_ROWS - view.sky_top) /
-                      vec2(view.strip_width, view.strip_height);
-    const vec2 across = dFdx(ring);
-    const vec2 down = dFdy(ring);
+    const bool is_still = view.sky_is_still != 0u;
+    vec2 ring = vec2(view.sky_left + in_at.x * view.sky_columns, in_at.y * VIEW_ROWS - view.sky_top);
+    if (is_still) {  // the horizon is its last row
+        const vec3 ahead = normalize(in_direction);
+        // Overhead it may not come back to the horizon's haze, though it is mirrored there.
+        const float most = view.strip_height * SKY_SPREADS;
+        const float up = asin(clamp(ahead.z, -1.0, 1.0)) * view.sky_columns;
+        ring = vec2(view.sky_left - atan(ahead.y, ahead.x) * view.sky_columns, view.strip_height - (up > 0.0 ? most * (1.0 - exp(-up / most)) : up));
+    }
+    ring /= vec2(view.strip_width, view.strip_height);
+    vec2 across = dFdx(ring);
+    vec2 down = dFdy(ring);
+    if (is_still) {  // where the angle goes from half a turn to minus half a turn, the ring doesn't jump
+        const float turn = 6.2831853 * view.sky_columns / view.strip_width;
+        across.x -= turn * round(across.x / turn);
+        down.x -= turn * round(down.x / turn);
+    }
     const bool has_new_clouds = view.sky_count > 0u && view.cloud_layer_count > 0u;
     const vec3 sky_light = has_light ? unpackUnorm4x8(view.sky_light).rgb : vec3(1.0);
     if (has_new_clouds) {
         color = readRing(view, view.sky_set, ring, across, down).rgb * sky_light;
-    } else if (view.sky_count > 0u && ring.y >= 0.0 && ring.y < 1.0) {
+    } else if (view.sky_count > 0u && (is_still || ring.y >= 0.0) && ring.y < 1.0) {
         const vec4 texel = readRing(view, view.sky_set, ring, across, down);
         open = mix(1.0, clamp((texel.b - texel.r - CLOUD_BLUE) / (SKY_BLUE - CLOUD_BLUE), 0.0, 1.0), texel.a);
         color = mix(color, texel.rgb * sky_light, texel.a);

@@ -643,7 +643,14 @@ void SceneDrawer::setSky(GpuView& out, const View& view, const PixelRect& rect) 
     out.sky_top = panorama.top + sky.rise * panorama.rows_by_pitch;
     out.sky_columns = columns * (sky.right - sky.left);
     const float ring = panorama.strip_width * static_cast<float>(strips->count);
-    const float left = (panorama.is_still ? 0 : (panorama.first_heading - sky.heading) / 360) * ring + columns * (sky.left - 0.5f);
+    float left = (panorama.first_heading - sky.heading) / 360 * ring + columns * (sky.left - 0.5f);
+    if (panorama.is_still) {
+        // As often around the world as makes the clouds about as large as in the original.
+        constexpr float COLUMNS_AROUND = 360 / Camera{}.view_angle * N64_ROWS;
+        const float all = std::max(std::round(COLUMNS_AROUND / ring), 1.0f) * ring;
+        left = panorama.first_heading / 360 * all;
+        out.sky_columns = all / (360 * TO_RADIANS);
+    }
     // Never below 0, as the shader counts the strips from there.
     out.sky_left = left - std::floor(left / ring) * ring;
 

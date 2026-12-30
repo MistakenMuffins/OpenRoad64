@@ -227,7 +227,7 @@ struct GpuView {
     // The sky's pictures, side by side in a ring. Sizes are in the N64's pixels, 240 to a view's height.
     uint sky_set, sky_count;  // in texture_sets
     float sky_left, sky_top;  // of the view in the ring, and of the ring in the view
-    float sky_columns;        // that the view shows
+    float sky_columns;        // that the view shows; with sky_is_still those of one radian, and sky_left is the ring's place at heading 0
     float strip_width, strip_height;
     // The new clouds, in rings of their own before that one; 0: the original's.
     uint cloud_layer_count;
@@ -257,7 +257,7 @@ struct GpuView {
     uint shadow_map;  // in the list of textures; NO_TEXTURE: there are no shadows
     uint light_count;
     uint lamp_map;  // of the lamps that throw shadows, in the list of textures
-    uint sky_is_still;  // the clouds don't turn with the camera
+    uint sky_is_still;  // the clouds have their place in the world, like all that is far away
 
     // The weather.
     uint has_weather;

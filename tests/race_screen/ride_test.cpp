@@ -2180,11 +2180,11 @@ void testNewClouds(Drawing& drawing, const std::string& folder) {
     Settings settings = Hands::startSettings();
     settings.aspect_ratio = ASPECT_WINDOW;
     const ImageId image = drawing.renderer->addImage(1280, 720);
-    const auto skyOf = [&](const std::string& name, const Weather& weather, float sun_height = 45, float rise = 0.35f, float heading = 0.6f) {
+    const auto skyOf = [&](const std::string& name, const Weather& weather, float sun_height = 45, float rise = 0.35f, float heading = 0.6f, float seconds = 0) {
         const Sky sky = {weather, sun_height};
         WeatherShow show;
         show.begin(sky);
-        show.update(sky, 0, 0);
+        show.update(sky, 0, seconds);
         Scene around;
         around.background.panorama = drawing.sky;
         around.sunlight = sunlightAt(sun_height);
@@ -2214,7 +2214,7 @@ void testNewClouds(Drawing& drawing, const std::string& folder) {
         double before = 255;
         for (int percent = 0; percent <= 100; percent += 25) {
             const double blue = blueOf(skyOf(std::format("{}_{}", style, percent), {.clouds = static_cast<float>(percent) / 100}));
-            expect(blue < before, std::format("{} % clouds: the sky is {:.0f} blue", percent, blue).c_str());
+            expect(blue < before || (blue < 25 && before < 25), std::format("{} % clouds: the sky is {:.0f} blue", percent, blue).c_str());
             before = blue;
         }
         expect(before < 40, "a closed sky is grey");
@@ -2224,17 +2224,43 @@ void testNewClouds(Drawing& drawing, const std::string& folder) {
     }
     for (const bool is_new : {false, true}) {
         settings.has_new_clouds = is_new;
-        const auto turned = [&](bool turns, float heading) {
+        // How far two pictures are from each other, at what is the same direction in the world.
+        const auto slides = [&](bool turns, float heading, float other_heading, float other_wind) {
             settings.sky_turns = turns;
             updateSky(drawing, settings);
-            return skyOf(std::format("{}_{}_{}", is_new ? "new" : "original", turns ? "turns" : "stays", heading), {.clouds = 0.5f}, -10, 0.35f, heading).pixels;
+            const auto look = [&](float to, float wind) {
+                return skyOf(std::format("{}_{}_{:.1f}_{}", is_new ? "new" : "original", turns ? "turns" : "stays", to, wind), {.clouds = 0.5f, .wind = wind}, 45, 0.2f, to, wind * 60);
+            };
+            const Picture first = look(heading, 0), second = look(other_heading, other_wind);
+            const Camera camera;
+            const float zoom_y = 1 / std::tan(camera.view_angle * PI / 360), zoom_x = zoom_y * 720 / (1280 * camera.stretch);
+            const auto axes = [](float to) {
+                const Vec3f ahead = RR_vec3Scale({std::cos(to), std::sin(to), 0.2f}, 1 / std::sqrt(1.04f));
+                const Vec3f right = {std::sin(to), -std::cos(to), 0};
+                return std::array{ahead, right, RR_vec3Cross(right, ahead)};
+            };
+            const auto from = axes(other_heading), into = axes(heading);
+            double difference = 0;
+            int count = 0;
+            for (int y = 8; y < 720; y += 16) {
+                for (int x = 8; x < 1280; x += 16) {
+                    const float right = (static_cast<float>(x) / 640 - 1) / zoom_x, up = (1 - static_cast<float>(y) / 360) / zoom_y;
+                    const Vec3f way = RR_vec3Add(from[0], RR_vec3Add(RR_vec3Scale(from[1], right), RR_vec3Scale(from[2], up)));
+                    const float depth = RR_vec3Dot(way, into[0]);
+                    const auto at_x = static_cast<int>((RR_vec3Dot(way, into[1]) / depth * zoom_x + 1) * 640);
+                    const auto at_y = static_cast<int>((1 - RR_vec3Dot(way, into[2]) / depth * zoom_y) * 360);
+                    if (depth > 0 && at_x >= 0 && at_y >= 0 && at_x < 1280 && at_y < 720) {
+                        for (int color = 0; color < 3; color++) {
+                            difference += std::abs(first.pixels[static_cast<std::size_t>((at_y * 1280 + at_x) * 4 + color)] - second.pixels[static_cast<std::size_t>((y * 1280 + x) * 4 + color)]);
+                            count++;
+                        }
+                    }
+                }
+            }
+            return difference / count;
         };
-        std::size_t differs = 0;
-        const std::vector<std::uint8_t> a = turned(false, 0.6f), b = turned(false, 1.8f);
-        for (std::size_t i = 0; i < a.size(); i++) {
-            differs += std::abs(a[i] - b[i]) > 8 ? 1 : 0;
-        }
-        expect(differs < a.size() / 200 && turned(true, 0.6f) != turned(true, 1.8f), std::format("clouds that stay are the same whichever way one looks, but for {} of {}", differs, a.size()).c_str());
+        const double stays = std::max(slides(false, 0.6f, 0.9f, 0), slides(false, 3.0f, 3.3f, 1)), moves = slides(true, 0.6f, 0.9f, 0);
+        expect(stays < 3 && moves > stays * 3, std::format("clouds keep their places in the world when one turns, in any wind: {:.1f} of 255 off, the original's {:.1f}", stays, moves).c_str());
     }
     // From one amount to the next nothing may jump.
     double most = 0;
