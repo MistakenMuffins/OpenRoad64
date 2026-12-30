@@ -58,6 +58,12 @@ struct ObjectLight {
     float intensity = 1;     // how bright its light is, and its beam: 1 is usual for its kind, 0 none
     std::int32_t bone = 0;   // of the model: the light moves with it
 };
+// Its own colour, or else that of its kind.
+LightColor colorOf(const ObjectLight& light);
+// The way that it shines, in the model; length 1. That of a GLOW and of a BLINKER is down, but they shine to all sides.
+Vec3f directionOf(const ObjectLight& light);
+Vec3f turnLeft(const Vec3f& vector, float degrees);
+constexpr float USUAL_SPOT_REACH = 25, USUAL_SPOT_ANGLE = 25;
 constexpr float LARGEST_HALO = 6;  // times the usual one
 // For files and scripts that don't say it: what shall not glow has no halo either, and on bikes only what flashes or signals has one.
 constexpr float usualHalo(LightKind kind, float glow, bool is_on_bike) { return glow > 0 && !(is_on_bike && (kind == LightKind::HEAD || kind == LightKind::TAIL)) ? 1.0f : 0.0f; }

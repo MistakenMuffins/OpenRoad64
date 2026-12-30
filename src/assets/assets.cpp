@@ -9,6 +9,7 @@
 
 #include "debug/log.hpp"
 #include "rider_tables.hpp"
+#include "model_pieces.hpp"
 
 namespace {
 
@@ -149,6 +150,7 @@ public:
         convertTunings();
         for (const auto& [id, model] : m_assets.models) {
             m_assets.model_boxes.emplace(id, ModelBox{model.lowest, model.highest});
+            m_assets.model_pieces.emplace(id, findPieces(model.levels.front()).all);
         }
         addOtherKinds();
         return std::move(m_assets);

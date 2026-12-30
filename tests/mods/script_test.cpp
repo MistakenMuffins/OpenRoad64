@@ -15,6 +15,7 @@
 #include "game/core/angles.hpp"
 #include "game/cues.hpp"
 #include "game/traffic/spawn.hpp"
+#include "game/things/seats.hpp"
 #include "mods/mod_lang.hpp"
 #include "mods/mod_saves.hpp"
 
@@ -415,6 +416,87 @@ void testSignals() {
         assert(race.signal(LightKind.RED, one) and not race.signal(LightKind.RED, other))
         race.setThingLights(one, nil) race.setThingLights(one, nil, LightKind.RED)
         assert(race.thingLights(one, LightKind.STREET) and not race.signal(LightKind.RED, one)))", "single things beside the roads");
+    const auto expectPlaces = [&](const std::string& script, const char* what) {
+        const auto lit = std::make_shared<RoadThings>(*things);
+        lit->standing[2].scale = {2, 2, 2};
+        lit->placed_models[0] = light;  // for the one that becomes an object
+        TestRace each({makeMod("test_mod", "content.addLight('base:starter', LightKind.TAIL, { position = { x = -1, z = 0.5 } }) events.onRaceStart(function() " + script + " end)")});
+        expectText(each.error, "", what);
+        each.world.content.things = lit;
+        each.world.content.model_lights = std::make_shared<const ObjectLights>(ObjectLights{{light, {{.kind = LightKind::STREET, .position = {2, 0, 5}}, {.kind = LightKind::GLOW, .position = {0, 0, 6}, .glow = 3, .color = {0, 255, 0}}}}});
+        g_log.clear();
+        each.scripts->onRaceStart(each.world);
+        expect(g_log.empty(), g_log.empty() ? what : g_log[0].c_str());
+    };
+    expectPlaces(R"(
+        local function isAt(it, x, y, z) return math.abs(it.x - x) < 0.001 and math.abs(it.y - y) < 0.001 and math.abs(it.z - z) < 0.001 end
+        local posts = race.things("base:model_light")
+        local lights = race.lightsOfThing(posts[1])
+        assert(#lights == 2 and lights[1].kind == LightKind.STREET and isAt(lights[1], 2, 0, 5) and lights[1].on and lights[1].direction.z == -1)
+        assert(lights[2].kind == LightKind.GLOW and lights[2].glow == 3 and lights[2].color.green == 1 and lights[2].color.red == 0 and lights[2].direction == nil)
+        assert(lights[2].intensity == 0 and lights[1].reach == nil)
+        assert(isAt(race.lightsOfThing(posts[2])[1], 5, -4, 10), "turned to the right and twice as large")
+        assert(#race.lightsOfThing(race.things("base:model_tree")[1]) == 0)
+
+        local near = race.lightsNear({ x = 5, y = -4, z = 10 }, 7)
+        assert(near[1].distance < 0.001 and near[1].thing.number == posts[2].number)
+        for i = 2, #near do assert(near[i].distance >= near[i - 1].distance and near[i].distance <= 7) end
+        assert(#race.lightsNear({ x = 500, y = 0, z = 0 }, 10) == 0)
+
+        race.setThingLights(posts[1], false)
+        assert(not race.lightsOfThing(posts[1])[1].on and race.lightsOfThing(posts[2])[1].on)
+        local object = race.takeThing(posts[1])
+        assert(#race.lightsOfThing(posts[1]) == 0 and isAt(object.lights()[1], 2, 0, 5), "it goes on as an object")
+        object.setPosition(100, 0, 0)
+        assert(isAt(object.lights()[1], 102, 0, 5) and race.lightsNear(object, 5.5)[1].object == object)
+
+        local rider = race.riders()[1]
+        local lamps = rider.lights()
+        assert(#lamps == 1 and lamps[1].kind == LightKind.TAIL and lamps[1].on and lamps[1].direction.z < 0)
+        rider.setLights(false)
+        assert(not rider.lights()[1].on))", "scripts can ask where the lights are");
+    const auto expectPieces = [&](const std::string& script, const char* what) {
+        TestRace each({makeMod("test_mod", "events.onRaceStart(function() " + script + " end)")});
+        expectText(each.error, "", what);
+        const auto with_light = std::make_shared<RoadThings>(*things);
+        with_light->placed_models.push_back(light);
+        each.world.content.things = with_light;
+        const std::vector<ThingPiece> pieces = {{{-1, -0.5f, 0}, {1, 0.5f, 2}}, {{-1.5f, -0.1f, 0}, {-0.9f, 0.1f, 0.6f}, true}, {{0.9f, 0, 0}, {1.5f, 0, 0.6f}, true}};
+        std::map<TextId, std::vector<ThingPiece>> known = {{*TextId::parse("base:model_light"), pieces}};
+        known[*modelOfBike((*each.world.riders.begin()).value.bike)] = pieces;
+        each.world.content.model_pieces = std::make_shared<const std::map<TextId, std::vector<ThingPiece>>>(std::move(known));
+        g_log.clear();
+        each.scripts->onRaceStart(each.world);
+        expect(g_log.empty(), g_log.empty() ? what : g_log[0].c_str());
+    };
+    expectPieces(R"(
+        local function isNear(a, b) return math.abs(a - b) < 0.001 end
+        local function fails(run, ...) return not pcall(run, ...) end
+        local whole = race.addObject({ model = "base:model_light", x = 10, y = 20, z = 5, heading = 90, scale = 2 })
+        local pieces = whole.pieces()
+        assert(#pieces == 3 and pieces[1].model == "base:model_light" and not pieces[1].wheel and pieces[2].wheel and not pieces[2].hidden)
+        assert(isNear(pieces[2].x, 10) and isNear(pieces[2].y, 20 - 2.4) and isNear(pieces[2].z, 5.6), "turned and twice as large")
+        assert(isNear(pieces[2].length, 1.2) and isNear(pieces[2].width, 0.4) and isNear(pieces[2].height, 1.2) and isNear(pieces[2].heading, 90))
+        whole.setHiddenPieces({ 2, 3 })
+        assert(whole.pieces()[2].hidden and whole.pieces()[3].hidden and not whole.pieces()[1].hidden)
+        whole.setHiddenPieces(nil)
+        assert(not whole.pieces()[2].hidden)
+        assert(fails(whole.setHiddenPieces, { 4 }) and fails(whole.setHiddenPieces, { 1.5 }) and fails(whole.setHiddenPieces, 2) and fails(whole.setHiddenPieces, { "a" }))
+
+        local wheel = race.addObject({ model = "base:model_light", pieces = { 2 }, x = pieces[2].x, y = pieces[2].y, z = pieces[2].z, scale = 2 })
+        wheel.setRotation(pieces[2].heading, pieces[2].pitch, pieces[2].roll)
+        local again = wheel.pieces()
+        for number = 1, 3 do
+            assert(isNear(again[number].x, pieces[number].x) and isNear(again[number].y, pieces[number].y) and isNear(again[number].z, pieces[number].z), "it is where it was")
+        end
+        assert(again[1].hidden and not again[2].hidden and again[3].hidden)
+        assert(fails(race.addObject, { model = "base:model_light", x = 0, y = 0, pieces = {} }) and fails(race.addObject, { model = "base:model_tree", x = 0, y = 0, pieces = { 1 } }))
+        assert(#race.addObject({ model = "base:model_tree", x = 0, y = 0 }).pieces() == 0)
+
+        local rider = race.riders()[1]
+        assert(#rider.pieces() == 3)
+        rider.setHiddenPieces({ 3 })
+        assert(rider.pieces()[3].hidden and not rider.pieces()[1].hidden and rider.pieces()[3].wheel))", "scripts can take pieces off bikes and objects");
     expectLights(R"(
         local it = race.addObject({ model = "base:model_tree", x = 0, y = 0, z = 0 })
         race.setStreetLights(false) assert(not it.hasLights())

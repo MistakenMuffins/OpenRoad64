@@ -282,7 +282,8 @@ void SceneDrawer::placeInstance(const Instance& instance, const Scene& scene, Pl
     out.scale_z = instance.scale.z;
     out.flags = (instance.has_near_fog ? INSTANCE_NEAR_FOG : 0) | (instance.faces_eye ? INSTANCE_FACES_EYE : 0) |
                 (instance.textures_stand_still ? INSTANCE_STILL_TEXTURES : 0) | (instance.has_one_shade ? INSTANCE_ONE_SHADE : 0) |
-                (instance.ignores_light ? INSTANCE_IGNORES_LIGHT : 0);
+                (instance.ignores_light ? INSTANCE_IGNORES_LIGHT : 0) | (instance.has_dark_blinkers ? INSTANCE_DARK_BLINKERS : 0);
+    out.hidden_pieces = instance.hidden_pieces;
     out.bones = model->first_bone;
     out.textures = ONE_TEXTURE | NO_TEXTURE;
     if (model->slot_count > 0 && instance.textures) {
@@ -963,7 +964,7 @@ SceneDrawer::ViewDraws SceneDrawer::prepareView(const View& view, const PixelRec
         out.shadow_map = shadow_map;
     }
     setSky(out, view, rect);
-    out.time_ms = static_cast<std::uint32_t>(static_cast<std::uint64_t>(std::max(scene.seconds, 0.0) * 1000));
+    out.time_ms = static_cast<std::uint32_t>(static_cast<std::uint64_t>(std::max(scene.seconds, 0.0) * 1000)) & ~DARK_BLINKERS;
     out.texture_filter = static_cast<std::uint32_t>(settings.texture_filter);
     out.smooth_distance = settings.smooth_distance;
 

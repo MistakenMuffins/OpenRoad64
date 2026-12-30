@@ -26,6 +26,7 @@ public:
     }
     bool update(Scene& scene, std::span<const std::uint32_t> taken);
     bool has(std::uint32_t thing) const;
+    std::size_t placeOf(std::uint32_t thing) const { return thing < m_places.size() ? m_places[thing] : NOT_SHOWN; }
 
 private:
     std::vector<std::size_t> m_places;

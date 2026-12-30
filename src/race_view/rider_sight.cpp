@@ -40,7 +40,7 @@ bool hasJumped(const RiderSight& before, const RiderSight& now, float step_secon
 
 // All that moves evenly from one step to the next.
 template <typename Sight>
-auto placesOf(Sight& sight) { return std::array{&sight.bike_place, &sight.rider_place, &sight.body_place, &sight.rear.place}; }
+auto placesOf(Sight& sight) { return std::array{&sight.bike_place, &sight.bike_middle, &sight.rider_place, &sight.body_place, &sight.rear.place}; }
 template <typename Sight>
 auto rotationsOf(Sight& sight) { return std::array{&sight.bike_rotation, &sight.rider_rotation, &sight.bike_shadow_rotation, &sight.rider_shadow_rotation}; }
 template <typename Sight>
@@ -297,6 +297,7 @@ void updateShownRiders(std::vector<ShownRider>& riders, const World& world, std:
             shown.kind = rider.bike;
             shown.has_lights = rider.has_lights;
             shown.lights = rider.lights;
+            shown.hidden_pieces = rider.hidden_pieces;
         }
     }
 }

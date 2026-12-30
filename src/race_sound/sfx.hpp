@@ -69,6 +69,12 @@ struct VehicleSfx {
     bool was_free = false;  // a step ago
 };
 
+// Of a rider who isn't a listener.
+struct OtherEngine {
+    float level = 0;  // from 0 to 1: fades in and out as others are nearer
+    bool has_passed = false;  // that is heard once
+};
+
 // Whose sound it is: the sound moves with them.
 using SfxSource = std::variant<std::monostate, RiderId, VehicleId>;
 
@@ -89,6 +95,7 @@ struct RaceSfx {
     SoundPicker picker;
     std::map<std::uint64_t, EnumArray<SfxSlot, SfxKind, SFX_KIND_COUNT>> riders;  // by keyOf()
     std::map<std::uint64_t, VehicleSfx> vehicles;
+    std::map<std::uint64_t, OtherEngine> other_engines;  // of the riders near by
     SfxSlot siren;       // one for all police bikes: the loudest
     SfxSlot cop_shout;   // and one policeman at a time
     float siren_volume = 0;
@@ -108,6 +115,8 @@ struct RaceSfx {
 // --- Lasting sounds, called in each step as long as they are to go on. False: nothing is to be heard ---
 
 bool RR_sfxEngine(RaceSfx& sfx, const Rider& rider);
+// Not in the original: the engines of all others together, once in each step.
+void sfxOtherEngines(RaceSfx& sfx);
 bool RR_sfxSkid(RaceSfx& sfx, const Rider& rider);
 bool RR_sfxRoll(RaceSfx& sfx, const Rider& rider);
 bool RR_sfxScrape(RaceSfx& sfx, const Rider& rider);

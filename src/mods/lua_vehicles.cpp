@@ -342,6 +342,10 @@ int vehicleSetSiren(ScriptState& state, std::uint64_t key, const Args& args) {
 }
 int vehicleHasSiren(ScriptState& state, std::uint64_t key, const Args& args) { return readVehicle(state, key, args, wantsSiren); }
 
+int vehicleLights(ScriptState& state, std::uint64_t key, const Args& args) {
+    args.expectCount(0);
+    return giveBack(args, lightsForLua(state, lightsOf(*state.world, vehicleToRead(state, key, args))));
+}
 int vehicleSetLights(ScriptState& state, std::uint64_t key, const Args& args) { return setLights(args, vehicleToChange(state, key, args).lights); }
 int vehicleHasLights(ScriptState& state, std::uint64_t key, const Args& args) {
     const World& world = raceFor(state, args.call());
@@ -402,6 +406,7 @@ constexpr ThingFunction VEHICLE_FUNCTIONS[] = {
     {"setEngineSound", vehicleSetEngineSound},
     {"setLights", vehicleSetLights},
     {"hasLights", vehicleHasLights},
+    {"lights", vehicleLights},
 };
 
 // --- race ---

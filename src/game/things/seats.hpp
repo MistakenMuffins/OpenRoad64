@@ -37,6 +37,8 @@ struct OffBike {
     ObjectId body, bike;
 };
 std::optional<OffBike> leaveBike(World& world, Rider& rider, int body_kind, int bike_kind);
+// Its model's ID, "base:model_bike_dumoto_500". Nothing if the bike's own is an odd one.
+std::optional<TextId> modelOfBike(const TextId& bike);
 bool isOffBike(const World& world, RiderId id);
 // After somebody has moved the thing.
 void goAlong(const World& world, Rider& rider);

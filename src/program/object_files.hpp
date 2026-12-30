@@ -12,6 +12,7 @@
 
 #include "assets/assets.hpp"
 #include "core/json.hpp"
+#include "worlds/added_world.hpp"
 
 std::string objectFolder();  // beside the program
 
@@ -29,6 +30,8 @@ std::string objectFileName(const TextId& id);  // "car_taxi.json"
 void useObjectFiles(Assets& assets, const std::string& folder);
 
 // The same two entries of another file: of a mod's world.json, for its own models. `where` names it in the log.
+// Of the models that these worlds bring along, by the model.
+ObjectLights lightsOfWorlds(std::span<const ModWorld> worlds);
 std::vector<ObjectLight> lightsIn(const Json& entry, const std::string& where, bool is_on_bike = false);
 bool ignoresLight(const Json& entry);
 

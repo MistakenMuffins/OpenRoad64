@@ -30,6 +30,7 @@
 #include "mods/lua_seats.hpp"
 #include "mods/lua_enum.hpp"
 #include "mods/lua_lights.hpp"
+#include "mods/lua_pieces.hpp"
 #include "mods/lua_orders.hpp"
 #include "mods/lua_objects.hpp"
 #include "mods/lua_people.hpp"
@@ -963,6 +964,9 @@ std::optional<ModelBox> expectModel(ScriptState& state, const CallName& call, co
     if (!read) {
         fail("{}: {}/{}: {}", call.text(), asset.mod->info.id, asset.path, problem);
     }
+    if (state.changeable != nullptr && !read->model.lights.empty()) {
+        state.changeable->content.file_lights[model] = read->model.lights;
+    }
     return ModelBox{read->model.lowest, read->model.highest};
 }
 
@@ -1609,6 +1613,17 @@ int riderHasLights(ScriptState& state, const Rider& rider, const Args& args) {
     return giveLights(args, rider.lights.lit(switchedOn(rider.has_lights, state.world->signals.on)));
 }
 
+int riderLights(ScriptState& state, const Rider& rider, const Args& args) {
+    args.expectCount(0);
+    return giveBack(args, lightsForLua(state, lightsOf(*state.world, rider)));
+}
+
+int riderPieces(ScriptState& state, const Rider& rider, const Args& args) { return givePieces(state, args, piecesOf(*state.world, rider), bikeModelOf(*state.world, rider), rider.machine.body.quat); }
+int riderSetHiddenPieces(World& world, Rider& rider, const Args& args) {
+    hidePieces(args, piecesOf(world, rider).size(), rider.hidden_pieces);
+    return 0;
+}
+
 // Reading. How many values they were given is looked at before.
 int riderAnimation(const World&, const Rider& rider, const Args& args) {
     return rider.gesture.kind.empty() ? giveBack(args, sol::lua_nil) : giveBack(args, rider.gesture.kind.text());
@@ -1818,6 +1833,9 @@ constexpr RiderFunction RIDER_FUNCTIONS[] = {
     {"voice", riderVoiceNow},
     {"setLights", nullptr, riderSetLights},
     {"hasLights", nullptr, nullptr, riderHasLights, true},
+    {"lights", nullptr, nullptr, riderLights},
+    {"pieces", nullptr, nullptr, riderPieces},
+    {"setHiddenPieces", nullptr, riderSetHiddenPieces},
     {"name", riderName},
     {"bike", riderBike},
     {"control", riderControl},

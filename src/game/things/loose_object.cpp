@@ -87,7 +87,7 @@ void moveLoose(Ride& ride, ObjectId id, MovingObject& object) {
     constexpr float PARTS_PER_SECOND = 100;
     constexpr float RESTS_AFTER = 0.5f;            // seconds
     constexpr float STILL = 0.3f, STILL_SPIN = 0.6f;  // metres and radians a second
-    const ObjectKind& kind = ride.ground.map.object_kinds[static_cast<std::size_t>(object.kind)];
+    const ObjectKind kind = shapeOf(ride.ground.map.object_kinds, object);
     CarBody body = bodyOf(kind, object);
     const float reach = body.shape.half_length + body.shape.half_width + body.shape.height;
     NearCars cars(ride, body.middle, RR_vec3Length(object.vel), reach);

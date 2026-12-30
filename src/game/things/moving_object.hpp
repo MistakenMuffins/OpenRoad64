@@ -10,6 +10,7 @@
 #include "game/object_id.hpp"
 #include "game/object_lights.hpp"
 #include "game/rider_id.hpp"
+#include "game/things/thing_pieces.hpp"
 
 struct Ride;
 struct World;
@@ -48,6 +49,12 @@ struct MovingObject {
     int skin = NO_SKIN;  // of a rider or somebody on foot: their clothes, as in RiderFigure
     RiderId rider;       // whose body or bike this is while they are off it: see leaveBike(). It is gone when they are on it again
     static constexpr int NO_SKIN = -1;
+
+    PieceMask hidden_pieces = 0;  // of its model
+    // Of one that has only some pieces, see showOnly(): their middle in the model, which is the object's own place, and how large
+    // they are together, in metres. All 0: it is the whole model.
+    Vec3f pieces_middle, pieces_size;
+    bool isInPieces() const { return pieces_size.x > 0; }
 };
 
 // `kind` is a number in WorldMap::object_kinds, `heading` in radians. It stands there.

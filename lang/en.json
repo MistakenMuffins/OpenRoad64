@@ -1217,6 +1217,8 @@
     "settings.audio.music_menu": "Elsewhere",
     "settings.audio.music_menu.help": "How loud the music is in the menus and after a race.",
     "settings.audio.effects_heading": "Sound effects",
+    "settings.audio.other_engines": "Other bikes' engines",
+    "settings.audio.other_engines.help": "You hear the engines of the bikes near you, softer than your own, and how they go past. Off: only your own, as in the original game.",
     "settings.audio.variety": "Varied sounds",
     "settings.audio.variety.help": "Grunts and hits never sound the same twice in a row. Off picks them as the original game does.",
 

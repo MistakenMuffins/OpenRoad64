@@ -262,6 +262,9 @@ and not `onRaceEnd` and `onRide`.
 | `rider.waterDepth()` | Race | How many metres his bike has sunk in water: 0.4 more in each second, and 0 again outside of it. From 0.15 on the HUD says that he is in the water, and above 0.75 he is put back on the road |
 | `rider.setLights(on, kind)` | Race | The lights of their bike. On from the start, but they only shine when it is dark. `false`, or the player's own button, switches them off. With a `kind`, such as `LightKind.TAIL`, only those, see [lights](#lights-and-the-folder-objects) |
 | `rider.hasLights(kind)` | Race | Whether that kind is on; without `kind` whether any lamp is |
+| `rider.lights()` | Race | Where the lights of their bike are now: a list, see [Where the lights are](#where-the-lights-are) |
+| `rider.pieces()` | Race | The loose pieces of their bike, such as its wheels: a list, see [Bikes in pieces](#bikes-in-pieces) |
+| `rider.setHiddenPieces({ 2, 3 })` | Race | These pieces of the bike aren't drawn any more, by their numbers in that list; all others are. `nil` shows the whole bike again |
 | `rider.isInRace()` | Race | `false` once the rider has left. Then every other function of the rider is an error |
 | `rider.setOrders({ offset =, dodges =, speed =, most_speed =, hold =, never = })` | Race | What one of the computer's riders does instead of what they decide themselves; see "Telling riders what to do". Changes only what you name; `false` takes one back |
 | `rider.orders()` | Race | A copy of what is ordered now: `dodges`, `hold`, `never`, `pressed`, and if they are set `offset`, `speed`, `most_speed` and `controls` |
@@ -376,6 +379,7 @@ and not `onRaceEnd` and `onRide`.
 | `vehicle.setEngineSound(on)` | Race | `false`: its engine is silent, for one of your own with `sound.play`. Horn, siren and tires go on |
 | `vehicle.setLights(on, kind)` | Race | The lights of this vehicle alone, whatever `race.setVehicleLights` says. `nil`: it follows that again. See [lights](#lights-and-the-folder-objects) |
 | `vehicle.hasLights(kind)` | Race | Whether that kind is on; without `kind` whether any lamp is |
+| `vehicle.lights()` | Race | Where its lights are now: a list, see [Where the lights are](#where-the-lights-are) |
 | `vehicle.startChase(rider)` | Race | Only for police cars: the car is after that one now. Gives whether it is: not if the rider is out of the race, or if the police's `car_chase_seconds` is 0 |
 | `vehicle.endChase()` | Race | Only for police cars: it only drives along, whoever passes |
 | `vehicle.isChasing()` | Race | |
@@ -393,10 +397,12 @@ and not `onRaceEnd` and `onRide`.
 | `race.signal(kind, thing)` | Race | Whether it is on; without `thing` the switch for all |
 | `race.setThingLights(thing, on, kind)` | Race | The lights of a single thing beside the roads, such as one street lamp. `thing` is one that `race.things` or `race.thingsNear` gave. `nil`: it follows the switches for all again. See [lights](#lights-and-the-folder-objects) |
 | `race.thingLights(thing, kind)` | Race | Whether that kind is on there; without `kind` whether any lamp is |
+| `race.lightsOfThing(thing)` | Race | Where the lights of a single thing beside the roads are: a list, see [Where the lights are](#where-the-lights-are) |
+| `race.lightsNear(place, metres)` | Race | All lights and glows that are so near to a place, a rider, a person, a vehicle or an object, the nearest first. See [Where the lights are](#where-the-lights-are) |
 | `race.things(model)` | Race | What stands beside the roads and has that model, such as `base:model_traffic_light_arm`: a list of `{ number, model, x, y, z, heading }`, in metres and degrees. It goes through the whole world, so call it once, in `events.onRaceStart`. Trees and buildings are not among them |
 | `race.thingsNear(place, metres)` | Race | The same for all models, but only what is so near to a place, a rider, a person, a vehicle or an object, the nearest first. It goes through the whole world too |
 | `race.takeThing(thing)` | Race | One that `race.things` or `race.thingsNear` gave becomes an object of yours, which stands where it stood. Nobody runs into it in its old place any more. `nil` if it is taken already, or one of the race's own signs, which can't be taken |
-| `race.addObject({ model =, x =, y =, z =, heading =, scale =, solid =, loose =, skin = })` | Race | Puts a model of the game or of a mod into the world and returns the object. See "Moving things yourself" |
+| `race.addObject({ model =, x =, y =, z =, heading =, scale =, solid =, loose =, skin =, pieces = })` | Race | Puts a model of the game or of a mod into the world and returns the object. See "Moving things yourself" |
 | `race.removeObject(object)` | Race | It is gone at once |
 | `race.objects()` | Race | A list of all objects, of every mod |
 | `race.objectsNear(place, metres)` | Race | A list of those that are so near to a place, the nearest first |
@@ -425,6 +431,9 @@ and not `onRaceEnd` and `onRide`.
 | `object.setAnimation(id, { start =, speed =, stays = })` | Race | The animation that it plays from now on, over and over. It leaves out the first `start` seconds, is `speed` times as fast (0 to 100: at 0 it keeps still) and with `stays = true` it stays at its end. `"my_mod:walk"` is the one called `walk` in the model's own file; begin each name with your mod's. `nil`: again what the model plays by itself, see "Parts that move" |
 | `object.setLights(on, kind)` | Race | The lights of this object alone, whatever `race.setStreetLights` says. `nil`: it follows that again. See [lights](#lights-and-the-folder-objects) |
 | `object.hasLights(kind)` | Race | Whether that kind is on; without `kind` whether any lamp is |
+| `object.lights()` | Race | Where its lights are now: a list, see [Where the lights are](#where-the-lights-are) |
+| `object.pieces()` | Race | The loose pieces of its model: a list, see [Bikes in pieces](#bikes-in-pieces) |
+| `object.setHiddenPieces({ 2, 3 })` | Race | As for a rider's bike |
 | `object.putBack()` | Race | For one from `race.takeThing`: it is gone, and the thing stands in its old place again. `false` if it never stood there |
 | `race.addZone({ name =, x =, y =, z =, radius =, height = })` | Race | One more zone for this race, as in a [world.json](#zones). `x`, `y` and `z` are the middle of its floor. At most 500 of all scripts |
 | `race.removeZone(name)` | Race | Takes away all zones of scripts with that name, and says whether there was one. Those of a world.json stay |
@@ -1128,6 +1137,7 @@ on a way of your own, set the velocity in each step.
 | `scale` | 1 is as large as the model |
 | `solid = false` | Everybody goes through it. Else bikes, riders and cars run into it as into anything beside the road, but people on their feet and cars of the traffic that aren't free don't |
 | `skin` | The clothes of a rider or somebody on foot, see below |
+| `pieces` | Only these loose pieces of the model, see [Bikes in pieces](#bikes-in-pieces) |
 | `loose = true` | It falls, bounces, tumbles and comes to rest, and whoever hits it pushes it away: the larger it is, the heavier. The traffic does that too. Two loose ones go through each other |
 
 One that isn't loose goes exactly where its velocity and its spin take it, through the ground and everything else. It turns about its
@@ -1186,6 +1196,44 @@ An attachment can be one too: `content.addAttachment` takes the same `skin`, and
 The body is the rider: it wears what they wear, and they sit in it as in "Driving and flying", so where it goes they go. Neither falls by
 itself: move the body with its velocity, or make it loose. The bike is loose and rolls on until it lies somewhere. `rider.leave()` puts them on their
 bike again, and both objects are gone with the next step. Whoever removes the body does the same.
+
+### Bikes in pieces
+
+A bike of the game isn't one solid model: its wheels, the fork, the tail pipes and more only lie against the rest. Each of them can be
+hidden, and shown somewhere else as an object, with the bike's own paint. This throws the wheels off a bike:
+
+    local function loseWheels(rider)
+        local lost = {}
+        for number, piece in ipairs(rider.pieces()) do
+            if piece.wheel and not piece.hidden then
+                local wheel = race.addObject({ model = piece.model, pieces = { number }, x = piece.x, y = piece.y, z = piece.z, loose = true })
+                wheel.setRotation(piece.heading, piece.pitch, piece.roll)
+                wheel.setVelocity(0, 0, 6)
+                lost[#lost + 1] = number
+            end
+        end
+        rider.setHiddenPieces(lost)
+    end
+
+| Of a piece | |
+|---|---|
+| `model` | The model that it is a part of, for `race.addObject` |
+| `x`, `y`, `z` | Where its middle is now, in metres |
+| `heading`, `pitch`, `roll` | How the bike or object is turned, for `object.setRotation` |
+| `length`, `width`, `height` | How large it is, along the bike |
+| `wheel` | Whether it is a wheel that turns |
+| `hidden` | Whether it isn't shown |
+
+The largest piece is the first one, usually the tank, seat and fairing in one shell. It is hollow: with much taken off one sees into it. How many there are differs from bike
+to bike, from 6 to 24, and so do their numbers: go by `wheel`, the size and the place. A pair such as both sides of the fork can be one object, `pieces = { 6, 7 }`.
+
+An object with `pieces` has its place in their middle and turns about it. Everybody runs into it as into a box of that size, and a
+loose one falls and bounces as one, so a wheel tumbles: to let it roll, move it yourself. `rider.leaveBike()` gives a bike without what is hidden.
+
+It only looks different: a bike without wheels rides as before. Nothing comes back by itself, not even when the rider is put back on
+the road: `rider.setHiddenPieces(nil)` does that. Lamps shine on as if the bike were whole, and an object with `pieces` has none. Places of
+wheels are those at rest, up to a few centimetres off while the springs work. The wheels of the DMG 750 are pieces, but don't have `wheel`, as they never turn in the
+original. All models of the game can be cut like this, but those of mods can't: `pieces()` gives an empty list for them.
 
 ## Values of a rider
 
@@ -1965,13 +2013,40 @@ Without `kind` it is for all lamps: `LightKind.HEAD`, `TAIL`, `STREET`, `LANTERN
 can be a signal too, such as `LightKind.RED`. A kind that the thing has no lights of does nothing. For things beside the roads
 `race.setSignal` with a `thing` does the same, and without one it counts for all of these things again; vehicles, objects and bikes keep what they were told by themselves.
 The blinkers of the police and ambulances are on by themselves: `car.setLights(false, LightKind.BLINKER)` switches those of one car off,
-and `nil` on again.
+the lamps on its roof as well as their glow, and `nil` on again. The same goes for a mod's own models whose animated pictures have such lamps.
 The windows of buildings can only be switched all at once.
 
 This is fast enough to flash. Each change is one step long at least, and online everybody sees each of them for as many steps as on the
 host's PC, some moments later; only now and then a bad connection cuts one short. What is switched to what it is already costs nothing online. `race.things` goes through the whole
 world, so call it once as above, not in every step. What single ones were told, and the signals, end with the race; the three
 switches for all vehicles, street lamps and windows stay as they are.
+
+### Where the lights are
+
+`main.lua` and `ui.lua` can both ask where lights and glows are, such as for moths around a lamp or a rider who looks into a beam:
+
+    for _, light in ipairs(race.lightsNear(rider, 40)) do
+        if light.on and light.kind == LightKind.LANTERN then
+            draw.sprite("my_mod:images/moth", light.x, light.y, light.z, { width = 0.1 })
+        end
+    end
+
+| | |
+|---|---|
+| `x`, `y`, `z` | The middle of the light, in metres in the world. It moves, turns and grows with what it is on |
+| `kind` | A `LightKind`. `GLOW` is only a glow in the air, such as an object named `_glow` in a model |
+| `on` | Whether its switches are on, as `hasLights` says. Lamps shine only when it is dark; signals and blinkers by day too |
+| `direction` | `{ x, y, z }`, the way it shines, with length 1. `nil` for `GLOW` and `BLINKER`, which shine to all sides |
+| `color` | `{ red, green, blue }`, each from 0 to 1 |
+| `glow`, `halo`, `intensity` | As in `content.addLight`: 1 is usual for its kind. The `intensity` of a `GLOW` is 0, as it lights nothing |
+| `reach`, `angle` | Only of a `SPOT` |
+| `distance` | Only from `race.lightsNear`: metres from the place |
+| `rider`, `vehicle`, `object`, `thing` | Only from `race.lightsNear`: one of them, what the light is on |
+
+`rider.lights()`, `vehicle.lights()`, `object.lights()` and `race.lightsOfThing(thing)` give the same for one of them, and an empty list if it has none.
+Lights on a part that moves by itself are given where the part is at rest. The lights of attachments, the lit windows of buildings and
+the parked cars that only stand there to be seen are not among them. A `blinker` that is dark at this moment is `on` all the same.
+`race.lightsNear` looks through the whole world: ask it a few times a second at most, not for each picture, and ask a single thing or rider in between.
 
 ## Signals
 

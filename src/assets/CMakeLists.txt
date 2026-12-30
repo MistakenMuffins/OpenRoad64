@@ -14,12 +14,14 @@ add_library(assets STATIC
     mod_assets.cpp
     model.cpp
     model_places.cpp
+    model_pieces.cpp
     new_pictures.cpp
     ride_tuning.cpp
     rider_tables.cpp
     rom_data.cpp
     sound.cpp
     texture.cpp
+    blinking_pictures.cpp
     texture_windows.cpp
     track.cpp
     world_map.cpp)

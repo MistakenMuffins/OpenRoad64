@@ -3,6 +3,7 @@
 #include <format>
 #include <limits>
 
+#include "assets/model_pieces.hpp"
 #include "debug/check.hpp"
 #include "stores.hpp"
 
@@ -123,12 +124,13 @@ void ModelStore::addTriangles(const Source& source, std::uint32_t part, std::vec
         if (index >= source.vertices.size()) {
             throw BadModel("a triangle has a corner that doesn't exist");
         }
-        if (vertices[index].part != UINT32_MAX && vertices[index].part != part) {
+        const std::uint32_t with_piece = part | (source.pieces.empty() ? 0u : std::uint32_t(source.pieces[index]) << PIECE_SHIFT);
+        if (vertices[index].part != UINT32_MAX && vertices[index].part != with_piece) {
             // Two parts share it: each needs its own.
             vertices.push_back(vertices[index]);
             index = static_cast<std::uint32_t>(vertices.size() - 1);
         }
-        vertices[index].part = part;
+        vertices[index].part = with_piece;
         indices.push_back(index);
     }
 }
@@ -224,6 +226,9 @@ ModelId ModelStore::add(const Model& model, const ModelOptions& options, std::st
             Source source = {level.vertices, {}, level.indices, {}, level.bones};
             for (const ModelPart& part : level.parts) {
                 source.parts.push_back({part.first_index, part.index_count, static_cast<std::uint32_t>(part.bone), options.picture_of(part)});
+            }
+            if (entry.levels.empty()) {
+                source.pieces = findPieces(level).of_corners;
             }
             addLevel(source, entry, rest_bones);
         }

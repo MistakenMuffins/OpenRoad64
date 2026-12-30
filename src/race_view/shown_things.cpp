@@ -186,6 +186,9 @@ void updateShownObjects(std::vector<ShownObject>& objects, const World& world, s
         shown.animation_stays = object.animation_stays;
         shown.skin = object.skin;
         shown.rider = object.rider;
+        shown.hidden_pieces = object.hidden_pieces;
+        shown.is_in_pieces = object.isInPieces();
+        shown.pieces_middle = object.pieces_middle;
     });
     correct(objects, world, &Seat::object, corrections);
 }

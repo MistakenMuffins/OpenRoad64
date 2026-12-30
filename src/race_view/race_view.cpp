@@ -485,9 +485,11 @@ void RaceShow::addRider(RaceView& view, const ShownRider& rider, const RiderSigh
         const std::uint32_t first_pose = addWheelPoses(scene, *bike.model, figure.wheels, look.bugs);
         moveParts(std::span(scene.poses).subspan(first_pose), *bike.model, look.parts);
         Instance& instance = add(bike, state.bike_place, state.bike_rotation, lightOf(state.bike_color));
-        setPose(instance, *bike.model, first_pose, levels.bike);
+        setPose(instance, *bike.model, first_pose, rider.hidden_pieces != 0 ? 0 : levels.bike);
+        instance.hidden_pieces = rider.hidden_pieces;
         instance.has_near_fog = levels.bike < 2;
         instance.textures_stand_still = look.bugs.has(OriginalBug::POLICE_LIGHTS_FROZEN);
+        instance.has_dark_blinkers = (rider.lights.lit(ALL_LIGHTS) & lightBit(LightKind::BLINKER)) == 0;
         if (!rider.attachments.empty()) {
             addAttachments(view, rider, AttachTo::BIKE, bike_model, *bike.model, Instance(instance), first_pose, look);
         }
@@ -705,6 +707,7 @@ void RaceShow::addVehicle(RaceView& view, ThingPlace shown, int object_kind, con
     instance.light = lightOf(color);
     instance.has_one_shade = true;
     instance.textures_stand_still = look.bugs.has(OriginalBug::POLICE_LIGHTS_FROZEN);
+    instance.has_dark_blinkers = (rules.lit(ALL_LIGHTS) & lightBit(LightKind::BLINKER)) == 0;
     if (models.model != nullptr) {
         const LightKinds on = rules.lit(switchedOn(m_road_lights.vehicles, m_signals_on));
         const LitThing thing = {instance.position, shown.rotation, models.model->lowest.z, {1, 1, 1}, phase};
@@ -807,10 +810,19 @@ void RaceShow::addObjects(RaceView& view, float part_of_step, const RaceLook& lo
                                                     : addAnimatedPoses(view.m_scene, *models.model, animation, seconds, look.parts, phase, object.animation_stays);
         }
         wear(instance, object.skin);
-        instance.position = preciseOf(shown.place);
+        // One that has only some pieces is where the middle of those is.
+        instance.position = preciseOf(RR_vec3Sub(shown.place, RR_quatRotate(shown.rotation, RR_vec3Scale(object.pieces_middle, object.scale))));
         instance.rotation = shown.rotation;
         instance.scale = {object.scale, object.scale, object.scale};
+        if (object.hidden_pieces != 0) {
+            instance.level = 0;
+            instance.hidden_pieces = object.hidden_pieces;
+        }
         instance.has_one_shade = true;
+        instance.has_dark_blinkers = (object.lights.lit(ALL_LIGHTS) & lightBit(LightKind::BLINKER)) == 0;
+        if (object.is_in_pieces) {
+            continue;  // its lamps stay with the rest
+        }
         const LitThing thing = {instance.position, shown.rotation, models.model->lowest.z, instance.scale, phase};
         emitFrom(id, *models.model, thing, look);
         addLightsOf(view, lightsOn(id, id, *models.model), thing, object.lights.lit(switchedOn(m_road_lights.street_lamps, m_signals_on)), false, look);

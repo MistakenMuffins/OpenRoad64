@@ -224,6 +224,9 @@ Content raceContent(const Assets& assets) {
     content.riders = assets.riders;
     content.vehicles = vehicleModels(assets.world);
     content.model_boxes = std::make_shared<const std::map<TextId, ModelBox>>(assets.model_boxes);
+    content.model_pieces = std::make_shared<const std::map<TextId, std::vector<ThingPiece>>>(assets.model_pieces);
+    content.model_lights = std::make_shared<const ObjectLights>(assets.object_lights);
+    content.vehicle_fronts = std::make_shared<const std::map<TextId, float>>(assets.vehicle_fronts);
     for (const auto& [id, tuning] : assets.bike_tunings) {
         BikeKind kind;
         kind.name_key = nameKey(id);

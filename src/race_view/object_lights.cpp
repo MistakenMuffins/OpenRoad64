@@ -13,14 +13,6 @@
 
 namespace {
 
-constexpr Rgba HEAD_COLOR = {1, 0xF0 / 255.0f, 0xC8 / 255.0f, 1};
-constexpr Rgba TAIL_COLOR = {1, 0x1C / 255.0f, 0x14 / 255.0f, 1};
-constexpr Rgba STREET_COLOR = {1, 0xB4 / 255.0f, 0x5A / 255.0f, 1};
-constexpr Rgba LANTERN_COLOR = {1, 0xE6 / 255.0f, 0xB4 / 255.0f, 1};
-constexpr Rgba SIGNAL_RED = {1, 0x24 / 255.0f, 0x14 / 255.0f, 1};
-constexpr Rgba SIGNAL_AMBER = {1, 0x94 / 255.0f, 0x20 / 255.0f, 1};
-constexpr Rgba SIGNAL_GREEN = {0x34 / 255.0f, 1, 0x78 / 255.0f, 1};
-
 using enum LightKind;
 
 // Marked by hand on pictures of each model, for our Atmos mod. In a unit of its own, of which the model is `length` long.
@@ -143,11 +135,6 @@ constexpr SignalLamp SIGNAL_LAMPS[] = {
     {MODEL_TRAFFIC_SIGN_TRAILER, ARROW, {-0.05f, 2.05f, BOARD - 1.4f}, 0.28f, 1.5f, true},
 };
 
-Vec3f turnLeft(const Vec3f& vector, float degrees) {
-    const float angle = degrees * PI / 180;
-    return {vector.x * std::cos(angle) - vector.y * std::sin(angle), vector.x * std::sin(angle) + vector.y * std::cos(angle), vector.z};
-}
-
 const VehicleLights* findVehicle(const TextId& id) {
     const auto is_it = [&id](const VehicleLights& vehicle) {
         return std::ranges::any_of(vehicle.models, [&](int number) { return number >= 0 && baseId(static_cast<ModelNumber>(number)) == id; });
@@ -261,13 +248,14 @@ Light lightOf(const ObjectLight& light, const LitThing& thing, float strength, b
     shown.position = {thing.place.x + from_thing.x, thing.place.y + from_thing.y, thing.place.z + from_thing.z};
     const Vec3f ahead = toWorld({light.kind == TAIL ? -1.0f : 1.0f, 0, 0});
     shown.pool_along = ahead;
+    shown.direction = RR_quatRotate(thing.rotation, directionOf(light));
+    const LightColor color = colorOf(light);
+    shown.color = {static_cast<float>(color.red) / 255, static_cast<float>(color.green) / 255, static_cast<float>(color.blue) / 255, 1};
     float above_floor = (light.position.z - thing.floor) * scale.z;
     shown.halo = light.halo;
     shown.halo_strength = strength * (2 - strength);  // at dusk one sees it sooner than what the lamp lights
     switch (light.kind) {
         case HEAD:
-            shown.direction = toWorld({0.9703f, 0, -0.2419f});  // 14 degrees down, so that the beam ends on the road
-            shown.color = HEAD_COLOR;
             shown.brightness = 1.2f * strength;
             shown.reach = 45;
             shown.angle = 24;
@@ -278,8 +266,6 @@ Light lightOf(const ObjectLight& light, const LitThing& thing, float strength, b
             shown.pool = {.ahead = 3.5f, .half_width = 2.4f, .half_length = 3.5f, .strength = 0x68 / 255.0f * strength};
             break;
         case TAIL:
-            shown.direction = toWorld({-0.8660f, 0, -0.5f});  // 30 degrees down
-            shown.color = TAIL_COLOR;
             shown.brightness = (brakes ? 1.3f : 0.7f) * strength;
             shown.reach = brakes ? 8.0f : 5.5f;
             shown.angle = 55;
@@ -293,8 +279,6 @@ Light lightOf(const ObjectLight& light, const LitThing& thing, float strength, b
         case LANTERN: {
             const bool is_street = light.kind == STREET;
             const float height = std::clamp(above_floor, 1.0f, 12.0f);  // the beam ends at the ground
-            shown.direction = toWorld({0, 0, -1});
-            shown.color = is_street ? STREET_COLOR : LANTERN_COLOR;
             shown.brightness = (is_street ? 1.8f : 1.5f) * strength;
             shown.reach = height * 2.2f;
             shown.angle = is_street ? 58.0f : 66.0f;
@@ -308,8 +292,6 @@ Light lightOf(const ObjectLight& light, const LitThing& thing, float strength, b
             break;
         }
         case BLINKER:
-            shown.direction = toWorld({0, 0, -1});
-            shown.color = SIGNAL_RED;
             shown.brightness = 0.7f * strength;
             shown.reach = 9;
             shown.angle = 80;
@@ -321,12 +303,10 @@ Light lightOf(const ObjectLight& light, const LitThing& thing, float strength, b
             shown.pool.strength = 0x58 / 255.0f * strength;
             break;
         case SPOT: {
-            constexpr float USUAL_REACH = 25, USUAL_ANGLE = 25, LEVEL = 0.05f;
-            shown.direction = RR_quatRotate(thing.rotation, light.way);
-            shown.color = LANTERN_COLOR;
+            constexpr float LEVEL = 0.05f;
             shown.brightness = 1.6f * strength;
-            shown.reach = (light.reach > 0 ? light.reach : USUAL_REACH) * scale.z;
-            shown.angle = light.angle > 0 ? light.angle : USUAL_ANGLE;
+            shown.reach = (light.reach > 0 ? light.reach : USUAL_SPOT_REACH) * scale.z;
+            shown.angle = light.angle > 0 ? light.angle : USUAL_SPOT_ANGLE;
             shown.beam_length = std::min(shown.reach * 0.4f, 12.0f);
             shown.beam = 0.2f * strength;
             shown.glow = 0.4f;
@@ -347,8 +327,6 @@ Light lightOf(const ObjectLight& light, const LitThing& thing, float strength, b
             break;
         }
         case GLOW:
-            shown.direction = toWorld({0, 0, -1});
-            shown.color = LANTERN_COLOR;
             shown.brightness = 0;
             shown.glow = 0.5f;
             shown.glow_around = strength;
@@ -361,8 +339,6 @@ Light lightOf(const ObjectLight& light, const LitThing& thing, float strength, b
         case CROSSING_RIGHT:
         case WARNING:
         case ARROW:
-            shown.direction = toWorld({0.9397f, 0, -0.3420f});  // 20 degrees down
-            shown.color = light.kind == GREEN ? SIGNAL_GREEN : light.kind == AMBER || light.kind == WARNING || light.kind == ARROW ? SIGNAL_AMBER : SIGNAL_RED;
             shown.brightness = 0.6f * strength;
             shown.halo *= SIGNAL_HALO;
             shown.halo_strength = strength;
@@ -377,9 +353,6 @@ Light lightOf(const ObjectLight& light, const LitThing& thing, float strength, b
     shown.brightness *= light.intensity;
     shown.beam = std::min(shown.beam * light.intensity, 1.0f);
     shown.pool.strength *= light.intensity;
-    if (!light.color.isUsual()) {
-        shown.color = {static_cast<float>(light.color.red) / 255, static_cast<float>(light.color.green) / 255, static_cast<float>(light.color.blue) / 255, 1};
-    }
     return shown;
 }
 

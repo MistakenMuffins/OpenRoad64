@@ -356,7 +356,7 @@ Touch hitObject(MovingObject& object, const ObjectKind& kind, Body& body, Test t
 void collideWithObject(Ride& ride, const StaticSquares& grid, ObjectId id) {
     constexpr float BIKE_REACH = 4;  // metres
     MovingObject& object = *ride.world.objects.find(id);
-    const ObjectKind& kind = ride.ground.map.object_kinds[static_cast<std::size_t>(object.kind)];
+    const ObjectKind kind = shapeOf(ride.ground.map.object_kinds, object);
     if (!canBeHit(object, kind)) {
         return;
     }

@@ -31,7 +31,8 @@ vec4 readLikeN64(uint id, GpuTexture info, vec2 uv, int layer) {
 vec4 readTextureStep(Textures textures, uint id, vec2 uv, vec2 across, vec2 down, uint time_ms, uint texture_filter,
                      bool smooth_distance) {
     const GpuTexture info = textures.at[id];
-    const int layer = info.frame_count > 1u ? int(time_ms / info.frame_ms % info.frame_count) : 0;
+    const bool is_dark = (time_ms & DARK_BLINKERS) != 0u && info.dark_frame != 0u;
+    const int layer = is_dark ? int(info.dark_frame) : info.frame_count > 1u ? int((time_ms & ~DARK_BLINKERS) / info.frame_ms % info.frame_count) : 0;
 
     const vec2 size = vec2(info.width, info.height);
     const vec2 step_x = across * size;

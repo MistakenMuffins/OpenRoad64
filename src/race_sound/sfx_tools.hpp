@@ -24,6 +24,9 @@ PickedSound pick(RaceSfx& sfx, SoundList list);
 // Of a sound that has no others beside it.
 PickedSound one(RaceSfx& sfx, SoundNumber sound);
 
+// A bike's engine, going on as its revolutions say. RR_sfxEngine with a volume and a shift in semitones of one's own.
+bool keepEngine(RaceSfx& sfx, const Rider& rider, float volume, int importance, float passing_pitch);
+
 // --- Of vehicles ---
 
 // Higher as it comes, lower as it goes.

@@ -154,8 +154,9 @@ float headingOf(const Vehicle& vehicle) { return headingOf(vehicle.body.axes); }
 float headingOf(const Person& person) { return headingOf(person.body.axes); }
 float headingOf(const MovingObject& object) { return headingOf(RR_quatToAxes(object.turn)); }
 
+Rotation rotationOf(const Quat& turn) { return rotationOf(RR_quatToAxes(turn)); }
 Rotation rotationOf(const Vehicle& vehicle) { return rotationOf(vehicle.body.axes); }
-Rotation rotationOf(const MovingObject& object) { return rotationOf(RR_quatToAxes(object.turn)); }
+Rotation rotationOf(const MovingObject& object) { return rotationOf(object.turn); }
 
 // --- Riders ---
 

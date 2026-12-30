@@ -113,6 +113,7 @@ void OnlineGame::connect(std::unique_ptr<Transport> transport, Address host, con
         useWorldsOf(mods);
         content.tracks = m_data.content.tracks;
         content.things = m_data.content.things;
+        content.model_lights = m_data.content.model_lights;
         content.road_map = m_data.content.road_map;
         content.added_world = m_data.content.added_world;
         content.map = m_data.content.map;
@@ -127,6 +128,13 @@ void OnlineGame::useWorldsOf(std::span<const Mod> mods) {
         removeWorlds(m_data.map, m_data.tracks, m_worlds);
         m_worlds = addWorlds(m_data.map, m_data.tracks, worlds);
         takeWorld(m_data.content, m_data.map, m_data.tracks);
+        if (m_data.lights_of) {
+            ObjectLights lights = m_data.lights_of(worlds);
+            if (m_game_lights) {
+                lights.insert(m_game_lights->begin(), m_game_lights->end());
+            }
+            m_data.content.model_lights = std::make_shared<const ObjectLights>(std::move(lights));
+        }
     }
 }
 

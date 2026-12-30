@@ -30,6 +30,7 @@
 #include "game/core/vec.hpp"
 #include "game/object_lights.hpp"
 #include "game/things/moving_object.hpp"
+#include "game/things/thing_pieces.hpp"
 #include "game/original_bugs.hpp"
 #include "game/people/person.hpp"
 #include "game/physics/bike.hpp"
@@ -82,12 +83,17 @@ struct Content {
     ContentList<AddedVehicle> added_vehicles;  // of mods, for addVehicle()
     // How large the game's own models are, the same on every PC. Null: nobody knows.
     std::shared_ptr<const std::map<TextId, ModelBox>> model_boxes;
+    std::shared_ptr<const std::map<TextId, std::vector<ThingPiece>>> model_pieces;  // of the same ones: see thing_pieces.hpp
     const WorldMap* map = nullptr;       // the world itself, for scripts that ask about it. It has to stay. Null: they can't
     Attachments attachments;             // only looks
     Gestures gestures;                   // the same
     ContentList<RiderModel> rider_models;  // the same
     ContentList<RiderVoice> rider_voices;  // only sounds
     ObjectLights object_lights;          // the same
+    // What this PC knows of the lights that things have without a mod's word, for scripts that ask where they are. Null: nothing.
+    std::shared_ptr<const ObjectLights> model_lights;
+    std::shared_ptr<const std::map<TextId, float>> vehicle_fronts;  // Assets::vehicle_fronts
+    ObjectLights file_lights;            // in the models that mods add vehicles and attachments of
     std::set<TextId> ignore_light;       // bikes and models that are always as bright as by day; the same
     std::shared_ptr<const RoadThings> things;  // null: a world without any
     std::uint32_t added_world = 0;             // WorldMap::added: online everybody has to have the same
@@ -132,6 +138,7 @@ struct Rider {
     Gesture gesture;             // the movement of a mod that he makes. Only looks
     bool has_lights = true;           // his bike's lamps are on. They are only seen when it is dark
     LightRules lights;                // what a mod has told some kinds of them besides
+    PieceMask hidden_pieces = 0;      // of his bike's model, by a mod. Only looks
     RiderControl control = RiderControl::COMPUTER;
     std::uint32_t player = 0;  // online: whose rider he is, also while the computer rides for him; 0: nobody's
     std::uint32_t finish_step = 0;  // 0 while still racing

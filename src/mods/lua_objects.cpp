@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -13,6 +14,7 @@
 #include "game/things/seats.hpp"
 #include "game/things/taken_things.hpp"
 #include "mods/lua_lights.hpp"
+#include "mods/lua_pieces.hpp"
 #include "mods/lua_motion.hpp"
 #include "mods/lua_things.hpp"
 #include "mods/lua_vehicles.hpp"
@@ -143,6 +145,19 @@ int objectHasLights(ScriptState& state, std::uint64_t key, const Args& args) {
     const World& world = raceFor(state, args.call());
     return giveLights(args, objectOf(state, key, args).lights.lit(switchedOn(world.road_lights.street_lamps, world.signals.on)));
 }
+int objectLights(ScriptState& state, std::uint64_t key, const Args& args) {
+    args.expectCount(0);
+    return giveBack(args, lightsForLua(state, lightsOf(*state.world, objectOf(state, key, args))));
+}
+int objectPieces(ScriptState& state, std::uint64_t key, const Args& args) {
+    const MovingObject& object = objectOf(state, key, args);
+    return givePieces(state, args, piecesOf(*state.world, object), modelOf(state, object), object.turn);
+}
+int objectSetHiddenPieces(ScriptState& state, std::uint64_t key, const Args& args) {
+    MovingObject& object = objectToChange(state, key, args);
+    hidePieces(args, piecesOf(*state.world, object).size(), object.hidden_pieces);
+    return 0;
+}
 // Whether it stands where it was taken from again.
 int objectPutBack(ScriptState& state, std::uint64_t key, const Args& args) {
     args.expectCount(0);
@@ -176,6 +191,9 @@ constexpr ThingFunction OBJECT_FUNCTIONS[] = {
     {"setSkin", objectSetSkin},
     {"setLights", objectSetLights},
     {"hasLights", objectHasLights},
+    {"lights", objectLights},
+    {"pieces", objectPieces},
+    {"setHiddenPieces", objectSetHiddenPieces},
     {"putBack", objectPutBack},
 };
 
@@ -204,7 +222,7 @@ int toKind(const World& world, const CallName& call, const sol::object& given) {
 int raceAddObject(ScriptState& state, const Args& args) {
     World& world = raceToChange(state, args.call());
     args.expectCount(1);
-    const Options options(args, 0, {"model", "x", "y", "z", "heading", "scale", "solid", "loose", "skin"});
+    const Options options(args, 0, {"model", "x", "y", "z", "heading", "scale", "solid", "loose", "skin", "pieces"});
     const int kind = toKind(world, options.placeOf("model"), options.get("model"));
     const Vec3f place = {options.number("x", -FARTHEST_PLACE, FARTHEST_PLACE), options.number("y", -FARTHEST_PLACE, FARTHEST_PLACE), options.number("z", -HIGHEST_PLACE, HIGHEST_PLACE, LOWEST_GROUND)};
     const float heading = toRadians(options.number("heading", -MOST_DEGREES, MOST_DEGREES, 0));
@@ -212,6 +230,15 @@ int raceAddObject(ScriptState& state, const Args& args) {
     const bool is_solid = !options.has("solid") || options.isOn("solid");
     const bool is_loose = options.isOn("loose");
     const int skin = options.has("skin") ? skinFromLua(options.placeOf("skin"), options.get("skin")) : MovingObject::NO_SKIN;
+    PieceMask only_pieces = 0;
+    if (options.has("pieces")) {
+        MovingObject whole;
+        whole.kind = kind;
+        only_pieces = piecesFromLua(options.placeOf("pieces"), options.get("pieces"), piecesOf(world, whole).size());
+        if (only_pieces == 0) {
+            fail("{} needs one or more", options.placeOf("pieces").text());
+        }
+    }
     expectRoom(world, args);
     state.sandbox.useSteps(STEPS_PER_OBJECT);
     const ObjectId id = addObject(world, kind, place, heading);
@@ -221,6 +248,9 @@ int raceAddObject(ScriptState& state, const Args& args) {
     object.is_loose = is_loose;
     object.skin = skin;
     object.needs_ground = !options.has("z");
+    if (only_pieces != 0) {
+        showOnly(world, object, only_pieces);
+    }
     return giveBack(args, objectForLua(state, id));
 }
 
@@ -339,6 +369,66 @@ int raceThingsNear(ScriptState& state, const Args& args) {
     return giveBack(args, list);
 }
 
+int raceLightsOfThing(ScriptState& state, const Args& args) {
+    const World& world = raceFor(state, args.call());
+    const std::uint32_t number = toThing(args.call(), world, args.only());
+    if (std::ranges::binary_search(world.taken_things, number)) {
+        return giveBack(args, lightsForLua(state, {}));  // it is an object now
+    }
+    return giveBack(args, lightsForLua(state, lightsOf(world, number, roadThing(world, number))));
+}
+
+// Of everything in the race, the nearest first, each with what it is on.
+int raceLightsNear(ScriptState& state, const Args& args) {
+    const World& world = raceFor(state, args.call());
+    args.expectCount(2);
+    const Vec3f middle = placeOf(world, aimFromLua(state, args.call(), args[0]));
+    const float metres = toMetres(args.call(), args[1]);
+    std::vector<Near<sol::table>> found;
+    const auto addThose = [&](std::span<const PlacedLight> lights, const char* what, const auto& makeOwner) {
+        std::optional<sol::object> owner;
+        for (const PlacedLight& light : lights) {
+            const float dist_sq = RR_vec3DistanceSq(light.place, middle);
+            if (dist_sq > metres * metres) {
+                continue;
+            }
+            if (!owner) {
+                owner = makeOwner();
+            }
+            sol::table table = lightForLua(state, light);
+            table["distance"] = std::sqrt(dist_sq);
+            table[what] = *owner;
+            found.push_back({dist_sq, std::move(table)});
+        }
+    };
+    const float farthest = farthestLight(world.content);
+    const auto isNear = [&](const Vec3f& place, float scale) { return RR_vec3DistanceSq(place, middle) <= (metres + farthest * scale) * (metres + farthest * scale); };
+    for (const auto [id, rider] : world.riders) {
+        addThose(lightsOf(world, rider), "rider", [&, id = id] { return riderForLua(state, id); });
+    }
+    for (const auto [id, vehicle] : world.vehicles) {
+        addThose(lightsOf(world, vehicle), "vehicle", [&, id = id] { return vehicleForLua(state, id); });
+    }
+    countSearch(state, world);
+    for (const auto [id, object] : world.objects) {
+        if (isNear(object.pos, object.scale)) {
+            addThose(lightsOf(world, object), "object", [&, id = id] { return objectForLua(state, id); });
+        }
+    }
+    forEachThing(state, world, [&](std::uint32_t number, const TextId& model, const Vec3f& place, const Quat& rotation) {
+        const RoadThing thing = roadThing(world, number);
+        if (isNear(place, std::max({thing.scale.x, thing.scale.y, thing.scale.z}))) {
+            addThose(lightsOf(world, number, thing), "thing", [&]() -> sol::object { return thingForLua(state, number, model, place, rotation); });
+        }
+    });
+    std::ranges::stable_sort(found, {}, &Near<sol::table>::dist_sq);
+    sol::table list = state.sandbox.lua().create_table(static_cast<int>(found.size()));
+    for (std::size_t i = 0; i < found.size(); i++) {
+        list.raw_set(static_cast<int>(i) + 1, found[i].found);
+    }
+    return giveBack(args, list);
+}
+
 // nil if it can't be taken, or somebody has before.
 int raceTakeThing(ScriptState& state, const Args& args) {
     World& world = raceToChange(state, args.call());
@@ -388,6 +478,8 @@ constexpr GameFunction GAME_FUNCTIONS[] = {
     {"race", "things", raceThings},
     {"race", "thingsNear", raceThingsNear},
     {"race", "takeThing", raceTakeThing},
+    {"race", "lightsNear", raceLightsNear},
+    {"race", "lightsOfThing", raceLightsOfThing},
     {"race", "addZone", raceAddZone},
     {"race", "removeZone", raceRemoveZone},
     {"events", "onObjectHit", eventsOnObjectHit},
@@ -409,7 +501,7 @@ int riderLeaveBike(ScriptState& state, World& world, Rider& rider, const Args& a
     const ModelNumber body = rider.figure.is_woman ? (is_cruiser ? MODEL_RIDER_CRUISER_WOMAN : MODEL_RIDER_SPORT_WOMAN) : (is_cruiser ? MODEL_RIDER_CRUISER_MAN : MODEL_RIDER_SPORT_MAN);
     const BikeKind* const kind = world.content.bikes.find(rider.bike);
     const TextId& bike = kind != nullptr && !kind->looks_like.empty() ? kind->looks_like : rider.bike;
-    const std::optional<TextId> bike_model = TextId::parse(std::string(bike.mod()) + ":model_" + bike.text().substr(bike.mod().size() + 1));
+    const std::optional<TextId> bike_model = modelOfBike(bike);
     const std::vector<TextId> none;
     const std::vector<TextId>& models = world.content.things ? world.content.things->placed_models : none;
     const auto numberOf = [&](const TextId& id) { return static_cast<int>(std::ranges::find(models, id) - models.begin()); };

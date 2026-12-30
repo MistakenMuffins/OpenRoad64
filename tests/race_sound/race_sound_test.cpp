@@ -78,6 +78,7 @@ public:
         rider.is_active = true;
         rider.machine.racer = rider.body.racer = id;
         rider.machine.state = BikeState::RIDING;
+        rider.machine.rider_on = true;
         rider.machine.params.max_rpm = 11000;
         rider.machine.rpm = rider.machine.avg_rpm = 4000;
         rider.machine.desired_rpm = 6000;
@@ -97,12 +98,13 @@ public:
         world.step++;
         tell(events);
     }
-    void tell(const std::vector<RideEvent>& events = {}) { sounds.tell(world, events, {listeners, bugs, false}); }
+    void tell(const std::vector<RideEvent>& events = {}) { sounds.tell(world, events, {listeners, bugs, false, has_other_engines}); }
 
     NotedPlayer player;
     World world;
     std::vector<RiderId> listeners;
     OriginalBugs bugs = OriginalBugs::defaults(BugScope::LOOK_ONLY);
+    bool has_other_engines = false;
     RaceSounds sounds;
 };
 
@@ -139,6 +141,49 @@ void testEngines() {
     race.step();
     race.step();
     expect(race.player.playing() == 0, "nor of somebody who has left");
+}
+
+// The nearest are heard too, softer than one's own but for who comes past.
+void testOtherEngines() {
+    Race race;
+    race.has_other_engines = true;
+    const RiderId own = race.addRider(0, RiderControl::PLAYER), other = race.addRider(6);
+    race.listeners = {own};
+    const auto steps = [&](int count) {
+        for (int i = 0; i < count; i++) {
+            race.step();
+        }
+    };
+    steps(25);
+    const auto engines = [&] {
+        std::vector<Heard> now;
+        std::ranges::copy_if(race.player.heard, std::back_inserter(now), &Heard::is_playing);
+        return now;
+    };
+    expect(engines().size() == 2, "somebody beside one is heard");
+    const float own_volume = engines()[0].options.volume, beside = engines()[1].options.volume, pitch = engines()[1].options.pitch;
+    expect(beside > VOLUME_LEAST && beside < own_volume * 0.6f, "much softer than one's own");
+
+    Body& body = race.rider(other).machine.body;
+    body.vel = {-25, 0, 0};
+    steps(1);
+    expect(engines()[1].options.volume > own_volume * 0.8f && engines()[1].options.pitch > pitch + 1, "loud and higher when they come past");
+    expect(race.player.count(SOUND_CAR_PASS_1) + race.player.count(SOUND_CAR_PASS_2) == 1, "with the wind of it");
+    body.pos.x = -6;
+    steps(5);
+    expect(engines()[1].options.pitch < pitch - 1 && race.player.count(SOUND_CAR_PASS_1) + race.player.count(SOUND_CAR_PASS_2) == 1, "then lower, and the wind only once");
+    body.pos.x = -50;
+    steps(1);
+    expect(engines()[1].options.volume < beside * 0.6f, "and softly far behind");
+
+    for (int i = 0; i < 20; i++) {
+        race.addRider(8 + static_cast<float>(i));
+    }
+    steps(25);
+    expect(std::ranges::count_if(engines(), [](const Heard& one) { return one.sound != SOUND_CAR_PASS_1 && one.sound != SOUND_CAR_PASS_2; }) == 5, "of a crowd only the nearest four");
+    race.has_other_engines = false;
+    steps(3);
+    expect(std::ranges::count_if(engines(), [](const Heard& one) { return one.sound != SOUND_CAR_PASS_1 && one.sound != SOUND_CAR_PASS_2; }) == 1, "and with the switch off nobody but oneself");
 }
 
 void testWatching() {
@@ -511,6 +556,7 @@ void testFreeCars() {
 
 int main() {
     testEngines();
+    testOtherEngines();
     testWatching();
     testPlaces();
     testSplitScreen();

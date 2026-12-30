@@ -1564,6 +1564,9 @@ void testSettings(SDL_Window* window, SDL_Renderer* renderer, const std::string&
         check(!now.speakers.empty(), "the device can be chosen");
         choose("Speakers", "Headphones 3D");
         check(now.speaker_setup == static_cast<int>(SpeakerSetup::HEADPHONES), "and what stands there");
+        check(now.other_engines, "the others' engines are heard from the start");
+        choose("Other bikes' engines", "Off");
+        check(!now.other_engines, "and can be switched off, as in the original");
         choose("Varied sounds", "Off");
         check(!now.vary_sounds, "the original's way to pick sounds can be chosen");
         choose("Sound in background", "Off");

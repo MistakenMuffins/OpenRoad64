@@ -28,6 +28,7 @@
 #include <numeric>
 #include <set>
 
+#include "game/things/seats.hpp"
 #include "game/cars/free_cars.hpp"
 #include "net/world_parts.hpp"
 #include "../attachments_mod.hpp"
@@ -55,6 +56,7 @@
 #include "game/race/rules.hpp"
 #include "game/race/score.hpp"
 #include "game/race/track_path.hpp"
+#include "game/things/placed_lights.hpp"
 #include "game/things/moving_object.hpp"
 #include "game/traffic/spawn.hpp"
 #include "mods/race_scripts.hpp"
@@ -2624,6 +2626,8 @@ public:
     SoundWatch& operator=(const SoundWatch&) = delete;
 
     int count(SoundNumber number) const { return static_cast<int>(std::ranges::count(played, number, &Played::number)); }
+    // Of the players themselves: from the middle.
+    int countOwn(SoundNumber number) const { return static_cast<int>(std::ranges::count_if(played, [&](const Played& one) { return one.number == number && !one.options.place; })); }
     int count(std::initializer_list<SoundList> lists) const {
         return static_cast<int>(std::ranges::count_if(played, [&](const Played& one) {
             return std::ranges::any_of(lists, [&](SoundList list) { return std::ranges::find(soundsOf(list), one.number) != soundsOf(list).end(); });
@@ -3743,6 +3747,198 @@ public:
     Uint16 strength = 0;  // of the last time that it shook
 };
 
+// Every bike cut into its loose pieces, each an object where it belongs, looks as before. And a rider's bike can lose some.
+void testLoosePieces(Drawing& drawing, const std::string& folder) {
+    RaceChoices choices = choose("base:track_milk_run", 1);
+    choices.computer_riders.count = 0;
+    choices.vehicles_per_km = choices.people_per_km = 0;
+    Hands ride(drawing, choices, folder);
+    drawing.renderer->setSettings(renderSettings(ride.settings));
+    ride.waitForStart();
+    ride.go(3);
+    World& world = const_cast<World&>(ride.world());
+    const Body& own = ride.rider().machine.body;
+    const auto& models = world.content.things->placed_models;
+    const auto different = [](const Picture& a, const Picture& b) {
+        int count = 0;
+        for (std::size_t i = 0; i < a.pixels.size(); i++) {
+            count += std::abs(a.pixels[i] - b.pixels[i]) > 24 ? 1 : 0;
+        }
+        return count;
+    };
+    const Vec3f place = RR_vec3Add(RR_vec3Add(own.pos, RR_vec3Scale(own.axes.x, 2.5f)), {0, 0, 0.6f});
+    const auto look = [&] {
+        ride.go(0.1);
+        return ride.look(640, 480);
+    };
+    const Picture empty = look();
+    int worst = 0;
+    for (const auto& [id, kind] : world.content.bikes) {
+        const std::optional<TextId> model = modelOfBike(id);
+        const auto number = model ? std::ranges::find(models, *model) : models.end();
+        if (number == models.end()) {
+            continue;
+        }
+        const int object_kind = static_cast<int>(number - models.begin());
+        const ObjectId whole = addObject(world, object_kind, place, std::atan2(own.axes.x.y, own.axes.x.x) + 1.2f);
+        world.objects.find(whole)->is_solid = false;
+        world.objects.find(whole)->lights.set(lightBit(LightKind::BLINKER), false);  // the police's glow only on a whole bike
+        const Picture before = look();
+        const MovingObject bike = *world.objects.find(whole);
+        const std::vector<PlacedPiece> pieces = piecesOf(world, bike);
+        removeObject(world, whole);
+        std::vector<ObjectId> loose;
+        for (std::size_t i = 0; i < pieces.size(); i++) {
+            loose.push_back(addObject(world, object_kind, pieces[i].place, 0));
+            MovingObject& piece = *world.objects.find(loose.back());
+            piece.turn = piece.turn_next = bike.turn;
+            piece.is_solid = false;
+            piece.lights = bike.lights;
+            showOnly(world, piece, 1u << i);
+        }
+        const Picture cut = look();
+        const int wrong = different(before, cut), all = different(before, empty);
+        worst = std::max(worst, wrong);
+        expect(all > 2000 && wrong * 100 < all, (id.text() + " looks the same when it is cut into its pieces").c_str());
+        // Apart from each other, from its middle outwards.
+        for (std::size_t i = 0; i < pieces.size(); i++) {
+            MovingObject& piece = *world.objects.find(loose[i]);
+            piece.pos_next = RR_vec3Add(piece.pos, RR_vec3Scale(RR_vec3Sub(pieces[i].place, RR_vec3Add(place, {0, 0, 0.4f})), 0.8f));
+        }
+        if (id.text() == "base:bike_dumoto_500" || id.text() == "base:bike_razorback_1600" || id.text() == "base:bike_police_cruiser") {
+            savePicture(before, std::format("{}/pieces_{}_whole.ppm", folder, id.text().substr(5)));
+            savePicture(look(), std::format("{}/pieces_{}_apart.ppm", folder, id.text().substr(5)));
+        }
+        std::ranges::for_each(loose, [&](ObjectId piece) { removeObject(world, piece); });
+    }
+    std::printf("      cut into pieces: at most %d different values in a picture\n", worst);
+
+    Rider& rider = *world.riders.find(ride.rider().machine.racer);
+    const Picture with = look();
+    const std::vector<PlacedPiece> pieces = piecesOf(world, rider);
+    for (std::size_t i = 0; i < pieces.size(); i++) {
+        rider.hidden_pieces |= pieces[i].is_wheel ? 1u << i : 0;
+    }
+    const Picture without = look();
+    savePicture(without, folder + "/pieces_no_wheels.ppm");
+    expect(different(with, without) > 300, "a rider's bike without its wheels");
+    // A loose wheel falls and lies on the ground, as large as a wheel.
+    const auto wheel = std::ranges::find(pieces, true, &PlacedPiece::is_wheel);
+    const ObjectId id = addObject(world, static_cast<int>(std::ranges::find(models, *modelOfBike(rider.bike)) - models.begin()), RR_vec3Add(place, {0, 0, 1}), 0);
+    showOnly(world, *world.objects.find(id), 1u << (wheel - pieces.begin()));
+    world.objects.find(id)->is_loose = true;
+    ride.go(4);
+    const MovingObject& lying = *world.objects.find(id);
+    const float height = lying.pos.z - (own.pos.z - 0.5f);
+    std::printf("      a loose wheel lies %.2f m above the road, %.1f m/s fast\n", static_cast<double>(height), static_cast<double>(RR_vec3Length(lying.vel)));
+    expect(RR_vec3Length(lying.vel) < 0.3f && std::abs(height) < 0.8f, "it comes to rest on the road");
+    savePicture(ride.look(640, 480), folder + "/pieces_loose_wheel.ppm");
+}
+
+// A police car whose blinkers a mod has switched off: the lamps on its roof stay dark too, and nothing on it moves.
+void testDarkBlinkers(Drawing& drawing, const std::string& folder) {
+    RaceChoices choices = choose("base:track_milk_run", 1);
+    choices.computer_riders.count = 0;
+    choices.vehicles_per_km = choices.people_per_km = 0;
+    Hands ride(drawing, choices, folder);
+    drawing.renderer->setSettings(renderSettings(ride.settings));
+    ride.waitForStart();
+    World& world = const_cast<World&>(ride.world());
+    const Body& own = ride.rider().machine.body;
+    const auto& models = world.content.things->placed_models;
+    for (const ModelNumber model : {MODEL_CAR_POLICE, MODEL_AMBULANCE}) {
+        const auto kind = static_cast<int>(std::ranges::find(models, baseId(model)) - models.begin());
+        const Vec3f place = RR_vec3Add(own.pos, RR_vec3Scale(own.axes.x, 9));
+        const ObjectId car = addObject(world, kind, place, std::atan2(own.axes.x.y, own.axes.x.x) + (model == MODEL_AMBULANCE ? 0.6f + PI : 0.6f));  // the lamps at its back flicker with the wall
+        ride.go(1);
+        const std::string name = model == MODEL_CAR_POLICE ? "police" : "ambulance";
+        std::int64_t changes[2] = {};
+        for (const bool is_off : {false, true}) {
+            world.objects.find(car)->lights.set(lightBit(LightKind::BLINKER), !is_off);
+            Picture last;
+            for (int i = 0; i < 6; i++) {
+                ride.go(0.13);
+                Picture now = ride.look(960, 720);
+                for (std::size_t at = 0; i > 0 && at < now.pixels.size(); at++) {
+                    changes[is_off] += std::abs(now.pixels[at] - last.pixels[at]) > 40 ? 1 : 0;
+                }
+                savePicture(now, std::format("{}/blinkers_{}_{}_{}.ppm", folder, name, is_off ? "off" : "on", i));
+                last = std::move(now);
+            }
+        }
+        std::printf("      %s: %lld changes while it blinks, %lld when it is off\n", name.c_str(), static_cast<long long>(changes[0]), static_cast<long long>(changes[1]));
+        expect(changes[0] > 500 && changes[1] * 20 < changes[0], (name + ": its lamps stay dark").c_str());
+        removeObject(world, car);
+    }
+}
+
+// What scripts hear about the places of lights is what the picture has.
+void testLightPlaces(Drawing& drawing, const std::string& folder) {
+    RaceChoices choices = choose(litTrack(drawing).c_str(), 1);
+    choices.computer_riders.count = 8;
+    choices.vehicles_per_km = 20;
+    choices.sun_height = -24;
+    Hands ride(drawing, choices, folder);
+    ride.settings.has_sunlight = true;
+    drawing.renderer->setSettings(renderSettings(ride.settings));
+    ride.race.hands = [&](const Rider& rider, std::size_t) { return roadInput(ride.world(), rider, 0); };
+    ride.waitForStart();
+    ride.go(6);
+    World& world = const_cast<World&>(ride.world());
+    const Body& own = ride.rider().machine.body;
+    // One of each kind of vehicle, among them those whose models look to the side or backwards.
+    for (int i = 0; i < static_cast<int>(world.content.vehicles.size()); i++) {
+        const Vec3f place = RR_vec3Add(own.pos, RR_vec3Scale(own.axes.x, 30.0f + 12.0f * static_cast<float>(i)));
+        addFreeCar(world, i, {place.x, place.y, place.z + 0.5f}, static_cast<float>(i));
+    }
+    ride.go(0.2);
+    const Vec3f middle = own.pos;
+    const Frame frame = ride.screen.frame(0, 1280, 720);
+    std::vector<Light> drawn;
+    for (const Scene* const scene : {frame.views[0].scene, frame.views[0].only_here}) {
+        if (scene != nullptr) {
+            drawn.insert(drawn.end(), scene->lights.begin(), scene->lights.end());
+        }
+    }
+    const auto compare = [&](const char* what, const std::vector<PlacedLight>& lights, float most, float range = 60) {
+        int count = 0, wrong = 0;
+        float farthest = 0;
+        for (const PlacedLight& light : lights) {
+            if (!light.is_on || light.light.kind == LightKind::BLINKER || RR_vec3Distance(light.place, middle) > range) {
+                continue;
+            }
+            float nearest = 1000;
+            const LightColor color = colorOf(light.light);
+            for (const Light& one : drawn) {
+                const bool is_same = std::abs(one.color.green * 255 - color.green) < 1 && std::abs(one.color.blue * 255 - color.blue) < 1 && RR_vec3Dot(one.direction, light.direction) > 0.99f;
+                if (is_same) {
+                    nearest = std::min(nearest, RR_vec3Distance({static_cast<float>(one.position.x), static_cast<float>(one.position.y), static_cast<float>(one.position.z)}, light.place));
+                }
+            }
+            count++;
+            wrong += nearest > most ? 1 : 0;
+            farthest = std::max(farthest, nearest);
+        }
+        std::printf("      %s: %d lights near, at most %.3f m beside those in the picture\n", what, count, static_cast<double>(farthest));
+        expect(count > 0 && wrong == 0, (std::string(what) + ": scripts know where the lights are").c_str());
+    };
+    std::vector<PlacedLight> bikes, cars, lamps;
+    const auto add = [](std::vector<PlacedLight>& to, const std::vector<PlacedLight>& more) { to.insert(to.end(), more.begin(), more.end()); };
+    for (const auto [id, rider] : world.riders) {
+        add(bikes, lightsOf(world, rider));
+    }
+    for (const auto [id, vehicle] : world.vehicles) {
+        add(cars, lightsOf(world, vehicle));
+    }
+    for (std::uint32_t i = 0; i < world.content.things->standing.size(); i++) {
+        add(lamps, lightsOf(world, i, roadThing(world, i)));
+    }
+    constexpr float A_STEP = 2.5f;  // metres: the picture is up to one behind
+    compare("bikes", bikes, A_STEP);
+    compare("vehicles", cars, A_STEP, 600);
+    compare("street lamps", lamps, 0.02f);
+}
+
 // At night: a car with its lights among dark ones, a lamp that is off among the others, and the own bike's
 // before and after its button, by keyboard and gamepad.
 void testSingleLights(Drawing& drawing, const std::string& folder) {
@@ -3935,7 +4131,7 @@ void testOnline(Drawing& drawing, const std::string& folder) {
     go(1);
     const auto& chat = games[0]->lobby().chat;
     expect(chat.size() == 1 && chat[0].player == games[1]->lobby().players[1].number && games[1]->lobby().chat.size() == 1, "and both get it there");
-    expect(heard.count(SOUND_ENGINE_0_START) == 2 && heard.count(SOUND_ENGINE_0_RUN) >= 2 && playingSounds(silentSound()) > 0, "each hears their own engine start and run");
+    expect(heard.countOwn(SOUND_ENGINE_0_START) == 2 && heard.count(SOUND_ENGINE_0_RUN) >= 2 && playingSounds(silentSound()) > 0, "each hears their own engine start and run");
 
     // As the debug panel does it.
     expect(rides[0]->canEdit() && !rides[1]->canEdit(), "only the host may change the race");
@@ -4048,7 +4244,7 @@ void testOnline(Drawing& drawing, const std::string& folder) {
         printState();
     }
     expect(rides[1]->raceNumber() != number && rides[1]->world().race.phase == RacePhase::COUNTDOWN, "the host begins anew, for both");
-    expect(heard.count(SOUND_ENGINE_0_START) == 2, "with the engines started again");
+    expect(heard.countOwn(SOUND_ENGINE_0_START) == 2, "with the engines started again");
 
     float farthest = 0;  // between what both show for the same rider at the same step
     std::map<std::uint32_t, Vec3f> places;
@@ -6301,7 +6497,7 @@ void testRaceSounds(Drawing& drawing, const std::string& folder, const std::stri
         Hands ride(drawing, chooseLively("base:track_milk_run"), folder);
         beLively(ride);
         ride.go(0.5);
-        expect(watch.count(SOUND_ENGINE_0_START) == 1 && playing() > 0, "on the grid the engine is started, once");
+        expect(watch.countOwn(SOUND_ENGINE_0_START) == 1 && playing() > 0, "on the grid the engine is started, once");
         ride.waitForStart();
         ride.go(60);
         const int engines = watch.count(SOUND_ENGINE_0_RUN), vehicles = watch.count(SOUND_CAR_ENGINE_1) + watch.count(SOUND_PICKUP_ENGINE) + watch.count(SOUND_TRUCK_ENGINE);
@@ -6328,7 +6524,7 @@ void testRaceSounds(Drawing& drawing, const std::string& folder, const std::stri
         watch.played.clear();
         ride.race.restart();
         ride.go(0.5);
-        expect(ride.world().race.phase == RacePhase::COUNTDOWN && watch.count(SOUND_ENGINE_0_START) == 1, "after a restart the engine is started again");
+        expect(ride.world().race.phase == RacePhase::COUNTDOWN && watch.countOwn(SOUND_ENGINE_0_START) == 1, "after a restart the engine is started again");
         ride.go(3);
         ride.race.stage = [](World& world) { world.race.phase = RacePhase::OVER; };
         ride.go(0.2);
@@ -6519,16 +6715,17 @@ void writeRaceSounds(Drawing& drawing, const std::string& folder, const std::str
     };
     Settings quiet = Hands::startSettings();
     quiet.music_volume_race = quiet.music_volume_menu = 0;
-    for (const bool has_music : {true, false}) {
+    for (const auto& [name, has_music, has_others] : {std::tuple("race_60_seconds", true, true), std::tuple("race_60_seconds_without_music", false, true), std::tuple("race_60_seconds_only_own_engine", false, false)}) {
         Hands ride(drawing, chooseLively("base:track_milk_run"), folder);
         if (!has_music) {
             ride.settings.music_volume_race = 0;
         }
+        ride.settings.other_engines = has_others;
         beLively(ride);
         sound.recording = &samples;
         ride.go(60);
         sound.recording = nullptr;
-        save(has_music ? "race_60_seconds" : "race_60_seconds_without_music");
+        save(name);
     }
 
     RaceChoices choices = chooseLively("base:track_milk_run");
@@ -6595,6 +6792,31 @@ void writeRaceSounds(Drawing& drawing, const std::string& folder, const std::str
         });
     }
     own.bike = choices.players[0].bike;
+
+    // The engine of somebody else: beside one's own, then coming past from behind and ahead of one, 20 metres a second faster.
+    Body& others = other->machine.body;
+    const Vec3f stays = others.pos;
+    own.machine.avg_rpm = own.machine.rpm = other->machine.avg_rpm = other->machine.rpm = 7000;
+    own.machine.desired_rpm = other->machine.desired_rpm = 10000;
+    other->machine.rider_on = true;
+    other->machine.tumbling = own.machine.tumbling = false;
+    recordLasting("engine_own_alone", 3, [&](double) { RR_sfxEngine(sfx, own); });
+    for (const bool passes : {false, true}) {
+        for (const bool with_own : {false, true}) {
+            const Vec3f ahead = own.machine.body.axes.x;
+            others.vel = RR_vec3Add(own.machine.body.vel, RR_vec3Scale(ahead, passes ? 20.0f : 0));
+            recordLasting(std::string(passes ? "engine_comes_past" : "engine_beside") + (with_own ? "_with_own" : ""), passes ? 6 : 3, [&](double part) {
+                const Vec3f to_side = RR_vec3Scale(own.machine.body.axes.y, 2.5f);
+                others.pos = RR_vec3Add(RR_vec3Add(own.machine.body.pos, to_side), RR_vec3Scale(ahead, passes ? static_cast<float>(part * 120 - 60) : 0));
+                if (with_own) {
+                    RR_sfxEngine(sfx, own);
+                }
+                sfxOtherEngines(sfx);
+            });
+            sfx.other_engines.clear();
+        }
+    }
+    others.pos = stays;
     recordLasting("skid", 2, [&](double part) {
         own.machine.wheel[WheelPlace::REAR].sliding_fract = static_cast<float>(1 - part * 0.6);
         RR_sfxSkid(sfx, own);
@@ -6680,7 +6902,7 @@ void writeRaceSounds(Drawing& drawing, const std::string& folder, const std::str
     other->bike = bikeId(27);
     other->cpu.near_target = own_id;
     for (const bool is_woman : {false, true}) {
-        other->figure = originalFigure(is_woman ? 42 : FIRST_POLICE_OUTFIT);
+        other->figure = originalFigure(is_woman ? 42 : FIRST_POLICE_SKIN);
         other->machine.body.pos = other->body.body.pos = RR_vec3Add(own.machine.body.pos, {2, 0, 0});
         record(is_woman ? "policewoman_shouts" : "policeman_shouts", [&] {
             sfx.clock += 30;
@@ -7218,6 +7440,9 @@ int main(int argc, char** argv) {
         }
         if (part == "single_lights") {
             testSingleLights(*drawing, folder);
+            testLightPlaces(*drawing, folder);
+            testDarkBlinkers(*drawing, folder);
+            testLoosePieces(*drawing, folder);
             stopWatchdog();
             expect(log.problems() == 0, "nothing in the log");
             return finishTest("ride_test");

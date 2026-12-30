@@ -726,7 +726,7 @@ std::string RacePage::goOnline(bool as_host, const std::string& address) {
     }
     const char* const folder = SDL_GetBasePath();
     const std::string folder_text = folder != nullptr ? folder : "";
-    GameData data = {assets->world, assets->tracks, raceContent(*assets), std::u8string(folder_text.begin(), folder_text.end()), m_settings.mods};
+    GameData data = {assets->world, assets->tracks, raceContent(*assets), std::u8string(folder_text.begin(), folder_text.end()), m_settings.mods, lightsOfWorlds};
     m_online = as_host ? OnlineGame::host(std::move(data), m_choices, m_settings.bugs, {m_settings.host_port, m_settings.host_for_network, m_settings.allow_mod_downloads}, problem)
                        : OnlineGame::join(std::move(data), m_choices, address, problem);
     return problem;

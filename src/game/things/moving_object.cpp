@@ -11,6 +11,7 @@
 #include "game/physics/ride.hpp"
 #include "game/race/spawn_plan.hpp"
 #include "game/things/loose_object.hpp"
+#include "game/things/object_shape.hpp"
 #include "game/things/seats.hpp"
 #include "game/world.hpp"
 
@@ -24,7 +25,7 @@ void putOnGround(const Ride& ride, MovingObject& object) {
     point.y = object.pos_next.y * GROUND_UNITS_PER_METRE;
     point.z = object.pos_next.z * GROUND_UNITS_PER_METRE;
     if (RR_objUpdateGround(ride.ground, point)) {
-        object.pos_next.z = point.z / GROUND_UNITS_PER_METRE - ride.ground.map.object_kinds[static_cast<std::size_t>(object.kind)].floor() * object.scale;
+        object.pos_next.z = point.z / GROUND_UNITS_PER_METRE - shapeOf(ride.ground.map.object_kinds, object).floor() * object.scale;
     }
     object.needs_ground = false;
 }
@@ -88,5 +89,6 @@ bool isWhole(const MovingObject& object, const WorldMap& map) {
            isUpTo(object.pos, FARTHEST) && isUpTo(object.pos_next, FARTHEST) && isUpTo(object.vel, FASTEST) && isUpTo(object.spin, FASTEST) &&
            object.skin >= MovingObject::NO_SKIN && object.skin < FIRST_PERSON_SKIN + PERSON_SKIN_COUNT && object.animation_start >= 0 && object.animation_start <= FARTHEST &&
            object.animation_speed >= 0 && object.animation_speed <= FASTEST &&
+           isUpTo(object.pieces_middle, FASTEST) && isUpTo(object.pieces_size, FASTEST) && std::min({object.pieces_size.x, object.pieces_size.y, object.pieces_size.z}) >= 0 &&
            isTurn(object.turn) && isTurn(object.turn_next) && object.still_seconds >= 0 && object.still_seconds <= FARTHEST;
 }

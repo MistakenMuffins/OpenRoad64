@@ -21,6 +21,7 @@
 #include "game/object_lights.hpp"
 #include "game/riders/styles.hpp"
 #include "joints.hpp"
+#include "game/things/thing_pieces.hpp"
 #include "model.hpp"
 #include "ride_tuning.hpp"
 #include "rom_data.hpp"
@@ -33,6 +34,7 @@ struct Assets {
     ContentList<Model> models;
     // Of each of them as it is in the ROM, also while a mod of this PC alone has replaced it: vehicles go by it in the race.
     std::map<TextId, ModelBox> model_boxes;
+    std::map<TextId, std::vector<ThingPiece>> model_pieces;  // the same
     ContentList<Texture> textures;  // of models, the ground, people and letters
     ContentList<Texture> sprites;   // pictures for the screen: menus, signs, smoke
     ContentList<Font> fonts;
@@ -46,6 +48,7 @@ struct Assets {
     // Not from the ROM: these three come from the files in objects, see program/object_files.hpp.
     WindowsByTexture windows;       // of the walls of buildings
     std::set<TextId> ignore_light;  // always as bright as by day; named as in ObjectLights
+    std::map<TextId, float> vehicle_fronts;  // in degrees to the left of the model's x axis
     ObjectLights object_lights;
     RideTuning ride_tuning;                // for all of them
     RiderTables riders;                    // of the computer

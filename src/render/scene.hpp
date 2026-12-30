@@ -54,10 +54,12 @@ struct Instance {
     // Above 0: lies on a surface, such as a shadow, and never flickers with it. Higher ones cover
     // lower ones.
     int decal_layer = 0;
+    std::uint32_t hidden_pieces = 0;  // a bit for each of its model's loose pieces, see assets/model_pieces.hpp. Only in the best level of detail
     bool faces_eye = false;     // turns about z in each view until its x axis points to the camera: flat trees
     bool has_one_shade = false;  // all of it is in the shadow or in the sun: for what moves about
     bool has_near_fog = false;  // see Fog::near_far_limit
     bool textures_stand_still = false;  // animated ones show their first picture
+    bool has_dark_blinkers = false;  // the lamps that blink on its textures are off: see withDarkFrame()
     bool ignores_light = false;  // always as bright as its texture: no sun, night, lamps or shade of the ground. Fog hides it still
 };
 

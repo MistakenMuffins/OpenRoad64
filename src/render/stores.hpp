@@ -147,6 +147,7 @@ private:
         std::span<const std::uint32_t> indices;
         std::vector<Part> parts;
         std::vector<Bone> bones;
+        std::vector<std::uint8_t> pieces = {};  // the number of each vertex's loose piece. Empty: there is only one
     };
     static std::vector<GpuBone> bonesAtRest(const std::vector<Bone>& bones);
     static std::vector<GpuVertex> packVertices(const Source& source);

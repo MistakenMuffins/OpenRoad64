@@ -352,9 +352,9 @@ void listMembers(Data& data, T& seat) {
 }
 template <typename Data, Is<Rider> T>
 void listMembers(Data& data, T& rider) {
-    auto& [name, bike, figure, model, voice, attachments, gesture, has_lights, lights, control, player, finish_step, place, finish_pose, is_out, score, score_place, people_hit, rivals_downed, police_knocked_out, order, is_active, machine, body, buttons_before, mod_buttons, mod_buttons_before, held,
+    auto& [name, bike, figure, model, voice, attachments, gesture, has_lights, lights, hidden_pieces, control, player, finish_step, place, finish_pose, is_out, score, score_place, people_hit, rivals_downed, police_knocked_out, order, is_active, machine, body, buttons_before, mod_buttons, mod_buttons_before, held,
            controls_filter, info, police, path, gang, first_weapon, first_weapons, deeds, random, character, cpu, orders, is_beside_race, join_place, wish, seat] = rider;
-    data(name, bike, figure, model, voice, attachments, gesture, has_lights, lights, control, player, finish_step, place, finish_pose, is_out, score, score_place, people_hit, rivals_downed, police_knocked_out, order, is_active, machine, body, buttons_before, mod_buttons, mod_buttons_before, held,
+    data(name, bike, figure, model, voice, attachments, gesture, has_lights, lights, hidden_pieces, control, player, finish_step, place, finish_pose, is_out, score, score_place, people_hit, rivals_downed, police_knocked_out, order, is_active, machine, body, buttons_before, mod_buttons, mod_buttons_before, held,
          controls_filter, info, police, path, gang, first_weapon, first_weapons, deeds, random, character, cpu, orders, is_beside_race, join_place, wish, seat);
 }
 
@@ -517,9 +517,9 @@ void listMembers(Data& data, T& cues) {
 template <typename Data, Is<MovingObject> T>
 void listMembers(Data& data, T& object) {
     auto& [kind, number, scale, is_solid, is_loose, gravity, needs_ground, taken_thing, lights, pos, pos_next, turn, turn_next, vel, spin, still_seconds, animation, animation_step, animation_start, animation_speed, animation_stays,
-           skin, rider] = object;
+           skin, rider, hidden_pieces, pieces_middle, pieces_size] = object;
     data(kind, number, scale, is_solid, is_loose, gravity, needs_ground, taken_thing, lights, pos, pos_next, turn, turn_next, vel, spin, still_seconds, animation, animation_step, animation_start, animation_speed,
-         animation_stays, skin, rider);
+         animation_stays, skin, rider, hidden_pieces, pieces_middle, pieces_size);
 }
 // The part RACE. Riders, vehicles, people, objects, signals, cues and shared values are parts of their own; the content is the same on every PC, and a
 // request and the scripts' zones are only for the host.

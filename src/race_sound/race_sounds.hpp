@@ -29,6 +29,7 @@ public:
         std::span<const RiderId> listeners;  // the players' riders at this PC, the first player's first
         OriginalBugs bugs;                   // that these players have chosen
         bool varies = false;                 // Settings::vary_sounds
+        bool has_other_engines = false;      // Settings::other_engines
     };
     void tell(const World& world, std::span<const RideEvent> events, const Hearing& hearing);
 
@@ -57,6 +58,7 @@ private:
     enum class End { NOT_YET, HEARD, SILENT };
 
     RaceSfx m_sfx;
+    bool m_has_other_engines = false;
     std::uint32_t m_step = 0;  // the last one that was told
     bool m_is_first = true;    // nothing has moved yet
     End m_end = End::NOT_YET;

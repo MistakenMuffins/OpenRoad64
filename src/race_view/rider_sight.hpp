@@ -83,7 +83,7 @@ struct RiderSight {
 
 // What is missing from one sight to another, of all that moves evenly.
 struct SightGap {
-    std::array<Vec3f, 4> places;
+    std::array<Vec3f, 5> places;
     std::array<Quat, 4> rotations;
     std::array<float, 4> numbers{};
 };
@@ -117,6 +117,7 @@ struct ShownRider {
     TextId kind = {};  // of his bike, which may look like another one
     bool has_lights = false;
     LightRules lights = {};
+    PieceMask hidden_pieces = 0;
 };
 
 // Moves on by one step: what was now becomes before. Call it after each step of the race.

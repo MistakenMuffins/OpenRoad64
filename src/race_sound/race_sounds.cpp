@@ -33,6 +33,7 @@ void RaceSounds::tell(const World& world, std::span<const RideEvent> events, con
     m_sfx.listeners.assign(hearing.listeners.begin(), hearing.listeners.end());
     m_sfx.bugs = hearing.bugs;
     m_sfx.varies = hearing.varies;
+    m_has_other_engines = hearing.has_other_engines;
     m_sfx.phase_seconds = world.phase_seconds;
     // Online nothing moves while the host is silent. Then nobody asks for the lasting sounds, and they stop.
     const bool has_moved = world.step != m_step;
@@ -74,6 +75,9 @@ void RaceSounds::updateLasting(bool has_moved) {
             if (isOutside(rider)) {
                 RR_bikeSoundsUpdate(m_sfx, rider);
             }
+        }
+        if (m_has_other_engines) {
+            sfxOtherEngines(m_sfx);
         }
     }
     // Also of those who have left.

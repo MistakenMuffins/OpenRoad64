@@ -18,6 +18,9 @@ const uint INSTANCE_FACES_EYE = 2u;
 const uint INSTANCE_STILL_TEXTURES = 4u;
 const uint INSTANCE_ONE_SHADE = 8u;
 const uint INSTANCE_IGNORES_LIGHT = 16u;
+const uint INSTANCE_DARK_BLINKERS = 32u;
+// In the time for animated textures: they show their dark frame, if they have one.
+const uint DARK_BLINKERS = 0x80000000u;
 // What model.vert gives model.frag for those instead of how far the surface faces up.
 const float IGNORES_LIGHT = -2.0f;
 
@@ -69,12 +72,14 @@ const int LAMP_CORNERS = GLOW_CORNERS + BEAM_BANDS * BEAM_SIDES * 6;
 // multiple of it.
 const float FALLING_BOX = 32.0f;
 
+const uint PIECE_SHIFT = 27u;
+
 struct GpuVertex {
     float x, y, z;
     uint normal;  // 10 bits each for x, y, z
     float u, v;
     uint color;
-    uint part;  // in the list of parts
+    uint part;  // in the list of parts, and above PIECE_SHIFT the number of its loose piece
 };
 
 struct GpuPart {
@@ -100,7 +105,7 @@ struct GpuInstance {
     uint bones;
     uint flags;
     float radius;  // of a sphere around it
-    uint spare_0;
+    uint hidden_pieces;  // a bit for each
 };
 
 struct GpuSprite {
@@ -121,7 +126,8 @@ struct GpuTexture {
     uint frame_count;
     uint frame_ms;
     uint flags;
-    uint spare_0, spare_1, spare_2;
+    uint dark_frame;  // its number; 0: there is none
+    uint spare_0, spare_1;
 };
 
 struct GpuLight {

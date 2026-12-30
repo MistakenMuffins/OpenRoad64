@@ -1,7 +1,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <optional>
 
+#include "assets/blinking_pictures.hpp"
 #include "debug/check.hpp"
 #include "stores.hpp"
 
@@ -292,21 +294,23 @@ TextureId TextureStore::add(const Texture& texture, std::string_view name) {
                   texture.frame_count, texture.pixels.size());
         return {};
     }
+    const std::optional<Texture> with_dark = texture.frame_count < most_frames ? withDarkFrame(texture) : std::nullopt;
     ImageInfo info;
     info.width = texture.width;
     info.height = texture.height;
     info.mips = mipCount(info.width, info.height);
-    info.layers = texture.frame_count;
+    info.layers = with_dark ? with_dark->frame_count : texture.frame_count;
     info.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     RenderTexture entry;
     entry.draw_mode = texture.draw_mode;
     entry.image = m_gpu.createImage(info, "texture " + std::string(name));
     try {
-        m_uploader.fillImage(entry.image, withMips(texture, info.mips));
+        m_uploader.fillImage(entry.image, withMips(with_dark ? *with_dark : texture, info.mips));
         GpuTexture listed = {};
         listed.width = info.width;
         listed.height = info.height;
-        listed.frame_count = info.layers;
+        listed.frame_count = static_cast<std::uint32_t>(texture.frame_count);
+        listed.dark_frame = with_dark ? static_cast<std::uint32_t>(texture.frame_count) : 0;
         listed.frame_ms = static_cast<std::uint32_t>(std::max(std::lround(texture.frame_seconds * 1000), 1l));
         listed.flags = texture.repeats ? TEXTURE_REPEATS : 0;
         entry.number = addToList(listed, entry.image.view);

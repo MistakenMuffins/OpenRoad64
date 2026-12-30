@@ -253,6 +253,7 @@ std::optional<OffBike> leaveBike(World& world, Rider& rider, int body_kind, int 
                          add(bike_kind, bike.draw_rear_pos, bike.body.quat, bike.body.vel, bike.body.ang_vel)};
     world.objects.find(off.body)->skin = rider.figure.skin;
     world.objects.find(off.bike)->is_loose = true;
+    world.objects.find(off.bike)->hidden_pieces = rider.hidden_pieces;
     Seat seat;
     seat.object = off.body;
     if (!sitIn(world, rider, seat)) {
@@ -262,6 +263,8 @@ std::optional<OffBike> leaveBike(World& world, Rider& rider, int body_kind, int 
     }
     return off;
 }
+
+std::optional<TextId> modelOfBike(const TextId& bike) { return TextId::parse(std::string(bike.mod()) + ":model_" + bike.text().substr(bike.mod().size() + 1)); }
 
 bool isOffBike(const World& world, RiderId id) {
     const Rider* const rider = world.riders.find(id);

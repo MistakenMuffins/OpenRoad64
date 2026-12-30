@@ -71,6 +71,9 @@ struct ShownObject : ShownThing {  // its place is that of its foot
     bool animation_stays = false;
     int skin = MovingObject::NO_SKIN;
     RiderId rider;  // whose body or bike it is
+    PieceMask hidden_pieces = 0;
+    bool is_in_pieces = false;
+    Vec3f pieces_middle;  // as in MovingObject
 };
 
 // Moves on by one step: what was now becomes before.

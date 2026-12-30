@@ -41,6 +41,7 @@ float headingOf(const MovingObject& object);
 struct Rotation {
     float heading = 0, pitch = 0, roll = 0;
 };
+Rotation rotationOf(const Quat& turn);
 Rotation rotationOf(const Vehicle& vehicle);
 Rotation rotationOf(const MovingObject& object);
 

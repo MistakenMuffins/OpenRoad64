@@ -48,8 +48,13 @@ vec3 turnAboutZ(vec2 x_axis, vec3 v) { return vec3(v.x * x_axis.x - v.y * x_axis
 void main() {
     GpuView view = draw.view.view;
     const GpuVertex vertex = view.vertices.at[gl_VertexIndex];
-    const GpuPart part = view.parts.at[vertex.part];
+    const GpuPart part = view.parts.at[vertex.part & ((1u << PIECE_SHIFT) - 1u)];
     const GpuInstance instance = view.instances.at[view.drawn.at[gl_InstanceIndex]];
+    if ((instance.hidden_pieces >> (vertex.part >> PIECE_SHIFT) & 1u) != 0u) {
+        gl_Position = vec4(0.0, 0.0, 0.0, 1.0);  // all corners of a piece: nothing is left of its triangles
+        gl_ClipDistance[0] = -1.0;
+        return;
+    }
 
     const uint first_bone = instance.bones & ~OWN_BONES;
     const GpuBone bone = (instance.bones & OWN_BONES) != 0u ? view.frame_bones.at[first_bone + part.bone]
@@ -116,6 +121,9 @@ void main() {
     out_fog = (instance.flags & INSTANCE_NEAR_FOG) != 0u ? vec2(view.near_fog_full, view.near_fog_near) : vec2(view.fog_full, view.fog_near);
 
     out_time_ms = (instance.flags & INSTANCE_STILL_TEXTURES) != 0u ? 0u : view.time_ms;
+    if ((instance.flags & INSTANCE_DARK_BLINKERS) != 0u) {
+        out_time_ms |= DARK_BLINKERS;
+    }
     out_uv = vec2(vertex.u, vertex.v);
     const bool has_seed = (part.texture & (FROM_INSTANCE | PART_HAS_SEED)) == PART_HAS_SEED;
     out_seed = has_seed ? vertex.color >> 24 : 0u;

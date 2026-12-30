@@ -29,6 +29,8 @@ add_library(game STATIC
     core/vec.cpp
     object_lights.cpp
     things/moving_object.cpp
+    things/placed_lights.cpp
+    things/thing_pieces.cpp
     original_bugs.cpp
     people/people.cpp
     people/spawn.cpp

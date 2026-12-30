@@ -67,6 +67,7 @@ struct Settings {
     std::string speakers;     // the device's name; empty is the system's default
     int speaker_setup = 0;    // a SpeakerSetup
     bool background_sound = true;
+    bool other_engines = true;  // the bikes of others are heard too; in the original only one's own
     bool vary_sounds = true;  // of several for the same thing never the same twice in a row, and each a little different
 
     // Online

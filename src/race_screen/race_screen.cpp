@@ -376,7 +376,7 @@ void RaceScreen::tellEvents() {
     std::vector<RiderId> listeners;
     std::ranges::transform(m_views, std::back_inserter(listeners), &RaceView::rider);
     const World& world = m_driver.world();
-    m_race_sounds.tell(world, m_events, {listeners, m_settings.bugs, m_settings.vary_sounds});
+    m_race_sounds.tell(world, m_events, {listeners, m_settings.bugs, m_settings.vary_sounds, m_settings.other_engines});
     m_show->tellEffects(world.cues, world.step, world.rules.steps_per_second);
     m_race_cues.tell(m_race_sounds.isSilent() ? Cues() : world.cues,  // then nothing of it is to be heard any more
                      {world.step, world.rules.steps_per_second, listeners, shownPlaces()});
@@ -731,6 +731,9 @@ void RaceScreen::showStandingLights(float darkness) {
             continue;
         }
         const LightKinds on = world.signals.rulesOf(thing.number).lit(by_switches);
+        if (const std::size_t place = m_taken.placeOf(thing.number); thing.lights.hasBlinkers() && place != TakenFromView::NOT_SHOWN) {
+            m_around.instances[place].has_dark_blinkers = (on & lightBit(LightKind::BLINKER)) == 0;
+        }
         if ((on & ALL_LAMPS) != 0 && darkness > 0) {
             addLights(m_around.lights, thing.lights.at(m_around.seconds, &m_part_clock, thing.thing.phase), thing.thing, darkness, false, on);
         }

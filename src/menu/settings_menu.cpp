@@ -596,6 +596,7 @@ std::vector<MenuRow> SettingsMenu::audioRows() {
         volumeRow("settings.audio.music_race", m_settings.music_volume_race, "settings.audio.music_race.help"),
         volumeRow("settings.audio.music_menu", m_settings.music_volume_menu, "settings.audio.music_menu.help"),
         headingRow("settings.audio.effects_heading"),
+        onOffRow("settings.audio.other_engines", m_settings.other_engines, "settings.audio.other_engines.help"),
         onOffRow("settings.audio.variety", m_settings.vary_sounds, "settings.audio.variety.help"),
     };
 }

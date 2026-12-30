@@ -139,6 +139,7 @@ one note. So the seven songs are effects of one to two minutes.
 | Recordings with 44100 samples a second start 3 samples later | The original's chip begins them that much earlier |
 | Sounds can have a direction | So one hears where others are; with Stereo and split screen it is less, or none |
 | No 16 voices | They were for the console's sake |
+| The engines of the four nearest other bikes are heard, up to 80 metres away and much softer than one's own. Whoever comes past much faster or slower is loud for a moment, higher as they come and lower as they go, with the wind of a passing car | In the original only one's own engine is heard, so the others are silent. Settings, Audio, Other bikes' engines: Off is as in the original |
 | Of several cries or blows never the same twice in a row, each up to 0.8 semitones higher or lower | It is less tiring. Settings, Audio, Varied sounds: Off picks as the original does |
 
 A sound with a direction still has the original's volume: as far away as it is from the nearest listener's bike, over the

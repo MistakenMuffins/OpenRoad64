@@ -467,7 +467,7 @@ bool RR_sfxRoll(RaceSfx& sfx, const Rider& rider) {
     return true;
 }
 
-bool RR_sfxEngine(RaceSfx& sfx, const Rider& rider) {
+bool keepEngine(RaceSfx& sfx, const Rider& rider, float volume, int importance, float passing_pitch) {
     constexpr float START_LENGTH = 1.2f;  // seconds
     constexpr float IDLE_RPM = 1000;
     const Bike& bike = rider.machine;
@@ -476,7 +476,6 @@ bool RR_sfxEngine(RaceSfx& sfx, const Rider& rider) {
     }
     SfxSlot& slot = sfx.slotsOf(bike.racer)[SfxKind::ENGINE];
     const EngineSfx& engine = engineSfxOf(*sfx.world, rider);
-    auto [volume, importance] = bikeLoudness(sfx, rider);
     if (slot.handle == NO_SOUND && sfx.phase_seconds < 1) {
         volume *= engine.start_volume;  // bug for bug: also of what comes next, if this one doesn't play
         slot = {play(sfx, {{engine.start}, volume, importance, bike.racer}), engine.start, sfx.clock, sfx.frame};
@@ -516,10 +515,17 @@ bool RR_sfxEngine(RaceSfx& sfx, const Rider& rider) {
     if (!isPlaying(sfx, slot)) {
         slot = {play(sfx, {{sound}, volume, importance, bike.racer}), sound, sfx.clock, sfx.frame};
     }
-    sfx.player->setVolume(slot.handle, volume);
-    sfx.player->setPitch(slot.handle, pitch);
+    if (slot.handle != NO_SOUND) {  // else it is too quiet
+        sfx.player->setVolume(slot.handle, volume);
+        sfx.player->setPitch(slot.handle, pitch + passing_pitch);
+    }
     slot.frame = sfx.frame;
     return true;
+}
+
+bool RR_sfxEngine(RaceSfx& sfx, const Rider& rider) {
+    const auto [volume, importance] = bikeLoudness(sfx, rider);
+    return keepEngine(sfx, rider, volume, importance, 0);
 }
 
 bool RR_sfxSkid(RaceSfx& sfx, const Rider& rider) {

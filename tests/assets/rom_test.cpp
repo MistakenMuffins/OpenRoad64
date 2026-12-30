@@ -449,6 +449,20 @@ void testBuildings(const Assets& assets) {
            "every wall with windows is on one of them");
 }
 
+// Every bike that somebody rides has loose wheels and more.
+void testPieces(const Assets& assets) {
+    std::size_t least = MOST_LOOSE_PIECES, most = 0;
+    for (const auto& [id, tuning] : assets.bike_tunings) {
+        const auto found = assets.model_pieces.find(*TextId::parse("base:model_" + id.text().substr(5)));
+        const std::vector<ThingPiece> pieces = found != assets.model_pieces.end() ? found->second : std::vector<ThingPiece>();
+        least = std::min(least, pieces.size());
+        most = std::max(most, pieces.size());
+        // The wheels of the DMG 750 don't turn, so nothing tells that they are some.
+        expect(std::ranges::count(pieces, true, &ThingPiece::is_wheel) == (id.text() == "base:bike_dmg_750" ? 0 : 2), (id.text() + ": both wheels are pieces of their own").c_str());
+    }
+    std::printf("      the bikes have %zu to %zu pieces\n", least, most);
+}
+
 int main(int argc, char** argv) {
     keepErrorsQuiet();
     const std::string path = argc > 1 ? argv[1] : TEST_ROM;
@@ -472,6 +486,7 @@ int main(int argc, char** argv) {
     testContents(*assets);
     testWorld(*assets);
     testBuildings(*assets);
+    testPieces(*assets);
 
     file = readWholeFile(path);
     testByteOrders(file);

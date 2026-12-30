@@ -457,7 +457,7 @@ NearSolids::NearSolids(const Ride& ride, const Vec3f& place, float reach) : m_pl
 // Loose ones aren't in the way: they are pushed aside (things/loose_object.cpp).
 void NearSolids::addObjects(const Ride& ride) {
     for (const auto [id, object] : ride.world.objects) {
-        const ObjectKind& kind = ride.ground.map.object_kinds[static_cast<std::size_t>(object.kind)];
+        const ObjectKind kind = shapeOf(ride.ground.map.object_kinds, object);
         if (object.is_loose || !canBeHit(object, kind)) {
             continue;
         }
@@ -482,7 +482,7 @@ void NearSolids::addObjects(const Ride& ride) {
 bool isObjectComing(const Ride& ride, const Vec3f& place, float reach) {
     constexpr float STANDS = 0.2f;  // metres a second
     for (const auto [id, object] : ride.world.objects) {
-        const ObjectKind& kind = ride.ground.map.object_kinds[static_cast<std::size_t>(object.kind)];
+        const ObjectKind kind = shapeOf(ride.ground.map.object_kinds, object);
         if (!object.is_loose && canBeHit(object, kind) && RR_vec3Length(object.vel) > STANDS && RR_vec3Distance(object.pos_next, place) < reach + reachOf(kind, object)) {
             return true;
         }

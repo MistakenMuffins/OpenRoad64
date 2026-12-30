@@ -63,6 +63,7 @@ void testBetweenSteps() {
     const CameraPlace first = view.place(0), middle = view.place(0.5f), last = view.place(1);
     expect(isNear(last.eye.x - first.eye.x, 0.5f, 0.01f) && isNear(middle.eye.x - first.eye.x, 0.25f, 0.01f), "the camera moves evenly between two steps");
     const RiderSight between = sightBetween(stage.show.riders[0], 0.5f);
+    expect(isNear(between.bike_middle.x - between.bike_place.x, 0.7f), "the bike's middle stays in the middle of the bike that is shown");
     expect(isNear(between.bike_place.x, 59.25f), "and so does the bike");
     expect(last.eye.x < 59.5f && last.target.x > 60, "it is behind him and looks ahead");
 

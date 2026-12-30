@@ -19,6 +19,20 @@ Vec3f asideOf(const ObjectKind& kind, const MovingObject& object) {
 
 }  // namespace
 
+ObjectKind shapeOf(const std::vector<ObjectKind>& kinds, const MovingObject& object) {
+    ObjectKind kind = kinds[static_cast<std::size_t>(object.kind)];
+    if (object.isInPieces()) {
+        const auto centimetres = [](float metres) { return RR_clampI(static_cast<int>(std::lround(metres * 100)), 1, 100000); };
+        kind.is_box = kind.only_moves = true;
+        kind.is_pickup = false;
+        kind.width_cm = centimetres(object.pieces_size.x);
+        kind.depth_cm = centimetres(object.pieces_size.y);
+        kind.height_cm = centimetres(object.pieces_size.z);
+        kind.box_foot = {0, 0, -object.pieces_size.z / 2};
+    }
+    return kind;
+}
+
 bool canBeHit(const MovingObject& object, const ObjectKind& kind) {
     return (object.is_solid || object.is_loose) && !kind.is_pickup && kind.width_cm > 0 && kind.height_cm > 0;
 }

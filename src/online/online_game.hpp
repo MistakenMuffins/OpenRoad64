@@ -29,6 +29,8 @@ struct GameData {
     Content content;
     std::filesystem::path folder;  // the program's, with mods/ in it
     ModSettings mod_settings = {};  // which of them the player uses, and how
+    // The lights of the models that mods' worlds bring along, for scripts. Null: nobody knows them.
+    std::function<ObjectLights(std::span<const ModWorld>)> lights_of = nullptr;
 };
 
 struct HostPlace {
@@ -89,12 +91,13 @@ public:
     void leaveRace();
 
 private:
-    OnlineGame(GameData data) : m_data(std::move(data)) { m_data.content.map = &m_data.map; }
+    OnlineGame(GameData data) : m_data(std::move(data)), m_game_lights(m_data.content.model_lights) { m_data.content.map = &m_data.map; }
     void useWorldsOf(std::span<const Mod> mods);  // puts what they add into the data
     void connect(std::unique_ptr<Transport> transport, Address host, const RaceChoices& choices);
     std::vector<RiderWish> wishesOf(const RaceChoices& choices) const;
 
     GameData m_data;
+    std::shared_ptr<const ObjectLights> m_game_lights;  // without those of the worlds
     AddedWorlds m_worlds;  // that are in it
     std::vector<Mod> m_mods;
     std::unique_ptr<HostThread> m_host;  // before the client, so that it goes last

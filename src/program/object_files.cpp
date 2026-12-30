@@ -14,6 +14,7 @@
 #include "core/json.hpp"
 #include "debug/log.hpp"
 #include "game/race/race_content.hpp"
+#include "assets/glb.hpp"
 #include "assets/model_places.hpp"
 #include "race_view/object_lights.hpp"
 #include "race_view/figures.hpp"
@@ -565,6 +566,9 @@ void useWorldObjectFiles(Assets& assets, const std::string& folder) {
         const bool is_vehicle = sort == ObjectSort::VEHICLE;
         std::vector<ObjectLight>& lights = assets.object_lights[id];
         lights = usualLights(id, model, assets.textures);
+        if (is_vehicle) {
+            assets.vehicle_fronts[id] = frontOf(id, model);
+        }
         if (const std::optional<Json> json = readOrWrite(folder + "/" + objectFileName(id), objectToJson(is_vehicle ? &*kind : nullptr, model, lights))) {
             const Fields file(&*json, objectFileName(id));
             if (is_vehicle) {
@@ -600,6 +604,21 @@ void useWindowFiles(Assets& assets, const std::string& folder) {
 }
 
 }  // namespace
+
+ObjectLights lightsOfWorlds(std::span<const ModWorld> worlds) {
+    ObjectLights all;
+    for (const ModWorld& world : worlds) {
+        for (const OwnModel& model : world.models) {
+            std::string problem;  // is told where the models are drawn
+            if (model.object && model.object->look.find("lights") != nullptr) {
+                all[model.id] = lightsIn(model.object->look, model.mod + "/" + WORLD_FILE + ", " + model.id.text());
+            } else if (const std::optional<GlbModel> read = checkGlb(*model.glb, problem); read && !read->model.lights.empty()) {
+                all[model.id] = read->model.lights;
+            }
+        }
+    }
+    return all;
+}
 
 void useObjectFiles(Assets& assets, const std::string& folder) {
     SDL_CreateDirectory(folder.c_str());
