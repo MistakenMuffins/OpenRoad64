@@ -152,11 +152,50 @@ int raceIsWayFree(ScriptState& state, const Args& args) {
     return 4;
 }
 
+// Trees, bushes and cactuses. race.things leaves them out, as they can't be taken and have no lights.
+int raceTreesNear(ScriptState& state, const Args& args) {
+    constexpr int TREES_PER_STEP = 20;    // looked through as fast as one of Lua's steps
+    constexpr int STEPS_PER_TREE = 100;   // for its table
+    const World& world = raceFor(state, args.call());
+    args.expectCount(2);
+    const Vec3f middle = placeOf(world, aimFromLua(state, args.call(), args[0]));
+    const float metres = toMetres(args.call(), args[1]);
+    const WorldMap& map = mapOf(world, args.call());
+    struct Found {
+        float dist_sq = 0;
+        const SceneryItem* tree = nullptr;
+    };
+    std::vector<Found> found;
+    std::size_t looked_at = 0;
+    for (const WorldCell& cell : map.cells) {
+        looked_at += cell.scenery.size();
+        for (const SceneryItem& item : cell.scenery) {
+            if (!item.is_here || !item.faces_camera) {
+                continue;
+            }
+            if (const float dist_sq = RR_vec3DistanceSq(item.position, middle); dist_sq <= metres * metres) {
+                found.push_back({dist_sq, &item});
+            }
+        }
+    }
+    state.sandbox.useSteps(static_cast<std::int64_t>(looked_at) / TREES_PER_STEP + static_cast<std::int64_t>(found.size()) * STEPS_PER_TREE);
+    std::ranges::stable_sort(found, {}, &Found::dist_sq);
+    sol::table list = state.sandbox.lua().create_table(static_cast<int>(found.size()));
+    for (std::size_t i = 0; i < found.size(); i++) {
+        const SceneryItem& tree = *found[i].tree;
+        const float height = static_cast<float>(map.object_kinds[static_cast<std::size_t>(tree.kind)].height_cm) * 0.01f * tree.scale.z;
+        list.raw_set(static_cast<int>(i) + 1, state.sandbox.lua().create_table_with("model", tree.model.text(), "x", tree.position.x, "y", tree.position.y, "z",
+                                                                                   tree.position.z, "height", height));
+    }
+    return giveBack(args, list);
+}
+
 constexpr GameFunction WORLD_FUNCTIONS[] = {
     {"race", "groundAt", raceGroundAt},
     {"race", "trackPoint", raceTrackPoint},
     {"race", "trackPlace", raceTrackPlace},
     {"race", "isWayFree", raceIsWayFree},
+    {"race", "treesNear", raceTreesNear},
 };
 
 }  // namespace

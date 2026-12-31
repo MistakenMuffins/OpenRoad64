@@ -124,6 +124,13 @@ const std::string QUESTIONS = R"(
         local is_free, met_x, met_y, met_z = race.isWayFree({ x = x, y = y, z = z + 50 }, { x = x, y = y, z = z - 50 })
         assert(not is_free and math.abs(met_z - z) < 1, met_z)
         local rider = race.riders()[1]
+        local trees = race.treesNear({ x = x, y = y, z = z }, 3000)
+        assert(#trees > 0 and trees[1].height > 0 and trees[1].model:sub(1, 11) == "base:model_")
+        for i = 2, #trees do
+            local one, other = trees[i - 1], trees[i]
+            assert((one.x - x) ^ 2 + (one.y - y) ^ 2 + (one.z - z) ^ 2 <= (other.x - x) ^ 2 + (other.y - y) ^ 2 + (other.z - z) ^ 2 + 1, "the nearest first")
+        end
+        assert(#race.treesNear({ x = trees[1].x, y = trees[1].y, z = trees[1].z }, 0.01) >= 1 and #race.treesNear({ x = 1000000, y = 0 }, 10) == 0)
         assert(race.isWayFree(rider, rider))
         race.isWayFree({ x = -1000000, y = 1000000 }, { x = 1000000, y = -1000000 })
         -- Where the ground is on two levels both are found.
