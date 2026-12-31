@@ -15,7 +15,7 @@
 namespace {
 
 constexpr float PAGE = 320;  // units of the original's screen, in the middle of a wider window
-constexpr float NEW_WIDTH = VIEW_HEIGHT * 16 / 9;  // of the new pictures, which are 3840x2160
+constexpr float NEW_WIDTH = VIEW_HEIGHT * 16 / 9;  // of the new pictures, which are 16:9
 constexpr float UNIT = SCREEN_HEIGHT / VIEW_HEIGHT;
 
 // The original has its words painted into its pictures. They are taken out, as ours come from the language files.
